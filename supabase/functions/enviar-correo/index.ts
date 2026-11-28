@@ -18,6 +18,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 // denomailer y no nodemailer: esto es Deno, no Node. Version fijada, igual
 // que el resto de dependencias del ecosistema.
 import { SMTPClient } from "https://deno.land/x/denomailer@1.6.0/mod.ts";
+import { codificarAsunto } from "./codificar-asunto.ts";
 
 const CLAVE = Deno.env.get("CORREO_FUNCION_CLAVE");
 
@@ -131,7 +132,7 @@ Deno.serve(async (req: Request) => {
         ? `${configuracion.remitente_nombre} <${configuracion.usuario}>`
         : configuracion.usuario,
       to: para,
-      subject: asunto,
+      subject: codificarAsunto(asunto),
       html,
       ...(attachments && attachments.length > 0 ? { attachments } : {}),
     });
