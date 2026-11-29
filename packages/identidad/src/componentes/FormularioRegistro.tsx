@@ -129,16 +129,19 @@ export function FormularioRegistro({
     document.cookie = `tranqi_destino=${encodeURIComponent(destinoTarget)}; path=/; max-age=86400`;
     const urlCallback = `${window.location.origin}/auth/callback`;
 
-    const { error: errorGoogle } = await supabase.auth.signInWithOAuth({
+    const { data: oauthData, error: errorGoogle } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
         redirectTo: urlCallback,
+        skipBrowserRedirect: true,
       },
     });
-    if (errorGoogle) {
-      setError(errorGoogle.message);
+    if (errorGoogle || !oauthData?.url) {
+      setError(errorGoogle?.message ?? "No se pudo iniciar el registro con Google.");
       setCargando(false);
+      return;
     }
+    window.location.replace(oauthData.url);
   }
 
   return (

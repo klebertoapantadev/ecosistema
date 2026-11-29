@@ -6,9 +6,11 @@ import { asegurarMembresiaCliente, asegurarTerminosAceptados } from "./acciones"
 import { registrarAcceso } from "./acceso";
 import {
   claveNegocioCanonica,
-  codigosNegocio,
   obtenerRegistroNegocioDetalle,
+  perteneceAlNegocio,
+  preservarRegistrosLegadosEnMapa,
   resolverOnboardingNegocio,
+  type RegistroPerfilNegocio,
 } from "./negocio";
 
 export function crearManejadorCallbackOAuth(negocio: string) {
@@ -70,7 +72,7 @@ export function crearManejadorCallbackOAuth(negocio: string) {
 
       if (!error && data.user) {
         const db = crearClienteAdmin() ?? supabase;
-        const [{ data: usuarioPrevio }, { data: membresiaPrevia }] = await Promise.all([
+        const [{ data: usuarioPrevio }, { data: membresiasActivas }] = await Promise.all([
           db
             .schema("comun_seguridad")
             .from("seg_usuario")
@@ -82,19 +84,26 @@ export function crearManejadorCallbackOAuth(negocio: string) {
           db
             .schema("comun_seguridad")
             .from("seg_membresia")
-            .select("mem_id, mem_estado")
+            .select("mem_id, mem_negocio, mem_rol, mem_estado, mem_creado_en")
             .eq("mem_usuario_id", data.user.id)
-            .in("mem_negocio", codigosNegocio(negocioCanon))
             .eq("mem_estado", "ACTIVO")
-            .limit(1)
-            .maybeSingle(),
+            .order("mem_creado_en", { ascending: true }),
         ]);
 
+        const membresiasNegocio = (membresiasActivas ?? []).filter((m) =>
+          perteneceAlNegocio(m.mem_negocio, negocioCanon)
+        );
+        const membresiaPrevia =
+          membresiasNegocio.find((m) => m.mem_negocio === negocioCanon) ??
+          membresiasNegocio[0] ??
+          null;
         const teniaMembresiaNegocio = Boolean(membresiaPrevia);
         const faltaOnboarding = !resolverOnboardingNegocio(
           usuarioPrevio,
           teniaMembresiaNegocio,
-          negocioCanon
+          negocioCanon,
+          membresiaPrevia?.mem_rol ?? null,
+          membresiaPrevia?.mem_creado_en ?? null
         );
 
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -105,10 +114,21 @@ export function crearManejadorCallbackOAuth(negocio: string) {
         const ahoraIso = new Date().toISOString();
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const detallePrevio = (usuarioPrevio?.usu_detalle_usuario as Record<string, any>) || {};
-        const mapaRegistros =
+        const mapaBase =
           detallePrevio.registros_negocio && typeof detallePrevio.registros_negocio === "object"
-            ? { ...detallePrevio.registros_negocio }
-            : {};
+            ? ({ ...detallePrevio.registros_negocio } as Record<string, RegistroPerfilNegocio>)
+            : ({} as Record<string, RegistroPerfilNegocio>);
+
+        // Preservar cualquier cuenta histórica activa en otros negocios (y la de este negocio si ya estaba activa)
+        // antes de modificar `registros_negocio`.
+        const mapaRegistros = preservarRegistrosLegadosEnMapa({
+          mapaActual: mapaBase,
+          membresiasActivas: membresiasActivas ?? [],
+          negocioActual: negocioCanon,
+          excluirNegocioActual: !teniaMembresiaNegocio,
+          usuario: usuarioPrevio,
+          ahoraIso,
+        });
         const regActual = obtenerRegistroNegocioDetalle(detallePrevio, negocioCanon);
 
         // Si entra por primera vez a ESTE negocio con Google, inicializar su sub-registro
@@ -130,17 +150,29 @@ export function crearManejadorCallbackOAuth(negocio: string) {
             notificado_registro_staff: false,
             registrado_en: ahoraIso,
           };
+        } else if (teniaMembresiaNegocio && !faltaOnboarding && !(negocioCanon in mapaRegistros)) {
+          // Auto-sanear cuenta legada/SuperAdmin de este negocio que aún no tenía entrada propia
+          mapaRegistros[negocioCanon] = {
+            nombres: usuarioPrevio?.usu_nombres ?? data.user.user_metadata?.given_name ?? null,
+            apellidos: usuarioPrevio?.usu_apellidos ?? data.user.user_metadata?.family_name ?? null,
+            onboarding_completo: true,
+            notificado_registro_staff: true,
+            legado_preservado: true,
+            registrado_en: membresiaPrevia?.mem_creado_en || ahoraIso,
+            actualizado_en: ahoraIso,
+          };
         }
 
         // Guardar únicamente columnas con GRANT UPDATE para authenticated (usu_correo_verificado_en se confirma vía RPC SECURITY DEFINER abajo)
+        const detalleActualizado = {
+          ...detallePrevio,
+          registros_negocio: mapaRegistros,
+        } as unknown as Database["comun_seguridad"]["Tables"]["seg_usuario"]["Update"]["usu_detalle_usuario"];
         const { error: errUpdateUsuario } = await db
           .schema("comun_seguridad")
           .from("seg_usuario")
           .update({
-            usu_detalle_usuario: {
-              ...detallePrevio,
-              registros_negocio: mapaRegistros,
-            },
+            usu_detalle_usuario: detalleActualizado,
             usu_actualizado_en: ahoraIso,
           })
           .eq("usu_id", data.user.id);

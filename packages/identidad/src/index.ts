@@ -80,7 +80,12 @@ export {
   nombreVisibleNegocio,
   codigoNotificacionNegocio,
   obtenerRegistroNegocioDetalle,
+  preservarRegistrosLegadosEnMapa,
   resolverOnboardingNegocio,
   proyectarPerfilPorNegocio,
 } from "./negocio";
-export type { NegocioCanonico, RegistroPerfilNegocio } from "./negocio";
+export type {
+  NegocioCanonico,
+  RegistroPerfilNegocio,
+  MembresiaActivaResumen,
+} from "./negocio";

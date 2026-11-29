@@ -56,7 +56,13 @@ export async function obtenerPerfilActual(negocio?: string) {
   if (!negocio) return { ...perfil, tiene_membresia_negocio: true };
 
   const membresia = await obtenerMembresia(user.id, claveNegocioCanonica(negocio));
-  const proyectado = proyectarPerfilPorNegocio(perfil, negocio, Boolean(membresia));
+  const proyectado = proyectarPerfilPorNegocio(
+    perfil,
+    negocio,
+    Boolean(membresia),
+    membresia?.mem_rol ?? null,
+    membresia?.mem_creado_en ?? null
+  );
   if (!proyectado) return null;
 
   return {

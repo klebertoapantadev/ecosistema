@@ -22,6 +22,8 @@ import {
   codigosNegocio,
   obtenerRegistroNegocioDetalle,
   perteneceAlNegocio,
+  preservarRegistrosLegadosEnMapa,
+  type RegistroPerfilNegocio,
 } from "./negocio";
 import {
   notificarNuevoUsuarioRegistrado,
@@ -327,13 +329,15 @@ export async function registrarUsuario(datos: DatosRegistro, negocio: string): P
       dbCliente
         .schema("comun_seguridad")
         .from("seg_usuario")
-        .select("usu_nombres, usu_apellidos, usu_whatsapp, usu_correo_verificado_en, usu_detalle_usuario")
+        .select(
+          "usu_nombres, usu_apellidos, usu_whatsapp, usu_correo_verificado_en, usu_onboarding_completo, usu_detalle_usuario"
+        )
         .eq("usu_id", usuarioId)
         .maybeSingle(),
       dbCliente
         .schema("comun_seguridad")
         .from("seg_membresia")
-        .select("mem_id, mem_negocio")
+        .select("mem_id, mem_negocio, mem_rol, mem_creado_en")
         .eq("mem_usuario_id", usuarioId)
         .eq("mem_estado", "ACTIVO"),
     ]);
@@ -346,11 +350,19 @@ export async function registrarUsuario(datos: DatosRegistro, negocio: string): P
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const detalleActual = (usrPrevio?.usu_detalle_usuario as Record<string, any>) || {};
-    const mapaRegistros =
-      detalleActual.registros_negocio && typeof detalleActual.registros_negocio === "object"
-        ? { ...detalleActual.registros_negocio }
-        : {};
     const ahoraIso = new Date().toISOString();
+    const mapaBase =
+      detalleActual.registros_negocio && typeof detalleActual.registros_negocio === "object"
+        ? ({ ...detalleActual.registros_negocio } as Record<string, RegistroPerfilNegocio>)
+        : ({} as Record<string, RegistroPerfilNegocio>);
+    const mapaRegistros = preservarRegistrosLegadosEnMapa({
+      mapaActual: mapaBase,
+      membresiasActivas: otrasMembresias || [],
+      negocioActual: negocioCanon,
+      excluirNegocioActual: true,
+      usuario: usrPrevio,
+      ahoraIso,
+    });
 
     const registroEsteNegocio = {
       nombres: parseo.data.nombres,
@@ -540,7 +552,16 @@ export async function iniciarSesion(datos: DatosIngreso, negocio: string): Promi
     password: parseo.data.contrasena,
   });
 
-  if (error) return { ok: false, error: error.message };
+  if (error) {
+    if (/invalid login credentials/i.test(error.message)) {
+      return {
+        ok: false,
+        error:
+          "Correo o contraseña incorrectos. Si creaste tu cuenta con Google, usa el botón «Continuar con Google».",
+      };
+    }
+    return { ok: false, error: error.message };
+  }
 
   // PLT-001 / PLT-003: Validar aislamiento estricto por negocio.
   // Si el usuario existe en otro negocio pero NO se ha registrado en este,
@@ -687,13 +708,13 @@ export async function actualizarPerfilUsuario(
     db
       .schema("comun_seguridad")
       .from("seg_usuario")
-      .select("usu_detalle_usuario")
+      .select("usu_nombres, usu_apellidos, usu_onboarding_completo, usu_detalle_usuario")
       .eq("usu_id", user.id)
       .maybeSingle(),
     db
       .schema("comun_seguridad")
       .from("seg_membresia")
-      .select("mem_negocio")
+      .select("mem_negocio, mem_rol, mem_creado_en")
       .eq("mem_usuario_id", user.id)
       .eq("mem_estado", "ACTIVO"),
   ]);
@@ -711,11 +732,19 @@ export async function actualizarPerfilUsuario(
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const detalleActual = (usuarioExistente?.usu_detalle_usuario as Record<string, any>) || {};
-  const mapaRegistros =
-    detalleActual.registros_negocio && typeof detalleActual.registros_negocio === "object"
-      ? { ...detalleActual.registros_negocio }
-      : {};
   const ahoraIso = new Date().toISOString();
+  const mapaBase =
+    detalleActual.registros_negocio && typeof detalleActual.registros_negocio === "object"
+      ? ({ ...detalleActual.registros_negocio } as Record<string, RegistroPerfilNegocio>)
+      : ({} as Record<string, RegistroPerfilNegocio>);
+  const mapaRegistros = preservarRegistrosLegadosEnMapa({
+    mapaActual: mapaBase,
+    membresiasActivas: membresiasUsuario || [],
+    negocioActual: negocioCanon,
+    excluirNegocioActual: Boolean(negocioCanon),
+    usuario: usuarioExistente,
+    ahoraIso,
+  });
 
   if (negocioCanon) {
     const regPrevio = obtenerRegistroNegocioDetalle(detalleActual, negocioCanon);
@@ -934,13 +963,13 @@ export async function completarBienvenida(
     db
       .schema("comun_seguridad")
       .from("seg_usuario")
-      .select("usu_nombres, usu_apellidos, usu_detalle_usuario")
+      .select("usu_nombres, usu_apellidos, usu_onboarding_completo, usu_detalle_usuario")
       .eq("usu_id", user.id)
       .maybeSingle(),
     db
       .schema("comun_seguridad")
       .from("seg_membresia")
-      .select("mem_negocio")
+      .select("mem_negocio, mem_rol, mem_creado_en")
       .eq("mem_usuario_id", user.id)
       .eq("mem_estado", "ACTIVO"),
   ]);
@@ -954,11 +983,19 @@ export async function completarBienvenida(
   const detallePrevio = (usrPrevio?.usu_detalle_usuario as Record<string, any>) || {};
   const regPrevio = obtenerRegistroNegocioDetalle(detallePrevio, negocioCanon);
   const yaNotificadoStaff = Boolean(regPrevio?.notificado_registro_staff);
-  const mapaRegistros =
-    detallePrevio.registros_negocio && typeof detallePrevio.registros_negocio === "object"
-      ? { ...detallePrevio.registros_negocio }
-      : {};
   const ahoraIso = new Date().toISOString();
+  const mapaBase =
+    detallePrevio.registros_negocio && typeof detallePrevio.registros_negocio === "object"
+      ? ({ ...detallePrevio.registros_negocio } as Record<string, RegistroPerfilNegocio>)
+      : ({} as Record<string, RegistroPerfilNegocio>);
+  const mapaRegistros = preservarRegistrosLegadosEnMapa({
+    mapaActual: mapaBase,
+    membresiasActivas: otrasMembresias || [],
+    negocioActual: negocioCanon,
+    excluirNegocioActual: true,
+    usuario: usrPrevio,
+    ahoraIso,
+  });
 
   const registroEsteNegocio = {
     ...(regPrevio || {}),

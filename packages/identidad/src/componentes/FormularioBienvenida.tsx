@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AsYouType, isValidPhoneNumber, parsePhoneNumberFromString, type CountryCode } from "libphonenumber-js";
 import { completarBienvenida } from "../acciones";
+import { claveNegocioCanonica, nombreVisibleNegocio } from "../negocio";
 import { PAISES_TELEFONO, PAIS_TELEFONO_DEFECTO } from "../paises";
 import { ModalTerminosWhatsapp } from "./ModalTerminosWhatsapp";
 
@@ -35,6 +36,13 @@ export function FormularioBienvenida({
   const [cargando, setCargando] = useState(false);
 
   const esAbogado = intencion === "abogado" || destinoFinal.includes("solicitud-socio");
+  const esTinkay = claveNegocioCanonica(negocio) === "tinkay";
+  const colorPrimarioGradiente = esTinkay
+    ? "linear-gradient(135deg, #1B2E22 0%, #2D4A37 100%)"
+    : "linear-gradient(135deg, #5000BA 0%, #3B0088 100%)";
+  const sombraPrimaria = esTinkay
+    ? "0 4px 16px rgba(27, 46, 34, 0.28)"
+    : "0 4px 16px rgba(80, 0, 186, 0.3)";
   const paisSeleccionado = PAISES_TELEFONO.find((p) => p.codigo === paisWhatsapp)!;
 
   function alCambiarNumero(valor: string) {
@@ -210,7 +218,7 @@ export function FormularioBienvenida({
           width: "100%",
           padding: "14px 24px",
           background: puedeEnviar
-            ? "linear-gradient(135deg, #5000BA 0%, #3B0088 100%)"
+            ? colorPrimarioGradiente
             : "var(--cf-d1d5db, #D1D5DB)",
           color: puedeEnviar ? "#ffffff" : "var(--ct-6b7280, #6B7280)",
           border: "none",
@@ -218,7 +226,7 @@ export function FormularioBienvenida({
           fontWeight: 800,
           fontSize: "0.98rem",
           cursor: puedeEnviar ? "pointer" : "not-allowed",
-          boxShadow: puedeEnviar ? "0 4px 16px rgba(80, 0, 186, 0.3)" : "none",
+          boxShadow: puedeEnviar ? sombraPrimaria : "none",
           transition: "all 0.2s ease",
           marginTop: "16px",
           display: "flex",
@@ -234,6 +242,7 @@ export function FormularioBienvenida({
         abierto={modalWhatsappAbierto}
         alCerrar={() => setModalWhatsappAbierto(false)}
         alAceptar={() => setAceptaTerminosWhatsapp(true)}
+        negocioNombre={nombreVisibleNegocio(negocio)}
       />
     </form>
   );
