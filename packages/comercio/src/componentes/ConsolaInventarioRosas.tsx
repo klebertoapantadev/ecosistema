@@ -1,16 +1,19 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DataGrid, type ColumnaDataGrid } from "@eco/datagrid";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
 import {
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   Bell,
   BookOpen,
   Bot,
   Camera,
   Check,
   CheckCircle2,
+  ClipboardList,
   Clock,
   Flower2,
   Loader2,
@@ -137,6 +140,12 @@ export function ConsolaInventarioRosas({
   const [subiendoFotos, setSubiendoFotos] = useState<boolean>(false);
   const [analizandoFotoIds, setAnalizandoFotoIds] = useState<Record<string, boolean>>({});
   const [guardando, setGuardando] = useState<boolean>(false);
+  const [modoGuardadoFinal, setModoGuardadoFinal] = useState<"con_ofertas" | "sin_ofertas" | null>(
+    null
+  );
+  const [pasoNuevoInventario, setPasoNuevoInventario] = useState<"conteo" | "ofertas">("conteo");
+  const [mostrarEditorOfertasManual, setMostrarEditorOfertasManual] = useState<boolean>(false);
+  const nuevoInventarioRef = useRef<HTMLDivElement | null>(null);
   const [cargando, setCargando] = useState<boolean>(false);
   const [mensajeExito, setMensajeExito] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -318,54 +327,70 @@ export function ConsolaInventarioRosas({
     [ultimoCorte?.fechaCorte]
   );
 
-  const stockPorColorUltimoCorte = useMemo(() => {
-    const mapa = new Map<string, number>();
-    const raw = ultimoCorte?.resumenColores ?? {};
-    for (const [k, v] of Object.entries(raw)) {
-      const kLow = k.trim().toLowerCase();
-      if (kLow === "girasol" || kLow === "girasoles" || kLow.startsWith("orquidea_")) continue;
-      const clave = normalizarClaveColorRosaPersonalizacion(k);
-      const cant = Math.max(0, Math.round(Number(v) || 0));
-      if (!clave || cant <= 0) continue;
-      mapa.set(clave, (mapa.get(clave) ?? 0) + cant);
+  useEffect(() => {
+    if (fotosActuales.length === 0 && pasoNuevoInventario !== "conteo") {
+      setPasoNuevoInventario("conteo");
     }
-    return mapa;
-  }, [ultimoCorte?.resumenColores]);
+  }, [fotosActuales.length, pasoNuevoInventario]);
 
-  const stockGirasolesUltimoCorte = useMemo(() => {
-    if (consolidadoUltimoCorte && consolidadoUltimoCorte.totalGirasoles > 0) {
-      return consolidadoUltimoCorte.totalGirasoles;
-    }
-    const raw = ultimoCorte?.resumenColores ?? {};
-    return Math.max(0, Math.round(Number(raw.girasol ?? raw.girasoles ?? 0) || 0));
-  }, [consolidadoUltimoCorte, ultimoCorte?.resumenColores]);
-
-  const stockOrquideasPorColorUltimoCorte = useMemo(() => {
-    const mapa = new Map<string, number>();
-    if (consolidadoUltimoCorte) {
-      for (const item of consolidadoUltimoCorte.resumenVariedades) {
-        if (item.tipoFlor !== "orquidea") continue;
-        const cl = normalizarColorOrquideaClave(item.colorClave);
-        const unid = Math.max(0, Math.round(Number(item.numeroFlores ?? item.cantidad) || 0));
-        if (cl && unid > 0) {
-          mapa.set(cl, (mapa.get(cl) ?? 0) + unid);
-        }
-      }
-    }
-    if (mapa.size === 0) {
-      const raw = ultimoCorte?.resumenColores ?? {};
+  const calcularStockVisual = useCallback(
+    (
+      resumenColoresRaw: Record<string, number> | undefined,
+      consolidadoRef: ReturnType<typeof consolidarVariedadesDesdeFotos> | null
+    ) => {
+      const stockPorColor = new Map<string, number>();
+      const raw = resumenColoresRaw ?? {};
       for (const [k, v] of Object.entries(raw)) {
         const kLow = k.trim().toLowerCase();
-        if (!kLow.startsWith("orquidea_")) continue;
-        const cl = normalizarColorOrquideaClave(kLow.slice(9));
-        const unid = Math.max(0, Math.round(Number(v) || 0));
-        if (cl && unid > 0) {
-          mapa.set(cl, (mapa.get(cl) ?? 0) + unid);
+        if (kLow === "girasol" || kLow === "girasoles" || kLow.startsWith("orquidea_")) continue;
+        const clave = normalizarClaveColorRosaPersonalizacion(k);
+        const cant = Math.max(0, Math.round(Number(v) || 0));
+        if (!clave || cant <= 0) continue;
+        stockPorColor.set(clave, (stockPorColor.get(clave) ?? 0) + cant);
+      }
+
+      const stockGirasoles =
+        consolidadoRef && consolidadoRef.totalGirasoles > 0
+          ? consolidadoRef.totalGirasoles
+          : Math.max(0, Math.round(Number(raw.girasol ?? raw.girasoles ?? 0) || 0));
+
+      const stockOrquideas = new Map<string, number>();
+      if (consolidadoRef) {
+        for (const item of consolidadoRef.resumenVariedades) {
+          if (item.tipoFlor !== "orquidea") continue;
+          const cl = normalizarColorOrquideaClave(item.colorClave);
+          const unid = Math.max(0, Math.round(Number(item.numeroFlores ?? item.cantidad) || 0));
+          if (cl && unid > 0) {
+            stockOrquideas.set(cl, (stockOrquideas.get(cl) ?? 0) + unid);
+          }
         }
       }
-    }
-    return mapa;
-  }, [consolidadoUltimoCorte, ultimoCorte?.resumenColores]);
+      if (stockOrquideas.size === 0) {
+        for (const [k, v] of Object.entries(raw)) {
+          const kLow = k.trim().toLowerCase();
+          if (!kLow.startsWith("orquidea_")) continue;
+          const cl = normalizarColorOrquideaClave(kLow.slice(9));
+          const unid = Math.max(0, Math.round(Number(v) || 0));
+          if (cl && unid > 0) {
+            stockOrquideas.set(cl, (stockOrquideas.get(cl) ?? 0) + unid);
+          }
+        }
+      }
+
+      return { stockPorColor, stockGirasoles, stockOrquideas };
+    },
+    []
+  );
+
+  const stockUltimoCorte = useMemo(
+    () => calcularStockVisual(ultimoCorte?.resumenColores, consolidadoUltimoCorte),
+    [calcularStockVisual, ultimoCorte?.resumenColores, consolidadoUltimoCorte]
+  );
+
+  const stockEnCurso = useMemo(
+    () => calcularStockVisual(consolidadoEnCurso.resumenColores, consolidadoEnCurso),
+    [calcularStockVisual, consolidadoEnCurso]
+  );
 
   const obtenerEtiquetaClaveOferta = useCallback(
     (clave: string): string => {
@@ -421,10 +446,30 @@ export function ConsolaInventarioRosas({
     }));
   };
 
-  const handleGuardarOfertaColores = async () => {
+  const handleGuardarOfertaColores = async (desactivarTodas = false) => {
     setGuardandoOferta(true);
     setMensajeOfertaOk(null);
     setErrorOfertaMsg(null);
+
+    if (desactivarTodas) {
+      const resDes = await guardarColoresOfertaInventarioAction({
+        negocio: negNorm,
+        activo: false,
+        porcentajeDescuento: 10,
+        colores: [],
+        descuentosPorColor: {},
+      });
+      setGuardandoOferta(false);
+      if (!resDes.ok) {
+        setErrorOfertaMsg(resDes.error);
+        return;
+      }
+      setOfertaActiva(false);
+      setDescuentosOfertaPorClave({});
+      setMensajeOfertaOk("Tienda actualizada sin colores ni flores en oferta.");
+      return;
+    }
+
     const descuentosLimpios: Record<string, number> = {};
     for (const [k, v] of Object.entries(descuentosOfertaPorClave)) {
       const cl = normalizarClaveOfertaInventario(k);
@@ -808,14 +853,52 @@ export function ConsolaInventarioRosas({
     setInlineCantidad(1);
   };
 
-  const handleGuardarInventario = async () => {
+  const handleIrAPasoOfertas = () => {
+    if (fotosActuales.length === 0) {
+      setErrorMsg("Adjunta al menos una foto o agrega flores manualmente para continuar.");
+      return;
+    }
+    setErrorMsg(null);
+    setErrorOfertaMsg(null);
+    setMensajeOfertaOk(null);
+    setMostrarEditorOfertasManual(false);
+    setPasoNuevoInventario("ofertas");
+    if (typeof window !== "undefined") {
+      window.setTimeout(() => {
+        nuevoInventarioRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 40);
+    }
+  };
+
+  const handleFinalizarInventario = async (modoOferta: "con_ofertas" | "sin_ofertas") => {
     if (fotosActuales.length === 0) {
       setErrorMsg("Adjunta al menos una foto o agrega paquetes manualmente.");
       return;
     }
+
+    const descuentosLimpios: Record<string, number> = {};
+    if (modoOferta === "con_ofertas") {
+      for (const [k, v] of Object.entries(descuentosOfertaPorClave)) {
+        const cl = normalizarClaveOfertaInventario(k);
+        const num = Math.round(Math.min(80, Math.max(0, Number(v) || 0)) * 100) / 100;
+        if (cl && num > 0) {
+          descuentosLimpios[cl] = num;
+        }
+      }
+      if (Object.keys(descuentosLimpios).length === 0) {
+        setErrorOfertaMsg(
+          'Selecciona al menos un color o flor en oferta, o pulsa "Sin ofertas" para publicar sin descuentos.'
+        );
+        return;
+      }
+    }
+
     setGuardando(true);
+    setModoGuardadoFinal(modoOferta);
     setErrorMsg(null);
+    setErrorOfertaMsg(null);
     setMensajeExito(null);
+    setMensajeOfertaOk(null);
 
     const fotosNormalizadas = fotosActuales.map((f) => {
       const items =
@@ -829,6 +912,16 @@ export function ConsolaInventarioRosas({
       };
     });
 
+    const resumenPublicacion = `${consolidadoEnCurso.totalPaquetes} paq. rosas${
+      consolidadoEnCurso.totalGirasoles > 0
+        ? `, ${consolidadoEnCurso.totalGirasoles} girasoles`
+        : ""
+    }${
+      consolidadoEnCurso.totalFloresOrquidea > 0
+        ? `, ${consolidadoEnCurso.totalFloresOrquidea} orquídeas`
+        : ""
+    }`;
+
     const res = await guardarCorteInventarioRosasAction({
       negocio: negNorm,
       resumenColores: consolidadoEnCurso.resumenColores,
@@ -836,8 +929,9 @@ export function ConsolaInventarioRosas({
       observaciones,
     });
 
-    setGuardando(false);
     if (!res.ok) {
+      setGuardando(false);
+      setModoGuardadoFinal(null);
       setErrorMsg(res.error);
       return;
     }
@@ -845,12 +939,6 @@ export function ConsolaInventarioRosas({
     const nuevoHistorial = [res.corte, ...historial.filter((h) => h.id !== res.corte.id)];
     setUltimoCorte(res.corte);
     setHistorial(nuevoHistorial);
-    setFotosActuales([]);
-    setObservaciones("");
-    setMostrarPanelManual(false);
-    setMensajeExito(
-      `Inventario publicado: ${formatearFechaCorteInventario(res.corte.fechaCorte)} (${consolidadoEnCurso.totalPaquetes} paq. rosas${consolidadoEnCurso.totalGirasoles > 0 ? `, ${consolidadoEnCurso.totalGirasoles} girasoles` : ""}${consolidadoEnCurso.totalFloresOrquidea > 0 ? `, ${consolidadoEnCurso.totalFloresOrquidea} orquídeas` : ""}).`
-    );
 
     try {
       localStorage.setItem(
@@ -861,6 +949,43 @@ export function ConsolaInventarioRosas({
     } catch {
       // Ignorar
     }
+
+    // Paso de cierre: registrar/actualizar ofertas o actualizar sin ofertas
+    const listaClaves = Object.keys(descuentosLimpios);
+    const primerPct = listaClaves.length > 0 ? descuentosLimpios[listaClaves[0]!] ?? 10 : 10;
+    const resOferta = await guardarColoresOfertaInventarioAction({
+      negocio: negNorm,
+      activo: modoOferta === "con_ofertas",
+      porcentajeDescuento: primerPct,
+      colores: modoOferta === "con_ofertas" ? listaClaves : [],
+      descuentosPorColor: modoOferta === "con_ofertas" ? descuentosLimpios : {},
+    });
+
+    setGuardando(false);
+    setModoGuardadoFinal(null);
+    setFotosActuales([]);
+    setObservaciones("");
+    setMostrarPanelManual(false);
+    setPasoNuevoInventario("conteo");
+
+    if (!resOferta.ok) {
+      setMensajeExito(
+        `Inventario publicado (${resumenPublicacion}), pero no se pudieron actualizar las ofertas.`
+      );
+      setErrorOfertaMsg(resOferta.error);
+      setMostrarEditorOfertasManual(true);
+      return;
+    }
+
+    setOfertaActiva(resOferta.oferta.activo);
+    setDescuentosOfertaPorClave(
+      modoOferta === "con_ofertas" ? resOferta.oferta.descuentosPorColor || descuentosLimpios : {}
+    );
+    setMensajeExito(
+      modoOferta === "con_ofertas"
+        ? `Inventario publicado (${resumenPublicacion}) con ${listaClaves.length} oferta(s) activas en tienda.`
+        : `Inventario publicado (${resumenPublicacion}) y tienda actualizada sin ofertas.`
+    );
   };
 
   const columnasHistorial = useMemo<ColumnaDataGrid<CorteInventarioRosas>[]>(
@@ -986,6 +1111,478 @@ export function ConsolaInventarioRosas({
     [catalogoVariedades, inlineColor]
   );
 
+  const hayAnalisisEnCurso = useMemo(
+    () => Object.values(analizandoFotoIds).some(Boolean),
+    [analizandoFotoIds]
+  );
+
+  const renderSelectorOfertas = (
+    stockRef: {
+      stockPorColor: Map<string, number>;
+      stockGirasoles: number;
+      stockOrquideas: Map<string, number>;
+    },
+    opciones: { tieneReferenciaStock: boolean; esPasoCierre: boolean }
+  ) => {
+    const obtenerStockClaveOferta = (clave: string): number => {
+      if (clave === "girasol") return stockRef.stockGirasoles;
+      if (clave.startsWith("orquidea_")) {
+        return stockRef.stockOrquideas.get(normalizarColorOrquideaClave(clave.slice(9))) ?? 0;
+      }
+      return stockRef.stockPorColor.get(normalizarClaveColorRosaPersonalizacion(clave)) ?? 0;
+    };
+
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: "11px" }}>
+        {/* 1. Rosas por color */}
+        <div>
+          <span
+            style={{
+              display: "block",
+              fontSize: "0.73rem",
+              fontWeight: 700,
+              color: "var(--ct-57524c, #57524C)",
+              marginBottom: "6px",
+            }}
+          >
+            🌹 Rosas en oferta (toca para activar y ajusta el % abajo):
+          </span>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "7px" }}>
+            {[...categoriasColores]
+              .sort((a, b) => {
+                const sa = stockRef.stockPorColor.get(normalizarClaveColorRosaPersonalizacion(a.clave)) ?? 0;
+                const sb = stockRef.stockPorColor.get(normalizarClaveColorRosaPersonalizacion(b.clave)) ?? 0;
+                if ((sa > 0) !== (sb > 0)) return sa > 0 ? -1 : 1;
+                return 0;
+              })
+              .map((col) => {
+                const claveNorm = normalizarClaveColorRosaPersonalizacion(col.clave);
+                const enStockCant = stockRef.stockPorColor.get(claveNorm) ?? 0;
+                const pctIndiv = descuentosOfertaPorClave[claveNorm] ?? 0;
+                const seleccionado = pctIndiv > 0;
+                return (
+                  <button
+                    key={col.clave}
+                    type="button"
+                    onClick={() => toggleColorOferta(claveNorm)}
+                    aria-pressed={seleccionado}
+                    title={
+                      enStockCant > 0
+                        ? `${col.etiqueta} (${enStockCant} paq. en inventario) — clic para ${seleccionado ? "quitar de" : "marcar en"} oferta`
+                        : `${col.etiqueta} (sin stock en este conteo)`
+                    }
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      padding: "6px 11px",
+                      borderRadius: "999px",
+                      border: seleccionado
+                        ? "2px solid #9D174D"
+                        : enStockCant > 0
+                          ? "1px solid var(--cb-ceddd3, #CEDDD3)"
+                          : "1px dashed var(--cb-d5cfc4, #D5CFC4)",
+                      background: seleccionado
+                        ? "#BE185D"
+                        : enStockCant > 0
+                          ? "var(--cf-ffffff, #FFFFFF)"
+                          : "var(--cf-faf8f5, #FAF8F5)",
+                      color: seleccionado
+                        ? "#FFFFFF"
+                        : enStockCant > 0
+                          ? "var(--ct-1f1c19, #1F1C19)"
+                          : "var(--ct-847d74, #847D74)",
+                      fontSize: "0.75rem",
+                      fontWeight: seleccionado ? 700 : 600,
+                      cursor: "pointer",
+                      opacity: !seleccionado && opciones.tieneReferenciaStock && enStockCant === 0 ? 0.72 : 1,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: "11px",
+                        height: "11px",
+                        borderRadius: "999px",
+                        background: col.colorHex,
+                        border: seleccionado
+                          ? "1.5px solid var(--cb-ffffff, #FFFFFF)"
+                          : "1px solid var(--cb-000000-a200, rgba(0,0,0,0.2))",
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span>{col.etiqueta}</span>
+                    {enStockCant > 0 && (
+                      <span
+                        style={{
+                          fontSize: "0.68rem",
+                          color: seleccionado ? "#FCE7F3" : "var(--ct-2b4a36, #2B4A36)",
+                          fontWeight: 700,
+                        }}
+                      >
+                        ({enStockCant} paq.)
+                      </span>
+                    )}
+                    {seleccionado && (
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "2px",
+                          padding: "1px 6px",
+                          borderRadius: "999px",
+                          background: "var(--cf-ffffff, #FFFFFF)",
+                          color: "var(--ct-9d174d, #9D174D)",
+                          fontSize: "0.65rem",
+                          fontWeight: 800,
+                        }}
+                      >
+                        -{pctIndiv}%
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+          </div>
+        </div>
+
+        {/* 2. Girasoles y 3. Orquídeas (5 colores) en oferta */}
+        <div>
+          <span
+            style={{
+              display: "block",
+              fontSize: "0.73rem",
+              fontWeight: 700,
+              color: "var(--ct-57524c, #57524C)",
+              marginBottom: "6px",
+            }}
+          >
+            🌻 Girasoles y 🌺 Orquídeas en oferta:
+          </span>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "7px" }}>
+            {(() => {
+              const pctGir = descuentosOfertaPorClave.girasol ?? 0;
+              const selGir = pctGir > 0;
+              return (
+                <button
+                  type="button"
+                  onClick={() => toggleColorOferta("girasol")}
+                  aria-pressed={selGir}
+                  title={
+                    stockRef.stockGirasoles > 0
+                      ? `Girasoles (${stockRef.stockGirasoles} unid. en inventario)`
+                      : "Girasoles (sin stock en este conteo)"
+                  }
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    padding: "6px 11px",
+                    borderRadius: "999px",
+                    border: selGir
+                      ? "2px solid #9D174D"
+                      : stockRef.stockGirasoles > 0
+                        ? "1px solid #FDE047"
+                        : "1px dashed var(--cb-d5cfc4, #D5CFC4)",
+                    background: selGir
+                      ? "#BE185D"
+                      : stockRef.stockGirasoles > 0
+                        ? "var(--cf-fefce8, #FEFCE8)"
+                        : "var(--cf-faf8f5, #FAF8F5)",
+                    color: selGir
+                      ? "#FFFFFF"
+                      : stockRef.stockGirasoles > 0
+                        ? "var(--ct-854d0e, #854D0E)"
+                        : "var(--ct-847d74, #847D74)",
+                    fontSize: "0.75rem",
+                    fontWeight: selGir ? 700 : 600,
+                    cursor: "pointer",
+                    opacity: !selGir && opciones.tieneReferenciaStock && stockRef.stockGirasoles === 0 ? 0.78 : 1,
+                  }}
+                >
+                  <span>🌻</span>
+                  <span>Girasoles</span>
+                  {stockRef.stockGirasoles > 0 && (
+                    <span
+                      style={{
+                        fontSize: "0.68rem",
+                        color: selGir ? "#FCE7F3" : "var(--ct-854d0e, #854D0E)",
+                        fontWeight: 700,
+                      }}
+                    >
+                      ({stockRef.stockGirasoles} unid.)
+                    </span>
+                  )}
+                  {selGir && (
+                    <span
+                      style={{
+                        padding: "1px 6px",
+                        borderRadius: "999px",
+                        background: "var(--cf-ffffff, #FFFFFF)",
+                        color: "var(--ct-9d174d, #9D174D)",
+                        fontSize: "0.65rem",
+                        fontWeight: 800,
+                      }}
+                    >
+                      -{pctGir}%
+                    </span>
+                  )}
+                </button>
+              );
+            })()}
+
+            {COLORES_ORQUIDEA_CYMBIDIUM.map((orq) => {
+              const claveOrq = `orquidea_${orq.clave}`;
+              const stockOrq = stockRef.stockOrquideas.get(orq.clave) ?? 0;
+              const pctOrq = descuentosOfertaPorClave[claveOrq] ?? 0;
+              const selOrq = pctOrq > 0;
+              return (
+                <button
+                  key={claveOrq}
+                  type="button"
+                  onClick={() => toggleColorOferta(claveOrq)}
+                  aria-pressed={selOrq}
+                  title={
+                    stockOrq > 0
+                      ? `${orq.etiqueta} (${stockOrq} orquídeas en inventario)`
+                      : `${orq.etiqueta} (sin stock en este conteo)`
+                  }
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    padding: "6px 11px",
+                    borderRadius: "999px",
+                    border: selOrq
+                      ? "2px solid #9D174D"
+                      : stockOrq > 0
+                        ? "1px solid var(--cb-d8b4fe, #D8B4FE)"
+                        : "1px dashed var(--cb-d5cfc4, #D5CFC4)",
+                    background: selOrq
+                      ? "#BE185D"
+                      : stockOrq > 0
+                        ? "var(--cf-faf5ff, #FAF5FF)"
+                        : "var(--cf-faf8f5, #FAF8F5)",
+                    color: selOrq
+                      ? "#FFFFFF"
+                      : stockOrq > 0
+                        ? "var(--ct-581c87, #581C87)"
+                        : "var(--ct-847d74, #847D74)",
+                    fontSize: "0.75rem",
+                    fontWeight: selOrq ? 700 : 600,
+                    cursor: "pointer",
+                    opacity: !selOrq && opciones.tieneReferenciaStock && stockOrq === 0 ? 0.78 : 1,
+                  }}
+                >
+                  <span
+                    style={{
+                      width: "11px",
+                      height: "11px",
+                      borderRadius: "999px",
+                      background: orq.colorHex,
+                      border: selOrq
+                        ? "1.5px solid var(--cb-ffffff, #FFFFFF)"
+                        : "1px solid var(--cb-000000-a220, rgba(0,0,0,0.22))",
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span>{orq.etiqueta}</span>
+                  {stockOrq > 0 && (
+                    <span
+                      style={{
+                        fontSize: "0.68rem",
+                        color: selOrq ? "#FCE7F3" : "var(--ct-6b21a8, #6B21A8)",
+                        fontWeight: 700,
+                      }}
+                    >
+                      ({stockOrq} unid.)
+                    </span>
+                  )}
+                  {selOrq && (
+                    <span
+                      style={{
+                        padding: "1px 6px",
+                        borderRadius: "999px",
+                        background: "var(--cf-ffffff, #FFFFFF)",
+                        color: "var(--ct-9d174d, #9D174D)",
+                        fontSize: "0.65rem",
+                        fontWeight: 800,
+                      }}
+                    >
+                      -{pctOrq}%
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Editor individual de % de descuento por cada color o flor seleccionado */}
+        {clavesOfertaActivas.length > 0 && (
+          <div
+            style={{
+              padding: "10px 12px",
+              borderRadius: "10px",
+              background: "var(--cf-fdf2f8, #FDF2F8)",
+              border: "1px solid var(--cb-fbcfe8, #FBCFE8)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "8px",
+            }}
+          >
+            <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "var(--ct-9d174d, #9D174D)" }}>
+              Porcentaje de descuento por cada color / flor seleccionado:
+            </span>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(min(220px, 100%), 1fr))",
+                gap: "8px",
+              }}
+            >
+              {clavesOfertaActivas.map((clave) => {
+                const pctActual = descuentosOfertaPorClave[clave] ?? 10;
+                const etiqueta = obtenerEtiquetaClaveOferta(clave);
+                const hex = obtenerColorHexClaveOferta(clave);
+                const stockClave = obtenerStockClaveOferta(clave);
+                return (
+                  <div
+                    key={`desc-${clave}`}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "8px",
+                      padding: "6px 9px",
+                      borderRadius: "9px",
+                      background: "var(--cf-ffffff, #FFFFFF)",
+                      border: "1px solid var(--cb-f9a8d4, #F9A8D4)",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0, flexWrap: "wrap" }}>
+                      {clave === "girasol" ? (
+                        <span style={{ fontSize: "0.82rem" }}>🌻</span>
+                      ) : (
+                        <span
+                          style={{
+                            width: "11px",
+                            height: "11px",
+                            borderRadius: "999px",
+                            background: hex,
+                            border: "1px solid var(--cb-000000-a220, rgba(0,0,0,0.22))",
+                            flexShrink: 0,
+                          }}
+                        />
+                      )}
+                      <span
+                        style={{
+                          fontSize: "0.75rem",
+                          fontWeight: 700,
+                          color: "var(--ct-1f1c19, #1F1C19)",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {etiqueta}
+                      </span>
+                      {opciones.tieneReferenciaStock && stockClave === 0 && (
+                        <span
+                          style={{
+                            fontSize: "0.63rem",
+                            fontWeight: 700,
+                            padding: "1px 5px",
+                            borderRadius: "999px",
+                            background: "#FEF3C7",
+                            color: "#92400E",
+                          }}
+                        >
+                          Sin stock
+                        </span>
+                      )}
+                    </div>
+
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: "4px", flexShrink: 0 }}>
+                      <input
+                        type="number"
+                        min={1}
+                        max={80}
+                        step={1}
+                        value={pctActual}
+                        onChange={(e) => actualizarPorcentajeOfertaClave(clave, Number(e.target.value))}
+                        aria-label={`Descuento porcentaje para ${etiqueta}`}
+                        style={{
+                          width: "52px",
+                          padding: "3px 5px",
+                          borderRadius: "6px",
+                          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          background: "var(--cf-faf8f5, #FAF8F5)",
+                          fontSize: "0.78rem",
+                          fontWeight: 800,
+                          color: "var(--ct-9d174d, #9D174D)",
+                          textAlign: "center",
+                        }}
+                      />
+                      <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "var(--ct-9d174d, #9D174D)" }}>%</span>
+                      <button
+                        type="button"
+                        onClick={() => toggleColorOferta(clave)}
+                        title={`Quitar ${etiqueta} de la oferta`}
+                        aria-label={`Quitar ${etiqueta}`}
+                        style={{
+                          border: "none",
+                          background: "transparent",
+                          color: "var(--ct-9d174d, #9D174D)",
+                          cursor: "pointer",
+                          padding: "2px",
+                          display: "inline-flex",
+                        }}
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {(opciones.esPasoCierre || ofertaActiva) && clavesOfertaActivas.length > 0 && (
+          <div
+            style={{
+              fontSize: "0.73rem",
+              color: "var(--ct-2b4a36, #2B4A36)",
+              background: "var(--cf-f0fdf4, #F0FDF4)",
+              border: "1px solid var(--cb-bbf7d0, #BBF7D0)",
+              borderRadius: "8px",
+              padding: "6px 10px",
+              lineHeight: 1.4,
+            }}
+          >
+            🔥 En tienda aplicará automáticamente:{" "}
+            <strong>
+              {clavesOfertaActivas
+                .map((cl) => `${obtenerEtiquetaClaveOferta(cl)} (-${descuentosOfertaPorClave[cl]}%)`)
+                .join(", ")}
+            </strong>{" "}
+            (siempre que conste con stock en el inventario vigente).
+          </div>
+        )}
+        {mensajeOfertaOk && (
+          <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--ct-2b4a36, #2B4A36)" }}>
+            ✓ {mensajeOfertaOk}
+          </div>
+        )}
+        {errorOfertaMsg && (
+          <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--ct-991b1b, #991B1B)" }}>
+            ⚠️ {errorOfertaMsg}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
       <style>{`@media (max-width: 767px) { .eco-inv-tabs-desktop { display: none !important; } }`}</style>
@@ -1051,846 +1648,171 @@ export function ConsolaInventarioRosas({
         />
       ) : (
         <>
-          {/* ALERTA AUTOMÁTICA SI HAN PASADO > 15 HORAS SIN INVENTARIO */}
-          {vigenciaInventario.requiereAlerta && (
-            <div
-              role="alert"
-              style={{
-                padding: "12px 14px",
-                borderRadius: "12px",
-                background: "var(--cf-fffbeb, #FFFBEB)",
-                border: "1.5px solid #F59E0B",
-                color: "var(--ct-78350f, #78350F)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "12px",
-                flexWrap: "wrap",
-                boxSizing: "border-box",
-                maxWidth: "100%",
-                overflow: "hidden",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "flex-start",
-                  gap: "10px",
-                  flex: "1 1 200px",
-                  minWidth: 0,
-                  maxWidth: "100%",
-                }}
-              >
-                <AlertTriangle size={18} color="#D97706" style={{ flexShrink: 0, marginTop: "2px" }} />
-                <div
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "3px",
-                    flex: 1,
-                    minWidth: 0,
-                    overflowWrap: "anywhere",
-                    wordBreak: "break-word",
-                  }}
-                >
-                  <strong style={{ fontSize: "0.85rem", color: "var(--ct-92400e, #92400E)", lineHeight: 1.35 }}>
-                    {vigenciaInventario.horasDesdeUltimoCorte === null
-                      ? "Inventario de rosas pendiente (sin registro previo)"
-                      : `Han pasado ${vigenciaInventario.horasDesdeUltimoCorte}h desde el último inventario (límite ${vigenciaInventario.horasLimite}h)`}
-                  </strong>
-                  <span style={{ fontSize: "0.76rem", color: "var(--ct-78350f, #78350F)", lineHeight: 1.4 }}>
-                    Registra un nuevo conteo de bonches hoy para que la tienda muestre los colores disponibles en tiempo real.
-                  </span>
-                  {mensajeAlertaEquipo && (
-                    <span style={{ fontSize: "0.73rem", fontWeight: 700, color: "var(--ct-2b4a36, #2B4A36)", marginTop: "2px", lineHeight: 1.35 }}>
-                      ✓ {mensajeAlertaEquipo}
-                    </span>
-                  )}
-                  {errorAlertaEquipo && (
-                    <span style={{ fontSize: "0.73rem", fontWeight: 700, color: "var(--ct-991b1b, #991B1B)", marginTop: "2px", lineHeight: 1.35 }}>
-                      ⚠ {errorAlertaEquipo}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => void handleAlertarEquipoAhora()}
-                disabled={enviandoAlertaEquipo}
-                title="Enviar notificación Push y alerta en campana a todo el equipo"
-                aria-label="Notificar equipo"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "6px",
-                  padding: "7px 12px",
-                  borderRadius: "9px",
-                  border: "1px solid #D97706",
-                  background: "var(--cf-ffffff, #FFFFFF)",
-                  color: "var(--ct-92400e, #92400E)",
-                  fontSize: "0.76rem",
-                  fontWeight: 700,
-                  cursor: enviandoAlertaEquipo ? "wait" : "pointer",
-                  whiteSpace: "nowrap",
-                  flexShrink: 0,
-                }}
-              >
-                {enviandoAlertaEquipo ? <Loader2 size={14} /> : <Bell size={14} />}
-                <span>Notificar equipo</span>
-              </button>
-            </div>
-          )}
-
-          {/* CABECERA SOBRIA DEL ÚLTIMO INVENTARIO REALIZADO */}
+          {/* 1. PRIMERO AL INGRESAR: CREAR NUEVO INVENTARIO (MANUAL O CON FOTOS + EDICIÓN MANUAL) -> CIERRE CON/SIN OFERTAS */}
           <div
+            ref={nuevoInventarioRef}
             style={{
-              padding: "14px 16px",
-              borderRadius: "12px",
               background: "var(--cf-ffffff, #FFFFFF)",
-              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-              borderLeft: "3px solid #2F4737",
-              color: "var(--ct-1f1c19, #1F1C19)",
+              border:
+                pasoNuevoInventario === "ofertas"
+                  ? "1.5px solid var(--cb-fbcfe8, #FBCFE8)"
+                  : "1.5px solid var(--cb-ceddd3, #CEDDD3)",
+              borderLeft:
+                pasoNuevoInventario === "ofertas" ? "4px solid #BE185D" : "4px solid #2F4737",
+              borderRadius: "12px",
+              padding: "16px 18px",
               display: "flex",
               flexDirection: "column",
-              gap: "10px",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: "12px",
-                flexWrap: "wrap",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
-                <div
-                  style={{
-                    width: "34px",
-                    height: "34px",
-                    borderRadius: "8px",
-                    background: "var(--cf-f6f4f0, #F6F4F0)",
-                    border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: "var(--ct-2f4737, #2F4737)",
-                    flexShrink: 0,
-                  }}
-                >
-                  <Flower2 size={17} />
-                </div>
-                <div style={{ minWidth: 0 }}>
-                  <div
-                    style={{
-                      fontSize: "0.68rem",
-                      textTransform: "uppercase",
-                      letterSpacing: "0.07em",
-                      color: "var(--ct-847d74, #847D74)",
-                      fontWeight: 600,
-                    }}
-                  >
-                    Último inventario en tienda
-                  </div>
-                  <div style={{ fontSize: "0.88rem", fontWeight: 600, marginTop: "2px", color: "var(--ct-1f1c19, #1F1C19)", lineHeight: 1.35 }}>
-                    {ultimoCorte ? (
-                      <>
-                        <span style={{ color: "var(--ct-2f4737, #2F4737)" }}>
-                          {formatearFechaCorteInventario(ultimoCorte.fechaCorte)}
-                        </span>
-                        {" · "}
-                        <span>
-                          {formatearTextoConsolidadoVariedades(ultimoCorte, catalogoVariedades)}
-                        </span>
-                      </>
-                    ) : (
-                      <span style={{ color: "var(--ct-6e6861, #6E6861)", fontWeight: 500 }}>
-                        Aún no se ha registrado un corte de inventario fotográfico
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ display: "flex", alignItems: "center", gap: "7px", flexWrap: "wrap" }}>
-                {ultimoCorte && (
-                  <div
-                    style={{
-                      padding: "4px 10px",
-                      borderRadius: "999px",
-                      background: "var(--cf-f2f6f3, #F2F6F3)",
-                      border: "1px solid var(--cb-ceddd3, #CEDDD3)",
-                      color: "var(--ct-2b4a36, #2B4A36)",
-                      fontSize: "0.76rem",
-                      fontWeight: 600,
-                    }}
-                  >
-                    Rosas:{" "}
-                    {consolidadoUltimoCorte && consolidadoUltimoCorte.totalPaquetes > 0
-                      ? consolidadoUltimoCorte.totalPaquetes
-                      : ultimoCorte.totalPaquetes}{" "}
-                    paq.
-                  </div>
-                )}
-                {consolidadoUltimoCorte && consolidadoUltimoCorte.totalGirasoles > 0 && (
-                  <div
-                    style={{
-                      padding: "4px 10px",
-                      borderRadius: "999px",
-                      background: "var(--cf-fefce8, #FEFCE8)",
-                      border: "1px solid #FDE047",
-                      color: "var(--ct-854d0e, #854D0E)",
-                      fontSize: "0.76rem",
-                      fontWeight: 600,
-                    }}
-                  >
-                    🌻 Girasoles: {consolidadoUltimoCorte.totalGirasoles} unid.
-                  </div>
-                )}
-                {consolidadoUltimoCorte && consolidadoUltimoCorte.totalFloresOrquidea > 0 && (
-                  <div
-                    style={{
-                      padding: "4px 10px",
-                      borderRadius: "999px",
-                      background: "var(--cf-faf5ff, #FAF5FF)",
-                      border: "1px solid var(--cb-e9d5ff, #E9D5FF)",
-                      color: "var(--ct-6b21a8, #6B21A8)",
-                      fontSize: "0.76rem",
-                      fontWeight: 600,
-                    }}
-                  >
-                    🌺 Orquídeas: {consolidadoUltimoCorte.totalFloresOrquidea} unid.
-                  </div>
-                )}
-                <button
-                  type="button"
-                  className="btn-responsive-accion"
-                  onClick={() => void recargar()}
-                  title="Actualizar último inventario"
-                  aria-label="Actualizar"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "5px",
-                    padding: "6px 11px",
-                    borderRadius: "8px",
-                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                    background: "var(--cf-ffffff, #FFFFFF)",
-                    color: "var(--ct-221e1b, #221E1B)",
-                    fontSize: "0.76rem",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  {cargando ? <Loader2 size={13} /> : <RefreshCw size={13} />}
-                  <span className="btn-texto-responsive">Actualizar</span>
-                </button>
-              </div>
-            </div>
-
-            {ultimoCorte && consolidadoUltimoCorte && (
-              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center", paddingTop: "8px", borderTop: "1px solid var(--cb-f1eee8, #F1EEE8)" }}>
-                {consolidadoUltimoCorte.resumenVariedades.map((item, idx) => {
-                  const colInfo =
-                    item.tipoFlor === "orquidea"
-                      ? COLORES_ORQUIDEA_CYMBIDIUM.find((c) => c.clave === item.colorClave)
-                      : item.tipoFlor === "girasol"
-                        ? { colorHex: "#EAB308" }
-                        : categoriasColores.find((c) => c.clave === item.colorClave);
-                  return (
-                    <span
-                      key={`${item.tipoFlor}-${item.colorClave}-${item.variedadNombre}-${idx}`}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "5px",
-                        padding: "3px 9px",
-                        borderRadius: "999px",
-                        background:
-                          item.tipoFlor === "girasol"
-                            ? "var(--cf-fefce8, #FEFCE8)"
-                            : item.tipoFlor === "orquidea"
-                              ? "var(--cf-faf5ff, #FAF5FF)"
-                              : "var(--cf-f8f7f4, #F8F7F4)",
-                        border:
-                          item.tipoFlor === "girasol"
-                            ? "1px solid #FDE047"
-                            : item.tipoFlor === "orquidea"
-                              ? "1px solid var(--cb-e9d5ff, #E9D5FF)"
-                              : "1px solid var(--cb-e6e2da, #E6E2DA)",
-                        color: "var(--ct-2e2a26, #2E2A26)",
-                        fontSize: "0.74rem",
-                        fontWeight: 500,
-                      }}
-                    >
-                      {item.imagenUrl ? (
-                        <img
-                          src={item.imagenUrl}
-                          alt={item.variedadNombre}
-                          style={{
-                            width: "16px",
-                            height: "16px",
-                            borderRadius: "50%",
-                            objectFit: "cover",
-                            border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                          }}
-                        />
-                      ) : (
-                        <span
-                          style={{
-                            width: "8px",
-                            height: "8px",
-                            borderRadius: "50%",
-                            background: colInfo?.colorHex ?? "#847D74",
-                            border: "1px solid var(--cb-000000-a180, rgba(0,0,0,0.18))",
-                          }}
-                        />
-                      )}
-                      {item.tipoFlor === "orquidea"
-                        ? `${item.numeroFlores ?? item.cantidad} ${item.variedadNombre}`
-                        : item.tipoFlor === "girasol"
-                          ? `${item.cantidad} Girasoles`
-                          : `${item.cantidad} ${item.variedadNombre}`}
-                    </span>
-                  );
-                })}
-                <span style={{ fontSize: "0.72rem", color: "var(--ct-847d74, #847D74)", marginLeft: "4px" }}>
-                  <Clock size={11} style={{ verticalAlign: "middle", marginRight: "4px" }} />
-                  Registrado por {ultimoCorte.registradoNombre}
-                </span>
-              </div>
-            )}
-          </div>
-
-          {/* PANEL DE COLORES Y FLORES EN OFERTA CON % INDIVIDUAL POR COLOR/FLOR */}
-          <div
-            style={{
-              padding: "14px 16px",
-              borderRadius: "12px",
-              background: "var(--cf-ffffff, #FFFFFF)",
-              border: ofertaActiva && clavesOfertaActivas.length > 0 ? "1.5px solid var(--cb-fbcfe8, #FBCFE8)" : "1px solid var(--cb-e6e2da, #E6E2DA)",
-              borderLeft: ofertaActiva && clavesOfertaActivas.length > 0 ? "3px solid #BE185D" : "3px solid var(--cb-d5cfc4, #D5CFC4)",
-              display: "flex",
-              flexDirection: "column",
-              gap: "12px",
+              gap: "14px",
               boxSizing: "border-box",
               maxWidth: "100%",
             }}
           >
+            {/* Cabecera del flujo Nuevo Inventario + indicador de pasos */}
             <div
               style={{
                 display: "flex",
-                alignItems: "center",
                 justifyContent: "space-between",
+                alignItems: "center",
                 gap: "10px",
                 flexWrap: "wrap",
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: "9px", minWidth: 0, flex: "1 1 220px" }}>
-                <div
-                  style={{
-                    width: "32px",
-                    height: "32px",
-                    borderRadius: "8px",
-                    background: ofertaActiva ? "var(--cf-fdf2f8, #FDF2F8)" : "var(--cf-f6f4f0, #F6F4F0)",
-                    border: ofertaActiva ? "1px solid var(--cb-fbcfe8, #FBCFE8)" : "1px solid var(--cb-e6e2da, #E6E2DA)",
-                    color: ofertaActiva ? "var(--ct-be185d, #BE185D)" : "var(--ct-57524c, #57524C)",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    flexShrink: 0,
-                  }}
-                >
-                  <Tag size={15} />
-                </div>
-                <div style={{ minWidth: 0 }}>
-                  <strong style={{ display: "block", fontSize: "0.86rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
-                    Colores y Flores en Oferta en Tienda
-                  </strong>
-                  <span style={{ fontSize: "0.73rem", color: "var(--ct-6e6861, #6E6861)", lineHeight: 1.38 }}>
-                    Define un porcentaje de descuento por cada color de rosa, girasoles u orquídeas. Al elegirlos en la tienda, el descuento se aplica automáticamente.
-                  </span>
-                </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "2px", minWidth: 0 }}>
+                <h2 style={{ margin: 0, fontSize: "0.96rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
+                  {pasoNuevoInventario === "ofertas"
+                    ? "Paso 2 · Registrar o Actualizar Ofertas"
+                    : "Nuevo Inventario"}
+                </h2>
+                <span style={{ fontSize: "0.75rem", color: "var(--ct-6e6861, #6E6861)", lineHeight: 1.35 }}>
+                  {pasoNuevoInventario === "ofertas"
+                    ? "Elige los colores o flores con descuento para este nuevo inventario, o publícalo sin ofertas."
+                    : "Elige cómo registrar el conteo de hoy: subiendo fotos (con IA + edición manual) o ingresando manualmente."}
+                </span>
               </div>
 
-              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", flexShrink: 0 }}>
-                <label
+              {(fotosActuales.length > 0 || mostrarPanelManual) && (
+                <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "4px",
+                      padding: "4px 10px",
+                      borderRadius: "999px",
+                      background: pasoNuevoInventario === "conteo" ? "#2F4737" : "var(--cf-f2f6f3, #F2F6F3)",
+                      color: pasoNuevoInventario === "conteo" ? "#FFFFFF" : "var(--ct-2b4a36, #2B4A36)",
+                      border: "1px solid var(--cb-ceddd3, #CEDDD3)",
+                      fontSize: "0.71rem",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {pasoNuevoInventario === "ofertas" && <Check size={11} />}
+                    <span>1. Conteo</span>
+                  </span>
+                  <ArrowRight size={12} color="#847D74" />
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "4px",
+                      padding: "4px 10px",
+                      borderRadius: "999px",
+                      background: pasoNuevoInventario === "ofertas" ? "#BE185D" : "var(--cf-f8f7f4, #F8F7F4)",
+                      color: pasoNuevoInventario === "ofertas" ? "#FFFFFF" : "var(--ct-6e6861, #6E6861)",
+                      border:
+                        pasoNuevoInventario === "ofertas"
+                          ? "1px solid #9D174D"
+                          : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                      fontSize: "0.71rem",
+                      fontWeight: 700,
+                    }}
+                  >
+                    <Tag size={11} />
+                    <span>2. Ofertas</span>
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Aviso compacto si han pasado > 15 horas sin inventario (no desplaza las opciones de creación) */}
+            {vigenciaInventario.requiereAlerta && pasoNuevoInventario === "conteo" && (
+              <div
+                role="alert"
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "10px",
+                  background: "var(--cf-fffbeb, #FFFBEB)",
+                  border: "1px solid #F59E0B",
+                  color: "var(--ct-78350f, #78350F)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "10px",
+                  flexWrap: "wrap",
+                  boxSizing: "border-box",
+                  maxWidth: "100%",
+                  overflow: "hidden",
+                }}
+              >
+                <div
                   style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "7px",
-                    padding: "6px 11px",
-                    borderRadius: "999px",
-                    background: ofertaActiva ? "var(--cf-fdf2f8, #FDF2F8)" : "var(--cf-f4f2ee, #F4F2EE)",
-                    border: ofertaActiva ? "1px solid var(--cb-fbcfe8, #FBCFE8)" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                    color: ofertaActiva ? "var(--ct-9d174d, #9D174D)" : "var(--ct-57524c, #57524C)",
-                    fontSize: "0.75rem",
-                    fontWeight: 700,
-                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: "8px",
+                    flex: "1 1 200px",
+                    minWidth: 0,
                   }}
                 >
-                  <input
-                    type="checkbox"
-                    checked={ofertaActiva}
-                    onChange={(e) => {
-                      setOfertaActiva(e.target.checked);
-                      setMensajeOfertaOk(null);
-                      setErrorOfertaMsg(null);
-                    }}
-                  />
-                  <span>{ofertaActiva ? "Oferta activa" : "Oferta inactiva"}</span>
-                </label>
+                  <AlertTriangle size={16} color="#D97706" style={{ flexShrink: 0, marginTop: "2px" }} />
+                  <div style={{ display: "flex", flexDirection: "column", gap: "2px", minWidth: 0, flex: 1 }}>
+                    <strong style={{ fontSize: "0.8rem", color: "var(--ct-92400e, #92400E)", lineHeight: 1.35 }}>
+                      {vigenciaInventario.horasDesdeUltimoCorte === null
+                        ? "Inventario pendiente (sin registro previo)"
+                        : `Han pasado ${vigenciaInventario.horasDesdeUltimoCorte}h desde el último inventario (límite ${vigenciaInventario.horasLimite}h)`}
+                    </strong>
+                    {mensajeAlertaEquipo && (
+                      <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--ct-2b4a36, #2B4A36)" }}>
+                        ✓ {mensajeAlertaEquipo}
+                      </span>
+                    )}
+                    {errorAlertaEquipo && (
+                      <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--ct-991b1b, #991B1B)" }}>
+                        ⚠ {errorAlertaEquipo}
+                      </span>
+                    )}
+                  </div>
+                </div>
 
                 <button
                   type="button"
-                  onClick={() => void handleGuardarOfertaColores()}
-                  disabled={guardandoOferta || cargandoOferta}
-                  title="Guardar descuentos por color y flor para la tienda web"
-                  aria-label="Guardar oferta"
+                  onClick={() => void handleAlertarEquipoAhora()}
+                  disabled={enviandoAlertaEquipo}
+                  title="Enviar notificación Push y alerta en campana a todo el equipo"
+                  aria-label="Notificar equipo"
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
                     gap: "6px",
-                    padding: "7px 14px",
-                    borderRadius: "9px",
-                    border: "none",
-                    background: "#2F4737",
-                    color: "#FFFFFF",
-                    fontSize: "0.77rem",
+                    padding: "6px 11px",
+                    borderRadius: "8px",
+                    border: "1px solid #D97706",
+                    background: "var(--cf-ffffff, #FFFFFF)",
+                    color: "var(--ct-92400e, #92400E)",
+                    fontSize: "0.74rem",
                     fontWeight: 700,
-                    cursor: guardandoOferta ? "wait" : "pointer",
-                    opacity: guardandoOferta ? 0.7 : 1,
+                    cursor: enviandoAlertaEquipo ? "wait" : "pointer",
+                    whiteSpace: "nowrap",
+                    flexShrink: 0,
                   }}
                 >
-                  {guardandoOferta ? <Loader2 size={14} /> : <Save size={14} />}
-                  <span>Guardar oferta</span>
+                  {enviandoAlertaEquipo ? <Loader2 size={13} /> : <Bell size={13} />}
+                  <span>Notificar equipo</span>
                 </button>
               </div>
-            </div>
+            )}
 
-            {/* 1. Rosas por color */}
-            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-              <div>
-                <span
-                  style={{
-                    display: "block",
-                    fontSize: "0.72rem",
-                    fontWeight: 700,
-                    color: "var(--ct-57524c, #57524C)",
-                    marginBottom: "6px",
-                  }}
-                >
-                  🌹 Rosas en oferta (toca para activar y ajusta el % abajo):
-                </span>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "7px" }}>
-                  {[...categoriasColores]
-                    .sort((a, b) => {
-                      const sa = stockPorColorUltimoCorte.get(a.clave) ?? 0;
-                      const sb = stockPorColorUltimoCorte.get(b.clave) ?? 0;
-                      if ((sa > 0) !== (sb > 0)) return sa > 0 ? -1 : 1;
-                      return 0;
-                    })
-                    .map((col) => {
-                      const claveNorm = normalizarClaveColorRosaPersonalizacion(col.clave);
-                      const enStockCant = stockPorColorUltimoCorte.get(claveNorm) ?? 0;
-                      const pctIndiv = descuentosOfertaPorClave[claveNorm] ?? 0;
-                      const seleccionado = pctIndiv > 0;
-                      return (
-                        <button
-                          key={col.clave}
-                          type="button"
-                          onClick={() => toggleColorOferta(claveNorm)}
-                          aria-pressed={seleccionado}
-                          title={
-                            enStockCant > 0
-                              ? `${col.etiqueta} (${enStockCant} paq. en inventario) — clic para ${seleccionado ? "quitar de" : "marcar en"} oferta`
-                              : `${col.etiqueta} (sin stock en el último corte)`
-                          }
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "6px",
-                            padding: "6px 11px",
-                            borderRadius: "999px",
-                            border: seleccionado
-                              ? "2px solid #9D174D"
-                              : enStockCant > 0
-                                ? "1px solid var(--cb-ceddd3, #CEDDD3)"
-                                : "1px dashed var(--cb-d5cfc4, #D5CFC4)",
-                            background: seleccionado
-                              ? "#BE185D"
-                              : enStockCant > 0
-                                ? "var(--cf-ffffff, #FFFFFF)"
-                                : "var(--cf-faf8f5, #FAF8F5)",
-                            color: seleccionado ? "#FFFFFF" : enStockCant > 0 ? "var(--ct-1f1c19, #1F1C19)" : "var(--ct-847d74, #847D74)",
-                            fontSize: "0.75rem",
-                            fontWeight: seleccionado ? 700 : 600,
-                            cursor: "pointer",
-                            opacity: !seleccionado && ultimoCorte && enStockCant === 0 ? 0.72 : 1,
-                          }}
-                        >
-                          <span
-                            style={{
-                              width: "11px",
-                              height: "11px",
-                              borderRadius: "999px",
-                              background: col.colorHex,
-                              border: seleccionado ? "1.5px solid var(--cb-ffffff, #FFFFFF)" : "1px solid var(--cb-000000-a200, rgba(0,0,0,0.2))",
-                              flexShrink: 0,
-                            }}
-                          />
-                          <span>{col.etiqueta}</span>
-                          {enStockCant > 0 && (
-                            <span
-                              style={{
-                                fontSize: "0.68rem",
-                                color: seleccionado ? "#FCE7F3" : "var(--ct-2b4a36, #2B4A36)",
-                                fontWeight: 700,
-                              }}
-                            >
-                              ({enStockCant} paq.)
-                            </span>
-                          )}
-                          {seleccionado && (
-                            <span
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "2px",
-                                padding: "1px 6px",
-                                borderRadius: "999px",
-                                background: "var(--cf-ffffff, #FFFFFF)",
-                                color: "var(--ct-9d174d, #9D174D)",
-                                fontSize: "0.65rem",
-                                fontWeight: 800,
-                              }}
-                            >
-                              -{pctIndiv}%
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                </div>
-              </div>
 
-              {/* 2. Girasoles y 3. Orquídeas (5 colores) en oferta */}
-              <div>
-                <span
-                  style={{
-                    display: "block",
-                    fontSize: "0.72rem",
-                    fontWeight: 700,
-                    color: "var(--ct-57524c, #57524C)",
-                    marginBottom: "6px",
-                  }}
-                >
-                  🌻 Girasoles y 🌺 Orquídeas en oferta:
-                </span>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "7px" }}>
-                  {/* Chip Girasoles */}
-                  {(() => {
-                    const pctGir = descuentosOfertaPorClave.girasol ?? 0;
-                    const selGir = pctGir > 0;
-                    return (
-                      <button
-                        type="button"
-                        onClick={() => toggleColorOferta("girasol")}
-                        aria-pressed={selGir}
-                        title={
-                          stockGirasolesUltimoCorte > 0
-                            ? `Girasoles (${stockGirasolesUltimoCorte} unid. en inventario)`
-                            : "Girasoles (sin stock registrado en el último corte)"
-                        }
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "6px",
-                          padding: "6px 11px",
-                          borderRadius: "999px",
-                          border: selGir
-                            ? "2px solid #9D174D"
-                            : stockGirasolesUltimoCorte > 0
-                              ? "1px solid #FDE047"
-                              : "1px dashed var(--cb-d5cfc4, #D5CFC4)",
-                          background: selGir
-                            ? "#BE185D"
-                            : stockGirasolesUltimoCorte > 0
-                              ? "var(--cf-fefce8, #FEFCE8)"
-                              : "var(--cf-faf8f5, #FAF8F5)",
-                          color: selGir ? "#FFFFFF" : stockGirasolesUltimoCorte > 0 ? "var(--ct-854d0e, #854D0E)" : "var(--ct-847d74, #847D74)",
-                          fontSize: "0.75rem",
-                          fontWeight: selGir ? 700 : 600,
-                          cursor: "pointer",
-                          opacity: !selGir && ultimoCorte && stockGirasolesUltimoCorte === 0 ? 0.78 : 1,
-                        }}
-                      >
-                        <span>🌻</span>
-                        <span>Girasoles</span>
-                        {stockGirasolesUltimoCorte > 0 && (
-                          <span
-                            style={{
-                              fontSize: "0.68rem",
-                              color: selGir ? "#FCE7F3" : "var(--ct-854d0e, #854D0E)",
-                              fontWeight: 700,
-                            }}
-                          >
-                            ({stockGirasolesUltimoCorte} unid.)
-                          </span>
-                        )}
-                        {selGir && (
-                          <span
-                            style={{
-                              padding: "1px 6px",
-                              borderRadius: "999px",
-                              background: "var(--cf-ffffff, #FFFFFF)",
-                              color: "var(--ct-9d174d, #9D174D)",
-                              fontSize: "0.65rem",
-                              fontWeight: 800,
-                            }}
-                          >
-                            -{pctGir}%
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })()}
-
-                  {/* Chips de las 5 orquídeas: Blanco, Beige, Verde, Amarilla, Lila */}
-                  {COLORES_ORQUIDEA_CYMBIDIUM.map((orq) => {
-                    const claveOrq = `orquidea_${orq.clave}`;
-                    const stockOrq = stockOrquideasPorColorUltimoCorte.get(orq.clave) ?? 0;
-                    const pctOrq = descuentosOfertaPorClave[claveOrq] ?? 0;
-                    const selOrq = pctOrq > 0;
-                    return (
-                      <button
-                        key={claveOrq}
-                        type="button"
-                        onClick={() => toggleColorOferta(claveOrq)}
-                        aria-pressed={selOrq}
-                        title={
-                          stockOrq > 0
-                            ? `${orq.etiqueta} (${stockOrq} orquídeas en inventario)`
-                            : `${orq.etiqueta} (sin stock registrado en el último corte)`
-                        }
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "6px",
-                          padding: "6px 11px",
-                          borderRadius: "999px",
-                          border: selOrq
-                            ? "2px solid #9D174D"
-                            : stockOrq > 0
-                              ? "1px solid var(--cb-d8b4fe, #D8B4FE)"
-                              : "1px dashed var(--cb-d5cfc4, #D5CFC4)",
-                          background: selOrq
-                            ? "#BE185D"
-                            : stockOrq > 0
-                              ? "var(--cf-faf5ff, #FAF5FF)"
-                              : "var(--cf-faf8f5, #FAF8F5)",
-                          color: selOrq ? "#FFFFFF" : stockOrq > 0 ? "var(--ct-581c87, #581C87)" : "var(--ct-847d74, #847D74)",
-                          fontSize: "0.75rem",
-                          fontWeight: selOrq ? 700 : 600,
-                          cursor: "pointer",
-                          opacity: !selOrq && ultimoCorte && stockOrq === 0 ? 0.78 : 1,
-                        }}
-                      >
-                        <span
-                          style={{
-                            width: "11px",
-                            height: "11px",
-                            borderRadius: "999px",
-                            background: orq.colorHex,
-                            border: selOrq ? "1.5px solid var(--cb-ffffff, #FFFFFF)" : "1px solid var(--cb-000000-a220, rgba(0,0,0,0.22))",
-                            flexShrink: 0,
-                          }}
-                        />
-                        <span>{orq.etiqueta}</span>
-                        {stockOrq > 0 && (
-                          <span
-                            style={{
-                              fontSize: "0.68rem",
-                              color: selOrq ? "#FCE7F3" : "var(--ct-6b21a8, #6B21A8)",
-                              fontWeight: 700,
-                            }}
-                          >
-                            ({stockOrq} unid.)
-                          </span>
-                        )}
-                        {selOrq && (
-                          <span
-                            style={{
-                              padding: "1px 6px",
-                              borderRadius: "999px",
-                              background: "var(--cf-ffffff, #FFFFFF)",
-                              color: "var(--ct-9d174d, #9D174D)",
-                              fontSize: "0.65rem",
-                              fontWeight: 800,
-                            }}
-                          >
-                            -{pctOrq}%
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Editor individual de % de descuento por cada color o flor seleccionado */}
-              {clavesOfertaActivas.length > 0 && (
-                <div
-                  style={{
-                    padding: "10px 12px",
-                    borderRadius: "10px",
-                    background: "var(--cf-fdf2f8, #FDF2F8)",
-                    border: "1px solid var(--cb-fbcfe8, #FBCFE8)",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "8px",
-                  }}
-                >
-                  <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "var(--ct-9d174d, #9D174D)" }}>
-                    Porcentaje de descuento por cada color / flor seleccionado:
-                  </span>
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(auto-fill, minmax(min(210px, 100%), 1fr))",
-                      gap: "8px",
-                    }}
-                  >
-                    {clavesOfertaActivas.map((clave) => {
-                      const pctActual = descuentosOfertaPorClave[clave] ?? 10;
-                      const etiqueta = obtenerEtiquetaClaveOferta(clave);
-                      const hex = obtenerColorHexClaveOferta(clave);
-                      return (
-                        <div
-                          key={`desc-${clave}`}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: "8px",
-                            padding: "6px 9px",
-                            borderRadius: "9px",
-                            background: "var(--cf-ffffff, #FFFFFF)",
-                            border: "1px solid var(--cb-f9a8d4, #F9A8D4)",
-                          }}
-                        >
-                          <div style={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
-                            {clave === "girasol" ? (
-                              <span style={{ fontSize: "0.82rem" }}>🌻</span>
-                            ) : (
-                              <span
-                                style={{
-                                  width: "11px",
-                                  height: "11px",
-                                  borderRadius: "999px",
-                                  background: hex,
-                                  border: "1px solid var(--cb-000000-a220, rgba(0,0,0,0.22))",
-                                  flexShrink: 0,
-                                }}
-                              />
-                            )}
-                            <span
-                              style={{
-                                fontSize: "0.75rem",
-                                fontWeight: 700,
-                                color: "var(--ct-1f1c19, #1F1C19)",
-                                overflow: "hidden",
-                                textOverflow: "ellipsis",
-                                whiteSpace: "nowrap",
-                              }}
-                            >
-                              {etiqueta}
-                            </span>
-                          </div>
-
-                          <div style={{ display: "inline-flex", alignItems: "center", gap: "4px", flexShrink: 0 }}>
-                            <input
-                              type="number"
-                              min={1}
-                              max={80}
-                              step={1}
-                              value={pctActual}
-                              onChange={(e) =>
-                                actualizarPorcentajeOfertaClave(clave, Number(e.target.value))
-                              }
-                              aria-label={`Descuento porcentaje para ${etiqueta}`}
-                              style={{
-                                width: "52px",
-                                padding: "3px 5px",
-                                borderRadius: "6px",
-                                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                                background: "var(--cf-faf8f5, #FAF8F5)",
-                                fontSize: "0.78rem",
-                                fontWeight: 800,
-                                color: "var(--ct-9d174d, #9D174D)",
-                                textAlign: "center",
-                              }}
-                            />
-                            <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "var(--ct-9d174d, #9D174D)" }}>%</span>
-                            <button
-                              type="button"
-                              onClick={() => toggleColorOferta(clave)}
-                              title={`Quitar ${etiqueta} de la oferta`}
-                              aria-label={`Quitar ${etiqueta}`}
-                              style={{
-                                border: "none",
-                                background: "transparent",
-                                color: "var(--ct-9d174d, #9D174D)",
-                                cursor: "pointer",
-                                padding: "2px",
-                                display: "inline-flex",
-                              }}
-                            >
-                              <X size={13} />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {ofertaActiva && clavesOfertaActivas.length > 0 && (
-                <div
-                  style={{
-                    fontSize: "0.73rem",
-                    color: "var(--ct-2b4a36, #2B4A36)",
-                    background: "var(--cf-f0fdf4, #F0FDF4)",
-                    border: "1px solid var(--cb-bbf7d0, #BBF7D0)",
-                    borderRadius: "8px",
-                    padding: "6px 10px",
-                    lineHeight: 1.4,
-                  }}
-                >
-                  🔥 En tienda aplicará automáticamente:{" "}
-                  <strong>
-                    {clavesOfertaActivas
-                      .map((cl) => `${obtenerEtiquetaClaveOferta(cl)} (-${descuentosOfertaPorClave[cl]}%)`)
-                      .join(", ")}
-                  </strong>{" "}
-                  (siempre que conste con stock en el inventario vigente).
-                </div>
-              )}
-              {mensajeOfertaOk && (
-                <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--ct-2b4a36, #2B4A36)" }}>
-                  ✓ {mensajeOfertaOk}
-                </div>
-              )}
-              {errorOfertaMsg && (
-                <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--ct-991b1b, #991B1B)" }}>
-                  ⚠️ {errorOfertaMsg}
-                </div>
-              )}
-            </div>
-          </div>
 
           {migracionPendiente && (
             <div
@@ -2011,37 +1933,154 @@ export function ConsolaInventarioRosas({
             </div>
           )}
 
-          {/* SECCIÓN DE NUEVO CORTE POR FOTOS CON ARIA + MANUALES */}
-          <div
-            style={{
-              background: "var(--cf-ffffff, #FFFFFF)",
-              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-              borderRadius: "12px",
-              padding: "16px 18px",
-              display: "flex",
-              flexDirection: "column",
-              gap: "14px",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: "10px",
-                flexWrap: "wrap",
-              }}
-            >
-              <div>
-                <h2 style={{ margin: 0, fontSize: "0.92rem", fontWeight: 600, color: "var(--ct-1f1c19, #1F1C19)" }}>
-                  Nuevo Conteo de Rosas, Girasoles y Orquídeas (ARIA)
-                </h2>
-              </div>
+            {/* SELECTOR INICIAL: CREAR NUEVO INVENTARIO (CON FOTOS + EDICIÓN MANUAL O CONTEO MANUAL) */}
+            {pasoNuevoInventario === "conteo" && fotosActuales.length === 0 && (
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(min(240px, 100%), 1fr))",
+                  gap: "10px",
+                }}
+              >
+                {/* Opción 1: Subir o tomar fotos con conteo IA + edición manual */}
+                <div
+                  style={{
+                    padding: "13px 14px",
+                    borderRadius: "10px",
+                    background: "var(--cf-f8f7f4, #F8F7F4)",
+                    border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                    display: "flex",
+                    flexDirection: "column",
+                    justifyContent: "space-between",
+                    gap: "10px",
+                  }}
+                >
+                  <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                    <strong style={{ fontSize: "0.84rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
+                      Con Fotos + Edición Manual
+                    </strong>
+                    <span style={{ fontSize: "0.74rem", color: "var(--ct-6e6861, #6E6861)", lineHeight: 1.35 }}>
+                      ARIA cuenta tus fotos automáticamente y puedes ajustar cantidades o variedades manualmente.
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", gap: "7px", flexWrap: "wrap" }}>
+                    <label
+                      title="Tomar foto directa de los bonches, girasoles u orquídeas"
+                      aria-label="Tomar Foto"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "8px 13px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--cb-221e1b, #221E1B)",
+                        background: "#221E1B",
+                        color: "#FAF8F5",
+                        fontSize: "0.78rem",
+                        fontWeight: 600,
+                        cursor: subiendoFotos ? "wait" : "pointer",
+                      }}
+                    >
+                      {subiendoFotos ? <Loader2 size={14} /> : <Camera size={14} />}
+                      <span>Tomar Foto</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        onChange={(e) => void handleSeleccionarFotos(e)}
+                        disabled={subiendoFotos}
+                        style={{ display: "none" }}
+                      />
+                    </label>
 
-              <div style={{ display: "flex", gap: "7px", flexWrap: "wrap" }}>
+                    <label
+                      title="Subir una o varias fotos desde galería o WhatsApp"
+                      aria-label="Subir Fotos"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "8px 13px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: "var(--cf-ffffff, #FFFFFF)",
+                        color: "var(--ct-221e1b, #221E1B)",
+                        fontSize: "0.78rem",
+                        fontWeight: 600,
+                        cursor: subiendoFotos ? "wait" : "pointer",
+                      }}
+                    >
+                      {subiendoFotos ? <Loader2 size={14} /> : <Upload size={14} />}
+                      <span>Subir Fotos</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        onChange={(e) => void handleSeleccionarFotos(e)}
+                        disabled={subiendoFotos}
+                        style={{ display: "none" }}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* Opción 2: Conteo Manual sin fotos */}
+                <div
+                  style={{
+                    padding: "13px 14px",
+                    borderRadius: "10px",
+                    background: mostrarPanelManual ? "var(--cf-f2f6f3, #F2F6F3)" : "var(--cf-f8f7f4, #F8F7F4)",
+                    border: mostrarPanelManual
+                      ? "1.5px solid #2F4737"
+                      : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                    display: "flex",
+                    flexDirection: "column",
+                    justifyContent: "space-between",
+                    gap: "10px",
+                  }}
+                >
+                  <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                    <strong style={{ fontSize: "0.84rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
+                      Inventario Manual
+                    </strong>
+                    <span style={{ fontSize: "0.74rem", color: "var(--ct-6e6861, #6E6861)", lineHeight: 1.35 }}>
+                      Ingresa directamente rosas (paquetes), girasoles y orquídeas sin necesidad de subir fotos.
+                    </span>
+                  </div>
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setMostrarPanelManual((prev) => !prev)}
+                      title="Abrir formulario de conteo manual sin fotos"
+                      aria-label="Conteo Manual"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "8px 14px",
+                        borderRadius: "8px",
+                        border: "none",
+                        background: "#2F4737",
+                        color: "#FFFFFF",
+                        fontSize: "0.78rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <ClipboardList size={14} />
+                      <span>{mostrarPanelManual ? "Ocultar Manual" : "Conteo Manual"}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* BARRA COMPACTA CUANDO YA HAY FOTOS O LOTES EN EL CONTEO ACTUAL */}
+            {pasoNuevoInventario === "conteo" && fotosActuales.length > 0 && (
+              <div style={{ display: "flex", gap: "7px", flexWrap: "wrap", alignItems: "center" }}>
                 <label
                   title="Tomar foto directa de los bonches u orquídeas"
-                  aria-label="Tomar foto"
+                  aria-label="Tomar Foto"
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
@@ -2070,7 +2109,7 @@ export function ConsolaInventarioRosas({
 
                 <label
                   title="Subir una o varias fotos desde galería o WhatsApp"
-                  aria-label="Subir fotos"
+                  aria-label="Subir Fotos"
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
@@ -2100,8 +2139,8 @@ export function ConsolaInventarioRosas({
                 <button
                   type="button"
                   onClick={() => setMostrarPanelManual((prev) => !prev)}
-                  title="Agregar paquetes de rosas u orquídeas que no están en las fotos"
-                  aria-label="Agregar manual"
+                  title="Agregar rosas, girasoles u orquídeas manualmente"
+                  aria-label="Agregar Manual"
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
@@ -2120,10 +2159,10 @@ export function ConsolaInventarioRosas({
                   <span>Agregar Manual</span>
                 </button>
               </div>
-            </div>
+            )}
 
-            {/* PANEL RÁPIDO PARA AGREGAR PAQUETES / ORQUÍDEAS MANUALES (NO EN FOTOS) */}
-            {mostrarPanelManual && (
+            {/* PANEL RÁPIDO PARA AGREGAR ROSAS / GIRASOLES / ORQUÍDEAS MANUALMENTE */}
+            {pasoNuevoInventario === "conteo" && mostrarPanelManual && (
               <form
                 onSubmit={handleAgregarPaqueteManualSinFoto}
                 style={{
@@ -2145,9 +2184,27 @@ export function ConsolaInventarioRosas({
                     flexWrap: "wrap",
                   }}
                 >
-                  <strong style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--ct-1f1c19, #1F1C19)" }}>
-                    Agregar Rosas, Girasoles u Orquídeas Manualmente
-                  </strong>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <strong style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--ct-1f1c19, #1F1C19)" }}>
+                      Agregar Rosas, Girasoles u Orquídeas Manualmente
+                    </strong>
+                    <button
+                      type="button"
+                      onClick={() => setMostrarPanelManual(false)}
+                      title="Cerrar panel manual"
+                      aria-label="Cerrar panel manual"
+                      style={{
+                        border: "none",
+                        background: "transparent",
+                        color: "var(--ct-847d74, #847D74)",
+                        cursor: "pointer",
+                        padding: "2px",
+                        display: "inline-flex",
+                      }}
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
                   <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
                     <button
                       type="button"
@@ -2360,7 +2417,7 @@ export function ConsolaInventarioRosas({
             )}
 
             {/* TARJETAS INDIVIDUALES POR FOTO O LOTE MANUAL */}
-            {fotosActuales.length > 0 && (
+            {pasoNuevoInventario === "conteo" && fotosActuales.length > 0 && (
               <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
                 {fotosActuales.map((foto, idx) => {
                   const analizando = Boolean(analizandoFotoIds[foto.id]);
@@ -3142,30 +3199,696 @@ export function ConsolaInventarioRosas({
                     />
                   </div>
 
+                  <div style={{ display: "flex", flexDirection: "column", gap: "6px", alignItems: "flex-end" }}>
+                    {hayAnalisisEnCurso && (
+                      <span style={{ fontSize: "0.72rem", color: "var(--ct-92400e, #92400E)", fontWeight: 600 }}>
+                        ⏳ ARIA sigue analizando fotos...
+                      </span>
+                    )}
+                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                      <button
+                        type="button"
+                        onClick={() => void handleFinalizarInventario("sin_ofertas")}
+                        disabled={guardando}
+                        title="Publicar este inventario y actualizar la tienda sin colores ni flores en oferta"
+                        aria-label="Actualizar sin ofertas"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          padding: "9px 14px",
+                          borderRadius: "8px",
+                          border: "1px solid #2F4737",
+                          background: "var(--cf-ffffff, #FFFFFF)",
+                          color: "#2F4737",
+                          fontSize: "0.8rem",
+                          fontWeight: 700,
+                          cursor: guardando ? "wait" : "pointer",
+                          opacity: guardando ? 0.7 : 1,
+                        }}
+                      >
+                        {guardando && modoGuardadoFinal === "sin_ofertas" ? (
+                          <Loader2 size={15} />
+                        ) : (
+                          <Save size={15} />
+                        )}
+                        <span>
+                          {guardando && modoGuardadoFinal === "sin_ofertas"
+                            ? "Guardando..."
+                            : "Sin ofertas"}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleIrAPasoOfertas}
+                        disabled={guardando}
+                        title="Ir al paso 2 para registrar o actualizar colores y flores en oferta con este inventario"
+                        aria-label="Configurar ofertas"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          padding: "9px 15px",
+                          borderRadius: "8px",
+                          border: "none",
+                          background: "#BE185D",
+                          color: "#FFFFFF",
+                          fontSize: "0.8rem",
+                          fontWeight: 700,
+                          cursor: guardando ? "wait" : "pointer",
+                          opacity: guardando ? 0.7 : 1,
+                        }}
+                      >
+                        <Tag size={15} />
+                        <span>Con ofertas</span>
+                        <ArrowRight size={14} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* PASO 2 DE 2: REGISTRAR / ACTUALIZAR COLORES EN OFERTA O ACTUALIZAR SIN OFERTAS */}
+            {pasoNuevoInventario === "ofertas" && fotosActuales.length > 0 && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                {/* Resumen compacto del nuevo inventario listo para publicar */}
+                <div
+                  style={{
+                    padding: "10px 13px",
+                    borderRadius: "10px",
+                    background: "var(--cf-f2f6f3, #F2F6F3)",
+                    border: "1px solid var(--cb-ceddd3, #CEDDD3)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "10px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div style={{ display: "flex", flexDirection: "column", gap: "3px", minWidth: 0 }}>
+                    <span style={{ fontSize: "0.7rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--ct-2b4a36, #2B4A36)" }}>
+                      Nuevo inventario listo para publicar
+                    </span>
+                    <strong style={{ fontSize: "0.84rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
+                      {consolidadoEnCurso.totalPaquetes} paq. rosas
+                      {consolidadoEnCurso.totalGirasoles > 0
+                        ? ` · 🌻 ${consolidadoEnCurso.totalGirasoles} girasoles`
+                        : ""}
+                      {consolidadoEnCurso.totalFloresOrquidea > 0
+                        ? ` · 🌺 ${consolidadoEnCurso.totalFloresOrquidea} orquídeas`
+                        : ""}
+                    </strong>
+                    {observaciones.trim() && (
+                      <span style={{ fontSize: "0.73rem", color: "var(--ct-57524c, #57524C)" }}>
+                        Nota: {observaciones.trim()}
+                      </span>
+                    )}
+                  </div>
+
                   <button
                     type="button"
-                    onClick={() => void handleGuardarInventario()}
+                    onClick={() => setPasoNuevoInventario("conteo")}
                     disabled={guardando}
-                    title="Consolidar y publicar este inventario como el corte vigente de la tienda"
-                    aria-label="Guardar corte"
+                    title="Volver al paso 1 para editar cantidades o fotos"
+                    aria-label="Volver al conteo"
                     style={{
                       display: "inline-flex",
                       alignItems: "center",
-                      gap: "6px",
-                      padding: "9px 16px",
+                      gap: "5px",
+                      padding: "6px 11px",
                       borderRadius: "8px",
-                      border: "none",
-                      background: "#2F4737",
-                      color: "#FFFFFF",
-                      fontSize: "0.8rem",
-                      fontWeight: 600,
-                      cursor: guardando ? "wait" : "pointer",
+                      border: "1px solid var(--cb-ceddd3, #CEDDD3)",
+                      background: "var(--cf-ffffff, #FFFFFF)",
+                      color: "var(--ct-2b4a36, #2B4A36)",
+                      fontSize: "0.75rem",
+                      fontWeight: 700,
+                      cursor: guardando ? "not-allowed" : "pointer",
                     }}
                   >
-                    {guardando ? <Loader2 size={15} /> : <Save size={15} />}
-                    <span>{guardando ? "Guardando..." : "Guardar Corte"}</span>
+                    <ArrowLeft size={13} />
+                    <span>Volver</span>
                   </button>
                 </div>
+
+                {/* Selector de colores y flores en oferta usando el stock real del NUEVO conteo */}
+                {renderSelectorOfertas(stockEnCurso, {
+                  tieneReferenciaStock: true,
+                  esPasoCierre: true,
+                })}
+
+                {/* Acciones finales del cierre de inventario */}
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "10px",
+                    flexWrap: "wrap",
+                    paddingTop: "10px",
+                    borderTop: "1px solid var(--cb-f1eee8, #F1EEE8)",
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setPasoNuevoInventario("conteo")}
+                    disabled={guardando}
+                    title="Regresar al conteo"
+                    aria-label="Volver"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      padding: "8px 13px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      background: "var(--cf-ffffff, #FFFFFF)",
+                      color: "var(--ct-57524c, #57524C)",
+                      fontSize: "0.78rem",
+                      fontWeight: 600,
+                      cursor: guardando ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    <ArrowLeft size={14} />
+                    <span>Volver</span>
+                  </button>
+
+                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      onClick={() => void handleFinalizarInventario("sin_ofertas")}
+                      disabled={guardando}
+                      title="Publicar este inventario y dejar la tienda sin ofertas activas"
+                      aria-label="Actualizar sin ofertas"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "9px 14px",
+                        borderRadius: "8px",
+                        border: "1px solid #2F4737",
+                        background: "var(--cf-ffffff, #FFFFFF)",
+                        color: "#2F4737",
+                        fontSize: "0.79rem",
+                        fontWeight: 700,
+                        cursor: guardando ? "wait" : "pointer",
+                        opacity: guardando ? 0.7 : 1,
+                      }}
+                    >
+                      {guardando && modoGuardadoFinal === "sin_ofertas" ? (
+                        <Loader2 size={14} />
+                      ) : (
+                        <Save size={14} />
+                      )}
+                      <span>
+                        {guardando && modoGuardadoFinal === "sin_ofertas"
+                          ? "Guardando..."
+                          : "Sin ofertas"}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleFinalizarInventario("con_ofertas")}
+                      disabled={guardando}
+                      title="Publicar el nuevo inventario y activar las ofertas seleccionadas en la tienda"
+                      aria-label="Guardar con ofertas"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "9px 16px",
+                        borderRadius: "8px",
+                        border: "none",
+                        background: "#2F4737",
+                        color: "#FFFFFF",
+                        fontSize: "0.79rem",
+                        fontWeight: 700,
+                        cursor: guardando ? "wait" : "pointer",
+                        opacity: guardando ? 0.7 : 1,
+                      }}
+                    >
+                      {guardando && modoGuardadoFinal === "con_ofertas" ? (
+                        <Loader2 size={14} />
+                      ) : (
+                        <Check size={14} />
+                      )}
+                      <span>
+                        {guardando && modoGuardadoFinal === "con_ofertas"
+                          ? "Publicando..."
+                          : "Guardar con ofertas"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 2. ÚLTIMO INVENTARIO EN TIENDA + ACCESO RÁPIDO A EDITAR OFERTAS VIGENTES */}
+          <div
+            style={{
+              padding: "14px 16px",
+              borderRadius: "12px",
+              background: "var(--cf-ffffff, #FFFFFF)",
+              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+              borderLeft: "3px solid #2F4737",
+              color: "var(--ct-1f1c19, #1F1C19)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "10px",
+              boxSizing: "border-box",
+              maxWidth: "100%",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "12px",
+                flexWrap: "wrap",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+                <div
+                  style={{
+                    width: "34px",
+                    height: "34px",
+                    borderRadius: "8px",
+                    background: "var(--cf-f6f4f0, #F6F4F0)",
+                    border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: "var(--ct-2f4737, #2F4737)",
+                    flexShrink: 0,
+                  }}
+                >
+                  <Flower2 size={17} />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontSize: "0.68rem",
+                      textTransform: "uppercase",
+                      letterSpacing: "0.07em",
+                      color: "var(--ct-847d74, #847D74)",
+                      fontWeight: 600,
+                    }}
+                  >
+                    Último inventario en tienda
+                  </div>
+                  <div
+                    style={{
+                      fontSize: "0.88rem",
+                      fontWeight: 600,
+                      marginTop: "2px",
+                      color: "var(--ct-1f1c19, #1F1C19)",
+                      lineHeight: 1.35,
+                    }}
+                  >
+                    {ultimoCorte ? (
+                      <>
+                        <span style={{ color: "var(--ct-2f4737, #2F4737)" }}>
+                          {formatearFechaCorteInventario(ultimoCorte.fechaCorte)}
+                        </span>
+                        {" · "}
+                        <span>
+                          {formatearTextoConsolidadoVariedades(ultimoCorte, catalogoVariedades)}
+                        </span>
+                      </>
+                    ) : (
+                      <span style={{ color: "var(--ct-6e6861, #6E6861)", fontWeight: 500 }}>
+                        Aún no se ha registrado un corte de inventario
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: "flex", alignItems: "center", gap: "7px", flexWrap: "wrap" }}>
+                {ultimoCorte && (
+                  <div
+                    style={{
+                      padding: "4px 10px",
+                      borderRadius: "999px",
+                      background: "var(--cf-f2f6f3, #F2F6F3)",
+                      border: "1px solid var(--cb-ceddd3, #CEDDD3)",
+                      color: "var(--ct-2b4a36, #2B4A36)",
+                      fontSize: "0.76rem",
+                      fontWeight: 600,
+                    }}
+                  >
+                    Rosas:{" "}
+                    {consolidadoUltimoCorte && consolidadoUltimoCorte.totalPaquetes > 0
+                      ? consolidadoUltimoCorte.totalPaquetes
+                      : ultimoCorte.totalPaquetes}{" "}
+                    paq.
+                  </div>
+                )}
+                {consolidadoUltimoCorte && consolidadoUltimoCorte.totalGirasoles > 0 && (
+                  <div
+                    style={{
+                      padding: "4px 10px",
+                      borderRadius: "999px",
+                      background: "var(--cf-fefce8, #FEFCE8)",
+                      border: "1px solid #FDE047",
+                      color: "var(--ct-854d0e, #854D0E)",
+                      fontSize: "0.76rem",
+                      fontWeight: 600,
+                    }}
+                  >
+                    🌻 Girasoles: {consolidadoUltimoCorte.totalGirasoles} unid.
+                  </div>
+                )}
+                {consolidadoUltimoCorte && consolidadoUltimoCorte.totalFloresOrquidea > 0 && (
+                  <div
+                    style={{
+                      padding: "4px 10px",
+                      borderRadius: "999px",
+                      background: "var(--cf-faf5ff, #FAF5FF)",
+                      border: "1px solid var(--cb-e9d5ff, #E9D5FF)",
+                      color: "var(--ct-6b21a8, #6B21A8)",
+                      fontSize: "0.76rem",
+                      fontWeight: 600,
+                    }}
+                  >
+                    🌺 Orquídeas: {consolidadoUltimoCorte.totalFloresOrquidea} unid.
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="btn-responsive-accion"
+                  onClick={() => void recargar()}
+                  title="Actualizar último inventario"
+                  aria-label="Actualizar"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    padding: "6px 11px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    background: "var(--cf-ffffff, #FFFFFF)",
+                    color: "var(--ct-221e1b, #221E1B)",
+                    fontSize: "0.76rem",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  {cargando ? <Loader2 size={13} /> : <RefreshCw size={13} />}
+                  <span className="btn-texto-responsive">Actualizar</span>
+                </button>
+              </div>
+            </div>
+
+            {ultimoCorte && consolidadoUltimoCorte && (
+              <div
+                style={{
+                  display: "flex",
+                  gap: "6px",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  paddingTop: "8px",
+                  borderTop: "1px solid var(--cb-f1eee8, #F1EEE8)",
+                }}
+              >
+                {consolidadoUltimoCorte.resumenVariedades.map((item, idx) => {
+                  const colInfo =
+                    item.tipoFlor === "orquidea"
+                      ? COLORES_ORQUIDEA_CYMBIDIUM.find((c) => c.clave === item.colorClave)
+                      : item.tipoFlor === "girasol"
+                        ? { colorHex: "#EAB308" }
+                        : categoriasColores.find((c) => c.clave === item.colorClave);
+                  return (
+                    <span
+                      key={`${item.tipoFlor}-${item.colorClave}-${item.variedadNombre}-${idx}`}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        padding: "3px 9px",
+                        borderRadius: "999px",
+                        background:
+                          item.tipoFlor === "girasol"
+                            ? "var(--cf-fefce8, #FEFCE8)"
+                            : item.tipoFlor === "orquidea"
+                              ? "var(--cf-faf5ff, #FAF5FF)"
+                              : "var(--cf-f8f7f4, #F8F7F4)",
+                        border:
+                          item.tipoFlor === "girasol"
+                            ? "1px solid #FDE047"
+                            : item.tipoFlor === "orquidea"
+                              ? "1px solid var(--cb-e9d5ff, #E9D5FF)"
+                              : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                        color: "var(--ct-2e2a26, #2E2A26)",
+                        fontSize: "0.74rem",
+                        fontWeight: 500,
+                      }}
+                    >
+                      {item.imagenUrl ? (
+                        <img
+                          src={item.imagenUrl}
+                          alt={item.variedadNombre}
+                          style={{
+                            width: "16px",
+                            height: "16px",
+                            borderRadius: "50%",
+                            objectFit: "cover",
+                            border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          }}
+                        />
+                      ) : (
+                        <span
+                          style={{
+                            width: "8px",
+                            height: "8px",
+                            borderRadius: "50%",
+                            background: colInfo?.colorHex ?? "#847D74",
+                            border: "1px solid var(--cb-000000-a180, rgba(0,0,0,0.18))",
+                          }}
+                        />
+                      )}
+                      {item.tipoFlor === "orquidea"
+                        ? `${item.numeroFlores ?? item.cantidad} ${item.variedadNombre}`
+                        : item.tipoFlor === "girasol"
+                          ? `${item.cantidad} Girasoles`
+                          : `${item.cantidad} ${item.variedadNombre}`}
+                    </span>
+                  );
+                })}
+                <span style={{ fontSize: "0.72rem", color: "var(--ct-847d74, #847D74)", marginLeft: "4px" }}>
+                  <Clock size={11} style={{ verticalAlign: "middle", marginRight: "4px" }} />
+                  Registrado por {ultimoCorte.registradoNombre}
+                </span>
+              </div>
+            )}
+
+            {/* Resumen compacto de Ofertas vigentes + botón desplegable Editar ofertas */}
+            {pasoNuevoInventario !== "ofertas" && (
+              <div
+                style={{
+                  paddingTop: "10px",
+                  borderTop: "1px solid var(--cb-f1eee8, #F1EEE8)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "10px",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "10px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", minWidth: 0 }}>
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        fontSize: "0.75rem",
+                        fontWeight: 700,
+                        color:
+                          ofertaActiva && clavesOfertaActivas.length > 0
+                            ? "var(--ct-9d174d, #9D174D)"
+                            : "var(--ct-6e6861, #6E6861)",
+                      }}
+                    >
+                      <Tag size={13} />
+                      <span>
+                        {ofertaActiva && clavesOfertaActivas.length > 0
+                          ? `Ofertas activas (${clavesOfertaActivas.length}):`
+                          : "Sin ofertas activas en tienda"}
+                      </span>
+                    </span>
+                    {ofertaActiva &&
+                      clavesOfertaActivas.map((cl) => (
+                        <span
+                          key={`vig-${cl}`}
+                          style={{
+                            padding: "2px 8px",
+                            borderRadius: "999px",
+                            background: "var(--cf-fdf2f8, #FDF2F8)",
+                            border: "1px solid var(--cb-fbcfe8, #FBCFE8)",
+                            color: "var(--ct-9d174d, #9D174D)",
+                            fontSize: "0.71rem",
+                            fontWeight: 700,
+                          }}
+                        >
+                          {obtenerEtiquetaClaveOferta(cl)} -{descuentosOfertaPorClave[cl]}%
+                        </span>
+                      ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setMostrarEditorOfertasManual((prev) => !prev)}
+                    title="Abrir o cerrar editor de colores y flores en oferta"
+                    aria-label="Editar ofertas"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      padding: "6px 11px",
+                      borderRadius: "8px",
+                      border: mostrarEditorOfertasManual
+                        ? "1px solid #BE185D"
+                        : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      background: mostrarEditorOfertasManual
+                        ? "var(--cf-fdf2f8, #FDF2F8)"
+                        : "var(--cf-ffffff, #FFFFFF)",
+                      color: mostrarEditorOfertasManual
+                        ? "var(--ct-9d174d, #9D174D)"
+                        : "var(--ct-221e1b, #221E1B)",
+                      fontSize: "0.75rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Tag size={13} />
+                    <span>{mostrarEditorOfertasManual ? "Ocultar ofertas" : "Editar ofertas"}</span>
+                  </button>
+                </div>
+
+                {mostrarEditorOfertasManual && (
+                  <div
+                    style={{
+                      padding: "12px 14px",
+                      borderRadius: "10px",
+                      background: "var(--cf-faf8f5, #FAF8F5)",
+                      border: "1px solid var(--cb-fbcfe8, #FBCFE8)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "12px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <label
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "7px",
+                          padding: "5px 11px",
+                          borderRadius: "999px",
+                          background: ofertaActiva
+                            ? "var(--cf-fdf2f8, #FDF2F8)"
+                            : "var(--cf-f4f2ee, #F4F2EE)",
+                          border: ofertaActiva
+                            ? "1px solid var(--cb-fbcfe8, #FBCFE8)"
+                            : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          color: ofertaActiva
+                            ? "var(--ct-9d174d, #9D174D)"
+                            : "var(--ct-57524c, #57524C)",
+                          fontSize: "0.74rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={ofertaActiva}
+                          onChange={(e) => {
+                            setOfertaActiva(e.target.checked);
+                            setMensajeOfertaOk(null);
+                            setErrorOfertaMsg(null);
+                          }}
+                        />
+                        <span>{ofertaActiva ? "Oferta activa" : "Oferta inactiva"}</span>
+                      </label>
+
+                      <div style={{ display: "flex", gap: "7px", flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          onClick={() => void handleGuardarOfertaColores(true)}
+                          disabled={guardandoOferta || cargandoOferta}
+                          title="Quitar todas las ofertas activas en la tienda"
+                          aria-label="Sin ofertas"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "5px",
+                            padding: "6px 12px",
+                            borderRadius: "8px",
+                            border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                            background: "var(--cf-ffffff, #FFFFFF)",
+                            color: "var(--ct-57524c, #57524C)",
+                            fontSize: "0.75rem",
+                            fontWeight: 700,
+                            cursor: guardandoOferta ? "wait" : "pointer",
+                          }}
+                        >
+                          <X size={13} />
+                          <span>Sin ofertas</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleGuardarOfertaColores(false)}
+                          disabled={guardandoOferta || cargandoOferta}
+                          title="Guardar descuentos por color y flor para la tienda web"
+                          aria-label="Guardar oferta"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            padding: "6px 13px",
+                            borderRadius: "8px",
+                            border: "none",
+                            background: "#2F4737",
+                            color: "#FFFFFF",
+                            fontSize: "0.75rem",
+                            fontWeight: 700,
+                            cursor: guardandoOferta ? "wait" : "pointer",
+                            opacity: guardandoOferta ? 0.7 : 1,
+                          }}
+                        >
+                          {guardandoOferta ? <Loader2 size={13} /> : <Save size={13} />}
+                          <span>Guardar oferta</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {renderSelectorOfertas(stockUltimoCorte, {
+                      tieneReferenciaStock: Boolean(ultimoCorte),
+                      esPasoCierre: false,
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </div>
