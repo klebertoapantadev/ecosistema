@@ -5784,7 +5784,8 @@ export async function marcarChatPrivacidadOmnicanalAction(entrada: {
     const titularId = data.titularPrivadoId ? String(data.titularPrivadoId) : null;
 
     // Si pasó a Personal (SOLO_TITULAR, SOLO_ADMIN o IGNORAR_TOTAL), emitir señal de retiro inmediato
-    // para que desaparezca en vivo de las pantallas de los demás usuarios (sin recargar)
+    // para que desaparezca en vivo de las pantallas de los demás usuarios (sin recargar).
+    // Si volvió a Ventas / IA Cliente, emitir actualización para que aparezca de inmediato al equipo.
     if (entrada.accion === "MARCAR_PERSONAL") {
       await emitirBroadcastServidorOmnicanal(supabase, neg, "intervencion_asesor", {
         eventoId: `priv-${entrada.conversacionId}-${Date.now()}`,
@@ -5794,6 +5795,17 @@ export async function marcarChatPrivacidadOmnicanalAction(entrada: {
         eliminada: true,
         visibilidad: Boolean(data.ocultoConsola) ? undefined : visFinal,
         titularPrivadoId: Boolean(data.ocultoConsola) ? null : titularId,
+      });
+    } else {
+      await emitirBroadcastServidorOmnicanal(supabase, neg, "intervencion_asesor", {
+        eventoId: `ventas-${entrada.conversacionId}-${Date.now()}`,
+        claveHilo: entrada.claveHilo || "",
+        conversacionId: entrada.conversacionId,
+        estadoAtencion:
+          (data.estadoAtencion as EstadoAtencionOmnicanal | undefined) || "EN_ATENCION_ASESORA",
+        eliminada: false,
+        visibilidad: visFinal,
+        titularPrivadoId: null,
       });
     }
 

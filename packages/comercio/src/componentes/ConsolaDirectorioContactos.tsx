@@ -1268,7 +1268,9 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
                   }}
                 >
                   <option value="IGNORAR_TOTAL">🔒 Ignorar Total (solo se ve en el celular)</option>
-                  <option value="OCULTO_ADMIN">🛡️ Manual · Oculto a Ventas (solo Admin)</option>
+                  {esAdmin && (
+                    <option value="OCULTO_ADMIN">🛡️ Manual · Oculto a Ventas (solo Admin)</option>
+                  )}
                   <option value="SOLO_TITULAR">👤 Manual · Solo visible al Titular</option>
                 </select>
               </label>
@@ -2157,7 +2159,7 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
                           }}
                         >
                           <option value="IGNORAR_TOTAL">📵 Ignorar Total</option>
-                          <option value="SOLO_ADMIN">🛡️ Solo Admin</option>
+                          {esAdmin && <option value="SOLO_ADMIN">🛡️ Solo Admin</option>}
                           <option value="SOLO_TITULAR">👤 Solo Titular</option>
                           <option value="EQUIPO_VENTAS">💬 Ventas y Admin</option>
                         </select>
@@ -2323,9 +2325,40 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
                       void handleActualizarContacto(r, {
                         clasificacion: "PERSONAL",
                         politicaIa: "SIEMPRE_MANUAL",
+                        visibilidad: "SOLO_TITULAR",
+                      })
+                    }
+                    title="Marcar como Personal (Solo yo) y ocultar a los demás usuarios"
+                    aria-label="Personal Solo yo"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      padding: "5px 10px",
+                      borderRadius: "7px",
+                      border: "1px solid #6B21A8",
+                      background: "var(--cf-faf5ff, #FAF5FF)",
+                      color: "var(--ct-6b21a8, #6B21A8)",
+                      fontSize: "0.75rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Lock size={13} />
+                    <span>Solo yo</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={actualizandoId === r.id}
+                    onClick={() =>
+                      void handleActualizarContacto(r, {
+                        clasificacion: "PERSONAL",
+                        politicaIa: "SIEMPRE_MANUAL",
                         visibilidad: "IGNORAR_TOTAL",
                       })
                     }
+                    title="Ocultar completamente en web y dejar solo en el celular"
+                    aria-label="Ignorar Total"
                     style={{
                       display: "inline-flex",
                       alignItems: "center",
@@ -2397,33 +2430,37 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
                     <Bot size={13} />
                     <span>Cliente + IA Auto</span>
                   </button>
-                  <button
-                    type="button"
-                    disabled={actualizandoId === r.id}
-                    onClick={() =>
-                      void handleActualizarContacto(r, {
-                        clasificacion: "PERSONAL",
-                        politicaIa: "SIEMPRE_MANUAL",
-                        visibilidad: "SOLO_ADMIN",
-                      })
-                    }
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "5px",
-                      padding: "5px 10px",
-                      borderRadius: "7px",
-                      border: "1px solid var(--cb-c7dafe, #C7DAFE)",
-                      background: "var(--cf-eef4ff, #EEF4FF)",
-                      color: "var(--ct-1d4ed8, #1D4ED8)",
-                      fontSize: "0.75rem",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <Shield size={13} />
-                    <span>Oculto Admin</span>
-                  </button>
+                  {esAdmin && (
+                    <button
+                      type="button"
+                      disabled={actualizandoId === r.id}
+                      onClick={() =>
+                        void handleActualizarContacto(r, {
+                          clasificacion: "PERSONAL",
+                          politicaIa: "SIEMPRE_MANUAL",
+                          visibilidad: "SOLO_ADMIN",
+                        })
+                      }
+                      title="Ocultar a Ventas y dejar visible solo para Administradores"
+                      aria-label="Oculto Admin"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        padding: "5px 10px",
+                        borderRadius: "7px",
+                        border: "1px solid var(--cb-c7dafe, #C7DAFE)",
+                        background: "var(--cf-eef4ff, #EEF4FF)",
+                        color: "var(--ct-1d4ed8, #1D4ED8)",
+                        fontSize: "0.75rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Shield size={13} />
+                      <span>Oculto Admin</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={actualizandoId === r.id}

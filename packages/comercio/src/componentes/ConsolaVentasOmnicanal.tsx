@@ -1050,6 +1050,51 @@ export function ConsolaVentasOmnicanal({
   const [sincronizandoFotosGoogle, setSincronizandoFotosGoogle] = useState<boolean>(false);
   const [lineaWhatsappFiltroId, setLineaWhatsappFiltroId] = useState<string>("");
   const esAdminAplicacion = Boolean(tablero.esAdminAplicacion);
+  const lineasWhatsappPropiasIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!tablero.usuarioActualId) return ids;
+    for (const lw of tablero.lineasWhatsapp ?? []) {
+      if (lw.titularUsuarioId && lw.titularUsuarioId === tablero.usuarioActualId) {
+        ids.add(lw.id);
+      }
+    }
+    return ids;
+  }, [tablero.lineasWhatsapp, tablero.usuarioActualId]);
+  const esTitularDeAlgunaLinea = lineasWhatsappPropiasIds.size > 0;
+  const puedeGestionarPrivacidadConversacion = useCallback(
+    (conv: ConversacionOmnicanal | null | undefined): boolean => {
+      if (!conv || conv.id.startsWith("rt-")) return false;
+      if (esAdminAplicacion) return true;
+      if (
+        conv.visibilidad === "SOLO_TITULAR" &&
+        Boolean(tablero.usuarioActualId) &&
+        conv.titularPrivadoId === tablero.usuarioActualId
+      ) {
+        return true;
+      }
+      if (
+        conv.lineaWhatsappId &&
+        lineasWhatsappPropiasIds.has(conv.lineaWhatsappId) &&
+        conv.visibilidad !== "SOLO_ADMIN"
+      ) {
+        return true;
+      }
+      return false;
+    },
+    [esAdminAplicacion, lineasWhatsappPropiasIds, tablero.usuarioActualId]
+  );
+  const puedeVerFiltroPersonales = useMemo(
+    () =>
+      esAdminAplicacion ||
+      esTitularDeAlgunaLinea ||
+      tablero.conversaciones.some(
+        (c) =>
+          c.visibilidad === "SOLO_TITULAR" &&
+          Boolean(tablero.usuarioActualId) &&
+          c.titularPrivadoId === tablero.usuarioActualId
+      ),
+    [esAdminAplicacion, esTitularDeAlgunaLinea, tablero.conversaciones, tablero.usuarioActualId]
+  );
   const [modalFichaClienteContexto, setModalFichaClienteContexto] = useState<{
     conversacion?: ConversacionOmnicanal | null;
     contactoDirectorio?: ContactoUnificadoOmnicanal | null;
@@ -1731,16 +1776,17 @@ export function ConsolaVentasOmnicanal({
     canalLiveRef.current = canalLive;
 
     // Canal Realtime privado (solo Admin/Titular) para hilos SOLO_ADMIN / SOLO_TITULAR sin fuga al canal de Ventas
-    const canalPrivado = esAdminAplicacion
-      ? supabase
-          .channel(nombreCanalRealtimeOmnicanalPrivado(negNorm), {
-            config: { broadcast: { self: false } },
-          })
-          .on("broadcast", { event: "actividad_chat_web" }, () => {
-            programarSincronizacionSuave();
-          })
-          .subscribe()
-      : null;
+    const canalPrivado =
+      esAdminAplicacion || esTitularDeAlgunaLinea
+        ? supabase
+            .channel(nombreCanalRealtimeOmnicanalPrivado(negNorm), {
+              config: { broadcast: { self: false } },
+            })
+            .on("broadcast", { event: "actividad_chat_web" }, () => {
+              programarSincronizacionSuave();
+            })
+            .subscribe()
+        : null;
 
     const canalPg = supabase
       .channel(`omnicanal-pg-${negNorm}`)
@@ -1812,7 +1858,14 @@ export function ConsolaVentasOmnicanal({
       if (canalPrivado) void supabase.removeChannel(canalPrivado);
       void supabase.removeChannel(canalPg);
     };
-  }, [negNorm, pestana, esAdminAplicacion, recargarTablero, cargarMensajesConversacion]);
+  }, [
+    negNorm,
+    pestana,
+    esAdminAplicacion,
+    esTitularDeAlgunaLinea,
+    recargarTablero,
+    cargarMensajesConversacion,
+  ]);
 
   const metricas = useMemo(
     () =>
@@ -2659,6 +2712,7 @@ export function ConsolaVentasOmnicanal({
           ? {
               ...c,
               visibilidad: "EQUIPO_VENTAS",
+              titularPrivadoId: null,
               iaBloqueadaPermanente: false,
               contactoClasificacion: "CLIENTE",
               estadoAtencion: res.estadoAtencion || c.estadoAtencion,
@@ -4145,7 +4199,7 @@ export function ConsolaVentasOmnicanal({
                       <option value="recordatorios">
                         Recordatorios ({metricas.conRecordatorio})
                       </option>
-                      {esAdminAplicacion && (
+                      {puedeVerFiltroPersonales && (
                         <option value="privados">
                           🔒 Privados (
                           {
@@ -4217,7 +4271,7 @@ export function ConsolaVentasOmnicanal({
                     </button>
 
                     {/* Toggle rápido Chats Personales (Privados) */}
-                    {esAdminAplicacion && (() => {
+                    {puedeVerFiltroPersonales && (() => {
                       const cantPrivados = tablero.conversaciones.filter(
                         (c) =>
                           c.estadoAtencion !== "CERRADO" &&
@@ -4651,7 +4705,8 @@ export function ConsolaVentasOmnicanal({
                               <span style={{ fontSize: "0.69rem", color: "var(--ct-847d74, #847D74)" }}>
                                 {formatearTiempoCorto(conv.ultimoMensajeEn)}
                               </span>
-                              {esAdminAplicacion && seleccionada && (
+                              {seleccionada &&
+                                puedeGestionarPrivacidadConversacion(convActivaEnGrupo) && (
                                 <button
                                   type="button"
                                   onClick={(ev) => {
@@ -6121,9 +6176,7 @@ export function ConsolaVentasOmnicanal({
                         )}
 
                         {/* 5B. PRIVACIDAD PERSONAL: CONVERTIR A SOLO YO / SOLO CELULAR / SOLO ADMIN / VENTAS */}
-                        {(esAdminAplicacion ||
-                          (conversacionActiva.visibilidad === "SOLO_TITULAR" &&
-                            conversacionActiva.titularPrivadoId === tablero.usuarioActualId)) && (() => {
+                        {puedeGestionarPrivacidadConversacion(conversacionActiva) && (() => {
                             const esChatPersonalActivo =
                               conversacionActiva.visibilidad === "SOLO_TITULAR" ||
                               conversacionActiva.visibilidad === "SOLO_ADMIN" ||
@@ -6299,56 +6352,58 @@ export function ConsolaVentasOmnicanal({
                                       </span>
                                     </button>
 
-                                    <button
-                                      type="button"
-                                      disabled={actualizandoPrivacidad}
-                                      onClick={() =>
-                                        void handleCambiarPrivacidadChat(
-                                          "MARCAR_PERSONAL",
-                                          "OCULTO_ADMIN"
-                                        )
-                                      }
-                                      style={{
-                                        width: "100%",
-                                        padding: "8px 10px",
-                                        borderRadius: "9px",
-                                        border:
-                                          conversacionActiva.visibilidad === "SOLO_ADMIN"
-                                            ? "1.5px solid #1D4ED8"
-                                            : "1px solid var(--cb-e6e2da, #E6E2DA)",
-                                        background:
-                                          conversacionActiva.visibilidad === "SOLO_ADMIN"
-                                            ? "var(--cf-eef4ff, #EEF4FF)"
-                                            : "var(--cf-ffffff, #FFFFFF)",
-                                        textAlign: "left",
-                                        cursor: "pointer",
-                                        display: "flex",
-                                        flexDirection: "column",
-                                        gap: "2px",
-                                      }}
-                                    >
-                                      <span
+                                    {esAdminAplicacion && (
+                                      <button
+                                        type="button"
+                                        disabled={actualizandoPrivacidad}
+                                        onClick={() =>
+                                          void handleCambiarPrivacidadChat(
+                                            "MARCAR_PERSONAL",
+                                            "OCULTO_ADMIN"
+                                          )
+                                        }
                                         style={{
-                                          fontSize: "0.78rem",
-                                          fontWeight: 700,
-                                          color: "var(--ct-1e40af, #1E40AF)",
+                                          width: "100%",
+                                          padding: "8px 10px",
+                                          borderRadius: "9px",
+                                          border:
+                                            conversacionActiva.visibilidad === "SOLO_ADMIN"
+                                              ? "1.5px solid #1D4ED8"
+                                              : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                                          background:
+                                            conversacionActiva.visibilidad === "SOLO_ADMIN"
+                                              ? "var(--cf-eef4ff, #EEF4FF)"
+                                              : "var(--cf-ffffff, #FFFFFF)",
+                                          textAlign: "left",
+                                          cursor: "pointer",
+                                          display: "flex",
+                                          flexDirection: "column",
+                                          gap: "2px",
                                         }}
                                       >
-                                        🛡️ Solo Administradores
-                                        {conversacionActiva.visibilidad === "SOLO_ADMIN"
-                                          ? " · Activo"
-                                          : ""}
-                                      </span>
-                                      <span
-                                        style={{
-                                          fontSize: "0.69rem",
-                                          color: "var(--ct-6e6861, #6E6861)",
-                                          lineHeight: 1.35,
-                                        }}
-                                      >
-                                        Oculto para Ventas/Asesoras y sin IA; visible solo para Admins.
-                                      </span>
-                                    </button>
+                                        <span
+                                          style={{
+                                            fontSize: "0.78rem",
+                                            fontWeight: 700,
+                                            color: "var(--ct-1e40af, #1E40AF)",
+                                          }}
+                                        >
+                                          🛡️ Solo Administradores
+                                          {conversacionActiva.visibilidad === "SOLO_ADMIN"
+                                            ? " · Activo"
+                                            : ""}
+                                        </span>
+                                        <span
+                                          style={{
+                                            fontSize: "0.69rem",
+                                            color: "var(--ct-6e6861, #6E6861)",
+                                            lineHeight: 1.35,
+                                          }}
+                                        >
+                                          Oculto para Ventas/Asesoras y sin IA; visible solo para Admins.
+                                        </span>
+                                      </button>
+                                    )}
 
                                     {esChatPersonalActivo && (
                                       <button
@@ -6461,12 +6516,9 @@ export function ConsolaVentasOmnicanal({
                     <div
                       style={{
                         display: "grid",
-                        gridTemplateColumns:
-                          esAdminAplicacion ||
-                          (conversacionActiva.visibilidad === "SOLO_TITULAR" &&
-                            conversacionActiva.titularPrivadoId === tablero.usuarioActualId)
-                            ? "repeat(6, minmax(0, 1fr))"
-                            : "repeat(5, minmax(0, 1fr))",
+                        gridTemplateColumns: puedeGestionarPrivacidadConversacion(conversacionActiva)
+                          ? "repeat(6, minmax(0, 1fr))"
+                          : "repeat(5, minmax(0, 1fr))",
                         gap: "6px",
                         width: "100%",
                       }}
@@ -6679,9 +6731,7 @@ export function ConsolaVentasOmnicanal({
                       )}
 
                       {/* 6. Privacidad Personal en móvil */}
-                      {(esAdminAplicacion ||
-                        (conversacionActiva.visibilidad === "SOLO_TITULAR" &&
-                          conversacionActiva.titularPrivadoId === tablero.usuarioActualId)) && (
+                      {puedeGestionarPrivacidadConversacion(conversacionActiva) && (
                         <button
                           type="button"
                           onClick={() =>
@@ -7183,43 +7233,45 @@ export function ConsolaVentasOmnicanal({
                                 </span>
                               </button>
 
-                              <button
-                                type="button"
-                                disabled={actualizandoPrivacidad}
-                                onClick={() =>
-                                  void handleCambiarPrivacidadChat(
-                                    "MARCAR_PERSONAL",
-                                    "OCULTO_ADMIN"
-                                  )
-                                }
-                                style={{
-                                  width: "100%",
-                                  minHeight: "56px",
-                                  padding: "11px 13px",
-                                  borderRadius: "11px",
-                                  border:
-                                    conversacionActiva.visibilidad === "SOLO_ADMIN"
-                                      ? "1.5px solid #1D4ED8"
-                                      : "1px solid var(--cb-e6e2da, #E6E2DA)",
-                                  background:
-                                    conversacionActiva.visibilidad === "SOLO_ADMIN"
-                                      ? "var(--cf-eef4ff, #EEF4FF)"
-                                      : "var(--cf-ffffff, #FFFFFF)",
-                                  textAlign: "left",
-                                  display: "flex",
-                                  flexDirection: "column",
-                                  gap: "3px",
-                                  cursor: "pointer",
-                                }}
-                              >
-                                <span style={{ fontSize: "0.88rem", fontWeight: 700, color: "#1E40AF" }}>
-                                  🛡️ Solo Administradores
-                                  {conversacionActiva.visibilidad === "SOLO_ADMIN" ? " · Activo" : ""}
-                                </span>
-                                <span style={{ fontSize: "0.75rem", color: "var(--ct-6e6861, #6E6861)" }}>
-                                  Oculto para Ventas/Asesoras y sin IA; visible solo para Admins.
-                                </span>
-                              </button>
+                              {esAdminAplicacion && (
+                                <button
+                                  type="button"
+                                  disabled={actualizandoPrivacidad}
+                                  onClick={() =>
+                                    void handleCambiarPrivacidadChat(
+                                      "MARCAR_PERSONAL",
+                                      "OCULTO_ADMIN"
+                                    )
+                                  }
+                                  style={{
+                                    width: "100%",
+                                    minHeight: "56px",
+                                    padding: "11px 13px",
+                                    borderRadius: "11px",
+                                    border:
+                                      conversacionActiva.visibilidad === "SOLO_ADMIN"
+                                        ? "1.5px solid #1D4ED8"
+                                        : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                                    background:
+                                      conversacionActiva.visibilidad === "SOLO_ADMIN"
+                                        ? "var(--cf-eef4ff, #EEF4FF)"
+                                        : "var(--cf-ffffff, #FFFFFF)",
+                                    textAlign: "left",
+                                    display: "flex",
+                                    flexDirection: "column",
+                                    gap: "3px",
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  <span style={{ fontSize: "0.88rem", fontWeight: 700, color: "#1E40AF" }}>
+                                    🛡️ Solo Administradores
+                                    {conversacionActiva.visibilidad === "SOLO_ADMIN" ? " · Activo" : ""}
+                                  </span>
+                                  <span style={{ fontSize: "0.75rem", color: "var(--ct-6e6861, #6E6861)" }}>
+                                    Oculto para Ventas/Asesoras y sin IA; visible solo para Admins.
+                                  </span>
+                                </button>
+                              )}
 
                               {(conversacionActiva.visibilidad === "SOLO_TITULAR" ||
                                 conversacionActiva.visibilidad === "SOLO_ADMIN" ||
