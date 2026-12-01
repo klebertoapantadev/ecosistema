@@ -1450,6 +1450,7 @@ function enriquecerContactosConFichaCliente(
         (convMatch.contactoClasificacion as ClasificacionContactoFicha | null) ??
         ct.clasificacionContacto ??
         null,
+      prioridadDelivery: fc.prioridadDelivery ?? ct.prioridadDelivery ?? null,
     };
   });
 }
@@ -4820,6 +4821,7 @@ export interface EntradaGuardarFichaClienteOmnicanal {
   calificacionEstrellas?: number | null;
   notasCliente?: string | null;
   clasificacionContacto?: ClasificacionContactoFicha | null;
+  prioridadDelivery?: number | null;
 }
 
 export interface RespuestaGuardarFichaClienteOmnicanal {
@@ -4828,6 +4830,7 @@ export interface RespuestaGuardarFichaClienteOmnicanal {
   remitenteTelefono: string | null;
   remitenteCorreo: string | null;
   clasificacionContacto: ClasificacionContactoFicha | null;
+  prioridadDelivery: number | null;
   conversacionesActualizadasIds: string[];
 }
 
@@ -4858,9 +4861,22 @@ export async function guardarFichaClienteOmnicanalAction(
       .trim()
       .toUpperCase();
     const clasificacionLimpia: ClasificacionContactoFicha | null =
-      clasifRaw === "CLIENTE" || clasifRaw === "PROVEEDOR" || clasifRaw === "PERSONAL"
+      clasifRaw === "CLIENTE" ||
+      clasifRaw === "PROVEEDOR" ||
+      clasifRaw === "PERSONAL" ||
+      clasifRaw === "DELIVERY_AUTO" ||
+      clasifRaw === "DELIVERY_MOTO"
         ? (clasifRaw as ClasificacionContactoFicha)
         : null;
+    const esDelivery =
+      clasificacionLimpia === "DELIVERY_AUTO" || clasificacionLimpia === "DELIVERY_MOTO";
+    const prioridadNum = Number(entrada.prioridadDelivery);
+    const prioridadLimpia: number | null =
+      esDelivery && Number.isFinite(prioridadNum) && prioridadNum >= 1
+        ? Math.min(99, Math.round(prioridadNum))
+        : esDelivery
+          ? 1
+          : null;
 
     const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
     const supabase = await crearClienteServidor();
@@ -4937,6 +4953,7 @@ export async function guardarFichaClienteOmnicanalAction(
       calificacionEstrellas: estrellas,
       notasCliente: notasLimpias,
       clasificacionContacto: clasificacionLimpia,
+      prioridadDelivery: prioridadLimpia,
       actualizadoEn: ahoraIso,
       actualizadoPorNombre: actorNombre,
     };
@@ -4944,8 +4961,8 @@ export async function guardarFichaClienteOmnicanalAction(
     const convId = String(entrada.conversacionId || "").trim();
     const esUuidConv = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(convId);
 
-    // Helper para sincronizar la clasificación del contacto (CLIENTE / PROVEEDOR / PERSONAL)
-    // tanto en `comun_comercio.com_contacto_directorio` como en `agc_conversacion.cnv_detalle_conversacion.ficha_cliente`.
+    // Helper para sincronizar la clasificación del contacto (CLIENTE / PROVEEDOR / PERSONAL / DELIVERY_AUTO / DELIVERY_MOTO)
+    // y la prioridad de delivery tanto en `comun_comercio.com_contacto_directorio` como en `agc_conversacion`.
     const sincronizarClasificacionContacto = async (idsConvs: string[], telRef: string | null) => {
       if (!clasificacionLimpia) return;
       try {
@@ -4970,6 +4987,7 @@ export async function guardarFichaClienteOmnicanalAction(
                   ficha_cliente: {
                     ...fichaPrev,
                     clasificacionContacto: clasificacionLimpia,
+                    prioridadDelivery: prioridadLimpia,
                   },
                 },
                 cnv_actualizado_en: ahoraIso,
@@ -4997,11 +5015,15 @@ export async function guardarFichaClienteOmnicanalAction(
             .map((r: any) => String(r.cnt_id || ""))
             .filter(Boolean);
           if (idsDir.length > 0) {
+            const clasifDir =
+              clasificacionLimpia === "DELIVERY_AUTO" || clasificacionLimpia === "DELIVERY_MOTO"
+                ? "PROVEEDOR"
+                : clasificacionLimpia;
             await adminDb
               .schema("comun_comercio")
               .from("com_contacto_directorio")
               .update({
-                cnt_clasificacion: clasificacionLimpia,
+                cnt_clasificacion: clasifDir,
                 cnt_nombre_consolidado: nombreLimpio,
                 cnt_actualizado_en: ahoraIso,
               })
@@ -5039,6 +5061,7 @@ export async function guardarFichaClienteOmnicanalAction(
           const fichaRpc: FichaClienteOmnicanal = {
             ...((rpcData.fichaCliente as FichaClienteOmnicanal) ?? fichaCliente),
             clasificacionContacto: clasificacionLimpia,
+            prioridadDelivery: prioridadLimpia,
           };
           return {
             ok: true,
@@ -5048,6 +5071,7 @@ export async function guardarFichaClienteOmnicanalAction(
             remitenteCorreo:
               rpcData.remitenteCorreo !== undefined ? rpcData.remitenteCorreo : correoLimpio,
             clasificacionContacto: clasificacionLimpia,
+            prioridadDelivery: prioridadLimpia,
             conversacionesActualizadasIds: idsRpc,
           };
         }
@@ -5261,6 +5285,7 @@ export async function guardarFichaClienteOmnicanalAction(
       remitenteTelefono: telefonoLimpio,
       remitenteCorreo: correoLimpio,
       clasificacionContacto: clasificacionLimpia,
+      prioridadDelivery: prioridadLimpia,
       conversacionesActualizadasIds: Array.from(conversacionesActualizadasIds),
     };
   } catch (err) {
@@ -6005,6 +6030,197 @@ export async function sincronizarSuscripcionMetaOmnicanalAction(
         err instanceof Error
           ? err.message
           : "Error inesperado sincronizando suscripción de Página en Meta.",
+    };
+  }
+}
+
+/**
+ * Envía un mensaje de WhatsApp a un contacto de Delivery (Auto/Moto) dentro del flujo de
+ * despacho en cascada por prioridad. Localiza automáticamente su conversación de WhatsApp
+ * activa en `agc_conversacion` (por ID o últimos 9 dígitos del teléfono) y envía el mensaje
+ * mediante `enviarMensajeAsesorOmnicanalAction` para que salga por WhatsApp real y quede
+ * registrado en el historial.
+ */
+export async function enviarMensajeDeliveryCascadaAction(entrada: {
+  negocio: string;
+  conversacionId?: string | null;
+  telefono?: string | null;
+  nombre?: string | null;
+  mensaje: string;
+}): Promise<
+  | {
+      ok: true;
+      conversacionId: string;
+      enviadoEn: string;
+      avisoCanal?: string | null;
+    }
+  | { ok: false; error: string }
+> {
+  try {
+    const neg = normalizarNegocioComercio(entrada.negocio);
+    const texto = String(entrada.mensaje || "").trim();
+    if (!texto) {
+      return { ok: false, error: "El mensaje para el delivery está vacío." };
+    }
+
+    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return { ok: false, error: "Sesión expirada. Inicia sesión nuevamente." };
+    }
+
+    const adminDb: any = crearClienteAdmin() ?? supabase;
+    let convDestinoId =
+      entrada.conversacionId && /^[0-9a-f-]{36}$/i.test(entrada.conversacionId)
+        ? entrada.conversacionId
+        : "";
+
+    // Si no tenemos UUID de conversación (o no es de WhatsApp), buscar por teléfono (últimos 9 dígitos)
+    if (!convDestinoId && entrada.telefono) {
+      const telNorm = normalizarTelefonoOmnicanal(entrada.telefono);
+      const ult9 = telNorm.length >= 9 ? telNorm.slice(-9) : "";
+      if (ult9) {
+        const { data: filas } = await adminDb
+          .schema("comun_agentes")
+          .from("agc_conversacion")
+          .select("cnv_id, cnv_canal, cnv_remitente_telefono, cnv_ultimo_mensaje_en")
+          .eq("cnv_negocio", neg)
+          .eq("cnv_canal", "whatsapp")
+          .is("cnv_eliminado_en", null)
+          .order("cnv_ultimo_mensaje_en", { ascending: false })
+          .limit(200);
+
+        const match = (Array.isArray(filas) ? filas : []).find((f: any) => {
+          const t = normalizarTelefonoOmnicanal(f.cnv_remitente_telefono);
+          return t.length >= 9 && t.slice(-9) === ult9;
+        });
+        if (match?.cnv_id) {
+          convDestinoId = String(match.cnv_id);
+        }
+      }
+    }
+
+    // Si aún no existe conversación de WhatsApp para ese delivery, abrirla vía seguimiento
+    if (!convDestinoId) {
+      const resAbrir = await abrirSeguimientoContactoOmnicanalAction({
+        negocio: neg,
+        nombre: entrada.nombre || "Delivery",
+        telefono: entrada.telefono || null,
+        contextoOrden: "Despacho de delivery por prioridad",
+      });
+      if (!resAbrir.ok) {
+        return {
+          ok: false,
+          error:
+            resAbrir.error ||
+            "No existe un chat de WhatsApp previo con este delivery. Escríbele primero o usa el enlace directo de WhatsApp.",
+        };
+      }
+      convDestinoId = resAbrir.conversacionId;
+    }
+
+    const resEnvio = await enviarMensajeAsesorOmnicanalAction({
+      negocio: neg,
+      conversacionId: convDestinoId,
+      contenido: texto,
+    });
+
+    if (!resEnvio.ok) {
+      return { ok: false, error: resEnvio.error };
+    }
+
+    return {
+      ok: true,
+      conversacionId: convDestinoId,
+      enviadoEn: resEnvio.mensaje.creadoEn || new Date().toISOString(),
+      avisoCanal: resEnvio.avisoCanal ?? resEnvio.avisoWhatsApp ?? null,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error ? err.message : "No se pudo enviar la solicitud al delivery.",
+    };
+  }
+}
+
+/**
+ * Consulta si alguno de los deliveries ya contactados ha respondido (mensaje entrante `CLIENTE`)
+ * después de la hora en que fue contactado (`desdeIso`).
+ */
+export async function verificarRespuestasDeliveryCascadaAction(entrada: {
+  negocio: string;
+  consultas: Array<{
+    clave: string;
+    conversacionId: string;
+    desdeIso: string;
+  }>;
+}): Promise<
+  | {
+      ok: true;
+      respuestas: Record<string, { texto: string; creadoEn: string }>;
+    }
+  | { ok: false; error: string }
+> {
+  try {
+    const consultasValidas = (entrada.consultas ?? []).filter(
+      (c) => /^[0-9a-f-]{36}$/i.test(c.conversacionId) && Boolean(c.desdeIso)
+    );
+    if (consultasValidas.length === 0) {
+      return { ok: true, respuestas: {} };
+    }
+
+    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return { ok: false, error: "Sesión expirada." };
+
+    const adminDb: any = crearClienteAdmin() ?? supabase;
+    const ids = Array.from(new Set(consultasValidas.map((c) => c.conversacionId)));
+    const minDesde = consultasValidas
+      .map((c) => c.desdeIso)
+      .sort()[0];
+
+    const { data: msgs, error } = await adminDb
+      .schema("comun_agentes")
+      .from("agc_mensaje")
+      .select("msg_conversacion_id, msg_contenido, msg_creado_en, msg_origen")
+      .in("msg_conversacion_id", ids)
+      .eq("msg_origen", "CLIENTE")
+      .gte("msg_creado_en", minDesde)
+      .order("msg_creado_en", { ascending: false })
+      .limit(80);
+
+    if (error) return { ok: false, error: error.message };
+
+    const respuestas: Record<string, { texto: string; creadoEn: string }> = {};
+    const listaMsgs = Array.isArray(msgs) ? msgs : [];
+
+    for (const q of consultasValidas) {
+      const encontrado = listaMsgs.find(
+        (m: any) =>
+          String(m.msg_conversacion_id) === q.conversacionId &&
+          String(m.msg_creado_en || "") > q.desdeIso
+      );
+      if (encontrado) {
+        respuestas[q.clave] = {
+          texto: String(encontrado.msg_contenido || "").trim(),
+          creadoEn: String(encontrado.msg_creado_en || ""),
+        };
+      }
+    }
+
+    return { ok: true, respuestas };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error ? err.message : "No se pudieron verificar respuestas de deliveries.",
     };
   }
 }

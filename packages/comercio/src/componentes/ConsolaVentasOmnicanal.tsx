@@ -13,6 +13,7 @@ import {
   Building2,
   Calendar,
   Camera,
+  Car,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -142,6 +143,7 @@ import {
 } from "./IconoCanalOmnicanal";
 import { ModalAdministrarEtiquetas } from "./ModalAdministrarEtiquetas";
 import { ModalCierreVentaComision } from "./ModalCierreVentaComision";
+import { ModalDespachoDeliveryCascada } from "./ModalDespachoDeliveryCascada";
 import { ModalFichaClienteOmnicanal } from "./ModalFichaClienteOmnicanal";
 import { ModalLinkPagoChat } from "./ModalLinkPagoChat";
 import { TableroVentasComisiones } from "./TableroVentasComisiones";
@@ -990,6 +992,7 @@ export function ConsolaVentasOmnicanal({
   const [modalCatalogoChatAbierto, setModalCatalogoChatAbierto] = useState<boolean>(false);
   const [modalLinkPagoAbierto, setModalLinkPagoAbierto] = useState<boolean>(false);
   const [modalCierreVentaAbierto, setModalCierreVentaAbierto] = useState<boolean>(false);
+  const [modalDeliveryCascadaAbierto, setModalDeliveryCascadaAbierto] = useState<boolean>(false);
   const [tasasComisionMapa, setTasasComisionMapa] = useState<Record<string, number>>({});
   const [tasaComisionDefectoPct, setTasaComisionDefectoPct] = useState<number>(5);
   const [montoLinkPagoOverride, setMontoLinkPagoOverride] = useState<number | null>(null);
@@ -5401,8 +5404,43 @@ export function ConsolaVentasOmnicanal({
                             )
                               .trim()
                               .toUpperCase();
-                            if (clasif !== "PROVEEDOR" && clasif !== "PERSONAL") return null;
-                            const esProv = clasif === "PROVEEDOR";
+                            if (
+                              clasif !== "PROVEEDOR" &&
+                              clasif !== "PERSONAL" &&
+                              clasif !== "DELIVERY_AUTO" &&
+                              clasif !== "DELIVERY_MOTO"
+                            ) {
+                              return null;
+                            }
+                            const prio = conversacionActiva.fichaCliente?.prioridadDelivery;
+                            const cfg =
+                              clasif === "PROVEEDOR"
+                                ? {
+                                    bg: "#FEF3C7",
+                                    color: "#92400E",
+                                    border: "#FDE68A",
+                                    label: "Proveedor",
+                                  }
+                                : clasif === "PERSONAL"
+                                  ? {
+                                      bg: "#F3E8FF",
+                                      color: "#6B21A8",
+                                      border: "#DDD6FE",
+                                      label: "Personal",
+                                    }
+                                  : clasif === "DELIVERY_AUTO"
+                                    ? {
+                                        bg: "#E0F2FE",
+                                        color: "#0369A1",
+                                        border: "#BAE6FD",
+                                        label: `🚗 Auto${prio ? ` · P${prio}` : ""}`,
+                                      }
+                                    : {
+                                        bg: "#CCFBF1",
+                                        color: "#0F766E",
+                                        border: "#99F6E4",
+                                        label: `🏍️ Moto${prio ? ` · P${prio}` : ""}`,
+                                      };
                             return (
                               <button
                                 type="button"
@@ -5412,21 +5450,21 @@ export function ConsolaVentasOmnicanal({
                                     contactoDirectorio: contactoVinculadoActivo,
                                   })
                                 }
-                                title={`Contacto clasificado como ${esProv ? "Proveedor" : "Personal"} (clic para cambiar)`}
+                                title={`Contacto clasificado como ${cfg.label} (clic para cambiar)`}
                                 style={{
                                   padding: "1px 6px",
                                   borderRadius: "999px",
                                   fontSize: "0.65rem",
                                   fontWeight: 700,
-                                  background: esProv ? "#FEF3C7" : "#F3E8FF",
-                                  color: esProv ? "#92400E" : "#6B21A8",
-                                  border: esProv ? "1px solid #FDE68A" : "1px solid #DDD6FE",
+                                  background: cfg.bg,
+                                  color: cfg.color,
+                                  border: `1px solid ${cfg.border}`,
                                   whiteSpace: "nowrap",
                                   cursor: "pointer",
                                   flexShrink: 0,
                                 }}
                               >
-                                {esProv ? "Proveedor" : "Personal"}
+                                {cfg.label}
                               </button>
                             );
                           })()}
@@ -7597,30 +7635,57 @@ export function ConsolaVentasOmnicanal({
                       })}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setModalCierreVentaAbierto(true)}
-                      title="Cerrar venta y definir reparto de comisión"
-                      aria-label="Cerrar venta"
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "4px",
-                        padding: "3px 8px",
-                        borderRadius: "7px",
-                        border: "1px solid var(--cb-ceddd3, #CEDDD3)",
-                        background: "var(--cf-f2f6f3, #F2F6F3)",
-                        color: "var(--ct-2f4737, #2F4737)",
-                        fontSize: "0.68rem",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                        whiteSpace: "nowrap",
-                        flexShrink: 0,
-                      }}
-                    >
-                      <DollarSign size={11} />
-                      <span>Cerrar venta</span>
-                    </button>
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: "5px", flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        onClick={() => setModalDeliveryCascadaAbierto(true)}
+                        title="Buscar delivery (Auto/Moto) por prioridad con timer automático"
+                        aria-label="Buscar Delivery"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          padding: "3px 8px",
+                          borderRadius: "7px",
+                          border: "1px solid #BAE6FD",
+                          background: "#F0F9FF",
+                          color: "#0369A1",
+                          fontSize: "0.68rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          whiteSpace: "nowrap",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Car size={11} />
+                        <span>Delivery</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setModalCierreVentaAbierto(true)}
+                        title="Cerrar venta y definir reparto de comisión"
+                        aria-label="Cerrar venta"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          padding: "3px 8px",
+                          borderRadius: "7px",
+                          border: "1px solid var(--cb-ceddd3, #CEDDD3)",
+                          background: "var(--cf-f2f6f3, #F2F6F3)",
+                          color: "var(--ct-2f4737, #2F4737)",
+                          fontSize: "0.68rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          whiteSpace: "nowrap",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <DollarSign size={11} />
+                        <span>Cerrar venta</span>
+                      </button>
+                    </div>
                   </div>
                 )}
 
@@ -9940,6 +10005,8 @@ export function ConsolaVentasOmnicanal({
                 notasCliente: resultado.fichaCliente.notasCliente ?? null,
                 clasificacionContacto:
                   resultado.clasificacionContacto ?? u.clasificacionContacto ?? null,
+                prioridadDelivery:
+                  resultado.prioridadDelivery ?? u.prioridadDelivery ?? null,
               };
             }),
           }));
@@ -9968,6 +10035,31 @@ export function ConsolaVentasOmnicanal({
           if (conversacionActiva && conversacionActiva.estadoAtencion !== "CERRADO") {
             void handleCerrarConversacionConMotivo("VENTA_COMPLETADA", true);
           }
+        }}
+      />
+
+      {/* Modal de Búsqueda y Despacho de Delivery por Prioridad en Cascada */}
+      <ModalDespachoDeliveryCascada
+        abierto={modalDeliveryCascadaAbierto}
+        negocio={negNorm}
+        esMovil={modoLayoutInbox === "movil"}
+        conversacionCliente={conversacionActiva}
+        todasConversaciones={tablero.conversaciones}
+        contactosDirectorio={tablero.usuariosYClientes}
+        onCerrar={() => setModalDeliveryCascadaAbierto(false)}
+        onDeliveryAsignado={(info) => {
+          setMensajeInfo(
+            info.canceladosConteo > 0
+              ? `🚗 Delivery asignado a ${info.deliveryNombre}. Se avisó cancelación a ${info.canceladosConteo} delivery(s) previo(s).`
+              : `🚗 Delivery asignado a ${info.deliveryNombre}.`
+          );
+        }}
+        onAbrirChatDelivery={(convDeliveryId) => {
+          setPestana("inbox");
+          setEstadoAperturaFiltro("todos");
+          setCanalFiltro("todos");
+          setConversacionActivaId(convDeliveryId);
+          setVistaMovilInbox("chat");
         }}
       />
 

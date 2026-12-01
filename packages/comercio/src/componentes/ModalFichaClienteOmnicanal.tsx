@@ -2,6 +2,8 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  Bike,
+  Car,
   Check,
   Copy,
   ExternalLink,
@@ -80,6 +82,7 @@ export function ModalFichaClienteOmnicanal({
   const [correo, setCorreo] = useState("");
   const [estrellas, setEstrellas] = useState<number | null>(null);
   const [clasificacion, setClasificacion] = useState<ClasificacionContactoFicha>("CLIENTE");
+  const [prioridadDelivery, setPrioridadDelivery] = useState<number>(1);
   const [notas, setNotas] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [errorLocal, setErrorLocal] = useState<string | null>(null);
@@ -90,7 +93,13 @@ export function ModalFichaClienteOmnicanal({
     visibilidad?: string | null
   ): ClasificacionContactoFicha => {
     const v = String(valor || "").trim().toUpperCase();
-    if (v === "PROVEEDOR" || v === "PERSONAL" || v === "CLIENTE") {
+    if (
+      v === "PROVEEDOR" ||
+      v === "PERSONAL" ||
+      v === "CLIENTE" ||
+      v === "DELIVERY_AUTO" ||
+      v === "DELIVERY_MOTO"
+    ) {
       return v;
     }
     if (visibilidad === "SOLO_TITULAR" || visibilidad === "SOLO_ADMIN") {
@@ -126,6 +135,16 @@ export function ModalFichaClienteOmnicanal({
           conversacion.visibilidad
         )
       );
+      setPrioridadDelivery(
+        Math.max(
+          1,
+          Number(
+            conversacion.fichaCliente?.prioridadDelivery ??
+              contactoDirectorio?.prioridadDelivery ??
+              1
+          ) || 1
+        )
+      );
       setNotas(
         conversacion.fichaCliente?.notasCliente ??
           contactoDirectorio?.notasCliente ??
@@ -140,6 +159,7 @@ export function ModalFichaClienteOmnicanal({
       setCorreo(contactoDirectorio.correo || "");
       setEstrellas(contactoDirectorio.calificacionEstrellas ?? null);
       setClasificacion(normalizarClasifInicial(contactoDirectorio.clasificacionContacto));
+      setPrioridadDelivery(Math.max(1, Number(contactoDirectorio.prioridadDelivery ?? 1) || 1));
       setNotas(contactoDirectorio.notasCliente || "");
     }
   }, [
@@ -153,9 +173,11 @@ export function ModalFichaClienteOmnicanal({
     conversacion?.fichaCliente?.nombrePersonalizado,
     conversacion?.fichaCliente?.calificacionEstrellas,
     conversacion?.fichaCliente?.clasificacionContacto,
+    conversacion?.fichaCliente?.prioridadDelivery,
     conversacion?.fichaCliente?.notasCliente,
     contactoDirectorio?.claveUnica,
     contactoDirectorio?.clasificacionContacto,
+    contactoDirectorio?.prioridadDelivery,
   ]);
 
   // Conversaciones vinculadas al mismo cliente a través de cualquier canal
@@ -286,6 +308,9 @@ export function ModalFichaClienteOmnicanal({
     const convDestinoId =
       conversacion?.id ?? conversacionesCliente[0]?.id ?? null;
 
+    const esDelivery =
+      clasificacion === "DELIVERY_AUTO" || clasificacion === "DELIVERY_MOTO";
+
     const res = await guardarFichaClienteOmnicanalAction({
       negocio,
       conversacionId: convDestinoId,
@@ -297,6 +322,7 @@ export function ModalFichaClienteOmnicanal({
       calificacionEstrellas: estrellas,
       notasCliente: notas.trim() || null,
       clasificacionContacto: clasificacion,
+      prioridadDelivery: esDelivery ? Math.max(1, Math.round(prioridadDelivery || 1)) : null,
     });
 
     setGuardando(false);
@@ -538,7 +564,7 @@ export function ModalFichaClienteOmnicanal({
             </div>
           </div>
 
-          {/* 1B. Clasificación del contacto: Cliente / Proveedor / Personal */}
+          {/* 1B. Clasificación del contacto: Cliente / Proveedor / Personal / Delivery Auto / Delivery Moto */}
           <div
             style={{
               padding: "10px 13px",
@@ -547,7 +573,7 @@ export function ModalFichaClienteOmnicanal({
               border: "1px solid var(--cb-e6e2da, #E6E2DA)",
               display: "flex",
               flexDirection: "column",
-              gap: "7px",
+              gap: "8px",
             }}
           >
             <span style={{ fontSize: "0.76rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
@@ -556,7 +582,9 @@ export function ModalFichaClienteOmnicanal({
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                gridTemplateColumns: esMovil
+                  ? "repeat(2, minmax(0, 1fr))"
+                  : "repeat(3, minmax(0, 1fr))",
                 gap: "6px",
               }}
             >
@@ -586,6 +614,22 @@ export function ModalFichaClienteOmnicanal({
                     bordeActivo: "#6B21A8",
                     colorActivo: "#FFFFFF",
                   },
+                  {
+                    codigo: "DELIVERY_AUTO" as const,
+                    etiqueta: "Delivery Auto",
+                    icono: <Car size={14} />,
+                    fondoActivo: "#0369A1",
+                    bordeActivo: "#0369A1",
+                    colorActivo: "#FFFFFF",
+                  },
+                  {
+                    codigo: "DELIVERY_MOTO" as const,
+                    etiqueta: "Delivery Moto",
+                    icono: <Bike size={14} />,
+                    fondoActivo: "#0F766E",
+                    bordeActivo: "#0F766E",
+                    colorActivo: "#FFFFFF",
+                  },
                 ] as const
               ).map((op) => {
                 const activo = clasificacion === op.codigo;
@@ -597,7 +641,7 @@ export function ModalFichaClienteOmnicanal({
                     aria-pressed={activo}
                     title={`Clasificar contacto como ${op.etiqueta}`}
                     style={{
-                      minHeight: "38px",
+                      minHeight: "36px",
                       padding: "6px 8px",
                       borderRadius: "9px",
                       border: activo
@@ -605,7 +649,7 @@ export function ModalFichaClienteOmnicanal({
                         : "1px solid var(--cb-e6e2da, #E6E2DA)",
                       background: activo ? op.fondoActivo : "var(--cf-ffffff, #FFFFFF)",
                       color: activo ? op.colorActivo : "var(--ct-57524c, #57524C)",
-                      fontSize: "0.77rem",
+                      fontSize: "0.75rem",
                       fontWeight: 700,
                       display: "inline-flex",
                       alignItems: "center",
@@ -620,6 +664,81 @@ export function ModalFichaClienteOmnicanal({
                 );
               })}
             </div>
+
+            {(clasificacion === "DELIVERY_AUTO" || clasificacion === "DELIVERY_MOTO") && (
+              <div
+                style={{
+                  marginTop: "2px",
+                  padding: "9px 11px",
+                  borderRadius: "10px",
+                  background: "#F0F9FF",
+                  border: "1px solid #BAE6FD",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "6px",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "8px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "#0C4A6E" }}>
+                    Prioridad de despacho (1 = primero en contactar)
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={99}
+                    value={prioridadDelivery}
+                    onChange={(e) =>
+                      setPrioridadDelivery(Math.max(1, Math.min(99, Number(e.target.value) || 1)))
+                    }
+                    aria-label="Prioridad de delivery"
+                    style={{
+                      width: "64px",
+                      height: "32px",
+                      padding: "4px 8px",
+                      borderRadius: "8px",
+                      border: "1px solid #7DD3FC",
+                      background: "#FFFFFF",
+                      color: "#0C4A6E",
+                      fontSize: "0.82rem",
+                      fontWeight: 800,
+                      textAlign: "center",
+                    }}
+                  />
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: "5px", flexWrap: "wrap" }}>
+                  {[1, 2, 3, 4, 5].map((p) => {
+                    const sel = prioridadDelivery === p;
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setPrioridadDelivery(p)}
+                        style={{
+                          padding: "3px 9px",
+                          borderRadius: "999px",
+                          border: sel ? "1.5px solid #0369A1" : "1px solid #BAE6FD",
+                          background: sel ? "#0369A1" : "#FFFFFF",
+                          color: sel ? "#FFFFFF" : "#0369A1",
+                          fontSize: "0.71rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {p === 1 ? "P1 · Alta" : `P${p}`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* 2. Nombre editable + WhatsApp/Teléfono + Correo */}

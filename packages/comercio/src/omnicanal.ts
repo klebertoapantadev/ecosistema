@@ -225,13 +225,19 @@ export function calcularFechaRecordatorioRapido(
   }
 }
 
-export type ClasificacionContactoFicha = "CLIENTE" | "PROVEEDOR" | "PERSONAL";
+export type ClasificacionContactoFicha =
+  | "CLIENTE"
+  | "PROVEEDOR"
+  | "PERSONAL"
+  | "DELIVERY_AUTO"
+  | "DELIVERY_MOTO";
 
 export interface FichaClienteOmnicanal {
   nombrePersonalizado?: string | null;
   calificacionEstrellas?: number | null;
   notasCliente?: string | null;
   clasificacionContacto?: ClasificacionContactoFicha | null;
+  prioridadDelivery?: number | null;
   actualizadoEn?: string | null;
   actualizadoPor?: string | null;
   actualizadoPorNombre?: string | null;
@@ -366,6 +372,7 @@ export interface ContactoUnificadoOmnicanal {
   calificacionEstrellas?: number | null;
   notasCliente?: string | null;
   clasificacionContacto?: ClasificacionContactoFicha | null;
+  prioridadDelivery?: number | null;
 }
 
 export interface MetricasOmnicanal {
