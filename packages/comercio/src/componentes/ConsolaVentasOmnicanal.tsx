@@ -20,6 +20,7 @@ import {
   Clock,
   CreditCard,
   DollarSign,
+  DoorClosed,
   Download,
   ExternalLink,
   FileText,
@@ -1120,6 +1121,57 @@ export function ConsolaVentasOmnicanal({
   // Adaptación responsive y paneles laterales plegables (móvil / tablet / desktop)
   const [modoLayoutInbox, setModoLayoutInbox] = useState<"desktop" | "tablet" | "movil">("desktop");
   const [vistaMovilInbox, setVistaMovilInbox] = useState<"lista" | "chat" | "ficha">("lista");
+  const historialMovilChatActivoRef = useRef<boolean>(false);
+  const vistaMovilInboxRef = useRef<"lista" | "chat" | "ficha">("lista");
+  vistaMovilInboxRef.current = vistaMovilInbox;
+
+  // Sincroniza el botón "Atrás" físico/sistema del celular para que regrese a la lista de chats
+  // en lugar de salir hacia el menú principal del panel.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (modoLayoutInbox === "movil" && vistaMovilInbox !== "lista") {
+      if (!historialMovilChatActivoRef.current) {
+        window.history.pushState({ omnicanalVistaMovil: vistaMovilInbox }, "");
+        historialMovilChatActivoRef.current = true;
+      }
+    }
+  }, [modoLayoutInbox, vistaMovilInbox]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onPopState = () => {
+      if (modoLayoutInbox !== "movil") return;
+      const vistaActual = vistaMovilInboxRef.current;
+      if (vistaActual === "ficha") {
+        setVistaMovilInbox("chat");
+        window.history.pushState({ omnicanalVistaMovil: "chat" }, "");
+        historialMovilChatActivoRef.current = true;
+        return;
+      }
+      if (vistaActual === "chat") {
+        historialMovilChatActivoRef.current = false;
+        setMenuCabeceraAbierto(null);
+        setVistaMovilInbox("lista");
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [modoLayoutInbox]);
+
+  const volverAListaMovil = useCallback(() => {
+    setMenuCabeceraAbierto(null);
+    if (
+      typeof window !== "undefined" &&
+      modoLayoutInbox === "movil" &&
+      historialMovilChatActivoRef.current
+    ) {
+      historialMovilChatActivoRef.current = false;
+      setVistaMovilInbox("lista");
+      window.history.back();
+      return;
+    }
+    setVistaMovilInbox("lista");
+  }, [modoLayoutInbox]);
   const [mostrarFiltrosInbox, setMostrarFiltrosInbox] = useState<boolean>(false);
   const [mostrarFichaTablet, setMostrarFichaTablet] = useState<boolean>(false);
   const [fichaDerechaDesktop, setFichaDerechaDesktop] = useState<boolean>(true);
@@ -5127,7 +5179,7 @@ export function ConsolaVentasOmnicanal({
                 {modoLayoutInbox === "movil" && (
                   <button
                     type="button"
-                    onClick={() => setVistaMovilInbox("lista")}
+                    onClick={volverAListaMovil}
                     title="Volver a la lista de hilos"
                     aria-label="Volver a hilos"
                     style={{
@@ -5213,10 +5265,7 @@ export function ConsolaVentasOmnicanal({
                       {modoLayoutInbox === "movil" && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setMenuCabeceraAbierto(null);
-                            setVistaMovilInbox("lista");
-                          }}
+                          onClick={volverAListaMovil}
                           title="Volver a la lista de conversaciones"
                           aria-label="Volver a lista"
                           style={{
@@ -5345,28 +5394,40 @@ export function ConsolaVentasOmnicanal({
                             )}
 
                           {(() => {
-                            const b = badgeEstadoAtencion(conversacionActiva.estadoAtencion);
+                            const clasif = String(
+                              conversacionActiva.fichaCliente?.clasificacionContacto ||
+                                conversacionActiva.contactoClasificacion ||
+                                ""
+                            )
+                              .trim()
+                              .toUpperCase();
+                            if (clasif !== "PROVEEDOR" && clasif !== "PERSONAL") return null;
+                            const esProv = clasif === "PROVEEDOR";
                             return (
-                              <span
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setModalFichaClienteContexto({
+                                    conversacion: conversacionActiva,
+                                    contactoDirectorio: contactoVinculadoActivo,
+                                  })
+                                }
+                                title={`Contacto clasificado como ${esProv ? "Proveedor" : "Personal"} (clic para cambiar)`}
                                 style={{
                                   padding: "1px 6px",
                                   borderRadius: "999px",
                                   fontSize: "0.65rem",
                                   fontWeight: 700,
-                                  background: b.fondo,
-                                  color: b.texto,
-                                  border: `1px solid ${b.borde}`,
+                                  background: esProv ? "#FEF3C7" : "#F3E8FF",
+                                  color: esProv ? "#92400E" : "#6B21A8",
+                                  border: esProv ? "1px solid #FDE68A" : "1px solid #DDD6FE",
                                   whiteSpace: "nowrap",
-                                  overflow: "hidden",
-                                  textOverflow: "ellipsis",
-                                  maxWidth: modoLayoutInbox === "movil" ? "118px" : undefined,
+                                  cursor: "pointer",
+                                  flexShrink: 0,
                                 }}
                               >
-                                {conversacionActiva.estadoAtencion === "CERRADO" &&
-                                conversacionActiva.cierre?.motivoEtiqueta
-                                  ? conversacionActiva.cierre.motivoEtiqueta
-                                  : b.etiqueta}
-                              </span>
+                                {esProv ? "Proveedor" : "Personal"}
+                              </button>
                             );
                           })()}
                         </div>
@@ -5393,43 +5454,6 @@ export function ConsolaVentasOmnicanal({
                               💬 Comentario en Post
                             </span>
                           )}
-                          {(() => {
-                            const lineaActiva = resolverLineaWhatsappConversacion(
-                              conversacionActiva,
-                              tablero.lineasWhatsapp
-                            );
-                            if (!lineaActiva) return null;
-                            return (
-                              <span
-                                title={`Línea WhatsApp del negocio: ${lineaActiva.nombre}${
-                                  lineaActiva.numero ? ` (${lineaActiva.numero})` : ""
-                                }`}
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  gap: "4px",
-                                  padding: "1px 7px",
-                                  borderRadius: "999px",
-                                  background: `${lineaActiva.color}16`,
-                                  color: lineaActiva.color,
-                                  border: `1px solid ${lineaActiva.color}45`,
-                                  fontSize: "0.67rem",
-                                  fontWeight: 700,
-                                  whiteSpace: "nowrap",
-                                }}
-                              >
-                                <Smartphone size={10} />
-                                <span>
-                                  {lineaActiva.nombre}
-                                  {lineaActiva.numero
-                                    ? modoLayoutInbox === "movil"
-                                      ? ` · ${lineaActiva.ultimos4}`
-                                      : ` · ${lineaActiva.numero}`
-                                    : ""}
-                                </span>
-                              </span>
-                            );
-                          })()}
 
                           {conversacionActiva.remitenteTelefono &&
                             !formatearNombreVisibleChat(
@@ -5984,7 +6008,7 @@ export function ConsolaVentasOmnicanal({
                                 cursor: "pointer",
                               }}
                             >
-                              <CheckCircle2 size={15} />
+                              <DoorClosed size={15} />
                             </button>
                           ) : (
                             <button
@@ -6146,7 +6170,10 @@ export function ConsolaVentasOmnicanal({
                               cursor: "pointer",
                             }}
                           >
-                            <Pause size={13} />
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: "2px" }}>
+                              <Bot size={14} />
+                              <Pause size={10} />
+                            </span>
                             <span className="btn-texto-responsive">Pausar IA</span>
                           </button>
                         ) : (
@@ -6170,7 +6197,10 @@ export function ConsolaVentasOmnicanal({
                               cursor: "pointer",
                             }}
                           >
-                            <Play size={13} />
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: "2px" }}>
+                              <Bot size={14} />
+                              <Play size={10} fill="currentColor" />
+                            </span>
                             <span className="btn-texto-responsive">Activar IA</span>
                           </button>
                         )}
@@ -6633,7 +6663,7 @@ export function ConsolaVentasOmnicanal({
                             cursor: "pointer",
                           }}
                         >
-                          <CheckCircle2 size={16} />
+                          <DoorClosed size={16} />
                         </button>
                       ) : (
                         <button
@@ -6703,10 +6733,12 @@ export function ConsolaVentasOmnicanal({
                             display: "inline-flex",
                             alignItems: "center",
                             justifyContent: "center",
+                            gap: "2px",
                             cursor: "pointer",
                           }}
                         >
-                          <Pause size={16} />
+                          <Bot size={15} />
+                          <Pause size={11} />
                         </button>
                       ) : (
                         <button
@@ -6723,10 +6755,12 @@ export function ConsolaVentasOmnicanal({
                             display: "inline-flex",
                             alignItems: "center",
                             justifyContent: "center",
+                            gap: "2px",
                             cursor: "pointer",
                           }}
                         >
-                          <Play size={16} />
+                          <Bot size={15} />
+                          <Play size={11} fill="currentColor" />
                         </button>
                       )}
 
@@ -9884,6 +9918,8 @@ export function ConsolaVentasOmnicanal({
                 remitenteCorreo: esPrincipal
                   ? resultado.remitenteCorreo
                   : c.remitenteCorreo || resultado.remitenteCorreo,
+                contactoClasificacion:
+                  resultado.clasificacionContacto ?? c.contactoClasificacion ?? null,
                 fichaCliente: resultado.fichaCliente,
               };
             }),
@@ -9902,6 +9938,8 @@ export function ConsolaVentasOmnicanal({
                 correo: resultado.remitenteCorreo || u.correo,
                 calificacionEstrellas: resultado.fichaCliente.calificacionEstrellas ?? null,
                 notasCliente: resultado.fichaCliente.notasCliente ?? null,
+                clasificacionContacto:
+                  resultado.clasificacionContacto ?? u.clasificacionContacto ?? null,
               };
             }),
           }));

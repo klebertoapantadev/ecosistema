@@ -24,6 +24,7 @@ import {
   type EtiquetaOmnicanal,
   type EventoBroadcastChatEquipo,
   type EventoBroadcastChatWeb,
+  type ClasificacionContactoFicha,
   type FichaClienteOmnicanal,
   type MensajeChatEquipo,
   type MensajeOmnicanal,
@@ -1356,7 +1357,13 @@ function propagarFichaClienteEntreCanales(
 
   for (const c of conversaciones) {
     const fc = c.fichaCliente;
-    if (!fc || (!fc.calificacionEstrellas && !fc.notasCliente && !fc.nombrePersonalizado)) {
+    if (
+      !fc ||
+      (!fc.calificacionEstrellas &&
+        !fc.notasCliente &&
+        !fc.nombrePersonalizado &&
+        !fc.clasificacionContacto)
+    ) {
       continue;
     }
     for (const k of claveIdentidadCruzadaConversacion(c)) {
@@ -1377,15 +1384,24 @@ function propagarFichaClienteEntreCanales(
       c.fichaCliente &&
         (c.fichaCliente.calificacionEstrellas ||
           c.fichaCliente.notasCliente ||
-          c.fichaCliente.nombrePersonalizado)
+          c.fichaCliente.nombrePersonalizado ||
+          c.fichaCliente.clasificacionContacto)
     );
     if (tienePropia) {
-      if (
+      const nombreNuevo =
         c.fichaCliente?.nombrePersonalizado &&
         c.fichaCliente.nombrePersonalizado.trim() &&
         c.remitenteNombre !== c.fichaCliente.nombrePersonalizado.trim()
-      ) {
-        return { ...c, remitenteNombre: c.fichaCliente.nombrePersonalizado.trim() };
+          ? c.fichaCliente.nombrePersonalizado.trim()
+          : c.remitenteNombre;
+      const clasifNueva =
+        c.fichaCliente?.clasificacionContacto ?? c.contactoClasificacion ?? null;
+      if (nombreNuevo !== c.remitenteNombre || clasifNueva !== c.contactoClasificacion) {
+        return {
+          ...c,
+          remitenteNombre: nombreNuevo,
+          contactoClasificacion: clasifNueva,
+        };
       }
       return c;
     }
@@ -1397,6 +1413,8 @@ function propagarFichaClienteEntreCanales(
           ...c,
           remitenteNombre:
             compartida.nombrePersonalizado?.trim() || c.remitenteNombre,
+          contactoClasificacion:
+            compartida.clasificacionContacto ?? c.contactoClasificacion ?? null,
           fichaCliente: compartida,
         };
       }
@@ -1427,6 +1445,11 @@ function enriquecerContactosConFichaCliente(
       nombre: fc.nombrePersonalizado?.trim() || ct.nombre,
       calificacionEstrellas: fc.calificacionEstrellas ?? ct.calificacionEstrellas ?? null,
       notasCliente: fc.notasCliente ?? ct.notasCliente ?? null,
+      clasificacionContacto:
+        fc.clasificacionContacto ??
+        (convMatch.contactoClasificacion as ClasificacionContactoFicha | null) ??
+        ct.clasificacionContacto ??
+        null,
     };
   });
 }
@@ -4796,6 +4819,7 @@ export interface EntradaGuardarFichaClienteOmnicanal {
   correo?: string | null;
   calificacionEstrellas?: number | null;
   notasCliente?: string | null;
+  clasificacionContacto?: ClasificacionContactoFicha | null;
 }
 
 export interface RespuestaGuardarFichaClienteOmnicanal {
@@ -4803,6 +4827,7 @@ export interface RespuestaGuardarFichaClienteOmnicanal {
   remitenteNombre: string;
   remitenteTelefono: string | null;
   remitenteCorreo: string | null;
+  clasificacionContacto: ClasificacionContactoFicha | null;
   conversacionesActualizadasIds: string[];
 }
 
@@ -4829,6 +4854,13 @@ export async function guardarFichaClienteOmnicanalAction(
     const correoLimpio = String(entrada.correo || "").trim().toLowerCase().slice(0, 160) || null;
     const estrellas = normalizarEstrellasFicha(entrada.calificacionEstrellas);
     const notasLimpias = String(entrada.notasCliente || "").trim().slice(0, 2000) || null;
+    const clasifRaw = String(entrada.clasificacionContacto || "")
+      .trim()
+      .toUpperCase();
+    const clasificacionLimpia: ClasificacionContactoFicha | null =
+      clasifRaw === "CLIENTE" || clasifRaw === "PROVEEDOR" || clasifRaw === "PERSONAL"
+        ? (clasifRaw as ClasificacionContactoFicha)
+        : null;
 
     const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
     const supabase = await crearClienteServidor();
@@ -4904,12 +4936,82 @@ export async function guardarFichaClienteOmnicanalAction(
       nombrePersonalizado: nombreLimpio,
       calificacionEstrellas: estrellas,
       notasCliente: notasLimpias,
+      clasificacionContacto: clasificacionLimpia,
       actualizadoEn: ahoraIso,
       actualizadoPorNombre: actorNombre,
     };
 
     const convId = String(entrada.conversacionId || "").trim();
     const esUuidConv = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(convId);
+
+    // Helper para sincronizar la clasificación del contacto (CLIENTE / PROVEEDOR / PERSONAL)
+    // tanto en `comun_comercio.com_contacto_directorio` como en `agc_conversacion.cnv_detalle_conversacion.ficha_cliente`.
+    const sincronizarClasificacionContacto = async (idsConvs: string[], telRef: string | null) => {
+      if (!clasificacionLimpia) return;
+      try {
+        const uuidsValidos = idsConvs.filter((x) =>
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x)
+        );
+        if (uuidsValidos.length > 0) {
+          const { data: filasCnv } = await adminDb
+            .schema("comun_agentes")
+            .from("agc_conversacion")
+            .select("cnv_id, cnv_detalle_conversacion")
+            .in("cnv_id", uuidsValidos);
+          for (const f of Array.isArray(filasCnv) ? filasCnv : []) {
+            const detPrev = (f.cnv_detalle_conversacion ?? {}) as Record<string, any>;
+            const fichaPrev = (detPrev.ficha_cliente ?? {}) as Record<string, any>;
+            await adminDb
+              .schema("comun_agentes")
+              .from("agc_conversacion")
+              .update({
+                cnv_detalle_conversacion: {
+                  ...detPrev,
+                  ficha_cliente: {
+                    ...fichaPrev,
+                    clasificacionContacto: clasificacionLimpia,
+                  },
+                },
+                cnv_actualizado_en: ahoraIso,
+              })
+              .eq("cnv_id", f.cnv_id);
+          }
+        }
+      } catch {
+        // Ignorar si falla actualización complementaria en agc_conversacion
+      }
+
+      try {
+        const telDigitos = normalizarTelefonoOmnicanal(telRef);
+        const ult9 = telDigitos.length >= 9 ? telDigitos.slice(-9) : "";
+        if (ult9) {
+          const { data: filasDir } = await adminDb
+            .schema("comun_comercio")
+            .from("com_contacto_directorio")
+            .select("cnt_id")
+            .eq("cnt_negocio", neg)
+            .eq("cnt_telefono_ultimos9", ult9)
+            .is("cnt_eliminado_en", null)
+            .limit(5);
+          const idsDir = (Array.isArray(filasDir) ? filasDir : [])
+            .map((r: any) => String(r.cnt_id || ""))
+            .filter(Boolean);
+          if (idsDir.length > 0) {
+            await adminDb
+              .schema("comun_comercio")
+              .from("com_contacto_directorio")
+              .update({
+                cnt_clasificacion: clasificacionLimpia,
+                cnt_nombre_consolidado: nombreLimpio,
+                cnt_actualizado_en: ahoraIso,
+              })
+              .in("cnt_id", idsDir);
+          }
+        }
+      } catch {
+        // Ignorar si la tabla o fila del directorio no existe aún
+      }
+    };
 
     // 1. Intentar primero RPC transaccional en BD (si la migración 20261122000003 ya está aplicada)
     if (esUuidConv) {
@@ -4931,14 +5033,21 @@ export async function guardarFichaClienteOmnicanalAction(
           const idsRpc = Array.isArray(rpcData.conversacionesActualizadasIds)
             ? rpcData.conversacionesActualizadasIds.map((x: unknown) => String(x))
             : [convId];
+          const telFinalRpc =
+            rpcData.remitenteTelefono !== undefined ? rpcData.remitenteTelefono : telefonoLimpio;
+          await sincronizarClasificacionContacto(idsRpc, telFinalRpc);
+          const fichaRpc: FichaClienteOmnicanal = {
+            ...((rpcData.fichaCliente as FichaClienteOmnicanal) ?? fichaCliente),
+            clasificacionContacto: clasificacionLimpia,
+          };
           return {
             ok: true,
-            fichaCliente: (rpcData.fichaCliente as FichaClienteOmnicanal) ?? fichaCliente,
+            fichaCliente: fichaRpc,
             remitenteNombre: String(rpcData.remitenteNombre || nombreLimpio),
-            remitenteTelefono:
-              rpcData.remitenteTelefono !== undefined ? rpcData.remitenteTelefono : telefonoLimpio,
+            remitenteTelefono: telFinalRpc,
             remitenteCorreo:
               rpcData.remitenteCorreo !== undefined ? rpcData.remitenteCorreo : correoLimpio,
+            clasificacionContacto: clasificacionLimpia,
             conversacionesActualizadasIds: idsRpc,
           };
         }
@@ -5140,12 +5249,18 @@ export async function guardarFichaClienteOmnicanalAction(
       conversacionesActualizadasIds.add(convId);
     }
 
+    await sincronizarClasificacionContacto(
+      Array.from(conversacionesActualizadasIds),
+      telefonoLimpio
+    );
+
     return {
       ok: true,
       fichaCliente,
       remitenteNombre: nombreLimpio,
       remitenteTelefono: telefonoLimpio,
       remitenteCorreo: correoLimpio,
+      clasificacionContacto: clasificacionLimpia,
       conversacionesActualizadasIds: Array.from(conversacionesActualizadasIds),
     };
   } catch (err) {

@@ -6,7 +6,9 @@ import {
   Copy,
   ExternalLink,
   Loader2,
+  Lock,
   MessageCircle,
+  Package,
   Save,
   ShoppingBag,
   Star,
@@ -21,6 +23,7 @@ import {
   generarCodigoRefWhatsapp,
   normalizarTelefonoOmnicanal,
   type CanalOmnicanal,
+  type ClasificacionContactoFicha,
   type ContactoUnificadoOmnicanal,
   type ConversacionOmnicanal,
 } from "../omnicanal";
@@ -76,10 +79,25 @@ export function ModalFichaClienteOmnicanal({
   const [telefono, setTelefono] = useState("");
   const [correo, setCorreo] = useState("");
   const [estrellas, setEstrellas] = useState<number | null>(null);
+  const [clasificacion, setClasificacion] = useState<ClasificacionContactoFicha>("CLIENTE");
   const [notas, setNotas] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [errorLocal, setErrorLocal] = useState<string | null>(null);
   const [copiadoCampo, setCopiadoCampo] = useState<"tel" | "mail" | null>(null);
+
+  const normalizarClasifInicial = (
+    valor?: string | null,
+    visibilidad?: string | null
+  ): ClasificacionContactoFicha => {
+    const v = String(valor || "").trim().toUpperCase();
+    if (v === "PROVEEDOR" || v === "PERSONAL" || v === "CLIENTE") {
+      return v;
+    }
+    if (visibilidad === "SOLO_TITULAR" || visibilidad === "SOLO_ADMIN") {
+      return "PERSONAL";
+    }
+    return "CLIENTE";
+  };
 
   // Hidratar formulario al abrir o cambiar de cliente
   useEffect(() => {
@@ -100,6 +118,14 @@ export function ModalFichaClienteOmnicanal({
           contactoDirectorio?.calificacionEstrellas ??
           null
       );
+      setClasificacion(
+        normalizarClasifInicial(
+          conversacion.fichaCliente?.clasificacionContacto ??
+            conversacion.contactoClasificacion ??
+            contactoDirectorio?.clasificacionContacto,
+          conversacion.visibilidad
+        )
+      );
       setNotas(
         conversacion.fichaCliente?.notasCliente ??
           contactoDirectorio?.notasCliente ??
@@ -113,6 +139,7 @@ export function ModalFichaClienteOmnicanal({
       setTelefono(contactoDirectorio.telefono || "");
       setCorreo(contactoDirectorio.correo || "");
       setEstrellas(contactoDirectorio.calificacionEstrellas ?? null);
+      setClasificacion(normalizarClasifInicial(contactoDirectorio.clasificacionContacto));
       setNotas(contactoDirectorio.notasCliente || "");
     }
   }, [
@@ -121,10 +148,14 @@ export function ModalFichaClienteOmnicanal({
     conversacion?.remitenteNombre,
     conversacion?.remitenteTelefono,
     conversacion?.remitenteCorreo,
+    conversacion?.visibilidad,
+    conversacion?.contactoClasificacion,
     conversacion?.fichaCliente?.nombrePersonalizado,
     conversacion?.fichaCliente?.calificacionEstrellas,
+    conversacion?.fichaCliente?.clasificacionContacto,
     conversacion?.fichaCliente?.notasCliente,
     contactoDirectorio?.claveUnica,
+    contactoDirectorio?.clasificacionContacto,
   ]);
 
   // Conversaciones vinculadas al mismo cliente a través de cualquier canal
@@ -265,6 +296,7 @@ export function ModalFichaClienteOmnicanal({
       correo: correo.trim() || null,
       calificacionEstrellas: estrellas,
       notasCliente: notas.trim() || null,
+      clasificacionContacto: clasificacion,
     });
 
     setGuardando(false);
@@ -503,6 +535,90 @@ export function ModalFichaClienteOmnicanal({
               >
                 {describirCalificacionCliente(estrellas)}
               </span>
+            </div>
+          </div>
+
+          {/* 1B. Clasificación del contacto: Cliente / Proveedor / Personal */}
+          <div
+            style={{
+              padding: "10px 13px",
+              borderRadius: "12px",
+              background: "var(--cf-faf8f5, #FAF8F5)",
+              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "7px",
+            }}
+          >
+            <span style={{ fontSize: "0.76rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
+              Clasificación del contacto
+            </span>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                gap: "6px",
+              }}
+            >
+              {(
+                [
+                  {
+                    codigo: "CLIENTE" as const,
+                    etiqueta: "Cliente",
+                    icono: <User size={14} />,
+                    fondoActivo: "#2F4737",
+                    bordeActivo: "#2F4737",
+                    colorActivo: "#FFFFFF",
+                  },
+                  {
+                    codigo: "PROVEEDOR" as const,
+                    etiqueta: "Proveedor",
+                    icono: <Package size={14} />,
+                    fondoActivo: "#92400E",
+                    bordeActivo: "#92400E",
+                    colorActivo: "#FFFFFF",
+                  },
+                  {
+                    codigo: "PERSONAL" as const,
+                    etiqueta: "Personal",
+                    icono: <Lock size={14} />,
+                    fondoActivo: "#6B21A8",
+                    bordeActivo: "#6B21A8",
+                    colorActivo: "#FFFFFF",
+                  },
+                ] as const
+              ).map((op) => {
+                const activo = clasificacion === op.codigo;
+                return (
+                  <button
+                    key={op.codigo}
+                    type="button"
+                    onClick={() => setClasificacion(op.codigo)}
+                    aria-pressed={activo}
+                    title={`Clasificar contacto como ${op.etiqueta}`}
+                    style={{
+                      minHeight: "38px",
+                      padding: "6px 8px",
+                      borderRadius: "9px",
+                      border: activo
+                        ? `1.5px solid ${op.bordeActivo}`
+                        : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                      background: activo ? op.fondoActivo : "var(--cf-ffffff, #FFFFFF)",
+                      color: activo ? op.colorActivo : "var(--ct-57524c, #57524C)",
+                      fontSize: "0.77rem",
+                      fontWeight: 700,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "5px",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {op.icono}
+                    <span>{op.etiqueta}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
