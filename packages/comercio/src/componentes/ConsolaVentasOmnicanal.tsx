@@ -10038,20 +10038,30 @@ export function ConsolaVentasOmnicanal({
         }}
       />
 
-      {/* Modal de Búsqueda y Despacho de Delivery por Prioridad en Cascada */}
+      {/* Modal de Búsqueda y Despacho de Delivery por Prioridad en Cascada (asociado por Pedido) */}
       <ModalDespachoDeliveryCascada
         abierto={modalDeliveryCascadaAbierto}
         negocio={negNorm}
         esMovil={modoLayoutInbox === "movil"}
         conversacionCliente={conversacionActiva}
+        comprasVinculadas={comprasDeConversacionActiva}
         todasConversaciones={tablero.conversaciones}
         contactosDirectorio={tablero.usuariosYClientes}
         onCerrar={() => setModalDeliveryCascadaAbierto(false)}
         onDeliveryAsignado={(info) => {
           setMensajeInfo(
             info.canceladosConteo > 0
-              ? `🚗 Delivery asignado a ${info.deliveryNombre}. Se avisó cancelación a ${info.canceladosConteo} delivery(s) previo(s).`
-              : `🚗 Delivery asignado a ${info.deliveryNombre}.`
+              ? `🚗 Pedido #${info.codigoPedido} asignado a ${info.deliveryNombre}. Se avisó cancelación de #${info.codigoPedido} a ${info.canceladosConteo} delivery(s) previo(s).`
+              : `🚗 Pedido #${info.codigoPedido} asignado a ${info.deliveryNombre}.`
+          );
+        }}
+        onEntregaCancelada={(info) => {
+          setMensajeInfo(
+            `🚫 Entrega del Pedido #${info.codigoPedido} cancelada${
+              info.avisadosConteo > 0
+                ? ` (${info.avisadosConteo} delivery(s) notificado(s))`
+                : ""
+            }.`
           );
         }}
         onAbrirChatDelivery={(convDeliveryId) => {

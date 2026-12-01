@@ -3,13 +3,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Ban,
   Bike,
   Car,
   CheckCircle2,
   Clock,
+  Hash,
   Loader2,
   MessageCircle,
   Play,
+  Plus,
   RotateCcw,
   Send,
   SkipForward,
@@ -56,7 +59,11 @@ export interface RegistroIntentoDelivery {
   errorMsg?: string | null;
 }
 
+export type EstadoDespachoPedido = "PENDIENTE" | "EN_BUSQUEDA" | "ASIGNADO" | "CANCELADO";
+
 interface EstadoPersistidoCascada {
+  codigoPedido: string;
+  estadoPedido: EstadoDespachoPedido;
   activo: boolean;
   vehiculoFiltro: "TODOS" | "DELIVERY_AUTO" | "DELIVERY_MOTO";
   timerMinutos: number;
@@ -66,6 +73,14 @@ interface EstadoPersistidoCascada {
   detallePedido: string;
   intentos: Record<string, RegistroIntentoDelivery>;
   aceptadoClave: string | null;
+  canceladoEn?: string | null;
+}
+
+interface ResumenPedidoIndex {
+  codigoPedido: string;
+  estadoPedido: EstadoDespachoPedido;
+  deliveryNombre?: string | null;
+  actualizadoEn: string;
 }
 
 export interface PropsModalDespachoDeliveryCascada {
@@ -73,16 +88,31 @@ export interface PropsModalDespachoDeliveryCascada {
   negocio: string;
   esMovil?: boolean;
   conversacionCliente: ConversacionOmnicanal | null;
+  comprasVinculadas?: Array<{ codigoOrden?: string | null }>;
   todasConversaciones: ConversacionOmnicanal[];
   contactosDirectorio: ContactoUnificadoOmnicanal[];
   onCerrar: () => void;
   onDeliveryAsignado?: (info: {
+    codigoPedido: string;
     deliveryNombre: string;
     deliveryTelefono: string;
     tipoVehiculo: "DELIVERY_AUTO" | "DELIVERY_MOTO";
     canceladosConteo: number;
   }) => void;
+  onEntregaCancelada?: (info: {
+    codigoPedido: string;
+    avisadosConteo: number;
+  }) => void;
   onAbrirChatDelivery?: (conversacionId: string) => void;
+}
+
+function normalizarCodigoPedidoClave(codigo: string): string {
+  return String(codigo || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
 }
 
 function formatearCuentaRegresiva(msRestantes: number): string {
@@ -97,16 +127,21 @@ export function ModalDespachoDeliveryCascada({
   negocio,
   esMovil = false,
   conversacionCliente,
+  comprasVinculadas = [],
   todasConversaciones,
   contactosDirectorio,
   onCerrar,
   onDeliveryAsignado,
+  onEntregaCancelada,
   onAbrirChatDelivery,
 }: PropsModalDespachoDeliveryCascada) {
-  const storageKey = conversacionCliente
-    ? `eco_delivery_cascada_${negocio}_${conversacionCliente.id}`
+  const indexStorageKey = conversacionCliente
+    ? `eco_delivery_cascada_idx_${negocio}_${conversacionCliente.id}`
     : "";
 
+  const [codigoPedido, setCodigoPedido] = useState<string>("");
+  const [pedidosRegistradosChat, setPedidosRegistradosChat] = useState<ResumenPedidoIndex[]>([]);
+  const [estadoPedido, setEstadoPedido] = useState<EstadoDespachoPedido>("PENDIENTE");
   const [vehiculoFiltro, setVehiculoFiltro] = useState<
     "TODOS" | "DELIVERY_AUTO" | "DELIVERY_MOTO"
   >("TODOS");
@@ -119,12 +154,21 @@ export function ModalDespachoDeliveryCascada({
   const [intentos, setIntentos] = useState<Record<string, RegistroIntentoDelivery>>({});
   const [aceptadoClave, setAceptadoClave] = useState<string | null>(null);
   const [enviandoClave, setEnviandoClave] = useState<string | null>(null);
-  const [procesandoAceptar, setProcesandoAceptar] = useState<boolean>(false);
+  const [procesandoAccion, setProcesandoAccion] = useState<boolean>(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [infoBanner, setInfoBanner] = useState<string | null>(null);
   const [ahoraMs, setAhoraMs] = useState<number>(() => Date.now());
 
   const autoCascadaLockRef = useRef<boolean>(false);
+
+  const codigoPedidoNorm = useMemo(
+    () => normalizarCodigoPedidoClave(codigoPedido) || "PED-1",
+    [codigoPedido]
+  );
+
+  const storageKeyPedido = conversacionCliente
+    ? `eco_delivery_cascada_${negocio}_${conversacionCliente.id}__${codigoPedidoNorm}`
+    : "";
 
   // Construir catálogo de deliveries registrados ordenados por prioridad (1 = mayor prioridad)
   const deliveriesRegistrados = useMemo<DeliveryCandidatoCascada[]>(() => {
@@ -201,66 +245,172 @@ export function ModalDespachoDeliveryCascada({
     return deliveriesRegistrados.filter((d) => d.tipo === vehiculoFiltro);
   }, [deliveriesRegistrados, vehiculoFiltro]);
 
-  // Hidratar desde localStorage o desde los datosVenta de la conversación activa
-  useEffect(() => {
-    if (!abierto || !conversacionCliente) return;
-    setErrorBanner(null);
-    setInfoBanner(null);
+  // Leer índice de pedidos ya gestionados para esta conversación + códigos de compras vinculadas
+  const leerIndicePedidos = useCallback((): ResumenPedidoIndex[] => {
+    const mapa = new Map<string, ResumenPedidoIndex>();
+    const ahora = new Date().toISOString();
 
-    const dv = conversacionCliente.datosVenta;
-    const horaDefault = [
-      dv?.fechaEntrega,
-      dv?.franjaHora === "HORA_EXACTA" && dv?.horaExacta
-        ? `Hora exacta: ${dv.horaExacta}`
-        : dv?.franjaHora || "",
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    const ubicacionDefault = [dv?.sector, dv?.direccionReferencia]
-      .filter(Boolean)
-      .join(" — ");
-    const mapaDefault = dv?.ubicacionUrl || "";
-    const detalleDefault = [dv?.producto, dv?.extras ? `+ ${dv.extras}` : ""]
-      .filter(Boolean)
-      .join(" ");
-
-    if (typeof window !== "undefined" && storageKey) {
+    if (typeof window !== "undefined" && indexStorageKey) {
       try {
-        const guardado = window.localStorage.getItem(storageKey);
-        if (guardado) {
-          const parsed = JSON.parse(guardado) as Partial<EstadoPersistidoCascada>;
-          setVehiculoFiltro(parsed.vehiculoFiltro || "TODOS");
-          setTimerMinutos(Math.max(1, Number(parsed.timerMinutos) || 5));
-          setHoraEntrega(parsed.horaEntrega ?? horaDefault);
-          setUbicacion(parsed.ubicacion ?? ubicacionDefault);
-          setMapaUrl(parsed.mapaUrl ?? mapaDefault);
-          setDetallePedido(parsed.detallePedido ?? detalleDefault);
-          setActivo(Boolean(parsed.activo));
-          setIntentos(parsed.intentos ?? {});
-          setAceptadoClave(parsed.aceptadoClave ?? null);
-          return;
+        const raw = window.localStorage.getItem(indexStorageKey);
+        if (raw) {
+          const arr = JSON.parse(raw) as ResumenPedidoIndex[];
+          if (Array.isArray(arr)) {
+            for (const item of arr) {
+              const k = normalizarCodigoPedidoClave(item.codigoPedido);
+              if (k) mapa.set(k, { ...item, codigoPedido: k });
+            }
+          }
         }
       } catch {
-        // Ignorar error de lectura localStorage
+        // Ignorar
       }
     }
 
-    setVehiculoFiltro("TODOS");
-    setTimerMinutos(5);
-    setHoraEntrega(horaDefault || "Lo antes posible");
-    setUbicacion(ubicacionDefault);
-    setMapaUrl(mapaDefault);
-    setDetallePedido(detalleDefault);
-    setActivo(false);
-    setIntentos({});
-    setAceptadoClave(null);
-  }, [abierto, conversacionCliente?.id, storageKey]);
+    const codVenta = normalizarCodigoPedidoClave(
+      conversacionCliente?.datosVenta?.codigoPedido || ""
+    );
+    if (codVenta && !mapa.has(codVenta)) {
+      mapa.set(codVenta, {
+        codigoPedido: codVenta,
+        estadoPedido: "PENDIENTE",
+        actualizadoEn: ahora,
+      });
+    }
 
-  // Guardar estado en localStorage cada vez que cambie
+    for (const c of comprasVinculadas) {
+      const cod = normalizarCodigoPedidoClave(c.codigoOrden || "");
+      if (cod && !mapa.has(cod)) {
+        mapa.set(cod, {
+          codigoPedido: cod,
+          estadoPedido: "PENDIENTE",
+          actualizadoEn: ahora,
+        });
+      }
+    }
+
+    if (mapa.size === 0) {
+      mapa.set("PED-1", {
+        codigoPedido: "PED-1",
+        estadoPedido: "PENDIENTE",
+        actualizadoEn: ahora,
+      });
+    }
+
+    return Array.from(mapa.values());
+  }, [indexStorageKey, conversacionCliente?.datosVenta?.codigoPedido, comprasVinculadas]);
+
+  const actualizarIndicePedido = useCallback(
+    (cod: string, estado: EstadoDespachoPedido, deliveryNombre?: string | null) => {
+      const k = normalizarCodigoPedidoClave(cod);
+      if (!k || !indexStorageKey || typeof window === "undefined") return;
+      setPedidosRegistradosChat((prev) => {
+        const resto = prev.filter((p) => p.codigoPedido !== k);
+        const actualizado: ResumenPedidoIndex[] = [
+          ...resto,
+          {
+            codigoPedido: k,
+            estadoPedido: estado,
+            deliveryNombre: deliveryNombre ?? null,
+            actualizadoEn: new Date().toISOString(),
+          },
+        ];
+        try {
+          window.localStorage.setItem(indexStorageKey, JSON.stringify(actualizado));
+        } catch {
+          // Ignorar
+        }
+        return actualizado;
+      });
+    },
+    [indexStorageKey]
+  );
+
+  // Cargar un pedido específico (desde localStorage o valores base del chat/compra)
+  const cargarEstadoDePedido = useCallback(
+    (codDestino: string) => {
+      if (!conversacionCliente) return;
+      const k = normalizarCodigoPedidoClave(codDestino) || "PED-1";
+      setCodigoPedido(k);
+      setErrorBanner(null);
+      setInfoBanner(null);
+
+      const dv = conversacionCliente.datosVenta;
+      const compraMatch = comprasVinculadas.find(
+        (c) => normalizarCodigoPedidoClave(c.codigoOrden || "") === k
+      );
+      const horaDefault = [
+        dv?.fechaEntrega,
+        dv?.franjaHora === "HORA_EXACTA" && dv?.horaExacta
+          ? `Hora exacta: ${dv.horaExacta}`
+          : dv?.franjaHora || "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const ubicacionDefault = [dv?.sector, dv?.direccionReferencia]
+        .filter(Boolean)
+        .join(" — ");
+      const mapaDefault = dv?.ubicacionUrl || "";
+      const detalleDefault =
+        [dv?.producto, dv?.extras ? `+ ${dv.extras}` : ""].filter(Boolean).join(" ") ||
+        (compraMatch ? `Orden ${compraMatch.codigoOrden}` : "");
+
+      const keyDestino = `eco_delivery_cascada_${negocio}_${conversacionCliente.id}__${k}`;
+      if (typeof window !== "undefined") {
+        try {
+          const guardado = window.localStorage.getItem(keyDestino);
+          if (guardado) {
+            const parsed = JSON.parse(guardado) as Partial<EstadoPersistidoCascada>;
+            setEstadoPedido(parsed.estadoPedido || "PENDIENTE");
+            setVehiculoFiltro(parsed.vehiculoFiltro || "TODOS");
+            setTimerMinutos(Math.max(1, Number(parsed.timerMinutos) || 5));
+            setHoraEntrega(parsed.horaEntrega ?? horaDefault);
+            setUbicacion(parsed.ubicacion ?? ubicacionDefault);
+            setMapaUrl(parsed.mapaUrl ?? mapaDefault);
+            setDetallePedido(parsed.detallePedido ?? detalleDefault);
+            setActivo(Boolean(parsed.activo));
+            setIntentos(parsed.intentos ?? {});
+            setAceptadoClave(parsed.aceptadoClave ?? null);
+            return;
+          }
+        } catch {
+          // Ignorar
+        }
+      }
+
+      setEstadoPedido("PENDIENTE");
+      setVehiculoFiltro("TODOS");
+      setTimerMinutos(5);
+      setHoraEntrega(horaDefault || "Lo antes posible");
+      setUbicacion(ubicacionDefault);
+      setMapaUrl(mapaDefault);
+      setDetallePedido(detalleDefault);
+      setActivo(false);
+      setIntentos({});
+      setAceptadoClave(null);
+    },
+    [conversacionCliente, comprasVinculadas, negocio]
+  );
+
+  // Al abrir el modal, cargar índice de pedidos y seleccionar el pedido activo del chat
   useEffect(() => {
-    if (!abierto || !storageKey || typeof window === "undefined") return;
+    if (!abierto || !conversacionCliente) return;
+    const indice = leerIndicePedidos();
+    setPedidosRegistradosChat(indice);
+    const preferido =
+      normalizarCodigoPedidoClave(conversacionCliente.datosVenta?.codigoPedido || "") ||
+      indice[indice.length - 1]?.codigoPedido ||
+      "PED-1";
+    cargarEstadoDePedido(preferido);
+  }, [abierto, conversacionCliente?.id]);
+
+  // Guardar estado del pedido actual en localStorage
+  useEffect(() => {
+    if (!abierto || !storageKeyPedido || typeof window === "undefined") return;
     try {
       const payload: EstadoPersistidoCascada = {
+        codigoPedido: codigoPedidoNorm,
+        estadoPedido,
         activo,
         vehiculoFiltro,
         timerMinutos,
@@ -271,13 +421,15 @@ export function ModalDespachoDeliveryCascada({
         intentos,
         aceptadoClave,
       };
-      window.localStorage.setItem(storageKey, JSON.stringify(payload));
+      window.localStorage.setItem(storageKeyPedido, JSON.stringify(payload));
     } catch {
-      // Ignorar cuota localStorage
+      // Ignorar
     }
   }, [
     abierto,
-    storageKey,
+    storageKeyPedido,
+    codigoPedidoNorm,
+    estadoPedido,
     activo,
     vehiculoFiltro,
     timerMinutos,
@@ -289,32 +441,35 @@ export function ModalDespachoDeliveryCascada({
     aceptadoClave,
   ]);
 
-  // Reloj en vivo cada segundo mientras el modal está abierto y la búsqueda está activa
+  // Reloj en vivo cada segundo mientras el modal está abierto y la búsqueda del pedido está activa
   useEffect(() => {
-    if (!abierto || !activo || aceptadoClave) return;
+    if (!abierto || !activo || aceptadoClave || estadoPedido === "CANCELADO") return;
     const id = window.setInterval(() => setAhoraMs(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, [abierto, activo, aceptadoClave]);
+  }, [abierto, activo, aceptadoClave, estadoPedido]);
 
   const construirMensajeSolicitud = useCallback(
     (delivery: DeliveryCandidatoCascada): string => {
       const tipoTxt = delivery.tipo === "DELIVERY_AUTO" ? "Auto" : "Moto";
       const lineas = [
-        `Hola ${delivery.nombre} 👋 Necesitamos tu servicio de delivery (${tipoTxt}) para un pedido.`,
+        `Hola ${delivery.nombre} 👋 Necesitamos tu servicio de delivery (${tipoTxt}) para el *Pedido #${codigoPedidoNorm}*.`,
         horaEntrega.trim() ? `🕒 Hora de entrega: ${horaEntrega.trim()}` : null,
         ubicacion.trim() ? `📍 Ubicación: ${ubicacion.trim()}` : null,
         mapaUrl.trim() ? `🗺️ Mapa: ${mapaUrl.trim()}` : null,
         detallePedido.trim() ? `📦 Detalle: ${detallePedido.trim()}` : null,
-        `¿Puedes realizar esta entrega? Por favor confírmanos en los próximos ${timerMinutos} min.`,
+        `¿Puedes realizar la entrega del Pedido #${codigoPedidoNorm}? Por favor confírmanos en los próximos ${timerMinutos} min.`,
       ].filter(Boolean);
       return lineas.join("\n");
     },
-    [horaEntrega, ubicacion, mapaUrl, detallePedido, timerMinutos]
+    [codigoPedidoNorm, horaEntrega, ubicacion, mapaUrl, detallePedido, timerMinutos]
   );
 
-  const construirMensajeCancelacion = useCallback((delivery: DeliveryCandidatoCascada): string => {
-    return `Hola ${delivery.nombre}, muchas gracias por tu tiempo 🙏 Te avisamos que el cliente canceló el pedido y ya no es requerido el servicio de delivery para esta entrega. ¡Quedamos en contacto para la próxima!`;
-  }, []);
+  const construirMensajeCancelacion = useCallback(
+    (delivery: DeliveryCandidatoCascada): string => {
+      return `Hola ${delivery.nombre}, muchas gracias por tu tiempo 🙏 Te avisamos que el cliente canceló el *Pedido #${codigoPedidoNorm}* y ya no es requerido el servicio de delivery para esa entrega. ¡Quedamos en contacto para la próxima!`;
+    },
+    [codigoPedidoNorm]
+  );
 
   const contactarDelivery = useCallback(
     async (delivery: DeliveryCandidatoCascada) => {
@@ -357,12 +512,14 @@ export function ModalDespachoDeliveryCascada({
         },
       }));
       setActivo(true);
+      setEstadoPedido("EN_BUSQUEDA");
+      actualizarIndicePedido(codigoPedidoNorm, "EN_BUSQUEDA");
       setInfoBanner(
-        `Solicitud enviada a ${delivery.nombre} (P${delivery.prioridad}). Timer de ${timerMinutos} min iniciado.`
+        `Solicitud del Pedido #${codigoPedidoNorm} enviada a ${delivery.nombre} (P${delivery.prioridad}). Timer de ${timerMinutos} min iniciado.`
       );
       return true;
     },
-    [construirMensajeSolicitud, negocio, timerMinutos]
+    [construirMensajeSolicitud, negocio, timerMinutos, codigoPedidoNorm, actualizarIndicePedido]
   );
 
   const contactarSiguienteDisponible = useCallback(async () => {
@@ -371,15 +528,24 @@ export function ModalDespachoDeliveryCascada({
       return !reg || reg.estado === "PENDIENTE";
     });
     if (!siguiente) {
-      setInfoBanner("Ya se contactó a todos los deliveries registrados en esta lista.");
+      setInfoBanner(
+        `Ya se contactó a todos los deliveries registrados para el Pedido #${codigoPedidoNorm}.`
+      );
       return;
     }
     await contactarDelivery(siguiente);
-  }, [deliveriesFiltrados, intentos, contactarDelivery]);
+  }, [deliveriesFiltrados, intentos, contactarDelivery, codigoPedidoNorm]);
 
-  // Auto-cascada: cuando un delivery CONTACTADO vence su timer (00:00), pasa a SIN_RESPUESTA y contacta al siguiente
+  // Auto-cascada cuando el timer vence (00:00)
   useEffect(() => {
-    if (!abierto || !activo || aceptadoClave || enviandoClave || autoCascadaLockRef.current) {
+    if (
+      !abierto ||
+      !activo ||
+      aceptadoClave ||
+      estadoPedido === "CANCELADO" ||
+      enviandoClave ||
+      autoCascadaLockRef.current
+    ) {
       return;
     }
 
@@ -416,7 +582,7 @@ export function ModalDespachoDeliveryCascada({
       });
     } else {
       setInfoBanner(
-        `Se agotó el tiempo de espera de ${vencido.nombre} y no quedan más deliveries pendientes en la lista.`
+        `Se agotó el tiempo de espera de ${vencido.nombre} para el Pedido #${codigoPedidoNorm} y no quedan más deliveries pendientes.`
       );
       autoCascadaLockRef.current = false;
     }
@@ -424,16 +590,18 @@ export function ModalDespachoDeliveryCascada({
     abierto,
     activo,
     aceptadoClave,
+    estadoPedido,
     enviandoClave,
     ahoraMs,
     deliveriesFiltrados,
     intentos,
     contactarDelivery,
+    codigoPedidoNorm,
   ]);
 
-  // Polling de respuestas reales por WhatsApp cada 6 segundos para todos los deliveries ya contactados
+  // Polling de respuestas reales por WhatsApp cada 6 segundos
   useEffect(() => {
-    if (!abierto || !activo || aceptadoClave) return;
+    if (!abierto || !activo || aceptadoClave || estadoPedido === "CANCELADO") return;
 
     const consultar = async () => {
       const consultas = Object.values(intentos)
@@ -483,11 +651,11 @@ export function ModalDespachoDeliveryCascada({
     void consultar();
     const id = window.setInterval(() => void consultar(), 6000);
     return () => window.clearInterval(id);
-  }, [abierto, activo, aceptadoClave, intentos, negocio]);
+  }, [abierto, activo, aceptadoClave, estadoPedido, intentos, negocio]);
 
-  // Aceptar un delivery (ej. el #2 respondió antes que el #1) y avisar cancelación automática a todos los demás contactados
+  // Aceptar un delivery para ESTE pedido y avisar cancelación de ESTE pedido a los demás contactados
   const handleAceptarDelivery = async (ganador: DeliveryCandidatoCascada) => {
-    setProcesandoAceptar(true);
+    setProcesandoAccion(true);
     setErrorBanner(null);
     setInfoBanner(null);
 
@@ -535,14 +703,17 @@ export function ModalDespachoDeliveryCascada({
     setIntentos((prev) => ({ ...prev, ...actualizaciones }));
     setAceptadoClave(ganador.clave);
     setActivo(false);
-    setProcesandoAceptar(false);
+    setEstadoPedido("ASIGNADO");
+    actualizarIndicePedido(codigoPedidoNorm, "ASIGNADO", ganador.nombre);
+    setProcesandoAccion(false);
     setInfoBanner(
       avisadosOk > 0
-        ? `✅ Entrega asignada a ${ganador.nombre}. Se avisó automáticamente a ${avisadosOk} delivery(s) previo(s) que el cliente canceló el pedido.`
-        : `✅ Entrega asignada a ${ganador.nombre}.`
+        ? `✅ Pedido #${codigoPedidoNorm} asignado a ${ganador.nombre}. Se avisó a ${avisadosOk} delivery(s) previo(s) que el Pedido #${codigoPedidoNorm} fue cancelado.`
+        : `✅ Pedido #${codigoPedidoNorm} asignado a ${ganador.nombre}.`
     );
 
     onDeliveryAsignado?.({
+      codigoPedido: codigoPedidoNorm,
       deliveryNombre: ganador.nombre,
       deliveryTelefono: ganador.telefono,
       tipoVehiculo: ganador.tipo,
@@ -550,15 +721,87 @@ export function ModalDespachoDeliveryCascada({
     });
   };
 
-  const handleReiniciarBusqueda = () => {
+  // Cancelar la entrega de ESTE pedido (avisa al delivery asignado y/o contactados que este pedido se canceló)
+  const handleCancelarEntregaPedido = async () => {
+    setProcesandoAccion(true);
+    setErrorBanner(null);
+    setInfoBanner(null);
+
+    const aNotificar = deliveriesRegistrados.filter((d) => {
+      const reg = intentos[d.clave];
+      return (
+        reg &&
+        (reg.estado === "ACEPTADO" ||
+          reg.estado === "CONTACTADO" ||
+          reg.estado === "RESPONDIO" ||
+          reg.estado === "SIN_RESPUESTA")
+      );
+    });
+
+    let avisadosOk = 0;
+    const actualizaciones: Record<string, RegistroIntentoDelivery> = {};
+
+    for (const del of aNotificar) {
+      const regDel = intentos[del.clave];
+      const resCancel = await enviarMensajeDeliveryCascadaAction({
+        negocio,
+        conversacionId: regDel?.conversacionId ?? del.conversacionId ?? null,
+        telefono: del.telefono,
+        nombre: del.nombre,
+        mensaje: construirMensajeCancelacion(del),
+      });
+      if (resCancel.ok) {
+        avisadosOk += 1;
+        actualizaciones[del.clave] = {
+          ...(regDel ?? { clave: del.clave }),
+          conversacionId: resCancel.conversacionId,
+          estado: "CANCELADO_AVISADO",
+          avisoCancelacionEn: resCancel.enviadoEn,
+        };
+      }
+    }
+
+    setIntentos((prev) => ({ ...prev, ...actualizaciones }));
+    setActivo(false);
+    setAceptadoClave(null);
+    setEstadoPedido("CANCELADO");
+    actualizarIndicePedido(codigoPedidoNorm, "CANCELADO", null);
+    setProcesandoAccion(false);
+    setInfoBanner(
+      avisadosOk > 0
+        ? `🚫 Entrega del Pedido #${codigoPedidoNorm} cancelada. Se notificó a ${avisadosOk} delivery(s). Puedes crear un nuevo pedido (#2) cuando lo necesites.`
+        : `🚫 Entrega del Pedido #${codigoPedidoNorm} marcada como cancelada.`
+    );
+
+    onEntregaCancelada?.({
+      codigoPedido: codigoPedidoNorm,
+      avisadosConteo: avisadosOk,
+    });
+  };
+
+  // Crear un nuevo pedido independiente en este mismo chat (ej. PED-2 después de cancelar PED-1)
+  const handleCrearNuevoPedido = () => {
+    const existentes = new Set(pedidosRegistradosChat.map((p) => p.codigoPedido));
+    let n = existentes.size + 1;
+    while (existentes.has(`PED-${n}`)) {
+      n += 1;
+    }
+    const nuevoCod = `PED-${n}`;
+    actualizarIndicePedido(nuevoCod, "PENDIENTE", null);
+    cargarEstadoDePedido(nuevoCod);
+  };
+
+  const handleReiniciarPedidoActual = () => {
     setActivo(false);
     setIntentos({});
     setAceptadoClave(null);
+    setEstadoPedido("PENDIENTE");
     setErrorBanner(null);
     setInfoBanner(null);
-    if (typeof window !== "undefined" && storageKey) {
+    actualizarIndicePedido(codigoPedidoNorm, "PENDIENTE", null);
+    if (typeof window !== "undefined" && storageKeyPedido) {
       try {
-        window.localStorage.removeItem(storageKey);
+        window.localStorage.removeItem(storageKeyPedido);
       } catch {
         // Ignorar
       }
@@ -581,7 +824,7 @@ export function ModalDespachoDeliveryCascada({
       aria-modal="true"
       aria-label="Despacho de Delivery por Prioridad"
       onClick={() => {
-        if (!procesandoAceptar && !enviandoClave) onCerrar();
+        if (!procesandoAccion && !enviandoClave) onCerrar();
       }}
       style={{
         position: "fixed",
@@ -599,7 +842,7 @@ export function ModalDespachoDeliveryCascada({
         onClick={(e) => e.stopPropagation()}
         style={{
           width: "100%",
-          maxWidth: esMovil ? "100%" : "640px",
+          maxWidth: esMovil ? "100%" : "660px",
           maxHeight: esMovil ? "92dvh" : "90vh",
           background: "#FFFFFF",
           borderRadius: esMovil ? "18px 18px 0 0" : "16px",
@@ -640,10 +883,10 @@ export function ModalDespachoDeliveryCascada({
             </div>
             <div style={{ minWidth: 0 }}>
               <strong style={{ fontSize: "0.94rem", color: "#1F1C19", display: "block" }}>
-                Buscar Delivery por Prioridad
+                Despacho de Delivery · Pedido #{codigoPedidoNorm}
               </strong>
               <span style={{ fontSize: "0.73rem", color: "#6E6861" }}>
-                Contacto automático en cascada con timer de espera y aviso de cancelación
+                Solicitud, asignación y cancelación asociadas por número de pedido
               </span>
             </div>
           </div>
@@ -681,6 +924,129 @@ export function ModalDespachoDeliveryCascada({
             gap: "12px",
           }}
         >
+          {/* Barra de Pedidos del cliente (permite cancelar Pedido #1 y solicitar Pedido #2 independientemente) */}
+          <div
+            style={{
+              padding: "9px 11px",
+              borderRadius: "11px",
+              background: "#F8FAFC",
+              border: "1px solid #E2E8F0",
+              display: "flex",
+              flexDirection: "column",
+              gap: "7px",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "8px",
+                flexWrap: "wrap",
+              }}
+            >
+              <span
+                style={{
+                  fontSize: "0.73rem",
+                  fontWeight: 700,
+                  color: "#0F172A",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                }}
+              >
+                <Hash size={13} color="#0369A1" />
+                <span>Pedido asociado a esta entrega</span>
+              </span>
+
+              <button
+                type="button"
+                disabled={procesandoAccion || Boolean(enviandoClave)}
+                onClick={handleCrearNuevoPedido}
+                title="Crear una nueva solicitud de delivery para otro pedido de este cliente"
+                style={{
+                  padding: "3px 9px",
+                  borderRadius: "999px",
+                  border: "1px solid #0369A1",
+                  background: "#FFFFFF",
+                  color: "#0369A1",
+                  fontSize: "0.71rem",
+                  fontWeight: 700,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  cursor: "pointer",
+                }}
+              >
+                <Plus size={12} />
+                <span>Nuevo pedido</span>
+              </button>
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+              {pedidosRegistradosChat.map((p) => {
+                const esActual = p.codigoPedido === codigoPedidoNorm;
+                const badgeEst =
+                  p.estadoPedido === "ASIGNADO"
+                    ? "✅"
+                    : p.estadoPedido === "CANCELADO"
+                      ? "🚫"
+                      : p.estadoPedido === "EN_BUSQUEDA"
+                        ? "⏳"
+                        : "•";
+                return (
+                  <button
+                    key={p.codigoPedido}
+                    type="button"
+                    disabled={procesandoAccion || Boolean(enviandoClave)}
+                    onClick={() => cargarEstadoDePedido(p.codigoPedido)}
+                    style={{
+                      padding: "4px 9px",
+                      borderRadius: "999px",
+                      border: esActual ? "1.5px solid #0369A1" : "1px solid #CBD5E1",
+                      background: esActual ? "#0369A1" : "#FFFFFF",
+                      color: esActual ? "#FFFFFF" : "#334155",
+                      fontSize: "0.72rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {badgeEst} #{p.codigoPedido}
+                    {p.deliveryNombre ? ` (${p.deliveryNombre.split(" ")[0]})` : ""}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              <label
+                htmlFor="delivery-codigo-pedido"
+                style={{ fontSize: "0.72rem", fontWeight: 600, color: "#475569" }}
+              >
+                Código / # Pedido:
+              </label>
+              <input
+                id="delivery-codigo-pedido"
+                type="text"
+                disabled={activo || Boolean(aceptadoClave)}
+                value={codigoPedido}
+                onChange={(e) => setCodigoPedido(e.target.value)}
+                placeholder="Ej: TNK-ORD-0045 o PED-2"
+                style={{
+                  flex: 1,
+                  minWidth: "150px",
+                  padding: "5px 9px",
+                  borderRadius: "8px",
+                  border: "1px solid #CBD5E1",
+                  background: activo || aceptadoClave ? "#F1F5F9" : "#FFFFFF",
+                  fontSize: esMovil ? "16px" : "0.78rem",
+                  fontWeight: 700,
+                  color: "#0F172A",
+                }}
+              />
+            </div>
+          </div>
+
           {errorBanner && (
             <div
               style={{
@@ -717,6 +1083,44 @@ export function ModalDespachoDeliveryCascada({
             </div>
           )}
 
+          {estadoPedido === "CANCELADO" && (
+            <div
+              style={{
+                padding: "10px 12px",
+                borderRadius: "10px",
+                background: "#FAF5FF",
+                border: "1px solid #DDD6FE",
+                color: "#581C87",
+                fontSize: "0.78rem",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "8px",
+                flexWrap: "wrap",
+              }}
+            >
+              <span>
+                🚫 La entrega del <strong>Pedido #{codigoPedidoNorm}</strong> fue cancelada.
+              </span>
+              <button
+                type="button"
+                onClick={handleCrearNuevoPedido}
+                style={{
+                  padding: "5px 10px",
+                  borderRadius: "8px",
+                  border: "none",
+                  background: "#0369A1",
+                  color: "#FFFFFF",
+                  fontSize: "0.73rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                + Solicitar para nuevo pedido
+              </button>
+            </div>
+          )}
+
           {/* Datos que se enviarán al delivery */}
           <div
             style={{
@@ -739,7 +1143,7 @@ export function ModalDespachoDeliveryCascada({
               }}
             >
               <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#1F1C19" }}>
-                Datos de la entrega para el delivery
+                Datos de entrega (Pedido #{codigoPedidoNorm})
               </span>
               <div style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
                 <Clock size={13} color="#0369A1" />
@@ -948,14 +1352,14 @@ export function ModalDespachoDeliveryCascada({
                     border: "#10B981",
                     badgeBg: "#047857",
                     badgeColor: "#FFFFFF",
-                    texto: "Asignado",
+                    texto: `Asignado #${codigoPedidoNorm}`,
                   },
                   CANCELADO_AVISADO: {
                     bg: "#FAF5FF",
                     border: "#E9D5FF",
                     badgeBg: "#6B21A8",
                     badgeColor: "#FFFFFF",
-                    texto: "Avisado cancelación",
+                    texto: `Cancelado #${codigoPedidoNorm}`,
                   },
                   ERROR: {
                     bg: "#FEF2F2",
@@ -1067,12 +1471,12 @@ export function ModalDespachoDeliveryCascada({
                     )}
 
                     {/* Acciones por delivery */}
-                    {!aceptadoClave && (
+                    {!aceptadoClave && estadoPedido !== "CANCELADO" && (
                       <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
                         {(estado === "PENDIENTE" || estado === "ERROR") && (
                           <button
                             type="button"
-                            disabled={Boolean(enviandoClave) || procesandoAceptar}
+                            disabled={Boolean(enviandoClave) || procesandoAccion}
                             onClick={() => void contactarDelivery(del)}
                             style={{
                               padding: "5px 10px",
@@ -1098,7 +1502,7 @@ export function ModalDespachoDeliveryCascada({
                           estado === "SIN_RESPUESTA") && (
                           <button
                             type="button"
-                            disabled={procesandoAceptar}
+                            disabled={procesandoAccion}
                             onClick={() => void handleAceptarDelivery(del)}
                             style={{
                               padding: "5px 11px",
@@ -1111,10 +1515,10 @@ export function ModalDespachoDeliveryCascada({
                               display: "inline-flex",
                               alignItems: "center",
                               gap: "5px",
-                              cursor: procesandoAceptar ? "wait" : "pointer",
+                              cursor: procesandoAccion ? "wait" : "pointer",
                             }}
                           >
-                            {procesandoAceptar ? <Loader2 size={13} /> : <CheckCircle2 size={13} />}
+                            {procesandoAccion ? <Loader2 size={13} /> : <CheckCircle2 size={13} />}
                             <span>Aceptar entrega</span>
                           </button>
                         )}
@@ -1169,61 +1573,89 @@ export function ModalDespachoDeliveryCascada({
             flexWrap: "wrap",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-            {tieneContactados && (
+          <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+            {tieneContactados && estadoPedido !== "CANCELADO" && (
               <button
                 type="button"
-                onClick={handleReiniciarBusqueda}
-                disabled={procesandoAceptar || Boolean(enviandoClave)}
+                onClick={() => void handleCancelarEntregaPedido()}
+                disabled={procesandoAccion || Boolean(enviandoClave)}
+                title={`Cancelar entrega del Pedido #${codigoPedidoNorm} y avisar por WhatsApp a los deliveries contactados/asignados`}
                 style={{
                   padding: "7px 11px",
                   borderRadius: "9px",
-                  border: "1px solid #D5CFC4",
-                  background: "#FFFFFF",
-                  color: "#57524C",
-                  fontSize: "0.75rem",
+                  border: "1px solid #FECACA",
+                  background: "#FEF2F2",
+                  color: "#991B1B",
+                  fontSize: "0.74rem",
                   fontWeight: 700,
                   display: "inline-flex",
                   alignItems: "center",
                   gap: "5px",
+                  cursor: procesandoAccion ? "wait" : "pointer",
+                }}
+              >
+                {procesandoAccion ? <Loader2 size={13} /> : <Ban size={13} />}
+                <span>Cancelar entrega #{codigoPedidoNorm}</span>
+              </button>
+            )}
+
+            {tieneContactados && (
+              <button
+                type="button"
+                onClick={handleReiniciarPedidoActual}
+                disabled={procesandoAccion || Boolean(enviandoClave)}
+                style={{
+                  padding: "7px 10px",
+                  borderRadius: "9px",
+                  border: "1px solid #D5CFC4",
+                  background: "#FFFFFF",
+                  color: "#57524C",
+                  fontSize: "0.74rem",
+                  fontWeight: 700,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
                   cursor: "pointer",
                 }}
               >
-                <RotateCcw size={13} />
+                <RotateCcw size={12} />
                 <span>Reiniciar</span>
               </button>
             )}
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            {!aceptadoClave && deliveriesFiltrados.length > 0 && !tieneContactados && (
-              <button
-                type="button"
-                disabled={Boolean(enviandoClave)}
-                onClick={() => void contactarSiguienteDisponible()}
-                style={{
-                  padding: "8px 14px",
-                  borderRadius: "9px",
-                  border: "none",
-                  background: "#2F4737",
-                  color: "#FFFFFF",
-                  fontSize: "0.79rem",
-                  fontWeight: 700,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "6px",
-                  cursor: enviandoClave ? "wait" : "pointer",
-                }}
-              >
-                {enviandoClave ? <Loader2 size={14} /> : <Play size={14} fill="currentColor" />}
-                <span>Iniciar (P{deliveriesFiltrados[0]?.prioridad ?? 1})</span>
-              </button>
-            )}
+            {!aceptadoClave &&
+              estadoPedido !== "CANCELADO" &&
+              deliveriesFiltrados.length > 0 &&
+              !tieneContactados && (
+                <button
+                  type="button"
+                  disabled={Boolean(enviandoClave)}
+                  onClick={() => void contactarSiguienteDisponible()}
+                  style={{
+                    padding: "8px 14px",
+                    borderRadius: "9px",
+                    border: "none",
+                    background: "#2F4737",
+                    color: "#FFFFFF",
+                    fontSize: "0.79rem",
+                    fontWeight: 700,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    cursor: enviandoClave ? "wait" : "pointer",
+                  }}
+                >
+                  {enviandoClave ? <Loader2 size={14} /> : <Play size={14} fill="currentColor" />}
+                  <span>Iniciar (P{deliveriesFiltrados[0]?.prioridad ?? 1})</span>
+                </button>
+              )}
 
-            {!aceptadoClave && tieneContactados && (
+            {!aceptadoClave && estadoPedido !== "CANCELADO" && tieneContactados && (
               <button
                 type="button"
-                disabled={Boolean(enviandoClave) || procesandoAceptar}
+                disabled={Boolean(enviandoClave) || procesandoAccion}
                 onClick={() => void contactarSiguienteDisponible()}
                 style={{
                   padding: "8px 13px",
