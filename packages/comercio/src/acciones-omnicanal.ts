@@ -3118,7 +3118,10 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         if (cot.ok) {
           const c = cot.cotizacion;
           const dirRef = c.detalleDireccion?.resumenDireccion || cot.direccionDetectada || "Pin GPS verificado";
-          bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO CALCULADA POR SISTEMA: ${c.etiquetaResumen}. Costo final de envío: $${c.costoTotalEnvio.toFixed(2)} USD. Dirección referencial: ${dirRef}. Usa exactamente este costo final al responder al cliente.]`;
+          const notaAltEcon = c.alternativaEconomicaChat
+            ? ` ALTERNATIVA ECONÓMICA (${c.alternativaEconomicaChat.zonaNombre}): $${c.alternativaEconomicaChat.tarifaUsd.toFixed(2)} USD — ${c.alternativaEconomicaChat.disponibilidadTexto} Ofrece brevemente ambas opciones (envío estándar $${c.costoTotalEnvio.toFixed(2)} o tarifa económica $${c.alternativaEconomicaChat.tarifaUsd.toFixed(2)}).`
+            : "";
+          bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO CALCULADA POR SISTEMA: ${c.etiquetaResumen}. Costo final de envío: $${c.costoTotalEnvio.toFixed(2)} USD. Dirección referencial: ${dirRef}.${notaAltEcon} Usa exactamente estos valores al responder al cliente.]`;
 
           // Auto-poblar los Campos de Venta de la conversación con la ubicación y envío detectados
           const linkGuardar =
@@ -3726,7 +3729,10 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
             const c = cot.cotizacion;
             const dirRef =
               c.detalleDireccion?.resumenDireccion || cot.direccionDetectada || "Pin GPS verificado";
-            bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO CALCULADA POR SISTEMA: ${c.etiquetaResumen}. Costo final de envío: $${c.costoTotalEnvio.toFixed(2)} USD. Dirección referencial: ${dirRef}. Usa exactamente este costo final al responder al cliente.]`;
+            const notaAltEcon = c.alternativaEconomicaChat
+            ? ` ALTERNATIVA ECONÓMICA (${c.alternativaEconomicaChat.zonaNombre}): $${c.alternativaEconomicaChat.tarifaUsd.toFixed(2)} USD — ${c.alternativaEconomicaChat.disponibilidadTexto} Ofrece brevemente ambas opciones (envío estándar $${c.costoTotalEnvio.toFixed(2)} o tarifa económica $${c.alternativaEconomicaChat.tarifaUsd.toFixed(2)}).`
+            : "";
+          bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO CALCULADA POR SISTEMA: ${c.etiquetaResumen}. Costo final de envío: $${c.costoTotalEnvio.toFixed(2)} USD. Dirección referencial: ${dirRef}.${notaAltEcon} Usa exactamente estos valores al responder al cliente.]`;
 
             const linkGuardar =
               urlMapa ||
@@ -3930,7 +3936,10 @@ export async function simularTurnoChatAriaAction(entrada: {
           const c = cot.cotizacion;
           const dirRef =
             c.detalleDireccion?.resumenDireccion || cot.direccionDetectada || "Pin GPS verificado";
-          bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO CALCULADA POR SISTEMA: ${c.etiquetaResumen}. Costo final de envío: $${c.costoTotalEnvio.toFixed(2)} USD. Dirección referencial: ${dirRef}. Usa exactamente este costo final al responder al cliente.]`;
+          const notaAltEcon = c.alternativaEconomicaChat
+            ? ` ALTERNATIVA ECONÓMICA (${c.alternativaEconomicaChat.zonaNombre}): $${c.alternativaEconomicaChat.tarifaUsd.toFixed(2)} USD — ${c.alternativaEconomicaChat.disponibilidadTexto} Ofrece brevemente ambas opciones (envío estándar $${c.costoTotalEnvio.toFixed(2)} o tarifa económica $${c.alternativaEconomicaChat.tarifaUsd.toFixed(2)}).`
+            : "";
+          bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO CALCULADA POR SISTEMA: ${c.etiquetaResumen}. Costo final de envío: $${c.costoTotalEnvio.toFixed(2)} USD. Dirección referencial: ${dirRef}.${notaAltEcon} Usa exactamente estos valores al responder al cliente.]`;
           contextosInyectados.push(
             c.dentroCobertura
               ? `Envío GPS: $${c.costoTotalEnvio.toFixed(2)}`

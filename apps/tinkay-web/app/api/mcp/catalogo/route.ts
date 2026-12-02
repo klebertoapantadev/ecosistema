@@ -53,6 +53,19 @@ const manejarMcp = crearServidorMcpCatalogo({
       mostrar_kilometros_cliente: mostrarKm,
       costo_envio_usd: c.costoTotalEnvio,
       etiqueta_resumen: c.etiquetaResumen,
+      ...(c.alternativaEconomicaChat
+        ? {
+            alternativa_economica_chat: {
+              zona_nombre: c.alternativaEconomicaChat.zonaNombre,
+              tarifa_usd: c.alternativaEconomicaChat.tarifaUsd,
+              hora_corte_mismo_dia: c.alternativaEconomicaChat.horaCorteMismoDia,
+              franja_codigo: c.alternativaEconomicaChat.franjaCodigo,
+              franja_etiqueta: c.alternativaEconomicaChat.franjaEtiqueta,
+              aplica_hoy: c.alternativaEconomicaChat.aplicaHoy,
+              disponibilidad_texto: c.alternativaEconomicaChat.disponibilidadTexto,
+            },
+          }
+        : {}),
       direccion_detectada: resultado.direccionDetectada ?? null,
       detalle_direccion: c.detalleDireccion ?? null,
       url_google_maps_destino: c.urlGoogleMapsDestino,

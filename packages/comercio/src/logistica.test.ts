@@ -4,6 +4,7 @@ import {
   cotizarEnvioDomicilio,
   crearConfiguracionLogisticaPorDefecto,
   resolverHorariosRepartoParaFecha,
+  ZONA_ECONOMICA_SUR_VALLE_TINKAY,
   extraerCoordenadasDeTextoOUrl,
   puntoEnPoligono,
   redondearTarifaComercialEnvio,
@@ -411,6 +412,45 @@ describe("horarios de reparto por defecto y calendario de fechas especiales", ()
     });
     // Con antelación de 60 min, A (fin 13:00) ya venció; quedan B y C
     expect(r.franjas.map((f) => f.codigo)).toEqual(["B", "C"]);
+  });
+});
+
+describe("Zona Económica Sur / Valle (solo chat, $5 en Rango C, corte 11:59)", () => {
+  const base = crearConfiguracionLogisticaPorDefecto("tinkay");
+  const configConHub = {
+    ...base,
+    zonas: [...base.zonas, ZONA_ECONOMICA_SUR_VALLE_TINKAY],
+  };
+  const puntoCercaHub = { lat: -0.239, lng: -78.489 };
+
+  it("no altera la tarifa estándar del e-commerce pero ofrece alternativa económica de $5 para HOY antes de las 11:59", () => {
+    const res = cotizarEnvioDomicilio({
+      config: configConHub,
+      destino: puntoCercaHub,
+      distanciaVialKm: 15.0,
+      ahoraEcuador: { fecha: "2026-12-02", hora: "10:30" },
+    });
+    expect(res.costoTotalEnvio).toBeGreaterThan(5);
+    expect(res.alternativaEconomicaChat?.zonaNombre).toBe("Zona Económica Sur / Valle");
+    expect(res.alternativaEconomicaChat?.tarifaUsd).toBe(5);
+    expect(res.alternativaEconomicaChat?.aplicaHoy).toBe(true);
+    expect(res.alternativaEconomicaChat?.disponibilidadTexto).toContain("11:59");
+    expect(res.alternativaEconomicaChat?.disponibilidadTexto).toContain("Rango C");
+    expect(res.alternativaEconomicaChat?.disponibilidadTexto).toContain("lo antes posible");
+  });
+
+  it("pasado el mediodía (>= 12:00) ofrece la tarifa de $5 para el día siguiente en Rango C", () => {
+    const res = cotizarEnvioDomicilio({
+      config: configConHub,
+      destino: puntoCercaHub,
+      distanciaVialKm: 15.0,
+      ahoraEcuador: { fecha: "2026-12-02", hora: "14:15" },
+    });
+    expect(res.costoTotalEnvio).toBeGreaterThan(5);
+    expect(res.alternativaEconomicaChat?.tarifaUsd).toBe(5);
+    expect(res.alternativaEconomicaChat?.aplicaHoy).toBe(false);
+    expect(res.alternativaEconomicaChat?.disponibilidadTexto).toContain("mañana");
+    expect(res.alternativaEconomicaChat?.disponibilidadTexto).toContain("Rango C");
   });
 });
 

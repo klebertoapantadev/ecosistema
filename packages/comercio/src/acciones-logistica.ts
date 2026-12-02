@@ -16,6 +16,7 @@ import {
   calcularRutaVialOsrm,
   cotizarEnvioDomicilio,
   crearConfiguracionLogisticaPorDefecto,
+  ZONA_ECONOMICA_SUR_VALLE_TINKAY,
   normalizarHorariosReparto,
   resolverHorariosRepartoParaFecha,
   type ConfiguracionHorariosReparto,
@@ -53,6 +54,17 @@ const esquemaZona = z.object({
   color: z.string().default("#0284C7"),
   sectoresReferencia: z.array(z.string()).default([]),
   poligono: z.array(z.tuple([z.number(), z.number()])).min(3, "Cada zona requiere al menos 3 vértices"),
+  soloChat: z.boolean().optional(),
+  despachoProgramado: z
+    .object({
+      tarifaUsd: z.number().min(0),
+      horaCorteMismoDia: z.string().regex(/^\d{2}:\d{2}$/),
+      franjaCodigo: z.string().min(1),
+      franjaEtiqueta: z.string().min(2),
+      motivoCliente: z.string().optional(),
+    })
+    .nullable()
+    .optional(),
 });
 
 const esquemaConfigLogistica = z.object({
@@ -350,10 +362,22 @@ export async function obtenerConfiguracionLogisticaAction(
                       ? det.sectores_referencia.map((s: unknown) => String(s))
                       : [],
                     poligono: pol,
+                    soloChat: Boolean(det.solo_chat ?? det.soloChat),
+                    despachoProgramado:
+                      (det.despacho_programado ?? det.despachoProgramado) &&
+                      typeof (det.despacho_programado ?? det.despachoProgramado) === "object"
+                        ? (det.despacho_programado ?? det.despachoProgramado)
+                        : null,
                   };
                 })
                 .filter((x): x is ZonaCoberturaLogistica => x !== null)
             : base.zonas;
+
+        const zonasFinales =
+          negNorm === "tinkay" &&
+          !zonasMapeadas.some((z) => z.codigo === ZONA_ECONOMICA_SUR_VALLE_TINKAY.codigo)
+            ? [...zonasMapeadas, ZONA_ECONOMICA_SUR_VALLE_TINKAY]
+            : zonasMapeadas;
 
         return {
           negocio: negNorm,
@@ -399,7 +423,7 @@ export async function obtenerConfiguracionLogisticaAction(
             Number.isFinite(Number(fila.log_detalle_logistica.tarifaPorKmNoRegistradoUsd))
               ? Number(fila.log_detalle_logistica.tarifaPorKmNoRegistradoUsd)
               : base.tarifaPorKmNoRegistradoUsd ?? Number(fila.log_tarifa_por_km ?? base.tarifaPorKm),
-          zonas: zonasMapeadas.length > 0 ? zonasMapeadas : base.zonas,
+          zonas: zonasFinales.length > 0 ? zonasFinales : base.zonas,
           horariosReparto: (() => {
             const rawHorarios =
               fila.log_detalle_logistica &&

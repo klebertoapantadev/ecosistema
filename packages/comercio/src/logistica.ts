@@ -10,6 +10,26 @@ export interface CoordenadaGeo {
   lng: number;
 }
 
+export interface ConfiguracionDespachoProgramadoZona {
+  tarifaUsd: number;
+  /** Hora límite en Ecuador (HH:MM, ej. "11:59") para incluir el pedido en la entrega de HOY */
+  horaCorteMismoDia: string;
+  franjaCodigo: string;
+  franjaEtiqueta: string;
+  motivoCliente?: string;
+}
+
+export interface AlternativaEconomicaChat {
+  zonaId: string;
+  zonaNombre: string;
+  tarifaUsd: number;
+  horaCorteMismoDia: string;
+  franjaCodigo: string;
+  franjaEtiqueta: string;
+  aplicaHoy: boolean;
+  disponibilidadTexto: string;
+}
+
 export interface ZonaCoberturaLogistica {
   id: string;
   codigo: string;
@@ -23,6 +43,10 @@ export interface ZonaCoberturaLogistica {
   sectoresReferencia: string[];
   /** Vértices del polígono expresados como pares [lat, lng] */
   poligono: [number, number][];
+  /** Si es true, no altera la tarifa estándar del e-commerce; solo se ofrece como alternativa económica en chats (WhatsApp / Chat Web) */
+  soloChat?: boolean;
+  /** Regla de despacho programado para zonas económicas satélite (ej. Hub Sur/Valle $5 en Rango C) */
+  despachoProgramado?: ConfiguracionDespachoProgramadoZona | null;
 }
 
 export interface FranjaHorarioReparto {
@@ -141,6 +165,10 @@ export interface OpcionesCotizacionEnvio {
   retiroEnLocal?: boolean;
   /** Indica si el comprador cuenta con registro/membresía activa en el negocio (default: true). Si es false y envioGratisSoloRegistrados está activo, se cobra tarifaBaseNoRegistradoUsd + tarifaPorKmNoRegistradoUsd * km */
   clienteRegistrado?: boolean;
+  /** Alternativa económica programada exclusiva para chats (no altera la tarifa del e-commerce) */
+  alternativaEconomicaChat?: AlternativaEconomicaChat | null;
+  /** Reloj Ecuador opcional para pruebas deterministas de corte horario en zonas programadas */
+  ahoraEcuador?: { fecha: string; hora: string };
 }
 
 export interface ResultadoCotizacionEnvio {
@@ -155,6 +183,8 @@ export interface ResultadoCotizacionEnvio {
     | "TARIFA_NO_REGISTRADO_KM"
     | "FUERA_DE_COBERTURA";
   clienteRegistrado?: boolean;
+  /** Alternativa económica programada exclusiva para chats (no altera la tarifa del e-commerce) */
+  alternativaEconomicaChat?: AlternativaEconomicaChat | null;
   /** Costo que pagaría un cliente registrado en este mismo destino (para mostrar el beneficio de registrarse) */
   costoSiFueraRegistradoUsd?: number;
   /** Ahorro directo en envío si el visitante crea su cuenta gratuita */
@@ -2681,6 +2711,58 @@ export async function geocodificarInversoCoordenadas(
  *       Máx(recargoMinimoExtra, (distanciaVialKmDesdeTaller × tarifaPorKm) − subsidioBaseUsd),
  *       aplicando redondeo comercial (<25 ctv baja a entero, 25..50 ctv aproxima a .50, >50 ctv sube al siguiente entero).
  */
+/**
+ * Zona Económica Sur / Valle (isodistancia vial real de 4 km en auto vía OSRM
+ * alrededor de -0.2382581, -78.4884935). Exclusiva para chats (WhatsApp / Chat Web):
+ * no modifica las tarifas del e-commerce.
+ */
+export const ZONA_ECONOMICA_SUR_VALLE_TINKAY: ZonaCoberturaLogistica = {
+  id: "zon-economica-sur-valle",
+  codigo: "zona_economica_sur_valle",
+  nombre: "Zona Económica Sur / Valle",
+  provincia: "Pichincha",
+  modoCobro: "TARIFA_FIJA",
+  tarifaFija: 5.0,
+  prioridad: 50,
+  activo: true,
+  color: "#7C3AED",
+  sectoresReferencia: ["Puengasí", "Monjas", "Edén del Valle", "Conocoto Cercano", "Sur-Oriente"],
+  soloChat: true,
+  despachoProgramado: {
+    tarifaUsd: 5.0,
+    horaCorteMismoDia: "11:59",
+    franjaCodigo: "C",
+    franjaEtiqueta: "C) 17:00 - 20:00",
+    motivoCliente: "tenemos otras entregas en el sector",
+  },
+  poligono: [
+    [-0.221733, -78.488494],
+    [-0.226205, -78.485264],
+    [-0.226576, -78.481749],
+    [-0.224427, -78.474662],
+    [-0.228478, -78.471554],
+    [-0.234243, -78.473509],
+    [-0.238258, -78.476015],
+    [-0.241488, -78.47644],
+    [-0.243991, -78.478563],
+    [-0.252089, -78.474662],
+    [-0.249064, -78.482254],
+    [-0.25422, -78.484216],
+    [-0.267936, -78.488494],
+    [-0.263015, -78.495127],
+    [-0.262207, -78.502321],
+    [-0.259243, -78.509479],
+    [-0.251073, -78.510691],
+    [-0.244892, -78.513251],
+    [-0.238258, -78.511089],
+    [-0.234243, -78.503478],
+    [-0.231513, -78.500176],
+    [-0.229435, -78.497317],
+    [-0.226576, -78.495238],
+    [-0.224251, -78.492247],
+  ],
+};
+
 export function cotizarEnvioDomicilio(
   opciones: OpcionesCotizacionEnvio
 ): ResultadoCotizacionEnvio {
@@ -2794,9 +2876,50 @@ export function cotizarEnvioDomicilio(
 
   // Evaluar TODAS las áreas activas cuyo polígono contenga el punto (soporta solapamiento de áreas:
   // si 2 o más zonas se solapan en el destino, siempre se cobra la tarifa más baja).
-  const zonasEnPunto = [...(config.zonas || [])].filter(
+  // Las zonas marcadas como `soloChat` NO alteran la tarifa estándar del e-commerce;
+  // se evalúan aparte como `alternativaEconomicaChat` para WhatsApp y Chat Web.
+  const todasZonasEnPunto = [...(config.zonas || [])].filter(
     (z) => z.activo && Array.isArray(z.poligono) && z.poligono.length >= 3 && puntoEnPoligono(destino, z.poligono)
   );
+  const zonasEnPunto = todasZonasEnPunto.filter((z) => !z.soloChat);
+  const zonasSoloChatEnPunto = todasZonasEnPunto.filter(
+    (z) => Boolean(z.soloChat && z.despachoProgramado)
+  );
+
+  const construirAlternativaChat = (costoEstandar: number): AlternativaEconomicaChat | null => {
+    if (zonasSoloChatEnPunto.length === 0) return null;
+    const candidatas = zonasSoloChatEnPunto
+      .map((z) => {
+        const dp = z.despachoProgramado!;
+        const tarifaTotal = redondearMoneda(dp.tarifaUsd + recargoProd);
+        return { z, dp, tarifaTotal };
+      })
+      .filter((c) => c.tarifaTotal < costoEstandar)
+      .sort((a, b) => a.tarifaTotal - b.tarifaTotal);
+
+    const mejor = candidatas[0];
+    if (!mejor) return null;
+
+    const reloj = opciones.ahoraEcuador ?? obtenerFechaHoraEcuador();
+    const minAhora = minutosDesdeHHMM(reloj.hora);
+    const minCorte = minutosDesdeHHMM(mejor.dp.horaCorteMismoDia || "11:59");
+    const aplicaHoy = minAhora <= minCorte;
+    const motivo = mejor.dp.motivoCliente || "tenemos otras entregas en el sector";
+    const disponibilidadTexto = aplicaHoy
+      ? `Hoy en el Rango ${mejor.dp.franjaCodigo} (${mejor.dp.franjaEtiqueta.replace(/^[A-Z]\)\s*/i, "")}), lo antes posible, confirmando su pago hasta las ${mejor.dp.horaCorteMismoDia} (porque ${motivo}).`
+      : `Para mañana (o el día que prefiera) en el Rango ${mejor.dp.franjaCodigo} (${mejor.dp.franjaEtiqueta.replace(/^[A-Z]\)\s*/i, "")}), lo antes posible.`;
+
+    return {
+      zonaId: mejor.z.id,
+      zonaNombre: mejor.z.nombre,
+      tarifaUsd: mejor.tarifaTotal,
+      horaCorteMismoDia: mejor.dp.horaCorteMismoDia || "11:59",
+      franjaCodigo: mejor.dp.franjaCodigo || "C",
+      franjaEtiqueta: mejor.dp.franjaEtiqueta || "C) 17:00 - 20:00",
+      aplicaHoy,
+      disponibilidadTexto,
+    };
+  };
 
   if (zonasEnPunto.length > 0) {
     const pesoModo: Record<ModoCobroZona, number> = {
@@ -2916,16 +3039,23 @@ export function cotizarEnvioDomicilio(
     };
 
     if (!clienteRegistrado && config.envioGratisSoloRegistrados !== false) {
-      return aplicarTarifaVisitanteNoRegistrado({
+      const resInv = aplicarTarifaVisitanteNoRegistrado({
         config,
         vialKm,
         sufijoKm,
         recargoProd,
         baseRegistrado: resultadoRegistradoEnZona,
       });
+      return {
+        ...resInv,
+        alternativaEconomicaChat: construirAlternativaChat(resInv.costoTotalEnvio),
+      };
     }
 
-    return resultadoRegistradoEnZona;
+    return {
+      ...resultadoRegistradoEnZona,
+      alternativaEconomicaChat: construirAlternativaChat(resultadoRegistradoEnZona.costoTotalEnvio),
+    };
   }
 
   // Fuera de polígonos zonificados (pero dentro del radio máximo en Pichincha): cálculo por km
@@ -2952,16 +3082,25 @@ export function cotizarEnvioDomicilio(
   };
 
   if (!clienteRegistrado && config.envioGratisSoloRegistrados !== false) {
-    return aplicarTarifaVisitanteNoRegistrado({
+    const resInv = aplicarTarifaVisitanteNoRegistrado({
       config,
       vialKm,
       sufijoKm,
       recargoProd,
       baseRegistrado: resultadoRegistradoFueraPoligonos,
     });
+    return {
+      ...resInv,
+      alternativaEconomicaChat: construirAlternativaChat(resInv.costoTotalEnvio),
+    };
   }
 
-  return resultadoRegistradoFueraPoligonos;
+  return {
+    ...resultadoRegistradoFueraPoligonos,
+    alternativaEconomicaChat: construirAlternativaChat(
+      resultadoRegistradoFueraPoligonos.costoTotalEnvio
+    ),
+  };
 }
 
 function aplicarTarifaVisitanteNoRegistrado(params: {
