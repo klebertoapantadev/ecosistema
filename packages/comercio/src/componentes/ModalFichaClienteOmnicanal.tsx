@@ -311,28 +311,38 @@ export function ModalFichaClienteOmnicanal({
     const esDelivery =
       clasificacion === "DELIVERY_AUTO" || clasificacion === "DELIVERY_MOTO";
 
-    const res = await guardarFichaClienteOmnicanalAction({
-      negocio,
-      conversacionId: convDestinoId,
-      clienteId: conversacion?.clienteId ?? contactoDirectorio?.clienteId ?? null,
-      usuarioId: conversacion?.usuarioId ?? contactoDirectorio?.usuarioId ?? null,
-      nombre: nombre.trim(),
-      telefono: telefono.trim() || null,
-      correo: correo.trim() || null,
-      calificacionEstrellas: estrellas,
-      notasCliente: notas.trim() || null,
-      clasificacionContacto: clasificacion,
-      prioridadDelivery: esDelivery ? Math.max(1, Math.round(prioridadDelivery || 1)) : null,
-    });
+    try {
+      const res = await guardarFichaClienteOmnicanalAction({
+        negocio,
+        conversacionId: convDestinoId,
+        clienteId: conversacion?.clienteId ?? contactoDirectorio?.clienteId ?? null,
+        usuarioId: conversacion?.usuarioId ?? contactoDirectorio?.usuarioId ?? null,
+        nombre: nombre.trim(),
+        telefono: telefono.trim() || null,
+        correo: correo.trim() || null,
+        calificacionEstrellas: estrellas,
+        notasCliente: notas.trim() || null,
+        clasificacionContacto: clasificacion,
+        prioridadDelivery: esDelivery ? Math.max(1, Math.round(prioridadDelivery || 1)) : null,
+      });
 
-    setGuardando(false);
-    if (!res.ok) {
-      setErrorLocal(res.error);
-      return;
+      if (!res || !res.ok) {
+        setErrorLocal(res?.error || "No se pudo guardar la ficha. Intenta nuevamente.");
+        return;
+      }
+
+      onGuardado(res);
+      onCerrar();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      setErrorLocal(
+        /Failed to find Server Action|version|fetch/i.test(msg)
+          ? "La aplicación se actualizó en segundo plano. Recarga la página (F5) y vuelve a guardar."
+          : msg || "Ocurrió un error al guardar la ficha. Intenta nuevamente."
+      );
+    } finally {
+      setGuardando(false);
     }
-
-    onGuardado(res);
-    onCerrar();
   };
 
   return (

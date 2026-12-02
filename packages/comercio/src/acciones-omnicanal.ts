@@ -5008,30 +5008,48 @@ export async function guardarFichaClienteOmnicanalAction(
         const ult9 = telDigitos.length >= 9 ? telDigitos.slice(-9) : "";
         if (ult9) {
           const { data: filasDir } = await adminDb
-            .schema("comun_comercio")
-            .from("com_contacto_directorio")
-            .select("cnt_id")
-            .eq("cnt_negocio", neg)
-            .eq("cnt_telefono_ultimos9", ult9)
-            .is("cnt_eliminado_en", null)
+            .schema("comun_agentes")
+            .from("agc_contacto_directorio")
+            .select("cdo_id")
+            .eq("cdo_negocio", neg)
+            .eq("cdo_telefono_ultimos9", ult9)
+            .is("cdo_eliminado_en", null)
             .limit(5);
           const idsDir = (Array.isArray(filasDir) ? filasDir : [])
-            .map((r: any) => String(r.cnt_id || ""))
+            .map((r: any) => String(r.cdo_id || ""))
             .filter(Boolean);
           if (idsDir.length > 0) {
             const clasifDir =
               clasificacionLimpia === "DELIVERY_AUTO" || clasificacionLimpia === "DELIVERY_MOTO"
                 ? "PROVEEDOR"
                 : clasificacionLimpia;
+            const esCliente = clasifDir === "CLIENTE";
+            const visibilidadDir = esCliente ? "EQUIPO_VENTAS" : "IGNORAR_TOTAL";
+            const politicaIaDir = esCliente ? "PERMITIR_IA" : "BLOQUEAR_IA";
+
             await adminDb
-              .schema("comun_comercio")
-              .from("com_contacto_directorio")
+              .schema("comun_agentes")
+              .from("agc_contacto_directorio")
               .update({
-                cnt_clasificacion: clasifDir,
-                cnt_nombre_consolidado: nombreLimpio,
-                cnt_actualizado_en: ahoraIso,
+                cdo_clasificacion: clasifDir,
+                cdo_visibilidad: visibilidadDir,
+                cdo_politica_ia: politicaIaDir,
+                cdo_nombre_consolidado: nombreLimpio,
+                cdo_actualizado_en: ahoraIso,
               })
-              .in("cnt_id", idsDir);
+              .in("cdo_id", idsDir);
+
+            // Sincronizar también las fuentes por línea (`agc_contacto_fuente`) que el webhook evalúa primero
+            await adminDb
+              .schema("comun_agentes")
+              .from("agc_contacto_fuente")
+              .update({
+                cfu_clasificacion_origen: clasifDir,
+                cfu_politica_personal: visibilidadDir,
+                cfu_actualizado_en: ahoraIso,
+              })
+              .in("cfu_contacto_id", idsDir)
+              .is("cfu_eliminado_en", null);
           }
         }
       } catch {
