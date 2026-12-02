@@ -2019,3 +2019,278 @@ export async function crearLinkPagoChatAction(
     },
   };
 }
+
+/**
+ * Crea un pedido en estado PENDIENTE_PAGO directamente desde el servidor MCP de Carolina (ARIA),
+ * genera el link de detalles/pago (`/pagar/[token]` con Plux y Transferencia) y el link
+ * interactivo para mirar y editar la tarjeta impresa (`/tarjeta-editar/[tokenEdicion]`).
+ */
+export async function crearPedidoPendienteChatMcpAction(entrada: {
+  negocio: string;
+  chatId?: string | null;
+  concepto: string;
+  montoTotalUsd: number;
+  costoEnvioUsd?: number;
+  metodoPago?: "transferencia" | "tarjeta";
+  clienteNombre?: string;
+  clienteTelefono?: string;
+  clienteCorreo?: string;
+  quienRecibe?: string;
+  fechaEntrega?: string;
+  franjaHora?: string;
+  direccionEntrega?: string;
+  dedicatoriaTarjeta?: string;
+  ocasion?: string;
+  originUrl?: string;
+}): Promise<
+  | {
+      ok: true;
+      codigoPedido: string;
+      montoTotalUsd: number;
+      urlPedidoYPago: string;
+      urlEditarTarjeta: string;
+      datosTransferencia?: {
+        titular?: string;
+        identificacion?: string;
+        cuentas?: Array<{ banco: string; tipoCuenta: string; numeroCuenta: string }>;
+        linkDeuna?: string;
+        qrDeunaUrl?: string;
+      } | null;
+    }
+  | { ok: false; error: string }
+> {
+  try {
+    const negPrincipal = normalizarIdentificadorNegocio(entrada.negocio || "tinkay").principal;
+    const montoTotal = Math.round(Number(entrada.montoTotalUsd || 0) * 100) / 100;
+    const costoEnvio = Math.max(0, Math.round(Number(entrada.costoEnvioUsd || 0) * 100) / 100);
+    const concepto = String(entrada.concepto || "").trim().slice(0, 260);
+    if (!concepto || !(montoTotal > 0)) {
+      return { ok: false, error: "Se requiere concepto y monto_total_usd mayor a 0." };
+    }
+
+    const admin: any = crearClienteAdmin();
+    if (!admin) {
+      return { ok: false, error: "Cliente administrativo de Supabase no disponible." };
+    }
+
+    const tokenNuevo = crypto.randomUUID().replace(/-/g, "");
+    const subtotal = montoTotal;
+    const iva = 0;
+    const base0Centavos = Math.round(montoTotal * 100);
+    const clienteNombre = String(entrada.clienteNombre || "Cliente WhatsApp").trim();
+    const clienteTelefono = String(entrada.clienteTelefono || "").trim();
+    const clienteCorreo = String(entrada.clienteCorreo || "").trim().toLowerCase();
+    const dedicatoria = String(entrada.dedicatoriaTarjeta || "").trim();
+    const chatId = String(entrada.chatId || "").trim();
+    const esUuidChat = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(chatId);
+
+    const compradorObj = {
+      nombre: clienteNombre,
+      identificacion: "9999999999999",
+      telefono: clienteTelefono,
+      correo: clienteCorreo,
+    };
+
+    const { data: filaIns, error: errIns } = await admin
+      .schema("comun_comercio")
+      .from("com_proforma")
+      .insert({
+        prf_negocio: negPrincipal,
+        prf_estado: "PENDIENTE_PAGO",
+        prf_subtotal: subtotal,
+        prf_descuento: 0,
+        prf_iva: iva,
+        prf_total: montoTotal,
+        prf_token_aprobacion: tokenNuevo,
+        prf_vigencia_dias: 7,
+        prf_observaciones: concepto,
+        prf_detalle_proforma: {
+          tipo_origen: "LINK_PAGO_CHAT",
+          estado: "PENDIENTE_PAGO",
+          concepto,
+          conversacion_id: esUuidChat ? chatId : null,
+          generado_desde: "CAROLINA_ARIA_MCP",
+          metodo_pago_preferido: entrada.metodoPago || null,
+          comprador: compradorObj,
+          entrega: {
+            destinatario: entrada.quienRecibe || null,
+            fecha: entrada.fechaEntrega || null,
+            franja: entrada.franjaHora || null,
+            direccion: entrada.direccionEntrega || null,
+          },
+          tarjeta: {
+            mensaje: dedicatoria,
+            ocasion: entrada.ocasion || "Especial",
+            token_vista: tokenNuevo,
+          },
+          subtotal_base_imponible: subtotal,
+          total_iva: iva,
+          total_flete: costoEnvio,
+          total_pagar: montoTotal,
+          base_iva_0_centavos: base0Centavos,
+          base_iva_gravada_centavos: 0,
+          monto_abonado_usd: 0,
+          saldo_pendiente_usd: montoTotal,
+        },
+      })
+      .select("prf_id, prf_secuencial, prf_token_aprobacion")
+      .single();
+
+    if (errIns || !filaIns) {
+      return {
+        ok: false,
+        error: `No se pudo crear el pedido pendiente: ${errIns?.message || "Error inesperado"}`,
+      };
+    }
+
+    const idCreado = String(filaIns.prf_id);
+    const tokenAprobacion = String(filaIns.prf_token_aprobacion || tokenNuevo);
+    const codigoCreado = `${prefijoPluxNegocio(negPrincipal)}-LNK-${String(filaIns.prf_secuencial || 1).padStart(4, "0")}`;
+
+    await admin
+      .schema("comun_comercio")
+      .from("com_proforma")
+      .update({
+        prf_detalle_proforma: {
+          tipo_origen: "LINK_PAGO_CHAT",
+          estado: "PENDIENTE_PAGO",
+          codigo_proforma: codigoCreado,
+          codigo_orden: codigoCreado,
+          grupo_proforma_id: idCreado,
+          concepto,
+          conversacion_id: esUuidChat ? chatId : null,
+          generado_desde: "CAROLINA_ARIA_MCP",
+          metodo_pago_preferido: entrada.metodoPago || null,
+          comprador: compradorObj,
+          entrega: {
+            destinatario: entrada.quienRecibe || null,
+            fecha: entrada.fechaEntrega || null,
+            franja: entrada.franjaHora || null,
+            direccion: entrada.direccionEntrega || null,
+          },
+          tarjeta: {
+            mensaje: dedicatoria,
+            ocasion: entrada.ocasion || "Especial",
+            token_vista: tokenAprobacion,
+          },
+          subtotal_base_imponible: subtotal,
+          total_iva: iva,
+          total_flete: costoEnvio,
+          total_pagar: montoTotal,
+          base_iva_0_centavos: base0Centavos,
+          base_iva_gravada_centavos: 0,
+          monto_abonado_usd: 0,
+          saldo_pendiente_usd: montoTotal,
+          items: [
+            {
+              descripcion: concepto,
+              producto_nombre: concepto,
+              cantidad: 1,
+              precio_unitario: montoTotal,
+              impuesto: "IVA_0",
+              total_linea: montoTotal,
+            },
+          ],
+        },
+      })
+      .eq("prf_id", idCreado);
+
+    await admin
+      .schema("comun_comercio")
+      .from("com_proforma_item")
+      .insert({
+        pfi_negocio: negPrincipal,
+        pfi_proforma_id: idCreado,
+        pfi_es_item_libre: true,
+        pfi_descripcion: concepto,
+        pfi_cantidad: 1,
+        pfi_precio_unitario: montoTotal,
+        pfi_descuento: 0,
+        pfi_impuesto: "IVA_0",
+        pfi_total_linea: montoTotal,
+        pfi_detalle_item: { origen: "CAROLINA_ARIA_MCP", iva_porcentaje: 0 },
+      });
+
+    // Vincular el código de pedido en los Campos de Venta de la conversación si existe chatId
+    if (esUuidChat) {
+      try {
+        const { data: filaCnv } = await admin
+          .schema("comun_agentes")
+          .from("agc_conversacion")
+          .select("cnv_detalle_conversacion")
+          .eq("cnv_id", chatId)
+          .maybeSingle();
+        if (filaCnv) {
+          const detPrev = (filaCnv.cnv_detalle_conversacion ?? {}) as Record<string, any>;
+          const dvPrev = (detPrev.datos_venta ?? {}) as Record<string, any>;
+          await admin
+            .schema("comun_agentes")
+            .from("agc_conversacion")
+            .update({
+              cnv_detalle_conversacion: {
+                ...detPrev,
+                datos_venta: {
+                  ...dvPrev,
+                  codigoPedido: codigoCreado,
+                  estadoCobro: "PENDIENTE_PAGO",
+                  ...(concepto ? { producto: dvPrev.producto || concepto } : {}),
+                  ...(costoEnvio > 0 ? { costoEnvio } : {}),
+                  ...(entrada.fechaEntrega ? { fechaEntrega: entrada.fechaEntrega } : {}),
+                  ...(entrada.franjaHora ? { franjaHora: entrada.franjaHora } : {}),
+                  ...(entrada.quienRecibe ? { quienRecibe: entrada.quienRecibe } : {}),
+                  ...(dedicatoria ? { dedicatoriaTarjeta: dedicatoria } : {}),
+                },
+              },
+              cnv_actualizado_en: new Date().toISOString(),
+            })
+            .eq("cnv_id", chatId);
+        }
+      } catch {
+        // No bloquear creación del pedido si falla el vínculo auxiliar
+      }
+    }
+
+    const origenPublico = resolverOrigenPublicoLink(negPrincipal, entrada.originUrl, null, null);
+    const urlPedidoYPago = `${origenPublico}/pagar/${tokenAprobacion}`;
+    const tokenEdicionTarjeta = generarTokenEdicionTarjetaServidor(tokenAprobacion);
+    const urlEditarTarjeta = `${origenPublico}/tarjeta-editar/${encodeURIComponent(tokenEdicionTarjeta)}`;
+
+    let datosTransferencia: {
+      titular?: string;
+      identificacion?: string;
+      cuentas?: Array<{ banco: string; tipoCuenta: string; numeroCuenta: string }>;
+      linkDeuna?: string;
+      qrDeunaUrl?: string;
+    } | null = null;
+
+    if (entrada.metodoPago === "transferencia") {
+      const cfgTienda = await obtenerConfiguracionTiendaCheckoutAction(negPrincipal).catch(
+        () => null
+      );
+      if (cfgTienda?.transferencia) {
+        const t = cfgTienda.transferencia;
+        datosTransferencia = {
+          titular: t.nombreTitular || undefined,
+          identificacion: t.identificacionTitular || undefined,
+          cuentas: Array.isArray(t.cuentas) ? t.cuentas : undefined,
+          linkDeuna: t.linkDeuna || undefined,
+          qrDeunaUrl: t.qrDeunaUrl || undefined,
+        };
+      }
+    }
+
+    return {
+      ok: true,
+      codigoPedido: codigoCreado,
+      montoTotalUsd: montoTotal,
+      urlPedidoYPago,
+      urlEditarTarjeta,
+      datosTransferencia,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "No se pudo crear el pedido pendiente.",
+    };
+  }
+}

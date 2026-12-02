@@ -295,6 +295,28 @@ export function describirCalificacionCliente(estrellas?: number | null): string 
   }
 }
 
+/**
+ * Extrae botones interactivos con sintaxis `[BOTONES: Opción 1 | Opción 2 | Opción 3]`
+ * (límite oficial WhatsApp Cloud API: máximo 3 botones de hasta 20 caracteres).
+ */
+export function extraerBotonesInteractivosMensaje(texto: string | null | undefined): {
+  textoLimpio: string;
+  botones: string[];
+} {
+  const bruto = String(texto ?? "");
+  const match = bruto.match(/\[\s*BOTONES\s*:\s*([^\]]+)\]/i);
+  if (!match) {
+    return { textoLimpio: bruto.trim(), botones: [] };
+  }
+  const botones = String(match[1] ?? "")
+    .split("|")
+    .map((b) => b.trim().slice(0, 20))
+    .filter(Boolean)
+    .slice(0, 3);
+  const textoLimpio = bruto.replace(/\[\s*BOTONES\s*:\s*[^\]]+\]/gi, "").trim();
+  return { textoLimpio, botones };
+}
+
 /** Extrae solo dígitos de un número/texto eliminando +, espacios, guiones y paréntesis. */
 export function normalizarDigitosTelefonoBusqueda(valor: string | null | undefined): string {
   return String(valor ?? "").replace(/\D/g, "");

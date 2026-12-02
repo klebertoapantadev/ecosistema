@@ -31,6 +31,14 @@ export interface OpcionesServidorMcpCatalogo {
     negocioId: string,
     params: { fecha?: string }
   ) => Promise<unknown>;
+  actualizarCamposVentaChat?: (
+    negocioId: string,
+    params: Record<string, unknown>
+  ) => Promise<unknown>;
+  crearPedidoPendienteYLinks?: (
+    negocioId: string,
+    params: Record<string, unknown>
+  ) => Promise<unknown>;
   herramientasAdicionales?: Record<
     string,
     Herramienta<ContextoMcpCatalogo> & { alcanceRequerido?: string }
@@ -841,6 +849,76 @@ export function crearServidorMcpCatalogo(opciones: OpcionesServidorMcpCatalogo) 
         return await consultarHorariosFn(ctx.negocioId, {
           fecha: typeof args.fecha === "string" ? args.fecha.trim() : undefined,
         });
+      },
+    };
+  }
+
+  if (typeof opciones.actualizarCamposVentaChat === "function") {
+    const actualizarFn = opciones.actualizarCamposVentaChat;
+    herramientasFinales.actualizar_campos_venta_chat = {
+      descripcion:
+        "Guarda progresivamente los campos útiles de venta y entrega en el panel del chat (producto, detalles, precios, extras, costo de envío, fecha, rango horario, sector, dirección, destinatario, dedicatoria). " +
+        "Llámala cada vez que el cliente confirme un dato clave (pasa el chat_id que viene en [USUARIO ACTUAL: chat_id=...]).",
+      esquema: {
+        type: "object",
+        properties: {
+          chat_id: { type: "string", description: "UUID del chat actual (tomado de [USUARIO ACTUAL: chat_id=...])." },
+          clasificacion_pedido: {
+            type: "string",
+            description: "FLORISTERIA_OCASIONES, CONDOLENCIAS, EVENTOS o EXEQUIALES.",
+          },
+          producto: { type: "string", description: "Nombre del arreglo elegido." },
+          preferencias_detalle: { type: "string", description: "Colores de rosas/base, tamaño, cinta o notas de taller." },
+          precio_producto: { type: "number", description: "Precio PVP del arreglo en USD." },
+          extras: { type: "string", description: "Complementos elegidos (chocolates, globo, mariposas, foto impresa)." },
+          precio_extras: { type: "number", description: "Total de extras en USD." },
+          costo_envio: { type: "number", description: "Costo de envío en USD." },
+          fecha_entrega: { type: "string", description: "Fecha de entrega YYYY-MM-DD." },
+          franja_hora: { type: "string", description: "Rango elegido (ej. A) 09:00 - 13:00, B) 13:00 - 17:00, C) 17:00 - 20:00)." },
+          sector: { type: "string", description: "Sector o zona detectada." },
+          direccion_referencia: { type: "string", description: "Dirección escrita o sala de velación." },
+          ubicacion_url: { type: "string", description: "Enlace Google Maps / Waze." },
+          nombre_cliente: { type: "string", description: "Nombre de quien compra." },
+          quien_recibe: { type: "string", description: "Nombre y celular de quien recibe (o nombre del fallecido en condolencias)." },
+          dedicatoria_tarjeta: { type: "string", description: "Texto para la tarjeta impresa." },
+        },
+        required: ["chat_id"],
+      },
+      async ejecutar(args, ctx) {
+        return await actualizarFn(ctx.negocioId, args);
+      },
+    };
+  }
+
+  if (typeof opciones.crearPedidoPendienteYLinks === "function") {
+    const crearPedidoFn = opciones.crearPedidoPendienteYLinks;
+    herramientasFinales.crear_pedido_pendiente_y_links = {
+      descripcion:
+        "Crea el pedido en estado PENDIENTE_PAGO y genera: (1) el link para que el cliente vea los detalles completos de su pedido y pague con Tarjeta (Plux) o suba comprobante, " +
+        "(2) el link interactivo para mirar y editar su tarjeta impresa, y (3) si eligió transferencia, los datos bancarios / DeUna oficiales. " +
+        "Llámala al cierre cuando el cliente haya confirmado arreglo, entrega y método de pago (transferencia o tarjeta).",
+      esquema: {
+        type: "object",
+        properties: {
+          chat_id: { type: "string", description: "UUID del chat actual." },
+          concepto: { type: "string", description: "Resumen corto del pedido (ej. 'Box Mediano Rosas + Ferrero + Envío')." },
+          monto_total_usd: { type: "number", description: "Total final a pagar en USD." },
+          costo_envio_usd: { type: "number", description: "Costo de envío incluido en el total (opcional)." },
+          metodo_pago: { type: "string", enum: ["transferencia", "tarjeta"], description: "Método elegido por el cliente." },
+          cliente_nombre: { type: "string", description: "Nombre del comprador." },
+          cliente_telefono: { type: "string", description: "Teléfono del comprador." },
+          cliente_correo: { type: "string", description: "Correo del comprador (si lo dio)." },
+          quien_recibe: { type: "string", description: "Nombre y teléfono de quien recibe." },
+          fecha_entrega: { type: "string", description: "Fecha YYYY-MM-DD." },
+          franja_hora: { type: "string", description: "Rango de entrega." },
+          direccion_entrega: { type: "string", description: "Dirección y referencia." },
+          dedicatoria_tarjeta: { type: "string", description: "Mensaje de la tarjeta impresa." },
+          ocasion: { type: "string", description: "Motivo (Amor, Cumpleaños, Aniversario, Condolencias, etc.)." },
+        },
+        required: ["concepto", "monto_total_usd"],
+      },
+      async ejecutar(args, ctx) {
+        return await crearPedidoFn(ctx.negocioId, args);
       },
     };
   }

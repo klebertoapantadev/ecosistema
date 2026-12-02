@@ -1,7 +1,9 @@
 import { crearServidorMcpCatalogo } from "@eco/agentes-ia";
 import {
+  actualizarCamposVentaChatMcpAction,
   consultarHorariosRepartoFechaAction,
   cotizarEnvioDesdeEntradaAction,
+  crearPedidoPendienteChatMcpAction,
   obtenerCatalogoProductosAction,
   obtenerConfiguracionLogisticaAction,
 } from "@eco/comercio";
@@ -93,6 +95,73 @@ const manejarMcp = crearServidorMcpCatalogo({
       recargo_hora_exacta_usd: r.recargoHoraExactaUsd,
       hora_corte_mismo_dia: r.horaCorteMismoDia,
       nota_cliente: r.notaCliente,
+    };
+  },
+  actualizarCamposVentaChat: async (negocioId, params) => {
+    return await actualizarCamposVentaChatMcpAction({
+      negocio: negocioId,
+      chatId: typeof params.chat_id === "string" ? params.chat_id : null,
+      datosParciales: {
+        clasificacionPedido:
+          typeof params.clasificacion_pedido === "string" ? params.clasificacion_pedido : undefined,
+        producto: typeof params.producto === "string" ? params.producto : undefined,
+        preferenciasDetalle:
+          typeof params.preferencias_detalle === "string" ? params.preferencias_detalle : undefined,
+        precioProducto:
+          typeof params.precio_producto === "number" ? params.precio_producto : undefined,
+        extras: typeof params.extras === "string" ? params.extras : undefined,
+        precioExtras: typeof params.precio_extras === "number" ? params.precio_extras : undefined,
+        costoEnvio: typeof params.costo_envio === "number" ? params.costo_envio : undefined,
+        fechaEntrega: typeof params.fecha_entrega === "string" ? params.fecha_entrega : undefined,
+        franjaHora: typeof params.franja_hora === "string" ? params.franja_hora : undefined,
+        sector: typeof params.sector === "string" ? params.sector : undefined,
+        direccionReferencia:
+          typeof params.direccion_referencia === "string" ? params.direccion_referencia : undefined,
+        ubicacionUrl: typeof params.ubicacion_url === "string" ? params.ubicacion_url : undefined,
+        nombreCliente: typeof params.nombre_cliente === "string" ? params.nombre_cliente : undefined,
+        quienRecibe: typeof params.quien_recibe === "string" ? params.quien_recibe : undefined,
+        dedicatoriaTarjeta:
+          typeof params.dedicatoria_tarjeta === "string" ? params.dedicatoria_tarjeta : undefined,
+      },
+    });
+  },
+  crearPedidoPendienteYLinks: async (negocioId, params) => {
+    const res = await crearPedidoPendienteChatMcpAction({
+      negocio: negocioId,
+      chatId: typeof params.chat_id === "string" ? params.chat_id : null,
+      concepto: String(params.concepto || ""),
+      montoTotalUsd: Number(params.monto_total_usd || 0),
+      costoEnvioUsd:
+        typeof params.costo_envio_usd === "number" ? params.costo_envio_usd : undefined,
+      metodoPago:
+        params.metodo_pago === "transferencia" || params.metodo_pago === "tarjeta"
+          ? params.metodo_pago
+          : undefined,
+      clienteNombre: typeof params.cliente_nombre === "string" ? params.cliente_nombre : undefined,
+      clienteTelefono:
+        typeof params.cliente_telefono === "string" ? params.cliente_telefono : undefined,
+      clienteCorreo: typeof params.cliente_correo === "string" ? params.cliente_correo : undefined,
+      quienRecibe: typeof params.quien_recibe === "string" ? params.quien_recibe : undefined,
+      fechaEntrega: typeof params.fecha_entrega === "string" ? params.fecha_entrega : undefined,
+      franjaHora: typeof params.franja_hora === "string" ? params.franja_hora : undefined,
+      direccionEntrega:
+        typeof params.direccion_entrega === "string" ? params.direccion_entrega : undefined,
+      dedicatoriaTarjeta:
+        typeof params.dedicatoria_tarjeta === "string" ? params.dedicatoria_tarjeta : undefined,
+      ocasion: typeof params.ocasion === "string" ? params.ocasion : undefined,
+      originUrl:
+        process.env.NEXT_PUBLIC_SITE_URL ||
+        process.env.NEXT_PUBLIC_APP_URL ||
+        "https://tinkay-web.vercel.app",
+    });
+    if (!res.ok) return res;
+    return {
+      ok: true,
+      codigo_pedido: res.codigoPedido,
+      monto_total_usd: res.montoTotalUsd,
+      url_pedido_y_pago: res.urlPedidoYPago,
+      url_editar_tarjeta: res.urlEditarTarjeta,
+      ...(res.datosTransferencia ? { datos_transferencia: res.datosTransferencia } : {}),
     };
   },
 });

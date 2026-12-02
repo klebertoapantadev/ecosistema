@@ -6256,5 +6256,88 @@ export async function verificarRespuestasDeliveryCascadaAction(entrada: {
   }
 }
 
+/**
+ * Actualiza progresivamente los campos útiles de venta/entrega de una conversación
+ * desde el servidor MCP de Carolina (ARIA) para que las asesoras los vean en vivo
+ * en el panel "Campos de Venta" del chat.
+ */
+export async function actualizarCamposVentaChatMcpAction(entrada: {
+  negocio: string;
+  chatId?: string | null;
+  datosParciales: Partial<DatosVentaConversacion>;
+}): Promise<{ ok: true; conversacionId: string; camposActualizados: string[] } | { ok: false; error: string }> {
+  try {
+    const neg = normalizarNegocioComercio(entrada.negocio);
+    const chatIdRaw = String(entrada.chatId || "").trim();
+    const esUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(chatIdRaw);
+    if (!esUuid) {
+      return {
+        ok: false,
+        error: "Se requiere un chat_id UUID válido de la conversación para guardar los campos de venta.",
+      };
+    }
+
+    const { crearClienteAdmin } = await import("@eco/supabase/servidor");
+    const adminDb: any = crearClienteAdmin();
+    if (!adminDb) {
+      return { ok: false, error: "Cliente administrativo de Supabase no disponible en este entorno." };
+    }
+
+    const { data: fila, error: errSel } = await adminDb
+      .schema("comun_agentes")
+      .from("agc_conversacion")
+      .select("cnv_id, cnv_detalle_conversacion")
+      .eq("cnv_id", chatIdRaw)
+      .eq("cnv_negocio", neg)
+      .is("cnv_eliminado_en", null)
+      .maybeSingle();
+
+    if (errSel || !fila) {
+      return { ok: false, error: errSel?.message || "Conversación no encontrada." };
+    }
+
+    const limpio: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(entrada.datosParciales || {})) {
+      if (v !== undefined && v !== null && String(v).trim() !== "") {
+        limpio[k] = v;
+      }
+    }
+    const camposActualizados = Object.keys(limpio);
+    if (camposActualizados.length === 0) {
+      return { ok: true, conversacionId: chatIdRaw, camposActualizados: [] };
+    }
+
+    const detPrev = (fila.cnv_detalle_conversacion ?? {}) as Record<string, any>;
+    const datosVentaPrev = (detPrev.datos_venta ?? {}) as Record<string, any>;
+    const nuevoDetalle = {
+      ...detPrev,
+      datos_venta: {
+        ...datosVentaPrev,
+        ...limpio,
+      },
+    };
+
+    const { error: errUpd } = await adminDb
+      .schema("comun_agentes")
+      .from("agc_conversacion")
+      .update({
+        cnv_detalle_conversacion: nuevoDetalle,
+        cnv_actualizado_en: new Date().toISOString(),
+      })
+      .eq("cnv_id", chatIdRaw);
+
+    if (errUpd) {
+      return { ok: false, error: errUpd.message };
+    }
+
+    return { ok: true, conversacionId: chatIdRaw, camposActualizados };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "No se pudieron actualizar los campos de venta.",
+    };
+  }
+}
+
 
 
