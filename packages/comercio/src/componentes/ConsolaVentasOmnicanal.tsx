@@ -7488,25 +7488,39 @@ export function ConsolaVentasOmnicanal({
                       Canales ({grupoClienteActivo.conversaciones.length}):
                     </span>
                     {(() => {
-                      const conteoPorCanal: Record<string, number> = {};
-                      const totalesPorCanal: Record<string, number> = {};
+                      const obtenerNombrePillCanal = (h: ConversacionOmnicanal): string => {
+                        const chH = h.canal || "web";
+                        if (chH === "whatsapp") {
+                          const nombreLinea = String(h.lineaWhatsappNombre || "").trim();
+                          if (nombreLinea) return nombreLinea;
+                          const nombreAsesora = String(h.asesoraNombre || "").trim();
+                          if (nombreAsesora) return nombreAsesora.split(/\s+/)[0] || nombreAsesora;
+                          return "WhatsApp";
+                        }
+                        if (chH === "web") return "Web";
+                        return nombreLegibleCanal(chH);
+                      };
+                      const conteoPorEtiqueta: Record<string, number> = {};
+                      const totalesPorEtiqueta: Record<string, number> = {};
                       for (const h of grupoClienteActivo.conversaciones) {
-                        const ch = h.canal || "web";
-                        totalesPorCanal[ch] = (totalesPorCanal[ch] || 0) + 1;
+                        const et = obtenerNombrePillCanal(h);
+                        totalesPorEtiqueta[et] = (totalesPorEtiqueta[et] || 0) + 1;
                       }
                       return grupoClienteActivo.conversaciones.map((hilo) => {
                         const ch = hilo.canal || "web";
-                        conteoPorCanal[ch] = (conteoPorCanal[ch] || 0) + 1;
-                        const idxCanal = conteoPorCanal[ch]!;
-                        const hayMultiplesMismoCanal = (totalesPorCanal[ch] || 0) > 1;
+                        const etiquetaBase = obtenerNombrePillCanal(hilo);
+                        conteoPorEtiqueta[etiquetaBase] =
+                          (conteoPorEtiqueta[etiquetaBase] || 0) + 1;
+                        const idxEtiqueta = conteoPorEtiqueta[etiquetaBase]!;
+                        const hayDuplicadoEtiqueta = (totalesPorEtiqueta[etiquetaBase] || 0) > 1;
+                        const etiquetaVisible = hayDuplicadoEtiqueta
+                          ? `${etiquetaBase} #${idxEtiqueta}`
+                          : etiquetaBase;
+                        const ult4Linea = hilo.lineaWhatsappNumero
+                          ? hilo.lineaWhatsappNumero.replace(/\D/g, "").slice(-4)
+                          : "";
                         const esActivo = hilo.id === conversacionActiva.id;
                         const noLeidosHilo = Number(hilo.noLeidosAsesora || 0);
-                        const etiquetaBase =
-                          ch === "whatsapp"
-                            ? "WhatsApp"
-                            : ch === "web"
-                              ? "Chat Web"
-                              : nombreLegibleCanal(ch);
 
                         return (
                           <button
@@ -7515,8 +7529,8 @@ export function ConsolaVentasOmnicanal({
                             role="tab"
                             aria-selected={esActivo}
                             onClick={() => setConversacionActivaId(hilo.id)}
-                            title={`Ver chat de ${etiquetaBase}${
-                              hayMultiplesMismoCanal ? ` #${idxCanal}` : ""
+                            title={`Ver chat de ${etiquetaVisible}${
+                              ult4Linea ? ` (·${ult4Linea})` : ""
                             } (${formatearTiempoCorto(hilo.ultimoMensajeEn)})`}
                             style={{
                               display: "inline-flex",
@@ -7535,10 +7549,7 @@ export function ConsolaVentasOmnicanal({
                             }}
                           >
                             <IconoVectorCanal canal={ch} size={13} />
-                            <span>
-                              {etiquetaBase}
-                              {hayMultiplesMismoCanal ? ` #${idxCanal}` : ""}
-                            </span>
+                            <span>{etiquetaVisible}</span>
                             {noLeidosHilo > 0 && !esActivo && (
                               <span
                                 style={{
