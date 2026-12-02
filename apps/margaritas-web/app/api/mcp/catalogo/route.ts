@@ -1,5 +1,6 @@
 import { crearServidorMcpCatalogo } from "@eco/agentes-ia";
 import {
+  consultarHorariosRepartoFechaAction,
   cotizarEnvioDesdeEntradaAction,
   obtenerCatalogoProductosAction,
   obtenerConfiguracionLogisticaAction,
@@ -45,6 +46,26 @@ const manejarMcp = crearServidorMcpCatalogo({
       instruccion_presentacion_cliente: mostrarKm
         ? "Informa únicamente el costo final de envío (puedes indicar los kilómetros). Nunca menciones tarifas por km ni descuentos internos."
         : "Informa únicamente el costo final de envío SIN mencionar kilómetros ni fórmulas internas.",
+    };
+  },
+  consultarHorariosEntrega: async (negocioId, params) => {
+    const r = await consultarHorariosRepartoFechaAction(negocioId, params.fecha);
+    return {
+      ok: true,
+      fecha: r.fecha,
+      es_fecha_especial: r.esFechaEspecial,
+      nombre_fecha_especial: r.nombreFechaEspecial,
+      cerrado_total: r.cerradoTotal,
+      franjas_disponibles: r.franjas.map((f) => ({
+        codigo: f.codigo,
+        etiqueta: f.etiqueta,
+        hora_inicio: f.horaInicio,
+        hora_fin: f.horaFin,
+      })),
+      permitir_hora_exacta: r.permitirHoraExacta,
+      recargo_hora_exacta_usd: r.recargoHoraExactaUsd,
+      hora_corte_mismo_dia: r.horaCorteMismoDia,
+      nota_cliente: r.notaCliente,
     };
   },
 });

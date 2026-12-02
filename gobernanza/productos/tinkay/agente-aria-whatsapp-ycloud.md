@@ -259,9 +259,19 @@ $$;
 
 ---
 
-## 5. System Prompt del Agente ARIA para Tinkay ("Mía")
+## 5. System Prompt del Agente ARIA para Tinkay ("Carolina")
 
-El siguiente prompt se configura en el agente de ARIA para Tinkay (`tinkay-vendedora-whatsapp`):
+El siguiente prompt se configura en el agente de ARIA para Tinkay (`Carolina · Tinkay WhatsApp`, slug `tinkay-mia-whatsapp`) en `consola.aria.midomo.site`, con las 5 builtin tools peligrosas desactivadas (`fetch_web`, `web_search`, `read_file`, `write_file`, `run_command`), memoria de 16 turnos / 6000 caracteres y presupuesto acotado ($1/h, $5/día, $20/sem).
+
+**Herramientas MCP en vivo (`Tinkay catalogo comercial`):**
+- `consultar_catalogo` y `detalle_producto`: catálogo oficial con precios PVP e IVA.
+- `consultar_horarios_entrega(fecha)`: consulta en vivo los rangos de horarios vigentes desde `comun_comercio.com_logistica_negocio` y `comun_comercio.com_horario_especial_reparto` (por defecto `A) 09:00 - 13:00`, `B) 13:00 - 17:00`, `C) 17:00 - 20:00`; en fechas especiales como San Valentín `02-14` o Día de la Madre aplica automáticamente sus 2 bloques sin hora exacta).
+- `cotizar_envio_domicilio`: calcula costo real o envío gratuito según polígonos de cobertura (`com_zona_cobertura`).
+
+**Reglas de comunicación vigentes:**
+- Trato obligatorio de **usted** (tercera persona gramatical) en todo momento.
+- Respuestas muy cortas, directas y humanizadas estilo WhatsApp (una sola pregunta por mensaje).
+- Detección de órdenes ya confirmadas desde la web (`TNK-ORD-xxxx`) con relevo inmediato a asesora para coordinación de entrega.
 
 ```markdown
 # IDENTIDAD Y ROL

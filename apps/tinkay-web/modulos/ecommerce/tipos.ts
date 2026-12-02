@@ -113,7 +113,8 @@ export type FranjaHoraria =
   | 'manana'
   | 'tarde'
   | 'noche'
-  | 'hora_exacta';
+  | 'hora_exacta'
+  | (string & {});
 
 export interface DatosEntrega {
   destinatarioNombre: string;

@@ -1,5 +1,6 @@
 "use client";
 import { SelectConBuscador } from "@eco/datagrid";
+import { EditorHorariosReparto } from "./EditorHorariosReparto";
 
 import React, { useEffect, useState, useTransition } from "react";
 import {
@@ -784,6 +785,13 @@ export function FormularioLogisticaCobertura({
           <strong>tarifa más baja</strong>.
         </div>
       </div>
+
+      {/* Bloque 2B: Horarios de Reparto por Defecto y Fechas Especiales */}
+      <EditorHorariosReparto
+        valor={form.horariosReparto}
+        recargoHoraExactaUsd={form.recargoHoraExacta}
+        onChange={(horariosReparto) => setForm({ ...form, horariosReparto })}
+      />
 
       {/* Bloque 3: Workspace de Configuración de Áreas (con opción Pantalla Completa y Dropdown compacto) */}
       <div

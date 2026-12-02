@@ -3,6 +3,7 @@ import {
   construirDetalleDireccionDesdeNominatim,
   cotizarEnvioDomicilio,
   crearConfiguracionLogisticaPorDefecto,
+  resolverHorariosRepartoParaFecha,
   extraerCoordenadasDeTextoOUrl,
   puntoEnPoligono,
   redondearTarifaComercialEnvio,
@@ -361,4 +362,55 @@ function cotizarEnvicilioHelper(
 ) {
   return cotizarEnvioDomicilio({ config, destino, distanciaVialKm });
 }
+
+describe("horarios de reparto por defecto y calendario de fechas especiales", () => {
+  const config = crearConfiguracionLogisticaPorDefecto("tinkay");
+
+  it("devuelve los 3 rangos por defecto en un día normal", () => {
+    const r = resolverHorariosRepartoParaFecha(config, "2026-12-01", {
+      fecha: "2026-11-30",
+      hora: "10:00",
+    });
+    expect(r.esFechaEspecial).toBe(false);
+    expect(r.cerradoTotal).toBe(false);
+    expect(r.franjas.map((f) => f.etiqueta)).toEqual([
+      "A) 09:00 - 13:00",
+      "B) 13:00 - 17:00",
+      "C) 17:00 - 20:00",
+    ]);
+    expect(r.permitirHoraExacta).toBe(true);
+  });
+
+  it("aplica calendario anual (02-14 San Valentín) con 2 bloques y sin hora exacta", () => {
+    const r = resolverHorariosRepartoParaFecha(config, "2027-02-14", {
+      fecha: "2027-02-10",
+      hora: "10:00",
+    });
+    expect(r.esFechaEspecial).toBe(true);
+    expect(r.nombreFechaEspecial).toContain("San Valentín");
+    expect(r.permitirHoraExacta).toBe(false);
+    expect(r.recargoHoraExactaUsd).toBe(0);
+    expect(r.franjas).toHaveLength(2);
+  });
+
+  it("aplica fecha exacta (2027-05-09 Día de la Madre) con 2 bloques", () => {
+    const r = resolverHorariosRepartoParaFecha(config, "2027-05-09", {
+      fecha: "2027-05-01",
+      hora: "10:00",
+    });
+    expect(r.esFechaEspecial).toBe(true);
+    expect(r.nombreFechaEspecial).toContain("Día de la Madre");
+    expect(r.franjas).toHaveLength(2);
+    expect(r.permitirHoraExacta).toBe(false);
+  });
+
+  it("filtra franjas vencidas si la fecha consultada es HOY (Ecuador)", () => {
+    const r = resolverHorariosRepartoParaFecha(config, "2026-12-01", {
+      fecha: "2026-12-01",
+      hora: "12:30",
+    });
+    // Con antelación de 60 min, A (fin 13:00) ya venció; quedan B y C
+    expect(r.franjas.map((f) => f.codigo)).toEqual(["B", "C"]);
+  });
+});
 

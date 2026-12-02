@@ -27,6 +27,10 @@ export interface OpcionesServidorMcpCatalogo {
   supabaseAnonKey?: string;
   consultarProductos?: (negocioId: string) => Promise<any[]>;
   cotizarEnvio?: (negocioId: string, params: ParametrosCotizarEnvioMcp) => Promise<unknown>;
+  consultarHorariosEntrega?: (
+    negocioId: string,
+    params: { fecha?: string }
+  ) => Promise<unknown>;
   herramientasAdicionales?: Record<
     string,
     Herramienta<ContextoMcpCatalogo> & { alcanceRequerido?: string }
@@ -811,6 +815,31 @@ export function crearServidorMcpCatalogo(opciones: OpcionesServidorMcpCatalogo) 
             typeof args.recargo_logistico_producto_usd === "number"
               ? args.recargo_logistico_producto_usd
               : 0,
+        });
+      },
+    };
+  }
+
+  if (typeof opciones.consultarHorariosEntrega === "function") {
+    const consultarHorariosFn = opciones.consultarHorariosEntrega;
+    herramientasFinales.consultar_horarios_entrega = {
+      descripcion:
+        "Consulta los rangos de horarios de entrega disponibles para una fecha específica (YYYY-MM-DD, zona horaria Ecuador). " +
+        "Aplica automáticamente el calendario de fechas especiales del negocio (por ejemplo San Valentín 14 de Febrero o Día de la Madre, donde solo hay 2 bloques y no hay hora exacta) " +
+        "y descarta franjas ya vencidas si la fecha es hoy. Llámala SIEMPRE antes de ofrecer rangos de horarios al cliente.",
+      esquema: {
+        type: "object",
+        properties: {
+          fecha: {
+            type: "string",
+            description:
+              "Fecha de entrega deseada en formato YYYY-MM-DD (ej. '2027-02-14'). Si se omite, consulta los horarios disponibles para hoy en Ecuador.",
+          },
+        },
+      },
+      async ejecutar(args, ctx) {
+        return await consultarHorariosFn(ctx.negocioId, {
+          fecha: typeof args.fecha === "string" ? args.fecha.trim() : undefined,
         });
       },
     };

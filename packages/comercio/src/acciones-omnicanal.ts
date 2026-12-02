@@ -3931,7 +3931,11 @@ export async function simularTurnoChatAriaAction(entrada: {
           const dirRef =
             c.detalleDireccion?.resumenDireccion || cot.direccionDetectada || "Pin GPS verificado";
           bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO CALCULADA POR SISTEMA: ${c.etiquetaResumen}. Costo final de envío: $${c.costoTotalEnvio.toFixed(2)} USD. Dirección referencial: ${dirRef}. Usa exactamente este costo final al responder al cliente.]`;
-          contextosInyectados.push(`Envío GPS: $${c.costoTotalEnvio.toFixed(2)}`);
+          contextosInyectados.push(
+            c.dentroCobertura
+              ? `Envío GPS: $${c.costoTotalEnvio.toFixed(2)}`
+              : "Envío GPS: Fuera de cobertura"
+          );
         }
       }
     } catch {

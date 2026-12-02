@@ -17,6 +17,7 @@ import {
   obtenerEstadoRegaloPrimeraCompraAction,
   obtenerPasarelasCheckoutAction,
   registrarPedidoTiendaAction,
+  resolverHorariosRepartoParaFecha,
   subirComprobanteTransferenciaAction,
   type ComprobanteTransferenciaSubido,
   type ConfiguracionEmisorSri,
@@ -153,6 +154,38 @@ export function ModalCheckoutTinkay() {
 
   const [configCheckoutLocal, setConfigCheckoutLocal] =
     useState<ConfiguracionTiendaCheckout>(configTiendaCheckout);
+
+  const horariosFechaActiva = useMemo(
+    () => resolverHorariosRepartoParaFecha(configLogistica, entregaUnificada.fechaEntrega),
+    [configLogistica, entregaUnificada.fechaEntrega]
+  );
+
+  const franjasOpcionesActivas = useMemo(() => {
+    if (horariosFechaActiva.franjas.length > 0) return horariosFechaActiva.franjas;
+    return (
+      configLogistica.horariosReparto?.franjasDefecto ?? [
+        { id: 'franja_a', codigo: 'A', etiqueta: 'A) 09:00 - 13:00', horaInicio: '09:00', horaFin: '13:00', activo: true },
+        { id: 'franja_b', codigo: 'B', etiqueta: 'B) 13:00 - 17:00', horaInicio: '13:00', horaFin: '17:00', activo: true },
+        { id: 'franja_c', codigo: 'C', etiqueta: 'C) 17:00 - 20:00', horaInicio: '17:00', horaFin: '20:00', activo: true },
+      ]
+    );
+  }, [horariosFechaActiva, configLogistica]);
+
+  useEffect(() => {
+    if (horariosFechaActiva.cerradoTotal || franjasOpcionesActivas.length === 0) return;
+    const etiquetas = franjasOpcionesActivas.map((f) => f.etiqueta);
+    if (
+      entregaUnificada.franjaHoraria !== 'hora_exacta' &&
+      !etiquetas.includes(entregaUnificada.franjaHoraria)
+    ) {
+      actualizarEntregaUnificada({ franjaHoraria: etiquetas[0] as FranjaHoraria });
+    } else if (
+      entregaUnificada.franjaHoraria === 'hora_exacta' &&
+      !horariosFechaActiva.permitirHoraExacta
+    ) {
+      actualizarEntregaUnificada({ franjaHoraria: etiquetas[0] as FranjaHoraria });
+    }
+  }, [horariosFechaActiva, franjasOpcionesActivas, entregaUnificada.franjaHoraria, actualizarEntregaUnificada]);
   const [pasarelaPluxActiva, setPasarelaPluxActiva] = useState<boolean>(
     configTiendaCheckout.tarjetaCreditoHabilitada !== false
   );
@@ -2127,9 +2160,11 @@ export function ModalCheckoutTinkay() {
                             }
                             className="input-checkout"
                           >
-                            <option value="A) 09:00 - 13:00">A) 09:00 - 13:00</option>
-                            <option value="B) 13:00 - 17:00">B) 13:00 - 17:00</option>
-                            <option value="C) 17:00 - 20:00">C) 17:00 - 20:00</option>
+                            {franjasOpcionesActivas.map((franja) => (
+                              <option key={franja.id} value={franja.etiqueta}>
+                                {franja.etiqueta}
+                              </option>
+                            ))}
                           </SelectConBuscador>
                         </div>
                       </div>
@@ -2264,10 +2299,29 @@ export function ModalCheckoutTinkay() {
                                 }
                                 className="input-checkout"
                               >
-                                <option value="A) 09:00 - 13:00">A) 09:00 - 13:00</option>
-                                <option value="B) 13:00 - 17:00">B) 13:00 - 17:00</option>
-                                <option value="C) 17:00 - 20:00">C) 17:00 - 20:00</option>
+                                {franjasOpcionesActivas.map((franja) => (
+                                  <option key={franja.id} value={franja.etiqueta}>
+                                    {franja.etiqueta}
+                                  </option>
+                                ))}
                               </SelectConBuscador>
+                              {horariosFechaActiva.esFechaEspecial && horariosFechaActiva.notaCliente && (
+                                <div
+                                  style={{
+                                    gridColumn: '1 / -1',
+                                    background: '#FEF3C7',
+                                    border: '1px solid #FDE68A',
+                                    color: '#92400E',
+                                    borderRadius: '8px',
+                                    padding: '6px 10px',
+                                    fontSize: '0.74rem',
+                                    lineHeight: 1.35,
+                                  }}
+                                >
+                                  <strong>{horariosFechaActiva.nombreFechaEspecial}:</strong>{' '}
+                                  {horariosFechaActiva.notaCliente}
+                                </div>
+                              )}
                             </div>
                           </div>
                         )}

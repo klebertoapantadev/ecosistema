@@ -25,6 +25,56 @@ export interface ZonaCoberturaLogistica {
   poligono: [number, number][];
 }
 
+export interface FranjaHorarioReparto {
+  id: string;
+  codigo: string;
+  etiqueta: string;
+  horaInicio: string;
+  horaFin: string;
+  activo: boolean;
+  cupoMaximo?: number | null;
+}
+
+export type TipoRecurrenciaFechaEspecial = "FECHA_EXACTA" | "ANUAL_MES_DIA";
+
+export interface FechaEspecialReparto {
+  id: string;
+  nombre: string;
+  tipoRecurrencia: TipoRecurrenciaFechaEspecial;
+  /** Formato YYYY-MM-DD (cuando tipoRecurrencia === 'FECHA_EXACTA') */
+  fechaInicio?: string | null;
+  /** Formato YYYY-MM-DD (opcional; si se omite se asume igual a fechaInicio) */
+  fechaFin?: string | null;
+  /** Formato MM-DD (cuando tipoRecurrencia === 'ANUAL_MES_DIA', ej. '02-14') */
+  mesDia?: string | null;
+  cerradoTotal: boolean;
+  permitirHoraExacta: boolean;
+  franjas: FranjaHorarioReparto[];
+  notaCliente?: string | null;
+  activo: boolean;
+}
+
+export interface ConfiguracionHorariosReparto {
+  permitirHoraExacta: boolean;
+  antelacionMinimaMinutos: number;
+  horaCorteMismoDia: string;
+  franjasDefecto: FranjaHorarioReparto[];
+  fechasEspeciales: FechaEspecialReparto[];
+}
+
+export interface ResultadoHorariosRepartoFecha {
+  negocio: string;
+  fecha: string;
+  esFechaEspecial: boolean;
+  nombreFechaEspecial: string | null;
+  cerradoTotal: boolean;
+  permitirHoraExacta: boolean;
+  recargoHoraExactaUsd: number;
+  horaCorteMismoDia: string;
+  notaCliente: string | null;
+  franjas: FranjaHorarioReparto[];
+}
+
 export interface ConfiguracionLogisticaNegocio {
   negocio: string;
   activo: boolean;
@@ -51,6 +101,8 @@ export interface ConfiguracionLogisticaNegocio {
   tarifaBaseNoRegistradoUsd?: number;
   /** Costo por km en USD para compradores no registrados (default: $0.50) */
   tarifaPorKmNoRegistradoUsd?: number;
+  /** Configuración de rangos de horarios por defecto y calendario de fechas especiales */
+  horariosReparto?: ConfiguracionHorariosReparto;
   zonas: ZonaCoberturaLogistica[];
   actualizadoEn?: string | null;
 }
@@ -1642,6 +1694,276 @@ export const ZONAS_PICHINCHA_POR_DEFECTO: ZonaCoberturaLogistica[] = [
   },
 ];
 
+export function crearHorariosRepartoPorDefecto(): ConfiguracionHorariosReparto {
+  return {
+    permitirHoraExacta: true,
+    antelacionMinimaMinutos: 60,
+    horaCorteMismoDia: "17:00",
+    franjasDefecto: [
+      {
+        id: "franja_a",
+        codigo: "A",
+        etiqueta: "A) 09:00 - 13:00",
+        horaInicio: "09:00",
+        horaFin: "13:00",
+        activo: true,
+      },
+      {
+        id: "franja_b",
+        codigo: "B",
+        etiqueta: "B) 13:00 - 17:00",
+        horaInicio: "13:00",
+        horaFin: "17:00",
+        activo: true,
+      },
+      {
+        id: "franja_c",
+        codigo: "C",
+        etiqueta: "C) 17:00 - 20:00",
+        horaInicio: "17:00",
+        horaFin: "20:00",
+        activo: true,
+      },
+    ],
+    fechasEspeciales: [
+      {
+        id: "san_valentin",
+        nombre: "San Valentín (14 de Febrero)",
+        tipoRecurrencia: "ANUAL_MES_DIA",
+        mesDia: "02-14",
+        cerradoTotal: false,
+        permitirHoraExacta: false,
+        franjas: [
+          {
+            id: "sv_a",
+            codigo: "A",
+            etiqueta: "A) 08:00 - 13:00",
+            horaInicio: "08:00",
+            horaFin: "13:00",
+            activo: true,
+          },
+          {
+            id: "sv_b",
+            codigo: "B",
+            etiqueta: "B) 13:00 - 18:00",
+            horaInicio: "13:00",
+            horaFin: "18:00",
+            activo: true,
+          },
+        ],
+        notaCliente:
+          "Por alta demanda de San Valentín, trabajamos únicamente en 2 rangos de entrega (sin hora exacta).",
+        activo: true,
+      },
+      {
+        id: "dia_de_la_madre_2027",
+        nombre: "Día de la Madre 2027",
+        tipoRecurrencia: "FECHA_EXACTA",
+        fechaInicio: "2027-05-09",
+        fechaFin: "2027-05-09",
+        cerradoTotal: false,
+        permitirHoraExacta: false,
+        franjas: [
+          {
+            id: "dm_a",
+            codigo: "A",
+            etiqueta: "A) 08:00 - 13:00",
+            horaInicio: "08:00",
+            horaFin: "13:00",
+            activo: true,
+          },
+          {
+            id: "dm_b",
+            codigo: "B",
+            etiqueta: "B) 13:00 - 18:00",
+            horaInicio: "13:00",
+            horaFin: "18:00",
+            activo: true,
+          },
+        ],
+        notaCliente:
+          "Por alta demanda del Día de la Madre, trabajamos únicamente en 2 rangos de entrega (sin hora exacta).",
+        activo: true,
+      },
+    ],
+  };
+}
+
+function normalizarFranjaReparto(raw: unknown, idx: number): FranjaHorarioReparto | null {
+  if (!raw || typeof raw !== "object") return null;
+  const f = raw as Record<string, unknown>;
+  const horaInicio = String(f.horaInicio || f.hora_inicio || "09:00").trim();
+  const horaFin = String(f.horaFin || f.hora_fin || "13:00").trim();
+  const codigo = String(f.codigo || String.fromCharCode(65 + idx)).trim().toUpperCase();
+  const etiquetaBase = String(f.etiqueta || `${codigo}) ${horaInicio} - ${horaFin}`).trim();
+  return {
+    id: String(f.id || `franja_${codigo.toLowerCase()}_${idx + 1}`),
+    codigo,
+    etiqueta: etiquetaBase,
+    horaInicio,
+    horaFin,
+    activo: f.activo !== false,
+    cupoMaximo:
+      f.cupoMaximo !== undefined && f.cupoMaximo !== null && Number.isFinite(Number(f.cupoMaximo))
+        ? Math.max(1, Math.round(Number(f.cupoMaximo)))
+        : null,
+  };
+}
+
+export function normalizarHorariosReparto(raw: unknown): ConfiguracionHorariosReparto {
+  const base = crearHorariosRepartoPorDefecto();
+  if (!raw || typeof raw !== "object") return base;
+  const obj = raw as Record<string, unknown>;
+
+  const franjasRaw = Array.isArray(obj.franjasDefecto) ? obj.franjasDefecto : null;
+  const franjasDefecto =
+    franjasRaw && franjasRaw.length > 0
+      ? franjasRaw
+          .map((item, idx) => normalizarFranjaReparto(item, idx))
+          .filter((x): x is FranjaHorarioReparto => x !== null)
+      : base.franjasDefecto;
+
+  const especialesRaw = Array.isArray(obj.fechasEspeciales) ? obj.fechasEspeciales : null;
+  const fechasEspeciales: FechaEspecialReparto[] = especialesRaw
+    ? especialesRaw
+        .map((item, idx): FechaEspecialReparto | null => {
+          if (!item || typeof item !== "object") return null;
+          const e = item as Record<string, unknown>;
+          const tipoRaw = String(e.tipoRecurrencia || e.tipo_recurrencia || "FECHA_EXACTA").toUpperCase();
+          const tipoRecurrencia: TipoRecurrenciaFechaEspecial =
+            tipoRaw === "ANUAL_MES_DIA" ? "ANUAL_MES_DIA" : "FECHA_EXACTA";
+          const franjasEsp = Array.isArray(e.franjas)
+            ? e.franjas
+                .map((f, fIdx) => normalizarFranjaReparto(f, fIdx))
+                .filter((x): x is FranjaHorarioReparto => x !== null)
+            : [];
+          return {
+            id: String(e.id || e.codigo || `especial_${idx + 1}`),
+            nombre: String(e.nombre || `Fecha especial ${idx + 1}`).trim(),
+            tipoRecurrencia,
+            fechaInicio: e.fechaInicio ? String(e.fechaInicio).slice(0, 10) : null,
+            fechaFin: e.fechaFin
+              ? String(e.fechaFin).slice(0, 10)
+              : e.fechaInicio
+              ? String(e.fechaInicio).slice(0, 10)
+              : null,
+            mesDia: e.mesDia ? String(e.mesDia).trim() : null,
+            cerradoTotal: Boolean(e.cerradoTotal),
+            permitirHoraExacta: Boolean(e.permitirHoraExacta),
+            franjas: franjasEsp,
+            notaCliente: e.notaCliente ? String(e.notaCliente).trim() : null,
+            activo: e.activo !== false,
+          };
+        })
+        .filter((x): x is FechaEspecialReparto => x !== null)
+    : base.fechasEspeciales;
+
+  return {
+    permitirHoraExacta:
+      typeof obj.permitirHoraExacta === "boolean" ? obj.permitirHoraExacta : base.permitirHoraExacta,
+    antelacionMinimaMinutos: Number.isFinite(Number(obj.antelacionMinimaMinutos))
+      ? Math.max(0, Math.min(720, Math.round(Number(obj.antelacionMinimaMinutos))))
+      : base.antelacionMinimaMinutos,
+    horaCorteMismoDia:
+      typeof obj.horaCorteMismoDia === "string" && /^\d{2}:\d{2}$/.test(obj.horaCorteMismoDia.trim())
+        ? obj.horaCorteMismoDia.trim()
+        : base.horaCorteMismoDia,
+    franjasDefecto: franjasDefecto.length > 0 ? franjasDefecto : base.franjasDefecto,
+    fechasEspeciales,
+  };
+}
+
+function minutosDesdeHHMM(hhmm: string): number {
+  const partes = hhmm.split(":");
+  const h = Number(partes[0] ?? 0);
+  const m = Number(partes[1] ?? 0);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return 0;
+  return h * 60 + m;
+}
+
+/** Obtiene fecha (YYYY-MM-DD) y hora (HH:MM) actuales en Ecuador (America/Guayaquil, UTC-5). */
+export function obtenerFechaHoraEcuador(ahora: Date = new Date()): { fecha: string; hora: string } {
+  const ecuador = new Date(ahora.getTime() - 5 * 60 * 60 * 1000);
+  const y = ecuador.getUTCFullYear();
+  const mo = String(ecuador.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(ecuador.getUTCDate()).padStart(2, "0");
+  const hh = String(ecuador.getUTCHours()).padStart(2, "0");
+  const mm = String(ecuador.getUTCMinutes()).padStart(2, "0");
+  return { fecha: `${y}-${mo}-${d}`, hora: `${hh}:${mm}` };
+}
+
+/**
+ * Resuelve de forma determinista las franjas de entrega aplicables para una fecha YYYY-MM-DD,
+ * priorizando fechas especiales exactas > recurrentes anuales MM-DD > horario por defecto.
+ * Si la fecha consultada es HOY (Ecuador), filtra automáticamente las franjas cuyo cierre ya pasó.
+ */
+export function resolverHorariosRepartoParaFecha(
+  config: ConfiguracionLogisticaNegocio,
+  fechaIso?: string | null,
+  ahoraEcuador?: { fecha: string; hora: string }
+): ResultadoHorariosRepartoFecha {
+  const reloj = ahoraEcuador ?? obtenerFechaHoraEcuador();
+  const fecha =
+    fechaIso && /^\d{4}-\d{2}-\d{2}$/.test(fechaIso.trim()) ? fechaIso.trim() : reloj.fecha;
+  const mesDia = fecha.slice(5, 10);
+  const horarios = normalizarHorariosReparto(config.horariosReparto);
+  const recargoBase = Number.isFinite(Number(config.recargoHoraExacta))
+    ? Number(config.recargoHoraExacta)
+    : 3.0;
+
+  const activasEspeciales = horarios.fechasEspeciales.filter((e) => e.activo !== false);
+
+  const matchExacto = activasEspeciales.find(
+    (e) =>
+      e.tipoRecurrencia === "FECHA_EXACTA" &&
+      Boolean(e.fechaInicio) &&
+      fecha >= String(e.fechaInicio) &&
+      fecha <= String(e.fechaFin || e.fechaInicio)
+  );
+
+  const matchAnual =
+    matchExacto ??
+    activasEspeciales.find((e) => e.tipoRecurrencia === "ANUAL_MES_DIA" && e.mesDia === mesDia);
+
+  const filtrarSiEsHoy = (lista: FranjaHorarioReparto[]): FranjaHorarioReparto[] => {
+    const soloActivas = lista.filter((f) => f.activo !== false);
+    if (fecha !== reloj.fecha) return soloActivas;
+    const minAhora = minutosDesdeHHMM(reloj.hora);
+    const antelacion = horarios.antelacionMinimaMinutos ?? 60;
+    return soloActivas.filter((f) => minutosDesdeHHMM(f.horaFin) - antelacion > minAhora);
+  };
+
+  if (matchAnual) {
+    const franjasBase = matchAnual.cerradoTotal ? [] : filtrarSiEsHoy(matchAnual.franjas);
+    return {
+      negocio: config.negocio,
+      fecha,
+      esFechaEspecial: true,
+      nombreFechaEspecial: matchAnual.nombre,
+      cerradoTotal: matchAnual.cerradoTotal,
+      permitirHoraExacta: matchAnual.cerradoTotal ? false : matchAnual.permitirHoraExacta,
+      recargoHoraExactaUsd:
+        !matchAnual.cerradoTotal && matchAnual.permitirHoraExacta ? recargoBase : 0,
+      horaCorteMismoDia: horarios.horaCorteMismoDia,
+      notaCliente: matchAnual.notaCliente ?? null,
+      franjas: franjasBase,
+    };
+  }
+
+  return {
+    negocio: config.negocio,
+    fecha,
+    esFechaEspecial: false,
+    nombreFechaEspecial: null,
+    cerradoTotal: false,
+    permitirHoraExacta: horarios.permitirHoraExacta,
+    recargoHoraExactaUsd: horarios.permitirHoraExacta ? recargoBase : 0,
+    horaCorteMismoDia: horarios.horaCorteMismoDia,
+    notaCliente: null,
+    franjas: filtrarSiEsHoy(horarios.franjasDefecto),
+  };
+}
+
 export function crearConfiguracionLogisticaPorDefecto(
   negocio: string
 ): ConfiguracionLogisticaNegocio {
@@ -1676,6 +1998,7 @@ export function crearConfiguracionLogisticaPorDefecto(
     envioGratisSoloRegistrados: true,
     tarifaBaseNoRegistradoUsd: 1.0,
     tarifaPorKmNoRegistradoUsd: 0.5,
+    horariosReparto: crearHorariosRepartoPorDefecto(),
     zonas: ZONAS_PICHINCHA_POR_DEFECTO.map((z) => ({
       ...z,
       sectoresReferencia: [...z.sectoresReferencia],
@@ -1962,20 +2285,39 @@ export async function resolverEnlaceMapaACoordenadas(
         ? tituloOg.replace(/\s*[-·|]\s*Google Maps.*$/i, "").trim()
         : undefined);
 
-    const desdeHtml = extraerCoordenadasDeTextoOUrl(html.slice(0, 120000));
-    if (desdeHtml) {
-      return {
-        coordenadas: desdeHtml,
-        urlExpandida: urlFinal,
-        nombreLugar: pistaLugar,
-      };
-    }
-
-    // Buscar meta og:image de Google Maps estático (center=lat%2Clng)
+    // 1. Prioridad máxima en HTML: meta og:image / staticmap de Google Maps (center=lat%2Clng)
     const matchCenter = html.match(/center=(-?\d{1,2}\.\d{4,})(?:%2C|,)(-?\d{1,3}\.\d{4,})/i);
     if (matchCenter) {
       const lat = Number(matchCenter[1]);
       const lng = Number(matchCenter[2]);
+      if (esCoordenadaValida(lat, lng)) {
+        return {
+          coordenadas: { lat, lng },
+          urlExpandida: urlFinal,
+          nombreLugar: pistaLugar,
+        };
+      }
+    }
+
+    // 2. Patrones explícitos de Google Maps en HTML (!3dLAT!4dLNG o @LAT,LNG) — evitar regex genérico
+    //    que en el JS interno de Google Maps captura [escala, lng, lat] como [73.2452,-78.4957] (Ártico).
+    const match3d4d = html.match(/!3d(-?\d{1,2}\.\d{4,})!4d(-?\d{1,3}\.\d{4,})/);
+    if (match3d4d) {
+      const lat = Number(match3d4d[1]);
+      const lng = Number(match3d4d[2]);
+      if (esCoordenadaValida(lat, lng)) {
+        return {
+          coordenadas: { lat, lng },
+          urlExpandida: urlFinal,
+          nombreLugar: pistaLugar,
+        };
+      }
+    }
+
+    const matchArroba = html.match(/@(-?\d{1,2}\.\d{4,}),(-?\d{1,3}\.\d{4,})/);
+    if (matchArroba) {
+      const lat = Number(matchArroba[1]);
+      const lng = Number(matchArroba[2]);
       if (esCoordenadaValida(lat, lng)) {
         return {
           coordenadas: { lat, lng },

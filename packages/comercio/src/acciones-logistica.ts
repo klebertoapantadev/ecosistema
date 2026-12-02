@@ -16,6 +16,11 @@ import {
   calcularRutaVialOsrm,
   cotizarEnvioDomicilio,
   crearConfiguracionLogisticaPorDefecto,
+  normalizarHorariosReparto,
+  resolverHorariosRepartoParaFecha,
+  type ConfiguracionHorariosReparto,
+  type FechaEspecialReparto,
+  type ResultadoHorariosRepartoFecha,
   esCoordenadaValida,
   geocodificarInversoCoordenadas,
   resolverEnlaceMapaACoordenadas,
@@ -72,6 +77,55 @@ const esquemaConfigLogistica = z.object({
   envioGratisSoloRegistrados: z.boolean().default(true),
   tarifaBaseNoRegistradoUsd: z.number().min(0).max(100).default(1.0),
   tarifaPorKmNoRegistradoUsd: z.number().min(0).max(50).default(0.5),
+  horariosReparto: z
+    .object({
+      permitirHoraExacta: z.boolean().default(true),
+      antelacionMinimaMinutos: z.number().int().min(0).max(720).default(60),
+      horaCorteMismoDia: z.string().regex(/^\d{2}:\d{2}$/).default("17:00"),
+      franjasDefecto: z
+        .array(
+          z.object({
+            id: z.string().min(1),
+            codigo: z.string().min(1),
+            etiqueta: z.string().min(2),
+            horaInicio: z.string().regex(/^\d{2}:\d{2}$/),
+            horaFin: z.string().regex(/^\d{2}:\d{2}$/),
+            activo: z.boolean().default(true),
+            cupoMaximo: z.number().int().min(1).nullable().optional(),
+          })
+        )
+        .min(1),
+      fechasEspeciales: z
+        .array(
+          z.object({
+            id: z.string().min(1),
+            nombre: z.string().min(2),
+            tipoRecurrencia: z.enum(["FECHA_EXACTA", "ANUAL_MES_DIA"]).default("FECHA_EXACTA"),
+            fechaInicio: z.string().nullable().optional(),
+            fechaFin: z.string().nullable().optional(),
+            mesDia: z.string().nullable().optional(),
+            cerradoTotal: z.boolean().default(false),
+            permitirHoraExacta: z.boolean().default(false),
+            franjas: z
+              .array(
+                z.object({
+                  id: z.string().min(1),
+                  codigo: z.string().min(1),
+                  etiqueta: z.string().min(2),
+                  horaInicio: z.string().regex(/^\d{2}:\d{2}$/),
+                  horaFin: z.string().regex(/^\d{2}:\d{2}$/),
+                  activo: z.boolean().default(true),
+                  cupoMaximo: z.number().int().min(1).nullable().optional(),
+                })
+              )
+              .default([]),
+            notaCliente: z.string().nullable().optional(),
+            activo: z.boolean().default(true),
+          })
+        )
+        .default([]),
+    })
+    .optional(),
   zonas: z.array(esquemaZona).min(1, "Debe existir al menos una zona de cobertura"),
 });
 
@@ -185,6 +239,7 @@ function normalizarConfiguracionDesdeJson(
       ? Number(raw.tarifaPorKmNoRegistradoUsd)
       : base.tarifaPorKmNoRegistradoUsd ?? base.tarifaPorKm ?? 0.5,
     zonas: zonasNormalizadas.length > 0 ? zonasNormalizadas : base.zonas,
+    horariosReparto: normalizarHorariosReparto(raw.horariosReparto),
     actualizadoEn: typeof raw.actualizadoEn === "string" ? raw.actualizadoEn : null,
   };
 }
@@ -202,7 +257,7 @@ export async function obtenerConfiguracionLogisticaAction(
 
   // 1. Intentar tablas dedicadas en comun_comercio (com_logistica_negocio + com_zona_cobertura)
   try {
-    const [resLog, resZon] = await Promise.all([
+    const [resLog, resZon, resEsp] = await Promise.all([
       fetch(`${url}/rest/v1/com_logistica_negocio?log_negocio=eq.${encodeURIComponent(negNorm)}&select=*`, {
         headers: {
           apikey: key,
@@ -226,6 +281,20 @@ export async function obtenerConfiguracionLogisticaAction(
           signal: AbortSignal.timeout(4500),
         }
       ),
+      fetch(
+        `${url}/rest/v1/com_horario_especial_reparto?her_negocio=eq.${encodeURIComponent(
+          negNorm
+        )}&her_eliminado_en=is.null&select=*&order=her_secuencial.asc`,
+        {
+          headers: {
+            apikey: key,
+            Authorization: `Bearer ${key}`,
+            "Accept-Profile": "comun_comercio",
+          },
+          cache: "no-store",
+          signal: AbortSignal.timeout(4500),
+        }
+      ),
     ]);
 
     if (resLog.ok) {
@@ -233,6 +302,25 @@ export async function obtenerConfiguracionLogisticaAction(
       const fila = filasLog?.[0];
       if (fila) {
         const filasZon = resZon.ok ? ((await resZon.json()) as any[]) : [];
+        const filasEsp = resEsp.ok ? ((await resEsp.json()) as any[]) : [];
+        const fechasEspecialesTabla: FechaEspecialReparto[] = Array.isArray(filasEsp)
+          ? filasEsp.map((e: any) => ({
+              id: String(e.her_codigo || e.her_id),
+              nombre: String(e.her_nombre || "Fecha especial"),
+              tipoRecurrencia:
+                String(e.her_tipo_recurrencia || "FECHA_EXACTA").toUpperCase() === "ANUAL_MES_DIA"
+                  ? "ANUAL_MES_DIA"
+                  : "FECHA_EXACTA",
+              fechaInicio: e.her_fecha_inicio ? String(e.her_fecha_inicio).slice(0, 10) : null,
+              fechaFin: e.her_fecha_fin ? String(e.her_fecha_fin).slice(0, 10) : null,
+              mesDia: e.her_mes_dia ? String(e.her_mes_dia) : null,
+              cerradoTotal: Boolean(e.her_cerrado_total),
+              permitirHoraExacta: Boolean(e.her_permitir_hora_exacta),
+              franjas: Array.isArray(e.her_franjas) ? e.her_franjas : [],
+              notaCliente: e.her_nota_cliente ? String(e.her_nota_cliente) : null,
+              activo: e.her_activo !== false,
+            }))
+          : [];
         const zonasMapeadas: ZonaCoberturaLogistica[] =
           Array.isArray(filasZon) && filasZon.length > 0
             ? filasZon
@@ -312,6 +400,18 @@ export async function obtenerConfiguracionLogisticaAction(
               ? Number(fila.log_detalle_logistica.tarifaPorKmNoRegistradoUsd)
               : base.tarifaPorKmNoRegistradoUsd ?? Number(fila.log_tarifa_por_km ?? base.tarifaPorKm),
           zonas: zonasMapeadas.length > 0 ? zonasMapeadas : base.zonas,
+          horariosReparto: (() => {
+            const rawHorarios =
+              fila.log_detalle_logistica &&
+              typeof fila.log_detalle_logistica === "object" &&
+              fila.log_detalle_logistica.horariosReparto
+                ? { ...(fila.log_detalle_logistica.horariosReparto as Record<string, unknown>) }
+                : {};
+            if (resEsp.ok && fechasEspecialesTabla.length > 0) {
+              rawHorarios.fechasEspeciales = fechasEspecialesTabla;
+            }
+            return normalizarHorariosReparto(rawHorarios);
+          })(),
           actualizadoEn: fila.log_actualizado_en ?? null,
         };
       }
@@ -358,6 +458,19 @@ export async function obtenerConfiguracionLogisticaAction(
  * Guarda la política logística y las zonas de cobertura del negocio.
  * Utiliza primero la RPC transaccional `com_fn_guardar_logistica_negocio` y mantiene espejo en `cfg_negocio`.
  */
+/**
+ * Consulta los horarios de reparto efectivos para una fecha específica (YYYY-MM-DD),
+ * aplicando calendario de fechas especiales (San Valentín, Día de la Madre, etc.)
+ * y filtrando franjas vencidas si la fecha es hoy. Consumible por Checkout y MCP.
+ */
+export async function consultarHorariosRepartoFechaAction(
+  negocio: string,
+  fechaIso?: string | null
+): Promise<ResultadoHorariosRepartoFecha> {
+  const cfg = await obtenerConfiguracionLogisticaAction(negocio);
+  return resolverHorariosRepartoParaFecha(cfg, fechaIso);
+}
+
 export async function guardarConfiguracionLogisticaAction(
   negocio: string,
   datos: ConfiguracionLogisticaNegocio
