@@ -104,6 +104,31 @@ export function DataGrid<T>({
     data: filas,
     columns: definicionColumnas,
     state: { sorting: orden, grouping: agrupamiento, globalFilter: busqueda, columnOrder: ordenColumnas },
+    globalFilterFn: (row, columnId, filterValue) => {
+      const q = String(filterValue ?? "").trim().toLowerCase();
+      if (!q) return true;
+      const raw = row.getValue(columnId);
+      const val = String(raw ?? "").toLowerCase();
+      if (val.includes(q)) return true;
+
+      // Búsqueda tolerante para teléfonos/cédulas: elimina separadores (+, espacios, guiones, paréntesis)
+      // y normaliza prefijos Ecuador (09... / +5939...) comparando dígitos puros y últimos 9 dígitos.
+      const digitosQ = q.replace(/\D/g, "");
+      if (digitosQ.length >= 4) {
+        const digitosVal = val.replace(/\D/g, "");
+        if (digitosVal.length >= 4) {
+          if (digitosVal.includes(digitosQ)) return true;
+          const canonQ =
+            digitosQ.length === 10 && digitosQ.startsWith("0")
+              ? digitosQ.slice(1)
+              : digitosQ.length >= 12 && digitosQ.startsWith("593")
+              ? digitosQ.slice(-9)
+              : digitosQ;
+          if (canonQ.length >= 7 && digitosVal.includes(canonQ)) return true;
+        }
+      }
+      return false;
+    },
     onSortingChange: setOrden,
     onGroupingChange: setAgrupamiento,
     onGlobalFilterChange: setBusqueda,

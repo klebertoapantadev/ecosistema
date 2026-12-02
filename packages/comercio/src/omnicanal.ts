@@ -295,6 +295,52 @@ export function describirCalificacionCliente(estrellas?: number | null): string 
   }
 }
 
+/** Extrae solo dígitos de un número/texto eliminando +, espacios, guiones y paréntesis. */
+export function normalizarDigitosTelefonoBusqueda(valor: string | null | undefined): string {
+  return String(valor ?? "").replace(/\D/g, "");
+}
+
+/**
+ * Compara una consulta de búsqueda contra textos y teléfonos registrados:
+ * - Si hay coincidencia normal de texto (case-insensitive), retorna true.
+ * - Si la consulta contiene >= 4 dígitos, elimina todos los separadores (+, espacios, guiones, paréntesis)
+ *   y compara tanto dígitos exactos como el formato canónico de Ecuador (09... / +5939... -> últimos 9 dígitos).
+ */
+export function coincideBusquedaOmnicanal(
+  consulta: string,
+  textos: Array<string | null | undefined>,
+  telefonos: Array<string | null | undefined> = []
+): boolean {
+  const q = consulta.trim().toLowerCase();
+  if (!q) return true;
+
+  const textoPlano = textos
+    .filter((v): v is string => Boolean(v && v.trim()))
+    .join(" ")
+    .toLowerCase();
+  if (textoPlano.includes(q)) return true;
+
+  const digitosQ = normalizarDigitosTelefonoBusqueda(q);
+  if (digitosQ.length >= 4) {
+    const canonQ =
+      digitosQ.length === 10 && digitosQ.startsWith("0")
+        ? digitosQ.slice(1)
+        : digitosQ.length >= 12 && digitosQ.startsWith("593")
+        ? digitosQ.slice(-9)
+        : digitosQ;
+
+    const candidatos = [...telefonos, ...textos];
+    for (const campo of candidatos) {
+      const digitosCampo = normalizarDigitosTelefonoBusqueda(campo);
+      if (digitosCampo.length < 4) continue;
+      if (digitosCampo.includes(digitosQ)) return true;
+      if (canonQ.length >= 7 && digitosCampo.includes(canonQ)) return true;
+    }
+  }
+
+  return false;
+}
+
 export interface ConversacionOmnicanal {
   id: string;
   secuencial?: number;

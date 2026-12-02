@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { coincideBusquedaOmnicanal } from "../omnicanal";
 import {
   DataGrid,
   exportarHojasAExcel,
@@ -606,17 +607,18 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
       if (filtroPreview === "nuevos" && item.yaExisteEnDirectorio) return false;
 
       if (q) {
-        const texto = [
-          item.nombreConsolidado,
-          item.telefonoE164,
-          item.correo,
-          item.motivoClasificacion,
-          ...item.nombresCandidatos,
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-        if (!texto.includes(q)) return false;
+        const coincide = coincideBusquedaOmnicanal(
+          q,
+          [
+            item.nombreConsolidado,
+            item.telefonoE164,
+            item.correo,
+            item.motivoClasificacion,
+            ...item.nombresCandidatos,
+          ],
+          [item.telefonoE164]
+        );
+        if (!coincide) return false;
       }
       return true;
     });

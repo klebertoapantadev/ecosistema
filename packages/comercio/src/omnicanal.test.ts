@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  coincideBusquedaOmnicanal,
   agruparConversacionesPorClienteOmnicanal,
   anexarParametroRefUrl,
   autoCompletarDatosVentaDesdeMensajes,
@@ -619,5 +620,17 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     });
     expect(rSinKw.debeResponder).toBe(false);
     expect(rSinKw.motivo).toBe("SIN_PALABRA_CLAVE");
+  });
+
+  it("coincide búsqueda telefónica eliminando separadores (+, espacios, guiones) y normalizando prefijo Ecuador", () => {
+    const textos = ["Eventos Tinkay", "+593999727844"];
+    const tels = ["+593999727844"];
+
+    expect(coincideBusquedaOmnicanal("+593 99 972 7844", textos, tels)).toBe(true);
+    expect(coincideBusquedaOmnicanal("099-972-7844", textos, tels)).toBe(true);
+    expect(coincideBusquedaOmnicanal("0999727844", textos, tels)).toBe(true);
+    expect(coincideBusquedaOmnicanal("999727844", textos, tels)).toBe(true);
+    expect(coincideBusquedaOmnicanal("(099) 972 7844", textos, tels)).toBe(true);
+    expect(coincideBusquedaOmnicanal("099 111 2222", textos, tels)).toBe(false);
   });
 });

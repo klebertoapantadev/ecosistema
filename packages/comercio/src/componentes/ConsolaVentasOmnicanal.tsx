@@ -3,6 +3,7 @@ import { SelectConBuscador } from "@eco/datagrid";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DataGrid, type ColumnaDataGrid } from "@eco/datagrid";
+import { coincideBusquedaOmnicanal } from "../omnicanal";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
 import {
   AlertTriangle,
@@ -1982,18 +1983,21 @@ export function ConsolaVentasOmnicanal({
       if (canalFiltro !== "todos" && (c.canal || "web") !== canalFiltro) return false;
 
       if (q) {
-        const textoBusqueda = [
-          c.remitenteNombre,
-          c.remitenteCorreo,
-          c.remitenteTelefono,
-          c.ultimoMensajeTexto,
-          c.asesoraNombre,
-          c.lineaWhatsappNombre,
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-        if (!textoBusqueda.includes(q)) return false;
+        const coincide = coincideBusquedaOmnicanal(
+          q,
+          [
+            c.remitenteNombre,
+            c.remitenteCorreo,
+            c.remitenteTelefono,
+            c.remitenteId,
+            c.ultimoMensajeTexto,
+            c.asesoraNombre,
+            c.lineaWhatsappNombre,
+            c.lineaWhatsappNumero,
+          ],
+          [c.remitenteTelefono, c.remitenteId, c.lineaWhatsappNumero]
+        );
+        if (!coincide) return false;
       }
 
       return true;
