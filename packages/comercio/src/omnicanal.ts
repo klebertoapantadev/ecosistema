@@ -322,10 +322,13 @@ export function coincideBusquedaOmnicanal(
 
   const digitosQ = normalizarDigitosTelefonoBusqueda(q);
   if (digitosQ.length >= 4) {
-    const canonQ =
-      digitosQ.length === 10 && digitosQ.startsWith("0")
-        ? digitosQ.slice(1)
-        : digitosQ.length >= 12 && digitosQ.startsWith("593")
+    // Elimina prefijo de país (+593 / 593) o 0 inicial local para comparar por el resto del número
+    const sinPrefijoQ =
+      digitosQ.startsWith("593") && digitosQ.length > 5
+        ? digitosQ.slice(3).replace(/^0+/, "")
+        : digitosQ.startsWith("0") && digitosQ.length >= 9
+        ? digitosQ.replace(/^0+/, "")
+        : q.startsWith("+") && digitosQ.length >= 10
         ? digitosQ.slice(-9)
         : digitosQ;
 
@@ -333,8 +336,8 @@ export function coincideBusquedaOmnicanal(
     for (const campo of candidatos) {
       const digitosCampo = normalizarDigitosTelefonoBusqueda(campo);
       if (digitosCampo.length < 4) continue;
+      if (sinPrefijoQ.length >= 4 && digitosCampo.includes(sinPrefijoQ)) return true;
       if (digitosCampo.includes(digitosQ)) return true;
-      if (canonQ.length >= 7 && digitosCampo.includes(canonQ)) return true;
     }
   }
 

@@ -627,6 +627,8 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     const tels = ["+593999727844"];
 
     expect(coincideBusquedaOmnicanal("+593 99 972 7844", textos, tels)).toBe(true);
+    expect(coincideBusquedaOmnicanal("+593 999727844", textos, tels)).toBe(true);
+    expect(coincideBusquedaOmnicanal("+593 99972", textos, tels)).toBe(true);
     expect(coincideBusquedaOmnicanal("099-972-7844", textos, tels)).toBe(true);
     expect(coincideBusquedaOmnicanal("0999727844", textos, tels)).toBe(true);
     expect(coincideBusquedaOmnicanal("999727844", textos, tels)).toBe(true);

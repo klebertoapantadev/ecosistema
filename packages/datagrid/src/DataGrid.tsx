@@ -111,20 +111,21 @@ export function DataGrid<T>({
       const val = String(raw ?? "").toLowerCase();
       if (val.includes(q)) return true;
 
-      // Búsqueda tolerante para teléfonos/cédulas: elimina separadores (+, espacios, guiones, paréntesis)
-      // y normaliza prefijos Ecuador (09... / +5939...) comparando dígitos puros y últimos 9 dígitos.
+      // Búsqueda tolerante para teléfonos: elimina separadores (+, espacios, guiones, paréntesis)
+      // y remueve prefijo de país (ej. +593 / 593) o 0 inicial local para buscar por el resto del número.
       const digitosQ = q.replace(/\D/g, "");
       if (digitosQ.length >= 4) {
         const digitosVal = val.replace(/\D/g, "");
         if (digitosVal.length >= 4) {
+          const sinPrefijoQ = digitosQ.startsWith("593") && digitosQ.length > 5
+            ? digitosQ.slice(3).replace(/^0+/, "")
+            : digitosQ.startsWith("0") && digitosQ.length >= 9
+            ? digitosQ.replace(/^0+/, "")
+            : q.trim().startsWith("+") && digitosQ.length >= 10
+            ? digitosQ.slice(-9)
+            : digitosQ;
+          if (sinPrefijoQ.length >= 4 && digitosVal.includes(sinPrefijoQ)) return true;
           if (digitosVal.includes(digitosQ)) return true;
-          const canonQ =
-            digitosQ.length === 10 && digitosQ.startsWith("0")
-              ? digitosQ.slice(1)
-              : digitosQ.length >= 12 && digitosQ.startsWith("593")
-              ? digitosQ.slice(-9)
-              : digitosQ;
-          if (canonQ.length >= 7 && digitosVal.includes(canonQ)) return true;
         }
       }
       return false;

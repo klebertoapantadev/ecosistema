@@ -5025,7 +5025,7 @@ export async function guardarFichaClienteOmnicanalAction(
                 : clasificacionLimpia;
             const esCliente = clasifDir === "CLIENTE";
             const visibilidadDir = esCliente ? "EQUIPO_VENTAS" : "IGNORAR_TOTAL";
-            const politicaIaDir = esCliente ? "PERMITIR_IA" : "BLOQUEAR_IA";
+            const politicaIaDir = esCliente ? "SEGUN_LINEA" : "SIEMPRE_MANUAL";
 
             await adminDb
               .schema("comun_agentes")
