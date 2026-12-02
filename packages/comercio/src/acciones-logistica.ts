@@ -698,6 +698,26 @@ export async function cotizarEnvioDesdeEntradaAction(
       };
     }
 
+    const textoSinTildes = texto
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^\w\s]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const esFraseGenericaSinDireccion =
+      /^(me\s+puede(s)?\s+enviar\s+a\s+)?(esta|esa|la|mi)?\s*(ubicacion|direccion|casa|lugar|aqui|ahi|alla|punto)$/.test(
+        textoSinTildes
+      );
+
+    if (esFraseGenericaSinDireccion) {
+      return {
+        ok: false,
+        error:
+          "El texto no contiene una dirección ni enlace de mapa concreto. Reutiliza la ubicación ya cotizada anteriormente o solicita el enlace/sector exacto.",
+      };
+    }
+
     const resuelto = await resolverEnlaceMapaACoordenadas(texto);
     if (resuelto.coordenadas) {
       lat = resuelto.coordenadas.lat;

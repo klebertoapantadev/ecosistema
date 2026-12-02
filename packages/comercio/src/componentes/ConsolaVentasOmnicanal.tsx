@@ -1197,6 +1197,9 @@ export function ConsolaVentasOmnicanal({
   }, []);
 
   const scrollMensajesRef = useRef<HTMLDivElement>(null);
+  const ultimaConvScrollRef = useRef<string | null>(null);
+  const ultimoMsgIdScrollRef = useRef<string | null>(null);
+  const usuarioCercaDelFondoRef = useRef<boolean>(true);
   const canalLiveRef = useRef<any>(null);
   const liveConectadoRef = useRef<boolean>(false);
   const [realtimeConectado, setRealtimeConectado] = useState<boolean>(false);
@@ -1540,7 +1543,26 @@ export function ConsolaVentasOmnicanal({
       }
     }
 
-    contenedor.scrollTop = contenedor.scrollHeight;
+    const cambioConv = ultimaConvScrollRef.current !== conversacionActivaId;
+    const ultimoMsg = mensajesActivos[mensajesActivos.length - 1] ?? null;
+    const ultimoMsgId = ultimoMsg?.id ?? null;
+    const llegoMensajeNuevo = ultimoMsgId !== null && ultimoMsgId !== ultimoMsgIdScrollRef.current;
+
+    ultimaConvScrollRef.current = conversacionActivaId;
+    ultimoMsgIdScrollRef.current = ultimoMsgId;
+
+    // Solo hacer auto-scroll al final si:
+    // 1. El usuario abrió otra conversación, O
+    // 2. Llegó un mensaje realmente nuevo Y (el usuario ya estaba al final o lo envió la asesora).
+    // Si el usuario está deslizado hacia arriba leyendo el historial, respetar su posición.
+    if (
+      cambioConv ||
+      (llegoMensajeNuevo &&
+        (usuarioCercaDelFondoRef.current || ultimoMsg?.origen === "ASESORA_HUMANA"))
+    ) {
+      contenedor.scrollTop = contenedor.scrollHeight;
+      usuarioCercaDelFondoRef.current = true;
+    }
   }, [mensajesActivos, conversacionActivaId, mensajeResaltadoId, citaResaltadaTexto]);
 
   // Canal WebSocket Instantáneo (<50ms Broadcast) + Postgres Changes + respaldo periódico suave
@@ -7707,6 +7729,11 @@ export function ConsolaVentasOmnicanal({
                 {/* Línea de Tiempo de Mensajes — Paleta Limpia y Sobria */}
                 <div
                   ref={scrollMensajesRef}
+                  onScroll={(e) => {
+                    const el = e.currentTarget;
+                    const distanciaAlFondo = el.scrollHeight - el.scrollTop - el.clientHeight;
+                    usuarioCercaDelFondoRef.current = distanciaAlFondo < 140;
+                  }}
                   onTouchStart={iniciarPullMovil}
                   onTouchMove={moverPullMovil}
                   onTouchEnd={() => void finalizarPullMovil()}
