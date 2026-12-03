@@ -26,6 +26,7 @@ const manejarMcp = crearServidorMcpCatalogo({
       retiroEnLocal: params.retiro_en_local,
       deliveryIncluidoProducto: params.delivery_incluido_producto,
       recargoLogisticoProducto: params.recargo_logistico_producto_usd,
+      clienteRegistrado: true,
     });
     if (!resultado.ok) {
       return { ok: false, error: resultado.error, zona_envio_gratis: cfg.zonaGratisNombre };

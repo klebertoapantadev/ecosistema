@@ -8120,6 +8120,94 @@ export function ConsolaVentasOmnicanal({
                               }
                             )}
 
+                            {/* Acciones para Nota Interna con Respuesta Propuesta de Audio */}
+                            {esNota &&
+                              m.detalle &&
+                              (m.detalle as Record<string, unknown>).tipo_nota ===
+                                "PROPUESTA_RESPUESTA_AUDIO" &&
+                              typeof (m.detalle as Record<string, unknown>).respuesta_propuesta ===
+                                "string" && (
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    flexWrap: "wrap",
+                                    gap: "8px",
+                                    marginTop: "4px",
+                                    paddingTop: "8px",
+                                    borderTop: "1px solid var(--cb-e8dec6, #E8DEC6)",
+                                  }}
+                                >
+                                  <button
+                                    type="button"
+                                    disabled={enviandoMensaje}
+                                    onClick={async () => {
+                                      const textoProp = String(
+                                        (m.detalle as Record<string, unknown>).respuesta_propuesta ||
+                                          ""
+                                      ).trim();
+                                      if (!textoProp || !conversacionActiva) return;
+                                      setEnviandoMensaje(true);
+                                      try {
+                                        const resEnv = await enviarMensajeAsesorOmnicanalAction({
+                                          negocio: negNorm,
+                                          conversacionId: conversacionActiva.id,
+                                          contenido: textoProp,
+                                          esNotaInterna: false,
+                                        });
+                                        if (resEnv.ok) {
+                                          await cargarMensajesConversacion(
+                                            conversacionActiva.id,
+                                            true
+                                          );
+                                          await recargarTablero(true);
+                                        }
+                                      } finally {
+                                        setEnviandoMensaje(false);
+                                      }
+                                    }}
+                                    style={{
+                                      padding: "6px 12px",
+                                      borderRadius: "8px",
+                                      border: "1px solid #2F4737",
+                                      background: "#2F4737",
+                                      color: "#FFFFFF",
+                                      fontSize: "0.75rem",
+                                      fontWeight: 700,
+                                      cursor: "pointer",
+                                    }}
+                                    title="Enviar esta respuesta propuesta al cliente por WhatsApp"
+                                  >
+                                    Enviar propuesta
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const textoProp = String(
+                                        (m.detalle as Record<string, unknown>).respuesta_propuesta ||
+                                          ""
+                                      ).trim();
+                                      if (textoProp) {
+                                        setModoNotaInterna(false);
+                                        setTextoRespuesta(textoProp);
+                                      }
+                                    }}
+                                    style={{
+                                      padding: "6px 12px",
+                                      borderRadius: "8px",
+                                      border: "1px solid var(--cb-d2ccc2, #D2CCC2)",
+                                      background: "var(--cf-ffffff, #FFFFFF)",
+                                      color: "var(--ct-221e1b, #221E1B)",
+                                      fontSize: "0.75rem",
+                                      fontWeight: 700,
+                                      cursor: "pointer",
+                                    }}
+                                    title="Cargar respuesta propuesta en el cuadro de texto para editarla"
+                                  >
+                                    Editar
+                                  </button>
+                                </div>
+                              )}
+
                             {/* Botón discreto para enviar cualquier consulta/mensaje al Chat Grupal del Equipo */}
                             <div
                               style={{

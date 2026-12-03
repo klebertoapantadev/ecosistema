@@ -2556,6 +2556,22 @@ function extensionDesdeMimeMultimedia(mime: string, respaldo = "bin"): string {
  * (GEMINI_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, GROQ_API_KEY, OPENAI_API_KEY).
  * Si no están configuradas, devuelve `null` para que PostgreSQL use la clave cifrada en Vault.
  */
+function esTranscripcionAudioClara(texto: string | null | undefined): boolean {
+  const limpio = String(texto ?? "").trim();
+  if (limpio.length < 6) return false;
+  const sinSimbolos = limpio.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  if (sinSimbolos.length < 5) return false;
+  if (
+    /^(\[?(inaudible|silencio|ruido|música|musica|sin audio|audio vac[ií]o|no se entiende|no entendible)\]?\.?)$/i.test(
+      limpio
+    ) ||
+    /subt[ií]tulos realizados por|gracias por ver el v[ií]deo/i.test(limpio)
+  ) {
+    return false;
+  }
+  return true;
+}
+
 async function transcribirAudioConEnvOpcional(
   bytes: Buffer,
   mimeType: string
@@ -3031,6 +3047,127 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       }
     }
 
+    // 5.8. Manejo seguro de NOTAS DE VOZ:
+    // - Si el audio NO se pudo transcribir o NO es claro: NO responder automáticamente al cliente;
+    //   solo registrar una alerta interna para que una asesora lo escuche.
+    // - Si el audio SÍ es claro: generar una RESPUESTA PROPUESTA por Carolina (en borrador interno)
+    //   con botón de 1 clic para que la asesora la envíe o edite.
+    if (audioUrlCliente && rec.conversacionId) {
+      const { crearClienteAdmin } = await import("@eco/supabase/servidor");
+      const adminAudio: any = crearClienteAdmin();
+      const audioClaro = esTranscripcionAudioClara(transcripcionNotaVoz);
+
+      if (!audioClaro) {
+        const msgAlerta =
+          "⚠️ Nota de voz recibida sin transcripción clara — requiere revisión manual de asesora (IA en pausa para este audio).";
+        if (adminAudio) {
+          await adminAudio
+            .schema("comun_agentes")
+            .from("agc_mensaje")
+            .insert({
+              msg_conversacion_id: rec.conversacionId,
+              msg_origen: "NOTA_INTERNA",
+              msg_autor_nombre: "Alerta de Audio",
+              msg_contenido: msgAlerta,
+              msg_tipo_contenido: "TEXTO",
+              msg_estado_entrega: "ENTREGADO",
+              msg_detalle_mensaje: {
+                tipo_nota: "ALERTA_AUDIO_NO_CLARO",
+                audio_url: audioUrlCliente,
+                transcripcion_cruda: transcripcionNotaVoz,
+              },
+            })
+            .catch(() => {});
+        }
+        await emitirBroadcastServidorOmnicanal(
+          supabase,
+          negocio,
+          "actividad_chat_web",
+          {
+            eventoId: `alerta-audio-${Date.now()}`,
+            claveHilo: String(rec.claveHilo || ""),
+            conversacionId: String(rec.conversacionId),
+            canal: "whatsapp",
+            fase: "NOTA_INTERNA",
+            contenido: msgAlerta,
+            autorNombre: "Alerta de Audio",
+            remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
+            remitenteTelefono: rec.remitenteTelefono ? String(rec.remitenteTelefono) : null,
+            estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+            creadoEn: new Date().toISOString(),
+          },
+          esChatPrivado
+        );
+        return { ok: true, status: 200, accion: "AUDIO_NO_CLARO_ALERTA_EQUIPO" };
+      }
+
+      // Audio claro: generar respuesta propuesta en borrador (sin enviarla automáticamente al cliente)
+      try {
+        const telAudio = String(rec.remitenteTelefono || "");
+        const nombreAudio = String(rec.remitenteNombre || "Cliente").slice(0, 48);
+        const promptPropuesta =
+          `[USUARIO ACTUAL: chat_id=${rec.conversacionId} | telefono=${telAudio} | canal=whatsapp${
+            lineaWhatsappNombre ? ` | linea_whatsapp=${lineaWhatsappNombre}` : ""
+          } | nombre_corto=${nombreAudio}]\n` +
+          `[NOTA DE VOZ ENVIADA POR EL CLIENTE — TRANSCRIPCIÓN CLARA]: ${transcripcionNotaVoz}`;
+
+        const { data: simData } = await esquemaComercio.rpc("com_fn_omnicanal_simular_chat_aria", {
+          p_negocio: negocio,
+          p_sesion_id: `audio-${rec.conversacionId}`,
+          p_canal: "whatsapp",
+          p_prompt: promptPropuesta,
+          p_usar_agente_whatsapp: true,
+          p_imagen_url: null,
+        });
+
+        const respuestaPropuesta = String(simData?.respuesta || "").trim();
+        if (respuestaPropuesta && adminAudio) {
+          const contenidoNotaProp = `🎙️ Respuesta propuesta por Carolina (revisar antes de enviar):\n\n${respuestaPropuesta}`;
+          await adminAudio
+            .schema("comun_agentes")
+            .from("agc_mensaje")
+            .insert({
+              msg_conversacion_id: rec.conversacionId,
+              msg_origen: "NOTA_INTERNA",
+              msg_autor_nombre: "Carolina · Propuesta Audio",
+              msg_contenido: contenidoNotaProp,
+              msg_tipo_contenido: "TEXTO",
+              msg_estado_entrega: "ENTREGADO",
+              msg_detalle_mensaje: {
+                tipo_nota: "PROPUESTA_RESPUESTA_AUDIO",
+                transcripcion: transcripcionNotaVoz,
+                respuesta_propuesta: respuestaPropuesta,
+                audio_url: audioUrlCliente,
+              },
+            })
+            .catch(() => {});
+
+          await emitirBroadcastServidorOmnicanal(
+            supabase,
+            negocio,
+            "actividad_chat_web",
+            {
+              eventoId: `prop-audio-${Date.now()}`,
+              claveHilo: String(rec.claveHilo || ""),
+              conversacionId: String(rec.conversacionId),
+              canal: "whatsapp",
+              fase: "NOTA_INTERNA",
+              contenido: contenidoNotaProp,
+              autorNombre: "Carolina · Propuesta Audio",
+              remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
+              remitenteTelefono: rec.remitenteTelefono ? String(rec.remitenteTelefono) : null,
+              estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+              creadoEn: new Date().toISOString(),
+            },
+            esChatPrivado
+          );
+        }
+      } catch {
+        // Si falla la propuesta, al menos la transcripción ya quedó guardada como nota interna
+      }
+      return { ok: true, status: 200, accion: "AUDIO_TRANSCRITO_PROPUESTA_LISTA" };
+    }
+
     if (accion !== "INVOCAR_ARIA") {
       return { ok: true, status: 200, accion };
     }
@@ -3061,7 +3198,9 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       ""
     );
 
-    const encabezadoUsuario = `[USUARIO ACTUAL: chat_id=${tel} | canal=whatsapp${
+    const encabezadoUsuario = `[USUARIO ACTUAL: chat_id=${
+      rec.conversacionId || tel
+    } | telefono=${tel} | canal=whatsapp${
       lineaWhatsappNombre ? ` | linea_whatsapp=${lineaWhatsappNombre}` : ""
     } | nombre_corto=${nombreCorto}]`;
 
@@ -3114,6 +3253,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         const cot = await cotizarEnvioDesdeEntradaAction({
           negocio,
           enlaceOTexto: entradaUbicacion,
+          clienteRegistrado: true,
         });
         if (cot.ok) {
           const c = cot.cotizacion;
@@ -3724,6 +3864,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
           const cot = await cotizarEnvioDesdeEntradaAction({
             negocio,
             enlaceOTexto: entradaUbicacion,
+            clienteRegistrado: true,
           });
           if (cot.ok) {
             const c = cot.cotizacion;
@@ -3931,6 +4072,7 @@ export async function simularTurnoChatAriaAction(entrada: {
         const cot = await cotizarEnvioDesdeEntradaAction({
           negocio: neg,
           enlaceOTexto: urlMapa ?? texto,
+          clienteRegistrado: true,
         });
         if (cot.ok) {
           const c = cot.cotizacion;
@@ -6270,31 +6412,45 @@ export async function actualizarCamposVentaChatMcpAction(entrada: {
     const neg = normalizarNegocioComercio(entrada.negocio);
     const chatIdRaw = String(entrada.chatId || "").trim();
     const esUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(chatIdRaw);
-    if (!esUuid) {
-      return {
-        ok: false,
-        error: "Se requiere un chat_id UUID válido de la conversación para guardar los campos de venta.",
-      };
-    }
-
     const { crearClienteAdmin } = await import("@eco/supabase/servidor");
     const adminDb: any = crearClienteAdmin();
     if (!adminDb) {
       return { ok: false, error: "Cliente administrativo de Supabase no disponible en este entorno." };
     }
 
-    const { data: fila, error: errSel } = await adminDb
-      .schema("comun_agentes")
-      .from("agc_conversacion")
-      .select("cnv_id, cnv_detalle_conversacion")
-      .eq("cnv_id", chatIdRaw)
-      .eq("cnv_negocio", neg)
-      .is("cnv_eliminado_en", null)
-      .maybeSingle();
-
-    if (errSel || !fila) {
-      return { ok: false, error: errSel?.message || "Conversación no encontrada." };
+    let fila: any = null;
+    if (esUuid) {
+      const { data } = await adminDb
+        .schema("comun_agentes")
+        .from("agc_conversacion")
+        .select("cnv_id, cnv_detalle_conversacion")
+        .eq("cnv_id", chatIdRaw)
+        .eq("cnv_negocio", neg)
+        .is("cnv_eliminado_en", null)
+        .maybeSingle();
+      fila = data;
+    } else {
+      const dig = chatIdRaw.replace(/\D/g, "");
+      const ult9 = dig.length >= 9 ? dig.slice(-9) : dig;
+      if (ult9.length >= 7) {
+        const { data } = await adminDb
+          .schema("comun_agentes")
+          .from("agc_conversacion")
+          .select("cnv_id, cnv_detalle_conversacion")
+          .eq("cnv_negocio", neg)
+          .or(`cnv_remitente_telefono.ilike.%${ult9}%,cnv_remitente_id.ilike.%${ult9}%`)
+          .is("cnv_eliminado_en", null)
+          .order("cnv_ultimo_mensaje_en", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        fila = data;
+      }
     }
+
+    if (!fila?.cnv_id) {
+      return { ok: false, error: "Conversación no encontrada para actualizar campos de venta." };
+    }
+    const convIdFinal = String(fila.cnv_id);
 
     const limpio: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(entrada.datosParciales || {})) {
@@ -6304,7 +6460,7 @@ export async function actualizarCamposVentaChatMcpAction(entrada: {
     }
     const camposActualizados = Object.keys(limpio);
     if (camposActualizados.length === 0) {
-      return { ok: true, conversacionId: chatIdRaw, camposActualizados: [] };
+      return { ok: true, conversacionId: convIdFinal, camposActualizados: [] };
     }
 
     const detPrev = (fila.cnv_detalle_conversacion ?? {}) as Record<string, any>;
@@ -6324,13 +6480,13 @@ export async function actualizarCamposVentaChatMcpAction(entrada: {
         cnv_detalle_conversacion: nuevoDetalle,
         cnv_actualizado_en: new Date().toISOString(),
       })
-      .eq("cnv_id", chatIdRaw);
+      .eq("cnv_id", convIdFinal);
 
     if (errUpd) {
       return { ok: false, error: errUpd.message };
     }
 
-    return { ok: true, conversacionId: chatIdRaw, camposActualizados };
+    return { ok: true, conversacionId: convIdFinal, camposActualizados };
   } catch (err) {
     return {
       ok: false,
