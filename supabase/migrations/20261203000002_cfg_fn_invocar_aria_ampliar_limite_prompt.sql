@@ -17,6 +17,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path = extensions, pg_temp
+set statement_timeout = '45s'
 as $$
 declare
   v_negocio text := lower(trim(coalesce(p_negocio, '')));
