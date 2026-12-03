@@ -3311,8 +3311,31 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       }, esChatPrivado);
     }
 
+    // Detectar si es el primer mensaje de una conversación nueva (cliente nuevo o tras eliminar/archivar un chat anterior)
+    let bloqueSaludoInicial = "";
+    if (rec.conversacionId) {
+      try {
+        const { crearClienteAdmin } = await import("@eco/supabase/servidor");
+        const adminCnt: any = crearClienteAdmin();
+        if (adminCnt) {
+          const { count: totalMsgsConv } = await adminCnt
+            .schema("comun_agentes")
+            .from("agc_mensaje")
+            .select("msg_id", { count: "exact", head: true })
+            .eq("msg_conversacion_id", rec.conversacionId)
+            .in("msg_origen", ["CLIENTE", "BOT_ARIA", "ASESORA_HUMANA"]);
+          if (typeof totalMsgsConv === "number" && totalMsgsConv <= 1) {
+            bloqueSaludoInicial =
+              `\n[INICIO DE CONVERSACIÓN NUEVA: Este es el PRIMER mensaje de esta conversación (contacto nuevo o chat reiniciado). Saluda brevemente presentándote ("Hola, buenos días/tardes/noches, soy Carolina de Tinkay Floristería en Quito") ANTES de responder su consulta.]`;
+          }
+        }
+      } catch {
+        // Continuar sin bloquear webhook
+      }
+    }
+
     const promptCompleto =
-      `${encabezadoUsuario}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
+      `${encabezadoUsuario}${bloqueSaludoInicial}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
       `[ENLACES DIRECTOS E-COMMERCE TINKAY: Categorías ${origenTienda}/categoria/{slug}${sufijoWref}, Entrega Inmediata ${origenTienda}/categoria/entrega-inmediata${sufijoWref}, Producto ${origenTienda}/producto/{slug}${sufijoWref}]` +
       bloqueInmediata +
       bloqueCotizacionGps;
