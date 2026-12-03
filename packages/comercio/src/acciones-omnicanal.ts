@@ -2626,7 +2626,11 @@ async function transcribirAudioConEnvOpcional(
     try {
       const b64 = bytes.toString("base64");
       const formatoAudio = extensionDesdeMimeMultimedia(mimeLimpio, "ogg");
-      for (const modelo of ["google/gemini-2.5-flash", "google/gemini-2.0-flash-001"]) {
+      for (const modelo of [
+        "google/gemini-3.8-flash",
+        "google/gemini-3.7-flash",
+        "google/gemini-4-hydrogen",
+      ]) {
         const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
           method: "POST",
           headers: {
