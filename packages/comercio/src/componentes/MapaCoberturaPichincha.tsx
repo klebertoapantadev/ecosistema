@@ -117,6 +117,8 @@ export interface PropsMapaCoberturaPichincha {
   alturaPx?: number;
   alturaCss?: string;
   modoDibujoPoligono?: boolean;
+  /** Muestra los puntos de vértice del polígono resaltado (útil en administración; ocultar en vista cliente). */
+  mostrarVerticesResaltada?: boolean;
   verticesDibujo?: [number, number][];
   /** Incrementar para encuadrar automáticamente el polígono de `zonaResaltadaId` */
   secuenciaEnfoqueZona?: number;
@@ -138,6 +140,7 @@ export function MapaCoberturaPichincha({
   alturaPx = 300,
   alturaCss,
   modoDibujoPoligono = false,
+  mostrarVerticesResaltada = true,
   verticesDibujo = [],
   secuenciaEnfoqueZona = 0,
   secuenciaVerTodo = 0,
@@ -528,8 +531,8 @@ export function MapaCoberturaPichincha({
         }
       }
 
-      // Mostrar vértices discretos del área actualmente seleccionada cuando no se está redibujando
-      if (resaltada && !modoDibujoPoligono) {
+      // Mostrar vértices discretos del área actualmente seleccionada solo en modo administración
+      if (resaltada && mostrarVerticesResaltada && !modoDibujoPoligono) {
         zona.poligono.forEach(([lat, lng]) => {
           L.circleMarker([lat, lng], {
             radius: 3.5,
@@ -542,7 +545,7 @@ export function MapaCoberturaPichincha({
         });
       }
     });
-  }, [estadoCarga, zonas, zonaResaltadaId, modoDibujoPoligono]);
+  }, [estadoCarga, zonas, zonaResaltadaId, modoDibujoPoligono, mostrarVerticesResaltada]);
 
   // Actualizar marcador de origen (Taller / Tienda Física)
   useEffect(() => {

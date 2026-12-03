@@ -56,6 +56,8 @@ export interface PropsSelectorUbicacionEntrega {
   clienteRegistrado?: boolean;
   /** Si es true (o si el usuario autenticado es Operador/Admin/Ventas), muestra el detalle interno de ruta (KM reales, costo delivery, fórmula y ubicación) */
   mostrarDetalleRutaStaff?: boolean;
+  /** Por defecto false: en el mapa del selector de entrega solo se dibuja la zona gratuita; el resto de zonas siguen configuradas para cotización. */
+  mostrarTodasLasZonasEnMapa?: boolean;
   onCambioCotizacion: (evento: EventoCotizacionUbicacion) => void;
 }
 
@@ -72,6 +74,7 @@ export function SelectorUbicacionEntrega({
   mostrarMapaPorDefecto = false,
   clienteRegistrado,
   mostrarDetalleRutaStaff,
+  mostrarTodasLasZonasEnMapa = false,
   onCambioCotizacion,
 }: PropsSelectorUbicacionEntrega) {
   const [config, setConfig] = useState<ConfiguracionLogisticaNegocio>(
@@ -152,10 +155,11 @@ export function SelectorUbicacionEntrega({
     typeof clienteRegistrado === "boolean" ? clienteRegistrado : registradoDetectado;
   const esStaffRutaEfectivo =
     typeof mostrarDetalleRutaStaff === "boolean" ? mostrarDetalleRutaStaff : esStaffDetectado;
-  // Operadores/Admin/Ventas ven TODAS las áreas de cobertura; clientes ven únicamente el área gratuita.
-  const zonasVisiblesMapa = esStaffRutaEfectivo
+  // En el mapa de selección de entrega se muestra únicamente la zona gratuita;
+  // todas las demás zonas permanecen configuradas y activas para el cálculo automático de envío.
+  const zonasVisiblesMapa = mostrarTodasLasZonasEnMapa
     ? config.zonas
-    : config.zonas.filter((z) => z.modoCobro === "GRATIS");
+    : config.zonas.filter((z) => z.activo && z.modoCobro === "GRATIS");
 
   // Recalcular si cambian condiciones de los ítems o el estado de registro del cliente
   useEffect(() => {
@@ -861,10 +865,11 @@ export function SelectorUbicacionEntrega({
                 destino={coordenadas}
                 zonas={zonasVisiblesMapa}
                 zonaResaltadaId={
-                  esStaffRutaEfectivo
+                  mostrarTodasLasZonasEnMapa
                     ? cotizacion?.zonaDetectada?.id ?? null
                     : zonasVisiblesMapa[0]?.id ?? null
                 }
+                mostrarVerticesResaltada={mostrarTodasLasZonasEnMapa}
                 rutaGeometria={cotizacion?.rutaGeometria}
                 secuenciaCentrarDestino={secuenciaCentrarDestino}
                 alturaPx={235}
@@ -1370,12 +1375,13 @@ export function SelectorUbicacionEntrega({
               destino={coordenadas}
               zonas={zonasVisiblesMapa}
               zonaResaltadaId={
-                esStaffRutaEfectivo
+                mostrarTodasLasZonasEnMapa
                   ? cotizacion?.zonaDetectada?.id ??
                     zonasVisiblesMapa.find((z) => z.modoCobro === "GRATIS")?.id ??
                     null
                   : zonasVisiblesMapa[0]?.id ?? null
               }
+              mostrarVerticesResaltada={mostrarTodasLasZonasEnMapa}
               rutaGeometria={cotizacion?.rutaGeometria}
               secuenciaCentrarDestino={secuenciaCentrarDestino}
               alturaPx={600}
