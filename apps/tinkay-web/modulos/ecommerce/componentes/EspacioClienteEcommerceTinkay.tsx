@@ -149,14 +149,6 @@ function ContenidoEspacioCliente({
 
   const vistaUrl = (searchParams?.get('vista') || '').toLowerCase();
   const pedidoUrl = (searchParams?.get('pedido') || '').trim();
-  const vistaActiva: VistaEspacioCliente =
-    vistaUrl === 'carrito'
-      ? 'carrito'
-      : vistaUrl === 'proformas'
-      ? 'proformas'
-      : vistaUrl === 'promociones'
-      ? 'promociones'
-      : 'pedidos';
 
   const cambiarVista = (nueva: VistaEspacioCliente) => {
     router.replace(`/panel?vista=${nueva}`, { scroll: false });
@@ -205,6 +197,18 @@ function ContenidoEspacioCliente({
     () => registrosVisibles.filter((r) => r.tipoOrigen === 'PROFORMA_EVENTO'),
     [registrosVisibles]
   );
+
+  const totalProformasActivas = misProformas.length + (cantidadTotalProforma > 0 ? 1 : 0);
+  const tieneProformas = totalProformasActivas > 0;
+
+  const vistaActiva: VistaEspacioCliente =
+    vistaUrl === 'carrito'
+      ? 'carrito'
+      : vistaUrl === 'proformas' && tieneProformas
+      ? 'proformas'
+      : vistaUrl === 'promociones'
+      ? 'promociones'
+      : 'pedidos';
 
   const pedidosFiltrados = useMemo(() => {
     if (filtroPedidos === 'entregados') {
@@ -436,8 +440,6 @@ function ContenidoEspacioCliente({
   const contarHermanas = (grupoId: string) =>
     misProformas.filter((p) => (p.grupoProformaId || p.id) === grupoId).length;
 
-  const totalProformasActivas = misProformas.length + (cantidadTotalProforma > 0 ? 1 : 0);
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '26px' }}>
       {/* Hero Editorial Cálido de Bienvenida (en sintonía con el e-commerce Tinkay) */}
@@ -523,8 +525,9 @@ function ContenidoEspacioCliente({
                 lineHeight: 1.5,
               }}
             >
-              Revisa tus pedidos con foto de entrega y factura electrónica, edita tu carrito o tus
-              proformas de eventos y aprovecha tus beneficios exclusivos de cliente registrado.
+              {tieneProformas
+                ? 'Revisa tus pedidos con foto de entrega y factura electrónica, edita tu carrito o tus proformas de eventos y aprovecha tus beneficios exclusivos de cliente registrado.'
+                : 'Revisa tus pedidos con foto de entrega y factura electrónica, edita tu carrito y aprovecha tus beneficios exclusivos de cliente registrado.'}
             </p>
           </div>
 
@@ -602,13 +605,17 @@ function ContenidoEspacioCliente({
                 icono: <ShoppingCart size={18} />,
                 badge: cantidadTotal,
               },
-              {
-                id: 'proformas' as const,
-                titulo: 'Mis Proformas',
-                subtitulo: 'Ver y editar cotizaciones',
-                icono: <FileText size={18} />,
-                badge: totalProformasActivas,
-              },
+              ...(tieneProformas
+                ? [
+                    {
+                      id: 'proformas' as const,
+                      titulo: 'Mis Proformas',
+                      subtitulo: 'Ver y editar cotizaciones',
+                      icono: <FileText size={18} />,
+                      badge: totalProformasActivas,
+                    },
+                  ]
+                : []),
               {
                 id: 'promociones' as const,
                 titulo: 'Promociones',
@@ -616,7 +623,7 @@ function ContenidoEspacioCliente({
                 icono: <Gift size={18} />,
                 badge: estadoRegalo?.aplicaRegalo ? 'Regalo $0' : undefined,
               },
-            ] as const
+            ]
           ).map((tab) => {
             const activa = vistaActiva === tab.id;
             return (
@@ -2205,7 +2212,7 @@ function ContenidoEspacioCliente({
       {/* =====================================================================
           VISTA 3: MIS PROFORMAS DE EVENTOS (BORRADOR EN VIVO + GUARDADAS EDITABLES)
          ===================================================================== */}
-      {vistaActiva === 'proformas' && (
+      {vistaActiva === 'proformas' && tieneProformas && (
         <section style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           <div
             style={{

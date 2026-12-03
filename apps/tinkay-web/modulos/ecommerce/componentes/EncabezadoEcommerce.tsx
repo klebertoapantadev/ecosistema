@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   obtenerEstadoRegaloPrimeraCompraAction,
+  obtenerMisProformasEventoAction,
   type EstadoRegaloPrimeraCompra,
 } from '@eco/comercio';
 import { CampanaNotificaciones } from '@eco/notificaciones';
@@ -92,6 +93,7 @@ export function EncabezadoEcommerce() {
   } = useCarrito();
 
   const [estadoRegalo, setEstadoRegalo] = useState<EstadoRegaloPrimeraCompra | null>(null);
+  const [conteoProformasGuardadas, setConteoProformasGuardadas] = useState<number>(0);
   const [menuMovilAbierto, setMenuMovilAbierto] = useState<boolean>(false);
   const yaDesplazoEnBusquedaRef = useRef<boolean>(false);
 
@@ -154,7 +156,23 @@ export function EncabezadoEcommerce() {
     const cargarEstado = () => {
       obtenerEstadoRegaloPrimeraCompraAction('tinkay')
         .then((res) => {
-          if (!cancelado) setEstadoRegalo(res);
+          if (cancelado) return;
+          setEstadoRegalo(res);
+          if (res?.autenticado) {
+            obtenerMisProformasEventoAction('tinkay')
+              .then((resPrf) => {
+                if (cancelado) return;
+                const cant = resPrf.ok
+                  ? resPrf.proformas.filter((p) => p.tipoOrigen === 'PROFORMA_EVENTO').length
+                  : 0;
+                setConteoProformasGuardadas(cant);
+              })
+              .catch(() => {
+                if (!cancelado) setConteoProformasGuardadas(0);
+              });
+          } else {
+            setConteoProformasGuardadas(0);
+          }
         })
         .catch(() => {});
     };
@@ -1600,24 +1618,26 @@ export function EncabezadoEcommerce() {
                     <ShoppingCart size={16} />
                     <span>Ver / Editar Carrito ({cantidadTotal})</span>
                   </Link>
-                  <Link
-                    href="/panel?vista=proformas"
-                    onClick={() => setMenuMovilAbierto(false)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      padding: '10px 12px',
-                      borderRadius: '10px',
-                      textDecoration: 'none',
-                      fontSize: '0.86rem',
-                      fontWeight: 600,
-                      color: 'var(--tinta)',
-                    }}
-                  >
-                    <FileText size={16} />
-                    <span>Mis Proformas</span>
-                  </Link>
+                  {(conteoProformasGuardadas > 0 || cantidadTotalProforma > 0) && (
+                    <Link
+                      href="/panel?vista=proformas"
+                      onClick={() => setMenuMovilAbierto(false)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        textDecoration: 'none',
+                        fontSize: '0.86rem',
+                        fontWeight: 600,
+                        color: 'var(--tinta)',
+                      }}
+                    >
+                      <FileText size={16} />
+                      <span>Mis Proformas</span>
+                    </Link>
+                  )}
                   <Link
                     href="/panel?vista=promociones"
                     onClick={() => setMenuMovilAbierto(false)}

@@ -79,19 +79,20 @@ function CabeceraYMenuClienteInterno({
     };
   }, [menuMovilAbierto]);
 
+  const totalProformasBadge =
+    conteoProformasInicial + (cantidadTotalProforma > 0 ? 1 : 0);
+  const tieneProformas = totalProformasBadge > 0;
+
   const vistaParam = (searchParams?.get('vista') || '').toLowerCase();
   const claveActiva: ClaveMenuCliente = pathname?.startsWith('/panel/cuenta')
     ? 'cuenta'
     : vistaParam === 'carrito'
     ? 'carrito'
-    : vistaParam === 'proformas'
+    : vistaParam === 'proformas' && tieneProformas
     ? 'proformas'
     : vistaParam === 'promociones'
     ? 'promociones'
     : 'pedidos';
-
-  const totalProformasBadge =
-    conteoProformasInicial + (cantidadTotalProforma > 0 ? 1 : 0);
 
   const opcionesMenu: Array<{
     clave: ClaveMenuCliente;
@@ -121,13 +122,17 @@ function CabeceraYMenuClienteInterno({
       icono: <ShoppingCart size={15} />,
       contador: cantidadTotal > 0 ? cantidadTotal : undefined,
     },
-    {
-      clave: 'proformas',
-      etiqueta: 'Mis Proformas',
-      href: '/panel?vista=proformas',
-      icono: <FileText size={15} />,
-      contador: totalProformasBadge > 0 ? totalProformasBadge : undefined,
-    },
+    ...(tieneProformas
+      ? [
+          {
+            clave: 'proformas' as const,
+            etiqueta: 'Mis Proformas',
+            href: '/panel?vista=proformas',
+            icono: <FileText size={15} />,
+            contador: totalProformasBadge,
+          },
+        ]
+      : []),
     {
       clave: 'promociones',
       etiqueta: 'Promociones',
@@ -559,6 +564,18 @@ function CabeceraYMenuClienteInterno({
   );
 }
 
+function EnlaceProformasPie({ conteoProformasInicial = 0 }: { conteoProformasInicial?: number }) {
+  const { cantidadTotalProforma } = useCarrito();
+  if (conteoProformasInicial + (cantidadTotalProforma > 0 ? 1 : 0) <= 0) {
+    return null;
+  }
+  return (
+    <li>
+      <Link href="/panel?vista=proformas">Mis Proformas de Eventos</Link>
+    </li>
+  );
+}
+
 export function MarcoEcommerceClienteTinkay(props: PropsMarcoEcommerceClienteTinkay) {
   const { children, ...cabeceraProps } = props;
 
@@ -631,9 +648,7 @@ export function MarcoEcommerceClienteTinkay(props: PropsMarcoEcommerceClienteTin
                   <li>
                     <Link href="/panel?vista=carrito">Ver / Editar Carrito</Link>
                   </li>
-                  <li>
-                    <Link href="/panel?vista=proformas">Mis Proformas de Eventos</Link>
-                  </li>
+                  <EnlaceProformasPie conteoProformasInicial={cabeceraProps.conteoProformasInicial} />
                   <li>
                     <Link href="/panel?vista=promociones">Promociones y Beneficios</Link>
                   </li>
