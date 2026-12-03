@@ -6,6 +6,7 @@ import {
   construirUrlWhatsappTienda,
   extraerCodigoRefWhatsappDeUrl,
   generarCodigoRefVisitanteWeb,
+  registrarRedireccionWhatsappNavegador,
 } from '@eco/comercio';
 
 const CLAVE_CONVERSACION_STORAGE = 'eco_chat_conv_tinkay';
@@ -212,6 +213,18 @@ export function abrirWhatsappTiendaConPuenteOmnicanal(params: {
     visitanteNombre: ctx.visitante.nombre || null,
     visitanteCorreo: ctx.visitante.correo || null,
     visitanteTelefono: ctx.visitante.telefono || null,
+  });
+
+  registrarRedireccionWhatsappNavegador({
+    negocio: 'tinkay',
+    refWeb: ctx.refWeb,
+    wref: ctx.wrefActivo,
+    productoNombre: params.productoNombre || null,
+    productoSlug: params.productoSlug || null,
+    varianteNombre: params.varianteNombre || null,
+    pvp: params.precioUsd ?? null,
+    ubicacion: params.productoNombre ? `Producto: ${params.productoNombre}` : 'Botón WhatsApp Tienda',
+    urlDestino: urlConRef,
   });
 
   let mensaje = '';

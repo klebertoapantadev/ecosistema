@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  BarChart3,
   Bot,
   Building2,
   ChevronDown,
@@ -36,6 +37,7 @@ import { useBarraLateralPanel } from "./MarcoPanelLateral";
 
 export type IconoNavegacionPanel =
   | "resumen"
+  | "estadisticas"
   | "conversaciones"
   | "contactos"
   | "chat_equipo"
@@ -69,6 +71,7 @@ export interface ItemNavegacionPanel {
 
 const MAPA_ICONOS: Record<IconoNavegacionPanel, LucideIcon> = {
   resumen: LayoutDashboard,
+  estadisticas: BarChart3,
   conversaciones: MessageSquare,
   contactos: Contact,
   chat_equipo: MessagesSquare,

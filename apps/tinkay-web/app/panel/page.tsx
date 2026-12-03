@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
   ArrowRight,
+  BarChart3,
   Bot,
   Building2,
   ClipboardList,
@@ -27,9 +28,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
+  ResumenEstadisticasAdminWidget,
   listarEntregaInmediataAction,
   obtenerCampanasInformativasAction,
   obtenerEmisorDefectoPorNegocio,
+  obtenerEstadisticasEcommerceAction,
   obtenerExpedientePedidosClienteAction,
   obtenerMisProformasEventoAction,
 } from "@eco/comercio";
@@ -56,6 +59,16 @@ interface WidgetInfo {
 }
 
 const MODULOS_TINKAY: Record<string, WidgetInfo> = {
+  estadisticas_ecommerce: {
+    clave: "estadisticas_ecommerce",
+    nombre: "Estadísticas de Uso del E-Commerce",
+    descripcion:
+      "Visitantes que navegan, registros de clientes, compras reales, redirecciones a WhatsApp y llegadas desde WhatsApp.",
+    ruta: "/panel/estadisticas",
+    icono: BarChart3,
+    grupo: "operacion",
+    etiqueta: "Analítica Live",
+  },
   consola_chat: {
     clave: "consola_chat",
     nombre: "Ventas Omnicanal & Chats en Vivo",
@@ -324,10 +337,19 @@ export default async function PaginaPanel() {
     );
   }
 
-  const resMisProformas = perfil
-    ? await obtenerMisProformasEventoAction(NEGOCIO)
-    : { ok: true as const, proformas: [] };
+  const [resMisProformas, resEstadisticasAdmin] = await Promise.all([
+    perfil
+      ? obtenerMisProformasEventoAction(NEGOCIO)
+      : Promise.resolve({ ok: true as const, proformas: [] }),
+    esAdminTienda
+      ? obtenerEstadisticasEcommerceAction({ negocio: NEGOCIO, preset: "7D" }).catch(() => ({
+          ok: false as const,
+          error: "",
+        }))
+      : Promise.resolve({ ok: false as const, error: "" }),
+  ]);
   const misProformas = resMisProformas.ok ? resMisProformas.proformas : [];
+  const datosEstadisticasAdmin = resEstadisticasAdmin.ok ? resEstadisticasAdmin.datos : null;
 
   // Vista para Personal de Tienda (DELIVERY, VENTAS, OPERADOR, ADMINISTRADOR, SUPERADMIN)
   const modulosDisponibles = Object.values(MODULOS_TINKAY).filter(
@@ -410,6 +432,14 @@ export default async function PaginaPanel() {
           )}
         </div>
       </div>
+
+      {/* Resumen rápido de uso del E-Commerce para Administradores */}
+      {esAdminTienda && (
+        <ResumenEstadisticasAdminWidget
+          datos={datosEstadisticasAdmin}
+          rutaDetalle="/panel/estadisticas"
+        />
+      )}
 
       {/* Mis Proformas de Eventos y Pedidos personales si tuviese */}
       <ListaMisProformasCliente proformasIniciales={misProformas} />

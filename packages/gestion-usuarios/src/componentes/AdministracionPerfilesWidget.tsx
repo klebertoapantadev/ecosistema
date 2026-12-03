@@ -446,7 +446,7 @@ const PERFILES_INICIALES: PerfilDef[] = [
       panel_red_profesional: ["gestion_red_abogados", "socios", "paquete_beneficios_abogados", "solicitud_socio"],
       panel_terminos: ["gestion_terminos_consentimientos", "configuracion_contrato_abogado"],
       panel_agendamiento: ["horarios_atencion_agenda", "disponibilidad_abogados", "asignaciones_agenda"],
-      panel_administrar: ["consola_chat", "directorio_contactos", "chat_equipo", "envio_pedidos_taller", "taller_floral", "galeria_inmediata", "inventario_rosas", "confirmacion_entregas", "pedidos_tienda", "gestion_red_abogados", "gestion_informativos", "gestion_convenios_corporativos", "disponibilidad_abogados", "historial_pagos", "emision_notificaciones", "bitacora_notificaciones", "perfiles", "auditoria"],
+      panel_administrar: ["estadisticas_ecommerce", "consola_chat", "directorio_contactos", "chat_equipo", "envio_pedidos_taller", "taller_floral", "galeria_inmediata", "inventario_rosas", "confirmacion_entregas", "pedidos_tienda", "gestion_red_abogados", "gestion_informativos", "gestion_convenios_corporativos", "disponibilidad_abogados", "historial_pagos", "emision_notificaciones", "bitacora_notificaciones", "perfiles", "auditoria"],
       panel_cuenta: ["ver_como", "mi_cuenta", "datos_facturacion", "historial_pagos", "mfa_seguridad", "historial_accesos"],
       panel_herramientas: ["historial_pagos", "catalogo_productos", "disponibilidad_abogados", "firma_documentos_pdf", "billetera_documentos"],
       panel_configuracion: ["configuracion_negocio", "configuracion_facturacion_sri", "configuracion_logistica", "configuracion_correo", "configuracion_aria", "configuracion_marketing_meta", "pasarela_payphone", "perfiles", "agentes_ia", "notificaciones", "tokens_mcp"]
@@ -468,7 +468,7 @@ const PERFILES_INICIALES: PerfilDef[] = [
       panel_red_profesional: ["gestion_red_abogados", "mi_perfil_abogado", "socios", "paquete_beneficios_abogados", "solicitud_socio"],
       panel_terminos: ["gestion_terminos_consentimientos", "configuracion_contrato_abogado"],
       panel_agendamiento: ["horarios_atencion_agenda", "mi_perfil_abogado", "disponibilidad_abogados", "asignaciones_agenda"],
-      panel_administrar: ["consola_chat", "directorio_contactos", "chat_equipo", "envio_pedidos_taller", "taller_floral", "galeria_inmediata", "inventario_rosas", "confirmacion_entregas", "pedidos_tienda", "gestion_red_abogados", "gestion_informativos", "gestion_convenios_corporativos", "disponibilidad_abogados", "historial_pagos", "emision_notificaciones", "bitacora_notificaciones", "perfiles", "auditoria"],
+      panel_administrar: ["estadisticas_ecommerce", "consola_chat", "directorio_contactos", "chat_equipo", "envio_pedidos_taller", "taller_floral", "galeria_inmediata", "inventario_rosas", "confirmacion_entregas", "pedidos_tienda", "gestion_red_abogados", "gestion_informativos", "gestion_convenios_corporativos", "disponibilidad_abogados", "historial_pagos", "emision_notificaciones", "bitacora_notificaciones", "perfiles", "auditoria"],
       panel_cuenta: ["ver_como", "mi_cuenta", "datos_facturacion", "historial_pagos", "mfa_seguridad", "historial_accesos"],
       panel_herramientas: ["historial_pagos", "catalogo_productos", "disponibilidad_abogados", "firma_documentos_pdf", "billetera_documentos"],
       panel_configuracion: ["configuracion_negocio", "configuracion_facturacion_sri", "configuracion_logistica", "configuracion_correo", "configuracion_aria", "configuracion_marketing_meta", "pasarela_payphone", "perfiles", "agentes_ia", "notificaciones", "tokens_mcp"]
@@ -690,6 +690,17 @@ const WIDGETS_INVENTARIO_INICIALES: WidgetInventarioDef[] = [
     panelId: "panel_configuracion",
     activo: true,
     creadoEn: "2026-11-12"
+  },
+  {
+    clave: "estadisticas_ecommerce",
+    nombre: "Estadísticas de Uso del E-Commerce",
+    descripcion: "Analítica en tiempo real de uso de la tienda web: usuarios que navegan, registros, compras, redirecciones a WhatsApp y llegadas desde WhatsApp.",
+    categoria: "Comercio y Pagos",
+    ruta: "/panel/estadisticas",
+    rutaFisica: "/comercio/componentes/TableroEstadisticasEcommerce.tsx",
+    panelId: "panel_administrar",
+    activo: true,
+    creadoEn: "2026-11-29"
   },
   {
     clave: "consola_chat",
@@ -1297,6 +1308,21 @@ function RenderizadorWidgetReal({ clave, negocio }: { clave: string; negocio: st
           </p>
           <div style={{ padding: "12px", background: "var(--cf-f0fdf4, #F0FDF4)", borderRadius: "8px", border: "1px dashed #86EFAC", textAlign: "center", fontSize: "0.82rem", color: "var(--ct-166534, #166534)", fontWeight: 700 }}>
             Zona Gratis · Polígonos Pichincha · Cálculo por Km OSRM · MCP WhatsApp
+          </div>
+        </div>
+      );
+
+    case "estadisticas_ecommerce":
+      return (
+        <div style={{ background: "var(--cf-ffffff, #ffffff)", padding: "18px", borderRadius: "12px", border: "1.5px solid #2F4737", boxShadow: "0 4px 12px rgba(47,71,55,0.08)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 800, fontSize: "0.95rem", color: "#2F4737", marginBottom: "10px" }}>
+            <Activity size={18} /> Estadísticas de Uso del E-Commerce
+          </div>
+          <p style={{ fontSize: "0.82rem", color: "var(--ct-64748b, #64748B)", marginBottom: "12px" }}>
+            Embudo en tiempo real de usuarios que navegan, se registran, compran, se redirigen a WhatsApp y llegan desde WhatsApp con serie diaria y exportación CSV.
+          </p>
+          <div style={{ padding: "12px", background: "#EDF3EE", borderRadius: "8px", border: "1px dashed #2F4737", textAlign: "center", fontSize: "0.82rem", color: "#2F4737", fontWeight: 700 }}>
+            Navegan · Registran · Compran · → WhatsApp · ← Desde WhatsApp
           </div>
         </div>
       );

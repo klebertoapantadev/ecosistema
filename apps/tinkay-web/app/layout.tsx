@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import {
+  ProveedorAnaliticaEcommerce,
   ProveedorMarketingMeta,
   obtenerConfiguracionMarketingPublicaAction,
 } from "@eco/comercio";
@@ -72,6 +73,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <SplashAnimadoTinkay />
         <ProveedorMarketingMeta negocio="tinkay" />
+        <ProveedorAnaliticaEcommerce negocio="tinkay" />
         {children}
       </body>
     </html>

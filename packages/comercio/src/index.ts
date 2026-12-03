@@ -108,3 +108,7 @@ export * from "./componentes/GestorPushChatsOmnicanal";
 export * from "./marketing-meta";
 export * from "./acciones-marketing-meta";
 export * from "./componentes/ProveedorMarketingMeta";
+export * from "./analitica-ecommerce";
+export * from "./acciones-analitica";
+export * from "./componentes/ProveedorAnaliticaEcommerce";
+export * from "./componentes/TableroEstadisticasEcommerce";

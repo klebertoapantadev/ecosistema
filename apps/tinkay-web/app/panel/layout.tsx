@@ -34,6 +34,13 @@ const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
     grupo: "operacion",
   },
   {
+    clave: "estadisticas_ecommerce",
+    nombre: "Estadísticas E-Commerce",
+    ruta: "/panel/estadisticas",
+    icono: "estadisticas",
+    grupo: "operacion",
+  },
+  {
     clave: "consola_chat",
     nombre: "Ventas y Chats en Vivo",
     ruta: "/panel/conversaciones",

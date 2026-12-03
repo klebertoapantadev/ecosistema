@@ -8,7 +8,7 @@
 //   - Para llamadas con contexto privilegiado (tool_context, image_urls,
 //     document_urls) o si se define ARIA_FUNCION_CLAVE en los secretos de
 //     Supabase, exige la cabecera x-aria-clave comparada en tiempo constante.
-//   - Para el chat público de vitrina (solo prompt <= 1000 caracteres y
+//   - Para el chat público de vitrina (solo prompt <= 4000 caracteres y
 //     conversation_id, sin herramientas de identidad), nunca expone secretos:
 //     solo reenvía el mensaje al agente público activo del negocio y retorna
 //     su respuesta textual.
@@ -18,7 +18,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 const CLAVE_ARIA = Deno.env.get("ARIA_FUNCION_CLAVE");
 const CLAVE_RESPALDO = Deno.env.get("CORREO_FUNCION_CLAVE");
 
-const LARGO_MAXIMO_PUBLICO = 1000;
+const LARGO_MAXIMO_PUBLICO = 4000;
 const FORMATO_CONVERSACION = /^[A-Za-z0-9_-]{8,64}$/;
 const NEGOCIOS_VALIDOS = new Set(["tranqi", "tinkay", "fastfix", "margaritas"]);
 

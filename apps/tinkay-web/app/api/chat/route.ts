@@ -29,7 +29,54 @@ const ESPERA_ARIA_MS = 50000;
 
 // La ruta es publica (sin sesion): se acota el tamano permitiendo enlaces largos de Google Maps.
 const LARGO_MAXIMO_PROMPT = 1800;
+// Presupuesto seguro compatible con el limite historico (1000) de cfg_fn_invocar_aria
+// aun antes de aplicar la migracion 20261203000002 que lo amplia a 4000 caracteres.
+const LIMITE_SEGURO_PROMPT_ARIA = 960;
 const FORMATO_CONVERSACION = /^[A-Za-z0-9_-]{8,64}$/;
+
+const PATRON_ENTREGA_INMEDIATA =
+  /(inmediat|entrega\s+hoy|para\s+hoy|hoy\s+mismo|urgent|rapido|rápido|ahora|express|1\s*[-a]\s*2\s*h)/i;
+
+function construirPromptAcotadoParaAria(params: {
+  textoCliente: string;
+  bloqueEnvio?: string;
+  bloqueEntregaInmediata?: string;
+  guiaEnlaces?: string;
+  bloqueAtribucion?: string;
+  limite?: number;
+}): string {
+  const limite = params.limite ?? LIMITE_SEGURO_PROMPT_ARIA;
+  const textoBase = params.textoCliente.trim();
+  const bloqueEnvio = (params.bloqueEnvio || "").trim();
+
+  // Prioridad 1: Mensaje del cliente + cotización oficial GPS (si aplica)
+  let resultado = textoBase;
+  if (bloqueEnvio) {
+    const espacioTexto = Math.max(180, limite - bloqueEnvio.length - 2);
+    const clienteRecortado =
+      textoBase.length > espacioTexto ? `${textoBase.slice(0, espacioTexto - 1)}…` : textoBase;
+    resultado = `${clienteRecortado}\n\n${bloqueEnvio}`;
+  } else if (resultado.length > limite) {
+    resultado = `${resultado.slice(0, limite - 1)}…`;
+  }
+
+  // Prioridad 2..4: Adjuntar bloques de contexto solo mientras quepan dentro del límite
+  const bloquesOpcionales = [
+    params.bloqueEntregaInmediata,
+    params.guiaEnlaces,
+    params.bloqueAtribucion,
+  ];
+  for (const bloqueRaw of bloquesOpcionales) {
+    const bloque = (bloqueRaw || "").trim();
+    if (!bloque) continue;
+    const separador = resultado.includes("\n\n") ? "\n" : "\n\n";
+    if (resultado.length + separador.length + bloque.length <= limite) {
+      resultado = `${resultado}${separador}${bloque}`;
+    }
+  }
+
+  return resultado.length > limite ? resultado.slice(0, limite) : resultado;
+}
 
 const PATRON_DOMINIO_MAPA =
   /(maps\.app\.goo\.gl|goo\.gl\/maps|google\.[a-z.]+\/maps|maps\.google|maps\.apple\.com|waze\.com|openstreetmap\.org)/i;
@@ -198,39 +245,30 @@ export async function POST(req: NextRequest) {
   const origenTienda = (
     req.nextUrl?.origin ||
     process.env.NEXT_PUBLIC_SITE_URL ||
-    "https://tinkay-web.vercel.app"
+    "https://www.tinkay.net"
   ).replace(/\/+$/, "");
 
+  const consultaEntregaInmediata = PATRON_ENTREGA_INMEDIATA.test(textoLimpio);
   let bloqueEntregaInmediata = "";
-  try {
-    const resInm = await listarEntregaInmediataAction(NEGOCIO, false);
-    if (resInm.ok && resInm.items.length > 0) {
-      const resumenInm = resInm.items
-        .slice(0, 6)
-        .map(
-          (i) =>
-            `"${i.nombre}" a $${Number(i.precio).toFixed(2)} USD (${i.tiempoEntregaTexto}${
-              i.imagenUrl && /^https?:\/\//i.test(i.imagenUrl)
-                ? `, foto: ![${i.nombre}](${i.imagenUrl})`
-                : ""
-            }, link: ${origenTienda}/producto/${i.slug})`
-        )
-        .join("; ");
-      bloqueEntregaInmediata =
-        `\n[ARREGLOS LISTOS EN TIENDA PARA ENTREGA INMEDIATA (1 A 2 HORAS): ${resumenInm}. ` +
-        `Ver todos en ${origenTienda}/categoria/entrega-inmediata. Ofrécelos con prioridad si el cliente busca entrega rápida hoy.]`;
+  if (consultaEntregaInmediata) {
+    try {
+      const resInm = await listarEntregaInmediataAction(NEGOCIO, false);
+      if (resInm.ok && resInm.items.length > 0) {
+        const resumenInm = resInm.items
+          .slice(0, 3)
+          .map(
+            (i) =>
+              `"${i.nombre}" $${Number(i.precio).toFixed(2)} (${origenTienda}/producto/${i.slug})`
+          )
+          .join("; ");
+        bloqueEntregaInmediata = `[ENTREGA INMEDIATA 1-2H: ${resumenInm}. Catálogo: ${origenTienda}/categoria/entrega-inmediata]`;
+      }
+    } catch {
+      // Continuar sin bloquear chat
     }
-  } catch {
-    // Continuar sin bloquear chat
   }
 
-  const guiaEnlacesTienda =
-    `[ENLACES DIRECTOS E-COMMERCE TINKAY: ` +
-    `Para redirigir al cliente a una categoría usa ${origenTienda}/categoria/{slug} ` +
-    `(ej. Entrega Inmediata: ${origenTienda}/categoria/entrega-inmediata, Eventos: ${origenTienda}/categoria/eventos-y-ceremonias, Box Florales: ${origenTienda}/categoria/box-florales, Estilo Coreano: ${origenTienda}/categoria/cat-coreanos, Condolencias: ${origenTienda}/categoria/condolencias). ` +
-    `Para redirigir directamente a un producto usa el campo url_tienda_producto del catálogo (${origenTienda}/producto/{slug}). ` +
-    `Incluye el link directo cuando recomiendes una colección o arreglo específico.]` +
-    bloqueEntregaInmediata;
+  const guiaEnlacesTienda = `[ENLACES TINKAY: ${origenTienda}/categoria/{slug} (entrega-inmediata, eventos-y-ceremonias, box-florales, cat-coreanos, condolencias) · producto: ${origenTienda}/producto/{slug}]`;
 
   const atribucionVisitante =
     atribucion && typeof atribucion === "object"
@@ -238,7 +276,7 @@ export async function POST(req: NextRequest) {
       : null;
   const bloqueAtribucion = construirBloqueAtribucionParaAria(atribucionVisitante);
 
-  let promptParaAria = `${textoLimpio}\n\n${guiaEnlacesTienda}${bloqueAtribucion}`;
+  let bloqueEnvioAria = "";
 
   if (tieneUbicacionMapa) {
     try {
@@ -273,28 +311,26 @@ export async function POST(req: NextRequest) {
           lng: c.destino.lng,
         };
 
-        promptParaAria =
-          `${textoLimpio}\n\n` +
-          `[DATOS OFICIALES DE ENVÍO TINKAY PARA ESTA UBICACIÓN GPS: ` +
-          `Dentro de cobertura=${c.dentroCobertura ? "SÍ" : "NO"}; ` +
+        bloqueEnvioAria =
+          `[ENVÍO GPS TINKAY: Cobertura=${c.dentroCobertura ? "SÍ" : "NO"}; ` +
           `Zona=${c.zonaDetectada?.nombre ?? "Domicilio"}; ` +
-          (direccionRef ? `Dirección referencial=${direccionRef}; ` : "") +
-          (mostrarKm ? `Distancia=${c.distanciaVialKm.toFixed(1)} km; ` : "") +
-          `Costo final de envío=$${c.costoTotalEnvio.toFixed(2)} USD. ` +
-          `Usa exactamente este costo final al responder al cliente y puedes confirmar amablemente el sector o calle detectada. ` +
-          `${
-            mostrarKm
-              ? "Puedes indicar la distancia en km."
-              : "NO menciones distancia en kilómetros."
-          } ` +
-          `NUNCA menciones fórmulas internas, tarifas por km ni descuentos absorbidos.]\n` +
-          guiaEnlacesTienda +
-          bloqueAtribucion;
+          (direccionRef ? `Sector=${direccionRef.slice(0, 90)}; ` : "") +
+          (mostrarKm ? `Dist=${c.distanciaVialKm.toFixed(1)}km; ` : "") +
+          `Costo=$${c.costoTotalEnvio.toFixed(2)} USD. Usa este costo exacto; ` +
+          `${mostrarKm ? "puedes indicar km" : "NO menciones km"}; sin fórmulas internas.]`;
       }
     } catch {
       // Si falla la resolución externa de mapas no bloqueamos la conversación con ARIA
     }
   }
+
+  const promptParaAria = construirPromptAcotadoParaAria({
+    textoCliente: textoLimpio,
+    bloqueEnvio: bloqueEnvioAria,
+    bloqueEntregaInmediata,
+    guiaEnlaces: guiaEnlacesTienda,
+    bloqueAtribucion,
+  });
 
   const claveHiloOmnicanal = conversacion ?? `web-anon-${Date.now()}`;
   let silenciarAriaPorHumano = false;

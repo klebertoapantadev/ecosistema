@@ -59,6 +59,7 @@ export function obtenerRutaAterrizajePorRolTinkay(rol: RolTinkayPortal): string 
 const MODULOS_POR_ROL: Record<RolTinkayPortal, string[]> = {
   SUPERADMIN: [
     "resumen",
+    "estadisticas_ecommerce",
     "consola_chat",
     "directorio_contactos",
     "chat_equipo",
@@ -84,6 +85,7 @@ const MODULOS_POR_ROL: Record<RolTinkayPortal, string[]> = {
   ],
   ADMINISTRADOR: [
     "resumen",
+    "estadisticas_ecommerce",
     "consola_chat",
     "directorio_contactos",
     "chat_equipo",
