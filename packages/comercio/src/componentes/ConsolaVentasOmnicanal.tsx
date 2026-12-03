@@ -20,6 +20,7 @@ import {
   ChevronRight,
   ClipboardList,
   Clock,
+  Copy,
   CreditCard,
   DollarSign,
   DoorClosed,
@@ -1027,6 +1028,7 @@ export function ConsolaVentasOmnicanal({
   const [modalLinkPagoAbierto, setModalLinkPagoAbierto] = useState<boolean>(false);
   const [modalCierreVentaAbierto, setModalCierreVentaAbierto] = useState<boolean>(false);
   const [modalDeliveryCascadaAbierto, setModalDeliveryCascadaAbierto] = useState<boolean>(false);
+  const [jsonCopiadoReciente, setJsonCopiadoReciente] = useState<boolean>(false);
   const [tasasComisionMapa, setTasasComisionMapa] = useState<Record<string, number>>({});
   const [tasaComisionDefectoPct, setTasaComisionDefectoPct] = useState<number>(5);
   const [montoLinkPagoOverride, setMontoLinkPagoOverride] = useState<number | null>(null);
@@ -3294,25 +3296,9 @@ export function ConsolaVentasOmnicanal({
     );
   };
 
-  const handleExportarChatJson = useCallback(() => {
+  const handleCopiarChatJson = useCallback(async () => {
     if (!conversacionActiva || typeof window === "undefined") return;
     const fechaIso = new Date().toISOString();
-    const fechaArchivo = fechaIso.slice(0, 10);
-    const nombreLimpioArchivo = String(
-      conversacionActiva.fichaCliente?.nombrePersonalizado ||
-        conversacionActiva.remitenteNombre ||
-        "chat"
-    )
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 40);
-    const canalArchivo =
-      conversacionActiva.canal === "whatsapp" && conversacionActiva.lineaWhatsappNombre
-        ? `whatsapp-${conversacionActiva.lineaWhatsappNombre.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`
-        : conversacionActiva.canal || "chat";
 
     const payload = {
       version: "1.0",
@@ -3349,20 +3335,42 @@ export function ConsolaVentasOmnicanal({
       })),
     };
 
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: "application/json;charset=utf-8",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `chat-${nombreLimpioArchivo || "cliente"}-${canalArchivo}-${fechaArchivo}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    setMensajeInfo(
-      `📥 Chat exportado en JSON (${mensajesActivos.length} mensajes · ${nombreLegibleCanal(conversacionActiva.canal)}).`
-    );
+    const jsonTexto = JSON.stringify(payload, null, 2);
+    let copiado = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(jsonTexto);
+        copiado = true;
+      }
+    } catch {
+      copiado = false;
+    }
+
+    if (!copiado) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = jsonTexto;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        copiado = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {
+        copiado = false;
+      }
+    }
+
+    if (copiado) {
+      setJsonCopiadoReciente(true);
+      window.setTimeout(() => setJsonCopiadoReciente(false), 2000);
+      setMensajeInfo(
+        `📋 Chat copiado en formato JSON al portapapeles (${mensajesActivos.length} mensajes).`
+      );
+    } else {
+      setErrorMsg("No se pudo copiar el JSON al portapapeles en este navegador.");
+    }
   }, [conversacionActiva, mensajesActivos, negNorm, participacionChatActiva]);
 
   const handleIniciarSeguimiento = async (entrada: {
@@ -7723,38 +7731,38 @@ export function ConsolaVentasOmnicanal({
                           marginLeft: "auto",
                           display: "inline-flex",
                           alignItems: "center",
-                          gap: "4px",
-                          padding: "3px 8px",
+                          justifyContent: "center",
+                          width: "28px",
+                          height: "28px",
                           borderRadius: "999px",
                           border: "1px solid #FECACA",
                           background: "#FEF2F2",
                           color: "#991B1B",
-                          fontSize: "0.68rem",
-                          fontWeight: 700,
                           cursor: "pointer",
-                          whiteSpace: "nowrap",
                           flexShrink: 0,
+                          padding: 0,
                         }}
                       >
-                        <Trash2 size={11} />
-                        <span>Borrar solo este</span>
+                        <Trash2 size={13} />
                       </button>
                     )}
                   </div>
                 )}
 
-                {/* Indicador en vivo de participación colaborativa (IA vs Equipo) */}
+                {/* Indicador en vivo de participación colaborativa + barra deslizable de acciones (solo íconos) */}
                 {participacionChatActiva.totalMensajesAtencion > 0 && (
                   <div
                     style={{
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "space-between",
-                      gap: "8px",
+                      gap: "10px",
                       padding: modoLayoutInbox === "movil" ? "5px 10px" : "5px 14px",
                       background: "var(--cf-ffffff, #FFFFFF)",
                       borderBottom: "1px solid var(--cb-e6e2da, #E6E2DA)",
                       overflowX: "auto",
+                      flexWrap: "nowrap",
+                      WebkitOverflowScrolling: "touch",
                       flexShrink: 0,
                     }}
                   >
@@ -7764,7 +7772,7 @@ export function ConsolaVentasOmnicanal({
                         alignItems: "center",
                         gap: "5px",
                         flexWrap: "nowrap",
-                        minWidth: 0,
+                        flexShrink: 0,
                       }}
                     >
                       <span
@@ -7793,6 +7801,7 @@ export function ConsolaVentasOmnicanal({
                               fontSize: "0.66rem",
                               fontWeight: 700,
                               whiteSpace: "nowrap",
+                              flexShrink: 0,
                               background: p.esIa
                                 ? "var(--cf-f2f6f3, #F2F6F3)"
                                 : esLider
@@ -7818,32 +7827,15 @@ export function ConsolaVentasOmnicanal({
                       })}
                     </div>
 
-                    <div style={{ display: "inline-flex", alignItems: "center", gap: "5px", flexShrink: 0 }}>
-                      <button
-                        type="button"
-                        onClick={handleExportarChatJson}
-                        title="Exportar esta conversación completa en formato JSON para análisis y mejora"
-                        aria-label="Exportar chat JSON"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "4px",
-                          padding: "3px 8px",
-                          borderRadius: "7px",
-                          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                          background: "var(--cf-ffffff, #FFFFFF)",
-                          color: "var(--ct-57524c, #57524C)",
-                          fontSize: "0.68rem",
-                          fontWeight: 700,
-                          cursor: "pointer",
-                          whiteSpace: "nowrap",
-                          flexShrink: 0,
-                        }}
-                      >
-                        <Download size={11} />
-                        <span>JSON</span>
-                      </button>
-
+                    <div
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        flexWrap: "nowrap",
+                        flexShrink: 0,
+                      }}
+                    >
                       <button
                         type="button"
                         onClick={() => setModalDeliveryCascadaAbierto(true)}
@@ -7852,21 +7844,19 @@ export function ConsolaVentasOmnicanal({
                         style={{
                           display: "inline-flex",
                           alignItems: "center",
-                          gap: "4px",
-                          padding: "3px 8px",
-                          borderRadius: "7px",
+                          justifyContent: "center",
+                          width: "30px",
+                          height: "28px",
+                          padding: 0,
+                          borderRadius: "8px",
                           border: "1px solid #BAE6FD",
                           background: "#F0F9FF",
                           color: "#0369A1",
-                          fontSize: "0.68rem",
-                          fontWeight: 700,
                           cursor: "pointer",
-                          whiteSpace: "nowrap",
                           flexShrink: 0,
                         }}
                       >
-                        <Car size={11} />
-                        <span>Delivery</span>
+                        <Car size={14} />
                       </button>
 
                       <button
@@ -7877,21 +7867,48 @@ export function ConsolaVentasOmnicanal({
                         style={{
                           display: "inline-flex",
                           alignItems: "center",
-                          gap: "4px",
-                          padding: "3px 8px",
-                          borderRadius: "7px",
+                          justifyContent: "center",
+                          width: "30px",
+                          height: "28px",
+                          padding: 0,
+                          borderRadius: "8px",
                           border: "1px solid var(--cb-ceddd3, #CEDDD3)",
                           background: "var(--cf-f2f6f3, #F2F6F3)",
                           color: "var(--ct-2f4737, #2F4737)",
-                          fontSize: "0.68rem",
-                          fontWeight: 700,
                           cursor: "pointer",
-                          whiteSpace: "nowrap",
                           flexShrink: 0,
                         }}
                       >
-                        <DollarSign size={11} />
-                        <span>Cerrar venta</span>
+                        <DollarSign size={14} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleCopiarChatJson()}
+                        title="Copiar conversación completa en formato JSON al portapapeles"
+                        aria-label="Copiar chat JSON"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          width: "30px",
+                          height: "28px",
+                          padding: 0,
+                          borderRadius: "8px",
+                          border: jsonCopiadoReciente
+                            ? "1px solid #15803D"
+                            : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          background: jsonCopiadoReciente
+                            ? "#F0FDF4"
+                            : "var(--cf-ffffff, #FFFFFF)",
+                          color: jsonCopiadoReciente
+                            ? "#15803D"
+                            : "var(--ct-57524c, #57524C)",
+                          cursor: "pointer",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {jsonCopiadoReciente ? <Check size={14} /> : <Copy size={14} />}
                       </button>
                     </div>
                   </div>
@@ -9131,8 +9148,8 @@ export function ConsolaVentasOmnicanal({
                               modoNotaInterna
                                 ? "Nota interna…"
                                 : modoLayoutInbox === "movil"
-                                  ? "Mensaje, /LinkPago o /DatosPago…"
-                                  : "Escribe al cliente, pega una foto (Ctrl+V) o usa /LinkPago, /DatosPago…"
+                                  ? "Mensaje, '/' Ayudas"
+                                  : "Mensaje, '/' Ayudas"
                             }
                             style={{
                               flex: 1,
