@@ -29,6 +29,7 @@ import {
   FileText,
   Filter,
   Forward,
+  FunnelX,
   ImagePlus,
   Inbox,
   Link2,
@@ -2071,6 +2072,31 @@ export function ConsolaVentasOmnicanal({
     canalFiltro,
     busquedaInbox,
   ]);
+
+  const cantidadFiltrosAvanzadosInbox =
+    (filtroIzquierdo !== "todos" || estadoAperturaFiltro !== "abiertos" ? 1 : 0) +
+    (lineaWhatsappFiltroId ? 1 : 0) +
+    (soloNoLeidos ? 1 : 0) +
+    (etiquetaFiltroId ? 1 : 0) +
+    (vendedorFiltroId ? 1 : 0);
+
+  const cantidadFiltrosInboxActivos =
+    cantidadFiltrosAvanzadosInbox +
+    (canalFiltro !== "todos" ? 1 : 0) +
+    (busquedaInbox.trim() ? 1 : 0);
+
+  const hayFiltrosInboxActivos = cantidadFiltrosInboxActivos > 0;
+
+  const limpiarFiltrosInbox = useCallback(() => {
+    setFiltroIzquierdo("todos");
+    setEstadoAperturaFiltro("abiertos");
+    setCanalFiltro("todos");
+    setEtiquetaFiltroId(null);
+    setVendedorFiltroId(null);
+    setLineaWhatsappFiltroId("");
+    setSoloNoLeidos(false);
+    setBusquedaInbox("");
+  }, []);
 
   const conversacionActiva = useMemo(
     () => tablero.conversaciones.find((c) => c.id === conversacionActivaId) ?? null,
@@ -4326,28 +4352,82 @@ export function ConsolaVentasOmnicanal({
                 </div>
 
                 {modoLayoutInbox === "movil" && (
-                  <button
-                    type="button"
-                    onClick={() => setMostrarFiltrosInbox((v) => !v)}
-                    title="Mostrar filtros de estado, etiquetas y asesores"
-                    aria-label="Filtros"
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "4px",
-                      padding: "6px 9px",
-                      borderRadius: "8px",
-                      border: mostrarFiltrosInbox ? "1px solid var(--cb-1f1c19, #1F1C19)" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                      background: mostrarFiltrosInbox ? "#1F1C19" : "var(--cf-ffffff, #FFFFFF)",
-                      color: mostrarFiltrosInbox ? "#FFFFFF" : "var(--ct-57524c, #57524C)",
-                      fontSize: "0.74rem",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <Filter size={13} />
-                    <span>Filtros</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setMostrarFiltrosInbox((v) => !v)}
+                      title="Mostrar filtros de estado, etiquetas y asesores"
+                      aria-label="Filtros"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        padding: "6px 9px",
+                        borderRadius: "8px",
+                        border:
+                          mostrarFiltrosInbox || cantidadFiltrosAvanzadosInbox > 0
+                            ? "1px solid var(--cb-1f1c19, #1F1C19)"
+                            : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: mostrarFiltrosInbox ? "#1F1C19" : "var(--cf-ffffff, #FFFFFF)",
+                        color: mostrarFiltrosInbox
+                          ? "#FFFFFF"
+                          : cantidadFiltrosAvanzadosInbox > 0
+                            ? "var(--ct-1f1c19, #1F1C19)"
+                            : "var(--ct-57524c, #57524C)",
+                        fontSize: "0.74rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Filter size={13} />
+                      <span>Filtros</span>
+                      {cantidadFiltrosAvanzadosInbox > 0 && (
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            minWidth: "16px",
+                            height: "16px",
+                            padding: "0 4px",
+                            borderRadius: "999px",
+                            background: mostrarFiltrosInbox ? "rgba(255,255,255,0.22)" : "#1F1C19",
+                            color: "#FFFFFF",
+                            fontSize: "0.66rem",
+                            fontWeight: 800,
+                            lineHeight: 1,
+                          }}
+                        >
+                          {cantidadFiltrosAvanzadosInbox}
+                        </span>
+                      )}
+                    </button>
+
+                    {hayFiltrosInboxActivos && (
+                      <button
+                        type="button"
+                        onClick={limpiarFiltrosInbox}
+                        title={`Limpiar filtros activos (${cantidadFiltrosInboxActivos})`}
+                        aria-label="Limpiar filtros"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          width: "30px",
+                          height: "30px",
+                          padding: 0,
+                          borderRadius: "8px",
+                          border: "1px solid #FECACA",
+                          background: "#FEF2F2",
+                          color: "#B91C1C",
+                          cursor: "pointer",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <FunnelX size={14} />
+                      </button>
+                    )}
+                  </>
                 )}
 
                 {/* Controles de Bandeja, No Leído, Etiquetas y Equipo (visibles siempre en desktop/tablet, desplegables en móvil) */}
@@ -4567,6 +4647,32 @@ export function ConsolaVentasOmnicanal({
                       ))}
                     </SelectConBuscador>
 
+                    {/* Ícono rápido para limpiar todos los filtros activos en escritorio/tablet */}
+                    {modoLayoutInbox !== "movil" && hayFiltrosInboxActivos && (
+                      <button
+                        type="button"
+                        onClick={limpiarFiltrosInbox}
+                        title={`Limpiar filtros activos (${cantidadFiltrosInboxActivos})`}
+                        aria-label="Limpiar filtros"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          width: "29px",
+                          height: "29px",
+                          padding: 0,
+                          borderRadius: "8px",
+                          border: "1px solid #FECACA",
+                          background: "#FEF2F2",
+                          color: "#B91C1C",
+                          cursor: "pointer",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <FunnelX size={14} />
+                      </button>
+                    )}
+
                     {/* Botón Administrar Etiquetas — Exclusivo para Administrador y Operador */}
                     {Boolean(tablero.esAdminEtiquetas) && (
                       <button
@@ -4692,6 +4798,31 @@ export function ConsolaVentasOmnicanal({
                     <p style={{ margin: "6px 0 0", fontSize: "0.76rem" }}>
                       Prueba cambiando el canal o el filtro superior para ver más chats.
                     </p>
+                    {hayFiltrosInboxActivos && (
+                      <button
+                        type="button"
+                        onClick={limpiarFiltrosInbox}
+                        title="Restablecer todos los filtros de la bandeja"
+                        aria-label="Limpiar filtros"
+                        style={{
+                          marginTop: "12px",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          padding: "6px 12px",
+                          borderRadius: "8px",
+                          border: "1px solid #FECACA",
+                          background: "#FEF2F2",
+                          color: "#B91C1C",
+                          fontSize: "0.76rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <FunnelX size={13} />
+                        <span>Limpiar filtros</span>
+                      </button>
+                    )}
                   </div>
                 ) : (
                   gruposClientesFiltrados.map((grupo) => {
