@@ -4021,9 +4021,31 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
         // Ignorar
       }
 
+      let bloqueSaludoMeta = "";
+      if (conversacionId) {
+        try {
+          const { crearClienteAdmin } = await import("@eco/supabase/servidor");
+          const adminMetaCnt: any = crearClienteAdmin();
+          if (adminMetaCnt) {
+            const { count: totalMsgsMeta } = await adminMetaCnt
+              .schema("comun_agentes")
+              .from("agc_mensaje")
+              .select("msg_id", { count: "exact", head: true })
+              .eq("msg_conversacion_id", conversacionId)
+              .in("msg_origen", ["CLIENTE", "BOT_ARIA", "ASESORA_HUMANA"]);
+            if (typeof totalMsgsMeta === "number" && totalMsgsMeta <= 1) {
+              bloqueSaludoMeta =
+                `\n[INICIO DE CONVERSACIÓN NUEVA: Este es el PRIMER mensaje de esta conversación en ${canalEv}. Saluda brevemente presentándote ("Hola, buenos días/tardes/noches, soy Carolina de Tinkay Floristería en Quito") ANTES de responder su consulta.]`;
+            }
+          }
+        } catch {
+          // Continuar sin bloquear
+        }
+      }
+
       const bloqueReferralMeta = construirBloqueReferralWhatsappParaAria(referralMeta, canalEv);
       const promptCompleto =
-        `${encabezadoUsuario}${bloqueReferralMeta}\n${textoCliente}\n\n` +
+        `${encabezadoUsuario}${bloqueSaludoMeta}${bloqueReferralMeta}\n${textoCliente}\n\n` +
         `[ENLACES DIRECTOS E-COMMERCE: Categorías ${origenTienda}/categoria/{slug}, Entrega Inmediata ${origenTienda}/categoria/entrega-inmediata, Producto ${origenTienda}/producto/{slug}]` +
         bloqueInmediata +
         bloqueCotizacionGps;
