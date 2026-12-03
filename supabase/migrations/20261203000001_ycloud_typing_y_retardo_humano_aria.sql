@@ -493,6 +493,9 @@ declare
   v_msg_bot comun_agentes.agc_mensaje;
   v_inicio_ts timestamptz := clock_timestamp();
   v_transcurrido_seg numeric := 0;
+  v_respuestas_previas integer := 0;
+  v_hora_ec integer := 0;
+  v_saludo_ec text := 'buenos días';
 begin
   select * into v_aria
   from comun_configuracion.cfg_aria a
@@ -613,6 +616,23 @@ begin
 
   v_escala := (v_respuesta ~* '(te comunico ahora mismo con una de nuestras asesoras|transferir con una asesora|\[ESCALAR_HUMANO\])');
   v_respuesta := btrim(regexp_replace(v_respuesta, '\[ESCALAR_HUMANO\]', '', 'gi'));
+
+  -- Garantizar saludo cordial según hora de Ecuador en la primera respuesta de un chat nuevo o reiniciado
+  select count(*) into v_respuestas_previas
+  from comun_agentes.agc_mensaje
+  where msg_conversacion_id = v_cnv.cnv_id
+    and msg_origen in ('BOT_ARIA', 'ASESORA_HUMANA');
+
+  if v_respuestas_previas = 0
+     and v_respuesta !~* '^(¡?\s*hola|buen[oa]s\s+(d[ií]as|tardes|noches)|saludos)' then
+    v_hora_ec := extract(hour from (now() at time zone 'America/Guayaquil'))::integer;
+    v_saludo_ec := case
+      when v_hora_ec >= 5 and v_hora_ec < 12 then 'buenos días'
+      when v_hora_ec >= 12 and v_hora_ec < 19 then 'buenas tardes'
+      else 'buenas noches'
+    end;
+    v_respuesta := '¡Hola, ' || v_saludo_ec || '! Soy Carolina de Tinkay Floristería en Quito 🌿' || E'\n\n' || v_respuesta;
+  end if;
 
   v_transcurrido_seg := greatest(0.0, extract(epoch from (clock_timestamp() - v_inicio_ts)));
 

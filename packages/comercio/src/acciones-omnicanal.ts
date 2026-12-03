@@ -3107,8 +3107,12 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             canal: "whatsapp",
             fase: "NOTA_INTERNA",
             contenido:
-              notaInternaMsg?.contenido ||
-              `🎙️ Transcripción de nota de voz: «${transcripcionNotaVoz}»`,
+              notaInternaMsg?.contenido
+                ? notaInternaMsg.contenido.replace(
+                    /🎙️\s*Transcripción de nota de voz\s*:/i,
+                    "🎙️ Audio:"
+                  )
+                : `🎙️ Audio: «${transcripcionNotaVoz}»`,
             autorNombre: notaInternaMsg?.autorNombre || "ARIA · Transcripción de Voz",
             remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
             remitenteTelefono: rec.remitenteTelefono ? String(rec.remitenteTelefono) : null,
@@ -3153,8 +3157,8 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     // 5.8. Manejo seguro de NOTAS DE VOZ:
     // - Si el audio NO se pudo transcribir o NO es claro: NO responder automáticamente al cliente;
     //   solo registrar una alerta interna para que una asesora lo escuche.
-    // - Si el audio SÍ es claro: generar una RESPUESTA PROPUESTA por Carolina (en borrador interno)
-    //   con botón de 1 clic para que la asesora la envíe o edite.
+    // - Si el audio SÍ es claro: mantener la transcripción ("🎙️ Audio: ...") y continuar con el
+    //   flujo automático normal de ARIA para que responda usando el texto transcrito.
     if (audioUrlCliente && rec.conversacionId) {
       const { crearClienteAdmin } = await import("@eco/supabase/servidor");
       const adminAudio: any = crearClienteAdmin();
@@ -3203,72 +3207,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         );
         return { ok: true, status: 200, accion: "AUDIO_NO_CLARO_ALERTA_EQUIPO" };
       }
-
-      // Audio claro: generar respuesta propuesta en borrador (sin enviarla automáticamente al cliente)
-      try {
-        const telAudio = String(rec.remitenteTelefono || "");
-        const nombreAudio = String(rec.remitenteNombre || "Cliente").slice(0, 48);
-        const promptPropuesta =
-          `[USUARIO ACTUAL: chat_id=${rec.conversacionId} | telefono=${telAudio} | canal=whatsapp${
-            lineaWhatsappNombre ? ` | linea_whatsapp=${lineaWhatsappNombre}` : ""
-          } | nombre_corto=${nombreAudio}]\n` +
-          `[NOTA DE VOZ ENVIADA POR EL CLIENTE — TRANSCRIPCIÓN CLARA]: ${transcripcionNotaVoz}`;
-
-        const { data: simData } = await esquemaComercio.rpc("com_fn_omnicanal_simular_chat_aria", {
-          p_negocio: negocio,
-          p_sesion_id: `audio-${rec.conversacionId}`,
-          p_canal: "whatsapp",
-          p_prompt: promptPropuesta,
-          p_usar_agente_whatsapp: true,
-          p_imagen_url: null,
-        });
-
-        const respuestaPropuesta = String(simData?.respuesta || "").trim();
-        if (respuestaPropuesta && adminAudio) {
-          const contenidoNotaProp = `🎙️ Respuesta propuesta por Carolina (revisar antes de enviar):\n\n${respuestaPropuesta}`;
-          await adminAudio
-            .schema("comun_agentes")
-            .from("agc_mensaje")
-            .insert({
-              msg_conversacion_id: rec.conversacionId,
-              msg_origen: "NOTA_INTERNA",
-              msg_autor_nombre: "Carolina · Propuesta Audio",
-              msg_contenido: contenidoNotaProp,
-              msg_tipo_contenido: "TEXTO",
-              msg_estado_entrega: "ENTREGADO",
-              msg_detalle_mensaje: {
-                tipo_nota: "PROPUESTA_RESPUESTA_AUDIO",
-                transcripcion: transcripcionNotaVoz,
-                respuesta_propuesta: respuestaPropuesta,
-                audio_url: audioUrlCliente,
-              },
-            })
-            .catch(() => {});
-
-          await emitirBroadcastServidorOmnicanal(
-            supabase,
-            negocio,
-            "actividad_chat_web",
-            {
-              eventoId: `prop-audio-${Date.now()}`,
-              claveHilo: String(rec.claveHilo || ""),
-              conversacionId: String(rec.conversacionId),
-              canal: "whatsapp",
-              fase: "NOTA_INTERNA",
-              contenido: contenidoNotaProp,
-              autorNombre: "Carolina · Propuesta Audio",
-              remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
-              remitenteTelefono: rec.remitenteTelefono ? String(rec.remitenteTelefono) : null,
-              estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
-              creadoEn: new Date().toISOString(),
-            },
-            esChatPrivado
-          );
-        }
-      } catch {
-        // Si falla la propuesta, al menos la transcripción ya quedó guardada como nota interna
-      }
-      return { ok: true, status: 200, accion: "AUDIO_TRANSCRITO_PROPUESTA_LISTA" };
+      // Audio claro: continuar automáticamente hacia ARIA usando `transcripcionNotaVoz`
     }
 
     if (accion !== "INVOCAR_ARIA") {
@@ -3920,7 +3859,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
               fase: "NOTA_INTERNA",
               contenido:
                 notaInternaMsg?.contenido ||
-                `🎙️ Transcripción de nota de voz: «${transcripcionNotaVoz}»`,
+                `🎙️ Audio: «${transcripcionNotaVoz}»`,
               autorNombre: notaInternaMsg?.autorNombre || "ARIA · Transcripción de Voz",
               remitenteNombre,
               remitenteTelefono: null,
@@ -4464,7 +4403,7 @@ export async function transcribirYResponderNotaVozOmnicanalAction(entrada: {
       const resNotaFallback = await enviarMensajeAsesorOmnicanalAction({
         negocio: neg,
         conversacionId: entrada.conversacionId,
-        contenido: `🎙️ Transcripción de nota de voz: «${textoEnv}»`,
+        contenido: `🎙️ Audio: «${textoEnv}»`,
         esNotaInterna: true,
       });
       if (!resNotaFallback.ok) {

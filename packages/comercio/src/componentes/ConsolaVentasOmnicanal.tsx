@@ -887,7 +887,11 @@ function renderContenidoMensajeOmnicanal(
         if (esMensajeVozSinUrl && /^🎤\s*Nota de voz recibida por WhatsApp$/i.test(seg.texto.trim())) {
           return null;
         }
-        const { textoLimpio, botones } = extraerBotonesInteractivosMensaje(seg.texto);
+        const textoNormalizado = seg.texto.replace(
+          /🎙️\s*Transcripción de nota de voz\s*:/gi,
+          "🎙️ Audio:"
+        );
+        const { textoLimpio, botones } = extraerBotonesInteractivosMensaje(textoNormalizado);
         return (
           <div key={`txt-${idx}`} style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
             {textoLimpio && (
