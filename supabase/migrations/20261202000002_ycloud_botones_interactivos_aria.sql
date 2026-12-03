@@ -1,12 +1,14 @@
 -- ============================================================================
 -- Migración: 20261202000002_ycloud_botones_interactivos_aria.sql
 -- Descripción:
---   Extiende `comun_comercio.com_fn_interno_despachar_whatsapp_ycloud_linea`
---   para interpretar la directiva `[BOTONES: Opción 1 | Opción 2 | Opción 3]`
---   emitida por Carolina (ARIA) y despacharla a YCloud como mensaje nativo
---   `type: "interactive"` (`interactive.type = "button"`), respetando los
---   límites de Meta WhatsApp Cloud API (máx. 3 botones, máx. 20 caracteres por
---   título, máx. 1024 caracteres en body).
+--   Extiende `comun_comercio.com_fn_interno_despachar_whatsapp_ycloud_linea`:
+--   1. Multi-imagen por opción: cuando Carolina devuelve 2 o 3 opciones cada
+--      una con su imagen `![Nombre](URL)`, envía 1 mensaje de imagen separado
+--      por cada opción (con su caption/precio/link correspondiente) en lugar
+--      de perder las imágenes 2 y 3.
+--   2. Botones interactivos `[BOTONES: Opción 1 | Opción 2 | Opción 3]`:
+--      los despacha a YCloud como mensaje nativo `type: "interactive"`
+--      (`interactive.type = "button"`, máx. 3 botones, máx. 20 caracteres).
 -- ============================================================================
 
 create or replace function comun_comercio.com_fn_interno_despachar_whatsapp_ycloud_linea(
@@ -37,6 +39,12 @@ declare
   v_botones_arr jsonb := '[]'::jsonb;
   v_btn_txt text;
   v_btn_idx integer := 0;
+  v_imgs_encontradas text[];
+  v_partes text[];
+  v_idx integer;
+  v_caption_parte text;
+  v_texto_intro text;
+  v_texto_final text;
   v_cuerpo jsonb;
   v_status integer;
   v_content text;
@@ -91,7 +99,7 @@ begin
 
   v_emisor := comun_agentes.agc_fn_normalizar_telefono_e164(v_emisor);
 
-  -- Extraer botones interactivos `[BOTONES: Opción 1 | Opción 2 | Opción 3]`
+  -- 1. Extraer botones interactivos `[BOTONES: Opción 1 | Opción 2 | Opción 3]`
   v_botones_raw := substring(v_texto_limpio from '\[\s*BOTONES\s*:\s*([^\]]+)\]');
   if v_botones_raw is not null and btrim(v_botones_raw) <> '' then
     for v_btn_txt in
@@ -113,16 +121,101 @@ begin
     v_texto_limpio := btrim(regexp_replace(v_texto_limpio, '\[\s*BOTONES\s*:\s*[^\]]+\]', '', 'gi'));
   end if;
 
+  perform pg_catalog.set_config('statement_timeout', '30000', true);
+  perform extensions.http_set_curlopt('CURLOPT_TIMEOUT', '25');
+  perform extensions.http_set_curlopt('CURLOPT_CONNECTTIMEOUT', '8');
+
+  -- 2. Si NO hay documento/imagen explícita pero el texto trae MÚLTIPLES imágenes markdown (2..4 opciones),
+  --    despachar 1 mensaje de imagen por cada opción con su texto/precio/link correspondiente.
   if v_img_url is null and v_doc_url is null then
-    v_img_url := substring(v_texto_limpio from '!\s*\[[^\]]*\]\s*\(\s*(https?://[^)\s]+)\s*\)');
+    select coalesce(array_agg(m[1]), array[]::text[])
+    into v_imgs_encontradas
+    from regexp_matches(v_texto_limpio, '!\s*\[[^\]]*\]\s*\(\s*(https?://[^)\s]+)\s*\)', 'g') as m;
+
+    if coalesce(array_length(v_imgs_encontradas, 1), 0) >= 2 then
+      v_partes := regexp_split_to_array(v_texto_limpio, '!\s*\[[^\]]*\]\s*\(\s*https?://[^)\s]+\s*\)');
+      v_texto_intro := btrim(coalesce(v_partes[1], ''));
+
+      for v_idx in 1..least(array_length(v_imgs_encontradas, 1), 4) loop
+        v_caption_parte := btrim(coalesce(v_partes[v_idx + 1], ''));
+        if v_idx = 1 and v_texto_intro <> '' then
+          v_caption_parte := btrim(v_texto_intro || E'\n\n' || v_caption_parte);
+        end if;
+        v_caption_parte := btrim(regexp_replace(v_caption_parte, '📄\s*\[[^\]]+\]\(\s*https?://[^)]+\)', '', 'g'));
+
+        v_cuerpo := jsonb_build_object(
+          'from', v_emisor,
+          'to', v_destino_e164,
+          'type', 'image',
+          'image', jsonb_strip_nulls(jsonb_build_object(
+            'link', v_imgs_encontradas[v_idx],
+            'caption', case when v_caption_parte <> '' then left(v_caption_parte, 1020) else null end
+          ))
+        );
+
+        begin
+          select h.status, h.content
+          into v_status, v_content
+          from extensions.http((
+            'POST',
+            'https://api.ycloud.com/v2/whatsapp/messages/sendDirectly',
+            array[extensions.http_header('X-API-Key', v_api_key)],
+            'application/json',
+            v_cuerpo::text
+          )::extensions.http_request) as h;
+        exception when others then
+          null;
+        end;
+      end loop;
+
+      -- Si además había botones al final, enviar el bloque interactivo como último mensaje
+      if jsonb_array_length(v_botones_arr) > 0 then
+        v_cuerpo := jsonb_build_object(
+          'from', v_emisor,
+          'to', v_destino_e164,
+          'type', 'interactive',
+          'interactive', jsonb_build_object(
+            'type', 'button',
+            'body', jsonb_build_object('text', '¿Cuál opción prefiere?'),
+            'action', jsonb_build_object('buttons', v_botones_arr)
+          )
+        );
+        begin
+          select h.status, h.content
+          into v_status, v_content
+          from extensions.http((
+            'POST',
+            'https://api.ycloud.com/v2/whatsapp/messages/sendDirectly',
+            array[extensions.http_header('X-API-Key', v_api_key)],
+            'application/json',
+            v_cuerpo::text
+          )::extensions.http_request) as h;
+        exception when others then
+          null;
+        end;
+      end if;
+
+      begin
+        v_json := v_content::jsonb;
+      exception when others then
+        v_json := null;
+      end;
+
+      return jsonb_build_object(
+        'ok', true,
+        'idExterno', coalesce(v_json->>'wamid', v_json->>'id'),
+        'ycloudId', v_json->>'id',
+        'estado', coalesce(v_json->>'status', 'sent'),
+        'emisor', v_emisor,
+        'imagenesEnviadas', least(array_length(v_imgs_encontradas, 1), 4)
+      );
+    end if;
+
+    v_img_url := v_imgs_encontradas[1];
   end if;
 
   v_texto_limpio := btrim(regexp_replace(v_texto_limpio, '!\s*\[[^\]]*\]\s*\(\s*https?://[^)]+\)', '', 'g'));
   v_texto_limpio := btrim(regexp_replace(v_texto_limpio, '📄\s*\[[^\]]+\]\(\s*https?://[^)]+\)', '', 'g'));
-
-  perform pg_catalog.set_config('statement_timeout', '30000', true);
-  perform extensions.http_set_curlopt('CURLOPT_TIMEOUT', '25');
-  perform extensions.http_set_curlopt('CURLOPT_CONNECTTIMEOUT', '8');
 
   if v_doc_url is not null and v_doc_url ~* '^https?://' then
     v_cuerpo := jsonb_build_object(
