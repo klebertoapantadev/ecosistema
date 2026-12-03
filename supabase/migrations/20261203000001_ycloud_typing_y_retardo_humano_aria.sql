@@ -561,9 +561,11 @@ begin
   perform extensions.http_set_curlopt('CURLOPT_TIMEOUT', '45');
   perform extensions.http_set_curlopt('CURLOPT_CONNECTTIMEOUT', '10');
 
+  -- Usar `v_cnv.cnv_id` (UUID único de este hilo) para que al eliminar un chat y volver a escribir
+  -- el cliente, ARIA inicie una memoria limpia sin arrastrar el historial del chat borrado.
   v_cuerpo_aria := jsonb_strip_nulls(jsonb_build_object(
     'prompt', left(btrim(coalesce(p_prompt, '')), 3800),
-    'conversation_id', 'wa-' || regexp_replace(coalesce(v_cnv.cnv_clave_hilo, v_cnv.cnv_remitente_id, v_cnv.cnv_id::text), '[^A-Za-z0-9_-]', '', 'g'),
+    'conversation_id', 'wa-' || v_cnv.cnv_id::text,
     'image_urls', case when p_imagen_url is not null and btrim(p_imagen_url) <> '' then jsonb_build_array(btrim(p_imagen_url)) else null end
   ));
 

@@ -3428,8 +3428,29 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             .eq("msg_conversacion_id", rec.conversacionId)
             .in("msg_origen", ["CLIENTE", "BOT_ARIA", "ASESORA_HUMANA"]);
           if (typeof totalMsgsConv === "number" && totalMsgsConv <= 1) {
+            const ahoraEc = new Date();
+            const horaEcNum = Number(
+              new Intl.DateTimeFormat("en-US", {
+                hour: "numeric",
+                hour12: false,
+                timeZone: "America/Guayaquil",
+              }).format(ahoraEc)
+            );
+            const horaTextoEc = new Intl.DateTimeFormat("es-EC", {
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: true,
+              timeZone: "America/Guayaquil",
+            }).format(ahoraEc);
+            const saludoSegunHora =
+              horaEcNum >= 5 && horaEcNum < 12
+                ? "buenos días"
+                : horaEcNum >= 12 && horaEcNum < 19
+                  ? "buenas tardes"
+                  : "buenas noches";
+
             bloqueSaludoInicial =
-              `\n[INICIO DE CONVERSACIÓN NUEVA: Este es el PRIMER mensaje de esta conversación (contacto nuevo o chat reiniciado). Saluda brevemente presentándote ("Hola, buenos días/tardes/noches, soy Carolina de Tinkay Floristería en Quito") ANTES de responder su consulta, e invita de forma breve y natural a conocer el catálogo en nuestra web: "También puede visitar nuestra web www.tinkay.net".]`;
+              `\n[INICIO DE CONVERSACIÓN NUEVA — HORA ACTUAL EN QUITO/ECUADOR: ${horaTextoEc} (${saludoSegunHora}): Este es el PRIMER mensaje de esta conversación (cliente nuevo o chat reiniciado tras borrar el anterior). OBLIGATORIO: inicia tu respuesta saludando cordialmente con "¡Hola, ${saludoSegunHora}!" y presentándote brevemente ("soy Carolina de Tinkay Floristería en Quito") ANTES de responder su consulta, e invita de forma breve y natural a conocer el catálogo en nuestra web: "También puede visitar nuestra web www.tinkay.net".]`;
           }
         }
       } catch {
