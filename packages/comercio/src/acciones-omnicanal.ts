@@ -3439,15 +3439,32 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       bloqueInmediata +
       bloqueCotizacionGps;
 
-    const { data: resAria } = await esquemaComercio.rpc(
+    const inboundMessageIdWa =
+      String(inboundWa?.id || inboundWa?.wamid || "").trim() || null;
+
+    let { data: resAria, error: errResAria } = await esquemaComercio.rpc(
       "com_fn_omnicanal_responder_whatsapp_con_aria",
       {
         p_token: entrada.token,
         p_conversacion_id: rec.conversacionId,
         p_prompt: promptCompleto,
         p_imagen_url: imagenUrlCliente,
+        p_inbound_message_id: inboundMessageIdWa,
       }
     );
+
+    if (errResAria && esFuncionRpcPendienteMigracion(errResAria.message)) {
+      const fallback4 = await esquemaComercio.rpc(
+        "com_fn_omnicanal_responder_whatsapp_con_aria",
+        {
+          p_token: entrada.token,
+          p_conversacion_id: rec.conversacionId,
+          p_prompt: promptCompleto,
+          p_imagen_url: imagenUrlCliente,
+        }
+      );
+      resAria = fallback4.data;
+    }
 
     if (resAria?.ok && !resAria?.silenciado && resAria?.respuestaAria) {
       const eventoBot: EventoBroadcastChatWeb = {

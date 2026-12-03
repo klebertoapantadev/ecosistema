@@ -343,12 +343,22 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const inicioAriaMs = Date.now();
     const data = await invocarAgentePorNegocio(NEGOCIO, promptParaAria, {
       conversationId: conversacion,
       tiempoMaximoMs: ESPERA_ARIA_MS,
     });
 
     if (data.response) {
+      // Ritmo humano de escritura en Chat Web (5 a 10 s según longitud, descontando tiempo real de ARIA)
+      const longitud = data.response.trim().length;
+      const objetivoMs = Math.min(10000, Math.max(5000, Math.round(5000 + (longitud / 65) * 1000)));
+      const transcurridoMs = Date.now() - inicioAriaMs;
+      const restanteMs = objetivoMs - transcurridoMs;
+      if (restanteMs >= 400) {
+        await new Promise((r) => setTimeout(r, restanteMs));
+      }
+
       try {
         await registrarInteraccionChatWebAction({
           negocio: NEGOCIO,
