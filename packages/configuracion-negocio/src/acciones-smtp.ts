@@ -30,7 +30,6 @@ export async function guardarSmtp(datos: DatosSmtp, negocio: string): Promise<Re
   const esPropietarioOAdmin =
     userEmail === "kleber.toapanta.ch@gmail.com" ||
     userEmail === "tinkay.uio@gmail.com" ||
-    userEmail === "familiammtg@gmail.com" ||
     userEmail === "jesus251296@gmail.com";
 
   const { data: filaActual } = await supabase

@@ -228,7 +228,6 @@ export async function buscarUsuarios(
         } else if (
           u.usu_superadmin_plataforma ||
           correoLower === "kleber.toapanta.ch@gmail.com" ||
-          correoLower === "familiammtg@gmail.com" ||
           correoLower === "jesus251296@gmail.com"
         ) {
           listaClaves = Array.from(new Set(["SUPERADMIN", ...listaClaves]));
@@ -407,7 +406,6 @@ export async function buscarUsuarios(
     } else if (
       u.usu_superadmin_plataforma ||
       correoLower === "kleber.toapanta.ch@gmail.com" ||
-      correoLower === "familiammtg@gmail.com" ||
       correoLower === "jesus251296@gmail.com"
     ) {
       listaClaves = Array.from(new Set(["SUPERADMIN", ...listaClaves]));

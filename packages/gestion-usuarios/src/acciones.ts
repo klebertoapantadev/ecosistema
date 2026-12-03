@@ -29,7 +29,6 @@ export async function obtenerNivelMaximoGestor(negocio: string): Promise<number>
       }
     } else if (
       correo === "kleber.toapanta.ch@gmail.com" ||
-      correo === "familiammtg@gmail.com" ||
       correo === "jesus251296@gmail.com"
     ) {
       return 100;
@@ -1513,7 +1512,6 @@ export async function resetearSistemaSuperAdminAction(
   const correo = user.email?.toLowerCase().trim() || "";
   const esSuperAdminEmail =
     correo === "kleber.toapanta.ch@gmail.com" ||
-    correo === "familiammtg@gmail.com" ||
     correo === "jesus251296@gmail.com";
 
   const { data: uData } = await supabase
@@ -2132,10 +2130,12 @@ export async function sincronizarAccesoRolTinkayAction(): Promise<{
           // Ignorar si se invoca durante render de Server Component
         }
       }
-      return {
-        rolEfectivo: esPropietarioTinkay ? "SUPERADMIN" : rpcSync.rolEfectivo,
-        tieneMembresia: Boolean(esPropietarioTinkay || rpcSync.tieneMembresia),
-      };
+      if (esPropietarioTinkay || rpcSync.rolEfectivo !== "SUPERADMIN") {
+        return {
+          rolEfectivo: esPropietarioTinkay ? "SUPERADMIN" : rpcSync.rolEfectivo,
+          tieneMembresia: Boolean(esPropietarioTinkay || rpcSync.tieneMembresia),
+        };
+      }
     }
 
     if (esPropietarioTinkay) {

@@ -125,8 +125,7 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
   const esSuperAdmin =
     Boolean(perfil.usu_superadmin_plataforma) ||
     correo === "kleber.toapanta.ch@gmail.com" ||
-    correo === "jesus251296@gmail.com" ||
-    correo === "familiammtg@gmail.com";
+    correo === "jesus251296@gmail.com";
 
   if (!perfil.tiene_membresia_negocio && !esSuperAdmin) redirect("/ingresar");
   if (!perfil.usu_onboarding_completo && !esSuperAdmin) redirect("/bienvenida");

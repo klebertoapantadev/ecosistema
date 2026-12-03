@@ -11,8 +11,7 @@ export default async function PaginaPanel() {
   const esSuperAdmin =
     Boolean(perfil?.usu_superadmin_plataforma) ||
     correo === "kleber.toapanta.ch@gmail.com" ||
-    correo === "jesus251296@gmail.com" ||
-    correo === "familiammtg@gmail.com";
+    correo === "jesus251296@gmail.com";
   const widgets = perfil
     ? await obtenerWidgetsVisibles(perfil.usu_id, esSuperAdmin, NEGOCIO)
     : [];

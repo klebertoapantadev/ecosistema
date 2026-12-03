@@ -44,7 +44,6 @@ export async function GET(request: Request) {
     const correo = (perfil.usu_correo || "").toLowerCase().trim();
     const esSuperAdminEmail =
       correo === "kleber.toapanta.ch@gmail.com" ||
-      correo === "familiammtg@gmail.com" ||
       correo === "jesus251296@gmail.com";
     const esAutorizado = esSuperAdminEmail || Boolean(perfil?.usu_superadmin_plataforma) || perfiles.includes("ADMINISTRADOR") || perfiles.includes("OPERADOR") || perfiles.includes("SUPERADMIN");
 
@@ -527,7 +526,6 @@ export async function POST(request: Request) {
     const correo = (perfil.usu_correo || "").toLowerCase().trim();
     const esSuperAdminEmail =
       correo === "kleber.toapanta.ch@gmail.com" ||
-      correo === "familiammtg@gmail.com" ||
       correo === "jesus251296@gmail.com";
     const esAutorizado = esSuperAdminEmail || Boolean(perfil?.usu_superadmin_plataforma) || perfiles.includes("ADMINISTRADOR") || perfiles.includes("OPERADOR") || perfiles.includes("SUPERADMIN");
 

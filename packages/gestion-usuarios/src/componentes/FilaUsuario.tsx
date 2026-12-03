@@ -157,9 +157,8 @@ export function FilaUsuario({
         {!puedeEliminar ? (
           <span style={{ fontSize: "0.74rem", color: "var(--ct-847d74, #847D74)", fontWeight: 600 }}>Solo Lectura</span>
         ) : (
-          usuario.usu_correo !== "familiammtg@gmail.com" &&
-          usuario.usu_correo !== "tinkay.uio@gmail.com" &&
-          usuario.usu_correo !== "kleber.toapanta.ch@gmail.com" &&
+          usuario.usu_correo?.toLowerCase().trim() !== "tinkay.uio@gmail.com" &&
+          usuario.usu_correo?.toLowerCase().trim() !== "kleber.toapanta.ch@gmail.com" &&
           !usuario.perfiles?.includes("SUPERADMIN") &&
           !usuario.perfiles?.includes("ADMINISTRADOR")
         ) ? (

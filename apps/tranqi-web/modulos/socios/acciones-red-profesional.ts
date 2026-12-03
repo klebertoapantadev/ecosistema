@@ -211,7 +211,6 @@ async function verificarEsOperadorOAdmin(): Promise<boolean> {
   if (
     perfil.usu_superadmin_plataforma ||
     correo === "kleber.toapanta.ch@gmail.com" ||
-    correo === "familiammtg@gmail.com" ||
     correo === "jesus251296@gmail.com"
   ) {
     return true;

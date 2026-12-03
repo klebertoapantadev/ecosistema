@@ -88,7 +88,6 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
   const esSuperAdminFundador =
     Boolean(perfil.usu_superadmin_plataforma) ||
     correoPre === "kleber.toapanta.ch@gmail.com" ||
-    correoPre === "familiammtg@gmail.com" ||
     correoPre === "jesus251296@gmail.com";
 
   if (!perfil.tiene_membresia_negocio && !esSuperAdminFundador) {
@@ -121,7 +120,6 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
   const correo = perfil.usu_correo?.toLowerCase().trim() || "";
   const esSuperAdminEmail =
     correo === "kleber.toapanta.ch@gmail.com" ||
-    correo === "familiammtg@gmail.com" ||
     correo === "jesus251296@gmail.com";
   const esSuperAdminPlataforma = Boolean(perfil.usu_superadmin_plataforma);
   const esSuperAdmin = esSuperAdminEmail || esSuperAdminPlataforma || perfiles.includes("SUPERADMIN");

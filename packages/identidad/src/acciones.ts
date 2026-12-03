@@ -590,7 +590,6 @@ export async function iniciarSesion(datos: DatosIngreso, negocio: string): Promi
     Boolean(usr?.usu_superadmin_plataforma) ||
     correoLower === "kleber.toapanta.ch@gmail.com" ||
     correoLower === "jesus251296@gmail.com" ||
-    correoLower === "familiammtg@gmail.com" ||
     (negocioCanon === "tinkay" && correoLower === "tinkay.uio@gmail.com");
 
   let tieneMembresiaOInvitacion = Boolean(mem);

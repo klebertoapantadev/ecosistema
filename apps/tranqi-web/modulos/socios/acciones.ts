@@ -101,7 +101,6 @@ async function obtenerDestinatariosStaffTranqi(
         const esSuperAdmin = Boolean(
           (u as Record<string, unknown>).usu_superadmin_plataforma ||
           correo === "kleber.toapanta.ch@gmail.com" ||
-          correo === "familiammtg@gmail.com" ||
           correo === "jesus251296@gmail.com"
         );
         const esStaff = esSuperAdmin || idsStaff.has(u.usu_id);
@@ -117,7 +116,7 @@ async function obtenerDestinatariosStaffTranqi(
   }
 
   // 3. Fallback con cuentas de administradores conocidas
-  const CORREOS_FALLBACK = ["familiammtg@gmail.com", "jesus251296@gmail.com"];
+  const CORREOS_FALLBACK = ["kleber.toapanta.ch@gmail.com", "jesus251296@gmail.com"];
   for (const c of CORREOS_FALLBACK) {
     if (!correosVistos.has(c)) {
       correosVistos.add(c);
