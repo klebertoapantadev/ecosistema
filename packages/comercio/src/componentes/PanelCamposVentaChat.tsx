@@ -77,13 +77,15 @@ export function PanelCamposVentaChat({
     setGuardadoReciente(false);
   }, [conversacion.id]);
 
-  // Si el cliente acaba de enviar un link GPS en la conversación activa y aún estaba vacío, sugerirlo
+  // Si el cliente acaba de enviar un link GPS, fecha o rango horario en la conversación activa y aún estaba vacío, sugerirlo
   useEffect(() => {
     setForm((prev) => {
       const sugerido = autoCompletarDatosVentaDesdeMensajes(prev, mensajes, conversacion);
       if (
         sugerido.ubicacionUrl !== prev.ubicacionUrl ||
-        sugerido.codigoPedido !== prev.codigoPedido
+        sugerido.codigoPedido !== prev.codigoPedido ||
+        sugerido.franjaHora !== prev.franjaHora ||
+        sugerido.fechaEntrega !== prev.fechaEntrega
       ) {
         return sugerido;
       }
@@ -542,38 +544,33 @@ export function PanelCamposVentaChat({
                 Fecha de entrega
               </span>
               <div style={{ display: "flex", gap: "4px" }}>
-                <button
-                  type="button"
-                  onClick={() => actualizarCampo("fechaEntrega", fechaIsoOffsetDias(0))}
-                  style={{
-                    padding: "1px 6px",
-                    borderRadius: "5px",
-                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                    background: "var(--cf-f8f7f4, #F8F7F4)",
-                    color: "var(--ct-3a3530, #3A3530)",
-                    fontSize: "0.66rem",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  Hoy
-                </button>
-                <button
-                  type="button"
-                  onClick={() => actualizarCampo("fechaEntrega", fechaIsoOffsetDias(1))}
-                  style={{
-                    padding: "1px 6px",
-                    borderRadius: "5px",
-                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                    background: "var(--cf-f8f7f4, #F8F7F4)",
-                    color: "var(--ct-3a3530, #3A3530)",
-                    fontSize: "0.66rem",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  Mañana
-                </button>
+                {[
+                  { label: "Hoy", valor: fechaIsoOffsetDias(0) },
+                  { label: "Mañana", valor: fechaIsoOffsetDias(1) },
+                ].map((opF) => {
+                  const sel = form.fechaEntrega === opF.valor;
+                  return (
+                    <button
+                      key={opF.label}
+                      type="button"
+                      onClick={() => actualizarCampo("fechaEntrega", opF.valor)}
+                      style={{
+                        padding: "2px 8px",
+                        borderRadius: "6px",
+                        border: sel
+                          ? "1.5px solid #2F4737"
+                          : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: sel ? "#2F4737" : "var(--cf-f8f7f4, #F8F7F4)",
+                        color: sel ? "#FFFFFF" : "var(--ct-3a3530, #3A3530)",
+                        fontSize: "0.66rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {opF.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
             <input
@@ -584,30 +581,110 @@ export function PanelCamposVentaChat({
             />
           </div>
 
-          <label style={estiloLabel}>
-            <span>Hora de entrega (Rango u Hora exacta)</span>
-            <SelectConBuscador
-              value={form.franjaHora || "A) 09:00 - 13:00"}
-              onChange={(e) => {
-                const v = e.target.value;
-                actualizarCampo("franjaHora", v);
-                if (v === "HORA_EXACTA" && !form.horaExacta) {
-                  actualizarCampo("horaExacta", "10:30");
-                }
+          <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+            <span style={{ fontSize: "0.69rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)" }}>
+              Rango de entrega (selección rápida)
+            </span>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                gap: "5px",
               }}
-              style={estiloInput}
             >
               {form.clasificacionPedido === "EXEQUIALES" && (
-                <option value="LO_ANTES_POSIBLE">⚡ Lo antes posible</option>
+                <button
+                  type="button"
+                  onClick={() => actualizarCampo("franjaHora", "LO_ANTES_POSIBLE")}
+                  aria-pressed={form.franjaHora === "LO_ANTES_POSIBLE"}
+                  style={{
+                    gridColumn: "1 / -1",
+                    padding: "7px 8px",
+                    borderRadius: "8px",
+                    border:
+                      form.franjaHora === "LO_ANTES_POSIBLE"
+                        ? "1.5px solid #2F4737"
+                        : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    background:
+                      form.franjaHora === "LO_ANTES_POSIBLE"
+                        ? "#2F4737"
+                        : "var(--cf-ffffff, #FFFFFF)",
+                    color:
+                      form.franjaHora === "LO_ANTES_POSIBLE"
+                        ? "#FFFFFF"
+                        : "var(--ct-3a3530, #3A3530)",
+                    fontSize: "0.71rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    textAlign: "center",
+                  }}
+                >
+                  ⚡ Lo antes posible
+                </button>
               )}
-              {RANGOS_HORARIO_ENTREGA_TIENDA.map((r) => (
-                <option key={r.codigo} value={r.valor}>
-                  {r.etiqueta}
-                </option>
-              ))}
-              <option value="HORA_EXACTA">⏰ Hora exacta</option>
-            </SelectConBuscador>
-          </label>
+
+              {RANGOS_HORARIO_ENTREGA_TIENDA.map((r) => {
+                const activo = form.franjaHora === r.valor;
+                return (
+                  <button
+                    key={r.codigo}
+                    type="button"
+                    onClick={() => actualizarCampo("franjaHora", r.valor)}
+                    aria-pressed={activo}
+                    style={{
+                      padding: "7px 8px",
+                      borderRadius: "8px",
+                      border: activo
+                        ? "1.5px solid #2F4737"
+                        : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      background: activo ? "#2F4737" : "var(--cf-ffffff, #FFFFFF)",
+                      color: activo ? "#FFFFFF" : "var(--ct-3a3530, #3A3530)",
+                      fontSize: "0.7rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      textAlign: "center",
+                      lineHeight: 1.25,
+                    }}
+                  >
+                    {r.etiqueta}
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => {
+                  actualizarCampo("franjaHora", "HORA_EXACTA");
+                  if (!form.horaExacta) {
+                    actualizarCampo("horaExacta", "10:30");
+                  }
+                }}
+                aria-pressed={form.franjaHora === "HORA_EXACTA"}
+                style={{
+                  padding: "7px 8px",
+                  borderRadius: "8px",
+                  border:
+                    form.franjaHora === "HORA_EXACTA"
+                      ? "1.5px solid #2F4737"
+                      : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  background:
+                    form.franjaHora === "HORA_EXACTA"
+                      ? "#2F4737"
+                      : "var(--cf-ffffff, #FFFFFF)",
+                  color:
+                    form.franjaHora === "HORA_EXACTA"
+                      ? "#FFFFFF"
+                      : "var(--ct-3a3530, #3A3530)",
+                  fontSize: "0.7rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  textAlign: "center",
+                }}
+              >
+                ⏰ Hora exacta
+              </button>
+            </div>
+          </div>
 
           {form.franjaHora === "HORA_EXACTA" && (
             <label style={{ ...estiloLabel, color: "var(--ct-2f4737, #2F4737)" }}>

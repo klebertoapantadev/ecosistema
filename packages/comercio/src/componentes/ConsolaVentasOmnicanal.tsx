@@ -108,6 +108,7 @@ import {
   calcularMetricasOmnicanal,
   calcularTotalDatosVenta,
   emparejarComprasConConversacion,
+  extraerBotonesInteractivosMensaje,
   extraerSegmentosMultimediaMensaje,
   extraerTodasLasImagenesMensaje,
   formatearEtiquetaEnlaceVisible,
@@ -884,9 +885,41 @@ function renderContenidoMensajeOmnicanal(
         if (esMensajeVozSinUrl && /^🎤\s*Nota de voz recibida por WhatsApp$/i.test(seg.texto.trim())) {
           return null;
         }
+        const { textoLimpio, botones } = extraerBotonesInteractivosMensaje(seg.texto);
         return (
-          <div key={`txt-${idx}`} style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
-            {renderTextoConEnlaces(seg.texto, esFondoOscuro)}
+          <div key={`txt-${idx}`} style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+            {textoLimpio && (
+              <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                {renderTextoConEnlaces(textoLimpio, esFondoOscuro)}
+              </div>
+            )}
+            {botones.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "5px", marginTop: "2px" }}>
+                {botones.map((btnTxt, bIdx) => (
+                  <span
+                    key={`btn-${bIdx}`}
+                    title="Botón interactivo enviado al cliente"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      padding: "3px 9px",
+                      borderRadius: "999px",
+                      border: esFondoOscuro
+                        ? "1px solid rgba(255,255,255,0.35)"
+                        : "1px solid #B7D4C2",
+                      background: esFondoOscuro
+                        ? "rgba(255,255,255,0.14)"
+                        : "#F2F6F3",
+                      color: esFondoOscuro ? "#FFFFFF" : "#2F4737",
+                      fontSize: "0.71rem",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {btnTxt}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         );
       })}
@@ -3222,8 +3255,12 @@ export function ConsolaVentasOmnicanal({
       delete mensajesBufferLiveRef.current[objetivo.claveHilo];
     }
 
+    const hermanoMismoCliente =
+      grupoClienteActivo?.conversaciones.find((c) => c.id !== objetivo.id) ?? null;
     const siguienteEnLista =
-      conversacionesFiltradas.find((c) => c.id !== objetivo.id) ?? null;
+      hermanoMismoCliente ??
+      conversacionesFiltradas.find((c) => c.id !== objetivo.id) ??
+      null;
 
     setTablero((prev) => ({
       ...prev,
@@ -3233,7 +3270,7 @@ export function ConsolaVentasOmnicanal({
     if (conversacionActivaId === objetivo.id) {
       setConversacionActivaId(siguienteEnLista ? siguienteEnLista.id : null);
       setMensajesActivos([]);
-      if (modoLayoutInbox === "movil") {
+      if (modoLayoutInbox === "movil" && !hermanoMismoCliente) {
         setVistaMovilInbox("lista");
       }
     }
@@ -3246,10 +3283,87 @@ export function ConsolaVentasOmnicanal({
       eliminada: true,
     });
 
+    const etiquetaCanalElim =
+      objetivo.canal === "whatsapp" && objetivo.lineaWhatsappNombre
+        ? `WhatsApp · ${objetivo.lineaWhatsappNombre}`
+        : nombreLegibleCanal(objetivo.canal);
     setMenuCabeceraAbierto(null);
     setConversacionAEliminar(null);
-    setMensajeInfo(`🗑️ Conversación con ${objetivo.remitenteNombre} eliminada permanentemente.`);
+    setMensajeInfo(
+      `🗑️ Chat (${etiquetaCanalElim}) de ${objetivo.remitenteNombre} eliminado permanentemente.`
+    );
   };
+
+  const handleExportarChatJson = useCallback(() => {
+    if (!conversacionActiva || typeof window === "undefined") return;
+    const fechaIso = new Date().toISOString();
+    const fechaArchivo = fechaIso.slice(0, 10);
+    const nombreLimpioArchivo = String(
+      conversacionActiva.fichaCliente?.nombrePersonalizado ||
+        conversacionActiva.remitenteNombre ||
+        "chat"
+    )
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40);
+    const canalArchivo =
+      conversacionActiva.canal === "whatsapp" && conversacionActiva.lineaWhatsappNombre
+        ? `whatsapp-${conversacionActiva.lineaWhatsappNombre.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`
+        : conversacionActiva.canal || "chat";
+
+    const payload = {
+      version: "1.0",
+      exportadoEn: fechaIso,
+      negocio: negNorm,
+      conversacion: {
+        id: conversacionActiva.id,
+        canal: conversacionActiva.canal,
+        lineaWhatsappNombre: conversacionActiva.lineaWhatsappNombre ?? null,
+        lineaWhatsappNumero: conversacionActiva.lineaWhatsappNumero ?? null,
+        remitenteNombre: conversacionActiva.remitenteNombre,
+        remitenteTelefono: conversacionActiva.remitenteTelefono ?? null,
+        remitenteCorreo: conversacionActiva.remitenteCorreo ?? null,
+        estadoAtencion: conversacionActiva.estadoAtencion,
+        asesoraNombre: conversacionActiva.asesoraNombre ?? null,
+        creadoEn: conversacionActiva.creadoEn,
+        ultimoMensajeEn: conversacionActiva.ultimoMensajeEn,
+        etiquetasIds: conversacionActiva.etiquetasIds ?? [],
+        fichaCliente: conversacionActiva.fichaCliente ?? null,
+        datosVenta: conversacionActiva.datosVenta ?? null,
+        cierre: conversacionActiva.cierre ?? null,
+      },
+      participacion: participacionChatActiva,
+      totalMensajes: mensajesActivos.length,
+      mensajes: mensajesActivos.map((m) => ({
+        id: m.id,
+        origen: m.origen,
+        autorNombre: m.autorNombre ?? null,
+        tipoContenido: m.tipoContenido,
+        contenido: m.contenido,
+        creadoEn: m.creadoEn,
+        estadoEntrega: m.estadoEntrega,
+        detalle: m.detalle ?? null,
+      })),
+    };
+
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: "application/json;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `chat-${nombreLimpioArchivo || "cliente"}-${canalArchivo}-${fechaArchivo}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setMensajeInfo(
+      `📥 Chat exportado en JSON (${mensajesActivos.length} mensajes · ${nombreLegibleCanal(conversacionActiva.canal)}).`
+    );
+  }, [conversacionActiva, mensajesActivos, negNorm, participacionChatActiva]);
 
   const handleIniciarSeguimiento = async (entrada: {
     nombre: string;
@@ -7594,6 +7708,38 @@ export function ConsolaVentasOmnicanal({
                         );
                       });
                     })()}
+                    {esAdminAplicacion && (
+                      <button
+                        type="button"
+                        onClick={() => setConversacionAEliminar(conversacionActiva)}
+                        title={`Eliminar solo este chat (${
+                          conversacionActiva.canal === "whatsapp" &&
+                          conversacionActiva.lineaWhatsappNombre
+                            ? `WhatsApp · ${conversacionActiva.lineaWhatsappNombre}`
+                            : nombreLegibleCanal(conversacionActiva.canal)
+                        }) sin borrar los demás canales`}
+                        aria-label="Eliminar solo este canal"
+                        style={{
+                          marginLeft: "auto",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          padding: "3px 8px",
+                          borderRadius: "999px",
+                          border: "1px solid #FECACA",
+                          background: "#FEF2F2",
+                          color: "#991B1B",
+                          fontSize: "0.68rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          whiteSpace: "nowrap",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Trash2 size={11} />
+                        <span>Borrar solo este</span>
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -7673,6 +7819,31 @@ export function ConsolaVentasOmnicanal({
                     </div>
 
                     <div style={{ display: "inline-flex", alignItems: "center", gap: "5px", flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        onClick={handleExportarChatJson}
+                        title="Exportar esta conversación completa en formato JSON para análisis y mejora"
+                        aria-label="Exportar chat JSON"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          padding: "3px 8px",
+                          borderRadius: "7px",
+                          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          background: "var(--cf-ffffff, #FFFFFF)",
+                          color: "var(--ct-57524c, #57524C)",
+                          fontSize: "0.68rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          whiteSpace: "nowrap",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Download size={11} />
+                        <span>JSON</span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => setModalDeliveryCascadaAbierto(true)}
@@ -10200,17 +10371,29 @@ export function ConsolaVentasOmnicanal({
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: "4px", minWidth: 0 }}>
                 <strong style={{ fontSize: "0.96rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
-                  ¿Eliminar conversación completa?
+                  ¿Eliminar solo este chat (
+                  {conversacionAEliminar.canal === "whatsapp" &&
+                  conversacionAEliminar.lineaWhatsappNombre
+                    ? `WhatsApp · ${conversacionAEliminar.lineaWhatsappNombre}`
+                    : nombreLegibleCanal(conversacionAEliminar.canal)}
+                  )?
                 </strong>
                 <span style={{ fontSize: "0.82rem", color: "var(--ct-57524c, #57524C)", lineHeight: 1.48 }}>
-                  Se eliminará el hilo completo con{" "}
+                  Se eliminará únicamente el hilo de{" "}
+                  <strong style={{ color: "var(--ct-1f1c19, #1F1C19)" }}>
+                    {conversacionAEliminar.canal === "whatsapp" &&
+                    conversacionAEliminar.lineaWhatsappNombre
+                      ? `WhatsApp (${conversacionAEliminar.lineaWhatsappNombre})`
+                      : nombreLegibleCanal(conversacionAEliminar.canal)}
+                  </strong>{" "}
+                  con{" "}
                   <strong style={{ color: "var(--ct-1f1c19, #1F1C19)" }}>
                     {conversacionAEliminar.remitenteNombre}
                   </strong>
                   {conversacionAEliminar.remitenteTelefono
                     ? ` (${conversacionAEliminar.remitenteTelefono})`
-                    : ""}{" "}
-                  y todos sus mensajes de la bandeja omnicanal.
+                    : ""}
+                  . Los demás canales o chats de este contacto se conservarán intactos.
                 </span>
               </div>
             </div>

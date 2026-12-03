@@ -525,6 +525,48 @@ export function autoCompletarDatosVentaDesdeMensajes(
         base.codigoPedido = matchOrd[1].toUpperCase();
       }
     }
+
+    // Autocompletar rango horario y fecha desde mensajes del cliente (ej. botones "Rango A / B / C" o "para mañana")
+    if (m.origen === "CLIENTE") {
+      const limpio = txt.trim();
+      if (!base.franjaHora) {
+        if (
+          /^(?:rango\s*a|a\)?|opci[oó]n\s*a)\b/i.test(limpio) ||
+          /\b0?9\s*[:h]?\s*00\s*[-–a]\s*13\s*[:h]?\s*00\b/i.test(limpio) ||
+          /\b(?:rango\s+a|en\s+la\s+ma[ñn]ana)\b/i.test(limpio)
+        ) {
+          base.franjaHora = "A) 09:00 - 13:00";
+        } else if (
+          /^(?:rango\s*b|b\)?|opci[oó]n\s*b)\b/i.test(limpio) ||
+          /\b13\s*[:h]?\s*00\s*[-–a]\s*17\s*[:h]?\s*00\b/i.test(limpio) ||
+          /\b(?:rango\s+b|en\s+la\s+tarde)\b/i.test(limpio)
+        ) {
+          base.franjaHora = "B) 13:00 - 17:00";
+        } else if (
+          /^(?:rango\s*c|c\)?|opci[oó]n\s*c)\b/i.test(limpio) ||
+          /\b17\s*[:h]?\s*00\s*[-–a]\s*20\s*[:h]?\s*00\b/i.test(limpio) ||
+          /\b(?:rango\s+c|en\s+la\s+noche)\b/i.test(limpio)
+        ) {
+          base.franjaHora = "C) 17:00 - 20:00";
+        }
+      }
+
+      if (!base.fechaEntrega) {
+        const refFecha = m.creadoEn ? new Date(m.creadoEn) : new Date();
+        if (!Number.isNaN(refFecha.getTime())) {
+          if (/\bpara\s+ma[ñn]ana\b|\bma[ñn]ana\b/i.test(limpio)) {
+            const d = new Date(refFecha.getTime() + 86_400_000);
+            base.fechaEntrega = d.toLocaleDateString("sv-SE", {
+              timeZone: "America/Guayaquil",
+            });
+          } else if (/\bpara\s+hoy\b|\bhoy\s+mismo\b/i.test(limpio)) {
+            base.fechaEntrega = refFecha.toLocaleDateString("sv-SE", {
+              timeZone: "America/Guayaquil",
+            });
+          }
+        }
+      }
+    }
   }
 
   return base;
