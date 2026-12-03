@@ -46,7 +46,7 @@ export interface OpcionesServidorMcpCatalogo {
 }
 
 const URL_TIENDA_OFICIAL_POR_NEGOCIO: Record<string, string> = {
-  tinkay: "https://tinkay-web.vercel.app",
+  tinkay: "https://www.tinkay.net",
   margaritas: "https://margaritas-web.vercel.app",
   tranqi: "https://tranqi-web.vercel.app",
   fastfix: "https://fastfix-web.vercel.app",

@@ -13,7 +13,7 @@ const manejarMcp = crearServidorMcpCatalogo({
   urlBaseTienda:
     process.env.NEXT_PUBLIC_SITE_URL ||
     process.env.NEXT_PUBLIC_APP_URL ||
-    "https://tinkay-web.vercel.app",
+    "https://www.tinkay.net",
   supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
   supabaseAnonKey:
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
@@ -153,7 +153,7 @@ const manejarMcp = crearServidorMcpCatalogo({
       originUrl:
         process.env.NEXT_PUBLIC_SITE_URL ||
         process.env.NEXT_PUBLIC_APP_URL ||
-        "https://tinkay-web.vercel.app",
+        "https://www.tinkay.net",
     });
     if (!res.ok) return res;
     return {

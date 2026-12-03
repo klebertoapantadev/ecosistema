@@ -3425,7 +3425,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             .in("msg_origen", ["CLIENTE", "BOT_ARIA", "ASESORA_HUMANA"]);
           if (typeof totalMsgsConv === "number" && totalMsgsConv <= 1) {
             bloqueSaludoInicial =
-              `\n[INICIO DE CONVERSACIÓN NUEVA: Este es el PRIMER mensaje de esta conversación (contacto nuevo o chat reiniciado). Saluda brevemente presentándote ("Hola, buenos días/tardes/noches, soy Carolina de Tinkay Floristería en Quito") ANTES de responder su consulta.]`;
+              `\n[INICIO DE CONVERSACIÓN NUEVA: Este es el PRIMER mensaje de esta conversación (contacto nuevo o chat reiniciado). Saluda brevemente presentándote ("Hola, buenos días/tardes/noches, soy Carolina de Tinkay Floristería en Quito") ANTES de responder su consulta, e invita de forma breve y natural a conocer el catálogo en nuestra web: "También puede visitar nuestra web www.tinkay.net".]`;
           }
         }
       } catch {
@@ -4035,7 +4035,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
               .in("msg_origen", ["CLIENTE", "BOT_ARIA", "ASESORA_HUMANA"]);
             if (typeof totalMsgsMeta === "number" && totalMsgsMeta <= 1) {
               bloqueSaludoMeta =
-                `\n[INICIO DE CONVERSACIÓN NUEVA: Este es el PRIMER mensaje de esta conversación en ${canalEv}. Saluda brevemente presentándote ("Hola, buenos días/tardes/noches, soy Carolina de Tinkay Floristería en Quito") ANTES de responder su consulta.]`;
+                `\n[INICIO DE CONVERSACIÓN NUEVA: Este es el PRIMER mensaje de esta conversación en ${canalEv}. Saluda brevemente presentándote ("Hola, buenos días/tardes/noches, soy Carolina de Tinkay Floristería en Quito") ANTES de responder su consulta, e invita de forma breve y natural a conocer nuestra web: "También puede visitar nuestra web www.tinkay.net".]`;
             }
           }
         } catch {
