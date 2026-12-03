@@ -2572,11 +2572,109 @@ function esTranscripcionAudioClara(texto: string | null | undefined): boolean {
   return true;
 }
 
+async function resolverOpenRouterKeyParaAudio(negocio?: string): Promise<string | null> {
+  const envKey = (process.env.OPENROUTER_API_KEY || "").trim();
+  if (envKey) return envKey;
+  if (!negocio) return null;
+  try {
+    const { crearClienteAdmin } = await import("@eco/supabase/servidor");
+    const adminDb: any = crearClienteAdmin();
+    if (!adminDb) return null;
+    const negNorm = normalizarNegocioComercio(negocio);
+    const { data: filaAria } = await adminDb
+      .schema("comun_configuracion")
+      .from("cfg_aria")
+      .select("ari_estudio_ia_secreto_id, ari_detalle_aria")
+      .eq("ari_negocio", negNorm)
+      .is("ari_eliminado_en", null)
+      .maybeSingle();
+    const secretoId = filaAria?.ari_estudio_ia_secreto_id
+      ? String(filaAria.ari_estudio_ia_secreto_id)
+      : null;
+    if (!secretoId) return null;
+    const estDetalle =
+      filaAria?.ari_detalle_aria &&
+      typeof filaAria.ari_detalle_aria === "object" &&
+      filaAria.ari_detalle_aria.estudio_ia
+        ? (filaAria.ari_detalle_aria.estudio_ia as Record<string, unknown>)
+        : {};
+    const proveedor = String(estDetalle.proveedor || "openrouter").toLowerCase();
+    if (proveedor !== "openrouter") return null;
+    const { data: sec } = await adminDb
+      .schema("vault")
+      .from("decrypted_secrets")
+      .select("decrypted_secret")
+      .eq("id", secretoId)
+      .maybeSingle();
+    const clave = String(sec?.decrypted_secret || "").trim();
+    return clave || null;
+  } catch {
+    return null;
+  }
+}
+
 async function transcribirAudioConEnvOpcional(
   bytes: Buffer,
-  mimeType: string
+  mimeType: string,
+  negocio?: string
 ): Promise<string | null> {
   const mimeLimpio = (mimeType || "audio/ogg").split(";")[0]!.trim().toLowerCase() || "audio/ogg";
+
+  // Prioridad 1: OpenRouter multimodal (google/gemini-2.5-flash -> google/gemini-2.0-flash-001)
+  const openRouterKey = await resolverOpenRouterKeyParaAudio(negocio);
+  if (openRouterKey) {
+    try {
+      const b64 = bytes.toString("base64");
+      const formatoAudio = extensionDesdeMimeMultimedia(mimeLimpio, "ogg");
+      for (const modelo of ["google/gemini-2.5-flash", "google/gemini-2.0-flash-001"]) {
+        const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${openRouterKey}`,
+            "HTTP-Referer": "https://tinkay-web.vercel.app",
+            "X-Title": "Tinkay Omnicanal Audio STT",
+          },
+          body: JSON.stringify({
+            model: modelo,
+            temperature: 0,
+            messages: [
+              {
+                role: "user",
+                content: [
+                  { type: "text", text: PROMPT_STT_OMNICANAL },
+                  {
+                    type: "input_audio",
+                    input_audio: {
+                      data: b64,
+                      format: formatoAudio,
+                    },
+                  },
+                ],
+              },
+            ],
+          }),
+          signal: AbortSignal.timeout(35000),
+        });
+        if (resp.ok) {
+          const j: any = await resp.json().catch(() => null);
+          const content = j?.choices?.[0]?.message?.content;
+          const txt =
+            typeof content === "string"
+              ? content.trim()
+              : Array.isArray(content)
+              ? content
+                  .map((p: any) => (typeof p?.text === "string" ? p.text : ""))
+                  .join(" ")
+                  .trim()
+              : "";
+          if (txt) return txt;
+        }
+      }
+    } catch {
+      // Continuar al siguiente proveedor si falla
+    }
+  }
 
   const geminiKey = (
     process.env.GEMINI_API_KEY ||
@@ -2978,7 +3076,8 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       try {
         const textoEnv = await transcribirAudioConEnvOpcional(
           bytesAudioDescargados,
-          audioMimeCliente || "audio/ogg"
+          audioMimeCliente || "audio/ogg",
+          negocio
         );
         const audioBase64 = textoEnv ? null : bytesAudioDescargados.toString("base64");
         const { data: resStt } = await esquemaComercio.rpc(
@@ -4271,7 +4370,7 @@ export async function transcribirYResponderNotaVozOmnicanalAction(entrada: {
       return { ok: false, error: "El archivo de audio está vacío o supera los 8 MB permitidos." };
     }
 
-    const textoEnv = await transcribirAudioConEnvOpcional(bytes, mimeEfectivo);
+    const textoEnv = await transcribirAudioConEnvOpcional(bytes, mimeEfectivo, neg);
     const audioBase64 = textoEnv ? null : bytes.toString("base64");
 
     const { data: resStt, error: errStt } = await esquemaComercio.rpc(
