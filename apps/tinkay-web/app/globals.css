@@ -313,6 +313,12 @@ h1, h2, h3, .fuente-display { font-family: var(--font-fraunces), Georgia, serif;
   .panel-layout {
     flex-direction: column;
   }
+  .panel-layout-sin-barra-movil .panel-barra-movil {
+    display: none !important;
+  }
+  .panel-layout-sin-barra-movil .panel-contenido {
+    padding: 0 !important;
+  }
   .panel-nav-tirador-borde,
   .panel-nav-barra-plegado {
     display: none !important;

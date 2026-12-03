@@ -31,12 +31,14 @@ export interface ValorContextoBarraLateral {
   plegada: boolean;
   alternarPlegado: () => void;
   setPlegada: (valor: boolean) => void;
+  abrirMenuMovil: () => void;
 }
 
 const ContextoBarraLateral = createContext<ValorContextoBarraLateral>({
   plegada: false,
   alternarPlegado: () => {},
   setPlegada: () => {},
+  abrirMenuMovil: () => {},
 });
 
 export function useBarraLateralPanel(): ValorContextoBarraLateral {
@@ -79,6 +81,17 @@ export function MarcoPanelLateral({
   useEffect(() => {
     setMenuAbierto(false);
   }, [pathname]);
+
+  const abrirMenuMovil = useCallback(() => {
+    setMenuAbierto(true);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const alAbrirMenu = () => setMenuAbierto(true);
+    window.addEventListener("eco:abrir-menu-lateral", alAbrirMenu);
+    return () => window.removeEventListener("eco:abrir-menu-lateral", alAbrirMenu);
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -217,6 +230,7 @@ export function MarcoPanelLateral({
   }, [promptInstalacion]);
 
   const plegadaEfectiva = !esMovilViewport && !menuAbierto && plegada;
+  const ocultarBarraMovilPorRuta = Boolean(pathname?.startsWith("/panel/conversaciones"));
 
   return (
     <ContextoBarraLateral.Provider
@@ -224,9 +238,14 @@ export function MarcoPanelLateral({
         plegada: plegadaEfectiva,
         alternarPlegado,
         setPlegada,
+        abrirMenuMovil,
       }}
     >
-      <div className={`panel-layout${plegadaEfectiva ? " panel-layout-plegado" : ""}`}>
+      <div
+        className={`panel-layout${plegadaEfectiva ? " panel-layout-plegado" : ""}${
+          ocultarBarraMovilPorRuta ? " panel-layout-sin-barra-movil" : ""
+        }`}
+      >
         {/* Barra superior exclusiva para móvil/tablet (<= 880px) */}
         <header className="panel-barra-movil">
           <div className="panel-barra-movil-izq">
@@ -393,36 +412,65 @@ export function MarcoPanelLateral({
 
           {barraLateral}
 
-          {!appInstalada && (
-            <div style={{ paddingTop: "8px", marginTop: "auto" }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuAbierto(false);
-                  void handleInstalarAplicacion();
-                }}
-                title="Instalar aplicación en la pantalla principal del dispositivo"
-                aria-label="Instalar App"
-                style={{
-                  width: "100%",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "8px",
-                  padding: plegadaEfectiva ? "10px 0" : "10px 12px",
-                  borderRadius: "10px",
-                  border: "1px solid rgba(52, 211, 153, 0.35)",
-                  background: "rgba(16, 185, 129, 0.16)",
-                  color: "#CEDDD3",
-                  fontSize: "0.8rem",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  fontFamily: "inherit",
-                }}
-              >
-                <Smartphone size={16} />
-                {!plegadaEfectiva && <span>Instalar App</span>}
-              </button>
+          {(urlTienda || !appInstalada) && (
+            <div style={{ paddingTop: "8px", marginTop: "auto", display: "flex", flexDirection: "column", gap: "8px" }}>
+              {urlTienda && esMovilViewport && (
+                <Link
+                  href={urlTienda}
+                  onClick={() => setMenuAbierto(false)}
+                  title={`Ir a ${etiquetaTienda}`}
+                  aria-label={`Ir a ${etiquetaTienda}`}
+                  style={{
+                    width: "100%",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "8px",
+                    padding: "10px 12px",
+                    borderRadius: "10px",
+                    border: "1px solid rgba(255, 255, 255, 0.18)",
+                    background: "rgba(255, 255, 255, 0.08)",
+                    color: "#FFFFFF",
+                    fontSize: "0.8rem",
+                    fontWeight: 700,
+                    textDecoration: "none",
+                  }}
+                >
+                  <ShoppingBag size={15} />
+                  <span>Ir a {etiquetaTienda}</span>
+                </Link>
+              )}
+
+              {!appInstalada && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuAbierto(false);
+                    void handleInstalarAplicacion();
+                  }}
+                  title="Instalar aplicación en la pantalla principal del dispositivo"
+                  aria-label="Instalar App"
+                  style={{
+                    width: "100%",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "8px",
+                    padding: plegadaEfectiva ? "10px 0" : "10px 12px",
+                    borderRadius: "10px",
+                    border: "1px solid rgba(52, 211, 153, 0.35)",
+                    background: "rgba(16, 185, 129, 0.16)",
+                    color: "#CEDDD3",
+                    fontSize: "0.8rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  <Smartphone size={16} />
+                  {!plegadaEfectiva && <span>Instalar App</span>}
+                </button>
+              )}
             </div>
           )}
         </aside>

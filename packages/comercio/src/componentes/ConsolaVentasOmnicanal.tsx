@@ -36,6 +36,7 @@ import {
   Loader2,
   Lock,
   MailWarning,
+  Menu,
   MessageCircle,
   MessageSquare,
   Mic,
@@ -1223,7 +1224,7 @@ export function ConsolaVentasOmnicanal({
   useEffect(() => {
     const actualizarModo = () => {
       const ancho = window.innerWidth;
-      if (ancho <= 820) {
+      if (ancho <= 880) {
         setModoLayoutInbox("movil");
       } else if (ancho <= 1220) {
         setModoLayoutInbox("tablet");
@@ -3869,23 +3870,173 @@ export function ConsolaVentasOmnicanal({
     );
   };
 
-  const ocultarCabeceraModulosEnMovil =
-    pestana === "inbox" && modoLayoutInbox === "movil" && vistaMovilInbox !== "lista";
+  const ocultarCabeceraModulosEnMovil = modoLayoutInbox === "movil";
+  const cantidadFiltrosDrawerMovil =
+    cantidadFiltrosAvanzadosInbox + (canalFiltro !== "todos" ? 1 : 0);
+
+  const abrirMenuLateralMovil = () => {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("eco:abrir-menu-lateral"));
+    }
+  };
+
+  const selectorCanalesOmnicanal = (
+    <div
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "3px",
+        background: "var(--cf-efece6, #EFECE6)",
+        padding: "3px",
+        borderRadius: "9px",
+        overflowX: "auto",
+        maxWidth: "100%",
+        width: modoLayoutInbox === "movil" ? "100%" : undefined,
+      }}
+    >
+      <button
+        type="button"
+        onClick={() => setCanalFiltro("todos")}
+        title="Mostrar todos los canales conectados"
+        aria-label="Todos los canales"
+        style={{
+          padding: "4px 9px",
+          borderRadius: "7px",
+          border: "none",
+          background: canalFiltro === "todos" ? "var(--cf-ffffff, #FFFFFF)" : "transparent",
+          color: canalFiltro === "todos" ? "var(--ct-1f1c19, #1F1C19)" : "var(--ct-57524c, #57524C)",
+          fontSize: "0.72rem",
+          fontWeight: canalFiltro === "todos" ? 800 : 600,
+          boxShadow: canalFiltro === "todos" ? "0 1px 2px rgba(15,23,42,0.1)" : "none",
+          cursor: "pointer",
+          whiteSpace: "nowrap",
+        }}
+      >
+        Todos
+      </button>
+      {CANALES_OMNICANAL_DISPONIBLES.map((c) => {
+        const activo = canalFiltro === c.id;
+        const conteoCanal = tablero.conversaciones.filter(
+          (conv) => conv.estadoAtencion !== "CERRADO" && (conv.canal || "web") === c.id
+        ).length;
+        return (
+          <button
+            key={c.id}
+            type="button"
+            onClick={() => setCanalFiltro((prev) => (prev === c.id ? "todos" : c.id))}
+            title={`Filtrar por ${c.nombre}${conteoCanal > 0 ? ` (${conteoCanal} abiertos)` : ""}`}
+            aria-label={`Canal ${c.nombre}`}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+              padding: "4px 7px",
+              borderRadius: "7px",
+              border: "none",
+              background: activo ? "var(--cf-ffffff, #FFFFFF)" : "transparent",
+              color: activo ? "var(--ct-1f1c19, #1F1C19)" : "var(--ct-57524c, #57524C)",
+              fontSize: "0.71rem",
+              fontWeight: activo ? 800 : 600,
+              boxShadow: activo ? "0 1px 2px rgba(15,23,42,0.12)" : "none",
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+              opacity:
+                conteoCanal === 0 && !activo && c.id !== "whatsapp" && c.id !== "web" ? 0.65 : 1,
+            }}
+          >
+            <IconoVectorCanal canal={c.id} size={15} />
+            {modoLayoutInbox !== "movil" && <span>{c.corto}</span>}
+            {conteoCanal > 0 && (
+              <span
+                style={{
+                  fontSize: "0.66rem",
+                  fontWeight: 800,
+                  color: activo ? c.color : "var(--ct-847d74, #847D74)",
+                }}
+              >
+                {conteoCanal}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "9px" }}>
-      {/* Barra Superior Compacta de Módulos y Estado en Vivo (oculta en móvil al entrar a un chat) */}
+    <div style={{ display: "flex", flexDirection: "column", gap: modoLayoutInbox === "movil" ? "0px" : "9px" }}>
+      {/* En celular, si se abrió una pestaña auxiliar vía enlace directo, ofrecer retorno rápido al menú o chats */}
+      {modoLayoutInbox === "movil" && pestana !== "inbox" && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            padding: "8px 10px",
+            background: "var(--cf-faf8f5, #FAF8F5)",
+            borderBottom: "1px solid var(--cb-ece8e1, #ECE8E1)",
+          }}
+        >
+          <button
+            type="button"
+            onClick={abrirMenuLateralMovil}
+            title="Abrir menú lateral"
+            aria-label="Abrir menú lateral"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: "36px",
+              height: "36px",
+              padding: 0,
+              borderRadius: "9px",
+              border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+              background: "var(--cf-ffffff, #FFFFFF)",
+              color: "var(--ct-1f1c19, #1F1C19)",
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            <Menu size={18} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setPestana("inbox")}
+            title="Volver a la bandeja de chats"
+            aria-label="Volver a Chats"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "7px 11px",
+              borderRadius: "9px",
+              border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+              background: "var(--cf-ffffff, #FFFFFF)",
+              color: "var(--ct-1f1c19, #1F1C19)",
+              fontSize: "0.78rem",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            <ArrowLeft size={14} />
+            <span>Chats</span>
+          </button>
+        </div>
+      )}
+
+      {/* Barra Superior Compacta de Módulos y Estado en Vivo (solo escritorio/tablet; en celular la vista queda exclusiva para chats) */}
       {!ocultarCabeceraModulosEnMovil && (
       <div
+        className="ocultar-en-movil"
         style={{
           background: "var(--cf-ffffff, #FFFFFF)",
           border: "1px solid var(--cb-221d1a-a100, rgba(34, 29, 26, 0.1))",
           borderRadius: "14px",
-          padding: modoLayoutInbox === "movil" ? "7px 9px" : "8px 12px",
+          padding: "8px 12px",
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          flexWrap: modoLayoutInbox === "movil" ? "nowrap" : "wrap",
+          flexWrap: "wrap",
           gap: "8px",
           boxShadow: "0 2px 10px rgba(34, 29, 26, 0.04)",
           minWidth: 0,
@@ -3895,12 +4046,10 @@ export function ConsolaVentasOmnicanal({
           style={{
             display: "flex",
             alignItems: "center",
-            gap: modoLayoutInbox === "movil" ? "6px" : "8px",
-            flexWrap: modoLayoutInbox === "movil" ? "nowrap" : "wrap",
-            overflowX: modoLayoutInbox === "movil" ? "auto" : "visible",
-            WebkitOverflowScrolling: "touch",
+            gap: "8px",
+            flexWrap: "wrap",
+            overflowX: "visible",
             minWidth: 0,
-            flex: modoLayoutInbox === "movil" ? "1 1 auto" : undefined,
           }}
         >
           {(
@@ -3964,14 +4113,14 @@ export function ConsolaVentasOmnicanal({
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
-                  gap: modoLayoutInbox === "movil" ? "5px" : "7px",
-                  padding: modoLayoutInbox === "movil" ? "7px 10px" : "8px 14px",
+                  gap: "7px",
+                  padding: "8px 14px",
                   minHeight: "36px",
                   borderRadius: "10px",
                   border: activa ? "1px solid var(--cb-1f1c19, #1F1C19)" : "1px solid var(--cb-e6e2da, #E6E2DA)",
                   background: activa ? "#1F1C19" : "var(--cf-f8f7f4, #F8F7F4)",
                   color: activa ? "#FFFFFF" : "var(--ct-57524c, #57524C)",
-                  fontSize: modoLayoutInbox === "movil" ? "0.76rem" : "0.83rem",
+                  fontSize: "0.83rem",
                   fontWeight: 700,
                   cursor: "pointer",
                   whiteSpace: "nowrap",
@@ -3979,7 +4128,7 @@ export function ConsolaVentasOmnicanal({
                 }}
               >
                 <Icono size={14} />
-                <span>{modoLayoutInbox === "movil" ? tab.cortoMovil : tab.etiqueta}</span>
+                <span>{tab.etiqueta}</span>
                 {"contador" in tab && typeof tab.contador === "number" && (
                   <span
                     style={{
@@ -4027,7 +4176,7 @@ export function ConsolaVentasOmnicanal({
             </span>
           </div>
 
-          {modoLayoutInbox !== "movil" && esAdminAplicacion && (
+          {esAdminAplicacion && (
             <button
               type="button"
               className="btn-responsive-accion"
@@ -4056,31 +4205,29 @@ export function ConsolaVentasOmnicanal({
             </button>
           )}
 
-          {modoLayoutInbox !== "movil" && (
-            <button
-              type="button"
-              className="btn-responsive-accion"
-              onClick={() => void recargarTablero(false)}
-              title="Sincronizar conversaciones, usuarios y compras en tiempo real"
-              aria-label="Actualizar"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "6px",
-                padding: "8px 12px",
-                borderRadius: "9px",
-                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                background: "var(--cf-ffffff, #FFFFFF)",
-                color: "var(--ct-1f1c19, #1F1C19)",
-                fontSize: "0.8rem",
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
-            >
-              {cargando ? <Loader2 size={14} /> : <RefreshCw size={14} />}
-              <span className="btn-texto-responsive">Actualizar</span>
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn-responsive-accion"
+            onClick={() => void recargarTablero(false)}
+            title="Sincronizar conversaciones, usuarios y compras en tiempo real"
+            aria-label="Actualizar"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "8px 12px",
+              borderRadius: "9px",
+              border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+              background: "var(--cf-ffffff, #FFFFFF)",
+              color: "var(--ct-1f1c19, #1F1C19)",
+              fontSize: "0.8rem",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            {cargando ? <Loader2 size={14} /> : <RefreshCw size={14} />}
+            <span className="btn-texto-responsive">Actualizar</span>
+          </button>
         </div>
       </div>
       )}
@@ -4202,18 +4349,17 @@ export function ConsolaVentasOmnicanal({
           style={{
             display: "flex",
             flexDirection: "column",
-            height:
-              modoLayoutInbox === "movil"
-                ? vistaMovilInbox === "lista"
-                  ? "calc(100dvh - 122px)"
-                  : "calc(100dvh - 68px)"
-                : "calc(100vh - 132px)",
-            minHeight: modoLayoutInbox === "movil" ? "480px" : "580px",
+            height: modoLayoutInbox === "movil" ? "100dvh" : "calc(100vh - 132px)",
+            minHeight: modoLayoutInbox === "movil" ? "100dvh" : "580px",
             background: "var(--cf-ffffff, #FFFFFF)",
-            border: "1px solid var(--cb-221d1a-a110, rgba(34, 29, 26, 0.11))",
-            borderRadius: modoLayoutInbox === "movil" ? "12px" : "16px",
+            border:
+              modoLayoutInbox === "movil"
+                ? "none"
+                : "1px solid var(--cb-221d1a-a110, rgba(34, 29, 26, 0.11))",
+            borderRadius: modoLayoutInbox === "movil" ? "0px" : "16px",
             overflow: "hidden",
-            boxShadow: "0 8px 26px rgba(34, 29, 26, 0.06)",
+            boxShadow:
+              modoLayoutInbox === "movil" ? "none" : "0 8px 26px rgba(34, 29, 26, 0.06)",
           }}
         >
           {/* BARRA SUPERIOR UNIFICADA DE CANALES, BÚSQUEDA, VISTAS, ETIQUETAS Y EQUIPO */}
@@ -4233,208 +4379,176 @@ export function ConsolaVentasOmnicanal({
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  gap: "7px",
+                  gap: modoLayoutInbox === "movil" ? "6px" : "7px",
                   flexWrap: "wrap",
                 }}
               >
-                {/* Buscador rápido */}
+                {/* Fila principal de búsqueda: en celular une [☰] + [Buscador] + [Filtros] + [Limpiar] en una sola línea */}
                 <div
-                  style={{
-                    position: "relative",
-                    flex: modoLayoutInbox === "movil" ? "1 1 160px" : "0 1 215px",
-                    minWidth: "140px",
-                  }}
-                >
-                  <Search
-                    size={14}
-                    style={{
-                      position: "absolute",
-                      left: "9px",
-                      top: "50%",
-                      transform: "translateY(-50%)",
-                      color: "var(--ct-847d74, #847D74)",
-                    }}
-                  />
-                  <input
-                    type="search"
-                    value={busquedaInbox}
-                    onChange={(e) => setBusquedaInbox(e.target.value)}
-                    placeholder="Buscar chat o teléfono…"
-                    style={{
-                      width: "100%",
-                      padding: "6px 9px 6px 29px",
-                      borderRadius: "8px",
-                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                      background: "var(--cf-ffffff, #FFFFFF)",
-                      fontSize: modoLayoutInbox === "movil" ? "16px" : "0.78rem",
-                    }}
-                  />
-                </div>
-
-                {/* Selector Multi-Canal por Ícono (WhatsApp, Web, Facebook, Instagram, Telegram, TikTok) */}
-                <div
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "3px",
-                    background: "var(--cf-efece6, #EFECE6)",
-                    padding: "3px",
-                    borderRadius: "9px",
-                    overflowX: "auto",
-                    maxWidth: "100%",
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setCanalFiltro("todos")}
-                    title="Mostrar todos los canales conectados"
-                    aria-label="Todos los canales"
-                    style={{
-                      padding: "4px 9px",
-                      borderRadius: "7px",
-                      border: "none",
-                      background: canalFiltro === "todos" ? "var(--cf-ffffff, #FFFFFF)" : "transparent",
-                      color: canalFiltro === "todos" ? "var(--ct-1f1c19, #1F1C19)" : "var(--ct-57524c, #57524C)",
-                      fontSize: "0.72rem",
-                      fontWeight: canalFiltro === "todos" ? 800 : 600,
-                      boxShadow:
-                        canalFiltro === "todos" ? "0 1px 2px rgba(15,23,42,0.1)" : "none",
-                      cursor: "pointer",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    Todos
-                  </button>
-                  {CANALES_OMNICANAL_DISPONIBLES.map((c) => {
-                    const activo = canalFiltro === c.id;
-                    const conteoCanal = tablero.conversaciones.filter(
-                      (conv) =>
-                        conv.estadoAtencion !== "CERRADO" && (conv.canal || "web") === c.id
-                    ).length;
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() =>
-                          setCanalFiltro((prev) => (prev === c.id ? "todos" : c.id))
-                        }
-                        title={`Filtrar por ${c.nombre}${conteoCanal > 0 ? ` (${conteoCanal} abiertos)` : ""}`}
-                        aria-label={`Canal ${c.nombre}`}
-                        style={{
-                          display: "inline-flex",
+                  style={
+                    modoLayoutInbox === "movil"
+                      ? {
+                          display: "flex",
                           alignItems: "center",
-                          gap: "4px",
-                          padding: "4px 7px",
-                          borderRadius: "7px",
-                          border: "none",
-                          background: activo ? "var(--cf-ffffff, #FFFFFF)" : "transparent",
-                          color: activo ? "var(--ct-1f1c19, #1F1C19)" : "var(--ct-57524c, #57524C)",
-                          fontSize: "0.71rem",
-                          fontWeight: activo ? 800 : 600,
-                          boxShadow: activo ? "0 1px 2px rgba(15,23,42,0.12)" : "none",
-                          cursor: "pointer",
-                          whiteSpace: "nowrap",
-                          opacity: conteoCanal === 0 && !activo && c.id !== "whatsapp" && c.id !== "web" ? 0.65 : 1,
-                        }}
-                      >
-                        <IconoVectorCanal canal={c.id} size={15} />
-                        {modoLayoutInbox !== "movil" && <span>{c.corto}</span>}
-                        {conteoCanal > 0 && (
-                          <span
-                            style={{
-                              fontSize: "0.66rem",
-                              fontWeight: 800,
-                              color: activo ? c.color : "var(--ct-847d74, #847D74)",
-                            }}
-                          >
-                            {conteoCanal}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {modoLayoutInbox === "movil" && (
-                  <>
+                          gap: "6px",
+                          flex: "1 1 100%",
+                          minWidth: 0,
+                          flexWrap: "nowrap",
+                        }
+                      : { display: "contents" }
+                  }
+                >
+                  {modoLayoutInbox === "movil" && (
                     <button
                       type="button"
-                      onClick={() => setMostrarFiltrosInbox((v) => !v)}
-                      title="Mostrar filtros de estado, etiquetas y asesores"
-                      aria-label="Filtros"
+                      onClick={abrirMenuLateralMovil}
+                      title="Abrir menú lateral"
+                      aria-label="Abrir menú lateral"
                       style={{
                         display: "inline-flex",
                         alignItems: "center",
-                        gap: "5px",
-                        padding: "6px 9px",
-                        borderRadius: "8px",
-                        border:
-                          mostrarFiltrosInbox || cantidadFiltrosAvanzadosInbox > 0
-                            ? "1px solid var(--cb-1f1c19, #1F1C19)"
-                            : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                        background: mostrarFiltrosInbox ? "#1F1C19" : "var(--cf-ffffff, #FFFFFF)",
-                        color: mostrarFiltrosInbox
-                          ? "#FFFFFF"
-                          : cantidadFiltrosAvanzadosInbox > 0
-                            ? "var(--ct-1f1c19, #1F1C19)"
-                            : "var(--ct-57524c, #57524C)",
-                        fontSize: "0.74rem",
-                        fontWeight: 700,
+                        justifyContent: "center",
+                        width: "36px",
+                        height: "36px",
+                        padding: 0,
+                        borderRadius: "9px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: "var(--cf-ffffff, #FFFFFF)",
+                        color: "var(--ct-1f1c19, #1F1C19)",
                         cursor: "pointer",
+                        flexShrink: 0,
                       }}
                     >
-                      <Filter size={13} />
-                      <span>Filtros</span>
-                      {cantidadFiltrosAvanzadosInbox > 0 && (
-                        <span
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            minWidth: "16px",
-                            height: "16px",
-                            padding: "0 4px",
-                            borderRadius: "999px",
-                            background: mostrarFiltrosInbox ? "rgba(255,255,255,0.22)" : "#1F1C19",
-                            color: "#FFFFFF",
-                            fontSize: "0.66rem",
-                            fontWeight: 800,
-                            lineHeight: 1,
-                          }}
-                        >
-                          {cantidadFiltrosAvanzadosInbox}
-                        </span>
-                      )}
+                      <Menu size={18} />
                     </button>
+                  )}
 
-                    {hayFiltrosInboxActivos && (
+                  {/* Buscador rápido */}
+                  <div
+                    style={{
+                      position: "relative",
+                      flex: modoLayoutInbox === "movil" ? "1 1 auto" : "0 1 215px",
+                      minWidth: modoLayoutInbox === "movil" ? 0 : "140px",
+                    }}
+                  >
+                    <Search
+                      size={14}
+                      style={{
+                        position: "absolute",
+                        left: "10px",
+                        top: "50%",
+                        transform: "translateY(-50%)",
+                        color: "var(--ct-847d74, #847D74)",
+                        pointerEvents: "none",
+                      }}
+                    />
+                    <input
+                      type="search"
+                      value={busquedaInbox}
+                      onChange={(e) => setBusquedaInbox(e.target.value)}
+                      placeholder="Buscar chat o teléfono…"
+                      style={{
+                        width: "100%",
+                        height: modoLayoutInbox === "movil" ? "36px" : undefined,
+                        boxSizing: "border-box",
+                        padding: modoLayoutInbox === "movil" ? "0 10px 0 30px" : "6px 9px 6px 29px",
+                        borderRadius: modoLayoutInbox === "movil" ? "9px" : "8px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: "var(--cf-ffffff, #FFFFFF)",
+                        fontSize: modoLayoutInbox === "movil" ? "16px" : "0.78rem",
+                      }}
+                    />
+                  </div>
+
+                  {modoLayoutInbox === "movil" && (
+                    <>
                       <button
                         type="button"
-                        onClick={limpiarFiltrosInbox}
-                        title={`Limpiar filtros activos (${cantidadFiltrosInboxActivos})`}
-                        aria-label="Limpiar filtros"
+                        onClick={() => setMostrarFiltrosInbox((v) => !v)}
+                        title="Mostrar filtros de canales, estado, etiquetas y asesores"
+                        aria-label="Filtros"
                         style={{
                           display: "inline-flex",
                           alignItems: "center",
                           justifyContent: "center",
-                          width: "30px",
-                          height: "30px",
-                          padding: 0,
-                          borderRadius: "8px",
-                          border: "1px solid #FECACA",
-                          background: "#FEF2F2",
-                          color: "#B91C1C",
+                          gap: "4px",
+                          minWidth: "36px",
+                          height: "36px",
+                          padding: cantidadFiltrosDrawerMovil > 0 ? "0 8px" : 0,
+                          borderRadius: "9px",
+                          border:
+                            mostrarFiltrosInbox || cantidadFiltrosDrawerMovil > 0
+                              ? "1px solid var(--cb-1f1c19, #1F1C19)"
+                              : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          background: mostrarFiltrosInbox ? "#1F1C19" : "var(--cf-ffffff, #FFFFFF)",
+                          color: mostrarFiltrosInbox
+                            ? "#FFFFFF"
+                            : cantidadFiltrosDrawerMovil > 0
+                              ? "var(--ct-1f1c19, #1F1C19)"
+                              : "var(--ct-57524c, #57524C)",
+                          fontSize: "0.74rem",
+                          fontWeight: 700,
                           cursor: "pointer",
                           flexShrink: 0,
                         }}
                       >
-                        <FunnelX size={14} />
+                        <Filter size={15} />
+                        {cantidadFiltrosDrawerMovil > 0 && (
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              minWidth: "16px",
+                              height: "16px",
+                              padding: "0 4px",
+                              borderRadius: "999px",
+                              background: mostrarFiltrosInbox
+                                ? "rgba(255,255,255,0.22)"
+                                : "#1F1C19",
+                              color: "#FFFFFF",
+                              fontSize: "0.66rem",
+                              fontWeight: 800,
+                              lineHeight: 1,
+                            }}
+                          >
+                            {cantidadFiltrosDrawerMovil}
+                          </span>
+                        )}
                       </button>
-                    )}
-                  </>
-                )}
 
-                {/* Controles de Bandeja, No Leído, Etiquetas y Equipo (visibles siempre en desktop/tablet, desplegables en móvil) */}
+                      {hayFiltrosInboxActivos && (
+                        <button
+                          type="button"
+                          onClick={limpiarFiltrosInbox}
+                          title={`Limpiar filtros activos (${cantidadFiltrosInboxActivos})`}
+                          aria-label="Limpiar filtros"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            width: "36px",
+                            height: "36px",
+                            padding: 0,
+                            borderRadius: "9px",
+                            border: "1px solid #FECACA",
+                            background: "#FEF2F2",
+                            color: "#B91C1C",
+                            cursor: "pointer",
+                            flexShrink: 0,
+                          }}
+                        >
+                          <FunnelX size={15} />
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {/* En escritorio/tablet los canales permanecen visibles junto al buscador */}
+                {modoLayoutInbox !== "movil" && selectorCanalesOmnicanal}
+
+                {/* Controles de Bandeja, Canales (móvil), No Leído, Etiquetas y Equipo */}
                 {(modoLayoutInbox !== "movil" || mostrarFiltrosInbox) && (
                   <div
                     style={{
@@ -4445,6 +4559,10 @@ export function ConsolaVentasOmnicanal({
                       flex: modoLayoutInbox === "movil" ? "1 1 100%" : "1 1 auto",
                     }}
                   >
+                    {/* En celular, los filtros por canales viven dentro del panel de filtros */}
+                    {modoLayoutInbox === "movil" && (
+                      <div style={{ width: "100%" }}>{selectorCanalesOmnicanal}</div>
+                    )}
                     {/* Vista / Cola de atención */}
                     <SelectConBuscador
                       value={
