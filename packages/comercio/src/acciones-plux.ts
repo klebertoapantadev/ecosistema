@@ -139,7 +139,7 @@ const esquemaPagadorFlexibleTienda = z.object({
     .optional()
     .transform((v) => {
       const t = (v ?? "").trim();
-      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t) ? t.slice(0, 120) : "tinkay.uio@gmail.com";
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t) ? t.slice(0, 120) : "consumidor.final@tinkay.ec";
     }),
   telefono: z
     .string()

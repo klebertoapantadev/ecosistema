@@ -96,6 +96,10 @@ async function esperarEntornoPlux(): Promise<void> {
 // Detecta si PLUX ya pintó visible su ventana/iframe de tarjeta en el DOM.
 function existeModalPluxVisible(): boolean {
   if (typeof document === "undefined") return false;
+  const modalOficial = document.getElementById("paybox_modal");
+  if (modalOficial?.classList.contains("paybox_modal--active")) {
+    return true;
+  }
   const candidatos = document.querySelectorAll<HTMLElement>(
     'iframe[src*="pagoplux" i], iframe[src*="paybox" i], #modalPaybox, .pbox-modal, [id*="paybox" i]:not(#ButtonPaybox)'
   );
@@ -133,15 +137,19 @@ export function BotonPagoPlux({
   const [fase, setFase] = useState<Fase>(autoIniciar ? "preparando" : "inicio");
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [abriendoFormulario, setAbriendoFormulario] = useState<boolean>(false);
+  const [iframeListo, setIframeListo] = useState<boolean>(false);
   const identificador = useRef<string | null>(null);
   const resuelto = useRef(false);
   const motivo = useRef<string | null>(null);
   const faseRef = useRef<Fase>(autoIniciar ? "preparando" : "inicio");
+  const iframeListoRef = useRef<boolean>(false);
+  const ambienteEfectivoRef = useRef<string>(ambiente);
   const autoIniciadoRef = useRef(false);
   const autoAbiertoRef = useRef(false);
   const esperaModalTimerRef = useRef<number | null>(null);
 
   faseRef.current = fase;
+  iframeListoRef.current = iframeListo;
 
   const avisarError = useRef(alErrorPago);
   avisarError.current = alErrorPago;
@@ -171,6 +179,9 @@ export function BotonPagoPlux({
     limpiarEsperaModal();
     setAbriendoFormulario(true);
     let ticks = 0;
+    // 120 * 150ms = 18 segundos: en Sandbox (apipre.pagoplux.com) y red móvil
+    // las dos llamadas secuenciales (session/token + getEstablishmentByEmail)
+    // pueden tardar >10s en arranque en frío de AWS Lambda.
     esperaModalTimerRef.current = window.setInterval(() => {
       ticks += 1;
       if (existeModalPluxVisible()) {
@@ -183,11 +194,11 @@ export function BotonPagoPlux({
         setAbriendoFormulario(false);
         return;
       }
-      if (ticks >= 36) {
+      if (ticks >= 120) {
         reportarErrorPlux(
           "PLUX_MODAL_NO_ABRIO",
           "No se pudo abrir la ventana segura de pago con tarjeta (PLUX). Puedes pagar por Transferencia / DeUna o escribirnos por WhatsApp.",
-          `La ventana de Paybox PLUX (${ambiente}) no se abrió tras hacer clic en Pagar ahora (posible error CORS o desajuste de ambiente Sandbox/Producción).`,
+          `La ventana de Paybox PLUX (${ambienteEfectivoRef.current}) no se abrió tras 18s al pulsar Pagar ahora.`,
           "error"
         );
       }
@@ -200,8 +211,53 @@ export function BotonPagoPlux({
     avisar.current?.(fase, mensaje, motivo.current);
   }, [fase, mensaje]);
 
-  // Intercepta errores XHR/CORS del script oficial de PLUX (que usa jQuery.ajax)
-  // para que nunca quede un fallo silencioso sin aviso al cliente.
+  // Escucha los mensajes postMessage del iframe de PLUX (buttonVisible, modalOpen,
+  // modalclose y errores internos) para evitar condiciones de carrera en móvil
+  // (donde pulsar #pay antes de que el iframe monte su listener pierde el postMessage).
+  useEffect(() => {
+    if (fase !== "listo" || typeof window === "undefined") return;
+
+    const manejarMensajePlux = (ev: MessageEvent) => {
+      if (!/^https:\/\/([a-z0-9-]+\.)?pagoplux\.com$/i.test(ev.origin)) return;
+      const d = ev.data;
+      if (!d || typeof d !== "object") return;
+
+      if (d.modal === "buttonVisible") {
+        iframeListoRef.current = true;
+        setIframeListo(true);
+      }
+      if (d.modal === "modalOpen") {
+        iframeListoRef.current = true;
+        setIframeListo(true);
+        limpiarEsperaModal();
+        setAbriendoFormulario(false);
+      }
+      if (d.modal === "modalclose") {
+        limpiarEsperaModal();
+        setAbriendoFormulario(false);
+      }
+      if (d.error && !resuelto.current && faseRef.current === "listo") {
+        const msgPlux = String(d.error?.message || d.error?.description || d.error || "").trim();
+        if (msgPlux) {
+          reportarErrorPlux(
+            "PLUX_IFRAME_ERROR",
+            `No se pudo iniciar el pago con tarjeta (${msgPlux}). Puedes pagar por Transferencia / DeUna o escribirnos por WhatsApp.`,
+            `Iframe Paybox reportó error: ${msgPlux}`,
+            "error"
+          );
+        }
+      }
+    };
+
+    window.addEventListener("message", manejarMensajePlux);
+    return () => {
+      window.removeEventListener("message", manejarMensajePlux);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fase]);
+
+  // Intercepta errores XHR/CORS y respuestas JSON con code !== 0 del script oficial
+  // de PLUX (que usa jQuery.ajax) para que nunca quede un fallo silencioso.
   useEffect(() => {
     if (fase !== "listo" || typeof window === "undefined") return;
     const jq = (window as any).jQuery;
@@ -214,7 +270,7 @@ export function BotonPagoPlux({
       thrownError: string | undefined
     ) => {
       const url = String(settings?.url || "");
-      if (!/pagoplux|paybox|getEstablishmentByEmail/i.test(url)) return;
+      if (!/pagoplux|paybox|getEstablishmentByEmail|session\/token/i.test(url)) return;
       if (resuelto.current || faseRef.current !== "listo") return;
 
       const status = Number(jqXHR?.status ?? 0);
@@ -222,8 +278,8 @@ export function BotonPagoPlux({
       const endpointCorto = urlSinQuery.split("/").slice(-2).join("/") || url;
       const detalle =
         status === 0
-          ? `CORS/red bloqueada en ${endpointCorto} (ambiente: ${ambiente})`
-          : `HTTP ${status} (${thrownError || jqXHR?.statusText || "error"}) en ${endpointCorto} (ambiente: ${ambiente})`;
+          ? `CORS/red bloqueada en ${endpointCorto} (ambiente: ${ambienteEfectivoRef.current})`
+          : `HTTP ${status} (${thrownError || jqXHR?.statusText || "error"}) en ${endpointCorto} (ambiente: ${ambienteEfectivoRef.current})`;
 
       reportarErrorPlux(
         status === 0 ? "PLUX_XHR_CORS" : `PLUX_XHR_${status}`,
@@ -233,10 +289,34 @@ export function BotonPagoPlux({
       );
     };
 
+    const manejarAjaxSuccess = (
+      _evt: unknown,
+      _jqXHR: unknown,
+      settings: { url?: string } | undefined,
+      dataResp: { code?: number; description?: string; status?: string } | undefined
+    ) => {
+      const url = String(settings?.url || "");
+      if (!/pagoplux|paybox|getEstablishmentByEmail|session\/token/i.test(url)) return;
+      if (resuelto.current || faseRef.current !== "listo") return;
+      if (dataResp && typeof dataResp.code === "number" && dataResp.code !== 0) {
+        const desc = String(dataResp.description || dataResp.status || "Comercio no habilitado").trim();
+        const urlSinQuery = url.split("?")[0] ?? url;
+        const endpointCorto = urlSinQuery.split("/").slice(-2).join("/") || url;
+        reportarErrorPlux(
+          `PLUX_API_${dataResp.code}`,
+          `La pasarela PLUX no pudo validar el comercio (${desc}). Puedes pagar al instante por Transferencia / DeUna o escribirnos por WhatsApp.`,
+          `Respuesta PLUX code=${dataResp.code} (${desc}) en ${endpointCorto} (ambiente: ${ambienteEfectivoRef.current})`,
+          "error"
+        );
+      }
+    };
+
     jq(document).on("ajaxError.ecoPlux", manejarAjaxError);
+    jq(document).on("ajaxSuccess.ecoPlux", manejarAjaxSuccess);
     return () => {
       try {
         jq(document).off("ajaxError.ecoPlux", manejarAjaxError);
+        jq(document).off("ajaxSuccess.ecoPlux", manejarAjaxSuccess);
       } catch {
         // Ignorar si jQuery ya no está disponible
       }
@@ -244,42 +324,88 @@ export function BotonPagoPlux({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fase, ambiente]);
 
-  // Con #ButtonPaybox ya en el DOM se dispara el `load` que espera PLUX para
-  // inyectar su botón. En un efecto y no tras el setState: así es seguro que
-  // React ya pintó el contenedor. Si `autoAbrirModal` está activo, se abre
-  // automáticamente la ventana segura de PLUX mientras se muestra el spinner.
+  // Con #ButtonPaybox ya en el DOM se limpia cualquier residuo previo y se dispara
+  // el `load` que espera PLUX para inyectar un único #pay + #paybox_modal/#iframePaybox.
+  // También se espera a que #iframePaybox cargue antes de habilitar el clic o auto-abrir.
   useEffect(() => {
     if (fase !== "listo") {
       limpiarEsperaModal();
       setAbriendoFormulario(false);
+      setIframeListo(false);
+      iframeListoRef.current = false;
       return;
+    }
+
+    setIframeListo(false);
+    iframeListoRef.current = false;
+
+    const contenedorInicial = document.getElementById("ButtonPaybox");
+    if (contenedorInicial) {
+      contenedorInicial.innerHTML = "";
     }
     (window as any).jQuery?.(window).trigger("load");
 
-    if (!autoAbrirModal || autoAbiertoRef.current) return;
-    setAbriendoFormulario(true);
-    let intentos = 0;
-    const intervalo = window.setInterval(() => {
-      intentos += 1;
-      const contenedor = document.getElementById("ButtonPaybox");
-      const botonInyectado = contenedor?.querySelector<HTMLElement>(
-        'button, input[type="button"], input[type="submit"], a'
-      );
-      if (botonInyectado) {
-        window.clearInterval(intervalo);
-        autoAbiertoRef.current = true;
-        botonInyectado.click();
-        iniciarEsperaAperturaFormulario();
-        return;
-      }
-      if (intentos >= 35) {
-        window.clearInterval(intervalo);
-        setAbriendoFormulario(false);
-      }
-    }, 100);
+    let iframeLoadHandler: (() => void) | null = null;
+    let iframeEl: HTMLIFrameElement | null = null;
+    let respaldoListoTimer: number | null = null;
+    let postLoadTimer: number | null = null;
+    let enlazarTimer: number | null = null;
+
+    const marcarIframeListo = () => {
+      if (iframeListoRef.current) return;
+      iframeListoRef.current = true;
+      setIframeListo(true);
+    };
+
+    const enlazarIframe = () => {
+      const iframe = document.getElementById("iframePaybox") as HTMLIFrameElement | null;
+      if (!iframe) return false;
+      iframeEl = iframe;
+      iframeLoadHandler = () => {
+        postLoadTimer = window.setTimeout(marcarIframeListo, 250);
+      };
+      iframe.addEventListener("load", iframeLoadHandler, { once: true });
+      return true;
+    };
+
+    if (!enlazarIframe()) {
+      enlazarTimer = window.setTimeout(enlazarIframe, 120);
+    }
+    // Respaldo de seguridad si el navegador no propaga `buttonVisible` ni `load`
+    respaldoListoTimer = window.setTimeout(marcarIframeListo, 4500);
+
+    let intervaloAuto: number | null = null;
+    if (autoAbrirModal && !autoAbiertoRef.current) {
+      setAbriendoFormulario(true);
+      let intentos = 0;
+      intervaloAuto = window.setInterval(() => {
+        intentos += 1;
+        const contenedor = document.getElementById("ButtonPaybox");
+        const botonInyectado = contenedor?.querySelector<HTMLElement>(
+          "#pay, .paybox_modal__trigger"
+        );
+        if (botonInyectado && (iframeListoRef.current || intentos >= 35)) {
+          if (intervaloAuto !== null) window.clearInterval(intervaloAuto);
+          autoAbiertoRef.current = true;
+          botonInyectado.click();
+          iniciarEsperaAperturaFormulario();
+          return;
+        }
+        if (intentos >= 50) {
+          if (intervaloAuto !== null) window.clearInterval(intervaloAuto);
+          setAbriendoFormulario(false);
+        }
+      }, 100);
+    }
 
     return () => {
-      window.clearInterval(intervalo);
+      if (intervaloAuto !== null) window.clearInterval(intervaloAuto);
+      if (enlazarTimer !== null) window.clearTimeout(enlazarTimer);
+      if (respaldoListoTimer !== null) window.clearTimeout(respaldoListoTimer);
+      if (postLoadTimer !== null) window.clearTimeout(postLoadTimer);
+      if (iframeEl && iframeLoadHandler) {
+        iframeEl.removeEventListener("load", iframeLoadHandler);
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fase, autoAbrirModal]);
@@ -423,14 +549,17 @@ export function BotonPagoPlux({
       esperarWebhook(idActual);
     };
 
+    const ambienteEfectivo = r.data.paybox.PayboxProduction ? "PRODUCCION" : "PRUEBAS";
+    ambienteEfectivoRef.current = ambienteEfectivo;
+
     try {
       await cargarScript(SCRIPT_JQUERY);
-      await cargarScript(SCRIPT_PAYBOX[ambiente === "PRODUCCION" ? "PRODUCCION" : "PRUEBAS"]);
+      await cargarScript(SCRIPT_PAYBOX[ambienteEfectivo]);
       await esperarEntornoPlux();
       setFase("listo");
     } catch (e: any) {
       const msg = e?.message || "No se pudo cargar la pasarela PLUX.";
-      reportarErrorPlux("PLUX_SCRIPT_ERROR", msg, `Error cargando scripts PLUX (${ambiente}): ${msg}`, "error");
+      reportarErrorPlux("PLUX_SCRIPT_ERROR", msg, `Error cargando scripts PLUX (${ambienteEfectivo}): ${msg}`, "error");
     }
   }
 
@@ -439,11 +568,19 @@ export function BotonPagoPlux({
 
   // Funciona tanto dentro del checkout modal (.ckt-velo) como en páginas autónomas (/proforma/[token], ModalCheckoutTinkay).
   return (
-    <div className="ckt-plux-zona" style={{ display: "flex", flexDirection: "column", gap: "10px", width: "100%" }}>
+    <div
+      className={`ckt-plux-zona${fase === "listo" && !iframeListo ? " plux-iframe-cargando" : ""}`}
+      style={{ display: "flex", flexDirection: "column", gap: "10px", width: "100%" }}
+    >
       <style>{`
         @keyframes ecoPluxSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
         .ckt-plux-zona .ckt-girar { animation: ecoPluxSpin 0.9s linear infinite; }
         .ckt-plux-zona #ButtonPaybox { display: flex; justify-content: center; width: 100%; margin-top: 4px; }
+        .ckt-plux-zona.plux-iframe-cargando #ButtonPaybox #pay,
+        .ckt-plux-zona.plux-iframe-cargando #ButtonPaybox .paybox_modal__trigger {
+          pointer-events: none;
+          opacity: 0.6;
+        }
       `}</style>
       {conBoton && (
         <button
@@ -509,9 +646,18 @@ export function BotonPagoPlux({
             fontSize: "0.83rem",
             fontWeight: 600,
             textAlign: "center",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "7px",
           }}
         >
-          Pulsa el botón oficial de PLUX abajo para ingresar tu tarjeta.
+          {!iframeListo && <RefreshCw size={15} className="ckt-girar" />}
+          <span>
+            {iframeListo
+              ? "Pulsa el botón oficial de PLUX abajo para ingresar tu tarjeta."
+              : "Inicializando pasarela segura de PLUX…"}
+          </span>
         </p>
       )}
 
@@ -543,7 +689,9 @@ export function BotonPagoPlux({
       {(fase === "listo" || fase === "esperando" || fase === "sin_confirmar") && (
         <div
           id="ButtonPaybox"
-          onClickCapture={() => {
+          onClickCapture={(e) => {
+            const objetivo = e.target as HTMLElement | null;
+            if (!objetivo?.closest("#pay, .paybox_modal__trigger")) return;
             if (fase === "listo") {
               iniciarEsperaAperturaFormulario();
             }

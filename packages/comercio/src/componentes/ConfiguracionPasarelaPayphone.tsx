@@ -506,7 +506,7 @@ export function ConfiguracionPasarelaPayphone({ negocio = "tranqi" }: Props) {
 
                 <div>
                   <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)", marginBottom: "6px" }}>
-                    Nombre Comercial (PayboxSendname) *
+                    Nombre Comercial (PayboxRename) *
                   </label>
                   <input
                     type="text"
