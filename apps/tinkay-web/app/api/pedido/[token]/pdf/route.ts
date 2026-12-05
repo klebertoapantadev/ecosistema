@@ -93,6 +93,8 @@ export async function GET(
     destinatarioTelefono: p.entregaDetalle?.destinatarioTelefono || null,
     direccionEntrega: p.ubicacion.direccion || null,
     referenciaEntrega: p.ubicacion.referencia || null,
+    instruccionesEntrega: p.entregaDetalle?.instruccionesEntrega || p.ubicacion.referencia || null,
+    envioAnonimo: Boolean(p.entregaDetalle?.envioAnonimo),
     fechaEntrega: p.entregaDetalle?.fechaEntrega || p.evento.fechaEvento || null,
     horarioEntrega: horarioEntrega || null,
     items: p.items.map((it) => ({

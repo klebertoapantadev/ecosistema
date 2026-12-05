@@ -990,8 +990,27 @@ export function BandejaPedidosTienda({
                       <span style={{ fontSize: "0.74rem", color: "var(--ct-57524c, #57524C)", fontWeight: 600 }}>
                         {esCondol ? "Destinatario / Difunto" : "Recibe"}:{" "}
                         {p.logistica.destinatarioNombre}
+                        {p.logistica.destinatarioTelefono ? ` (${p.logistica.destinatarioTelefono})` : ""}
                       </span>
                     )}
+                  {p.logistica.envioAnonimo && (
+                    <span
+                      title="El cliente solicitó envío anónimo: NO revelar información del remitente"
+                      style={{
+                        display: "inline-flex",
+                        alignSelf: "flex-start",
+                        padding: "2px 7px",
+                        borderRadius: "999px",
+                        background: "#FCE7F0",
+                        border: "1px solid #F5B8D0",
+                        color: "#9D3B63",
+                        fontSize: "0.68rem",
+                        fontWeight: 800,
+                      }}
+                    >
+                      Anónimo · No revelar remitente
+                    </span>
+                  )}
                   <span style={{ fontSize: "0.72rem", color: "var(--ct-847d74, #847D74)" }}>
                     {p.compradorTelefono || p.compradorCorreo || "—"}
                   </span>
@@ -2813,8 +2832,26 @@ export function BandejaPedidosTienda({
                           {p.logistica.retiroEnLocal
                             ? "Retiro en Tienda"
                             : p.logistica.direccion || "—"}
-                          {p.logistica.referencia ? ` · Ref: ${p.logistica.referencia}` : ""}
+                          {p.logistica.instruccionesEntrega || p.logistica.referencia
+                            ? ` · Indicaciones: ${p.logistica.instruccionesEntrega || p.logistica.referencia}`
+                            : ""}
                         </div>
+                        {p.logistica.envioAnonimo ? (
+                          <div
+                            style={{
+                              marginTop: "4px",
+                              padding: "4px 8px",
+                              borderRadius: "7px",
+                              background: "#FCE7F0",
+                              border: "1px solid #F5B8D0",
+                              color: "#9D3B63",
+                              fontSize: "0.74rem",
+                              fontWeight: 800,
+                            }}
+                          >
+                            ENVÍO ANÓNIMO — No dar información de quién envía el presente
+                          </div>
+                        ) : null}
                       </>
                     )}
 

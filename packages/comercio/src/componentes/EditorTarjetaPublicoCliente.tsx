@@ -4,11 +4,14 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import {
   AlignLeft,
+  Calendar,
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
   ExternalLink,
   Eye,
+  EyeOff,
   FileText,
   Info,
   Layers,
@@ -30,6 +33,14 @@ import {
 } from "lucide-react";
 import type { DisenoVisualTarjeta, ModoImpresionTarjeta } from "../operaciones-taller";
 import {
+  crearConfiguracionLogisticaPorDefecto,
+  obtenerFechaHoraEcuador,
+  resolverHorariosRepartoParaFecha,
+  validarFechaYHorarioEntrega,
+  type ConfiguracionLogisticaNegocio,
+} from "../logistica";
+import {
+  actualizarDatosEntregaPostPagoAction,
   asistirMensajeTarjetaIaAction,
   buscarLyricsCancionAction,
   editarTarjetaClienteAction,
@@ -50,6 +61,10 @@ export interface PropsEditorTarjetaPublicoCliente {
     negocio: string;
     tokenVista: string;
     destinatario: string;
+    destinatarioTelefono?: string;
+    instruccionesEntrega?: string;
+    envioAnonimo?: boolean;
+    retiroEnLocal?: boolean;
     remitente: string;
     dedicatoria: string;
     tipo: "DIPTICO" | "CONDOLENCIAS_PLANA" | "SOLO_DIGITAL";
@@ -59,9 +74,11 @@ export interface PropsEditorTarjetaPublicoCliente {
     musicaTitulo?: string | null;
     lyrics?: Array<{ tiempo?: number; texto: string }>;
     fechaEntrega?: string;
+    franjaHoraria?: string;
     bloqueadoEdicion: boolean;
   };
   tokenEdicion: string;
+  configLogistica?: ConfiguracionLogisticaNegocio;
 }
 
 type PasoId =
@@ -139,6 +156,7 @@ function textoALyrics(
 export function EditorTarjetaPublicoCliente({
   datosIniciales,
   tokenEdicion,
+  configLogistica,
 }: PropsEditorTarjetaPublicoCliente) {
   const esCondolencias = datosIniciales.tipo === "CONDOLENCIAS_PLANA";
   const negNorm = datosIniciales.negocio.trim().toLowerCase();
@@ -146,6 +164,46 @@ export function EditorTarjetaPublicoCliente({
   const nombreMarca = esMargaritas
     ? "Margaritas Floristería"
     : "Tinkay Flores y Eventos";
+  const configLogEfectiva = useMemo(
+    () => configLogistica ?? crearConfiguracionLogisticaPorDefecto(negNorm || "tinkay"),
+    [configLogistica, negNorm]
+  );
+  const hoyEcuadorYmd = useMemo(() => obtenerFechaHoraEcuador().fecha, []);
+
+  // Datos de entrega y privacidad editables desde la tarjeta
+  const [fechaEntregaEdit, setFechaEntregaEdit] = useState<string>(() => {
+    const val = validarFechaYHorarioEntrega(
+      configLogistica ?? crearConfiguracionLogisticaPorDefecto(negNorm || "tinkay"),
+      datosIniciales.fechaEntrega,
+      datosIniciales.franjaHoraria
+    );
+    return val.valida ? val.fechaNormalizada : datosIniciales.fechaEntrega || val.fechaNormalizada;
+  });
+  const [franjaHorariaEdit, setFranjaHorariaEdit] = useState<string>(() => {
+    const val = validarFechaYHorarioEntrega(
+      configLogistica ?? crearConfiguracionLogisticaPorDefecto(negNorm || "tinkay"),
+      datosIniciales.fechaEntrega,
+      datosIniciales.franjaHoraria
+    );
+    return datosIniciales.franjaHoraria || val.franjaNormalizada;
+  });
+  const [destinatarioTelEdit, setDestinatarioTelEdit] = useState<string>(
+    datosIniciales.destinatarioTelefono || ""
+  );
+  const [instruccionesEdit, setInstruccionesEdit] = useState<string>(
+    datosIniciales.instruccionesEntrega || ""
+  );
+  const [envioAnonimoEdit, setEnvioAnonimoEdit] = useState<boolean>(
+    Boolean(datosIniciales.envioAnonimo)
+  );
+  const [guardandoEntrega, setGuardandoEntrega] = useState<boolean>(false);
+  const [exitoEntregaMsg, setExitoEntregaMsg] = useState<string | null>(null);
+  const [errorEntregaMsg, setErrorEntregaMsg] = useState<string | null>(null);
+
+  const horariosFechaEdit = useMemo(
+    () => resolverHorariosRepartoParaFecha(configLogEfectiva, fechaEntregaEdit),
+    [configLogEfectiva, fechaEntregaEdit]
+  );
 
   // Modalidad Básica (Impresa interior sin audio) vs Avanzada (Tarjeta digital interactiva con audio y QR)
   const [modoDigitalAvanzado, setModoDigitalAvanzado] = useState<boolean>(() => {
@@ -689,6 +747,529 @@ export function EditorTarjetaPublicoCliente({
     }
   };
 
+  const handleGuardarDatosEntrega = async () => {
+    if (guardandoEntrega || datosIniciales.bloqueadoEdicion) return;
+    setErrorEntregaMsg(null);
+    setExitoEntregaMsg(null);
+
+    const val = validarFechaYHorarioEntrega(
+      configLogEfectiva,
+      fechaEntregaEdit,
+      franjaHorariaEdit
+    );
+    if (!val.valida) {
+      setErrorEntregaMsg(val.motivo || "Selecciona una fecha y rango horario válidos.");
+      if (val.fechaSugerida && val.franjaSugerida) {
+        setFechaEntregaEdit(val.fechaSugerida);
+        setFranjaHorariaEdit(val.franjaSugerida);
+      }
+      return;
+    }
+
+    setGuardandoEntrega(true);
+    try {
+      const res = await actualizarDatosEntregaPostPagoAction({
+        tokenEdicion,
+        negocio: datosIniciales.negocio,
+        fechaEntrega: val.fechaNormalizada,
+        franjaHoraria: val.franjaNormalizada,
+        destinatarioNombre: para.trim(),
+        destinatarioTelefono: destinatarioTelEdit.trim(),
+        instruccionesEntrega: instruccionesEdit.trim(),
+        envioAnonimo: envioAnonimoEdit,
+      });
+      if (!res.ok) {
+        setErrorEntregaMsg(res.error || "No se pudieron guardar los datos de entrega.");
+        return;
+      }
+      if (res.fechaNormalizada) setFechaEntregaEdit(res.fechaNormalizada);
+      if (res.franjaNormalizada) setFranjaHorariaEdit(res.franjaNormalizada);
+      setExitoEntregaMsg("Datos de entrega, destinatario y privacidad guardados.");
+    } catch {
+      setErrorEntregaMsg("Error inesperado al guardar los datos de entrega.");
+    } finally {
+      setGuardandoEntrega(false);
+    }
+  };
+
+  const bloqueEntregaYDestinatario = (
+    <section
+      style={{
+        width: "100%",
+        backgroundColor: "#FFFFFF",
+        color: "#1F1C19",
+        borderRadius: "18px",
+        border: "1px solid #E6E2DA",
+        boxShadow: "0 10px 28px rgba(31, 28, 25, 0.06)",
+        padding: "18px",
+        display: "flex",
+        flexDirection: "column",
+        gap: "12px",
+        boxSizing: "border-box",
+      }}
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+        <h2 style={{ margin: 0, fontSize: "1rem", fontWeight: 800, color: "#1F1C19" }}>
+          Datos de entrega y quien recibe
+        </h2>
+        <p style={{ margin: 0, fontSize: "0.78rem", color: "#57524C", lineHeight: 1.45 }}>
+          Confirma la fecha/rango horario de despacho, el contacto de quien recibe y si tu detalle
+          es anónimo.
+        </p>
+      </div>
+
+      {/* 1. Fecha y horario de entrega */}
+      <div
+        style={{
+          backgroundColor: "#FAF8F5",
+          border: "1px solid #EAE5DC",
+          borderRadius: "12px",
+          padding: "12px",
+          display: "flex",
+          flexDirection: "column",
+          gap: "8px",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
+            flexWrap: "wrap",
+          }}
+        >
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "5px",
+              fontSize: "0.8rem",
+              fontWeight: 800,
+              color: "#2D4734",
+            }}
+          >
+            <Calendar size={14} />
+            <span>1. Fecha y rango horario de entrega</span>
+          </span>
+          <a
+            href="/politicas-entrega"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{
+              fontSize: "0.74rem",
+              fontWeight: 700,
+              color: "#2D4734",
+              textDecoration: "underline",
+            }}
+          >
+            Política de horarios ↗
+          </a>
+        </div>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
+            gap: "8px",
+          }}
+        >
+          <div>
+            <label
+              style={{
+                display: "block",
+                fontSize: "0.72rem",
+                fontWeight: 700,
+                color: "#57524C",
+                marginBottom: "3px",
+              }}
+            >
+              Fecha de entrega
+            </label>
+            <input
+              type="date"
+              min={hoyEcuadorYmd}
+              disabled={datosIniciales.bloqueadoEdicion}
+              value={fechaEntregaEdit}
+              onChange={(e) => {
+                const nf = e.target.value;
+                const hn = resolverHorariosRepartoParaFecha(configLogEfectiva, nf);
+                setErrorEntregaMsg(null);
+                setExitoEntregaMsg(null);
+                setFechaEntregaEdit(nf);
+                if (hn.franjas.length > 0 && !hn.franjas.some((f) => f.etiqueta === franjaHorariaEdit)) {
+                  setFranjaHorariaEdit(hn.franjas[0]!.etiqueta);
+                }
+              }}
+              style={{
+                width: "100%",
+                padding: "9px 10px",
+                borderRadius: "9px",
+                border: "1px solid #D6D1C7",
+                backgroundColor: datosIniciales.bloqueadoEdicion ? "#F3F1EC" : "#FFFFFF",
+                color: "#1F1C19",
+                fontSize: "0.84rem",
+                boxSizing: "border-box",
+              }}
+            />
+          </div>
+
+          <div>
+            <label
+              style={{
+                display: "block",
+                fontSize: "0.72rem",
+                fontWeight: 700,
+                color: "#57524C",
+                marginBottom: "3px",
+              }}
+            >
+              Rango configurado
+            </label>
+            <select
+              disabled={
+                datosIniciales.bloqueadoEdicion ||
+                horariosFechaEdit.cerradoTotal ||
+                horariosFechaEdit.franjas.length === 0
+              }
+              value={franjaHorariaEdit}
+              onChange={(e) => {
+                setErrorEntregaMsg(null);
+                setExitoEntregaMsg(null);
+                setFranjaHorariaEdit(e.target.value);
+              }}
+              style={{
+                width: "100%",
+                padding: "9px 10px",
+                borderRadius: "9px",
+                border: "1px solid #D6D1C7",
+                backgroundColor: datosIniciales.bloqueadoEdicion ? "#F3F1EC" : "#FFFFFF",
+                color: "#1F1C19",
+                fontSize: "0.84rem",
+                boxSizing: "border-box",
+              }}
+            >
+              {horariosFechaEdit.franjas.map((franja) => (
+                <option key={franja.id} value={franja.etiqueta}>
+                  {franja.etiqueta}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {(horariosFechaEdit.cerradoTotal || horariosFechaEdit.franjas.length === 0) && (
+          <div
+            style={{
+              fontSize: "0.74rem",
+              color: "#92400E",
+              backgroundColor: "#FEF3C7",
+              border: "1px solid #FDE68A",
+              borderRadius: "8px",
+              padding: "7px 10px",
+            }}
+          >
+            {horariosFechaEdit.cerradoTotal
+              ? horariosFechaEdit.notaCliente || "Sin entregas en esta fecha. Elige otro día."
+              : `El corte para entregas hoy es ${horariosFechaEdit.horaCorteMismoDia}. Selecciona a partir de mañana.`}
+          </div>
+        )}
+      </div>
+
+      {/* 2. Datos de quien recibe y anonimato */}
+      <div
+        style={{
+          backgroundColor: "#FDF4F7",
+          border: "1px solid #ECCCD8",
+          borderRadius: "12px",
+          padding: "12px",
+          display: "flex",
+          flexDirection: "column",
+          gap: "8px",
+        }}
+      >
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "5px",
+            fontSize: "0.8rem",
+            fontWeight: 800,
+            color: "#9D3B63",
+          }}
+        >
+          <User size={14} />
+          <span>2. Quien recibe y privacidad del envío</span>
+        </span>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
+            gap: "8px",
+          }}
+        >
+          <div>
+            <label
+              style={{
+                display: "block",
+                fontSize: "0.72rem",
+                fontWeight: 700,
+                color: "#57524C",
+                marginBottom: "3px",
+              }}
+            >
+              Nombre de quien recibe
+            </label>
+            <input
+              type="text"
+              disabled={datosIniciales.bloqueadoEdicion}
+              placeholder="Ej. Ana María López"
+              value={para}
+              onChange={(e) => {
+                setExitoEntregaMsg(null);
+                setPara(e.target.value);
+              }}
+              style={{
+                width: "100%",
+                padding: "9px 10px",
+                borderRadius: "9px",
+                border: "1px solid #DFC6D0",
+                backgroundColor: datosIniciales.bloqueadoEdicion ? "#F3F1EC" : "#FFFFFF",
+                color: "#1F1C19",
+                fontSize: "0.84rem",
+                boxSizing: "border-box",
+              }}
+            />
+          </div>
+
+          <div>
+            <label
+              style={{
+                display: "block",
+                fontSize: "0.72rem",
+                fontWeight: 700,
+                color: "#57524C",
+                marginBottom: "3px",
+              }}
+            >
+              Teléfono / WhatsApp de quien recibe
+            </label>
+            <input
+              type="tel"
+              disabled={datosIniciales.bloqueadoEdicion}
+              placeholder="Ej. 099 123 4567"
+              value={destinatarioTelEdit}
+              onChange={(e) => {
+                setExitoEntregaMsg(null);
+                setDestinatarioTelEdit(e.target.value);
+              }}
+              style={{
+                width: "100%",
+                padding: "9px 10px",
+                borderRadius: "9px",
+                border: "1px solid #DFC6D0",
+                backgroundColor: datosIniciales.bloqueadoEdicion ? "#F3F1EC" : "#FFFFFF",
+                color: "#1F1C19",
+                fontSize: "0.84rem",
+                boxSizing: "border-box",
+              }}
+            />
+          </div>
+        </div>
+
+        <div>
+          <label
+            style={{
+              display: "block",
+              fontSize: "0.72rem",
+              fontWeight: 700,
+              color: "#57524C",
+              marginBottom: "3px",
+            }}
+          >
+            Instrucciones adicionales de entrega
+          </label>
+          <textarea
+            rows={2}
+            disabled={datosIniciales.bloqueadoEdicion}
+            placeholder="Ej. Llamar antes de llegar, dejar en recepción, edificio / piso / departamento..."
+            value={instruccionesEdit}
+            onChange={(e) => {
+              setExitoEntregaMsg(null);
+              setInstruccionesEdit(e.target.value);
+            }}
+            style={{
+              width: "100%",
+              padding: "9px 10px",
+              borderRadius: "9px",
+              border: "1px solid #DFC6D0",
+              backgroundColor: datosIniciales.bloqueadoEdicion ? "#F3F1EC" : "#FFFFFF",
+              color: "#1F1C19",
+              fontSize: "0.84rem",
+              fontFamily: "inherit",
+              resize: "vertical",
+              boxSizing: "border-box",
+            }}
+          />
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+          <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "#4B3A41" }}>
+            ¿El detalle es anónimo o podemos indicar quién envía el presente?
+          </span>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+              gap: "8px",
+            }}
+          >
+            <button
+              type="button"
+              disabled={datosIniciales.bloqueadoEdicion}
+              onClick={() => {
+                setExitoEntregaMsg(null);
+                setEnvioAnonimoEdit(false);
+              }}
+              title="Autorizar indicar tu nombre si quien recibe pregunta"
+              aria-label="Indicar remitente"
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                gap: "2px",
+                padding: "9px 10px",
+                borderRadius: "10px",
+                border: !envioAnonimoEdit ? "1.5px solid #2D4734" : "1px solid #DFC6D0",
+                backgroundColor: !envioAnonimoEdit ? "#ECF7F0" : "#FFFFFF",
+                color: "#1F1C19",
+                cursor: datosIniciales.bloqueadoEdicion ? "default" : "pointer",
+                textAlign: "left",
+              }}
+            >
+              <strong style={{ fontSize: "0.78rem", color: "#2D4734" }}>Indicar remitente</strong>
+              <span style={{ fontSize: "0.7rem", color: "#57524C", lineHeight: 1.3 }}>
+                Pueden decir quién envía si preguntan
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={datosIniciales.bloqueadoEdicion}
+              onClick={() => {
+                setExitoEntregaMsg(null);
+                setEnvioAnonimoEdit(true);
+              }}
+              title="Envío anónimo: no dar información de quién envía el presente"
+              aria-label="Envío anónimo"
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                gap: "2px",
+                padding: "9px 10px",
+                borderRadius: "10px",
+                border: envioAnonimoEdit ? "1.5px solid #9D3B63" : "1px solid #DFC6D0",
+                backgroundColor: envioAnonimoEdit ? "#FCE7F0" : "#FFFFFF",
+                color: "#1F1C19",
+                cursor: datosIniciales.bloqueadoEdicion ? "default" : "pointer",
+                textAlign: "left",
+              }}
+            >
+              <strong
+                style={{
+                  fontSize: "0.78rem",
+                  color: "#9D3B63",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                }}
+              >
+                <EyeOff size={13} />
+                <span>Envío anónimo</span>
+              </strong>
+              <span style={{ fontSize: "0.7rem", color: "#57524C", lineHeight: 1.3 }}>
+                No dar información de quién envía
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {errorEntregaMsg && (
+        <div
+          role="alert"
+          style={{
+            fontSize: "0.77rem",
+            color: "#B91C1C",
+            backgroundColor: "#FEF2F2",
+            border: "1px solid #FECACA",
+            borderRadius: "9px",
+            padding: "8px 11px",
+            fontWeight: 600,
+          }}
+        >
+          {errorEntregaMsg}
+        </div>
+      )}
+
+      {exitoEntregaMsg && (
+        <div
+          role="status"
+          style={{
+            fontSize: "0.77rem",
+            color: "#166534",
+            backgroundColor: "#DCFCE7",
+            border: "1px solid #86EFAC",
+            borderRadius: "9px",
+            padding: "8px 11px",
+            fontWeight: 700,
+            display: "flex",
+            alignItems: "center",
+            gap: "6px",
+          }}
+        >
+          <Check size={14} />
+          <span>{exitoEntregaMsg}</span>
+        </div>
+      )}
+
+      {!datosIniciales.bloqueadoEdicion && (
+        <button
+          type="button"
+          onClick={handleGuardarDatosEntrega}
+          disabled={guardandoEntrega}
+          title="Guardar fecha, horario, destinatario y preferencia de anonimato"
+          aria-label="Guardar entrega"
+          style={{
+            width: "100%",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "7px",
+            padding: "11px 16px",
+            borderRadius: "11px",
+            border: "none",
+            backgroundColor: "#2D4734",
+            color: "#FFFFFF",
+            fontSize: "0.86rem",
+            fontWeight: 700,
+            cursor: guardandoEntrega ? "wait" : "pointer",
+            opacity: guardandoEntrega ? 0.8 : 1,
+          }}
+        >
+          {guardandoEntrega ? (
+            <Loader2 size={15} />
+          ) : (
+            <Clock size={15} />
+          )}
+          <span>{guardandoEntrega ? "Guardando..." : "Guardar entrega"}</span>
+        </button>
+      )}
+    </section>
+  );
+
   // =========================================================================
   // FASE 1: VISUALIZACIÓN REAL EN DÍPTICO 3D (MISMO EFECTO QUE /dedicatoria)
   // =========================================================================
@@ -959,6 +1540,8 @@ export function EditorTarjetaPublicoCliente({
               </div>
             )}
           </div>
+
+          {bloqueEntregaYDestinatario}
         </div>
       </div>
     );
@@ -1213,6 +1796,10 @@ export function EditorTarjetaPublicoCliente({
               </div>
             }
           />
+        </div>
+
+        <div style={{ width: "100%", maxWidth: "560px", marginTop: "14px" }}>
+          {bloqueEntregaYDestinatario}
         </div>
 
         <div style={{ height: "8px" }} />

@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import {
   EditorTarjetaPublicoCliente,
+  obtenerConfiguracionLogisticaAction,
   obtenerTarjetaParaEdicionAction,
 } from "@eco/comercio";
 
@@ -64,5 +65,15 @@ export default async function TarjetaEditarPage({ params }: PropsPage) {
     );
   }
 
-  return <EditorTarjetaPublicoCliente datosIniciales={res.tarjeta} tokenEdicion={token} />;
+  const configLogistica = await obtenerConfiguracionLogisticaAction(
+    res.tarjeta.negocio || "tinkay"
+  ).catch(() => undefined);
+
+  return (
+    <EditorTarjetaPublicoCliente
+      datosIniciales={res.tarjeta}
+      tokenEdicion={token}
+      configLogistica={configLogistica}
+    />
+  );
 }

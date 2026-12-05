@@ -6,6 +6,7 @@ import Link from 'next/link';
 import {
   BotonPagoPlux,
   SelectorUbicacionEntrega,
+  actualizarDatosEntregaPostPagoAction,
   construirUrlWhatsappTienda,
   descargarArchivoFacturaRideSri,
   dispararEventoPixelNavegador,
@@ -16,9 +17,11 @@ import {
   obtenerEmisorRideNegocioAction,
   obtenerEstadoRegaloPrimeraCompraAction,
   obtenerPasarelasCheckoutAction,
+  obtenerPrimeraFechaEntregaDisponible,
   registrarPedidoTiendaAction,
   resolverHorariosRepartoParaFecha,
   subirComprobanteTransferenciaAction,
+  validarFechaYHorarioEntrega,
   type ComprobanteTransferenciaSubido,
   type ConfiguracionEmisorSri,
   type ConfiguracionTiendaCheckout,
@@ -74,8 +77,12 @@ import {
   ChevronRight,
   ShoppingBag,
   BookUser,
+  Calendar,
+  Clock,
   ExternalLink,
+  EyeOff,
   Heart,
+  User,
 } from 'lucide-react';
 
 const CLAVE_WHATSAPP_CHECKOUT_STORAGE = 'tinkay_checkout_whatsapp_v1';
@@ -228,11 +235,26 @@ export function ModalCheckoutTinkay() {
 
   useEffect(() => {
     if (!checkoutAbierto || !hoyEcuadorYmd) return;
-    const f = String(entregaUnificada.fechaEntrega || '').trim().slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(f) || f < hoyEcuadorYmd) {
-      actualizarEntregaUnificada({ fechaEntrega: hoyEcuadorYmd });
+    const val = validarFechaYHorarioEntrega(
+      configLogistica,
+      entregaUnificada.fechaEntrega,
+      entregaUnificada.franjaHoraria
+    );
+    if (!val.valida) {
+      const primera = obtenerPrimeraFechaEntregaDisponible(configLogistica);
+      actualizarEntregaUnificada({
+        fechaEntrega: primera.fecha,
+        franjaHoraria: primera.franjaSugerida as FranjaHoraria,
+      });
     }
-  }, [checkoutAbierto, hoyEcuadorYmd, entregaUnificada.fechaEntrega, actualizarEntregaUnificada]);
+  }, [
+    checkoutAbierto,
+    hoyEcuadorYmd,
+    configLogistica,
+    entregaUnificada.fechaEntrega,
+    entregaUnificada.franjaHoraria,
+    actualizarEntregaUnificada,
+  ]);
 
   const horariosFechaActiva = useMemo(
     () => resolverHorariosRepartoParaFecha(configLogistica, entregaUnificada.fechaEntrega),
@@ -318,6 +340,8 @@ export function ModalCheckoutTinkay() {
     destinatarioTelefono?: string;
     direccionEntrega?: string;
     referenciaEntrega?: string;
+    instruccionesEntrega?: string;
+    envioAnonimo?: boolean;
     esTransferencia?: boolean;
     estadoEtiqueta?: string;
     metodoPagoEtiqueta?: string;
@@ -344,6 +368,24 @@ export function ModalCheckoutTinkay() {
   } | null>(null);
   const [descargandoPdfPedido, setDescargandoPdfPedido] = useState<boolean>(false);
   const [errorPdfPedido, setErrorPdfPedido] = useState<string | null>(null);
+  const [postPagoEntrega, setPostPagoEntrega] = useState<{
+    fechaEntrega: string;
+    franjaHoraria: string;
+    destinatarioNombre: string;
+    destinatarioTelefono: string;
+    instruccionesEntrega: string;
+    envioAnonimo: boolean;
+  }>({
+    fechaEntrega: '',
+    franjaHoraria: '',
+    destinatarioNombre: '',
+    destinatarioTelefono: '',
+    instruccionesEntrega: '',
+    envioAnonimo: false,
+  });
+  const [guardandoPostPago, setGuardandoPostPago] = useState<boolean>(false);
+  const [avisoPostPagoOk, setAvisoPostPagoOk] = useState<string | null>(null);
+  const [errorPostPago, setErrorPostPago] = useState<string | null>(null);
   const contenedorModalRef = useRef<HTMLDivElement | null>(null);
   const [emisorNegocio, setEmisorNegocio] = useState<ConfiguracionEmisorSri>(() =>
     obtenerEmisorDefectoPorNegocio('tinkay')
@@ -678,6 +720,25 @@ export function ModalCheckoutTinkay() {
     if (paso === 'exito' && contenedorModalRef.current) {
       contenedorModalRef.current.scrollTop = 0;
     }
+    if (paso === 'exito' && resumenExito) {
+      const valIni = validarFechaYHorarioEntrega(
+        configLogistica,
+        resumenExito.fechaEntrega,
+        resumenExito.horarioEntrega
+      );
+      setPostPagoEntrega({
+        fechaEntrega: valIni.fechaNormalizada,
+        franjaHoraria: valIni.franjaNormalizada,
+        destinatarioNombre: resumenExito.destinatarioNombre || '',
+        destinatarioTelefono: resumenExito.destinatarioTelefono || '',
+        instruccionesEntrega:
+          resumenExito.instruccionesEntrega || resumenExito.referenciaEntrega || '',
+        envioAnonimo: Boolean(resumenExito.envioAnonimo),
+      });
+      setAvisoPostPagoOk(null);
+      setErrorPostPago(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paso]);
 
   useEffect(() => {
@@ -900,6 +961,16 @@ export function ModalCheckoutTinkay() {
     if (pasoObjetivo === 2) {
       if (!esRetiroEnTienda && modalidadEntrega === 'unificada' && entregaUnificada.dentroCobertura === false) {
         return 'La ubicación seleccionada está fuera de nuestra cobertura de entrega.';
+      }
+      if (modalidadEntrega === 'unificada') {
+        const valFecha = validarFechaYHorarioEntrega(
+          configLogistica,
+          entregaUnificada.fechaEntrega,
+          entregaUnificada.franjaHoraria
+        );
+        if (!valFecha.valida) {
+          return valFecha.motivo || 'Selecciona una fecha y horario de entrega disponibles.';
+        }
       }
       return null;
     }
@@ -1267,6 +1338,9 @@ export function ModalCheckoutTinkay() {
         destinatarioTelefono: resumenExito.destinatarioTelefono || null,
         direccionEntrega: resumenExito.direccionEntrega || null,
         referenciaEntrega: resumenExito.referenciaEntrega || null,
+        instruccionesEntrega:
+          resumenExito.instruccionesEntrega || resumenExito.referenciaEntrega || null,
+        envioAnonimo: Boolean(resumenExito.envioAnonimo),
         fechaEntrega: resumenExito.fechaEntrega || null,
         horarioEntrega: resumenExito.horarioEntrega || null,
         items: (resumenExito.itemsComprados || []).map((it) => ({
@@ -1310,6 +1384,95 @@ export function ModalCheckoutTinkay() {
       }
     } finally {
       setDescargandoPdfPedido(false);
+    }
+  };
+
+  const horariosPostPago = useMemo(
+    () => resolverHorariosRepartoParaFecha(configLogistica, postPagoEntrega.fechaEntrega),
+    [configLogistica, postPagoEntrega.fechaEntrega]
+  );
+
+  const handleGuardarDatosPostPago = async () => {
+    if (!resumenExito || guardandoPostPago) return;
+    setErrorPostPago(null);
+    setAvisoPostPagoOk(null);
+
+    const val = validarFechaYHorarioEntrega(
+      configLogistica,
+      postPagoEntrega.fechaEntrega,
+      postPagoEntrega.franjaHoraria
+    );
+    if (!val.valida) {
+      setErrorPostPago(val.motivo || 'Selecciona una fecha y rango de horario disponibles.');
+      if (val.fechaSugerida && val.franjaSugerida) {
+        setPostPagoEntrega((prev) => ({
+          ...prev,
+          fechaEntrega: val.fechaSugerida!,
+          franjaHoraria: val.franjaSugerida!,
+        }));
+      }
+      return;
+    }
+
+    if (!resumenExito.tokenEdicionTarjeta) {
+      setResumenExito((prev) =>
+        prev
+          ? {
+              ...prev,
+              fechaEntrega: val.fechaNormalizada,
+              horarioEntrega: val.franjaNormalizada,
+              destinatarioNombre: postPagoEntrega.destinatarioNombre.trim() || prev.destinatarioNombre,
+              destinatarioTelefono:
+                postPagoEntrega.destinatarioTelefono.trim() || prev.destinatarioTelefono,
+              instruccionesEntrega: postPagoEntrega.instruccionesEntrega.trim() || undefined,
+              referenciaEntrega:
+                postPagoEntrega.instruccionesEntrega.trim() || prev.referenciaEntrega,
+              envioAnonimo: postPagoEntrega.envioAnonimo,
+            }
+          : prev
+      );
+      setAvisoPostPagoOk('Datos de entrega actualizados en tu comprobante.');
+      return;
+    }
+
+    setGuardandoPostPago(true);
+    try {
+      const res = await actualizarDatosEntregaPostPagoAction({
+        tokenEdicion: resumenExito.tokenEdicionTarjeta,
+        negocio: 'tinkay',
+        fechaEntrega: val.fechaNormalizada,
+        franjaHoraria: val.franjaNormalizada,
+        destinatarioNombre: postPagoEntrega.destinatarioNombre.trim(),
+        destinatarioTelefono: postPagoEntrega.destinatarioTelefono.trim(),
+        instruccionesEntrega: postPagoEntrega.instruccionesEntrega.trim(),
+        envioAnonimo: postPagoEntrega.envioAnonimo,
+      });
+      if (!res.ok) {
+        setErrorPostPago(res.error || 'No se pudieron guardar los datos de entrega.');
+        return;
+      }
+      setResumenExito((prev) =>
+        prev
+          ? {
+              ...prev,
+              fechaEntrega: res.fechaNormalizada || val.fechaNormalizada,
+              horarioEntrega: res.franjaNormalizada || val.franjaNormalizada,
+              destinatarioNombre:
+                postPagoEntrega.destinatarioNombre.trim() || prev.destinatarioNombre,
+              destinatarioTelefono:
+                postPagoEntrega.destinatarioTelefono.trim() || prev.destinatarioTelefono,
+              instruccionesEntrega: postPagoEntrega.instruccionesEntrega.trim() || undefined,
+              referenciaEntrega:
+                postPagoEntrega.instruccionesEntrega.trim() || prev.referenciaEntrega,
+              envioAnonimo: postPagoEntrega.envioAnonimo,
+            }
+          : prev
+      );
+      setAvisoPostPagoOk('Datos de entrega y destinatario guardados.');
+    } catch {
+      setErrorPostPago('No se pudieron guardar los datos de entrega en este momento.');
+    } finally {
+      setGuardandoPostPago(false);
     }
   };
 
@@ -1537,6 +1700,408 @@ export function ModalCheckoutTinkay() {
                   )}
                 </div>
               </div>
+            </div>
+
+            {/* Cierre post-pago: 2 partes (1. Fecha/Horario + Política, 2. Quien recibe + Anonimato) */}
+            <div
+              style={{
+                width: '100%',
+                background: '#FFFFFF',
+                border: '1px solid #E2DDD3',
+                borderRadius: '14px',
+                padding: '14px',
+                textAlign: 'left',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '12px',
+              }}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                <strong style={{ fontSize: '0.88rem', color: '#1F1C19' }}>
+                  Confirma tu entrega y quien recibe
+                </strong>
+                <span style={{ fontSize: '0.73rem', color: '#6B655E', lineHeight: 1.4 }}>
+                  Tu orden ya quedó registrada hoy. Completa o ajusta estos 2 puntos antes de preparar tu arreglo:
+                </span>
+              </div>
+
+              {/* Parte 1: Fecha / Horario de entrega + Política */}
+              <div
+                style={{
+                  background: '#FAF8F5',
+                  border: '1px solid #EAE5DC',
+                  borderRadius: '11px',
+                  padding: '11px 12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '6px',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      fontSize: '0.77rem',
+                      fontWeight: 800,
+                      color: '#2D4734',
+                    }}
+                  >
+                    <Calendar size={14} />
+                    <span>1. Fecha y horario de entrega</span>
+                  </span>
+                  <Link
+                    href="/politicas-entrega"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      color: '#2D4734',
+                      textDecoration: 'underline',
+                    }}
+                  >
+                    Política de horarios ↗
+                  </Link>
+                </div>
+
+                <div className="grid-form-responsive-2col" style={{ gap: '8px' }}>
+                  <div>
+                    <label
+                      style={{
+                        display: 'block',
+                        fontSize: '0.7rem',
+                        fontWeight: 700,
+                        color: '#57524C',
+                        marginBottom: '3px',
+                      }}
+                    >
+                      Fecha de entrega
+                    </label>
+                    <input
+                      type="date"
+                      min={hoyEcuadorYmd}
+                      value={postPagoEntrega.fechaEntrega}
+                      onChange={(e) => {
+                        const nuevaFecha = e.target.value;
+                        const hNueva = resolverHorariosRepartoParaFecha(configLogistica, nuevaFecha);
+                        setAvisoPostPagoOk(null);
+                        setErrorPostPago(null);
+                        setPostPagoEntrega((prev) => ({
+                          ...prev,
+                          fechaEntrega: nuevaFecha,
+                          franjaHoraria: hNueva.franjas.some((f) => f.etiqueta === prev.franjaHoraria)
+                            ? prev.franjaHoraria
+                            : hNueva.franjas[0]?.etiqueta || prev.franjaHoraria,
+                        }));
+                      }}
+                      className="input-checkout"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      style={{
+                        display: 'block',
+                        fontSize: '0.7rem',
+                        fontWeight: 700,
+                        color: '#57524C',
+                        marginBottom: '3px',
+                      }}
+                    >
+                      Rango horario
+                    </label>
+                    <SelectConBuscador
+                      value={postPagoEntrega.franjaHoraria}
+                      disabled={horariosPostPago.cerradoTotal || horariosPostPago.franjas.length === 0}
+                      onChange={(e) => {
+                        setAvisoPostPagoOk(null);
+                        setErrorPostPago(null);
+                        setPostPagoEntrega((prev) => ({
+                          ...prev,
+                          franjaHoraria: e.target.value,
+                        }));
+                      }}
+                      className="input-checkout"
+                    >
+                      {horariosPostPago.franjas.map((franja) => (
+                        <option key={franja.id} value={franja.etiqueta}>
+                          {franja.etiqueta}
+                        </option>
+                      ))}
+                    </SelectConBuscador>
+                  </div>
+                </div>
+
+                {(horariosPostPago.cerradoTotal || horariosPostPago.franjas.length === 0) && (
+                  <div
+                    style={{
+                      fontSize: '0.73rem',
+                      color: '#92400E',
+                      background: '#FEF3C7',
+                      border: '1px solid #FDE68A',
+                      borderRadius: '8px',
+                      padding: '6px 9px',
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    {horariosPostPago.cerradoTotal
+                      ? horariosPostPago.notaCliente ||
+                        'Sin despachos en esta fecha. Selecciona otro día.'
+                      : `El corte para entregas hoy es ${horariosPostPago.horaCorteMismoDia}. Selecciona a partir de mañana.`}
+                  </div>
+                )}
+
+                {horariosPostPago.esFechaEspecial && horariosPostPago.notaCliente && !horariosPostPago.cerradoTotal && (
+                  <div
+                    style={{
+                      fontSize: '0.72rem',
+                      color: '#78350F',
+                      background: '#FFFBEB',
+                      border: '1px solid #FDE68A',
+                      borderRadius: '8px',
+                      padding: '6px 9px',
+                    }}
+                  >
+                    <strong>{horariosPostPago.nombreFechaEspecial}:</strong>{' '}
+                    {horariosPostPago.notaCliente}
+                  </div>
+                )}
+              </div>
+
+              {/* Parte 2: Datos de quien recibe + Privacidad / Anonimato */}
+              <div
+                style={{
+                  background: '#FDF4F7',
+                  border: '1px solid #ECCCD8',
+                  borderRadius: '11px',
+                  padding: '11px 12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                }}
+              >
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    fontSize: '0.77rem',
+                    fontWeight: 800,
+                    color: '#9D3B63',
+                  }}
+                >
+                  <User size={14} />
+                  <span>2. Datos de quien recibe y privacidad</span>
+                </span>
+
+                <div className="grid-form-responsive-2col" style={{ gap: '8px' }}>
+                  <input
+                    type="text"
+                    placeholder="Nombre de quien recibe"
+                    value={postPagoEntrega.destinatarioNombre}
+                    onChange={(e) => {
+                      setAvisoPostPagoOk(null);
+                      setPostPagoEntrega((prev) => ({
+                        ...prev,
+                        destinatarioNombre: e.target.value,
+                      }));
+                    }}
+                    className="input-checkout"
+                  />
+                  <input
+                    type="tel"
+                    placeholder="Teléfono / WhatsApp de quien recibe"
+                    value={postPagoEntrega.destinatarioTelefono}
+                    onChange={(e) => {
+                      setAvisoPostPagoOk(null);
+                      setPostPagoEntrega((prev) => ({
+                        ...prev,
+                        destinatarioTelefono: e.target.value,
+                      }));
+                    }}
+                    className="input-checkout"
+                  />
+                </div>
+
+                <textarea
+                  rows={2}
+                  placeholder="Instrucciones adicionales (ej. llamar al llegar, dejar en recepción, edificio/piso...)"
+                  value={postPagoEntrega.instruccionesEntrega}
+                  onChange={(e) => {
+                    setAvisoPostPagoOk(null);
+                    setPostPagoEntrega((prev) => ({
+                      ...prev,
+                      instruccionesEntrega: e.target.value,
+                    }));
+                  }}
+                  className="input-checkout"
+                  style={{ resize: 'vertical', minHeight: '52px', fontFamily: 'inherit' }}
+                />
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                  <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#4B3A41' }}>
+                    ¿El detalle es anónimo o podemos indicar quién envía?
+                  </span>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                      gap: '7px',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAvisoPostPagoOk(null);
+                        setPostPagoEntrega((prev) => ({ ...prev, envioAnonimo: false }));
+                      }}
+                      title="Autorizar indicar tu nombre si quien recibe pregunta"
+                      aria-label="Indicar remitente"
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'flex-start',
+                        gap: '2px',
+                        padding: '8px 10px',
+                        borderRadius: '9px',
+                        border: !postPagoEntrega.envioAnonimo
+                          ? '1.5px solid #2D4734'
+                          : '1px solid #DFC6D0',
+                        background: !postPagoEntrega.envioAnonimo ? '#ECF7F0' : '#FFFFFF',
+                        color: '#1F1C19',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                      }}
+                    >
+                      <strong style={{ fontSize: '0.75rem', color: '#2D4734' }}>
+                        Indicar remitente
+                      </strong>
+                      <span style={{ fontSize: '0.68rem', color: '#57524C', lineHeight: 1.3 }}>
+                        Pueden decir quién envía si preguntan
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAvisoPostPagoOk(null);
+                        setPostPagoEntrega((prev) => ({ ...prev, envioAnonimo: true }));
+                      }}
+                      title="Envío anónimo: no dar información de quién envía el presente"
+                      aria-label="Envío anónimo"
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'flex-start',
+                        gap: '2px',
+                        padding: '8px 10px',
+                        borderRadius: '9px',
+                        border: postPagoEntrega.envioAnonimo
+                          ? '1.5px solid #9D3B63'
+                          : '1px solid #DFC6D0',
+                        background: postPagoEntrega.envioAnonimo ? '#FCE7F0' : '#FFFFFF',
+                        color: '#1F1C19',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                      }}
+                    >
+                      <strong
+                        style={{
+                          fontSize: '0.75rem',
+                          color: '#9D3B63',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                        }}
+                      >
+                        <EyeOff size={12} />
+                        <span>Envío anónimo</span>
+                      </strong>
+                      <span style={{ fontSize: '0.68rem', color: '#57524C', lineHeight: 1.3 }}>
+                        No revelar datos de quién envía
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {errorPostPago && (
+                <div
+                  role="alert"
+                  style={{
+                    fontSize: '0.75rem',
+                    color: '#B91C1C',
+                    background: '#FEF2F2',
+                    border: '1px solid #FECACA',
+                    borderRadius: '8px',
+                    padding: '7px 10px',
+                    fontWeight: 600,
+                  }}
+                >
+                  {errorPostPago}
+                </div>
+              )}
+
+              {avisoPostPagoOk && (
+                <div
+                  role="status"
+                  style={{
+                    fontSize: '0.75rem',
+                    color: '#166534',
+                    background: '#DCFCE7',
+                    border: '1px solid #86EFAC',
+                    borderRadius: '8px',
+                    padding: '7px 10px',
+                    fontWeight: 700,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <Check size={14} />
+                  <span>{avisoPostPagoOk}</span>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleGuardarDatosPostPago}
+                disabled={guardandoPostPago}
+                title="Guardar fecha, horario, destinatario y preferencia de anonimato"
+                aria-label="Guardar entrega"
+                style={{
+                  width: '100%',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '7px',
+                  padding: '10px 14px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  background: '#2D4734',
+                  color: '#FFFFFF',
+                  fontWeight: 700,
+                  fontSize: '0.84rem',
+                  cursor: guardandoPostPago ? 'wait' : 'pointer',
+                  opacity: guardandoPostPago ? 0.8 : 1,
+                }}
+              >
+                {guardandoPostPago ? (
+                  <Loader2 size={15} style={{ animation: 'spin 0.8s linear infinite' }} />
+                ) : (
+                  <Clock size={15} />
+                )}
+                <span>{guardandoPostPago ? 'Guardando...' : 'Guardar entrega'}</span>
+              </button>
             </div>
 
             {/* Acción principal: Descargar comprobante PDF completo */}
@@ -2546,47 +3111,126 @@ export function ModalCheckoutTinkay() {
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         {tieneUbicacionDomicilioConfirmada && !mostrarMapaEntrega ? (
-                          <div
-                            style={{
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              alignItems: 'center',
-                              gap: '8px',
-                              padding: '8px 10px',
-                              borderRadius: '9px',
-                              background: '#FFFFFF',
-                              border: '1px solid #CBD5E1',
-                              fontSize: '0.78rem',
-                            }}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <MapPin size={15} color="#166534" />
-                              <span>
-                                <strong>
-                                  {entregaUnificada.zonaDetectadaNombre ||
-                                    entregaUnificada.direccion ||
-                                    'Ubicación seleccionada'}
-                                </strong>{' '}
-                                · {totalFlete === 0 ? 'Envío Gratis' : `Envío $${totalFlete.toFixed(2)}`}
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setMostrarMapaEntrega(true)}
-                              title="Cambiar punto GPS o dirección de entrega"
-                              aria-label="Cambiar Ubicación"
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                            <div
                               style={{
-                                padding: '4px 9px',
-                                borderRadius: '6px',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: '8px',
+                                padding: '8px 10px',
+                                borderRadius: '9px',
+                                background: '#FFFFFF',
                                 border: '1px solid #CBD5E1',
-                                background: '#F8FAFC',
-                                fontSize: '0.73rem',
-                                fontWeight: 700,
-                                cursor: 'pointer',
+                                fontSize: '0.78rem',
                               }}
                             >
-                              Cambiar
-                            </button>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <MapPin size={15} color="#166534" />
+                                <span>
+                                  <strong>
+                                    {entregaUnificada.zonaDetectadaNombre ||
+                                      entregaUnificada.direccion ||
+                                      'Ubicación seleccionada'}
+                                  </strong>{' '}
+                                  · {totalFlete === 0 ? 'Envío Gratis' : `Envío $${totalFlete.toFixed(2)}`}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setMostrarMapaEntrega(true)}
+                                title="Cambiar punto GPS o dirección de entrega"
+                                aria-label="Cambiar Ubicación"
+                                style={{
+                                  padding: '4px 9px',
+                                  borderRadius: '6px',
+                                  border: '1px solid #CBD5E1',
+                                  background: '#F8FAFC',
+                                  fontSize: '0.73rem',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                Cambiar
+                              </button>
+                            </div>
+                            <div className="grid-form-responsive-2col" style={{ gap: '8px' }}>
+                              <div>
+                                <label
+                                  style={{
+                                    display: 'block',
+                                    fontSize: '0.72rem',
+                                    fontWeight: 700,
+                                    color: '#475569',
+                                    marginBottom: '3px',
+                                  }}
+                                >
+                                  Fecha de entrega
+                                </label>
+                                <input
+                                  type="date"
+                                  min={hoyEcuadorYmd}
+                                  value={entregaUnificada.fechaEntrega}
+                                  onChange={(e) => {
+                                    setErrorPago(null);
+                                    actualizarEntregaUnificada({ fechaEntrega: e.target.value });
+                                  }}
+                                  className="input-checkout"
+                                />
+                              </div>
+                              <div>
+                                <label
+                                  style={{
+                                    display: 'block',
+                                    fontSize: '0.72rem',
+                                    fontWeight: 700,
+                                    color: '#475569',
+                                    marginBottom: '3px',
+                                  }}
+                                >
+                                  Rango de Horario
+                                </label>
+                                <SelectConBuscador
+                                  value={entregaUnificada.franjaHoraria}
+                                  disabled={
+                                    horariosFechaActiva.cerradoTotal ||
+                                    horariosFechaActiva.franjas.length === 0
+                                  }
+                                  onChange={(e) =>
+                                    actualizarEntregaUnificada({
+                                      franjaHoraria: e.target.value as FranjaHoraria,
+                                    })
+                                  }
+                                  className="input-checkout"
+                                >
+                                  {franjasOpcionesActivas.map((franja) => (
+                                    <option key={franja.id} value={franja.etiqueta}>
+                                      {franja.etiqueta}
+                                    </option>
+                                  ))}
+                                </SelectConBuscador>
+                              </div>
+                            </div>
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'flex-end',
+                              }}
+                            >
+                              <Link
+                                href="/politicas-entrega"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{
+                                  fontSize: '0.72rem',
+                                  fontWeight: 700,
+                                  color: '#2D4734',
+                                  textDecoration: 'underline',
+                                }}
+                              >
+                                Ver política de horarios y entregas ↗
+                              </Link>
+                            </div>
                           </div>
                         ) : (
                           <div

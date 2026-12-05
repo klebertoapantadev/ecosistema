@@ -18,7 +18,9 @@ import {
   crearConfiguracionLogisticaPorDefecto,
   ZONA_ECONOMICA_SUR_VALLE_TINKAY,
   normalizarHorariosReparto,
+  obtenerPrimeraFechaEntregaDisponible,
   resolverHorariosRepartoParaFecha,
+  validarFechaYHorarioEntrega,
   type ConfiguracionHorariosReparto,
   type FechaEspecialReparto,
   type ResultadoHorariosRepartoFecha,
@@ -977,6 +979,8 @@ export interface PedidoTiendaRegistrado {
     destinatarioTelefono: string;
     direccion: string;
     referencia: string;
+    instruccionesEntrega?: string;
+    envioAnonimo?: boolean;
     fechaEntrega: string;
     franjaHoraria: string;
     horaExacta?: string;
@@ -1320,7 +1324,7 @@ export async function registrarPedidoTiendaAction(
     }
   }
 
-  const logisticaPrincipal =
+  const logisticaBase =
     entrada.modalidadEntrega === "unificada"
       ? enriquecerDestinoConAuditoriaInterna(
           entregaUnificadaConGeo,
@@ -1357,6 +1361,22 @@ export async function registrarPedidoTiendaAction(
             )
             .join(" | "),
         };
+
+  // Control estricto de fecha de entrega (independiente de la fecha de creación/pago de la orden):
+  // jamás guardar fechas pasadas, días cerrados o franjas ya vencidas hoy en Ecuador.
+  const validacionFechaEntrega = validarFechaYHorarioEntrega(
+    config,
+    logisticaBase.fecha_entrega,
+    logisticaBase.franja_horaria === "multidestino" ? undefined : logisticaBase.franja_horaria
+  );
+  const logisticaPrincipal = {
+    ...logisticaBase,
+    fecha_entrega: validacionFechaEntrega.fechaNormalizada,
+    franja_horaria:
+      logisticaBase.franja_horaria === "multidestino"
+        ? "multidestino"
+        : validacionFechaEntrega.franjaNormalizada,
+  };
 
   const metodoPagoNorm = entrada.metodoPago.trim().toLowerCase();
   const estadoInicial =
@@ -2380,6 +2400,12 @@ export async function obtenerPedidosTiendaAction(
         destinatarioTelefono: String(log.destinatario_telefono || contacto.telefono || ""),
         direccion: String(log.direccion || ""),
         referencia: String(log.referencia || ""),
+        instruccionesEntrega: log.instrucciones_entrega
+          ? String(log.instrucciones_entrega)
+          : log.referencia
+          ? String(log.referencia)
+          : undefined,
+        envioAnonimo: Boolean(log.envio_anonimo),
         fechaEntrega: String(log.fecha_entrega || ""),
         franjaHoraria: String(log.franja_horaria || ""),
         horaExacta: log.hora_exacta ? String(log.hora_exacta) : undefined,
@@ -3769,6 +3795,8 @@ export interface ProformaEventoPublica {
     modalidad?: string;
     destinatarioNombre?: string;
     destinatarioTelefono?: string;
+    instruccionesEntrega?: string;
+    envioAnonimo?: boolean;
     fechaEntrega?: string;
     franjaHoraria?: string;
     horaExacta?: string;
@@ -4638,6 +4666,12 @@ function mapearProformaPublicaDesdeFila(f: any, itemsTabla: any[] = []): Proform
       modalidad: det.modalidad_entrega ? String(det.modalidad_entrega) : undefined,
       destinatarioNombre: log.destinatario_nombre ? String(log.destinatario_nombre) : undefined,
       destinatarioTelefono: log.destinatario_telefono ? String(log.destinatario_telefono) : undefined,
+      instruccionesEntrega: log.instrucciones_entrega
+        ? String(log.instrucciones_entrega)
+        : log.referencia
+        ? String(log.referencia)
+        : undefined,
+      envioAnonimo: Boolean(log.envio_anonimo),
       fechaEntrega: log.fecha_entrega ? String(log.fecha_entrega) : undefined,
       franjaHoraria: log.franja_horaria ? String(log.franja_horaria) : undefined,
       horaExacta: log.hora_exacta ? String(log.hora_exacta) : undefined,
@@ -6032,6 +6066,8 @@ export interface ExpedientePedidoClienteCompleto {
     destinatarioTelefono: string;
     direccion: string;
     referencia?: string;
+    instruccionesEntrega?: string;
+    envioAnonimo?: boolean;
     zonaDetectada?: string;
     distanciaVialKm?: number;
     fechaEntrega?: string;
@@ -6657,6 +6693,11 @@ export async function obtenerExpedientePedidosClienteAction(
           primerDestino?.referencia || log.referencia
             ? String(primerDestino?.referencia || log.referencia)
             : undefined,
+        instruccionesEntrega:
+          log.instrucciones_entrega || primerDestino?.referencia || log.referencia
+            ? String(log.instrucciones_entrega || primerDestino?.referencia || log.referencia)
+            : undefined,
+        envioAnonimo: Boolean(log.envio_anonimo),
         zonaDetectada:
           primerDestino?.zona_detectada || log.zona_detectada
             ? String(primerDestino?.zona_detectada || log.zona_detectada)

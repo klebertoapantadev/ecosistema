@@ -3,7 +3,9 @@ import {
   construirDetalleDireccionDesdeNominatim,
   cotizarEnvioDomicilio,
   crearConfiguracionLogisticaPorDefecto,
+  obtenerPrimeraFechaEntregaDisponible,
   resolverHorariosRepartoParaFecha,
+  validarFechaYHorarioEntrega,
   ZONA_ECONOMICA_SUR_VALLE_TINKAY,
   extraerCoordenadasDeTextoOUrl,
   puntoEnPoligono,
@@ -412,6 +414,29 @@ describe("horarios de reparto por defecto y calendario de fechas especiales", ()
     });
     // Con antelación de 60 min, A (fin 13:00) ya venció; quedan B y C
     expect(r.franjas.map((f) => f.codigo)).toEqual(["B", "C"]);
+  });
+
+  it("controla estrictamente fechas pasadas, hora de corte mismo día y días cerrados", () => {
+    const ahora = { fecha: "2026-12-05", hora: "18:10" }; // Después del corte 17:00
+
+    const pasada = validarFechaYHorarioEntrega(config, "2026-11-19", "A) 09:00 - 13:00", ahora);
+    expect(pasada.valida).toBe(false);
+    expect(pasada.fechaSugerida).toBe("2026-12-06");
+
+    const hoyTarde = validarFechaYHorarioEntrega(config, "2026-12-05", "C) 17:00 - 20:00", ahora);
+    expect(hoyTarde.valida).toBe(false);
+    expect(hoyTarde.fechaSugerida).toBe("2026-12-06");
+
+    const primera = obtenerPrimeraFechaEntregaDisponible(config, ahora);
+    expect(primera.fecha).toBe("2026-12-06");
+    expect(primera.franjaSugerida).toBe("A) 09:00 - 13:00");
+
+    const futuraOk = validarFechaYHorarioEntrega(config, "2026-12-06", "B) 13:00 - 17:00", ahora);
+    expect(futuraOk.valida).toBe(true);
+    expect(futuraOk.franjaNormalizada).toBe("B) 13:00 - 17:00");
+
+    const svExacta = validarFechaYHorarioEntrega(config, "2027-02-14", "hora_exacta", ahora);
+    expect(svExacta.valida).toBe(false);
   });
 });
 

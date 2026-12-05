@@ -1959,6 +1959,12 @@ export function resolverHorariosRepartoParaFecha(
     const soloActivas = lista.filter((f) => f.activo !== false);
     if (fecha !== reloj.fecha) return soloActivas;
     const minAhora = minutosDesdeHHMM(reloj.hora);
+    const minCorte = horarios.horaCorteMismoDia
+      ? minutosDesdeHHMM(horarios.horaCorteMismoDia)
+      : 24 * 60;
+    if (minCorte > 0 && minAhora > minCorte) {
+      return [];
+    }
     const antelacion = horarios.antelacionMinimaMinutos ?? 60;
     return soloActivas.filter((f) => minutosDesdeHHMM(f.horaFin) - antelacion > minAhora);
   };
@@ -1991,6 +1997,173 @@ export function resolverHorariosRepartoParaFecha(
     horaCorteMismoDia: horarios.horaCorteMismoDia,
     notaCliente: null,
     franjas: filtrarSiEsHoy(horarios.franjasDefecto),
+  };
+}
+
+function sumarDiasFechaIso(fechaIso: string, dias: number): string {
+  const [y, m, d] = fechaIso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1, (d || 1) + dias));
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Devuelve la primera fecha YYYY-MM-DD (hora Ecuador) con despacho activo y
+ * al menos una franja disponible según los horarios configurados del comercio.
+ */
+export function obtenerPrimeraFechaEntregaDisponible(
+  config: ConfiguracionLogisticaNegocio,
+  ahoraEcuador?: { fecha: string; hora: string }
+): { fecha: string; franjaSugerida: string } {
+  const reloj = ahoraEcuador ?? obtenerFechaHoraEcuador();
+  for (let offset = 0; offset <= 14; offset += 1) {
+    const candidata = sumarDiasFechaIso(reloj.fecha, offset);
+    const res = resolverHorariosRepartoParaFecha(config, candidata, reloj);
+    if (!res.cerradoTotal && res.franjas.length > 0) {
+      return {
+        fecha: candidata,
+        franjaSugerida: res.franjas[0]!.etiqueta,
+      };
+    }
+  }
+  const manana = sumarDiasFechaIso(reloj.fecha, 1);
+  const horarios = normalizarHorariosReparto(config.horariosReparto);
+  return {
+    fecha: manana,
+    franjaSugerida: horarios.franjasDefecto[0]?.etiqueta ?? "A) 09:00 - 13:00",
+  };
+}
+
+export interface ResultadoValidacionFechaEntrega {
+  valida: boolean;
+  fechaNormalizada: string;
+  franjaNormalizada: string;
+  motivo?: string;
+  fechaSugerida?: string;
+  franjaSugerida?: string;
+  horariosFecha: ResultadoHorariosRepartoFecha;
+}
+
+/**
+ * Controla estrictamente la fecha y el rango horario de entrega (independiente de la
+ * fecha de creación/pago de la orden): bloquea fechas pasadas, fechas cerradas,
+ * solicitudes del mismo día fuera de corte y rangos no vigentes.
+ */
+export function validarFechaYHorarioEntrega(
+  config: ConfiguracionLogisticaNegocio,
+  fechaIso: string | null | undefined,
+  franjaHoraria?: string | null,
+  ahoraEcuador?: { fecha: string; hora: string }
+): ResultadoValidacionFechaEntrega {
+  const reloj = ahoraEcuador ?? obtenerFechaHoraEcuador();
+  const limpia = String(fechaIso ?? "").trim().slice(0, 10);
+  const sugerida = obtenerPrimeraFechaEntregaDisponible(config, reloj);
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(limpia)) {
+    const horariosSug = resolverHorariosRepartoParaFecha(config, sugerida.fecha, reloj);
+    return {
+      valida: false,
+      fechaNormalizada: sugerida.fecha,
+      franjaNormalizada: sugerida.franjaSugerida,
+      motivo: "Selecciona una fecha de entrega válida.",
+      fechaSugerida: sugerida.fecha,
+      franjaSugerida: sugerida.franjaSugerida,
+      horariosFecha: horariosSug,
+    };
+  }
+
+  if (limpia < reloj.fecha) {
+    const horariosSug = resolverHorariosRepartoParaFecha(config, sugerida.fecha, reloj);
+    return {
+      valida: false,
+      fechaNormalizada: sugerida.fecha,
+      franjaNormalizada: sugerida.franjaSugerida,
+      motivo: `La fecha de entrega (${limpia}) ya pasó. Selecciona hoy (${reloj.fecha}) o una fecha futura.`,
+      fechaSugerida: sugerida.fecha,
+      franjaSugerida: sugerida.franjaSugerida,
+      horariosFecha: horariosSug,
+    };
+  }
+
+  const horariosFecha = resolverHorariosRepartoParaFecha(config, limpia, reloj);
+  if (horariosFecha.cerradoTotal) {
+    return {
+      valida: false,
+      fechaNormalizada: sugerida.fecha,
+      franjaNormalizada: sugerida.franjaSugerida,
+      motivo:
+        horariosFecha.notaCliente ||
+        `No realizamos entregas el ${limpia}${
+          horariosFecha.nombreFechaEspecial ? ` (${horariosFecha.nombreFechaEspecial})` : ""
+        }. Elige otra fecha disponible.`,
+      fechaSugerida: sugerida.fecha,
+      franjaSugerida: sugerida.franjaSugerida,
+      horariosFecha,
+    };
+  }
+
+  if (horariosFecha.franjas.length === 0) {
+    return {
+      valida: false,
+      fechaNormalizada: sugerida.fecha,
+      franjaNormalizada: sugerida.franjaSugerida,
+      motivo:
+        limpia === reloj.fecha
+          ? `Para entregas el mismo día el corte es a las ${horariosFecha.horaCorteMismoDia} (hora Ecuador). Programa tu entrega a partir de ${sugerida.fecha}.`
+          : `No hay franjas horarias disponibles para el ${limpia}.`,
+      fechaSugerida: sugerida.fecha,
+      franjaSugerida: sugerida.franjaSugerida,
+      horariosFecha,
+    };
+  }
+
+  const franjaLimpia = String(franjaHoraria ?? "").trim();
+  const esHoraExacta = franjaLimpia.toLowerCase() === "hora_exacta";
+  if (esHoraExacta) {
+    if (!horariosFecha.permitirHoraExacta) {
+      return {
+        valida: false,
+        fechaNormalizada: limpia,
+        franjaNormalizada: horariosFecha.franjas[0]!.etiqueta,
+        motivo: `En ${horariosFecha.nombreFechaEspecial || limpia} trabajamos únicamente en rangos de entrega (sin hora exacta).`,
+        fechaSugerida: limpia,
+        franjaSugerida: horariosFecha.franjas[0]!.etiqueta,
+        horariosFecha,
+      };
+    }
+    return {
+      valida: true,
+      fechaNormalizada: limpia,
+      franjaNormalizada: "hora_exacta",
+      horariosFecha,
+    };
+  }
+
+  const etiquetasValidas = horariosFecha.franjas.map((f) => f.etiqueta);
+  const coincide =
+    franjaLimpia &&
+    etiquetasValidas.find(
+      (et) =>
+        et.toLowerCase() === franjaLimpia.toLowerCase() ||
+        et.toLowerCase().includes(franjaLimpia.toLowerCase())
+    );
+
+  if (!coincide && franjaLimpia) {
+    return {
+      valida: false,
+      fechaNormalizada: limpia,
+      franjaNormalizada: horariosFecha.franjas[0]!.etiqueta,
+      motivo: `El rango "${franjaLimpia}" ya no está disponible para el ${limpia}. Elige uno de los rangos habilitados.`,
+      fechaSugerida: limpia,
+      franjaSugerida: horariosFecha.franjas[0]!.etiqueta,
+      horariosFecha,
+    };
+  }
+
+  return {
+    valida: true,
+    fechaNormalizada: limpia,
+    franjaNormalizada: coincide || horariosFecha.franjas[0]!.etiqueta,
+    horariosFecha,
   };
 }
 

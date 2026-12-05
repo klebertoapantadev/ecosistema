@@ -4391,6 +4391,10 @@ function mapearTarjetaDesdeProformaRpc(
   negocio: string;
   tokenVista: string;
   destinatario: string;
+  destinatarioTelefono?: string;
+  instruccionesEntrega?: string;
+  envioAnonimo?: boolean;
+  retiroEnLocal?: boolean;
   remitente: string;
   dedicatoria: string;
   tipo: "DIPTICO" | "CONDOLENCIAS_PLANA" | "SOLO_DIGITAL";
@@ -4400,6 +4404,7 @@ function mapearTarjetaDesdeProformaRpc(
   musicaTitulo?: string | null;
   lyrics?: Array<{ tiempo?: number; texto: string }>;
   fechaEntrega?: string;
+  franjaHoraria?: string;
   estadoTaller?: string;
   bloqueadoEdicion: boolean;
   vistas?: number;
@@ -4445,6 +4450,10 @@ function mapearTarjetaDesdeProformaRpc(
       tar.token || f.token_aprobacion || f.prf_token_aprobacion || f.id || f.prf_id || tokenFallback
     ),
     destinatario: String(tar.para || dedObj?.para || log.destinatario_nombre || ""),
+    destinatarioTelefono: String(log.destinatario_telefono || ""),
+    instruccionesEntrega: String(log.instrucciones_entrega || log.referencia || ""),
+    envioAnonimo: Boolean(log.envio_anonimo),
+    retiroEnLocal: Boolean(log.retiro_en_local),
     remitente: String(tar.de || dedObj?.de || f.cliente_nombre || f.prf_cliente_nombre || ""),
     dedicatoria: String(tar.mensaje ?? dedObj?.mensaje ?? ""),
     tipo: tipoRes,
@@ -4454,6 +4463,7 @@ function mapearTarjetaDesdeProformaRpc(
     musicaTitulo: esCondol ? null : tar.musica_titulo || tar.musicaTitulo || null,
     lyrics: esCondol ? [] : Array.isArray(tar.lyrics) ? tar.lyrics : [],
     fechaEntrega: String(log.fecha_entrega || "").slice(0, 10),
+    franjaHoraria: String(log.franja_horaria || ""),
     estadoTaller: estadoPrf,
     bloqueadoEdicion: bloqueado,
     vistas: Number(meta.vistas_cliente ?? 0),
@@ -4698,6 +4708,10 @@ export async function obtenerTarjetaParaEdicionAction(tokenEdicion: string): Pro
     negocio: string;
     tokenVista: string;
     destinatario: string;
+    destinatarioTelefono?: string;
+    instruccionesEntrega?: string;
+    envioAnonimo?: boolean;
+    retiroEnLocal?: boolean;
     remitente: string;
     dedicatoria: string;
     tipo: "DIPTICO" | "CONDOLENCIAS_PLANA" | "SOLO_DIGITAL";
@@ -4707,6 +4721,7 @@ export async function obtenerTarjetaParaEdicionAction(tokenEdicion: string): Pro
     musicaTitulo?: string | null;
     lyrics?: Array<{ tiempo?: number; texto: string }>;
     fechaEntrega?: string;
+    franjaHoraria?: string;
     bloqueadoEdicion: boolean;
   };
   error?: string;
@@ -4751,6 +4766,41 @@ export async function obtenerTarjetaParaEdicionAction(tokenEdicion: string): Pro
         if (esCondolPedido) tipoRes = "CONDOLENCIAS_PLANA";
       }
       const esCondol = tipoRes === "CONDOLENCIAS_PLANA";
+      let franjaHorariaRes = String(dataPub.franjaHoraria || "");
+      let destinatarioTelefonoRes = String(dataPub.destinatarioTelefono || "");
+      let instruccionesEntregaRes = String(dataPub.instruccionesEntrega || "");
+      let envioAnonimoRes = Boolean(dataPub.envioAnonimo);
+      let retiroEnLocalRes = Boolean(dataPub.retiroEnLocal);
+
+      // Si el RPC remoto aún no incluye los campos logísticos extendidos, enriquecer desde proforma
+      if (dataPub.envioAnonimo === undefined || !franjaHorariaRes) {
+        try {
+          const resPrfExtra = await invocarRpcComercio(
+            supabase,
+            "com_fn_obtener_proforma_por_token",
+            { p_token: tokenVista }
+          );
+          if (!resPrfExtra.error && resPrfExtra.data?.ok && resPrfExtra.data?.proforma) {
+            const extra = mapearTarjetaDesdeProformaRpc(resPrfExtra.data.proforma, tokenVista);
+            if (!franjaHorariaRes && extra.franjaHoraria) franjaHorariaRes = extra.franjaHoraria;
+            if (!destinatarioTelefonoRes && extra.destinatarioTelefono) {
+              destinatarioTelefonoRes = extra.destinatarioTelefono;
+            }
+            if (!instruccionesEntregaRes && extra.instruccionesEntrega) {
+              instruccionesEntregaRes = extra.instruccionesEntrega;
+            }
+            if (dataPub.envioAnonimo === undefined) {
+              envioAnonimoRes = Boolean(extra.envioAnonimo);
+            }
+            if (dataPub.retiroEnLocal === undefined) {
+              retiroEnLocalRes = Boolean(extra.retiroEnLocal);
+            }
+          }
+        } catch {
+          // Continuar con valores base
+        }
+      }
+
       return {
         ok: true,
         tarjeta: {
@@ -4759,6 +4809,10 @@ export async function obtenerTarjetaParaEdicionAction(tokenEdicion: string): Pro
           negocio: String(dataPub.negocio || "tinkay"),
           tokenVista: String(dataPub.tokenVista || tokenVista),
           destinatario: String(dataPub.destinatario || ""),
+          destinatarioTelefono: destinatarioTelefonoRes,
+          instruccionesEntrega: instruccionesEntregaRes,
+          envioAnonimo: envioAnonimoRes,
+          retiroEnLocal: retiroEnLocalRes,
           remitente: String(dataPub.remitente || ""),
           dedicatoria: String(dataPub.dedicatoria || ""),
           tipo: tipoRes,
@@ -4771,6 +4825,7 @@ export async function obtenerTarjetaParaEdicionAction(tokenEdicion: string): Pro
           musicaTitulo: esCondol ? null : dataPub.musicaTitulo || null,
           lyrics: esCondol ? [] : Array.isArray(dataPub.lyrics) ? dataPub.lyrics : [],
           fechaEntrega: String(dataPub.fechaEntrega || "").slice(0, 10),
+          franjaHoraria: franjaHorariaRes,
           bloqueadoEdicion: Boolean(dataPub.bloqueadoEdicion),
         },
       };
@@ -4819,6 +4874,7 @@ export async function obtenerTarjetaParaEdicionAction(tokenEdicion: string): Pro
             : "DIPTICO";
         const esCondol = tipoRes === "CONDOLENCIAS_PLANA";
 
+        const detOta = (ota.ota_detalle_orden ?? {}) as Record<string, any>;
         return {
           ok: true,
           tarjeta: {
@@ -4827,6 +4883,10 @@ export async function obtenerTarjetaParaEdicionAction(tokenEdicion: string): Pro
             negocio: String(ota.ota_negocio || "tinkay"),
             tokenVista,
             destinatario: String(ota.ota_destinatario_fallecido || ""),
+            destinatarioTelefono: String(detOta.destinatario_telefono || ""),
+            instruccionesEntrega: String(detOta.instrucciones_entrega || ota.ota_observaciones || ""),
+            envioAnonimo: Boolean(detOta.envio_anonimo),
+            retiroEnLocal: Boolean(ota.ota_retiro_en_local),
             remitente: String(ota.ota_cliente_solicita || ""),
             dedicatoria: String(ota.ota_dedicatoria || ""),
             tipo: tipoRes,
@@ -4843,6 +4903,7 @@ export async function obtenerTarjetaParaEdicionAction(tokenEdicion: string): Pro
                 ? ota.ota_tarjeta_lyrics
                 : [],
             fechaEntrega: String(ota.ota_fecha_entrega || "").slice(0, 10),
+            franjaHoraria: String(ota.ota_franja_horaria || ""),
             bloqueadoEdicion: bloqueado,
           },
         };
@@ -5284,6 +5345,281 @@ export async function editarTarjetaClienteAction(entrada: {
     return {
       ok: false,
       error: err instanceof Error ? err.message : "Error al actualizar la tarjeta",
+    };
+  }
+}
+
+/**
+ * Actualiza los datos post-pago de entrega (fecha y rango horario configurados),
+ * los datos de quien recibe (nombre, contacto e instrucciones adicionales) y la
+ * preferencia de anonimato del remitente — sin alterar jamás la fecha de creación
+ * de la orden (`prf_creado_en` / `ota_fecha_pedido`).
+ */
+export async function actualizarDatosEntregaPostPagoAction(entrada: {
+  tokenEdicion: string;
+  negocio?: string;
+  fechaEntrega?: string;
+  franjaHoraria?: string;
+  destinatarioNombre?: string;
+  destinatarioTelefono?: string;
+  instruccionesEntrega?: string;
+  envioAnonimo?: boolean;
+}): Promise<{
+  ok: boolean;
+  error?: string;
+  mensaje?: string;
+  fechaNormalizada?: string;
+  franjaNormalizada?: string;
+  fechaSugerida?: string;
+  franjaSugerida?: string;
+}> {
+  try {
+    const tokenVista = verificarTokenEdicionTarjetaServidor(entrada.tokenEdicion);
+    if (!tokenVista) {
+      return {
+        ok: false,
+        error: "Enlace sin permisos de edición. Abre el enlace exclusivo de tu pedido.",
+      };
+    }
+
+    const negNorm = normalizarNegocio(entrada.negocio || "tinkay");
+    const { obtenerConfiguracionLogisticaAction } = await import("./acciones-logistica");
+    const { validarFechaYHorarioEntrega } = await import("./logistica");
+
+    let fechaFinal: string | undefined;
+    let franjaFinal: string | undefined;
+
+    if (entrada.fechaEntrega !== undefined && entrada.fechaEntrega.trim() !== "") {
+      const configLog = await obtenerConfiguracionLogisticaAction(negNorm);
+      const val = validarFechaYHorarioEntrega(
+        configLog,
+        entrada.fechaEntrega,
+        entrada.franjaHoraria
+      );
+      if (!val.valida) {
+        return {
+          ok: false,
+          error: val.motivo || "La fecha o rango horario de entrega no es válido.",
+          fechaSugerida: val.fechaSugerida,
+          franjaSugerida: val.franjaSugerida,
+        };
+      }
+      fechaFinal = val.fechaNormalizada;
+      franjaFinal = val.franjaNormalizada;
+    } else if (entrada.franjaHoraria !== undefined && entrada.franjaHoraria.trim() !== "") {
+      franjaFinal = entrada.franjaHoraria.trim();
+    }
+
+    const destNombre = entrada.destinatarioNombre?.trim();
+    const destTelefono = entrada.destinatarioTelefono?.trim();
+    const instrucciones = entrada.instruccionesEntrega?.trim();
+    const tieneAnon = typeof entrada.envioAnonimo === "boolean";
+    const envioAnonimo = Boolean(entrada.envioAnonimo);
+
+    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const db: any = crearClienteAdmin() ?? supabase;
+
+    // 1. Vía principal: RPC SECURITY DEFINER (funciona para compradores invitados y autenticados)
+    const { data: resRpc, error: errRpc } = await invocarRpcComercio(
+      supabase,
+      "com_fn_actualizar_entrega_post_pago_publica",
+      {
+        p_token: tokenVista,
+        p_payload: {
+          ...(fechaFinal ? { fechaEntrega: fechaFinal } : {}),
+          ...(franjaFinal ? { franjaHoraria: franjaFinal } : {}),
+          ...(destNombre !== undefined ? { destinatarioNombre: destNombre } : {}),
+          ...(destTelefono !== undefined ? { destinatarioTelefono: destTelefono } : {}),
+          ...(instrucciones !== undefined ? { instruccionesEntrega: instrucciones } : {}),
+          ...(tieneAnon ? { envioAnonimo } : {}),
+        },
+      }
+    );
+
+    if (!errRpc && resRpc?.ok) {
+      const codNotif = String(resRpc.codigo || "PEDIDO");
+      const negNotif = String(resRpc.negocio || negNorm);
+      try {
+        revalidatePath(`/pedido/${tokenVista}`);
+        revalidatePath(`/tarjeta-editar/${entrada.tokenEdicion}`);
+        revalidarRutasTienda(negNotif);
+      } catch {}
+      try {
+        const notaAnon = tieneAnon
+          ? envioAnonimo
+            ? " · <strong>ENVÍO ANÓNIMO (NO revelar remitente)</strong>"
+            : " · Remitente visible si preguntan"
+          : "";
+        await notificarPersonalTallerODespacho({
+          negocio: negNotif,
+          titulo: `📅 Cliente actualizó entrega (${codNotif})`,
+          contenidoHtml: `<p>El cliente confirmó/actualizó los datos de entrega del pedido <strong>${codNotif}</strong>${
+            fechaFinal ? ` · Entrega: <strong>${fechaFinal}${franjaFinal ? ` (${franjaFinal})` : ""}</strong>` : ""
+          }${destNombre ? ` · Recibe: <strong>${destNombre}</strong>` : ""}${notaAnon}.</p>`,
+          urlAccion: "/panel/pedidos",
+          roles: ["SUPERADMIN", "ADMINISTRADOR", "OPERADOR", "VENTAS", "TALLER", "DELIVERY"],
+          claveReferencia: `entrega-cliente-${tokenVista}-${Date.now()}`,
+        });
+      } catch {}
+      return {
+        ok: true,
+        mensaje: String(resRpc.mensaje || "Datos de entrega guardados correctamente."),
+        fechaNormalizada: fechaFinal,
+        franjaNormalizada: franjaFinal,
+      };
+    }
+
+    if (!errRpc && resRpc && resRpc.ok === false && resRpc.bloqueado) {
+      return {
+        ok: false,
+        error: String(
+          resRpc.error ||
+            "Tu pedido ya se encuentra en preparación o en ruta. Contáctanos por WhatsApp para coordinar cambios."
+        ),
+      };
+    }
+
+    // 2. Respaldo directo en tablas (funciona de inmediato antes de aplicar la migración SQL 000003)
+    const ahoraIso = new Date().toISOString();
+    const esUuid = /^[0-9a-f-]{36}$/i.test(tokenVista);
+    let actualizado = false;
+    let codigoAct = "PEDIDO";
+    let negAct = negNorm;
+
+    try {
+      const qOta = db
+        .schema("comun_comercio")
+        .from("com_orden_taller")
+        .select("*")
+        .is("ota_eliminado_en", null);
+      const { data: ota } = await (esUuid
+        ? qOta.or(`ota_tarjeta_token.eq.${tokenVista},ota_id.eq.${tokenVista},ota_proforma_id.eq.${tokenVista}`)
+        : qOta.eq("ota_tarjeta_token", tokenVista)
+      )
+        .limit(1)
+        .maybeSingle();
+
+      if (ota?.ota_id) {
+        const estOta = String(ota.ota_estado_taller || "").toUpperCase();
+        if (["EN_PREPARACION", "LISTO_ENTREGA", "ENTREGADO"].includes(estOta)) {
+          return {
+            ok: false,
+            error:
+              "Tu pedido ya se encuentra en preparación o en ruta. Contáctanos por WhatsApp para coordinar cambios.",
+          };
+        }
+        const detOta = (ota.ota_detalle_orden ?? {}) as Record<string, any>;
+        await db
+          .schema("comun_comercio")
+          .from("com_orden_taller")
+          .update({
+            ...(fechaFinal ? { ota_fecha_entrega: fechaFinal } : {}),
+            ...(franjaFinal ? { ota_franja_horaria: franjaFinal } : {}),
+            ...(destNombre ? { ota_destinatario_fallecido: destNombre } : {}),
+            ...(instrucciones !== undefined && instrucciones ? { ota_observaciones: instrucciones } : {}),
+            ota_detalle_orden: {
+              ...detOta,
+              ...(destTelefono !== undefined ? { destinatario_telefono: destTelefono } : {}),
+              ...(instrucciones !== undefined ? { instrucciones_entrega: instrucciones } : {}),
+              ...(tieneAnon ? { envio_anonimo: envioAnonimo } : {}),
+            },
+            ota_actualizado_en: ahoraIso,
+          })
+          .eq("ota_id", ota.ota_id);
+        actualizado = true;
+        codigoAct = String(ota.ota_codigo || codigoAct);
+        negAct = String(ota.ota_negocio || negAct);
+      }
+    } catch {}
+
+    try {
+      const qPrf = db
+        .schema("comun_comercio")
+        .from("com_proforma")
+        .select("*")
+        .is("prf_eliminado_en", null);
+      const { data: prf } = await (esUuid
+        ? qPrf.or(`prf_token_aprobacion.eq.${tokenVista},prf_id.eq.${tokenVista}`)
+        : qPrf.eq("prf_token_aprobacion", tokenVista)
+      )
+        .limit(1)
+        .maybeSingle();
+
+      if (prf?.prf_id) {
+        const estPrf = String(prf.prf_estado || "").toUpperCase();
+        if (!actualizado && ["EN_PREPARACION", "EN_RUTA", "ENTREGADO"].includes(estPrf)) {
+          return {
+            ok: false,
+            error:
+              "Tu pedido ya se encuentra en preparación o en ruta. Contáctanos por WhatsApp para coordinar cambios.",
+          };
+        }
+        const det = (prf.prf_detalle_proforma ?? {}) as Record<string, any>;
+        const logPrev = (det.logistica_entrega ?? {}) as Record<string, any>;
+        const tarPrev = (det.tarjeta ?? {}) as Record<string, any>;
+        const { error: errUpd } = await db
+          .schema("comun_comercio")
+          .from("com_proforma")
+          .update({
+            prf_detalle_proforma: {
+              ...det,
+              logistica_entrega: {
+                ...logPrev,
+                ...(fechaFinal ? { fecha_entrega: fechaFinal } : {}),
+                ...(franjaFinal ? { franja_horaria: franjaFinal } : {}),
+                ...(destNombre ? { destinatario_nombre: destNombre } : {}),
+                ...(destTelefono !== undefined ? { destinatario_telefono: destTelefono } : {}),
+                ...(instrucciones !== undefined
+                  ? { instrucciones_entrega: instrucciones, referencia: instrucciones }
+                  : {}),
+                ...(tieneAnon ? { envio_anonimo: envioAnonimo } : {}),
+              },
+              ...(destNombre
+                ? {
+                    tarjeta: {
+                      ...tarPrev,
+                      para: destNombre,
+                    },
+                  }
+                : {}),
+            },
+            prf_actualizado_en: ahoraIso,
+          })
+          .eq("prf_id", prf.prf_id);
+
+        if (!errUpd) {
+          actualizado = true;
+          codigoAct = String(det.codigo_orden || det.codigo_proforma || codigoAct);
+          negAct = String(prf.prf_negocio || negAct);
+        }
+      }
+    } catch {}
+
+    if (!actualizado) {
+      return {
+        ok: false,
+        error:
+          "No se pudieron guardar los datos de entrega en este momento. Aplica la migración SQL más reciente o contáctanos por WhatsApp.",
+      };
+    }
+
+    try {
+      revalidatePath(`/pedido/${tokenVista}`);
+      revalidatePath(`/tarjeta-editar/${entrada.tokenEdicion}`);
+      revalidarRutasTienda(negAct);
+    } catch {}
+
+    return {
+      ok: true,
+      mensaje: "Datos de entrega y destinatario guardados correctamente.",
+      fechaNormalizada: fechaFinal,
+      franjaNormalizada: franjaFinal,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Error al guardar los datos de entrega.",
     };
   }
 }

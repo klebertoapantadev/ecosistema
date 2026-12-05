@@ -306,6 +306,7 @@ function ContenidoPaginaEcommerceTinkay() {
             <div className="columna-pie-links">
               <h4>Legal &amp; Transparencia</h4>
               <ul>
+                <li><Link href="/politicas-entrega">Política de Horarios y Entregas</Link></li>
                 <li><Link href="/terminos">Términos y Condiciones</Link></li>
                 <li><Link href="/ingresar">Portal de Clientes</Link></li>
                 <li><span>Precios B2C en USD con IVA 15%</span></li>

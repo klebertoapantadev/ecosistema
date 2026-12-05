@@ -447,10 +447,44 @@ export default async function PaginaEstadoPedidoTinkay({
                 <span>
                   {p.ubicacion.direccion}
                   {p.ubicacion.zonaDetectada ? ` (${p.ubicacion.zonaDetectada})` : ''}
-                  {p.ubicacion.referencia ? ` · Ref.: ${p.ubicacion.referencia}` : ''}
                 </span>
               </div>
             )}
+            {(p.entregaDetalle?.instruccionesEntrega || p.ubicacion.referencia) && (
+              <div>
+                <strong style={{ color: '#57524C' }}>Instrucciones:</strong>{' '}
+                {p.entregaDetalle?.instruccionesEntrega || p.ubicacion.referencia}
+              </div>
+            )}
+            {typeof p.entregaDetalle?.envioAnonimo === 'boolean' && (
+              <div>
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '3px 9px',
+                    borderRadius: '999px',
+                    fontSize: '0.74rem',
+                    fontWeight: 700,
+                    background: p.entregaDetalle.envioAnonimo ? '#FCE7F0' : '#ECF7F0',
+                    color: p.entregaDetalle.envioAnonimo ? '#9D3B63' : '#2D4734',
+                  }}
+                >
+                  {p.entregaDetalle.envioAnonimo
+                    ? 'Envío anónimo (no revelar remitente)'
+                    : 'Autoriza indicar remitente si preguntan'}
+                </span>
+              </div>
+            )}
+            <div style={{ fontSize: '0.76rem' }}>
+              <Link
+                href="/politicas-entrega"
+                style={{ color: '#2D4734', fontWeight: 700, textDecoration: 'underline' }}
+              >
+                Ver política de horarios y entregas ↗
+              </Link>
+            </div>
             <div style={{ paddingTop: '6px', borderTop: '1px dashed #E6E2DA' }}>
               <strong style={{ color: '#57524C' }}>Pago:</strong>{' '}
               {p.ultimoPagoPlux?.autorizacion || (p.metodoPago || '').toLowerCase() === 'plux'

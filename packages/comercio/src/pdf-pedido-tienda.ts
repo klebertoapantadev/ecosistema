@@ -40,6 +40,8 @@ export interface DatosComprobantePedidoPdf {
   destinatarioTelefono?: string | null;
   direccionEntrega?: string | null;
   referenciaEntrega?: string | null;
+  instruccionesEntrega?: string | null;
+  envioAnonimo?: boolean;
   fechaEntrega?: string | null;
   horarioEntrega?: string | null;
   items: ItemComprobantePedidoPdf[];
@@ -565,8 +567,18 @@ export async function generarPdfPedidoTiendaBytes(
   if (datos.direccionEntrega) {
     lineasDer.push({ etiqueta: "Dirección: ", texto: textoSeguroPedidoPdf(datos.direccionEntrega) });
   }
-  if (datos.referenciaEntrega) {
-    lineasDer.push({ etiqueta: "Ref.: ", texto: textoSeguroPedidoPdf(datos.referenciaEntrega) });
+  const indicacionesTexto = (datos.instruccionesEntrega || datos.referenciaEntrega || "").trim();
+  if (indicacionesTexto) {
+    lineasDer.push({ etiqueta: "Indicaciones: ", texto: textoSeguroPedidoPdf(indicacionesTexto) });
+  }
+  if (typeof datos.envioAnonimo === "boolean") {
+    lineasDer.push({
+      etiqueta: "Privacidad: ",
+      texto: datos.envioAnonimo
+        ? "Envío anónimo (no revelar remitente)"
+        : "Autoriza indicar remitente",
+      bold: datos.envioAnonimo,
+    });
   }
 
   const expandirCol = (lista: typeof lineasIzq): Array<{ texto: string; bold: boolean }> => {
