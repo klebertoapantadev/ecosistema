@@ -1288,6 +1288,7 @@ export type Database = {
           psc_nombre_visible: string
           psc_orden_visual: number
           psc_pasarela: string
+          psc_secreto_id: string | null
           psc_secuencial: number
         }
         Insert: {
@@ -1306,6 +1307,7 @@ export type Database = {
           psc_nombre_visible: string
           psc_orden_visual?: number
           psc_pasarela: string
+          psc_secreto_id?: string | null
           psc_secuencial?: never
         }
         Update: {
@@ -1324,6 +1326,7 @@ export type Database = {
           psc_nombre_visible?: string
           psc_orden_visual?: number
           psc_pasarela?: string
+          psc_secreto_id?: string | null
           psc_secuencial?: never
         }
         Relationships: []

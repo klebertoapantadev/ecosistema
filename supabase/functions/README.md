@@ -6,7 +6,7 @@ Edge Functions. Única ubicación permitida para usar la `service_role` key. Ver
 | :--- | :--- | :--- | :--- |
 | `restablecer-contrasena` | Cambia la contraseña vía Admin API a partir de un token de recuperación | `false` | El propio token: 256 bits de entropía, hasheado en la tabla, de un solo uso, expira en 30 min |
 | `enviar-correo` | Envía un correo con el SMTP que el negocio configuró (`PLT-008`) | `false` | La cabecera `x-correo-clave`, comparada en tiempo constante contra el secreto `CORREO_FUNCION_CLAVE` |
-| `plux-webhook` | Confirma los pagos con PLUX y activa la suscripción (`TRQ-ADM-004`) | `false` | Basic con las credenciales de API de PLUX guardadas en `psc_credenciales_privadas`, comparado en tiempo constante |
+| `plux-webhook` | Confirma los pagos con PLUX y activa la suscripción (`TRQ-ADM-004`) | `false` | Basic con las credenciales de API de PLUX custodiadas cifradas en Supabase Vault (`psc_secreto_id` → `vault.secrets`), comparado en tiempo constante |
 | `facturacion-sri` | Worker de facturación electrónica (`PLT-006`): firma XAdES-BES, envío al SRI, autorización, XML y RIDE a Storage, correo | `false` | La cabecera `x-facturacion-clave`, comparada en tiempo constante contra el secreto `FACTURACION_FUNCION_CLAVE` |
 | `facturacion-certificado` | Valida y guarda en Vault el `.p12` de firma de un negocio (`PLT-006`) | `true` | El JWT del usuario: perfil ADMINISTRADOR del negocio y MFA (`aal2`) |
 | `invocar-aria` | Invoca el agente ARIA activo del negocio descifrando `ARIA_AGENT_KEY` desde Vault (`PLT-008` / `ADR-0002`) | `false` | Cabecera `x-aria-clave` en tiempo constante para llamadas privilegiadas o cuando `ARIA_FUNCION_CLAVE` está definida; acotación estricta (`prompt <= 4000` sin herramientas privadas) para el chat público de vitrina |
@@ -35,7 +35,7 @@ Desplegar:
 npx supabase functions deploy plux-webhook --no-verify-jwt --project-ref oaybbpdxhlxjbpwnoymy
 ```
 
-Activar PLUX para un negocio (la fila la crea la migración `20261104000001`, inactiva y sin credenciales). Las credenciales son las de *Developers → Clave de API's* del dashboard de PLUX: `cliente_id` es el *Id Cliente* y `clave_secreta` la *Clave Secreta*. Se cargan a mano, nunca en una migración:
+Activar PLUX para un negocio (la fila la crea la migración `20261104000001`, inactiva y sin credenciales). Las credenciales son las de *Developers → Clave de API's* del dashboard de PLUX: `cliente_id` es el *Id Cliente* y `clave_secreta` la *Clave Secreta*. Se cargan desde `/panel/pasarelas` o mediante `UPDATE` manual (nunca en una migración); desde `20261205000001` un trigger `BEFORE` y la RPC `com_fn_guardar_configuracion_pasarela` cifran automáticamente el JSON en **Supabase Vault (`vault.secrets`, referenciado por `psc_secreto_id`)** y vacían `psc_credenciales_privadas` a `'{}'::jsonb` antes de persistir y auditar:
 
 ```sql
 update comun_comercio.com_pasarela_configuracion
@@ -49,7 +49,7 @@ En el dashboard de PLUX, *Developers → Web hook*: URL `https://oaybbpdxhlxjbpw
 
 Visibilidad (`com_fn_pasarela_visible`): en `PRUEBAS` la pasarela solo la ven los superadmins y los correos de `probadores`, salvo que `visibilidad = 'TODOS'` la abra a todos de forma explícita. **Estado desde el 5-nov-2026:** PLUX de tranqi en sandbox con `visibilidad = 'TODOS'`, por decisión de producto: cualquiera que pague con una tarjeta de prueba de PLUX activa un plan sin cobro real. Para volver a cerrarlo, `visibilidad = 'PROBADORES'`. Pasar a cobro real = credenciales de producción de PLUX (tras su certificación) y `psc_ambiente = 'PRODUCCION'`.
 
-**Requisito de API:** `comun_comercio` tiene que estar en los esquemas expuestos de PostgREST (*Settings → API → Exposed schemas*, o `PATCH /v1/projects/{ref}/postgrest` con `db_schema`). Sin él fallan el webhook y las acciones del checkout (`PGRST106 Invalid schema`). Se añadió en producción el 5-nov-2026. Al exponerlo, `authenticated` no puede leer `psc_credenciales_privadas` (migración `20261105000001`).
+**Requisito de API:** `comun_comercio` tiene que estar en los esquemas expuestos de PostgREST (*Settings → API → Exposed schemas*, o `PATCH /v1/projects/{ref}/postgrest` con `db_schema`). Sin él fallan el webhook y las acciones del checkout (`PGRST106 Invalid schema`). Se añadió en producción el 5-nov-2026. Al exponerlo, `authenticated` no puede leer `psc_credenciales_privadas` ni `psc_secreto_id` (`20261105000001` / `20261205000001`), y las vistas legadas `public.com_pasarela_configuracion` y `public.com_transaccion_pago` fueron eliminadas (`20261205000001`).
 
 Sin credenciales o con la fila inactiva la función responde `503` y no confirma nada.
 

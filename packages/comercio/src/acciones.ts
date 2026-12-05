@@ -4982,8 +4982,31 @@ export async function restaurarCatalogoEjemploAction(
 // 4. CONFIGURACIÓN DE PASARELA PAYPHONE
 // ==============================================================================
 
+async function obtenerTokenPrivadoPasarelaServidor(
+  negocio: string,
+  pasarela: "PAYPHONE" | "PLUX"
+): Promise<string> {
+  const { principal } = normalizarIdentificadorNegocio(negocio);
+  const admin: any = crearClienteAdmin();
+  if (!admin) return "";
+  try {
+    const { data, error } = await admin
+      .schema("comun_comercio")
+      .rpc("com_fn_credenciales_pasarela_privadas", {
+        p_negocio: principal,
+        p_pasarela: pasarela,
+      });
+    if (!error && data && typeof data === "object" && typeof data.token === "string") {
+      return data.token.trim();
+    }
+  } catch {
+    // Continuar con respaldo si la migración Vault aún no se aplicó
+  }
+  return "";
+}
+
 /**
- * Obtiene la configuración de Payphone para el tenant actual
+ * Obtiene la configuración de pasarela (solo campos públicos/no secretos) para el tenant actual
  */
 export async function obtenerConfiguracionPasarelaAction(
   negocio = "tranqi",
@@ -4993,9 +5016,9 @@ export async function obtenerConfiguracionPasarelaAction(
   const admin: any = crearClienteAdmin();
   const supabase: any = await crearClienteServidor();
   const cliente = admin || supabase;
-  const columnas = admin
-    ? "*"
-    : "psc_id, psc_negocio, psc_pasarela, psc_nombre_visible, psc_ambiente, psc_activo, psc_credenciales_publicas, psc_comision_porcentaje, psc_orden_visual, psc_detalle_pasarela";
+  // Nunca proyectar psc_credenciales_privadas ni psc_secreto_id hacia acciones expuestas al cliente.
+  const columnas =
+    "psc_id, psc_negocio, psc_pasarela, psc_nombre_visible, psc_ambiente, psc_activo, psc_credenciales_publicas, psc_comision_porcentaje, psc_orden_visual, psc_detalle_pasarela";
 
   let data: any = null;
   try {
@@ -5007,16 +5030,6 @@ export async function obtenerConfiguracionPasarelaAction(
       .eq("psc_pasarela", pasarela)
       .maybeSingle();
     data = dCom;
-
-    if (!data) {
-      const { data: dPub } = await cliente
-        .from("com_pasarela_configuracion")
-        .select(columnas)
-        .in("psc_negocio", variantes)
-        .eq("psc_pasarela", pasarela)
-        .maybeSingle();
-      data = dPub;
-    }
   } catch {
     // Modo simulado por defecto
   }
@@ -5051,7 +5064,6 @@ export async function obtenerConfiguracionPasarelaAction(
   }
 
   const pub = data.psc_credenciales_publicas || {};
-  const priv = data.psc_credenciales_privadas || {};
   const det = data.psc_detalle_pasarela || {};
 
   return {
@@ -5062,8 +5074,8 @@ export async function obtenerConfiguracionPasarelaAction(
     psc_ambiente: data.psc_ambiente || "PRUEBAS",
     psc_activo: data.psc_activo ?? true,
     storeId: pub.storeId || "STORE-DEMO-TRANQI-001",
-    modoSimulado: pub.modoSimulado ?? priv.modoSimulado ?? true,
-    token: priv.token || "",
+    modoSimulado: pub.modoSimulado ?? true,
+    token: "",
     comisionPorcentaje: Number(data.psc_comision_porcentaje) || (pasarela === "PLUX" ? 4.5 : 6.0),
     remail: pub.remail || "admin.operaciones@tranqi24.com",
     nombreComercio: pub.nombre_comercio || "Tranqi",
@@ -5773,7 +5785,7 @@ export async function prepararPagoPayphoneAction(datos: {
   }
 
   // 2. Si está en MODO REAL (llamada oficial a Payphone Prepare API)
-  const token = cfg.token;
+  const token = (await obtenerTokenPrivadoPasarelaServidor(negocio, "PAYPHONE")) || cfg.token;
   if (!token) {
     return {
       ok: false,
@@ -6042,7 +6054,7 @@ export async function confirmarPagoPayphoneAction(datos: {
   }
 
   // 2. Si es MODO REAL (Llamada a /api/button/V2/Confirm)
-  const token = cfg.token;
+  const token = (await obtenerTokenPrivadoPasarelaServidor(negocio, "PAYPHONE")) || cfg.token;
   if (!token) {
     return {
       ok: false,
@@ -6547,14 +6559,6 @@ export async function obtenerHistorialTransaccionesAction(
 
     if (dCom && dCom.length > 0) {
       filas = dCom;
-    } else {
-      const { data: dPub } = await db
-        .from("com_transaccion_pago")
-        .select("*")
-        .in("pag_negocio", variantesNegocio)
-        .order("pag_creado_en", { ascending: false })
-        .limit(100);
-      filas = dPub || [];
     }
 
     // Fusionar órdenes de cobro / cargos pendientes y pagos manuales registrados en cfg_negocio

@@ -2,7 +2,7 @@
 -- Se ejecuta con `supabase test db` (pgTAP, gobernanza/estandares/04-pruebas.md §4).
 -- Todo dentro de una transacción que se deshace al final.
 begin;
-select plan(16);
+select plan(19);
 
 -- ── Permisos: nadie fuera del webhook confirma pagos ni lee credenciales ─────
 select ok(not has_function_privilege('authenticated', 'comun_comercio.com_fn_confirmar_pago_plux(text, jsonb)', 'execute'),
@@ -15,6 +15,12 @@ select ok(has_function_privilege('authenticated', 'comun_comercio.com_fn_prepara
   'authenticated puede preparar un pago');
 select ok(not has_column_privilege('authenticated', 'comun_comercio.com_pasarela_configuracion', 'psc_credenciales_privadas', 'select'),
   'authenticated no puede leer las credenciales privadas de una pasarela');
+select ok(not has_column_privilege('authenticated', 'comun_comercio.com_pasarela_configuracion', 'psc_secreto_id', 'select'),
+  'authenticated no puede leer la referencia de Vault de una pasarela');
+select ok(to_regclass('public.com_pasarela_configuracion') is null,
+  'la vista pública legada com_pasarela_configuracion no debe existir');
+select ok(to_regclass('public.com_transaccion_pago') is null,
+  'la vista pública legada com_transaccion_pago no debe existir');
 
 -- ── Visibilidad: una pasarela solo para probadores se oculta al resto ────────
 -- Un usuario cualquiera (sin fila de superadmin ni correo en la lista).

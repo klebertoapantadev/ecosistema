@@ -6,7 +6,8 @@
 //
 // Autenticación: PLUX no firma el webhook. Envía Basic con las credenciales
 // de API elegidas en su dashboard (Developers → Web hook → Credencial), y esas
-// mismas están en com_pasarela_configuracion.psc_credenciales_privadas. Es una
+// mismas viven cifradas en Supabase Vault (`psc_secreto_id` → `vault.secrets`,
+// descifradas únicamente vía `com_fn_credenciales_webhook_plux` con `service_role`).
 // excepción a la regla de firma de gobernanza/politicas/seguridad-y-datos.md
 // §7, documentada allí; la mitigan el cotejo del monto contra lo que fijó el
 // servidor y la idempotencia de com_fn_confirmar_pago_plux.

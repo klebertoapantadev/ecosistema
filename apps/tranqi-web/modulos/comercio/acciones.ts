@@ -2692,8 +2692,27 @@ export async function restaurarCatalogoEjemploAction(
 // 4. CONFIGURACIÓN DE PASARELA PAYPHONE
 // ==============================================================================
 
+async function obtenerTokenPayphoneVaultTranqi(negocio: string): Promise<string> {
+  const admin = usarClienteComercio(crearClienteAdmin());
+  if (!admin) return "";
+  try {
+    const { data, error } = await (admin as any)
+      .schema("comun_comercio")
+      .rpc("com_fn_credenciales_pasarela_privadas", {
+        p_negocio: negocio,
+        p_pasarela: "PAYPHONE",
+      });
+    if (!error && data && typeof data === "object" && typeof data.token === "string") {
+      return data.token.trim();
+    }
+  } catch {
+    // Continuar sin token si no existe secreto en Vault
+  }
+  return "";
+}
+
 /**
- * Obtiene la configuración de Payphone para el tenant actual
+ * Obtiene la configuración de pasarela (solo campos públicos/no secretos) para el tenant actual
  */
 export async function obtenerConfiguracionPasarelaAction(
   negocio = "tranqi",
@@ -2707,21 +2726,13 @@ export async function obtenerConfiguracionPasarelaAction(
       const { data: dCom } = await supabase
         .schema("comun_comercio")
         .from("com_pasarela_configuracion")
-        .select("*")
+        .select(
+          "psc_id, psc_negocio, psc_pasarela, psc_nombre_visible, psc_ambiente, psc_activo, psc_credenciales_publicas, psc_comision_porcentaje, psc_orden_visual, psc_detalle_pasarela"
+        )
         .eq("psc_negocio", negocio)
         .eq("psc_pasarela", pasarela)
         .maybeSingle();
       data = dCom;
-
-      if (!data) {
-        const { data: dPub } = await supabase
-          .from("com_pasarela_configuracion")
-          .select("*")
-          .eq("psc_negocio", negocio)
-          .eq("psc_pasarela", pasarela)
-          .maybeSingle();
-        data = dPub;
-      }
     } catch {
       // Modo simulado por defecto
     }
@@ -2741,7 +2752,6 @@ export async function obtenerConfiguracionPasarelaAction(
   }
 
   const pub = data.psc_credenciales_publicas || {};
-  const priv = data.psc_credenciales_privadas || {};
 
   return {
     psc_id: data.psc_id,
@@ -2751,15 +2761,15 @@ export async function obtenerConfiguracionPasarelaAction(
     psc_ambiente: data.psc_ambiente || "PRUEBAS",
     psc_activo: data.psc_activo ?? true,
     storeId: pub.storeId || "STORE-DEMO-TRANQI-001",
-    modoSimulado: pub.modoSimulado ?? priv.modoSimulado ?? true,
-    token: priv.token || "",
+    modoSimulado: pub.modoSimulado ?? true,
+    token: "",
     comisionPorcentaje: Number(data.psc_comision_porcentaje) || 6.0,
     detalle: data.psc_detalle_pasarela || {},
   };
 }
 
 /**
- * Guarda o actualiza la configuración de la pasarela Payphone
+ * Guarda o actualiza la configuración de la pasarela Payphone (secretos cifrados en Vault)
  */
 export async function guardarConfiguracionPasarelaAction(datos: {
   negocio?: string;
@@ -2788,6 +2798,34 @@ export async function guardarConfiguracionPasarelaAction(datos: {
     privPayload.token = datos.token.trim();
   }
 
+  if (supabase) {
+    try {
+      const { data: rpcRes, error: rpcErr } = await (supabase as any)
+        .schema("comun_comercio")
+        .rpc("com_fn_guardar_configuracion_pasarela", {
+          p_negocio: negocio,
+          p_pasarela: "PAYPHONE",
+          p_payload: {
+            nombre_visible: "Payphone (Tarjetas Visa / MasterCard / Diners y Saldo)",
+            ambiente: datos.ambiente,
+            activo: datos.activo,
+            orden_visual: 2,
+            credenciales_publicas: pub,
+            ...(datos.token && datos.token.trim().length > 0
+              ? { credenciales_privadas: privPayload }
+              : {}),
+            detalle_pasarela: {},
+          },
+        });
+      if (!rpcErr && rpcRes?.ok) {
+        revalidatePath("/panel");
+        return { ok: true };
+      }
+    } catch {
+      // Continuar al respaldo en comun_comercio
+    }
+  }
+
   if (clienteActivo) {
     try {
       await clienteActivo
@@ -2801,29 +2839,15 @@ export async function guardarConfiguracionPasarelaAction(datos: {
             psc_ambiente: datos.ambiente,
             psc_activo: datos.activo,
             psc_credenciales_publicas: pub,
-            psc_credenciales_privadas: privPayload,
+            ...(datos.token && datos.token.trim().length > 0
+              ? { psc_credenciales_privadas: privPayload }
+              : {}),
             psc_actualizado_en: new Date().toISOString(),
           },
           { onConflict: "psc_negocio, psc_pasarela" }
         );
-    } catch {
-      try {
-        await clienteActivo.from("com_pasarela_configuracion").upsert(
-          {
-            psc_negocio: negocio,
-            psc_pasarela: "PAYPHONE",
-            psc_nombre_visible: "Payphone (Tarjetas Visa / MasterCard / Diners y Saldo)",
-            psc_ambiente: datos.ambiente,
-            psc_activo: datos.activo,
-            psc_credenciales_publicas: pub,
-            psc_credenciales_privadas: privPayload,
-            psc_actualizado_en: new Date().toISOString(),
-          },
-          { onConflict: "psc_negocio, psc_pasarela" }
-        );
-      } catch (err) {
-        console.error("Error al guardar pasarela:", err);
-      }
+    } catch (err) {
+      console.error("Error al guardar pasarela:", err);
     }
   }
 
@@ -3067,7 +3091,7 @@ export async function prepararPagoPayphoneAction(datos: {
   }
 
   // 2. Si está en MODO REAL (llamada oficial a Payphone Prepare API)
-  const token = cfg.token;
+  const token = (await obtenerTokenPayphoneVaultTranqi(negocio)) || cfg.token;
   if (!token) {
     return {
       ok: false,
@@ -3279,7 +3303,7 @@ export async function confirmarPagoPayphoneAction(datos: {
   }
 
   // 2. Si es MODO REAL (Llamada a /api/button/V2/Confirm)
-  const token = cfg.token;
+  const token = (await obtenerTokenPayphoneVaultTranqi(negocio)) || cfg.token;
   if (!token) {
     return {
       ok: false,
@@ -3372,16 +3396,7 @@ export async function obtenerHistorialTransaccionesAction(negocio = "tranqi"): P
       .order("pag_creado_en", { ascending: false })
       .limit(50);
 
-    if (dCom && dCom.length > 0) return dCom;
-
-    const { data: dPub } = await supabase
-      .from("com_transaccion_pago")
-      .select("*")
-      .eq("pag_negocio", negocio)
-      .order("pag_creado_en", { ascending: false })
-      .limit(50);
-
-    return dPub || [];
+    return dCom || [];
   } catch {
     return [];
   }
