@@ -10,6 +10,7 @@ import {
 import { CampanaNotificaciones } from '@eco/notificaciones';
 import { crearClienteNavegador } from '@eco/supabase';
 import { useCarrito } from '../contexto-carrito';
+import { contarPedidosYProformasCliente } from '../estado-cliente';
 import {
   IconoWhatsappVector,
   abrirWhatsappTiendaConPuenteOmnicanal,
@@ -93,6 +94,7 @@ export function EncabezadoEcommerce() {
   } = useCarrito();
 
   const [estadoRegalo, setEstadoRegalo] = useState<EstadoRegaloPrimeraCompra | null>(null);
+  const [conteoPedidosGuardados, setConteoPedidosGuardados] = useState<number>(0);
   const [conteoProformasGuardadas, setConteoProformasGuardadas] = useState<number>(0);
   const [menuMovilAbierto, setMenuMovilAbierto] = useState<boolean>(false);
   const yaDesplazoEnBusquedaRef = useRef<boolean>(false);
@@ -162,15 +164,23 @@ export function EncabezadoEcommerce() {
             obtenerMisProformasEventoAction('tinkay')
               .then((resPrf) => {
                 if (cancelado) return;
-                const cant = resPrf.ok
-                  ? resPrf.proformas.filter((p) => p.tipoOrigen === 'PROFORMA_EVENTO').length
-                  : 0;
-                setConteoProformasGuardadas(cant);
+                if (resPrf.ok) {
+                  const conteos = contarPedidosYProformasCliente(resPrf.proformas);
+                  setConteoPedidosGuardados(conteos.conteoPedidos);
+                  setConteoProformasGuardadas(conteos.conteoProformas);
+                } else {
+                  setConteoPedidosGuardados(0);
+                  setConteoProformasGuardadas(0);
+                }
               })
               .catch(() => {
-                if (!cancelado) setConteoProformasGuardadas(0);
+                if (!cancelado) {
+                  setConteoPedidosGuardados(0);
+                  setConteoProformasGuardadas(0);
+                }
               });
           } else {
+            setConteoPedidosGuardados(0);
             setConteoProformasGuardadas(0);
           }
         })
@@ -460,19 +470,19 @@ export function EncabezadoEcommerce() {
               </button>
             )}
 
-            <button
-              type="button"
-              className="btn-carrito-cabecera btn-responsive-accion"
-              onClick={() => setDrawerAbierto(true)}
-              title="Ver carrito de compras"
-              aria-label={`Ver carrito de compras con ${cantidadTotal} productos`}
-            >
-              <ShoppingBag size={20} />
-              <span className="texto-carrito-btn btn-texto-responsive">Carrito</span>
-              {cantidadTotal > 0 && (
+            {cantidadTotal > 0 && (
+              <button
+                type="button"
+                className="btn-carrito-cabecera btn-responsive-accion"
+                onClick={() => setDrawerAbierto(true)}
+                title="Ver carrito de compras"
+                aria-label={`Ver carrito de compras con ${cantidadTotal} productos`}
+              >
+                <ShoppingBag size={20} />
+                <span className="texto-carrito-btn btn-texto-responsive">Carrito</span>
                 <span className="badge-cantidad-carrito">{cantidadTotal}</span>
-              )}
-            </button>
+              </button>
+            )}
           </div>
         </div>
 
@@ -1581,43 +1591,55 @@ export function EncabezadoEcommerce() {
                     <User size={16} />
                     <span>Abrir Mi Portal</span>
                   </Link>
-                  <Link
-                    href="/panel?vista=pedidos"
-                    onClick={() => setMenuMovilAbierto(false)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      padding: '10px 12px',
-                      borderRadius: '10px',
-                      textDecoration: 'none',
-                      fontSize: '0.86rem',
-                      fontWeight: 700,
-                      background: '#F5F9F6',
-                      color: '#2D4734',
-                    }}
-                  >
-                    <Package size={16} />
-                    <span>Mis Pedidos y Entregas</span>
-                  </Link>
-                  <Link
-                    href="/panel?vista=carrito"
-                    onClick={() => setMenuMovilAbierto(false)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      padding: '10px 12px',
-                      borderRadius: '10px',
-                      textDecoration: 'none',
-                      fontSize: '0.86rem',
-                      fontWeight: 600,
-                      color: 'var(--tinta)',
-                    }}
-                  >
-                    <ShoppingCart size={16} />
-                    <span>Ver / Editar Carrito ({cantidadTotal})</span>
-                  </Link>
+                  {conteoPedidosGuardados > 0 && (
+                    <Link
+                      href="/panel?vista=pedidos"
+                      onClick={() => setMenuMovilAbierto(false)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        textDecoration: 'none',
+                        fontSize: '0.86rem',
+                        fontWeight: 700,
+                        background: '#F5F9F6',
+                        color: '#2D4734',
+                      }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                        <Package size={16} />
+                        <span>Mis Pedidos</span>
+                      </span>
+                      <span className="badge-nav-contador">{conteoPedidosGuardados}</span>
+                    </Link>
+                  )}
+                  {cantidadTotal > 0 && (
+                    <Link
+                      href="/panel?vista=carrito"
+                      onClick={() => setMenuMovilAbierto(false)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        textDecoration: 'none',
+                        fontSize: '0.86rem',
+                        fontWeight: 600,
+                        color: 'var(--tinta)',
+                      }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                        <ShoppingCart size={16} />
+                        <span>Mi Carrito</span>
+                      </span>
+                      <span className="badge-nav-contador">{cantidadTotal}</span>
+                    </Link>
+                  )}
                   {(conteoProformasGuardadas > 0 || cantidadTotalProforma > 0) && (
                     <Link
                       href="/panel?vista=proformas"

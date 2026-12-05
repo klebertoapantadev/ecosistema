@@ -21,6 +21,7 @@ import {
 } from "@eco/comercio";
 import { crearClienteServidor } from "@eco/supabase/servidor";
 import { MarcoEcommerceClienteTinkay } from "../../modulos/ecommerce/componentes/MarcoEcommerceClienteTinkay";
+import { contarPedidosYProformasCliente } from "../../modulos/ecommerce/estado-cliente";
 import { obtenerContextoAccesoTinkay } from "./acceso-tinkay";
 
 const NEGOCIO = "tinkay";
@@ -264,23 +265,7 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
       proformas: [],
     }));
     const lista = resMis.ok ? resMis.proformas : [];
-    const estadosCompra = new Set([
-      "PAGADO",
-      "ORDEN_CONFIRMADA",
-      "EN_PREPARACION",
-      "EN_RUTA",
-      "DESPACHADO",
-      "ENTREGADO",
-      "FACTURADA",
-      "RESERVADA_70",
-      "APROBADA",
-    ]);
-    const conteoPedidos = lista.filter(
-      (p) =>
-        p.tipoOrigen === "ORDEN_DIRECTA" ||
-        estadosCompra.has((p.estado || "").toUpperCase())
-    ).length;
-    const conteoProformas = lista.filter((p) => p.tipoOrigen === "PROFORMA_EVENTO").length;
+    const { conteoPedidos, conteoProformas } = contarPedidosYProformasCliente(lista);
     const nombreComp =
       [perfil.usu_nombres, perfil.usu_apellidos].filter(Boolean).join(" ").trim() ||
       perfil.usu_correo ||

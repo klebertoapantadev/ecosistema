@@ -3845,6 +3845,7 @@ export interface ResumenMiProformaEvento {
   bloqueadaPorPagoGrupo?: boolean;
   creadoEn: string;
   metodoPago?: string;
+  tienePagoOComprobante?: boolean;
   destinatarioNombre?: string;
   fechaEntrega?: string;
   franjaHoraria?: string;
@@ -5772,6 +5773,11 @@ export async function obtenerMisProformasEventoAction(
       bloqueadaPorPagoGrupo: gruposBloqueados.has(grupoId),
       creadoEn: String(f.prf_creado_en),
       metodoPago: det.metodo_pago ? String(det.metodo_pago) : undefined,
+      tienePagoOComprobante: Boolean(
+        det.ultimo_pago_plux?.autorizacion ||
+          det.comprobante_transferencia?.url ||
+          Number(det.monto_abonado_usd ?? 0) > 0
+      ),
       destinatarioNombre: String(
         primerDestino?.destinatario_nombre || log.destinatario_nombre || ""
       ) || undefined,

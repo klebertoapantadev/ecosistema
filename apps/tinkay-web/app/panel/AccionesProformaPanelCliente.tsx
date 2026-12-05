@@ -17,23 +17,12 @@ import {
   eliminarVariacionesProformaClienteAction,
   type ResumenMiProformaEvento,
 } from "@eco/comercio";
+import { esPedidoClienteActivo } from "../../modulos/ecommerce/estado-cliente";
 
 interface Props {
   proformasIniciales: ResumenMiProformaEvento[];
   mostrarSiempre?: boolean;
 }
-
-const ESTADOS_COMPRA_CONFIRMADA = new Set([
-  "PAGADO",
-  "ORDEN_CONFIRMADA",
-  "EN_PREPARACION",
-  "EN_RUTA",
-  "DESPACHADO",
-  "ENTREGADO",
-  "FACTURADA",
-  "RESERVADA_70",
-  "APROBADA",
-]);
 
 function obtenerBadgeEstado(estado: string): {
   etiqueta: string;
@@ -86,11 +75,7 @@ export function ListaMisProformasCliente({
 
   if (proformasVisibles.length === 0 && !mostrarSiempre) return null;
 
-  const misCompras = proformasVisibles.filter(
-    (p) =>
-      p.tipoOrigen === "ORDEN_DIRECTA" ||
-      ESTADOS_COMPRA_CONFIRMADA.has((p.estado || "").toUpperCase())
-  );
+  const misCompras = proformasVisibles.filter((p) => esPedidoClienteActivo(p));
 
   const misProformas = proformasVisibles.filter(
     (p) => p.tipoOrigen === "PROFORMA_EVENTO"

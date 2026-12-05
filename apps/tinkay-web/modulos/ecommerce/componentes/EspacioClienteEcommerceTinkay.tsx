@@ -17,6 +17,7 @@ import {
   type ExpedientePedidoClienteCompleto,
 } from '@eco/comercio';
 import { useCarrito } from '../contexto-carrito';
+import { esPedidoClienteActivo } from '../estado-cliente';
 import { FRASES_DEDICATORIAS, PRODUCTOS_TINKAY } from '../datos-catalogo';
 import type { FranjaHoraria, ProductoEcommerce } from '../tipos';
 import { ModalEditarProformaCliente } from './ModalEditarProformaCliente';
@@ -62,20 +63,6 @@ export interface PropsEspacioClienteEcommerceTinkay {
   entregaInmediataInicial?: ArregloEntregaInmediata[];
   campanasInformativas?: CampanaInformativa[];
 }
-
-const ESTADOS_COMPRA_CONFIRMADA = new Set([
-  'NUEVO_CONFIRMADO',
-  'NUEVO_POR_CONFIRMAR',
-  'PAGADO',
-  'ORDEN_CONFIRMADA',
-  'EN_PREPARACION',
-  'EN_RUTA',
-  'DESPACHADO',
-  'ENTREGADO',
-  'FACTURADA',
-  'RESERVADA_70',
-  'APROBADA',
-]);
 
 function obtenerBadgeEstadoPedido(
   pedido: ExpedientePedidoClienteCompleto
@@ -192,20 +179,7 @@ function ContenidoEspacioCliente({
   );
 
   const misPedidos = useMemo(
-    () =>
-      registrosVisibles.filter((r) => {
-        const est = (r.estado || '').toUpperCase();
-        const orig = (r.tipoOrigen || '').toUpperCase();
-        if (orig === 'ORDEN_DIRECTA') return true;
-        if (ESTADOS_COMPRA_CONFIRMADA.has(est)) return true;
-        if (orig === 'PEDIDO_TIENDA') {
-          if (est !== 'PENDIENTE_PAGO') return true;
-          return Boolean(
-            r.ultimoPagoPlux?.autorizacion || r.comprobanteTransferencia?.url
-          );
-        }
-        return false;
-      }),
+    () => registrosVisibles.filter((r) => esPedidoClienteActivo(r)),
     [registrosVisibles]
   );
 
@@ -215,16 +189,81 @@ function ContenidoEspacioCliente({
   );
 
   const totalProformasActivas = misProformas.length + (cantidadTotalProforma > 0 ? 1 : 0);
+  const tienePedidos = misPedidos.length > 0;
+  const tieneCarrito = cantidadTotal > 0;
   const tieneProformas = totalProformasActivas > 0;
 
+  const vistaDefault: VistaEspacioCliente = tienePedidos
+    ? 'pedidos'
+    : tieneCarrito
+    ? 'carrito'
+    : tieneProformas
+    ? 'proformas'
+    : 'promociones';
+
   const vistaActiva: VistaEspacioCliente =
-    vistaUrl === 'carrito'
+    vistaUrl === 'pedidos' && tienePedidos
+      ? 'pedidos'
+      : vistaUrl === 'carrito' && tieneCarrito
       ? 'carrito'
       : vistaUrl === 'proformas' && tieneProformas
       ? 'proformas'
       : vistaUrl === 'promociones'
       ? 'promociones'
-      : 'pedidos';
+      : vistaDefault;
+
+  const tabsDisponibles = useMemo(() => {
+    const lista: Array<{
+      id: VistaEspacioCliente;
+      titulo: string;
+      subtitulo: string;
+      icono: React.ReactNode;
+      badge?: number | string;
+    }> = [];
+    if (tienePedidos) {
+      lista.push({
+        id: 'pedidos',
+        titulo: 'Mis Pedidos',
+        subtitulo: 'Estado, entrega y factura',
+        icono: <Package size={18} />,
+        badge: misPedidos.length,
+      });
+    }
+    if (tieneCarrito) {
+      lista.push({
+        id: 'carrito',
+        titulo: 'Mi Carrito',
+        subtitulo: 'Editar arreglos y envío',
+        icono: <ShoppingCart size={18} />,
+        badge: cantidadTotal,
+      });
+    }
+    if (tieneProformas) {
+      lista.push({
+        id: 'proformas',
+        titulo: 'Mis Proformas',
+        subtitulo: 'Ver y editar cotizaciones',
+        icono: <FileText size={18} />,
+        badge: totalProformasActivas,
+      });
+    }
+    lista.push({
+      id: 'promociones',
+      titulo: 'Promociones',
+      subtitulo: 'Exclusivas VIP y tienda',
+      icono: <Gift size={18} />,
+      badge: estadoRegalo?.aplicaRegalo ? 'Regalo $0' : undefined,
+    });
+    return lista;
+  }, [
+    tienePedidos,
+    tieneCarrito,
+    tieneProformas,
+    misPedidos.length,
+    cantidadTotal,
+    totalProformasActivas,
+    estadoRegalo?.aplicaRegalo,
+  ]);
 
   const pedidosFiltrados = useMemo(() => {
     if (filtroPedidos === 'entregados') {
@@ -541,9 +580,15 @@ function ContenidoEspacioCliente({
                 lineHeight: 1.5,
               }}
             >
-              {tieneProformas
-                ? 'Revisa tus pedidos con foto de entrega y factura electrónica, edita tu carrito o tus proformas de eventos y aprovecha tus beneficios exclusivos de cliente registrado.'
-                : 'Revisa tus pedidos con foto de entrega y factura electrónica, edita tu carrito y aprovecha tus beneficios exclusivos de cliente registrado.'}
+              {tienePedidos || tieneCarrito || tieneProformas
+                ? [
+                    tienePedidos ? 'Revisa tus pedidos con foto de entrega y factura electrónica' : null,
+                    tieneCarrito ? 'edita tu carrito' : null,
+                    tieneProformas ? 'gestiona tus proformas de eventos' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(', ') + ' y aprovecha tus beneficios exclusivos de cliente registrado.'
+                : 'Explora nuestro catálogo floral y aprovecha tus beneficios exclusivos de cliente registrado.'}
             </p>
           </div>
 
@@ -569,155 +614,124 @@ function ContenidoEspacioCliente({
               <ShoppingBag size={16} />
               <span>Ver Catálogo</span>
             </Link>
-            <button
-              type="button"
-              onClick={() => cambiarVista('promociones')}
-              title="Ver promociones para clientes registrados y ofertas generales"
-              aria-label="Ver Promociones"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '11px 18px',
-                borderRadius: '999px',
-                border: '1px solid rgba(255, 255, 255, 0.3)',
-                background: 'rgba(255, 255, 255, 0.12)',
-                color: '#FFFFFF',
-                fontSize: '0.86rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              <Gift size={16} />
-              <span>Promociones</span>
-            </button>
+            {vistaActiva !== 'promociones' && (
+              <button
+                type="button"
+                onClick={() => cambiarVista('promociones')}
+                title="Ver promociones para clientes registrados y ofertas generales"
+                aria-label="Ver Promociones"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '11px 18px',
+                  borderRadius: '999px',
+                  border: '1px solid rgba(255, 255, 255, 0.3)',
+                  background: 'rgba(255, 255, 255, 0.12)',
+                  color: '#FFFFFF',
+                  fontSize: '0.86rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                <Gift size={16} />
+                <span>Promociones</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Pestañas E-Commerce de Navegación Directa */}
-        <div
-          role="tablist"
-          aria-label="Secciones de mi compra"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(min(185px, 100%), 1fr))',
-            gap: '10px',
-            paddingTop: '6px',
-          }}
-        >
-          {(
-            [
-              {
-                id: 'pedidos' as const,
-                titulo: 'Mis Pedidos',
-                subtitulo: 'Estado, entrega y factura',
-                icono: <Package size={18} />,
-                badge: misPedidos.length,
-              },
-              {
-                id: 'carrito' as const,
-                titulo: 'Mi Carrito',
-                subtitulo: 'Editar arreglos y envío',
-                icono: <ShoppingCart size={18} />,
-                badge: cantidadTotal,
-              },
-              ...(tieneProformas
-                ? [
-                    {
-                      id: 'proformas' as const,
-                      titulo: 'Mis Proformas',
-                      subtitulo: 'Ver y editar cotizaciones',
-                      icono: <FileText size={18} />,
-                      badge: totalProformasActivas,
-                    },
-                  ]
-                : []),
-              {
-                id: 'promociones' as const,
-                titulo: 'Promociones',
-                subtitulo: 'Exclusivas VIP y tienda',
-                icono: <Gift size={18} />,
-                badge: estadoRegalo?.aplicaRegalo ? 'Regalo $0' : undefined,
-              },
-            ]
-          ).map((tab) => {
-            const activa = vistaActiva === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={activa}
-                onClick={() => cambiarVista(tab.id)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '10px',
-                  padding: '12px 14px',
-                  borderRadius: '14px',
-                  border: activa
-                    ? '1.5px solid #FFFFFF'
-                    : '1px solid rgba(255, 255, 255, 0.2)',
-                  background: activa ? '#FFFFFF' : 'rgba(255, 255, 255, 0.08)',
-                  color: activa ? '#221D1A' : '#FFFFFF',
-                  textAlign: 'left',
-                  cursor: 'pointer',
-                  transition: 'all 0.16s ease',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                  <span
-                    style={{
-                      width: '36px',
-                      height: '36px',
-                      borderRadius: '10px',
-                      background: activa ? 'rgba(61, 90, 69, 0.12)' : 'rgba(255, 255, 255, 0.14)',
-                      color: activa ? '#3D5A45' : '#FFFFFF',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0,
-                    }}
-                  >
-                    {tab.icono}
-                  </span>
-                  <div style={{ minWidth: 0 }}>
-                    <strong style={{ display: 'block', fontSize: '0.9rem', lineHeight: 1.2 }}>
-                      {tab.titulo}
-                    </strong>
+        {/* Pestañas E-Commerce de Navegación Directa (solo cuando existen 2+ secciones activas) */}
+        {tabsDisponibles.length > 1 && (
+          <div
+            role="tablist"
+            aria-label="Secciones de mi compra"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(185px, 100%), 1fr))',
+              gap: '10px',
+              paddingTop: '6px',
+            }}
+          >
+            {tabsDisponibles.map((tab) => {
+              const activa = vistaActiva === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activa}
+                  onClick={() => cambiarVista(tab.id)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '10px',
+                    padding: '12px 14px',
+                    borderRadius: '14px',
+                    border: activa
+                      ? '1.5px solid #FFFFFF'
+                      : '1px solid rgba(255, 255, 255, 0.2)',
+                    background: activa ? '#FFFFFF' : 'rgba(255, 255, 255, 0.08)',
+                    color: activa ? '#221D1A' : '#FFFFFF',
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                    transition: 'all 0.16s ease',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
                     <span
                       style={{
-                        display: 'block',
-                        fontSize: '0.73rem',
-                        color: activa ? 'rgba(34, 29, 26, 0.62)' : 'rgba(255, 255, 255, 0.76)',
-                        marginTop: '2px',
+                        width: '36px',
+                        height: '36px',
+                        borderRadius: '10px',
+                        background: activa ? 'rgba(61, 90, 69, 0.12)' : 'rgba(255, 255, 255, 0.14)',
+                        color: activa ? '#3D5A45' : '#FFFFFF',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
                       }}
                     >
-                      {tab.subtitulo}
+                      {tab.icono}
                     </span>
+                    <div style={{ minWidth: 0 }}>
+                      <strong style={{ display: 'block', fontSize: '0.9rem', lineHeight: 1.2 }}>
+                        {tab.titulo}
+                      </strong>
+                      <span
+                        style={{
+                          display: 'block',
+                          fontSize: '0.73rem',
+                          color: activa ? 'rgba(34, 29, 26, 0.62)' : 'rgba(255, 255, 255, 0.76)',
+                          marginTop: '2px',
+                        }}
+                      >
+                        {tab.subtitulo}
+                      </span>
+                    </div>
                   </div>
-                </div>
 
-                {tab.badge !== undefined && tab.badge !== 0 && (
-                  <span
-                    style={{
-                      padding: '2px 8px',
-                      borderRadius: '999px',
-                      background: activa ? '#EC7FA7' : 'rgba(236, 127, 167, 0.9)',
-                      color: '#FFFFFF',
-                      fontSize: '0.72rem',
-                      fontWeight: 800,
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {tab.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+                  {tab.badge !== undefined && tab.badge !== 0 && (
+                    <span
+                      style={{
+                        padding: '2px 8px',
+                        borderRadius: '999px',
+                        background: activa ? '#EC7FA7' : 'rgba(236, 127, 167, 0.9)',
+                        color: '#FFFFFF',
+                        fontSize: '0.72rem',
+                        fontWeight: 800,
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {tab.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {errorAccion && (

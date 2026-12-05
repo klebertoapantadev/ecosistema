@@ -4,8 +4,9 @@ import React, { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { CampanaNotificaciones } from '@eco/notificaciones';
-import { GestorPushChatsOmnicanal } from '@eco/comercio';
+import { GestorPushChatsOmnicanal, obtenerMisProformasEventoAction } from '@eco/comercio';
 import { ProveedorCarrito, useCarrito } from '../contexto-carrito';
+import { contarPedidosYProformasCliente } from '../estado-cliente';
 import { ModalDetalleProducto } from './ModalDetalleProducto';
 import { DrawerCarritoFloristeria } from './DrawerCarritoFloristeria';
 import { DrawerProformaEvento } from './DrawerProformaEvento';
@@ -64,6 +65,39 @@ function CabeceraYMenuClienteInterno({
   } = useCarrito();
 
   const [menuMovilAbierto, setMenuMovilAbierto] = useState(false);
+  const [conteoPedidos, setConteoPedidos] = useState(conteoPedidosInicial);
+  const [conteoProformas, setConteoProformas] = useState(conteoProformasInicial);
+
+  useEffect(() => {
+    setConteoPedidos(conteoPedidosInicial);
+  }, [conteoPedidosInicial]);
+
+  useEffect(() => {
+    setConteoProformas(conteoProformasInicial);
+  }, [conteoProformasInicial]);
+
+  useEffect(() => {
+    let cancelado = false;
+    const refrescarConteos = () => {
+      obtenerMisProformasEventoAction('tinkay')
+        .then((res) => {
+          if (cancelado || !res.ok) return;
+          const conteos = contarPedidosYProformasCliente(res.proformas);
+          setConteoPedidos(conteos.conteoPedidos);
+          setConteoProformas(conteos.conteoProformas);
+        })
+        .catch(() => {});
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('eco:refrescar-notificaciones', refrescarConteos);
+    }
+    return () => {
+      cancelado = true;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('eco:refrescar-notificaciones', refrescarConteos);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!menuMovilAbierto) return;
@@ -80,19 +114,31 @@ function CabeceraYMenuClienteInterno({
   }, [menuMovilAbierto]);
 
   const totalProformasBadge =
-    conteoProformasInicial + (cantidadTotalProforma > 0 ? 1 : 0);
+    conteoProformas + (cantidadTotalProforma > 0 ? 1 : 0);
+  const tienePedidos = conteoPedidos > 0;
+  const tieneCarrito = cantidadTotal > 0;
   const tieneProformas = totalProformasBadge > 0;
 
   const vistaParam = (searchParams?.get('vista') || '').toLowerCase();
+  const claveDefault: ClaveMenuCliente = tienePedidos
+    ? 'pedidos'
+    : tieneCarrito
+    ? 'carrito'
+    : tieneProformas
+    ? 'proformas'
+    : 'promociones';
+
   const claveActiva: ClaveMenuCliente = pathname?.startsWith('/panel/cuenta')
     ? 'cuenta'
-    : vistaParam === 'carrito'
+    : vistaParam === 'pedidos' && tienePedidos
+    ? 'pedidos'
+    : vistaParam === 'carrito' && tieneCarrito
     ? 'carrito'
     : vistaParam === 'proformas' && tieneProformas
     ? 'proformas'
     : vistaParam === 'promociones'
     ? 'promociones'
-    : 'pedidos';
+    : claveDefault;
 
   const opcionesMenu: Array<{
     clave: ClaveMenuCliente;
@@ -108,20 +154,28 @@ function CabeceraYMenuClienteInterno({
       href: '/#catalogo',
       icono: <Store size={15} />,
     },
-    {
-      clave: 'pedidos',
-      etiqueta: 'Mis Pedidos',
-      href: '/panel?vista=pedidos',
-      icono: <Package size={15} />,
-      contador: conteoPedidosInicial > 0 ? conteoPedidosInicial : undefined,
-    },
-    {
-      clave: 'carrito',
-      etiqueta: 'Mi Carrito',
-      href: '/panel?vista=carrito',
-      icono: <ShoppingCart size={15} />,
-      contador: cantidadTotal > 0 ? cantidadTotal : undefined,
-    },
+    ...(tienePedidos
+      ? [
+          {
+            clave: 'pedidos' as const,
+            etiqueta: 'Mis Pedidos',
+            href: '/panel?vista=pedidos',
+            icono: <Package size={15} />,
+            contador: conteoPedidos,
+          },
+        ]
+      : []),
+    ...(tieneCarrito
+      ? [
+          {
+            clave: 'carrito' as const,
+            etiqueta: 'Mi Carrito',
+            href: '/panel?vista=carrito',
+            icono: <ShoppingCart size={15} />,
+            contador: cantidadTotal,
+          },
+        ]
+      : []),
     ...(tieneProformas
       ? [
           {
@@ -272,19 +326,19 @@ function CabeceraYMenuClienteInterno({
         <div className="acciones-usuario-cabecera" style={{ gap: '10px' }}>
           <CampanaNotificaciones negocio="tinkay" usuarioId={usuarioId} variante="clara" />
 
-          <button
-            type="button"
-            className="btn-carrito-cabecera btn-responsive-accion"
-            onClick={() => setDrawerAbierto(true)}
-            title="Abrir vista rápida de mi carrito floral"
-            aria-label={`Abrir carrito con ${cantidadTotal} productos`}
-          >
-            <ShoppingBag size={19} />
-            <span className="texto-carrito-btn btn-texto-responsive">Carrito</span>
-            {cantidadTotal > 0 && (
+          {tieneCarrito && (
+            <button
+              type="button"
+              className="btn-carrito-cabecera btn-responsive-accion"
+              onClick={() => setDrawerAbierto(true)}
+              title="Abrir vista rápida de mi carrito floral"
+              aria-label={`Abrir carrito con ${cantidadTotal} productos`}
+            >
+              <ShoppingBag size={19} />
+              <span className="texto-carrito-btn btn-texto-responsive">Carrito</span>
               <span className="badge-cantidad-carrito">{cantidadTotal}</span>
-            )}
-          </button>
+            </button>
+          )}
 
           <Link
             href="/panel/cuenta"
@@ -564,6 +618,18 @@ function CabeceraYMenuClienteInterno({
   );
 }
 
+function EnlaceCarritoPie() {
+  const { cantidadTotal } = useCarrito();
+  if (cantidadTotal <= 0) {
+    return null;
+  }
+  return (
+    <li>
+      <Link href="/panel?vista=carrito">Mi Carrito ({cantidadTotal})</Link>
+    </li>
+  );
+}
+
 function EnlaceProformasPie({ conteoProformasInicial = 0 }: { conteoProformasInicial?: number }) {
   const { cantidadTotalProforma } = useCarrito();
   if (conteoProformasInicial + (cantidadTotalProforma > 0 ? 1 : 0) <= 0) {
@@ -642,12 +708,12 @@ export function MarcoEcommerceClienteTinkay(props: PropsMarcoEcommerceClienteTin
               <div className="columna-pie-links">
                 <h4>Mi Espacio</h4>
                 <ul>
-                  <li>
-                    <Link href="/panel?vista=pedidos">Mis Pedidos y Entregas</Link>
-                  </li>
-                  <li>
-                    <Link href="/panel?vista=carrito">Ver / Editar Carrito</Link>
-                  </li>
+                  {(cabeceraProps.conteoPedidosInicial ?? 0) > 0 && (
+                    <li>
+                      <Link href="/panel?vista=pedidos">Mis Pedidos y Entregas</Link>
+                    </li>
+                  )}
+                  <EnlaceCarritoPie />
                   <EnlaceProformasPie conteoProformasInicial={cabeceraProps.conteoProformasInicial} />
                   <li>
                     <Link href="/panel?vista=promociones">Promociones y Beneficios</Link>
@@ -690,6 +756,9 @@ export function MarcoEcommerceClienteTinkay(props: PropsMarcoEcommerceClienteTin
                   </li>
                   <li>
                     <span>Facturación Electrónica SRI</span>
+                  </li>
+                  <li>
+                    <Link href="/politicas-entrega">Política de Horarios y Entregas</Link>
                   </li>
                   <li>
                     <Link href="/terminos">Términos y Condiciones</Link>
