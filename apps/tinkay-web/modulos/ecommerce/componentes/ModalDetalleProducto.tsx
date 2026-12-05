@@ -4491,6 +4491,24 @@ export function ModalDetalleProducto() {
                       width: '100%',
                     }}
                   >
+                    {errorPersonalizacion && (
+                      <div
+                        role="alert"
+                        style={{
+                          padding: '7px 10px',
+                          borderRadius: '9px',
+                          background: '#FEF2F2',
+                          border: '1px solid #FECACA',
+                          color: '#B91C1C',
+                          fontSize: '0.76rem',
+                          fontWeight: 700,
+                          lineHeight: 1.35,
+                        }}
+                      >
+                        ⚠️ {errorPersonalizacion}
+                      </div>
+                    )}
+
                     {/* 1. Botón grande principal: Compra Directa inmediata */}
                     <button
                       type="button"

@@ -818,6 +818,11 @@ export function ModalCheckoutTinkay() {
     items.length,
   ]);
 
+  const horariosPostPago = useMemo(
+    () => resolverHorariosRepartoParaFecha(configLogistica, postPagoEntrega.fechaEntrega),
+    [configLogistica, postPagoEntrega.fechaEntrega]
+  );
+
   if (!checkoutAbierto) return null;
 
   const copiarTexto = async (clave: string, valor: string) => {
@@ -1150,8 +1155,11 @@ export function ModalCheckoutTinkay() {
         respaldoFirmado: resultado.respaldoFirmado,
         huella: huellaActual,
       });
-    } catch (err: any) {
-      const msgErr = err?.message || 'Error inesperado al preparar el pago con PLUX.';
+    } catch (err: unknown) {
+      const msgErr =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Error inesperado al preparar el pago con PLUX.';
       setErrorPago(msgErr);
       notificarErrorPagoPlux({
         codigo: 'PLUX_ORDEN_EXCEPCION',
@@ -1386,11 +1394,6 @@ export function ModalCheckoutTinkay() {
       setDescargandoPdfPedido(false);
     }
   };
-
-  const horariosPostPago = useMemo(
-    () => resolverHorariosRepartoParaFecha(configLogistica, postPagoEntrega.fechaEntrega),
-    [configLogistica, postPagoEntrega.fechaEntrega]
-  );
 
   const handleGuardarDatosPostPago = async () => {
     if (!resumenExito || guardandoPostPago) return;

@@ -976,9 +976,9 @@ export function ProveedorCarrito({
     );
   };
 
-  const actualizarEntregaUnificada = (datos: Partial<DatosEntrega>) => {
+  const actualizarEntregaUnificada = React.useCallback((datos: Partial<DatosEntrega>) => {
     setEntregaUnificada((prev) => ({ ...prev, ...datos }));
-  };
+  }, []);
 
   const vaciarCarrito = () => {
     setItems([]);
