@@ -69,7 +69,57 @@ import {
   ChevronLeft,
   ChevronRight,
   ShoppingBag,
+  BookUser,
 } from 'lucide-react';
+
+const CLAVE_WHATSAPP_CHECKOUT_STORAGE = 'tinkay_checkout_whatsapp_v1';
+
+const PAISES_ORDENADOS_POR_PREFIJO = [...PAISES_TELEFONO].sort(
+  (a, b) => b.prefijo.length - a.prefijo.length
+);
+
+function extraerPaisYTelefonoLocal(
+  entrada: string,
+  paisActual: string
+): { pais: string; telefonoLocal: string; detectoPrefijo: boolean } {
+  const texto = (entrada || '').trim();
+  if (!texto) return { pais: paisActual, telefonoLocal: '', detectoPrefijo: false };
+
+  const compacto = texto.replace(/[\s().-]+/g, '');
+  const normalizadoMas = compacto.startsWith('00') ? `+${compacto.slice(2)}` : compacto;
+
+  if (normalizadoMas.startsWith('+')) {
+    const encontrado = PAISES_ORDENADOS_POR_PREFIJO.find((p) =>
+      normalizadoMas.startsWith(p.prefijo)
+    );
+    if (encontrado) {
+      const resto = normalizadoMas.slice(encontrado.prefijo.length).replace(/\D+/g, '');
+      return {
+        pais: encontrado.codigo,
+        telefonoLocal: resto,
+        detectoPrefijo: true,
+      };
+    }
+  }
+
+  const soloDigitos = compacto.replace(/\D+/g, '');
+  const prefActualDig = (
+    PAISES_TELEFONO.find((p) => p.codigo === paisActual)?.prefijo ?? '+593'
+  ).replace(/\D+/g, '');
+  if (
+    prefActualDig &&
+    soloDigitos.startsWith(prefActualDig) &&
+    soloDigitos.length >= prefActualDig.length + 8
+  ) {
+    return {
+      pais: paisActual,
+      telefonoLocal: soloDigitos.slice(prefActualDig.length),
+      detectoPrefijo: true,
+    };
+  }
+
+  return { pais: paisActual, telefonoLocal: texto, detectoPrefijo: false };
+}
 
 async function comprimirImagenComprobanteSiNecesario(archivo: File): Promise<File> {
   if (!archivo.type.startsWith('image/') || archivo.size <= 1_100_000) {
@@ -255,12 +305,65 @@ export function ModalCheckoutTinkay() {
 
   // Datos de Facturación SRI & Contacto WhatsApp
   const [paisWhatsapp, setPaisWhatsapp] = useState<string>(PAIS_TELEFONO_DEFECTO);
+  const [soportaSelectorContactos, setSoportaSelectorContactos] = useState<boolean>(false);
   const [datosFactura, setDatosFactura] = useState({
     nombreCompleto: '',
     identificacion: '',
     correo: '',
     telefono: '',
   });
+
+  useEffect(() => {
+    if (
+      typeof window !== 'undefined' &&
+      typeof navigator !== 'undefined' &&
+      'contacts' in navigator &&
+      'ContactsManager' in window
+    ) {
+      setSoportaSelectorContactos(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const soloDigitos = datosFactura.telefono.replace(/\D+/g, '');
+    if (soloDigitos.length < 7) return;
+    try {
+      window.localStorage.setItem(
+        CLAVE_WHATSAPP_CHECKOUT_STORAGE,
+        JSON.stringify({ pais: paisWhatsapp, telefono: datosFactura.telefono.trim() })
+      );
+    } catch {
+      // Ignorar modo privado sin localStorage
+    }
+  }, [paisWhatsapp, datosFactura.telefono]);
+
+  const handleElegirDesdeContactos = async () => {
+    if (typeof navigator === 'undefined') return;
+    const navContactos = navigator as Navigator & {
+      contacts?: {
+        select: (
+          props: string[],
+          opts?: { multiple?: boolean }
+        ) => Promise<Array<{ tel?: string[]; name?: string[] }>>;
+      };
+    };
+    if (!navContactos.contacts?.select) return;
+    try {
+      const seleccionados = await navContactos.contacts.select(['tel'], { multiple: false });
+      const telElegido = seleccionados?.[0]?.tel?.find((t) => Boolean(t && t.trim()));
+      if (!telElegido) return;
+      const parsed = extraerPaisYTelefonoLocal(telElegido, paisWhatsapp);
+      setPaisWhatsapp(parsed.pais);
+      setErrorPago(null);
+      setDatosFactura((prev) => ({
+        ...prev,
+        telefono: parsed.telefonoLocal.replace(/[^\d\s-]/g, '').trim(),
+      }));
+    } catch {
+      // Usuario canceló o navegador no autorizó la selección de contactos
+    }
+  };
 
   const tarjetaHabilitada =
     pasarelaPluxActiva && configCheckoutLocal.tarjetaCreditoHabilitada !== false;
@@ -290,6 +393,41 @@ export function ModalCheckoutTinkay() {
     if (typeof window !== 'undefined') {
       const prefGuardada = window.localStorage.getItem('tinkay_obsequio_bienvenida_aceptado');
       setAceptoObsequioBienvenida(prefGuardada !== '0');
+
+      // Recuperar último WhatsApp usado en este dispositivo o en el chat web (para invitados recurrentes)
+      try {
+        let paisRec: string | null = null;
+        let telRec = '';
+        const rawWa = window.localStorage.getItem(CLAVE_WHATSAPP_CHECKOUT_STORAGE);
+        if (rawWa) {
+          const parsed = JSON.parse(rawWa) as { pais?: string; telefono?: string };
+          if (parsed?.telefono && parsed.telefono.trim()) {
+            const norm = extraerPaisYTelefonoLocal(
+              parsed.telefono,
+              parsed.pais || PAIS_TELEFONO_DEFECTO
+            );
+            paisRec = norm.pais;
+            telRec = norm.telefonoLocal;
+          }
+        }
+        if (!telRec) {
+          const ctxVis = obtenerContextoVisitanteOmnicanal();
+          if (ctxVis.visitante.telefono && ctxVis.visitante.telefono.trim()) {
+            const normVis = extraerPaisYTelefonoLocal(
+              ctxVis.visitante.telefono,
+              PAIS_TELEFONO_DEFECTO
+            );
+            paisRec = normVis.pais;
+            telRec = normVis.telefonoLocal;
+          }
+        }
+        if (telRec) {
+          if (paisRec) setPaisWhatsapp(paisRec);
+          setDatosFactura((prev) => (prev.telefono ? prev : { ...prev, telefono: telRec }));
+        }
+      } catch {
+        // Ignorar errores de almacenamiento local
+      }
     }
 
     obtenerConfiguracionTiendaCheckoutAction('tinkay')
@@ -379,15 +517,11 @@ export function ModalCheckoutTinkay() {
               .join(' ')
               .trim();
             const telRaw = proy.usu_whatsapp ? String(proy.usu_whatsapp).trim() : '';
-            const paisEncontrado = telRaw
-              ? PAISES_TELEFONO.find((p) => telRaw.startsWith(p.prefijo))
-              : undefined;
-            if (paisEncontrado) {
-              setPaisWhatsapp(paisEncontrado.codigo);
+            const normPerfil = extraerPaisYTelefonoLocal(telRaw, PAIS_TELEFONO_DEFECTO);
+            if (normPerfil.detectoPrefijo) {
+              setPaisWhatsapp(normPerfil.pais);
             }
-            const digitosLocales = paisEncontrado
-              ? telRaw.slice(paisEncontrado.prefijo.length)
-              : telRaw;
+            const digitosLocales = normPerfil.telefonoLocal;
             setDatosFactura((prev) => ({
               nombreCompleto: prev.nombreCompleto || nombreComp,
               identificacion: prev.identificacion || (proy.usu_cedula ? String(proy.usu_cedula) : ''),
@@ -1534,6 +1668,7 @@ export function ModalCheckoutTinkay() {
 
             <form
               onSubmit={handleConfirmarTransferencia}
+              autoComplete="on"
               className="form-checkout-flujo"
               style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}
             >
@@ -2424,17 +2559,53 @@ export function ModalCheckoutTinkay() {
 
                     {/* Campo WhatsApp: Único dato personal obligatorio para coordinar la entrega */}
                     <div style={{ marginBottom: '12px' }}>
-                      <label
+                      <div
                         style={{
-                          display: 'block',
-                          fontSize: '0.79rem',
-                          fontWeight: 700,
-                          color: '#1E293B',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
                           marginBottom: '4px',
                         }}
                       >
-                        Número de WhatsApp *
-                      </label>
+                        <label
+                          htmlFor="checkout-whatsapp-tel"
+                          style={{
+                            display: 'block',
+                            fontSize: '0.79rem',
+                            fontWeight: 700,
+                            color: '#1E293B',
+                            margin: 0,
+                          }}
+                        >
+                          Número de WhatsApp *
+                        </label>
+                        {soportaSelectorContactos && (
+                          <button
+                            type="button"
+                            onClick={() => void handleElegirDesdeContactos()}
+                            title="Elegir número desde la agenda de contactos del teléfono"
+                            aria-label="Elegir desde contactos"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              padding: '3px 9px',
+                              borderRadius: '999px',
+                              border: '1px solid #CBD5E1',
+                              background: '#FFFFFF',
+                              color: '#1E293B',
+                              fontSize: '0.72rem',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              flexShrink: 0,
+                            }}
+                          >
+                            <BookUser size={13} />
+                            <span>Contactos</span>
+                          </button>
+                        )}
+                      </div>
                       <div style={{ display: 'grid', gridTemplateColumns: '115px 1fr', gap: '8px' }}>
                         <SelectConBuscador
                           value={paisWhatsapp}
@@ -2449,13 +2620,26 @@ export function ModalCheckoutTinkay() {
                           ))}
                         </SelectConBuscador>
                         <input
+                          id="checkout-whatsapp-tel"
+                          name="tel"
                           type="tel"
+                          inputMode="tel"
+                          autoComplete="tel"
                           placeholder="99 123 4567"
                           required={requiereWhatsappCoordinacion}
                           value={datosFactura.telefono}
                           onChange={(e) => {
                             setErrorPago(null);
-                            setDatosFactura({ ...datosFactura, telefono: e.target.value });
+                            const parsed = extraerPaisYTelefonoLocal(e.target.value, paisWhatsapp);
+                            if (parsed.detectoPrefijo) {
+                              setPaisWhatsapp(parsed.pais);
+                            }
+                            setDatosFactura({
+                              ...datosFactura,
+                              telefono: parsed.detectoPrefijo
+                                ? parsed.telefonoLocal
+                                : e.target.value,
+                            });
                           }}
                           className="input-checkout"
                         />
