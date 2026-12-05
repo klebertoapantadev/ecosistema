@@ -91,3 +91,14 @@ grant update (columna_a, columna_b, ...) on {esquema}.{tabla} to authenticated;
 ```
 
 Columnas de identidad (`*_id`), de auditoría (`*_creado_en`) y cualquier flag de privilegio (`*_superadmin_*`, `*_rol`, `*_estado` cuando representa una transición crítica) quedan fuera del `GRANT` — se escriben solo vía función `SECURITY DEFINER` (ver §8) o por un admin.
+
+## 10. Reglas obligatorias para vistas públicas y funciones `SECURITY DEFINER` (auditoría 2026-12-05)
+
+Resultado de la auditoría integral de base de datos previo a producción (migración `20261205000002_hardening_seguridad_integral_produccion.sql`):
+
+1. **Toda vista en `public` se crea con `WITH (security_invoker = true, security_barrier = true)` y privilegios mínimos (`SELECT` únicamente).** En PostgreSQL, `CREATE OR REPLACE VIEW` conserva los `GRANT` previos; revocar explícitamente `INSERT, UPDATE, DELETE, TRUNCATE` desde `public, anon, authenticated`.
+2. **Revocar siempre `EXECUTE` de `PUBLIC` en funciones `SECURITY DEFINER`.** PostgreSQL concede `EXECUTE` a `PUBLIC` por defecto al crear una función. Todo worker, cron (`comun_tareas.*`) o helper interno debe ejecutar explícitamente `REVOKE ALL ON FUNCTION ... FROM public, anon, authenticated; GRANT EXECUTE ... TO service_role;`.
+3. **Nunca confiar en `auth.uid() IS NOT NULL` para omitir validación de rol** ni usar `seg_fn_es_miembro_negocio()` en políticas de administración o lectura de terceros (incluye al rol `CLIENTE`). Usar `comun_seguridad.seg_fn_es_contexto_servicio()` para identificar `service_role`/superusuario y `comun_seguridad.seg_fn_es_operador_o_admin_negocio(negocio)` (o `com_fn_es_gestor_convenio(convenio_id)` en B2B) para validar permisos de negocio.
+4. **Fijar `SET search_path = ''` en el 100% de las funciones `SECURITY DEFINER`** (incluidos wrappers en `public.*`).
+5. **Storage:** los buckets públicos (`catalogo`, `comun-publico`) jamás permiten `INSERT`/`UPDATE`/`DELETE` abierto a `authenticated` genérico; toda escritura administrativa exige `comun_seguridad.seg_fn_es_staff_cualquier_negocio()`. Documentos con datos personales o bancarios (comprobantes de transferencia, evidencias de entrega, medios de chat interno) deben migrarse a buckets privados con URLs firmadas antes del paso a producción (§5).
+6. **Cero secretos en `cfg_negocio.cfg_detalle_configuracion` ni en código fuente:** las llaves privadas (`PLUX`, `PAYPHONE`, `SMTP`, `ARIA`, `SRI .p12`, `VAPID`, `Daily.co`, `tokenKiosco`) viven exclusivamente en Supabase Vault o secretos de Edge Functions / variables de entorno de servidor (nunca `NEXT_PUBLIC_*`).

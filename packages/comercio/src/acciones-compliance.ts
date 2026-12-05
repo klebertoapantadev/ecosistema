@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { crearClienteServidor, crearClienteAdmin } from "@eco/supabase/servidor";
+import { crearClienteServidor } from "@eco/supabase/servidor";
 
 export interface ComplianceItem {
   cei_id?: string;
@@ -42,12 +42,13 @@ export interface AdministradorEmpresa {
   creado_en?: string;
 }
 
-function getCliente() {
-  let admin: any = null;
-  let supabase: any = null;
-  try { admin = crearClienteAdmin(); } catch {}
-  try { supabase = crearClienteServidor(); } catch {}
-  return admin || supabase;
+async function getCliente() {
+  const supabase = await crearClienteServidor();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return null;
+  return supabase as any;
 }
 
 /**
