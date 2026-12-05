@@ -44,6 +44,10 @@ import { crearClienteNavegador } from '@eco/supabase/cliente';
 import { useCarrito } from '../contexto-carrito';
 import type { FranjaHoraria } from '../tipos';
 import {
+  generarPdfPedidoTiendaBytes,
+  formatearNombreProductoConVariante,
+} from '@eco/comercio/pdf-pedido-tienda';
+import {
   X,
   CreditCard,
   Building2,
@@ -70,6 +74,8 @@ import {
   ChevronRight,
   ShoppingBag,
   BookUser,
+  ExternalLink,
+  Heart,
 } from 'lucide-react';
 
 const CLAVE_WHATSAPP_CHECKOUT_STORAGE = 'tinkay_checkout_whatsapp_v1';
@@ -277,12 +283,24 @@ export function ModalCheckoutTinkay() {
 
   const [resumenExito, setResumenExito] = useState<{
     totalPagado: number;
+    subtotalProductos: number;
+    costoEnvio: number;
+    recargoHorarioExacto: number;
+    ivaIncluido: number;
     entregaTexto: string;
+    modalidadEntregaEtiqueta: string;
+    fechaEntrega?: string;
+    horarioEntrega?: string;
+    destinatarioNombre?: string;
+    destinatarioTelefono?: string;
+    direccionEntrega?: string;
+    referenciaEntrega?: string;
     esTransferencia?: boolean;
     estadoEtiqueta?: string;
     metodoPagoEtiqueta?: string;
     nombreCliente?: string;
     whatsappCliente?: string;
+    correoCliente?: string;
     comprobanteAdjuntoNombre?: string;
     itemsComprados?: Array<{
       nombre: string;
@@ -294,11 +312,16 @@ export function ModalCheckoutTinkay() {
     }>;
     incluyoObsequio?: boolean;
     nombreObsequio?: string;
+    tokenAprobacion?: string;
     tokenEdicionTarjeta?: string;
     autorizacionPlux?: string | null;
     facturaElectronica?: FacturaElectronicaResumen | null;
     emisorFactura?: ConfiguracionEmisorSri | null;
+    creadoEn?: string;
   } | null>(null);
+  const [descargandoPdfPedido, setDescargandoPdfPedido] = useState<boolean>(false);
+  const [errorPdfPedido, setErrorPdfPedido] = useState<string | null>(null);
+  const contenedorModalRef = useRef<HTMLDivElement | null>(null);
   const [emisorNegocio, setEmisorNegocio] = useState<ConfiguracionEmisorSri>(() =>
     obtenerEmisorDefectoPorNegocio('tinkay')
   );
@@ -627,6 +650,12 @@ export function ModalCheckoutTinkay() {
     !verificandoEstadoCuenta &&
     !usuarioRegistradoTinkay &&
     !omitirInvitacionRegistro;
+
+  useEffect(() => {
+    if (paso === 'exito' && contenedorModalRef.current) {
+      contenedorModalRef.current.scrollTop = 0;
+    }
+  }, [paso]);
 
   useEffect(() => {
     if (!checkoutAbierto) return;
@@ -1077,20 +1106,63 @@ export function ModalCheckoutTinkay() {
         : undefined,
     }));
 
+    const subtotalProductosSnap =
+      Math.round(snapshotItemsComprados.reduce((acc, it) => acc + it.subtotal, 0) * 100) / 100;
+    const modalidadEtiquetaSnap = esRetiroEnTienda
+      ? `Retiro en ${configLogistica.origenNombre}`
+      : modalidadEntrega === 'unificada'
+      ? entregaUnificada.zonaDetectadaNombre || entregaUnificada.ciudad || 'Envío a domicilio'
+      : 'Entrega multidestino';
+    const horarioEntregaSnap =
+      modalidadEntrega === 'unificada'
+        ? entregaUnificada.franjaHoraria === 'hora_exacta' && entregaUnificada.horaExacta
+          ? `Hora exacta ${entregaUnificada.horaExacta}`
+          : entregaUnificada.franjaHoraria
+        : undefined;
+
     setResumenExito({
       totalPagado: totalPagar,
+      subtotalProductos: subtotalProductosSnap,
+      costoEnvio: totalFlete,
+      recargoHorarioExacto: totalRecargoHorarioExacto,
+      ivaIncluido: totalIva,
       entregaTexto: entregaTextoConfirmado,
+      modalidadEntregaEtiqueta: modalidadEtiquetaSnap,
+      fechaEntrega: modalidadEntrega === 'unificada' ? entregaUnificada.fechaEntrega : undefined,
+      horarioEntrega: horarioEntregaSnap,
+      destinatarioNombre:
+        modalidadEntrega === 'unificada'
+          ? entregaUnificada.destinatarioNombre?.trim() || undefined
+          : undefined,
+      destinatarioTelefono:
+        modalidadEntrega === 'unificada'
+          ? entregaUnificada.destinatarioTelefono?.trim() || undefined
+          : undefined,
+      direccionEntrega:
+        modalidadEntrega === 'unificada'
+          ? esRetiroEnTienda
+            ? `Retiro en ${configLogistica.origenNombre}`
+            : entregaUnificada.direccion?.trim() || undefined
+          : 'Múltiples direcciones',
+      referenciaEntrega:
+        modalidadEntrega === 'unificada' && !esRetiroEnTienda
+          ? entregaUnificada.referencia?.trim() || undefined
+          : undefined,
       esTransferencia: true,
-      estadoEtiqueta: 'Nuevo - Por Confirmar',
-      metodoPagoEtiqueta: 'Transferencia Bancaria / QR DeUna',
+      estadoEtiqueta: 'En verificación',
+      metodoPagoEtiqueta: 'Transferencia / QR DeUna',
       nombreCliente: datosFactura.nombreCompleto?.trim() || 'Cliente',
       whatsappCliente: telefonoNormalizado || datosFactura.telefono || '',
+      correoCliente: datosFactura.correo?.trim() || undefined,
       comprobanteAdjuntoNombre: comprobanteSubido?.nombreArchivo || undefined,
       itemsComprados: snapshotItemsComprados,
       incluyoObsequio: incluyeExtraObsequio,
       nombreObsequio: incluyeExtraObsequio ? datosObsequio.nombre : undefined,
+      tokenAprobacion: resultado.tokenAprobacion,
       tokenEdicionTarjeta: resultado.tokenEdicionTarjeta,
+      creadoEn: new Date().toISOString(),
     });
+    setErrorPdfPedido(null);
     setCodigoOrdenGenerado(resultado.codigoOrden);
     setPaso('exito');
     vaciarCarrito();
@@ -1132,9 +1204,129 @@ export function ModalCheckoutTinkay() {
 
   const transf = configCheckoutLocal.transferencia;
 
+  const handleDescargarPdfPedido = async () => {
+    if (!resumenExito || descargandoPdfPedido) return;
+    setDescargandoPdfPedido(true);
+    setErrorPdfPedido(null);
+    try {
+      const origin =
+        typeof window !== 'undefined' && window.location?.origin
+          ? window.location.origin
+          : 'https://tinkay-web.vercel.app';
+      const urlEstadoPedido = resumenExito.tokenAprobacion
+        ? `${origin}/pedido/${encodeURIComponent(resumenExito.tokenAprobacion)}`
+        : null;
+      const urlEditarTarjeta = resumenExito.tokenEdicionTarjeta
+        ? `${origin}/tarjeta-editar/${encodeURIComponent(resumenExito.tokenEdicionTarjeta)}`
+        : null;
+
+      const bytes = await generarPdfPedidoTiendaBytes({
+        negocio: 'tinkay',
+        codigoOrden: codigoOrdenGenerado || 'TNK-ORD',
+        estadoEtiqueta:
+          resumenExito.estadoEtiqueta ||
+          (resumenExito.esTransferencia ? 'En verificación' : 'Confirmado'),
+        esTransferencia: resumenExito.esTransferencia,
+        creadoEn: resumenExito.creadoEn,
+        metodoPagoEtiqueta:
+          resumenExito.metodoPagoEtiqueta ||
+          (resumenExito.esTransferencia
+            ? 'Transferencia / QR DeUna'
+            : 'Tarjeta de Crédito / Débito (PLUX)'),
+        autorizacionPlux: resumenExito.autorizacionPlux || null,
+        comprobanteAdjuntoNombre: resumenExito.comprobanteAdjuntoNombre || null,
+        nombreCliente: resumenExito.nombreCliente || null,
+        whatsappCliente: resumenExito.whatsappCliente || null,
+        correoCliente: resumenExito.correoCliente || null,
+        modalidadEntregaEtiqueta: resumenExito.modalidadEntregaEtiqueta || 'Entrega programada',
+        entregaTexto: resumenExito.entregaTexto,
+        destinatarioNombre: resumenExito.destinatarioNombre || null,
+        destinatarioTelefono: resumenExito.destinatarioTelefono || null,
+        direccionEntrega: resumenExito.direccionEntrega || null,
+        referenciaEntrega: resumenExito.referenciaEntrega || null,
+        fechaEntrega: resumenExito.fechaEntrega || null,
+        horarioEntrega: resumenExito.horarioEntrega || null,
+        items: (resumenExito.itemsComprados || []).map((it) => ({
+          nombre: it.nombre,
+          variante: it.variante,
+          cantidad: it.cantidad,
+          subtotal: it.subtotal,
+          personalizacionResumen: it.personalizacionResumen,
+          dedicatoriaResumen: it.dedicatoriaResumen,
+        })),
+        incluyoObsequio: resumenExito.incluyoObsequio,
+        nombreObsequio: resumenExito.nombreObsequio || null,
+        subtotalProductos: resumenExito.subtotalProductos,
+        costoEnvio: resumenExito.costoEnvio,
+        recargoHorarioExacto: resumenExito.recargoHorarioExacto,
+        ivaIncluido: resumenExito.ivaIncluido,
+        totalPagado: resumenExito.totalPagado,
+        urlEstadoPedido,
+        urlEditarTarjeta,
+        whatsappTienda: configCheckoutLocal.whatsappTienda,
+      });
+
+      const blob = new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' });
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = `Pedido_${(codigoOrdenGenerado || 'Tinkay').replace(/[^A-Za-z0-9_-]/g, '_')}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
+    } catch {
+      if (resumenExito.tokenAprobacion && typeof window !== 'undefined') {
+        window.open(
+          `/api/pedido/${encodeURIComponent(resumenExito.tokenAprobacion)}/pdf`,
+          '_blank',
+          'noopener,noreferrer'
+        );
+      } else {
+        setErrorPdfPedido('No se pudo generar el PDF en este momento. Intenta nuevamente.');
+      }
+    } finally {
+      setDescargandoPdfPedido(false);
+    }
+  };
+
+  const formatearFechaCortaExito = (fecha?: string): string => {
+    if (!fecha) return '';
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(fecha.trim());
+    if (!m) return fecha;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    if (Number.isNaN(d.getTime())) return fecha;
+    return d.toLocaleDateString('es-EC', { day: 'numeric', month: 'short', year: 'numeric' });
+  };
+
+  const resumenArticuloMinimo = (() => {
+    const lista = resumenExito?.itemsComprados || [];
+    const primero = lista[0];
+    if (!primero) return 'Pedido floral';
+    const nombreLimpio = formatearNombreProductoConVariante(primero.nombre, primero.variante);
+    const extras = lista.length - 1;
+    return `${primero.cantidad}x ${nombreLimpio}${extras > 0 ? ` + ${extras} más` : ''}`;
+  })();
+
+  const sublineaTotalExito = (() => {
+    if (!resumenExito) return '';
+    const partes: string[] = [];
+    if (resumenExito.subtotalProductos > 0 && (resumenExito.costoEnvio > 0 || resumenExito.recargoHorarioExacto > 0)) {
+      partes.push(`Productos $${resumenExito.subtotalProductos.toFixed(2)}`);
+    }
+    if (resumenExito.costoEnvio > 0) {
+      partes.push(`Envío $${resumenExito.costoEnvio.toFixed(2)}`);
+    }
+    if (resumenExito.recargoHorarioExacto > 0) {
+      partes.push(`Horario exacto $${resumenExito.recargoHorarioExacto.toFixed(2)}`);
+    }
+    return partes.join(' + ');
+  })();
+
   return (
     <div className="modal-backdrop-ecommerce" onClick={handleCerrar}>
       <div
+        ref={contenedorModalRef}
         className="modal-contenido-checkout"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
@@ -1161,300 +1353,283 @@ export function ModalCheckoutTinkay() {
 
         {paso === 'exito' && (
           <div className="pantalla-exito-pago">
-            <div className="circulo-icono-exito">
-              <CheckCircle2 size={54} />
-            </div>
-            <span className="badge-exito">
-              {resumenExito?.esTransferencia ? '¡Pedido Recibido!' : '¡Pago Confirmado con Éxito!'}
-            </span>
-            <h2>Gracias por tu compra en Tinkay</h2>
-            <p className="codigo-orden-destacado">
-              Pedido N°: <strong>{codigoOrdenGenerado}</strong>
-            </p>
-
-            {/* Insignia visible de estado del pedido */}
             <div
               style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '5px 12px',
+                width: '54px',
+                height: '54px',
                 borderRadius: '999px',
-                marginTop: '4px',
-                marginBottom: '10px',
-                background: resumenExito?.esTransferencia ? '#FEF3C7' : '#DCFCE7',
-                border: resumenExito?.esTransferencia
-                  ? '1px solid #FCD34D'
-                  : '1px solid #86EFAC',
-                color: resumenExito?.esTransferencia ? '#B45309' : '#166534',
-                fontSize: '0.78rem',
-                fontWeight: 800,
-              }}
-            >
-              <span>
-                {resumenExito?.esTransferencia ? '⏳' : '✅'} Estado:{' '}
-                {resumenExito?.estadoEtiqueta ||
-                  (resumenExito?.esTransferencia
-                    ? 'Nuevo - Por Confirmar'
-                    : 'Nuevo - Confirmado')}
-              </span>
-            </div>
-
-            <p className="instrucciones-exito">
-              {resumenExito?.esTransferencia ? (
-                <>
-                  Tu pedido fue creado en estado <strong>Nuevo - Por Confirmar</strong>. Nuestro
-                  equipo verificará tu comprobante de transferencia para iniciar la elaboración.{' '}
-                  <strong>{transf.advertenciaAcreditacion}</strong>
-                </>
-              ) : (
-                <>
-                  Tu pago con tarjeta fue confirmado y tu pedido está en estado{' '}
-                  <strong>Nuevo - Confirmado</strong>
-                  {datosFactura.correo ? (
-                    <>
-                      {' '}
-                      (enviamos el comprobante a <strong>{datosFactura.correo}</strong>)
-                    </>
-                  ) : null}
-                  . Nuestro equipo floral ya recibió los detalles de tu orden.
-                </>
-              )}
-            </p>
-
-            {/* Datos completos del pedido en pantalla */}
-            <div className="tarjeta-resumen-confirmacion" style={{ textAlign: 'left' }}>
-              <div className="fila-resumen-c">
-                <span>Código de pedido:</span>
-                <strong>{codigoOrdenGenerado}</strong>
-              </div>
-              <div className="fila-resumen-c">
-                <span>Estado actual:</span>
-                <strong
-                  style={{
-                    color: resumenExito?.esTransferencia ? '#B45309' : '#166534',
-                  }}
-                >
-                  {resumenExito?.estadoEtiqueta ||
-                    (resumenExito?.esTransferencia
-                      ? 'Nuevo - Por Confirmar'
-                      : 'Nuevo - Confirmado')}
-                </strong>
-              </div>
-              <div className="fila-resumen-c">
-                <span>Forma de pago:</span>
-                <span>
-                  {resumenExito?.metodoPagoEtiqueta ||
-                    (resumenExito?.esTransferencia
-                      ? 'Transferencia / QR DeUna'
-                      : 'Tarjeta de Crédito / Débito (PLUX)')}
-                </span>
-              </div>
-              {resumenExito?.autorizacionPlux && (
-                <div className="fila-resumen-c">
-                  <span>Autorización:</span>
-                  <strong>{resumenExito.autorizacionPlux}</strong>
-                </div>
-              )}
-              {resumenExito?.comprobanteAdjuntoNombre && (
-                <div className="fila-resumen-c">
-                  <span>Recibo cargado:</span>
-                  <span style={{ color: '#059669', fontWeight: 700 }}>
-                    {resumenExito.comprobanteAdjuntoNombre}
-                  </span>
-                </div>
-              )}
-              {resumenExito?.nombreCliente && (
-                <div className="fila-resumen-c">
-                  <span>Cliente:</span>
-                  <span>
-                    {resumenExito.nombreCliente}
-                    {resumenExito.whatsappCliente ? ` · ${resumenExito.whatsappCliente}` : ''}
-                  </span>
-                </div>
-              )}
-              <div className="fila-resumen-c">
-                <span>Modalidad y entrega:</span>
-                <span>{resumenExito?.entregaTexto || 'Registrada'}</span>
-              </div>
-
-              {resumenExito?.itemsComprados && resumenExito.itemsComprados.length > 0 && (
-                <div
-                  style={{
-                    marginTop: '8px',
-                    paddingTop: '8px',
-                    borderTop: '1px dashed #E2DDD4',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '6px',
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: '0.73rem',
-                      fontWeight: 800,
-                      color: '#57524C',
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.03em',
-                    }}
-                  >
-                    Detalle del pedido
-                  </span>
-                  {resumenExito.itemsComprados.map((item, idx) => (
-                    <div
-                      key={`${item.nombre}-${idx}`}
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '2px',
-                        padding: '6px 8px',
-                        borderRadius: '8px',
-                        background: '#FAF8F5',
-                        border: '1px solid #ECE7DF',
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          gap: '8px',
-                          fontSize: '0.8rem',
-                          fontWeight: 700,
-                          color: '#1F1C19',
-                        }}
-                      >
-                        <span>
-                          {item.cantidad}x {item.nombre}
-                          {item.variante ? ` (${item.variante})` : ''}
-                        </span>
-                        <span style={{ flexShrink: 0 }}>${item.subtotal.toFixed(2)}</span>
-                      </div>
-                      {item.personalizacionResumen && (
-                        <span style={{ fontSize: '0.72rem', color: '#57524C' }}>
-                          🎨 {item.personalizacionResumen}
-                        </span>
-                      )}
-                      {item.dedicatoriaResumen && (
-                        <span style={{ fontSize: '0.71rem', color: '#6B655E' }}>
-                          💌 {item.dedicatoriaResumen}
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {resumenExito?.incluyoObsequio && (
-                <div className="fila-resumen-c" style={{ marginTop: '6px' }}>
-                  <span>Obsequio de bienvenida:</span>
-                  <strong style={{ color: '#059669' }}>
-                    1x {resumenExito.nombreObsequio || datosObsequio.nombre} ($0.00)
-                  </strong>
-                </div>
-              )}
-
-              <div
-                className="fila-resumen-c"
-                style={{
-                  marginTop: '8px',
-                  paddingTop: '8px',
-                  borderTop: '1px solid #E2DDD4',
-                  fontSize: '0.94rem',
-                }}
-              >
-                <strong>
-                  {resumenExito?.esTransferencia ? 'Total del pedido:' : 'Total pagado:'}
-                </strong>
-                <strong style={{ color: '#1F1C19' }}>
-                  ${(resumenExito?.totalPagado ?? totalPagar).toFixed(2)} USD
-                </strong>
-              </div>
-            </div>
-
-            {/* Enlace directo para llenar o actualizar la tarjeta gratis incluida */}
-            {resumenExito?.tokenEdicionTarjeta && (
-              <div
-                style={{
-                  width: '100%',
-                  marginTop: '12px',
-                  padding: '12px 14px',
-                  borderRadius: '12px',
-                  background: '#FDF8F3',
-                  border: '1px solid #E7D8C9',
-                  textAlign: 'left',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '8px',
-                }}
-              >
-                <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#2D4734' }}>
-                  💌 Tu tarjeta personalizada está incluida gratis
-                </div>
-                <div style={{ fontSize: '0.75rem', color: '#57524C', lineHeight: 1.45 }}>
-                  Puedes escribir o actualizar tu mensaje ahora mismo o más tarde desde el enlace que
-                  enviamos a tu correo de confirmación.
-                </div>
-                <a
-                  href={`/tarjeta-editar/${encodeURIComponent(resumenExito.tokenEdicionTarjeta)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="Abrir editor de tarjeta dedicatoria"
-                  aria-label="Personalizar tarjeta"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    padding: '9px 14px',
-                    borderRadius: '999px',
-                    background: '#C25E85',
-                    color: '#FFFFFF',
-                    fontWeight: 700,
-                    fontSize: '0.8rem',
-                    textDecoration: 'none',
-                    alignSelf: 'flex-start',
-                  }}
-                >
-                  <span>✏️ Llenar o actualizar tarjeta</span>
-                </a>
-              </div>
-            )}
-
-            {/* Opción siempre visible para contactar a la tienda vía WhatsApp */}
-            <a
-              href={urlWhatsappExito}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={`Contactar a Tinkay por WhatsApp (${configCheckoutLocal.whatsappTienda})`}
-              aria-label="Contactar por WhatsApp"
-              style={{
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: '8px',
-                width: '100%',
-                marginTop: '12px',
-                marginBottom: '10px',
-                padding: '12px 18px',
-                borderRadius: '999px',
-                background: '#16A34A',
-                color: '#FFFFFF',
-                fontWeight: 700,
-                fontSize: '0.88rem',
-                textDecoration: 'none',
+                background: resumenExito?.esTransferencia ? '#FEF3C7' : '#DCFCE7',
+                color: resumenExito?.esTransferencia ? '#B45309' : '#166534',
               }}
             >
-              <MessageCircle size={18} />
-              <span>Contactar por WhatsApp</span>
-            </a>
+              <CheckCircle2 size={32} />
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+              <h2
+                style={{
+                  margin: 0,
+                  fontSize: '1.28rem',
+                  fontWeight: 800,
+                  color: '#1F1C19',
+                  letterSpacing: '-0.02em',
+                }}
+              >
+                {resumenExito?.esTransferencia ? '¡Pedido recibido!' : '¡Pago confirmado!'}
+              </h2>
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  flexWrap: 'wrap',
+                  justifyContent: 'center',
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '0.92rem',
+                    fontWeight: 800,
+                    color: '#2D4734',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  {codigoOrdenGenerado}
+                </span>
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    padding: '3px 10px',
+                    borderRadius: '999px',
+                    background: resumenExito?.esTransferencia ? '#FEF3C7' : '#DCFCE7',
+                    color: resumenExito?.esTransferencia ? '#92400E' : '#166534',
+                    fontSize: '0.73rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  {resumenExito?.estadoEtiqueta ||
+                    (resumenExito?.esTransferencia ? 'En verificación' : 'Confirmado')}
+                </span>
+              </div>
+            </div>
+
+            {/* Resumen mínimo y claro del pedido */}
+            <div
+              style={{
+                width: '100%',
+                background: '#FAF8F5',
+                border: '1px solid #E6E2DA',
+                borderRadius: '14px',
+                padding: '14px 16px',
+                textAlign: 'left',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+              }}
+            >
+              {/* Total pagado + mini desglose si aplica */}
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'baseline',
+                  gap: '10px',
+                  paddingBottom: '9px',
+                  borderBottom: '1px solid #EAE5DC',
+                }}
+              >
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                  <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#57524C' }}>
+                    {resumenExito?.esTransferencia ? 'Total del pedido' : 'Total pagado'}
+                  </span>
+                  {sublineaTotalExito && (
+                    <span style={{ fontSize: '0.72rem', color: '#847D74' }}>
+                      {sublineaTotalExito}
+                    </span>
+                  )}
+                </div>
+                <strong
+                  style={{
+                    fontSize: '1.14rem',
+                    fontWeight: 800,
+                    color: '#1F1C19',
+                    fontVariantNumeric: 'tabular-nums',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  ${(resumenExito?.totalPagado ?? totalPagar).toFixed(2)} USD
+                </strong>
+              </div>
+
+              {/* Artículo principal */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', fontSize: '0.84rem' }}>
+                <span style={{ color: '#847D74', flexShrink: 0 }}>Pedido</span>
+                <span style={{ color: '#1F1C19', fontWeight: 700, textAlign: 'right' }}>
+                  {resumenArticuloMinimo}
+                  {resumenExito?.incluyoObsequio ? ' + obsequio' : ''}
+                </span>
+              </div>
+
+              {/* Entrega */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', fontSize: '0.84rem' }}>
+                <span style={{ color: '#847D74', flexShrink: 0 }}>Entrega</span>
+                <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', gap: '1px' }}>
+                  <span style={{ color: '#1F1C19', fontWeight: 600 }}>
+                    {[
+                      formatearFechaCortaExito(resumenExito?.fechaEntrega),
+                      resumenExito?.horarioEntrega,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || resumenExito?.entregaTexto || 'Registrada'}
+                  </span>
+                  {resumenExito?.modalidadEntregaEtiqueta && (
+                    <span style={{ fontSize: '0.74rem', color: '#57524C' }}>
+                      {resumenExito.modalidadEntregaEtiqueta}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Pago + autorización */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', fontSize: '0.84rem' }}>
+                <span style={{ color: '#847D74', flexShrink: 0 }}>Pago</span>
+                <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', gap: '1px' }}>
+                  <span style={{ color: '#1F1C19', fontWeight: 600 }}>
+                    {resumenExito?.esTransferencia ? 'Transferencia / DeUna' : 'Tarjeta (PLUX)'}
+                  </span>
+                  {resumenExito?.autorizacionPlux && (
+                    <span
+                      style={{
+                        fontSize: '0.73rem',
+                        color: '#57524C',
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
+                    >
+                      Aut. {resumenExito.autorizacionPlux}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Acción principal: Descargar comprobante PDF completo */}
+            <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <button
+                type="button"
+                onClick={handleDescargarPdfPedido}
+                disabled={descargandoPdfPedido}
+                title="Descargar comprobante PDF con detalles, link de seguimiento y edición de tarjeta"
+                aria-label="Descargar PDF"
+                style={{
+                  width: '100%',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  padding: '13px 18px',
+                  borderRadius: '12px',
+                  border: 'none',
+                  background: '#221E1B',
+                  color: '#FFFFFF',
+                  fontWeight: 700,
+                  fontSize: '0.9rem',
+                  cursor: descargandoPdfPedido ? 'wait' : 'pointer',
+                  opacity: descargandoPdfPedido ? 0.78 : 1,
+                }}
+              >
+                {descargandoPdfPedido ? (
+                  <Loader2 size={17} style={{ animation: 'spin 0.8s linear infinite' }} />
+                ) : (
+                  <Download size={17} />
+                )}
+                <span>{descargandoPdfPedido ? 'Generando PDF...' : 'Descargar PDF'}</span>
+              </button>
+              <span style={{ fontSize: '0.74rem', color: '#57524C', lineHeight: 1.4 }}>
+                El PDF incluye el detalle completo, el link para consultar el estado y el acceso para editar tu tarjeta.
+              </span>
+              {errorPdfPedido && (
+                <span style={{ fontSize: '0.75rem', color: '#B91C1C', fontWeight: 600 }}>
+                  {errorPdfPedido}
+                </span>
+              )}
+            </div>
+
+            {/* Accesos directos: Editar tarjeta + Ver estado en tienda */}
+            {(resumenExito?.tokenEdicionTarjeta || resumenExito?.tokenAprobacion) && (
+              <div
+                style={{
+                  width: '100%',
+                  display: 'grid',
+                  gridTemplateColumns:
+                    resumenExito?.tokenEdicionTarjeta && resumenExito?.tokenAprobacion
+                      ? 'repeat(2, minmax(0, 1fr))'
+                      : '1fr',
+                  gap: '8px',
+                }}
+              >
+                {resumenExito?.tokenEdicionTarjeta && (
+                  <a
+                    href={`/tarjeta-editar/${encodeURIComponent(resumenExito.tokenEdicionTarjeta)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Escribir o editar tu tarjeta personalizada gratis"
+                    aria-label="Editar tarjeta"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                      padding: '11px 12px',
+                      borderRadius: '12px',
+                      background: '#C25E85',
+                      color: '#FFFFFF',
+                      fontWeight: 700,
+                      fontSize: '0.84rem',
+                      textDecoration: 'none',
+                    }}
+                  >
+                    <Heart size={15} />
+                    <span>Editar tarjeta</span>
+                  </a>
+                )}
+
+                {resumenExito?.tokenAprobacion && (
+                  <a
+                    href={`/pedido/${encodeURIComponent(resumenExito.tokenAprobacion)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Consultar el estado de tu pedido en la tienda"
+                    aria-label="Ver estado"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                      padding: '11px 12px',
+                      borderRadius: '12px',
+                      background: '#2D4734',
+                      color: '#FFFFFF',
+                      fontWeight: 700,
+                      fontSize: '0.84rem',
+                      textDecoration: 'none',
+                    }}
+                  >
+                    <ExternalLink size={15} />
+                    <span>Ver estado</span>
+                  </a>
+                )}
+              </div>
+            )}
 
             {resumenExito?.facturaElectronica && (
               <div
                 style={{
                   width: '100%',
-                  marginTop: '12px',
-                  marginBottom: '12px',
-                  padding: '14px 16px',
+                  padding: '12px 14px',
                   borderRadius: '12px',
                   backgroundColor: '#ECFDF5',
                   border: '1px solid #A7F3D0',
@@ -1466,23 +1641,16 @@ export function ModalCheckoutTinkay() {
                     display: 'flex',
                     alignItems: 'center',
                     gap: '7px',
-                    fontSize: '0.82rem',
+                    fontSize: '0.8rem',
                     fontWeight: 800,
                     color: '#065F46',
-                    marginBottom: '4px',
+                    marginBottom: '8px',
                   }}
                 >
-                  <FileText size={16} />
+                  <FileText size={15} />
                   <span>
-                    Factura Electrónica SRI N° {resumenExito.facturaElectronica.numero_comprobante}
+                    Factura SRI N° {resumenExito.facturaElectronica.numero_comprobante}
                   </span>
-                </div>
-                <div style={{ fontSize: '0.74rem', color: '#047857', marginBottom: '10px' }}>
-                  Emisor:{' '}
-                  <strong>
-                    {resumenExito.emisorFactura?.razonSocial || emisorNegocio.razonSocial}
-                  </strong>{' '}
-                  (RUC {resumenExito.emisorFactura?.ruc || emisorNegocio.ruc})
                 </div>
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   <button
@@ -1524,12 +1692,12 @@ export function ModalCheckoutTinkay() {
                       });
                     }}
                     title="Abrir comprobante electrónico RIDE para imprimir o guardar como PDF"
-                    aria-label="Imprimir PDF"
+                    aria-label="Imprimir RIDE"
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '6px',
-                      padding: '8px 14px',
+                      padding: '8px 12px',
                       borderRadius: '8px',
                       border: 'none',
                       backgroundColor: '#065F46',
@@ -1540,7 +1708,7 @@ export function ModalCheckoutTinkay() {
                     }}
                   >
                     <Printer size={14} />
-                    <span>Imprimir PDF</span>
+                    <span>Imprimir RIDE</span>
                   </button>
 
                   <button
@@ -1587,7 +1755,7 @@ export function ModalCheckoutTinkay() {
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '6px',
-                      padding: '8px 14px',
+                      padding: '8px 12px',
                       borderRadius: '8px',
                       border: '1px solid #059669',
                       backgroundColor: '#FFFFFF',
@@ -1604,15 +1772,63 @@ export function ModalCheckoutTinkay() {
               </div>
             )}
 
-            <button
-              type="button"
-              className="btn btn-primario btn-terminar-pedido"
-              onClick={handleCerrar}
-              title="Cerrar y volver a la floristería"
-              aria-label="Volver a Tienda"
+            {/* Soporte y cierre */}
+            <div
+              style={{
+                width: '100%',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                gap: '8px',
+                paddingTop: '2px',
+              }}
             >
-              Volver a Tienda
-            </button>
+              <a
+                href={urlWhatsappExito}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`Contactar a Tinkay por WhatsApp (${configCheckoutLocal.whatsappTienda})`}
+                aria-label="WhatsApp"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  padding: '10px 12px',
+                  borderRadius: '12px',
+                  background: '#FFFFFF',
+                  border: '1px solid #16A34A',
+                  color: '#15803D',
+                  fontWeight: 700,
+                  fontSize: '0.84rem',
+                  textDecoration: 'none',
+                }}
+              >
+                <MessageCircle size={16} />
+                <span>WhatsApp</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={handleCerrar}
+                title="Cerrar y volver a la floristería"
+                aria-label="Volver a tienda"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '10px 12px',
+                  borderRadius: '12px',
+                  background: '#FAF8F5',
+                  border: '1px solid #D5CFC4',
+                  color: '#1F1C19',
+                  fontWeight: 700,
+                  fontSize: '0.84rem',
+                  cursor: 'pointer',
+                }}
+              >
+                Volver a tienda
+              </button>
+            </div>
           </div>
         )}
 
@@ -3027,22 +3243,73 @@ export function ModalCheckoutTinkay() {
                                   )}${it.dedicatoria.mensaje.length > 70 ? '…' : ''}"`
                                 : undefined,
                             }));
+                            const subtotalProductosPlux =
+                              Math.round(
+                                snapshotItemsPlux.reduce((acc, it) => acc + it.subtotal, 0) * 100
+                              ) / 100;
+                            const modalidadEtiquetaPlux = esRetiroEnTienda
+                              ? `Retiro en ${configLogistica.origenNombre}`
+                              : modalidadEntrega === 'unificada'
+                              ? entregaUnificada.zonaDetectadaNombre ||
+                                entregaUnificada.ciudad ||
+                                'Envío a domicilio'
+                              : 'Entrega multidestino';
+                            const horarioEntregaPlux =
+                              modalidadEntrega === 'unificada'
+                                ? entregaUnificada.franjaHoraria === 'hora_exacta' &&
+                                  entregaUnificada.horaExacta
+                                  ? `Hora exacta ${entregaUnificada.horaExacta}`
+                                  : entregaUnificada.franjaHoraria
+                                : undefined;
+
                             setResumenExito({
                               totalPagado: totalPagar,
+                              subtotalProductos: subtotalProductosPlux,
+                              costoEnvio: totalFlete,
+                              recargoHorarioExacto: totalRecargoHorarioExacto,
+                              ivaIncluido: totalIva,
                               entregaTexto: entregaTextoConfirmado,
+                              modalidadEntregaEtiqueta: modalidadEtiquetaPlux,
+                              fechaEntrega:
+                                modalidadEntrega === 'unificada'
+                                  ? entregaUnificada.fechaEntrega
+                                  : undefined,
+                              horarioEntrega: horarioEntregaPlux,
+                              destinatarioNombre:
+                                modalidadEntrega === 'unificada'
+                                  ? entregaUnificada.destinatarioNombre?.trim() || undefined
+                                  : undefined,
+                              destinatarioTelefono:
+                                modalidadEntrega === 'unificada'
+                                  ? entregaUnificada.destinatarioTelefono?.trim() || undefined
+                                  : undefined,
+                              direccionEntrega:
+                                modalidadEntrega === 'unificada'
+                                  ? esRetiroEnTienda
+                                    ? `Retiro en ${configLogistica.origenNombre}`
+                                    : entregaUnificada.direccion?.trim() || undefined
+                                  : 'Múltiples direcciones',
+                              referenciaEntrega:
+                                modalidadEntrega === 'unificada' && !esRetiroEnTienda
+                                  ? entregaUnificada.referencia?.trim() || undefined
+                                  : undefined,
                               esTransferencia: false,
-                              estadoEtiqueta: 'Nuevo - Confirmado',
+                              estadoEtiqueta: 'Confirmado',
                               metodoPagoEtiqueta: 'Tarjeta de Crédito / Débito (PLUX)',
                               nombreCliente: datosFactura.nombreCompleto?.trim() || 'Cliente',
                               whatsappCliente: telefonoNormalizado || datosFactura.telefono || '',
+                              correoCliente: datosFactura.correo?.trim() || undefined,
                               itemsComprados: snapshotItemsPlux,
                               incluyoObsequio: incluyeExtraObsequio,
                               nombreObsequio: incluyeExtraObsequio ? datosObsequio.nombre : undefined,
+                              tokenAprobacion: ordenPluxPreparada.tokenAprobacion,
                               tokenEdicionTarjeta: ordenPluxPreparada.tokenEdicionTarjeta,
                               autorizacionPlux: pago.autorizacion,
                               facturaElectronica: pago.facturaElectronica || null,
                               emisorFactura: pago.emisorFactura || emisorNegocio,
+                              creadoEn: new Date().toISOString(),
                             });
+                            setErrorPdfPedido(null);
                             setCodigoOrdenGenerado(ordenPluxPreparada.codigoOrden);
                             setPaso('exito');
                             vaciarCarrito();

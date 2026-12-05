@@ -3758,7 +3758,21 @@ export interface ProformaEventoPublica {
   baseIvaGravada: number;
   iva: number;
   flete: number;
+  recargoHorarioExacto?: number;
   total: number;
+  tipoOrigen?: string;
+  metodoPago?: string;
+  estadoTaller?: string;
+  tokenEdicionTarjeta?: string;
+  obsequioBienvenida?: string;
+  entregaDetalle?: {
+    modalidad?: string;
+    destinatarioNombre?: string;
+    destinatarioTelefono?: string;
+    fechaEntrega?: string;
+    franjaHoraria?: string;
+    horaExacta?: string;
+  };
   montoReserva70Usd: number;
   montoAbonadoUsd: number;
   saldoPendienteUsd: number;
@@ -3778,6 +3792,8 @@ export interface ProformaEventoPublica {
     impuesto: string;
     totalLinea: number;
     imagen?: string;
+    personalizacionResumen?: string;
+    dedicatoriaResumen?: string;
   }>;
 }
 
@@ -4542,6 +4558,16 @@ function mapearProformaPublicaDesdeFila(f: any, itemsTabla: any[] = []): Proform
       : [];
 
   const ultimoPlux = det.ultimo_pago_plux as Record<string, any> | undefined;
+  const tokenApr = String(f.token_aprobacion ?? f.prf_token_aprobacion ?? "");
+  const esFloristeriaNeg = neg === "tinkay" || neg === "margaritas";
+  const tokenEdicionTarjeta =
+    esFloristeriaNeg && tokenApr
+      ? generarTokenEdicionTarjetaServidor(tokenApr)
+      : undefined;
+  const recargoHorarioExacto = Number(
+    det.total_recargo_horario_exacto ?? log.recargo_horario_exacto ?? 0
+  );
+  const regaloObj = det.regalo_primera_compra as Record<string, any> | undefined;
 
   return {
     id: idStr,
@@ -4564,7 +4590,7 @@ function mapearProformaPublicaDesdeFila(f: any, itemsTabla: any[] = []): Proform
     negocio: neg,
     estado: String(f.estado ?? f.prf_estado ?? det.estado ?? "ENVIADA"),
     vigenciaDias: Number(f.vigencia_dias ?? f.prf_vigencia_dias ?? det.vigencia_dias ?? 15),
-    tokenAprobacion: String(f.token_aprobacion ?? f.prf_token_aprobacion ?? ""),
+    tokenAprobacion: tokenApr,
     creadoEn: String(f.creado_en ?? f.prf_creado_en ?? new Date().toISOString()),
     comprador: {
       nombreCompleto: String(
@@ -4599,7 +4625,21 @@ function mapearProformaPublicaDesdeFila(f: any, itemsTabla: any[] = []): Proform
     baseIvaGravada: baseGravada,
     iva,
     flete,
+    recargoHorarioExacto: recargoHorarioExacto > 0 ? recargoHorarioExacto : undefined,
     total,
+    tipoOrigen: det.tipo_origen ? String(det.tipo_origen) : undefined,
+    metodoPago: det.metodo_pago ? String(det.metodo_pago) : undefined,
+    estadoTaller: det.estado_taller ? String(det.estado_taller) : undefined,
+    tokenEdicionTarjeta,
+    obsequioBienvenida: regaloObj?.nombre ? String(regaloObj.nombre) : undefined,
+    entregaDetalle: {
+      modalidad: det.modalidad_entrega ? String(det.modalidad_entrega) : undefined,
+      destinatarioNombre: log.destinatario_nombre ? String(log.destinatario_nombre) : undefined,
+      destinatarioTelefono: log.destinatario_telefono ? String(log.destinatario_telefono) : undefined,
+      fechaEntrega: log.fecha_entrega ? String(log.fecha_entrega) : undefined,
+      franjaHoraria: log.franja_horaria ? String(log.franja_horaria) : undefined,
+      horaExacta: log.hora_exacta ? String(log.hora_exacta) : undefined,
+    },
     montoReserva70Usd:
       det.monto_reserva_70_usd !== undefined
         ? Number(det.monto_reserva_70_usd)
@@ -4619,6 +4659,12 @@ function mapearProformaPublicaDesdeFila(f: any, itemsTabla: any[] = []): Proform
       : null,
     items: itemsFuente.map((it: any) => {
       const detIt = (it.detalle ?? it.pfi_detalle_item ?? it) as Record<string, any>;
+      const persObj = detIt.personalizacion_floral ?? detIt.personalizacionFloral;
+      const dedObj = detIt.dedicatoria;
+      const dedMensaje =
+        dedObj && typeof dedObj === "object" && dedObj.mensaje ? String(dedObj.mensaje).trim() : "";
+      const dedPara =
+        dedObj && typeof dedObj === "object" && dedObj.para ? String(dedObj.para).trim() : "";
       return {
         descripcion: String(
           it.descripcion ?? it.pfi_descripcion ?? detIt.descripcion ?? "Servicio de Evento"
@@ -4631,17 +4677,15 @@ function mapearProformaPublicaDesdeFila(f: any, itemsTabla: any[] = []): Proform
         impuesto: String(it.impuesto ?? it.pfi_impuesto ?? detIt.impuesto ?? "IVA_0"),
         totalLinea: Number(it.total_linea ?? it.pfi_total_linea ?? detIt.total_linea ?? 0),
         imagen:
-          detIt.personalizacion_floral?.fotoReferenciaUrl ||
-          detIt.personalizacionFloral?.fotoReferenciaUrl ||
-          detIt.foto_referencia_url ||
-          detIt.imagen
-            ? String(
-                detIt.personalizacion_floral?.fotoReferenciaUrl ||
-                  detIt.personalizacionFloral?.fotoReferenciaUrl ||
-                  detIt.foto_referencia_url ||
-                  detIt.imagen
-              )
+          persObj?.fotoReferenciaUrl || detIt.foto_referencia_url || detIt.imagen
+            ? String(persObj?.fotoReferenciaUrl || detIt.foto_referencia_url || detIt.imagen)
             : undefined,
+        personalizacionResumen: persObj?.resumenTexto ? String(persObj.resumenTexto) : undefined,
+        dedicatoriaResumen: dedMensaje
+          ? `${dedPara ? `Para: ${dedPara} · ` : ""}"${dedMensaje.slice(0, 90)}${
+              dedMensaje.length > 90 ? "..." : ""
+            }"`
+          : undefined,
       };
     }),
   };

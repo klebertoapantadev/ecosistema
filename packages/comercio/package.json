@@ -19,6 +19,7 @@
     "./google-contacts-servidor": "./src/google-contacts-servidor.ts",
     "./ride-sri": "./src/ride-sri.ts",
     "./pdf-proforma": "./src/pdf-proforma.ts",
+    "./pdf-pedido-tienda": "./src/pdf-pedido-tienda.ts",
     "./logistica": "./src/logistica.ts",
     "./marketing-meta": "./src/marketing-meta.ts",
     "./acciones-marketing-meta": "./src/acciones-marketing-meta.ts",

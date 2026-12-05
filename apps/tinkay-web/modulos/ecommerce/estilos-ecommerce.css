@@ -3237,14 +3237,26 @@
   color: var(--tinta);
 }
 
-.pantalla-procesando-pago, .pantalla-exito-pago {
+.pantalla-procesando-pago {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 60px 20px;
+  padding: 56px 20px;
   gap: 16px;
+}
+.pantalla-exito-pago {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: center;
+  padding: 14px 4px 12px;
+  gap: 12px;
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
 }
 .spinner-botanico {
   width: 50px;
