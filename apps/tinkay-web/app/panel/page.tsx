@@ -45,6 +45,7 @@ import {
 } from "./acceso-tinkay";
 
 export const metadata: Metadata = { title: "Panel — Tinkay Floristería" };
+export const dynamic = "force-dynamic";
 
 const NEGOCIO = "tinkay";
 

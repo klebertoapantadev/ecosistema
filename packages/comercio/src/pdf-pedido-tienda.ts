@@ -150,6 +150,212 @@ function envolverLineas(
   return lineas;
 }
 
+function ajustarTamanoUnaLinea(
+  texto: string,
+  fuente: PDFFont,
+  tamanoInicial: number,
+  tamanoMinimo: number,
+  anchoMax: number
+): number {
+  let tam = tamanoInicial;
+  while (tam > tamanoMinimo && fuente.widthOfTextAtSize(texto, tam) > anchoMax) {
+    tam = Math.round((tam - 0.3) * 10) / 10;
+  }
+  return Math.max(tamanoMinimo, tam);
+}
+
+/**
+ * Dibuja un ícono vectorial nítido (54x54 pt) de una tarjeta dedicatoria con
+ * corazón, líneas de escritura y un lápiz inclinado escribiendo sobre ella.
+ */
+function dibujarIconoTarjetaEscribir(
+  pagina: PDFPage,
+  x0: number,
+  y0: number,
+  colores: {
+    bosque: ReturnType<typeof rgb>;
+    rosa: ReturnType<typeof rgb>;
+    tinta: ReturnType<typeof rgb>;
+  }
+): void {
+  const tam = 54;
+  // Fondo de emblema blanco con borde rosa suave
+  pagina.drawRectangle({
+    x: x0,
+    y: y0,
+    width: tam,
+    height: tam,
+    color: rgb(1, 1, 1),
+    borderColor: rgb(0.91, 0.77, 0.82),
+    borderWidth: 1,
+  });
+
+  // Hoja trasera de la tarjeta (efecto díptico doblado)
+  pagina.drawRectangle({
+    x: x0 + 7,
+    y: y0 + 13,
+    width: 28,
+    height: 31,
+    color: rgb(0.985, 0.925, 0.948),
+    borderColor: rgb(0.86, 0.67, 0.74),
+    borderWidth: 0.9,
+  });
+
+  // Hoja frontal de la tarjeta dedicatoria
+  pagina.drawRectangle({
+    x: x0 + 10,
+    y: y0 + 10,
+    width: 28,
+    height: 31,
+    color: rgb(1, 1, 1),
+    borderColor: colores.rosa,
+    borderWidth: 1.25,
+  });
+
+  // Franja decorativa superior dentro de la tarjeta
+  pagina.drawRectangle({
+    x: x0 + 10.7,
+    y: y0 + 35,
+    width: 26.6,
+    height: 5.3,
+    color: rgb(0.992, 0.937, 0.957),
+  });
+
+  // Pequeño corazón centrado en la parte superior de la tarjeta (SVG top-down desde y0 + tam)
+  pagina.drawSvgPath(
+    "M 24 22.6 C 24 21.1, 21.8 20.6, 21 22 C 20.2 23.3, 21.5 24.9, 24 26.6 C 26.5 24.9, 27.8 23.3, 27 22 C 26.2 20.6, 24 21.1, 24 22.6 Z",
+    {
+      x: x0,
+      y: y0 + tam,
+      color: colores.rosa,
+    }
+  );
+
+  // Tres líneas de texto simulando mensaje dedicatoria
+  pagina.drawLine({
+    start: { x: x0 + 14.5, y: y0 + 23 },
+    end: { x: x0 + 33.5, y: y0 + 23 },
+    thickness: 1,
+    color: rgb(0.76, 0.71, 0.73),
+  });
+  pagina.drawLine({
+    start: { x: x0 + 14.5, y: y0 + 18.5 },
+    end: { x: x0 + 31.5, y: y0 + 18.5 },
+    thickness: 1,
+    color: rgb(0.76, 0.71, 0.73),
+  });
+  pagina.drawLine({
+    start: { x: x0 + 14.5, y: y0 + 14 },
+    end: { x: x0 + 25.5, y: y0 + 14 },
+    thickness: 1.15,
+    color: colores.rosa,
+  });
+
+  // Lápiz inclinado a 45° escribiendo en la última línea (coordenadas SVG top-down desde y0 + tam)
+  // Cuerpo principal del lápiz (verde bosque)
+  pagina.drawSvgPath("M 29.2 35.2 L 41.9 22.5 L 45.5 26.1 L 32.8 38.8 Z", {
+    x: x0,
+    y: y0 + tam,
+    color: colores.bosque,
+  });
+  // Virola metálica clara
+  pagina.drawSvgPath("M 41.9 22.5 L 43.7 20.7 L 47.3 24.3 L 45.5 26.1 Z", {
+    x: x0,
+    y: y0 + tam,
+    color: rgb(0.84, 0.85, 0.84),
+  });
+  // Borrador rosa
+  pagina.drawSvgPath("M 43.7 20.7 L 46.0 18.4 L 49.6 22.0 L 47.3 24.3 Z", {
+    x: x0,
+    y: y0 + tam,
+    color: colores.rosa,
+  });
+  // Punta de madera
+  pagina.drawSvgPath("M 27.5 40.5 L 29.2 35.2 L 32.8 38.8 Z", {
+    x: x0,
+    y: y0 + tam,
+    color: rgb(0.92, 0.76, 0.5),
+  });
+  // Mina de grafito tocando la línea de escritura
+  pagina.drawSvgPath("M 27.5 40.5 L 28.2 38.2 L 29.8 39.8 Z", {
+    x: x0,
+    y: y0 + tam,
+    color: colores.tinta,
+  });
+}
+
+/**
+ * Dibuja un ícono vectorial nítido (54x54 pt) de seguimiento de pedido en tienda
+ * (caja de pedido con listón e insignia de estado verificado).
+ */
+function dibujarIconoEstadoPedido(
+  pagina: PDFPage,
+  x0: number,
+  y0: number,
+  colores: {
+    bosque: ReturnType<typeof rgb>;
+    fondoVerde: ReturnType<typeof rgb>;
+  }
+): void {
+  const tam = 54;
+  pagina.drawRectangle({
+    x: x0,
+    y: y0,
+    width: tam,
+    height: tam,
+    color: rgb(1, 1, 1),
+    borderColor: rgb(0.74, 0.85, 0.77),
+    borderWidth: 1,
+  });
+
+  // Caja del arreglo / pedido
+  pagina.drawRectangle({
+    x: x0 + 11,
+    y: y0 + 12,
+    width: 28,
+    height: 22,
+    color: colores.fondoVerde,
+    borderColor: colores.bosque,
+    borderWidth: 1.25,
+  });
+
+  // Tapa superior de la caja
+  pagina.drawRectangle({
+    x: x0 + 9,
+    y: y0 + 34,
+    width: 32,
+    height: 6.5,
+    color: colores.bosque,
+  });
+
+  // Cinta vertical decorativa
+  pagina.drawRectangle({
+    x: x0 + 23,
+    y: y0 + 12,
+    width: 4,
+    height: 28.5,
+    color: colores.bosque,
+  });
+
+  // Insignia circular de verificación en esquina inferior derecha
+  pagina.drawCircle({
+    x: x0 + 39,
+    y: y0 + 15.5,
+    size: 8.8,
+    color: colores.bosque,
+    borderColor: rgb(1, 1, 1),
+    borderWidth: 1.6,
+  });
+
+  // Check blanco dentro del círculo (SVG top-down desde y0 + tam)
+  pagina.drawSvgPath("M 35.3 38.6 L 37.8 41.1 L 42.9 35.8", {
+    x: x0,
+    y: y0 + tam,
+    borderColor: rgb(1, 1, 1),
+    borderWidth: 1.8,
+  });
+}
+
 function agregarAnotacionEnlacePdf(
   doc: PDFDocument,
   pagina: PDFPage,
@@ -159,16 +365,21 @@ function agregarAnotacionEnlacePdf(
   const urlLimpia = url.trim();
   if (!/^https?:\/\//i.test(urlLimpia)) return;
 
+  // Anotación estándar ISO 32000-1 (/Type /Annot, /Subtype /Link, /F 4, /H /I, /P)
+  // para máxima compatibilidad en visores móviles (Android, Xiaomi, Drive, iOS) y escritorio.
   const linkAnnot = doc.context.obj({
-    Type: "Annot",
-    Subtype: "Link",
+    Type: PDFName.of("Annot"),
+    Subtype: PDFName.of("Link"),
     Rect: rect,
     Border: [0, 0, 0],
-    A: {
-      Type: "Action",
-      S: "URI",
+    F: 4,
+    H: PDFName.of("I"),
+    P: pagina.ref,
+    A: doc.context.obj({
+      Type: PDFName.of("Action"),
+      S: PDFName.of("URI"),
       URI: PDFString.of(urlLimpia),
-    },
+    }),
   });
   const linkRef = doc.context.register(linkAnnot);
   const annotsKey = PDFName.of("Annots");
@@ -225,9 +436,9 @@ export async function generarPdfPedidoTiendaBytes(
   const neg = (datos.negocio || "tinkay").trim().toLowerCase();
   const nombreMarca =
     neg === "margaritas"
-      ? "MARGARITAS FLORISTERIA"
+      ? "MARGARITAS FLORISTERÍA"
       : neg === "tinkay"
-      ? "TINKAY FLORISTERIA & EVENTOS"
+      ? "TINKAY FLORISTERÍA & EVENTOS"
       : `${neg.toUpperCase()} TIENDA`;
 
   doc.setTitle(`Comprobante de Pedido ${textoSeguroPedidoPdf(datos.codigoOrden)}`);
@@ -260,7 +471,7 @@ export async function generarPdfPedidoTiendaBytes(
     color: rgb(1, 1, 1),
   });
 
-  pagina.drawText("COMPROBANTE DE PEDIDO EN LINEA", {
+  pagina.drawText("COMPROBANTE DE PEDIDO EN LÍNEA", {
     x: margenX,
     y: altoPagina - 56,
     size: 9.2,
@@ -288,7 +499,7 @@ export async function generarPdfPedidoTiendaBytes(
   });
 
   // Insignia de estado en el encabezado
-  const estadoTxt = textoSeguroPedidoPdf(datos.estadoEtiqueta || (datos.esTransferencia ? "En verificacion" : "Confirmado"));
+  const estadoTxt = textoSeguroPedidoPdf(datos.estadoEtiqueta || (datos.esTransferencia ? "En verificación" : "Confirmado"));
   const anchoBadge = Math.min(200, fontBold.widthOfTextAtSize(estadoTxt, 8.5) + 18);
   const xBadge = anchoPagina - margenX - anchoBadge;
   const yBadge = altoPagina - 70;
@@ -324,7 +535,7 @@ export async function generarPdfPedidoTiendaBytes(
   lineasIzq.push({ etiqueta: "Pago: ", texto: textoSeguroPedidoPdf(datos.metodoPagoEtiqueta) });
   if (datos.autorizacionPlux) {
     lineasIzq.push({
-      etiqueta: "Autorizacion: ",
+      etiqueta: "Autorización: ",
       texto: textoSeguroPedidoPdf(datos.autorizacionPlux),
       bold: true,
     });
@@ -352,7 +563,7 @@ export async function generarPdfPedidoTiendaBytes(
     lineasDer.push({ etiqueta: "Recibe: ", texto: textoSeguroPedidoPdf(dest) });
   }
   if (datos.direccionEntrega) {
-    lineasDer.push({ etiqueta: "Direccion: ", texto: textoSeguroPedidoPdf(datos.direccionEntrega) });
+    lineasDer.push({ etiqueta: "Dirección: ", texto: textoSeguroPedidoPdf(datos.direccionEntrega) });
   }
   if (datos.referenciaEntrega) {
     lineasDer.push({ etiqueta: "Ref.: ", texto: textoSeguroPedidoPdf(datos.referenciaEntrega) });
@@ -458,7 +669,7 @@ export async function generarPdfPedidoTiendaBytes(
     font: fontBold,
     color: rgb(1, 1, 1),
   });
-  pagina.drawText("PRODUCTO / PERSONALIZACION", {
+  pagina.drawText("PRODUCTO / PERSONALIZACIÓN", {
     x: margenX + 54,
     y: y - 14.5,
     size: 8,
@@ -485,7 +696,7 @@ export async function generarPdfPedidoTiendaBytes(
     const lineasExtra: string[] = [];
     if (it.personalizacionResumen) {
       lineasExtra.push(
-        ...envolverLineas(`Personalizacion: ${it.personalizacionResumen}`, fontReg, 8, anchoDesc)
+        ...envolverLineas(`Personalización: ${it.personalizacionResumen}`, fontReg, 8, anchoDesc)
       );
     }
     if (it.dedicatoriaResumen) {
@@ -602,12 +813,12 @@ export async function generarPdfPedidoTiendaBytes(
 
   const envio = Number(datos.costoEnvio || 0);
   if (envio > 0) {
-    filasTotales.push({ etiqueta: "Envio / Delivery:", valor: `$${envio.toFixed(2)}` });
+    filasTotales.push({ etiqueta: "Envío / Delivery:", valor: `$${envio.toFixed(2)}` });
   } else if (
     datos.modalidadEntregaEtiqueta &&
     !datos.modalidadEntregaEtiqueta.toLowerCase().includes("retiro")
   ) {
-    filasTotales.push({ etiqueta: "Envio / Delivery:", valor: "Gratis ($0.00)", tenue: true });
+    filasTotales.push({ etiqueta: "Envío / Delivery:", valor: "Gratis ($0.00)", tenue: true });
   }
 
   const recargoHora = Number(datos.recargoHorarioExacto || 0);
@@ -690,13 +901,18 @@ export async function generarPdfPedidoTiendaBytes(
 
   y -= altoTot + 20;
 
-  // --- 5. ACCESOS DIRECTOS CLICABLES (ESTADO EN LA TIENDA + EDITAR TARJETA) ---
+  // --- 5. ACCESOS DIRECTOS CLICABLES (EDITAR TARJETA CON DIBUJO + ESTADO EN TIENDA) ---
   const tieneUrlEstado = Boolean(datos.urlEstadoPedido && /^https?:\/\//i.test(datos.urlEstadoPedido));
   const tieneUrlTarjeta = Boolean(datos.urlEditarTarjeta && /^https?:\/\//i.test(datos.urlEditarTarjeta));
 
   if (tieneUrlEstado || tieneUrlTarjeta) {
-    const anchoBloqueUrl = anchoUtil - 28;
+    const tamIcono = 54;
+    const xIcono = margenX + 12;
+    const xTextoBloque = xIcono + tamIcono + 12;
+    const anchoTextoBloque = margenX + anchoUtil - 14 - xTextoBloque;
+
     const bloques: Array<{
+      tipoIcono: "tarjeta" | "estado";
       titulo: string;
       descripcion: string;
       etiquetaBoton: string;
@@ -704,39 +920,57 @@ export async function generarPdfPedidoTiendaBytes(
       colorBg: ReturnType<typeof rgb>;
       colorBordeCaja: ReturnType<typeof rgb>;
       colorBoton: ReturnType<typeof rgb>;
+      tamUrl: number;
       lineasUrl: string[];
     }> = [];
 
-    if (tieneUrlEstado && datos.urlEstadoPedido) {
-      bloques.push({
-        titulo: "CONSULTA EL ESTADO DE TU PEDIDO EN LA TIENDA",
-        descripcion:
-          "Haz clic en el boton o abre el enlace para ver el avance de tu pedido en tiempo real.",
-        etiquetaBoton: "Consultar estado del pedido",
-        url: datos.urlEstadoPedido,
-        colorBg: colorFondoVerde,
-        colorBordeCaja: rgb(0.74, 0.85, 0.77),
-        colorBoton: colorBosque,
-        lineasUrl: envolverLineas(datos.urlEstadoPedido, fontReg, 7.6, anchoBloqueUrl),
-      });
-    }
-
     if (tieneUrlTarjeta && datos.urlEditarTarjeta) {
+      const urlLimpia = textoSeguroPedidoPdf(datos.urlEditarTarjeta);
+      const tamUrl = ajustarTamanoUnaLinea(urlLimpia, fontReg, 7.6, 5.8, anchoTextoBloque);
+      const lineasUrl =
+        fontReg.widthOfTextAtSize(urlLimpia, tamUrl) <= anchoTextoBloque
+          ? [urlLimpia]
+          : envolverLineas(urlLimpia, fontReg, tamUrl, anchoTextoBloque);
       bloques.push({
-        titulo: "EDITA TU TARJETA DEDICATORIA PERSONALIZADA (GRATIS)",
+        tipoIcono: "tarjeta",
+        titulo: "EDITA TU TARJETA DEDICATORIA (GRATIS)",
         descripcion:
-          "Puedes escribir o actualizar el mensaje y diseno de tu tarjeta desde el siguiente enlace:",
-        etiquetaBoton: "Llenar o editar tarjeta",
+          "Toca esta tarjeta o el enlace para escribir tu mensaje y personalizar el diseño:",
+        etiquetaBoton: "Escribir o editar tarjeta  ->",
         url: datos.urlEditarTarjeta,
         colorBg: colorFondoRosa,
         colorBordeCaja: rgb(0.91, 0.77, 0.82),
         colorBoton: colorRosa,
-        lineasUrl: envolverLineas(datos.urlEditarTarjeta, fontReg, 7.6, anchoBloqueUrl),
+        tamUrl,
+        lineasUrl,
+      });
+    }
+
+    if (tieneUrlEstado && datos.urlEstadoPedido) {
+      const urlLimpia = textoSeguroPedidoPdf(datos.urlEstadoPedido);
+      const tamUrl = ajustarTamanoUnaLinea(urlLimpia, fontReg, 7.6, 5.8, anchoTextoBloque);
+      const lineasUrl =
+        fontReg.widthOfTextAtSize(urlLimpia, tamUrl) <= anchoTextoBloque
+          ? [urlLimpia]
+          : envolverLineas(urlLimpia, fontReg, tamUrl, anchoTextoBloque);
+      bloques.push({
+        tipoIcono: "estado",
+        titulo: "CONSULTA EL ESTADO DE TU PEDIDO EN LA TIENDA",
+        descripcion:
+          "Toca este recuadro o el enlace para ver el avance de preparación y entrega en vivo:",
+        etiquetaBoton: "Consultar estado del pedido  ->",
+        url: datos.urlEstadoPedido,
+        colorBg: colorFondoVerde,
+        colorBordeCaja: rgb(0.74, 0.85, 0.77),
+        colorBoton: colorBosque,
+        tamUrl,
+        lineasUrl,
       });
     }
 
     for (const b of bloques) {
-      const altoBloque = 66 + b.lineasUrl.length * 10 + 10;
+      const altoContenidoTexto = 58 + b.lineasUrl.length * 10 + 12;
+      const altoBloque = Math.max(tamIcono + 22, altoContenidoTexto);
       asegurarEspacio(altoBloque + 12);
 
       const yFondo = y - altoBloque;
@@ -747,63 +981,84 @@ export async function generarPdfPedidoTiendaBytes(
         height: altoBloque,
         color: b.colorBg,
         borderColor: b.colorBordeCaja,
-        borderWidth: 0.9,
+        borderWidth: 1,
       });
 
+      // Dibujo vectorial centrado verticalmente a la izquierda
+      const yIcono = yFondo + (altoBloque - tamIcono) / 2;
+      if (b.tipoIcono === "tarjeta") {
+        dibujarIconoTarjetaEscribir(pagina, xIcono, yIcono, {
+          bosque: colorBosque,
+          rosa: colorRosa,
+          tinta: colorTinta,
+        });
+      } else {
+        dibujarIconoEstadoPedido(pagina, xIcono, yIcono, {
+          bosque: colorBosque,
+          fondoVerde: colorFondoVerde,
+        });
+      }
+
       pagina.drawText(b.titulo, {
-        x: margenX + 14,
-        y: y - 18,
+        x: xTextoBloque,
+        y: y - 17,
         size: 8.6,
         font: fontBold,
         color: b.colorBoton,
       });
 
       pagina.drawText(textoSeguroPedidoPdf(b.descripcion), {
-        x: margenX + 14,
-        y: y - 31,
-        size: 8.1,
+        x: xTextoBloque,
+        y: y - 30,
+        size: 7.9,
         font: fontReg,
         color: colorGris,
       });
 
-      // Botón clicable dentro del PDF
-      const wBtn = Math.max(168, fontBold.widthOfTextAtSize(b.etiquetaBoton, 8.8) + 28);
-      const hBtn = 22;
-      const xBtn = margenX + 14;
-      const yBtn = y - 59;
+      // Botón visual clicable
+      const wBtn = Math.max(168, fontBold.widthOfTextAtSize(b.etiquetaBoton, 8.6) + 26);
+      const hBtn = 21;
+      const yBtn = y - 56;
       pagina.drawRectangle({
-        x: xBtn,
+        x: xTextoBloque,
         y: yBtn,
         width: wBtn,
         height: hBtn,
         color: b.colorBoton,
       });
       pagina.drawText(b.etiquetaBoton, {
-        x: xBtn + 14,
-        y: yBtn + 7.2,
-        size: 8.8,
+        x: xTextoBloque + 13,
+        y: yBtn + 7,
+        size: 8.6,
         font: fontBold,
         color: rgb(1, 1, 1),
       });
-      agregarAnotacionEnlacePdf(doc, pagina, [xBtn, yBtn, xBtn + wBtn, yBtn + hBtn], b.url);
 
-      // URL visible (también clicable) debajo del botón para copia/impresión
+      // URL visible subrayada (clicable en 1 línea siempre que quepa)
       let yUrl = yBtn - 12;
-      const yUrlTop = yUrl + 9;
       for (const lu of b.lineasUrl) {
+        const wLinea = fontReg.widthOfTextAtSize(lu, b.tamUrl);
         pagina.drawText(lu, {
-          x: margenX + 14,
+          x: xTextoBloque,
           y: yUrl,
-          size: 7.6,
+          size: b.tamUrl,
           font: fontReg,
+          color: b.colorBoton,
+        });
+        pagina.drawLine({
+          start: { x: xTextoBloque, y: yUrl - 1.6 },
+          end: { x: xTextoBloque + wLinea, y: yUrl - 1.6 },
+          thickness: 0.55,
           color: b.colorBoton,
         });
         yUrl -= 10;
       }
+
+      // Hacer clicable TODO el recuadro (icono + botón + URL) para máxima facilidad en móvil
       agregarAnotacionEnlacePdf(
         doc,
         pagina,
-        [margenX + 14, yUrl + 6, margenX + anchoUtil - 14, yUrlTop],
+        [margenX, yFondo, margenX + anchoUtil, y],
         b.url
       );
 
@@ -822,7 +1077,7 @@ export async function generarPdfPedidoTiendaBytes(
 
   const waUrl = normalizarWhatsappUrl(datos.whatsappTienda);
   const textoPie = datos.whatsappTienda
-    ? `${nombreMarca} · Atencion WhatsApp: ${textoSeguroPedidoPdf(datos.whatsappTienda)} · Gracias por tu compra`
+    ? `${nombreMarca} · Atención WhatsApp: ${textoSeguroPedidoPdf(datos.whatsappTienda)} · Gracias por tu compra`
     : `${nombreMarca} · Gracias por confiar en nosotros`;
   pagina.drawText(textoSeguroPedidoPdf(textoPie), {
     x: margenX,
@@ -840,5 +1095,7 @@ export async function generarPdfPedidoTiendaBytes(
     );
   }
 
-  return await doc.save();
+  // useObjectStreams: false garantiza que las anotaciones /Subtype /Link queden como
+  // objetos PDF estándar descomprimidos, legibles por todos los visores móviles (Android/iOS).
+  return await doc.save({ useObjectStreams: false });
 }

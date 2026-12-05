@@ -211,6 +211,29 @@ export function ModalCheckoutTinkay() {
   const [configCheckoutLocal, setConfigCheckoutLocal] =
     useState<ConfiguracionTiendaCheckout>(configTiendaCheckout);
 
+  const hoyEcuadorYmd = useMemo(() => {
+    try {
+      const ymd = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Guayaquil',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+      if (/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd;
+    } catch {
+      // Fallback
+    }
+    return new Date().toISOString().split('T')[0] ?? '';
+  }, []);
+
+  useEffect(() => {
+    if (!checkoutAbierto || !hoyEcuadorYmd) return;
+    const f = String(entregaUnificada.fechaEntrega || '').trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(f) || f < hoyEcuadorYmd) {
+      actualizarEntregaUnificada({ fechaEntrega: hoyEcuadorYmd });
+    }
+  }, [checkoutAbierto, hoyEcuadorYmd, entregaUnificada.fechaEntrega, actualizarEntregaUnificada]);
+
   const horariosFechaActiva = useMemo(
     () => resolverHorariosRepartoParaFecha(configLogistica, entregaUnificada.fechaEntrega),
     [configLogistica, entregaUnificada.fechaEntrega]
@@ -2491,6 +2514,7 @@ export function ModalCheckoutTinkay() {
                           </label>
                           <input
                             type="date"
+                            min={hoyEcuadorYmd}
                             value={entregaUnificada.fechaEntrega}
                             onChange={(e) =>
                               actualizarEntregaUnificada({ fechaEntrega: e.target.value })
@@ -2635,6 +2659,7 @@ export function ModalCheckoutTinkay() {
                               />
                               <input
                                 type="date"
+                                min={hoyEcuadorYmd}
                                 value={entregaUnificada.fechaEntrega}
                                 onChange={(e) =>
                                   actualizarEntregaUnificada({ fechaEntrega: e.target.value })

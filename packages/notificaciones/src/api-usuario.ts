@@ -357,17 +357,18 @@ export async function consultarBandejaNotificacionesUsuario(
           const det = (prf.prf_detalle_proforma || {}) as Record<string, any>;
           const estado = String(prf.prf_estado || det.estado || "").toUpperCase();
           const metodo = String(det.metodo_pago || "").toLowerCase();
-          const codigo = String(det.codigo_proforma || prf.prf_id);
+          const codigo = String(det.codigo_proforma || det.codigo_orden || prf.prf_id);
           const yaExiste = Array.from(mapaItems.values()).some((n) =>
             n.not_titulo.includes(codigo)
           );
           if (yaExiste) continue;
 
           const esPagada =
-            ["APROBADA", "RESERVADA_70", "ORDEN_CONFIRMADA"].includes(estado) ||
+            ["NUEVO_CONFIRMADO", "APROBADA", "RESERVADA_70", "ORDEN_CONFIRMADA", "PAGADO", "FACTURADA", "EN_PREPARACION", "EN_RUTA", "ENTREGADO"].includes(estado) ||
             Boolean(det.ultimo_pago_plux?.autorizacion);
           const esTransfConArchivo =
-            metodo === "transferencia" && Boolean(det.comprobante_transferencia?.url);
+            estado === "NUEVO_POR_CONFIRMAR" ||
+            (metodo === "transferencia" && Boolean(det.comprobante_transferencia?.url));
 
           if (!esPagada && !esTransfConArchivo) continue;
 

@@ -64,6 +64,8 @@ export interface PropsEspacioClienteEcommerceTinkay {
 }
 
 const ESTADOS_COMPRA_CONFIRMADA = new Set([
+  'NUEVO_CONFIRMADO',
+  'NUEVO_POR_CONFIRMAR',
   'PAGADO',
   'ORDEN_CONFIRMADA',
   'EN_PREPARACION',
@@ -92,6 +94,12 @@ function obtenerBadgeEstadoPedido(
   }
   if (est === 'RESERVADA_70') {
     return { etiqueta: 'Reserva 70%', bg: '#DBEAFE', color: '#1D4ED8', pasoActual: 1 };
+  }
+  if (est === 'NUEVO_CONFIRMADO') {
+    return { etiqueta: 'Confirmado', bg: '#DCFCE7', color: '#166534', pasoActual: 1 };
+  }
+  if (est === 'NUEVO_POR_CONFIRMAR') {
+    return { etiqueta: 'En verificación', bg: '#FEF3C7', color: '#B45309', pasoActual: 1 };
   }
   if (est === 'PAGADO' || est === 'APROBADA' || est === 'FACTURADA') {
     return { etiqueta: 'Pagado', bg: '#DCFCE7', color: '#166534', pasoActual: 1 };
@@ -185,11 +193,19 @@ function ContenidoEspacioCliente({
 
   const misPedidos = useMemo(
     () =>
-      registrosVisibles.filter(
-        (r) =>
-          r.tipoOrigen === 'ORDEN_DIRECTA' ||
-          ESTADOS_COMPRA_CONFIRMADA.has((r.estado || '').toUpperCase())
-      ),
+      registrosVisibles.filter((r) => {
+        const est = (r.estado || '').toUpperCase();
+        const orig = (r.tipoOrigen || '').toUpperCase();
+        if (orig === 'ORDEN_DIRECTA') return true;
+        if (ESTADOS_COMPRA_CONFIRMADA.has(est)) return true;
+        if (orig === 'PEDIDO_TIENDA') {
+          if (est !== 'PENDIENTE_PAGO') return true;
+          return Boolean(
+            r.ultimoPagoPlux?.autorizacion || r.comprobanteTransferencia?.url
+          );
+        }
+        return false;
+      }),
     [registrosVisibles]
   );
 
@@ -1338,6 +1354,7 @@ function ContenidoEspacioCliente({
                             <span>
                               🧾 Factura SRI:{' '}
                               {pedido.estado === 'PENDIENTE_PAGO' ||
+                              pedido.estado === 'NUEVO_POR_CONFIRMAR' ||
                               (pedido.metodoPago || '').toLowerCase() === 'transferencia'
                                 ? 'En emisión tras validar pago'
                                 : 'Procesando comprobante electrónico'}
@@ -1377,7 +1394,7 @@ function ContenidoEspacioCliente({
                         )}
                       </div>
 
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap' }}>
                         <button
                           type="button"
                           onClick={() => setPedidoDetalleAbierto(pedido)}
@@ -1401,12 +1418,36 @@ function ContenidoEspacioCliente({
                           <span>Ver Detalle</span>
                         </button>
 
+                        {pedido.tokenEdicionTarjeta && (
+                          <a
+                            href={`/tarjeta-editar/${encodeURIComponent(pedido.tokenEdicionTarjeta)}`}
+                            title="Escribir o actualizar tu tarjeta dedicatoria gratis"
+                            aria-label="Editar tarjeta"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                              padding: '8px 12px',
+                              borderRadius: '999px',
+                              border: '1px solid #E5B9C9',
+                              background: '#FDF4F7',
+                              color: '#B54A73',
+                              textDecoration: 'none',
+                              fontSize: '0.76rem',
+                              fontWeight: 700,
+                            }}
+                          >
+                            <Pencil size={13} />
+                            <span>Editar tarjeta</span>
+                          </a>
+                        )}
+
                         {pedido.tokenAprobacion && (
                           <a
                             href={`/api/proforma/${pedido.tokenAprobacion}/pdf`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            title="Descargar comprobante PDF de la orden"
+                            title="Descargar comprobante PDF con detalles, enlace de estado y tarjeta"
                             aria-label="Orden PDF"
                             style={{
                               display: 'inline-flex',

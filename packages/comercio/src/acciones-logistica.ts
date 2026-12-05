@@ -4508,6 +4508,8 @@ export async function generarProformaEventoAction(
 }
 
 const ESTADOS_PROFORMA_CON_PEDIDO_O_PAGO = new Set([
+  "NUEVO_CONFIRMADO",
+  "NUEVO_POR_CONFIRMAR",
   "RESERVADA_70",
   "APROBADA",
   "ORDEN_CONFIRMADA",
@@ -5645,12 +5647,20 @@ export async function obtenerMisProformasEventoAction(
     if (f.prf_cliente_id && String(f.prf_cliente_id) === user.id) {
       return true;
     }
-    if (!correoUsuario) return false;
     const det = (f.prf_detalle_proforma ?? {}) as Record<string, any>;
+    if (det.creado_por?.usuario_id && String(det.creado_por.usuario_id) === user.id) {
+      return true;
+    }
+    if (!correoUsuario) return false;
     const contacto = (f.prf_cliente_contacto ?? {}) as Record<string, any>;
     const correoContacto = String(contacto.correo || "").trim().toLowerCase();
     const correoComprador = String(det.comprador?.correo || "").trim().toLowerCase();
-    return correoContacto === correoUsuario || correoComprador === correoUsuario;
+    const correoCreador = String(det.creado_por?.correo || "").trim().toLowerCase();
+    return (
+      correoContacto === correoUsuario ||
+      correoComprador === correoUsuario ||
+      correoCreador === correoUsuario
+    );
   });
 
   // Vincular automáticamente prf_cliente_id si estaba nulo pero coincidió por correo
@@ -5996,6 +6006,7 @@ export interface ExpedientePedidoClienteCompleto {
   creadoEn: string;
   vigenciaDias: number;
   tokenAprobacion: string;
+  tokenEdicionTarjeta?: string;
   metodoPago?: string;
   subtotal: number;
   baseIva0: number;
@@ -6122,12 +6133,20 @@ export async function obtenerExpedientePedidosClienteAction(
     if (f.prf_cliente_id && String(f.prf_cliente_id) === user.id) {
       return true;
     }
-    if (!correoUsuario) return false;
     const det = (f.prf_detalle_proforma ?? {}) as Record<string, any>;
+    if (det.creado_por?.usuario_id && String(det.creado_por.usuario_id) === user.id) {
+      return true;
+    }
+    if (!correoUsuario) return false;
     const contacto = (f.prf_cliente_contacto ?? {}) as Record<string, any>;
     const correoContacto = String(contacto.correo || "").trim().toLowerCase();
     const correoComprador = String(det.comprador?.correo || "").trim().toLowerCase();
-    return correoContacto === correoUsuario || correoComprador === correoUsuario;
+    const correoCreador = String(det.creado_por?.correo || "").trim().toLowerCase();
+    return (
+      correoContacto === correoUsuario ||
+      correoComprador === correoUsuario ||
+      correoCreador === correoUsuario
+    );
   });
 
   if (filas.length === 0) {
@@ -6326,7 +6345,9 @@ export async function obtenerExpedientePedidosClienteAction(
     const codigo = String(
       det.codigo_proforma ||
         det.codigo_orden ||
-        `${prefijo}-${tipoOrigen === "ORDEN_DIRECTA" ? "ORD" : "PRF"}-${String(sec).padStart(4, "0")}`
+        `${prefijo}-${
+          tipoOrigen === "ORDEN_DIRECTA" || tipoOrigen === "PEDIDO_TIENDA" ? "ORD" : "PRF"
+        }-${String(sec).padStart(4, "0")}`
     );
     const grupoId = String(det.grupo_proforma_id || idStr);
     const verNum = Number(det.version_numero ?? 1);
@@ -6479,7 +6500,13 @@ export async function obtenerExpedientePedidosClienteAction(
 
     // Confirmación de Entrega (Tabla com_entrega_evidencia + estado del pedido)
     const entRow = mapaEntregaPorProforma.get(idStr);
-    const estUpper = String(f.prf_estado || "ENVIADA").toUpperCase();
+    const estRawUpper = String(f.prf_estado || "ENVIADA").toUpperCase();
+    const estUpper =
+      estRawUpper === "PENDIENTE_PAGO" && Boolean(ultimoPagoPlux?.autorizacion)
+        ? tipoOrigen === "PROFORMA_EVENTO"
+          ? "APROBADA"
+          : "NUEVO_CONFIRMADO"
+        : estRawUpper;
     const estTaller = det.estado_taller ? String(det.estado_taller).toUpperCase() : undefined;
     const yaEntregado =
       Boolean(entRow && entRow.ent_estado !== "PROGRAMADA") ||
@@ -6575,6 +6602,10 @@ export async function obtenerExpedientePedidosClienteAction(
       creadoEn: String(f.prf_creado_en),
       vigenciaDias: Number(f.prf_vigencia_dias ?? 15),
       tokenAprobacion: String(f.prf_token_aprobacion || ""),
+      tokenEdicionTarjeta:
+        (negNorm === "tinkay" || negNorm === "margaritas") && f.prf_token_aprobacion
+          ? generarTokenEdicionTarjetaServidor(String(f.prf_token_aprobacion))
+          : undefined,
       metodoPago: det.metodo_pago
         ? String(det.metodo_pago)
         : pagoVinculado?.pag_pasarela

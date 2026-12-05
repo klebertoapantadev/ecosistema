@@ -60,16 +60,17 @@ describe("pdf-pedido-tienda", () => {
     const cabecera = new TextDecoder("latin1").decode(bytes.slice(0, 8));
     expect(cabecera.startsWith("%PDF-")).toBe(true);
 
-    // Verificar anotaciones de enlace URI reales registradas en la página del PDF
+    // Verificar anotaciones de enlace URI estándar (descomprimidas, sin ObjStm)
     const cargado = await PDFDocument.load(bytes);
     expect(cargado.getPageCount()).toBe(1);
     const pagina = cargado.getPage(0);
     const annots = pagina.node.lookup(PDFName.of("Annots"), PDFArray);
-    expect(annots.size()).toBeGreaterThanOrEqual(5);
+    expect(annots.size()).toBe(3);
 
     const uris: string[] = [];
     for (let i = 0; i < annots.size(); i += 1) {
       const annot = annots.lookup(i, PDFDict);
+      expect(annot.get(PDFName.of("Subtype"))?.toString()).toBe("/Link");
       const action = annot.lookup(PDFName.of("A"), PDFDict);
       const uriObj = action.lookup(PDFName.of("URI"), PDFString);
       uris.push(uriObj.decodeText());
@@ -78,5 +79,12 @@ describe("pdf-pedido-tienda", () => {
     expect(uris).toContain(urlEstado);
     expect(uris).toContain(urlTarjeta);
     expect(uris).toContain("https://wa.me/593992922343");
+
+    // Confirmar que useObjectStreams: false dejó /Subtype /Link y las URLs visibles
+    // en la estructura raíz del PDF para máxima compatibilidad en visores móviles
+    const textoPlano = new TextDecoder("latin1").decode(bytes);
+    expect(textoPlano).toContain("/Subtype /Link");
+    expect(textoPlano).toContain(`(${urlTarjeta})`);
+    expect(textoPlano).toContain(`(${urlEstado})`);
   });
 });

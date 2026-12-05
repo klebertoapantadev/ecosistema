@@ -1406,7 +1406,9 @@ export async function confirmarPagoPluxAction(entrada: {
     } = await import("@eco/notificaciones/notificar-usuario");
     const uidComprador = pago?.pag_cliente_id || usuarioSesionActual?.id || null;
     const montoNotif = Number(pago?.pag_monto_total ?? facturaEmitida?.total ?? montoNotificado ?? 0);
-    const codigoVenta = String(detPrevio.codigo_proforma || ordenFirmada?.cod || identificador);
+    const codigoVenta = String(
+      detPrevio.codigo_proforma || detPrevio.codigo_orden || ordenFirmada?.cod || identificador
+    );
     const telefonoVenta =
       entrada.pagador?.telefono ||
       detPrevio.pagador?.telefono ||

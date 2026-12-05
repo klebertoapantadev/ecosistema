@@ -204,19 +204,19 @@ const TABS_FECHA_PEDIDOS: ReadonlyArray<{
   etiqueta: string;
   descripcion: string;
 }> = [
-  { clave: "HOY", etiqueta: "Hoy", descripcion: "Pedidos con entrega hoy" },
-  { clave: "AYER", etiqueta: "Ayer", descripcion: "Pedidos con entrega ayer" },
+  { clave: "HOY", etiqueta: "Hoy", descripcion: "Pedidos creados o con entrega hoy" },
+  { clave: "AYER", etiqueta: "Ayer", descripcion: "Pedidos creados o con entrega ayer" },
   {
     clave: "ESTA_SEMANA",
     etiqueta: "Esta Semana",
-    descripcion: "Lunes a domingo de la semana actual",
+    descripcion: "Pedidos creados o con entrega de lunes a domingo de esta semana",
   },
   {
     clave: "SEMANA_MAS_MENOS_3",
     etiqueta: "Semana ±3 días",
-    descripcion: "Desde hace 3 días hasta los próximos 3 días",
+    descripcion: "Pedidos creados o con entrega entre hace 3 días y los próximos 3 días",
   },
-  { clave: "MES", etiqueta: "Mes", descripcion: "Todos los pedidos del mes actual" },
+  { clave: "MES", etiqueta: "Mes", descripcion: "Todos los pedidos creados o con entrega en el mes actual" },
   { clave: "TODOS", etiqueta: "Todos", descripcion: "Historial completo sin límite de fechas" },
 ];
 
@@ -242,21 +242,32 @@ function obtenerRangoSemanaActualYmd(hoyYmd: string): { inicio: string; fin: str
   return { inicio, fin };
 }
 
-function obtenerFechaReferenciaPedidoYmd(p: PedidoTiendaRegistrado): string {
-  const entrega = String(p.logistica?.fechaEntrega || "").trim().slice(0, 10);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(entrega)) return entrega;
-  const creado = String(p.creadoEn || "").trim().slice(0, 10);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(creado)) return creado;
-  return "";
+function obtenerFechaCreacionEcuadorYmd(iso?: string | null): string {
+  const raw = String(iso || "").trim();
+  if (!raw) return "";
+  try {
+    const dt = new Date(raw);
+    if (!Number.isNaN(dt.getTime())) {
+      const ymd = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Guayaquil",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(dt);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd;
+    }
+  } catch {
+    // Fallback al prefijo ISO si Intl no soporta timeZone
+  }
+  const corto = raw.slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(corto) ? corto : "";
 }
 
-function pedidoPerteneceAFiltroFecha(
-  p: PedidoTiendaRegistrado,
+function fechaYmdPerteneceAFiltro(
+  f: string,
   filtro: FiltroFechaPedidos,
   hoyYmd: string
 ): boolean {
-  if (filtro === "TODOS") return true;
-  const f = obtenerFechaReferenciaPedidoYmd(p);
   if (!f) return false;
   if (filtro === "HOY") return f === hoyYmd;
   if (filtro === "AYER") return f === sumarDiasYmd(hoyYmd, -1);
@@ -273,6 +284,23 @@ function pedidoPerteneceAFiltroFecha(
     return f.slice(0, 7) === hoyYmd.slice(0, 7);
   }
   return true;
+}
+
+function pedidoPerteneceAFiltroFecha(
+  p: PedidoTiendaRegistrado,
+  filtro: FiltroFechaPedidos,
+  hoyYmd: string
+): boolean {
+  if (filtro === "TODOS") return true;
+  const fechaEntrega = String(p.logistica?.fechaEntrega || "").trim().slice(0, 10);
+  const entregaValida = /^\d{4}-\d{2}-\d{2}$/.test(fechaEntrega) ? fechaEntrega : "";
+  const fechaCreacion = obtenerFechaCreacionEcuadorYmd(p.creadoEn);
+  // Mostrar pedidos si su entrega O su fecha de creación (hora Ecuador) caen en el período.
+  // Así toda compra recién ingresada hoy aparece de inmediato en "Hoy" aunque su entrega sea mañana o futura.
+  return (
+    fechaYmdPerteneceAFiltro(entregaValida, filtro, hoyYmd) ||
+    fechaYmdPerteneceAFiltro(fechaCreacion, filtro, hoyYmd)
+  );
 }
 
 export function BandejaPedidosTienda({

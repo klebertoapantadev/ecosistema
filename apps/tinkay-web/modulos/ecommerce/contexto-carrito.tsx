@@ -151,10 +151,40 @@ interface ContextoCarritoValor {
   reserva70Proforma: number;
 }
 
-const FECHA_POR_DEFECTO = () => {
+const FECHA_HOY_ECUADOR = (): string => {
+  try {
+    const ymd = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Guayaquil',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    if (/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd;
+  } catch {
+    // Fallback
+  }
+  return new Date().toISOString().split('T')[0] ?? '';
+};
+
+const FECHA_POR_DEFECTO = (): string => {
+  const hoy = FECHA_HOY_ECUADOR();
+  const partes = hoy.split('-').map(Number);
+  if (partes.length === 3 && partes[0] && partes[1] && partes[2]) {
+    const dt = new Date(Date.UTC(partes[0], partes[1] - 1, partes[2] + 1));
+    return dt.toISOString().split('T')[0] ?? hoy;
+  }
   const manana = new Date();
   manana.setDate(manana.getDate() + 1);
   return manana.toISOString().split('T')[0] ?? '';
+};
+
+const normalizarFechaEntregaNoPasada = (fecha?: string | null): string => {
+  const hoy = FECHA_HOY_ECUADOR();
+  const limpia = String(fecha ?? '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(limpia) || (hoy && limpia < hoy)) {
+    return FECHA_POR_DEFECTO();
+  }
+  return limpia;
 };
 
 const ENTREGA_INICIAL: DatosEntrega = {
@@ -669,11 +699,28 @@ export function ProveedorCarrito({
       if (guardado) {
         const parsed = JSON.parse(guardado);
         if (Array.isArray(parsed.items)) {
-          setItems(parsed.items);
-          tieneItemsGuardados = parsed.items.length > 0;
+          const itemsSaneados = parsed.items.map((it: ItemCarrito) =>
+            it?.entregaIndividual
+              ? {
+                  ...it,
+                  entregaIndividual: {
+                    ...it.entregaIndividual,
+                    fechaEntrega: normalizarFechaEntregaNoPasada(it.entregaIndividual.fechaEntrega),
+                  },
+                }
+              : it
+          );
+          setItems(itemsSaneados);
+          tieneItemsGuardados = itemsSaneados.length > 0;
         }
         if (parsed.modalidadEntrega) setModalidadEntrega(parsed.modalidadEntrega);
-        if (parsed.entregaUnificada) setEntregaUnificada(parsed.entregaUnificada);
+        if (parsed.entregaUnificada) {
+          setEntregaUnificada({
+            ...ENTREGA_INICIAL,
+            ...parsed.entregaUnificada,
+            fechaEntrega: normalizarFechaEntregaNoPasada(parsed.entregaUnificada.fechaEntrega),
+          });
+        }
       }
       const guardadoProforma = localStorage.getItem(CLAVE_PROFORMA_LOCALSTORAGE);
       if (guardadoProforma) {
