@@ -113,14 +113,12 @@ export function ConsolaEnvioPedidosTaller({
   >("Set condolencias (3 arreglos)");
   const [exeqProdLibre, setExeqProdLibre] = useState<string>("");
   const [exeqFechaEntrega, setExeqFechaEntrega] = useState<string>(hoyYmd);
-  const [exeqModoHorario, setExeqModoHorario] =
-    useState<ModoSelectorHorarioEntrega>("LO_ANTES_POSIBLE");
   const [exeqHora, setExeqHora] = useState<string>(() => {
-    const d = new Date();
+    const d = new Date(Date.now() + 60 * 60 * 1000);
     return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   });
-  const [exeqSolicita, setExeqSolicita] = useState<string>("Cristian Montaluisa");
-  const [exeqSala, setExeqSala] = useState<string>("Sala 1");
+  const [exeqSolicita, setExeqSolicita] = useState<string>("");
+  const [exeqSala, setExeqSala] = useState<string>("");
   const [exeqFallecido, setExeqFallecido] = useState<string>("");
   const [exeqNotas, setExeqNotas] = useState<string>("");
   const [guardandoExeq, setGuardandoExeq] = useState<boolean>(false);
@@ -525,20 +523,15 @@ export function ConsolaEnvioPedidosTaller({
         ? exeqProdLibre.trim() || "Arreglo exequial especial"
         : exeqOpcionProd;
 
-    if (!exeqSolicita.trim()) {
-      setErrorMsg("Indica quién solicita el servicio (ej. Cristian Montaluisa o Cristina).");
-      return;
-    }
-    if (esNombreFallecidoPendiente(exeqFallecido)) {
-      setErrorMsg("Indica el nombre de la Persona Fallecida (Destinatario requerido en Exequiales).");
-      return;
-    }
-    if (exeqModoHorario === "HORA_EXACTA" && !exeqHora.trim()) {
-      setErrorMsg("Indica la hora exacta de entrega del servicio exequial.");
+    if (!exeqHora.trim()) {
+      setErrorMsg("Indica la hora máxima de entrega.");
       return;
     }
 
-    const horarioExeq = construirValoresHorarioGuardar(exeqModoHorario, exeqHora);
+    const horarioExeq = construirValoresHorarioGuardar("HORA_EXACTA", exeqHora);
+    const solicitaFinal = exeqSolicita.trim() || "Exequiales IESS";
+    const salaFinal = exeqSala.trim();
+    const etiquetaSala = salaFinal || "Capilla / Oficina";
 
     setGuardandoExeq(true);
     setErrorMsg(null);
@@ -552,12 +545,12 @@ export function ConsolaEnvioPedidosTaller({
       fechaEntrega: exeqFechaEntrega || hoyYmd,
       fechaElaboracion: hoyYmd,
       franjaHoraria: horarioExeq.franjaHoraria ?? undefined,
-      horaEspecifica: horarioExeq.horaEspecifica ?? undefined,
+      horaEspecifica: exeqHora.trim(),
       productoResumen: resumenProd,
       items: [{ descripcion: resumenProd, cantidad: 1 }],
-      clienteSolicita: exeqSolicita.trim(),
+      clienteSolicita: solicitaFinal,
       destinatarioFallecido: exeqFallecido.trim(),
-      salaServicio: exeqSala || undefined,
+      salaServicio: salaFinal || undefined,
       ubicacionEntrega: "Exequiales",
       observaciones: exeqNotas.trim() || undefined,
     });
@@ -570,14 +563,14 @@ export function ConsolaEnvioPedidosTaller({
 
     void emitirBroadcastTaller({
       codigo: res.codigo,
-      resumen: `${resumenProd} · ${exeqSala || "Sala por confirmar"} · Solicita: ${exeqSolicita.trim()}`,
+      resumen: `${resumenProd} · ${etiquetaSala} · Máx ${exeqHora.trim()}`,
       esExequiales: true,
     });
 
     setExeqFallecido("");
     setExeqNotas("");
     setMensajeExito(
-      `🕯️ Orden Exequiales ${res.codigo} enviada directo a Taller (${resumenProd} · ${exeqSala || "Por confirmar"} · Solicita: ${exeqSolicita}). Ya quedó lista también para Confirmación de Entregas.`
+      `🕯️ Orden Exequiales ${res.codigo} enviada directo a Taller (${resumenProd} · ${etiquetaSala} · Máx ${exeqHora.trim()}). Ya quedó lista en Entregas Exequiales.`
     );
     await recargarDatos(true);
     setFiltroBandeja("todos");
@@ -1920,35 +1913,55 @@ export function ConsolaEnvioPedidosTaller({
             </div>
 
             <div>
-              <label style={labelStyle}>Hora de Entrega *</label>
-              <SelectConBuscador
-                value={exeqModoHorario}
-                onChange={(e) => setExeqModoHorario(e.target.value as ModoSelectorHorarioEntrega)}
-                style={inputStyle}
-              >
-                <option value="LO_ANTES_POSIBLE">⚡ Lo antes posible</option>
-                {RANGOS_HORARIO_ENTREGA_TIENDA.map((r) => (
-                  <option key={r.codigo} value={r.valor}>
-                    {r.etiqueta}
-                  </option>
+              <label style={{ ...labelStyle, color: "#1F1C19", fontWeight: 800 }}>
+                Hora máxima de entrega * (único campo requerido)
+              </label>
+              <div style={{ display: "flex", gap: "6px", marginBottom: "6px", flexWrap: "wrap" }}>
+                {[1, 2, 3].map((horas) => (
+                  <button
+                    key={horas}
+                    type="button"
+                    onClick={() => {
+                      const d = new Date(Date.now() + horas * 3600 * 1000);
+                      setExeqHora(
+                        `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
+                      );
+                    }}
+                    title={`Fijar hora máxima en +${horas} hora(s)`}
+                    aria-label={`Más ${horas}h`}
+                    style={{
+                      padding: "4px 10px",
+                      borderRadius: "999px",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      background: "var(--cf-f8f7f4, #F8F7F4)",
+                      color: "var(--ct-57524c, #57524C)",
+                      fontSize: "0.74rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    +{horas}h
+                  </button>
                 ))}
-                <option value="HORA_EXACTA">⏰ Hora exacta</option>
-              </SelectConBuscador>
-              {exeqModoHorario === "HORA_EXACTA" && (
-                <input
-                  type="time"
-                  required
-                  value={exeqHora}
-                  onChange={(e) => setExeqHora(e.target.value)}
-                  style={{ ...inputStyle, marginTop: "6px", border: "1.5px solid var(--cb-3a3530, #3A3530)", fontWeight: 700 }}
-                />
-              )}
+              </div>
+              <input
+                type="time"
+                required
+                value={exeqHora}
+                onChange={(e) => setExeqHora(e.target.value)}
+                style={{
+                  ...inputStyle,
+                  border: "2px solid #2F4737",
+                  fontWeight: 800,
+                  fontSize: "0.96rem",
+                }}
+              />
             </div>
           </div>
 
-          {/* Quién solicita (Cristian Montaluisa / Cristina / editable) */}
+          {/* Quién solicita (Cristian Montaluisa / Cristina / opcional) */}
           <div>
-            <label style={labelStyle}>Quién solicita (Coordinador IESS) *</label>
+            <label style={labelStyle}>Quién solicita (Coordinador IESS — opcional)</label>
             <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "8px" }}>
               {SOLICITANTES_EXEQUIALES_FRECUENTES.map((nom) => {
                 const activo = exeqSolicita === nom;
@@ -1956,7 +1969,7 @@ export function ConsolaEnvioPedidosTaller({
                   <button
                     key={nom}
                     type="button"
-                    onClick={() => setExeqSolicita(nom)}
+                    onClick={() => setExeqSolicita(activo ? "" : nom)}
                     style={{
                       padding: "7px 14px",
                       borderRadius: "999px",
@@ -1977,23 +1990,25 @@ export function ConsolaEnvioPedidosTaller({
               type="text"
               value={exeqSolicita}
               onChange={(e) => setExeqSolicita(e.target.value)}
-              placeholder="Ej. Cristian Montaluisa, Cristina u otro coordinador"
+              placeholder="Opcional — Ej. Cristian Montaluisa, Cristina..."
               style={inputStyle}
             />
           </div>
 
-          {/* Sala (Sala 1 a 4 + Capilla / Oficina) */}
+          {/* Sala (Sala 1 a 4 + Capilla / Oficina + Sin sala -> Capilla / Oficina) */}
           <div>
-            <label style={labelStyle}>Sala Asignada</label>
+            <label style={labelStyle}>
+              Sala Asignada (opcional — si queda sin sala entra en Capilla / Oficina)
+            </label>
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
+                gridTemplateColumns: "repeat(auto-fit, minmax(125px, 1fr))",
                 gap: "8px",
               }}
             >
               {[...OPCIONES_SALA_EXEQUIALES, ""].map((s) => {
-                const etiqueta = s || "Por confirmar";
+                const etiqueta = s || "Sin sala (Oficina)";
                 const activa = exeqSala === s;
                 return (
                   <button
@@ -2018,7 +2033,7 @@ export function ConsolaEnvioPedidosTaller({
             </div>
           </div>
 
-          {/* Persona Fallecida (Requerido) y Notas para Taller (sin teléfono, sin dirección y sin tarjeta) */}
+          {/* Persona Fallecida (Opcional) y Notas para Taller */}
           <div
             style={{
               display: "grid",
@@ -2027,16 +2042,13 @@ export function ConsolaEnvioPedidosTaller({
             }}
           >
             <div>
-              <label style={{ ...labelStyle, color: "var(--ct-3a3530, #3A3530)" }}>
-                Persona Fallecida (Destinatario) *
-              </label>
+              <label style={labelStyle}>Persona Fallecida (opcional)</label>
               <input
                 type="text"
-                required
                 value={exeqFallecido}
                 onChange={(e) => setExeqFallecido(e.target.value)}
-                placeholder="Nombre completo de la persona fallecida (requerido)"
-                style={{ ...inputStyle, border: "1.5px solid var(--cb-4a453f, #4A453F)" }}
+                placeholder="Opcional al crear — se completa antes de confirmar informe"
+                style={inputStyle}
               />
             </div>
 

@@ -1482,6 +1482,23 @@ export type EstadoEntregaEvidencia =
   | "ENTREGADO_PEDIDO_REGULAR"
   | "ANULADA";
 
+export type TipoImagenEvidencia = "ORIGINAL" | "GPS" | "ADICIONAL";
+
+export interface ImagenEvidenciaEntrega {
+  id: string;
+  url: string;
+  tipo: TipoImagenEvidencia;
+  etiqueta?: string;
+  creadaEn?: string;
+}
+
+export type EstadoOperativoExequial =
+  | "PENDIENTE"
+  | "ENTREGADO"
+  | "CONFIRMADO"
+  | "EN_INFORME"
+  | "ANULADA";
+
 export interface RegistroEntregaEvidencia {
   id: string;
   secuencial?: number;
@@ -1516,12 +1533,20 @@ export interface RegistroEntregaEvidencia {
   precisionMetros?: number | null;
   direccionGps?: string | null;
   fotoUrl?: string | null;
+  fotoOriginalUrl?: string | null;
+  imagenesEvidencia?: ImagenEvidenciaEntrega[];
   mapaUrl?: string | null;
   facturaReferencia?: string | null;
   documentosAdjuntos?: string | null;
   observaciones?: string | null;
   informeId?: string | null;
   numeroInforme?: string | null;
+  confirmadoOperador?: boolean;
+  confirmadoEn?: string | null;
+  confirmadoPorNombre?: string | null;
+  ultimoInformeCorreoEn?: string | null;
+  ultimoInformeCorreoPara?: string | null;
+  totalEnviosCorreoInforme?: number;
   estado: EstadoEntregaEvidencia;
 }
 
@@ -1591,7 +1616,9 @@ export interface ItemColaOfflineEntrega {
   precisionMetros?: number | null;
   direccionGps?: string | null;
   fotoDataUrl: string;
+  fotoOriginalDataUrl?: string | null;
   mapaDataUrl?: string | null;
+  horaSolicitada?: string | null;
   observaciones?: string;
   intentosSync: number;
   ultimoErrorSync?: string;
@@ -2555,4 +2582,171 @@ export function evaluarControlDiarioSetCondolencias(params: {
     existentesMismoDia: [],
     mensajeAdvertencia: null,
   };
+}
+
+/**
+ * Si la orden Exequial no tiene sala asignada explícitamente, la ubica por defecto
+ * en "Capilla / Oficina" (único espacio que admite N órdenes pendientes).
+ */
+export function resolverSalaExequialEfectiva(sala?: string | null): string {
+  const limpia = String(sala || "").trim();
+  return limpia || "Capilla / Oficina";
+}
+
+/**
+ * Normaliza y deduplica todas las imágenes asociadas a una entrega (Original, Con GPS y Adicionales),
+ * garantizando compatibilidad con registros legados que solo guardaron `fotoUrl`.
+ */
+export function normalizarImagenesEvidenciaEntrega(
+  entrega: Pick<RegistroEntregaEvidencia, "fotoUrl" | "fotoOriginalUrl" | "imagenesEvidencia">
+): ImagenEvidenciaEntrega[] {
+  const salida: ImagenEvidenciaEntrega[] = [];
+  const vistas = new Set<string>();
+
+  const agregar = (item: ImagenEvidenciaEntrega) => {
+    const url = String(item.url || "").trim();
+    if (!url || vistas.has(url)) return;
+    vistas.add(url);
+    salida.push({
+      ...item,
+      url,
+    });
+  };
+
+  if (entrega.fotoOriginalUrl) {
+    agregar({
+      id: "orig",
+      url: entrega.fotoOriginalUrl,
+      tipo: "ORIGINAL",
+      etiqueta: "Foto original",
+    });
+  }
+
+  if (entrega.fotoUrl) {
+    agregar({
+      id: "gps",
+      url: entrega.fotoUrl,
+      tipo: "GPS",
+      etiqueta: "Con georreferencia",
+    });
+  }
+
+  if (Array.isArray(entrega.imagenesEvidencia)) {
+    for (let i = 0; i < entrega.imagenesEvidencia.length; i++) {
+      const img = entrega.imagenesEvidencia[i];
+      if (!img?.url) continue;
+      agregar({
+        id: img.id || `img-${i + 1}`,
+        url: img.url,
+        tipo: img.tipo || "ADICIONAL",
+        etiqueta:
+          img.etiqueta ||
+          (img.tipo === "ORIGINAL"
+            ? "Foto original"
+            : img.tipo === "GPS"
+              ? "Con georreferencia"
+              : `Imagen ${i + 1}`),
+        creadaEn: img.creadaEn,
+      });
+    }
+  }
+
+  const peso: Record<TipoImagenEvidencia, number> = {
+    ORIGINAL: 0,
+    GPS: 1,
+    ADICIONAL: 2,
+  };
+  return salida.sort((a, b) => peso[a.tipo] - peso[b.tipo]);
+}
+
+export function entregaTieneFotografia(
+  entrega: Pick<RegistroEntregaEvidencia, "fotoUrl" | "fotoOriginalUrl" | "imagenesEvidencia">
+): boolean {
+  return normalizarImagenesEvidenciaEntrega(entrega).length > 0;
+}
+
+/**
+ * Resuelve el estado operativo real en Exequiales:
+ * - Si tiene al menos 1 fotografía nunca queda como PENDIENTE ("Programada"):
+ *   pasa a ENTREGADO hasta que un operador/admin la marque CONFIRMADO (con todos los datos completos).
+ */
+export function resolverEstadoOperativoEntregaExequial(
+  entrega: Pick<
+    RegistroEntregaEvidencia,
+    "estado" | "fotoUrl" | "fotoOriginalUrl" | "imagenesEvidencia" | "confirmadoOperador"
+  >
+): EstadoOperativoExequial {
+  if (entrega.estado === "ANULADA") return "ANULADA";
+  if (entrega.estado === "INCLUIDA_EN_INFORME") return "EN_INFORME";
+  const tieneFoto = entregaTieneFotografia(entrega);
+  if (Boolean(entrega.confirmadoOperador) && tieneFoto) return "CONFIRMADO";
+  if (tieneFoto || entrega.estado === "ENTREGADA_PENDIENTE_INFORME") return "ENTREGADO";
+  return "PENDIENTE";
+}
+
+/**
+ * Valida si una entrega Exequial tiene todos los datos obligatorios listos para Confirmarse
+ * y generar el envío del Informe por correo a Tinkay.
+ */
+export function validarRequisitosConfirmacionExequial(
+  entrega: Pick<
+    RegistroEntregaEvidencia,
+    | "salaServicio"
+    | "fallecidoDestinatario"
+    | "entregadorNombre"
+    | "fotoUrl"
+    | "fotoOriginalUrl"
+    | "imagenesEvidencia"
+  >
+): { listaParaConfirmar: boolean; faltantes: string[] } {
+  const faltantes: string[] = [];
+  if (!entregaTieneFotografia(entrega)) {
+    faltantes.push("Fotografía de confirmación");
+  }
+  if (!String(entrega.salaServicio || "").trim()) {
+    faltantes.push("Sala de entrega");
+  }
+  if (esNombreFallecidoPendiente(entrega.fallecidoDestinatario)) {
+    faltantes.push("Nombre del fallecido");
+  }
+  if (esResponsableEntregaPendiente(entrega.entregadorNombre)) {
+    faltantes.push("Responsable de entrega");
+  }
+  return {
+    listaParaConfirmar: faltantes.length === 0,
+    faltantes,
+  };
+}
+
+/**
+ * Agrupa órdenes Exequiales pendientes (sin fotografía y sin entrega) por cada sala.
+ * Cualquier orden sin sala se asigna automáticamente a "Capilla / Oficina", única sala
+ * donde se admiten N pendientes.
+ */
+export function agruparPendientesExequialesPorSala(
+  entregas: RegistroEntregaEvidencia[]
+): {
+  porSala: Record<string, RegistroEntregaEvidencia[]>;
+  totalPendientes: number;
+} {
+  const porSala: Record<string, RegistroEntregaEvidencia[]> = {};
+  for (const opSala of OPCIONES_SALA_EXEQUIALES) {
+    porSala[opSala] = [];
+  }
+
+  let totalPendientes = 0;
+  for (const e of entregas) {
+    if (e.tipoOrigen !== "ORDEN_TRABAJO_CONVENIO") continue;
+    if (resolverEstadoOperativoEntregaExequial(e) !== "PENDIENTE") continue;
+    const salaEfectiva = resolverSalaExequialEfectiva(e.salaServicio);
+    const destino = OPCIONES_SALA_EXEQUIALES.find(
+      (s) => normalizarTextoControlSala(s) === normalizarTextoControlSala(salaEfectiva)
+    );
+    const clave = destino || "Capilla / Oficina";
+    if (!porSala[clave]) porSala[clave] = [];
+    porSala[clave]!.push(e);
+    totalPendientes++;
+  }
+
+  return { porSala, totalPendientes };
 }

@@ -591,6 +591,154 @@ export async function comprimirYEstamparFotoArchivo(
   return estamparDataUrlConTarjetaGps(baseDataUrl, selloGps, calidad);
 }
 
+async function obtenerBlobImagenDesdeOrigen(origen: string): Promise<Blob | null> {
+  if (!origen || !origen.trim()) return null;
+  try {
+    if (origen.startsWith("data:")) {
+      return dataUrlABlob(origen);
+    }
+    if (origen.startsWith("http")) {
+      const r = await fetch(origen);
+      if (r.ok) {
+        return await r.blob();
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Descarga una imagen local (Data URL) o remota (HTTPS Supabase Storage) al equipo del usuario.
+ */
+export async function descargarImagenDesdeOrigen(
+  origen: string,
+  nombreArchivo: string
+): Promise<void> {
+  if (typeof document === "undefined" || !origen) return;
+  const limpio = (nombreArchivo || "evidencia-tinkay.jpg").replace(/[^a-zA-Z0-9._-]/g, "-");
+  const blob = await obtenerBlobImagenDesdeOrigen(origen);
+  if (blob) {
+    const urlLocal = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = urlLocal;
+    a.download = limpio;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(urlLocal), 5000);
+    return;
+  }
+  const a = document.createElement("a");
+  a.href = origen;
+  a.download = limpio;
+  a.target = "_blank";
+  a.rel = "noreferrer";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+export interface ItemImagenCompartirWhatsapp {
+  origen: string;
+  nombreArchivo?: string;
+  etiqueta?: string;
+  urlPublica?: string | null;
+}
+
+/**
+ * Comparte múltiples imágenes (p. ej. Foto Original + Foto con Georreferencia) por WhatsApp
+ * mediante Web Share API Level 2 en móviles o descarga directa + wa.me en escritorio.
+ */
+export async function compartirImagenesEvidenciaWhatsapp(opciones: {
+  imagenes: ItemImagenCompartirWhatsapp[];
+  textoResumen: string;
+}): Promise<{ ok: boolean; modo: "archivo_nativo" | "whatsapp_enlace" | "cancelado" }> {
+  const unicas: ItemImagenCompartirWhatsapp[] = [];
+  const vistas = new Set<string>();
+  for (const img of opciones.imagenes) {
+    const src = String(img.origen || "").trim();
+    if (!src || vistas.has(src)) continue;
+    vistas.add(src);
+    unicas.push({ ...img, origen: src });
+  }
+
+  const archivos: Array<{ file: File; urlPublica?: string | null; etiqueta?: string }> = [];
+  for (let i = 0; i < unicas.length; i++) {
+    const item = unicas[i]!;
+    const blob = await obtenerBlobImagenDesdeOrigen(item.origen);
+    if (!blob) continue;
+    const nombreJpg = (item.nombreArchivo || `evidencia-tinkay-${i + 1}.jpg`).replace(
+      /[^a-zA-Z0-9._-]/g,
+      "-"
+    );
+    archivos.push({
+      file: new File([blob], nombreJpg, { type: blob.type || "image/jpeg" }),
+      urlPublica: item.urlPublica ?? (item.origen.startsWith("http") ? item.origen : null),
+      etiqueta: item.etiqueta,
+    });
+  }
+
+  if (archivos.length > 0 && typeof navigator !== "undefined" && typeof navigator.share === "function") {
+    try {
+      const files = archivos.map((a) => a.file);
+      const puedeCompartir =
+        typeof navigator.canShare === "function" ? navigator.canShare({ files }) : false;
+      if (puedeCompartir) {
+        await navigator.share({
+          files,
+          title: "Confirmación de Entrega — Tinkay",
+          text: opciones.textoResumen,
+        });
+        return { ok: true, modo: "archivo_nativo" };
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return { ok: false, modo: "cancelado" };
+      }
+    }
+  }
+
+  // Respaldo en PC / navegadores sin soporte multi-archivo en navigator.share
+  if (typeof document !== "undefined") {
+    for (const a of archivos) {
+      try {
+        const urlLocal = URL.createObjectURL(a.file);
+        const link = document.createElement("a");
+        link.href = urlLocal;
+        link.download = a.file.name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(urlLocal), 5000);
+      } catch {
+        // Ignorar fallo de descarga puntual
+      }
+    }
+  }
+
+  if (typeof window !== "undefined") {
+    const linksPublicos = unicas
+      .map((u) => {
+        const pub = u.urlPublica || (u.origen.startsWith("http") ? u.origen : "");
+        return pub ? `📷 ${u.etiqueta || "Foto"}: ${pub}` : "";
+      })
+      .filter(Boolean);
+    const textoConLinks =
+      linksPublicos.length > 0
+        ? `${opciones.textoResumen}\n${linksPublicos.join("\n")}`
+        : opciones.textoResumen;
+    window.open(
+      `https://wa.me/?text=${encodeURIComponent(textoConLinks)}`,
+      "_blank",
+      "noopener,noreferrer"
+    );
+  }
+
+  return { ok: true, modo: "whatsapp_enlace" };
+}
+
 /**
  * Comparte directamente el archivo JPEG georreferenciado a WhatsApp (u otra app) mediante
  * Web Share API Level 2 en celulares Android/iOS. En navegadores de escritorio donde no
@@ -602,80 +750,17 @@ export async function compartirImagenEvidenciaWhatsapp(opciones: {
   textoResumen: string;
   urlPublicaRespaldo?: string | null;
 }): Promise<{ ok: boolean; modo: "archivo_nativo" | "whatsapp_enlace" | "cancelado" }> {
-  const nombreJpg = (opciones.nombreArchivo || "entrega-tinkay-gps.jpg").replace(
-    /[^a-zA-Z0-9._-]/g,
-    "-"
-  );
-
-  let blobImagen: Blob | null = null;
-  try {
-    if (opciones.imagenOrigen.startsWith("data:")) {
-      blobImagen = dataUrlABlob(opciones.imagenOrigen);
-    } else if (opciones.imagenOrigen.startsWith("http")) {
-      const r = await fetch(opciones.imagenOrigen);
-      if (r.ok) {
-        blobImagen = await r.blob();
-      }
-    }
-  } catch {
-    blobImagen = null;
-  }
-
-  if (blobImagen && typeof navigator !== "undefined" && typeof navigator.share === "function") {
-    try {
-      const archivo = new File([blobImagen], nombreJpg, {
-        type: blobImagen.type || "image/jpeg",
-      });
-      const puedeCompartirArchivo =
-        typeof navigator.canShare === "function"
-          ? navigator.canShare({ files: [archivo] })
-          : false;
-
-      if (puedeCompartirArchivo) {
-        await navigator.share({
-          files: [archivo],
-          title: "Confirmación de Entrega — Tinkay",
-          text: opciones.textoResumen,
-        });
-        return { ok: true, modo: "archivo_nativo" };
-      }
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") {
-        return { ok: false, modo: "cancelado" };
-      }
-      // Continuar al respaldo si el navegador rechazó compartir archivo
-    }
-  }
-
-  // Respaldo en PC / navegadores sin soporte de archivos en navigator.share:
-  // descargar la imagen georreferenciada lista para adjuntar y abrir WhatsApp con el detalle
-  if (blobImagen && typeof document !== "undefined") {
-    try {
-      const urlLocal = URL.createObjectURL(blobImagen);
-      const a = document.createElement("a");
-      a.href = urlLocal;
-      a.download = nombreJpg;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(urlLocal), 5000);
-    } catch {
-      // Ignorar fallo de descarga
-    }
-  }
-
-  if (typeof window !== "undefined") {
-    const textoConLink = opciones.urlPublicaRespaldo
-      ? `${opciones.textoResumen}\n📷 Foto GPS: ${opciones.urlPublicaRespaldo}`
-      : opciones.textoResumen;
-    window.open(
-      `https://wa.me/?text=${encodeURIComponent(textoConLink)}`,
-      "_blank",
-      "noopener,noreferrer"
-    );
-  }
-
-  return { ok: true, modo: "whatsapp_enlace" };
+  return compartirImagenesEvidenciaWhatsapp({
+    imagenes: [
+      {
+        origen: opciones.imagenOrigen,
+        nombreArchivo: opciones.nombreArchivo || "entrega-tinkay-gps.jpg",
+        etiqueta: "Foto GPS",
+        urlPublica: opciones.urlPublicaRespaldo ?? null,
+      },
+    ],
+    textoResumen: opciones.textoResumen,
+  });
 }
 
 /**

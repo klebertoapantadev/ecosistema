@@ -14,6 +14,7 @@ import {
   Edit3,
   FileText,
   Loader2,
+  Mail,
   MapPin,
   MessageCircle,
   Navigation,
@@ -22,6 +23,7 @@ import {
   Save,
   Share2,
   Smartphone,
+  Trash2,
   Upload,
   UserCheck,
   Wifi,
@@ -41,6 +43,7 @@ import {
   OPCIONES_DESCRIPCION_SERVICIO_EXEQUIALES,
   OPCIONES_SALA_EXEQUIALES,
   RESPONSABLE_ENTREGA_POR_ASIGNAR,
+  agruparPendientesExequialesPorSala,
   construirIsoFechaEcuador,
   eliminarDeColaOfflineEntrega,
   entregaTieneDatosPendientes,
@@ -51,10 +54,15 @@ import {
   evaluarControlDiarioSetCondolencias,
   guardarEntregaEnColaOffline,
   listarColaOfflineEntregas,
+  normalizarImagenesEvidenciaEntrega,
   obtenerFechaHoraLocalEcuadorInput,
   obtenerFechaYmdEcuador,
   obtenerRangoMesActualEcuador,
+  resolverEstadoOperativoEntregaExequial,
+  resolverSalaExequialEfectiva,
+  validarRequisitosConfirmacionExequial,
   type DatosProveedorInformeIess,
+  type ImagenEvidenciaEntrega,
   type InformeQuincenalEntregas,
   type ItemColaOfflineEntrega,
   type RegistroEntregaEvidencia,
@@ -63,14 +71,16 @@ import {
 } from "../operaciones-taller";
 import { generarPdfInformeQuincenalIess } from "../pdf-informe-iess";
 import {
-  compartirImagenEvidenciaWhatsapp,
+  compartirImagenesEvidenciaWhatsapp,
   dataUrlABlob,
+  descargarImagenDesdeOrigen,
   estamparDataUrlConTarjetaGps,
   generarTarjetaMapaGpsDataUrl,
   leerYComprimirFotoBase,
   obtenerDireccionLegibleGps,
   subirArchivoOperativoStorage,
   type DireccionGpsResuelta,
+  type ItemImagenCompartirWhatsapp,
 } from "../utils/evidenciaImagenGps";
 
 export interface PropsConsolaConfirmacionEntregas {
@@ -137,8 +147,7 @@ export function ConsolaConfirmacionEntregas({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [compartiendoWhatsapp, setCompartiendoWhatsapp] = useState<boolean>(false);
   const [ultimaFotoConfirmada, setUltimaFotoConfirmada] = useState<{
-    imagenOrigen: string;
-    urlPublica?: string | null;
+    imagenes: ItemImagenCompartirWhatsapp[];
     textoResumen: string;
     codigoOt: string;
   } | null>(null);
@@ -149,6 +158,7 @@ export function ConsolaConfirmacionEntregas({
   const [tipoOrigenCaptura, setTipoOrigenCaptura] = useState<TipoOrigenEntrega>(
     "ORDEN_TRABAJO_CONVENIO"
   );
+  const [modoCapturaExequial, setModoCapturaExequial] = useState<"SALA" | "SOLO_FOTO">("SALA");
   const [otSeleccionadaId, setOtSeleccionadaId] = useState<string>("");
   const [pedidoSeleccionadoId, setPedidoSeleccionadoId] = useState<string>("");
 
@@ -208,7 +218,11 @@ export function ConsolaConfirmacionEntregas({
   // =========================================================================
   // ESTADO DE PROGRAMACIÓN RÁPIDA DE ORDEN DE TRABAJO (TALLER / ADMIN)
   // =========================================================================
-  const [otNuevaSala, setOtNuevaSala] = useState<string>("Sala 1");
+  const [otNuevaHoraMax, setOtNuevaHoraMax] = useState<string>(() => {
+    const d = new Date(Date.now() + 60 * 60 * 1000);
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  });
+  const [otNuevaSala, setOtNuevaSala] = useState<string>("");
   const [otNuevaFallecido, setOtNuevaFallecido] = useState<string>("");
   const [otNuevaUbicacion, setOtNuevaUbicacion] = useState<string>("");
   const [otNuevaOpcionServicio, setOtNuevaOpcionServicio] = useState<
@@ -221,7 +235,12 @@ export function ConsolaConfirmacionEntregas({
   // Edición de entrega antes del informe
   const [entregaEditando, setEntregaEditando] = useState<RegistroEntregaEvidencia | null>(null);
   const [guardandoEdicion, setGuardandoEdicion] = useState<boolean>(false);
+  const [confirmandoOrdenModal, setConfirmandoOrdenModal] = useState<boolean>(false);
   const [subiendoFotoEdicion, setSubiendoFotoEdicion] = useState<boolean>(false);
+  const [estamparAlAgregarEnModal, setEstamparAlAgregarEnModal] = useState<boolean>(false);
+  const [filtroEstadoExequial, setFiltroEstadoExequial] = useState<
+    "TODAS" | "PENDIENTE" | "ENTREGADO" | "CONFIRMADO"
+  >("TODAS");
   const [filtroHistoricoEntregas, setFiltroHistoricoEntregas] = useState<
     "TODAS" | "EXEQUIALES" | "TIENDA"
   >("TODAS");
@@ -386,6 +405,35 @@ export function ConsolaConfirmacionEntregas({
     setMostrarGuiaPwa(true);
   }, [eventoInstalacionPwa]);
 
+  const subirDataUrlEvidencia = useCallback(
+    async (dataUrl: string): Promise<string | null> => {
+      if (!dataUrl || !dataUrl.trim()) return null;
+      const supabase = crearClienteNavegador();
+      const upCli = await subirArchivoOperativoStorage(
+        supabase,
+        "evidencias-entregas",
+        negNorm,
+        dataUrlABlob(dataUrl),
+        "jpg",
+        "image/jpeg"
+      );
+      if (upCli.ok) {
+        return upCli.publicUrl;
+      }
+      const upSrv = await subirArchivoEvidenciaServidorAction({
+        negocio: negNorm,
+        carpeta: "evidencias-entregas",
+        dataUrl,
+        extension: "jpg",
+      });
+      if (!upSrv.ok) {
+        throw new Error(upSrv.error || upCli.error);
+      }
+      return upSrv.publicUrl;
+    },
+    [negNorm]
+  );
+
   // Sincronizador automático de la cola IndexedDB cuando vuelve el internet
   const sincronizarPendientesOffline = useCallback(async () => {
     if (sincronizandoOffline) return;
@@ -399,57 +447,30 @@ export function ConsolaConfirmacionEntregas({
 
     setSincronizandoOffline(true);
     setErrorMsg(null);
-    const supabase = crearClienteNavegador();
     let sincronizadas = 0;
 
     for (const item of pendientes) {
       try {
-        let fotoUrlFinal: string | null = null;
-        let mapaUrlFinal: string | null = null;
+        const fotoUrlFinal = item.fotoDataUrl
+          ? await subirDataUrlEvidencia(item.fotoDataUrl).catch(() => null)
+          : null;
 
-        if (item.fotoDataUrl) {
-          const upFoto = await subirArchivoOperativoStorage(
-            supabase,
-            "evidencias-entregas",
-            negNorm,
-            dataUrlABlob(item.fotoDataUrl),
-            "jpg",
-            "image/jpeg"
-          );
-          if (upFoto.ok) {
-            fotoUrlFinal = upFoto.publicUrl;
-          } else {
-            const upSrv = await subirArchivoEvidenciaServidorAction({
-              negocio: negNorm,
-              carpeta: "evidencias-entregas",
-              dataUrl: item.fotoDataUrl,
-              extension: "jpg",
-            });
-            if (upSrv.ok) fotoUrlFinal = upSrv.publicUrl;
-          }
+        let fotoOriginalUrlFinal: string | null = null;
+        if (item.fotoOriginalDataUrl) {
+          fotoOriginalUrlFinal =
+            item.fotoOriginalDataUrl === item.fotoDataUrl
+              ? fotoUrlFinal
+              : await subirDataUrlEvidencia(item.fotoOriginalDataUrl).catch(() => null);
         }
 
-        if (item.mapaDataUrl) {
-          const upMapa = await subirArchivoOperativoStorage(
-            supabase,
-            "evidencias-entregas",
-            negNorm,
-            dataUrlABlob(item.mapaDataUrl),
-            "jpg",
-            "image/jpeg"
-          );
-          if (upMapa.ok) {
-            mapaUrlFinal = upMapa.publicUrl;
-          } else {
-            const upMapaSrv = await subirArchivoEvidenciaServidorAction({
-              negocio: negNorm,
-              carpeta: "evidencias-entregas",
-              dataUrl: item.mapaDataUrl,
-              extension: "jpg",
-            });
-            if (upMapaSrv.ok) mapaUrlFinal = upMapaSrv.publicUrl;
-          }
-        }
+        const mapaUrlFinal = item.mapaDataUrl
+          ? await subirDataUrlEvidencia(item.mapaDataUrl).catch(() => null)
+          : null;
+
+        const imgsEvidencia = normalizarImagenesEvidenciaEntrega({
+          fotoUrl: fotoUrlFinal,
+          fotoOriginalUrl: fotoOriginalUrlFinal,
+        });
 
         const resSync = await registrarOSincronizarEntregaAction({
           negocio: negNorm,
@@ -460,6 +481,7 @@ export function ConsolaConfirmacionEntregas({
           proformaId: item.proformaId,
           entregadorNombre: item.entregadorNombre,
           salaServicio: item.salaServicio ?? undefined,
+          horaSolicitada: item.horaSolicitada ?? undefined,
           fallecidoDestinatario: item.fallecidoDestinatario,
           fechaServicio: item.fechaServicio,
           capturadoEn: item.capturadoEn,
@@ -472,6 +494,8 @@ export function ConsolaConfirmacionEntregas({
           precisionMetros: item.precisionMetros,
           direccionGps: item.direccionGps,
           fotoUrl: fotoUrlFinal,
+          fotoOriginalUrl: fotoOriginalUrlFinal,
+          imagenesEvidencia: imgsEvidencia.length > 0 ? imgsEvidencia : undefined,
           mapaUrl: mapaUrlFinal,
           observaciones: item.observaciones,
         });
@@ -491,7 +515,7 @@ export function ConsolaConfirmacionEntregas({
       setMensajeExito(`✅ ${sincronizadas} entrega(s) offline sincronizada(s) con el servidor.`);
       await recargarTablero(true);
     }
-  }, [negNorm, sincronizandoOffline, refrescarColaOffline, recargarTablero]);
+  }, [negNorm, sincronizandoOffline, refrescarColaOffline, recargarTablero, subirDataUrlEvidencia]);
 
   useEffect(() => {
     if (enLinea && colaOffline.length > 0) {
@@ -560,14 +584,19 @@ export function ConsolaConfirmacionEntregas({
     });
   }, [ubicacionNombre]);
 
-  // Seleccionar una OT programada de Exequiales
+  // Seleccionar una OT programada de Exequiales (excluye cualquier orden que ya tenga foto)
   const otsProgramadas = useMemo(
     () =>
       tablero.entregas.filter(
-        (e) => e.tipoOrigen === "ORDEN_TRABAJO_CONVENIO" && e.estado === "PROGRAMADA"
+        (e) =>
+          e.tipoOrigen === "ORDEN_TRABAJO_CONVENIO" &&
+          resolverEstadoOperativoEntregaExequial(e) === "PENDIENTE"
       ),
     [tablero.entregas]
   );
+
+  const { porSala: pendientesExequialesPorSala, totalPendientes: totalPendientesExequialesPorSala } =
+    useMemo(() => agruparPendientesExequialesPorSala(tablero.entregas), [tablero.entregas]);
 
   const pedidoTiendaSeleccionadoObj = useMemo(
     () =>
@@ -600,7 +629,7 @@ export function ConsolaConfirmacionEntregas({
         const matchOt = tablero.entregas.find(
           (e) =>
             e.tipoOrigen === "ORDEN_TRABAJO_CONVENIO" &&
-            e.estado === "PROGRAMADA" &&
+            resolverEstadoOperativoEntregaExequial(e) === "PENDIENTE" &&
             (e.codigoOt.toUpperCase() === cod || e.id.toUpperCase() === cod)
         );
         if (matchOt) {
@@ -1000,23 +1029,19 @@ export function ConsolaConfirmacionEntregas({
 
   const handleCompartirWhatsapp = useCallback(
     async (opciones: {
-      imagenOrigen: string;
-      urlPublica?: string | null;
+      imagenes: ItemImagenCompartirWhatsapp[];
       textoResumen: string;
-      nombreBase?: string;
     }) => {
       setCompartiendoWhatsapp(true);
       setErrorMsg(null);
       try {
-        const res = await compartirImagenEvidenciaWhatsapp({
-          imagenOrigen: opciones.imagenOrigen,
-          nombreArchivo: `${(opciones.nombreBase || "evidencia-tinkay").replace(/[^a-zA-Z0-9-_]/g, "_")}.jpg`,
+        const res = await compartirImagenesEvidenciaWhatsapp({
+          imagenes: opciones.imagenes,
           textoResumen: opciones.textoResumen,
-          urlPublicaRespaldo: opciones.urlPublica ?? null,
         });
         if (res.ok && res.modo === "whatsapp_enlace") {
           setMensajeExito(
-            "📥 La imagen georreferenciada se descargó en tu equipo y se abrió WhatsApp lista para adjuntarla."
+            "📥 Las fotografías (original y georreferenciada) se descargaron en tu equipo y se abrió WhatsApp listo para adjuntarlas."
           );
         }
       } finally {
@@ -1027,12 +1052,7 @@ export function ConsolaConfirmacionEntregas({
   );
 
   const handleDescargarFotoLocal = useCallback((dataUrl: string, sufijo: string) => {
-    const a = document.createElement("a");
-    a.href = dataUrl;
-    a.download = `evidencia-gps-${sufijo}.jpg`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    void descargarImagenDesdeOrigen(dataUrl, `evidencia-${sufijo}.jpg`);
   }, []);
 
   const limpiarFormularioCaptura = () => {
@@ -1067,10 +1087,15 @@ export function ConsolaConfirmacionEntregas({
       ? construirIsoFechaEcuador(fechaEntregaPrevia, horaEntregaPrevia)
       : horaCapturaIso || new Date().toISOString();
 
+    const salaEfectiva =
+      tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO"
+        ? resolverSalaExequialEfectiva(salaServicio)
+        : null;
+
     const destinatarioFinal =
       fallecidoDestinatario.trim() ||
       (tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO"
-        ? `Por confirmar (${salaServicio.trim()})`
+        ? `Por confirmar (${salaEfectiva})`
         : "Entrega directa tienda");
 
     const entregadorFinal =
@@ -1091,9 +1116,9 @@ export function ConsolaConfirmacionEntregas({
 
     const notasArray: string[] = [];
     if (observacionesCaptura.trim()) notasArray.push(observacionesCaptura.trim());
-    if (confirmadoDuplicado) {
+    if (confirmadoDuplicado && salaEfectiva) {
       notasArray.push(
-        `[Confirmado Set condolencias adicional en ${salaServicio.trim()} para ${fechaActivaControlYmd}]`
+        `[Confirmado Set condolencias adicional en ${salaEfectiva} para ${fechaActivaControlYmd}]`
       );
     }
     if (esFechaPrevia) {
@@ -1101,7 +1126,26 @@ export function ConsolaConfirmacionEntregas({
     }
     const observacionesFinal = notasArray.join(" · ") || undefined;
 
-    const fotoRespaldoParaWhatsapp = fotoCapturadaDataUrl;
+    const imagenesLocalWhatsapp: ItemImagenCompartirWhatsapp[] = [
+      ...(fotoBaseSinSelloDataUrl
+        ? [
+            {
+              origen: fotoBaseSinSelloDataUrl,
+              nombreArchivo: `${(salaEfectiva || "entrega").replace(/[^a-zA-Z0-9-_]/g, "_")}-original.jpg`,
+              etiqueta: "Foto Original",
+            },
+          ]
+        : []),
+      ...(fotoCapturadaDataUrl && fotoCapturadaDataUrl !== fotoBaseSinSelloDataUrl
+        ? [
+            {
+              origen: fotoCapturadaDataUrl,
+              nombreArchivo: `${(salaEfectiva || "entrega").replace(/[^a-zA-Z0-9-_]/g, "_")}-gps.jpg`,
+              etiqueta: "Con Georreferencia",
+            },
+          ]
+        : []),
+    ];
 
     const paqueteOffline: ItemColaOfflineEntrega = {
       uuidCliente: uuidCli,
@@ -1111,8 +1155,8 @@ export function ConsolaConfirmacionEntregas({
       convenioId: convenioPrincipal?.id ?? null,
       proformaId: tipoOrigenCaptura === "PEDIDO_TIENDA" ? pedidoSeleccionadoId || null : null,
       entregadorNombre: entregadorFinal,
-      salaServicio:
-        tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" ? salaServicio.trim() : null,
+      salaServicio: salaEfectiva,
+      horaSolicitada: otSeleccionadaObj?.horaSolicitada ?? null,
       fallecidoDestinatario: destinatarioFinal,
       fechaServicio: instante,
       capturadoEn: instante,
@@ -1125,12 +1169,14 @@ export function ConsolaConfirmacionEntregas({
       precisionMetros: accFinal,
       direccionGps: dirFinal,
       fotoDataUrl: fotoCapturadaDataUrl,
+      fotoOriginalDataUrl: fotoBaseSinSelloDataUrl || null,
       mapaDataUrl: mapaFinal,
       observaciones: observacionesFinal,
       intentosSync: 0,
     };
 
     const resumenPrevio = construirResumenWhatsapp({
+      codigoOt: otSeleccionadaObj?.codigoOt,
       sala: paqueteOffline.salaServicio,
       servicio: paqueteOffline.descripcionServicio,
       fallecido: fallecidoDestinatario.trim(),
@@ -1139,21 +1185,20 @@ export function ConsolaConfirmacionEntregas({
       lng: lngFinal,
     });
 
-    // Si estamos sin internet, guardar directamente en IndexedDB
+    // Si estamos sin internet, guardar directamente en IndexedDB ambas fotos
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       try {
         await guardarEntregaEnColaOffline(paqueteOffline);
         await refrescarColaOffline();
         void detenerSeguimientoRuta(false);
         setUltimaFotoConfirmada({
-          imagenOrigen: fotoRespaldoParaWhatsapp,
-          urlPublica: null,
+          imagenes: imagenesLocalWhatsapp,
           textoResumen: resumenPrevio,
-          codigoOt: salaServicio || "offline",
+          codigoOt: otSeleccionadaObj?.codigoOt || salaEfectiva || "offline",
         });
         limpiarFormularioCaptura();
         setMensajeExito(
-          "📲 Guardada en el teléfono sin internet (Offline). Se sincronizará automáticamente apenas recuperes señal."
+          "📲 Guardada en el teléfono sin internet (pendiente de actualizar al recuperar señal). Ya puedes compartir por WhatsApp."
         );
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : "Error guardando en memoria offline");
@@ -1163,56 +1208,22 @@ export function ConsolaConfirmacionEntregas({
       return;
     }
 
-    // Intento online directo; si falla la red a mitad de subida, cae automáticamente a IndexedDB
+    // Intento online directo subiendo Foto Con GPS + Foto Original (si falla red cae automático a Offline)
     try {
-      const supabase = crearClienteNavegador();
-      let fotoUrlSubida: string | null = null;
-      const upFoto = await subirArchivoOperativoStorage(
-        supabase,
-        "evidencias-entregas",
-        negNorm,
-        dataUrlABlob(fotoCapturadaDataUrl),
-        "jpg",
-        "image/jpeg"
-      );
+      const fotoUrlSubida = await subirDataUrlEvidencia(fotoCapturadaDataUrl);
+      const fotoOriginalUrlSubida = fotoBaseSinSelloDataUrl
+        ? fotoBaseSinSelloDataUrl === fotoCapturadaDataUrl
+          ? fotoUrlSubida
+          : await subirDataUrlEvidencia(fotoBaseSinSelloDataUrl)
+        : null;
+      const mapaUrlSubida = mapaFinal
+        ? await subirDataUrlEvidencia(mapaFinal).catch(() => null)
+        : null;
 
-      if (upFoto.ok) {
-        fotoUrlSubida = upFoto.publicUrl;
-      } else {
-        const upSrv = await subirArchivoEvidenciaServidorAction({
-          negocio: negNorm,
-          carpeta: "evidencias-entregas",
-          dataUrl: fotoCapturadaDataUrl,
-          extension: "jpg",
-        });
-        if (!upSrv.ok) {
-          throw new Error(upSrv.error || upFoto.error);
-        }
-        fotoUrlSubida = upSrv.publicUrl;
-      }
-
-      let mapaUrlSubida: string | null = null;
-      if (mapaFinal) {
-        const upMapa = await subirArchivoOperativoStorage(
-          supabase,
-          "evidencias-entregas",
-          negNorm,
-          dataUrlABlob(mapaFinal),
-          "jpg",
-          "image/jpeg"
-        );
-        if (upMapa.ok) {
-          mapaUrlSubida = upMapa.publicUrl;
-        } else {
-          const upMapaSrv = await subirArchivoEvidenciaServidorAction({
-            negocio: negNorm,
-            carpeta: "evidencias-entregas",
-            dataUrl: mapaFinal,
-            extension: "jpg",
-          });
-          if (upMapaSrv.ok) mapaUrlSubida = upMapaSrv.publicUrl;
-        }
-      }
+      const imgsSubidas = normalizarImagenesEvidenciaEntrega({
+        fotoUrl: fotoUrlSubida,
+        fotoOriginalUrl: fotoOriginalUrlSubida,
+      });
 
       const res = await registrarOSincronizarEntregaAction({
         negocio: negNorm,
@@ -1223,6 +1234,7 @@ export function ConsolaConfirmacionEntregas({
         proformaId: tipoOrigenCaptura === "PEDIDO_TIENDA" ? pedidoSeleccionadoId || null : null,
         entregadorNombre: entregadorFinal,
         salaServicio: paqueteOffline.salaServicio ?? undefined,
+        horaSolicitada: otSeleccionadaObj?.horaSolicitada ?? undefined,
         fallecidoDestinatario: paqueteOffline.fallecidoDestinatario,
         fechaServicio: instante,
         capturadoEn: instante,
@@ -1235,6 +1247,8 @@ export function ConsolaConfirmacionEntregas({
         precisionMetros: accFinal,
         direccionGps: paqueteOffline.direccionGps,
         fotoUrl: fotoUrlSubida,
+        fotoOriginalUrl: fotoOriginalUrlSubida,
+        imagenesEvidencia: imgsSubidas,
         mapaUrl: mapaUrlSubida,
         observaciones: paqueteOffline.observaciones,
       });
@@ -1244,9 +1258,32 @@ export function ConsolaConfirmacionEntregas({
       }
 
       void detenerSeguimientoRuta(false);
+      const imagenesFinalWhatsapp: ItemImagenCompartirWhatsapp[] = [
+        ...(fotoBaseSinSelloDataUrl || fotoOriginalUrlSubida
+          ? [
+              {
+                origen: fotoBaseSinSelloDataUrl || fotoOriginalUrlSubida!,
+                urlPublica: fotoOriginalUrlSubida,
+                nombreArchivo: `${res.codigoOt}-original.jpg`,
+                etiqueta: "Foto Original",
+              },
+            ]
+          : []),
+        ...(fotoCapturadaDataUrl &&
+        (fotoCapturadaDataUrl !== fotoBaseSinSelloDataUrl || !fotoOriginalUrlSubida)
+          ? [
+              {
+                origen: fotoCapturadaDataUrl,
+                urlPublica: fotoUrlSubida,
+                nombreArchivo: `${res.codigoOt}-georreferencia.jpg`,
+                etiqueta: "Con Georreferencia",
+              },
+            ]
+          : []),
+      ];
+
       setUltimaFotoConfirmada({
-        imagenOrigen: fotoRespaldoParaWhatsapp,
-        urlPublica: fotoUrlSubida,
+        imagenes: imagenesFinalWhatsapp,
         textoResumen: construirResumenWhatsapp({
           codigoOt: res.codigoOt,
           sala: paqueteOffline.salaServicio,
@@ -1261,8 +1298,8 @@ export function ConsolaConfirmacionEntregas({
       limpiarFormularioCaptura();
       setMensajeExito(
         esFechaPrevia
-          ? `✅ Entrega previa del ${fechaEntregaPrevia} registrada (${res.codigoOt}).`
-          : `✅ Entrega registrada (${res.codigoOt}).`
+          ? `✅ Orden ${res.codigoOt} registrada en estado Entregado (${fechaEntregaPrevia}). Ya puedes compartir las fotos por WhatsApp.`
+          : `✅ Orden ${res.codigoOt} actualizada en estado Entregado con ambas fotos (Original y GPS). Ya puedes compartir por WhatsApp.`
       );
       await recargarTablero(true);
     } catch (errRed) {
@@ -1271,14 +1308,13 @@ export function ConsolaConfirmacionEntregas({
         await refrescarColaOffline();
         void detenerSeguimientoRuta(false);
         setUltimaFotoConfirmada({
-          imagenOrigen: fotoRespaldoParaWhatsapp,
-          urlPublica: null,
+          imagenes: imagenesLocalWhatsapp,
           textoResumen: resumenPrevio,
-          codigoOt: salaServicio || "offline",
+          codigoOt: otSeleccionadaObj?.codigoOt || salaEfectiva || "offline",
         });
         limpiarFormularioCaptura();
         setMensajeExito(
-          `📲 Red inestable (${errRed instanceof Error ? errRed.message : "corte"}): la entrega se guardó segura en el teléfono y se sincronizará sola.`
+          `📲 Sin conexión estable (${errRed instanceof Error ? errRed.message : "corte"}): la orden quedó pendiente de actualizar en el teléfono con sus 2 fotos y se subirá automáticamente.`
         );
       } catch {
         setErrorMsg(
@@ -1296,10 +1332,13 @@ export function ConsolaConfirmacionEntregas({
       setErrorMsg("Toma o adjunta la fotografía de confirmación de la entrega.");
       return;
     }
+    if (tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && modoCapturaExequial === "SOLO_FOTO") {
+      return;
+    }
 
     if (tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO") {
       if (!salaServicio.trim()) {
-        setErrorMsg("Selecciona el número de Sala (Sala 1 a 4 o Capilla / Oficina).");
+        setErrorMsg("Selecciona una Sala (Sala 1 a 4 o Capilla / Oficina).");
         return;
       }
       if (
@@ -1324,15 +1363,11 @@ export function ConsolaConfirmacionEntregas({
     await ejecutarRegistroEntregaCampo(false);
   };
 
-  // Programar nueva Orden de Trabajo Exequiales desde taller
+  // Programar nueva Orden de Trabajo Exequiales desde taller (único requerido: hora máxima)
   const handleProgramarOt = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!otNuevaSala.trim()) {
-      setErrorMsg("Selecciona la Sala para programar la Orden de Trabajo.");
-      return;
-    }
-    if (!otNuevaFallecido.trim()) {
-      setErrorMsg("Indica el nombre de la Persona Fallecida (requerido en Exequiales).");
+    if (!otNuevaHoraMax.trim()) {
+      setErrorMsg("Indica la hora máxima de entrega.");
       return;
     }
     setCreandoOt(true);
@@ -1348,14 +1383,22 @@ export function ConsolaConfirmacionEntregas({
         ? otNuevaDescripcionLibre.trim() || "Arreglo exequial personalizado"
         : otNuevaOpcionServicio;
 
+    const salaFinalOt = otNuevaSala.trim();
+    const hoyEc = obtenerFechaYmdEcuador();
+
     const res = await registrarOSincronizarEntregaAction({
       negocio: negNorm,
       uuidCliente: uuidCli,
       tipoOrigen: "ORDEN_TRABAJO_CONVENIO",
       convenioId: convenioPrincipal?.id ?? null,
       soloProgramarOt: true,
-      salaServicio: otNuevaSala.trim(),
-      fallecidoDestinatario: otNuevaFallecido.trim(),
+      entregadorNombre: RESPONSABLE_ENTREGA_POR_ASIGNAR,
+      salaServicio: salaFinalOt || undefined,
+      horaSolicitada: otNuevaHoraMax.trim(),
+      fechaServicio: construirIsoFechaEcuador(hoyEc, otNuevaHoraMax.trim()),
+      fallecidoDestinatario:
+        otNuevaFallecido.trim() ||
+        `Por confirmar (${salaFinalOt || "Capilla / Oficina"})`,
       ubicacionNombre: "Exequiales",
       descripcionServicio: descProgramada,
       coordinadorNombre: otNuevaCoordinador.trim() || undefined,
@@ -1371,11 +1414,32 @@ export function ConsolaConfirmacionEntregas({
     setOtNuevaUbicacion("");
     setOtNuevaDescripcionLibre("");
     setOtNuevaCoordinador("");
-    setMensajeExito(`Orden de Trabajo ${res.codigoOt} (${otNuevaSala}) creada.`);
+    setMensajeExito(
+      `Orden ${res.codigoOt} (${salaFinalOt || "Capilla / Oficina"} · Máx ${otNuevaHoraMax.trim()}) enviada a Taller y lista en Entregas Exequiales.`
+    );
     await recargarTablero(true);
   };
 
-  const handleSubirFotoEnModalEdicion = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const aplicarListaImagenesEnEdicion = (
+    prev: RegistroEntregaEvidencia | null,
+    nuevaLista: ImagenEvidenciaEntrega[]
+  ): RegistroEntregaEvidencia | null => {
+    if (!prev) return null;
+    const orig = nuevaLista.find((x) => x.tipo === "ORIGINAL")?.url ?? null;
+    const gps =
+      nuevaLista.find((x) => x.tipo === "GPS")?.url ??
+      nuevaLista.find((x) => x.tipo === "ADICIONAL")?.url ??
+      orig ??
+      null;
+    return {
+      ...prev,
+      fotoOriginalUrl: orig,
+      fotoUrl: gps,
+      imagenesEvidencia: nuevaLista,
+    };
+  };
+
+  const handleAgregarFotoEnModal = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const archivo = e.target.files?.[0];
     e.target.value = "";
     if (!archivo || !entregaEditando) return;
@@ -1383,54 +1447,127 @@ export function ConsolaConfirmacionEntregas({
     setErrorMsg(null);
     try {
       const baseDataUrl = await leerYComprimirFotoBase(archivo, 1360, 0.86);
-      const estampada = await estamparDataUrlConTarjetaGps(baseDataUrl, {
-        latitud: entregaEditando.latitud,
-        longitud: entregaEditando.longitud,
-        precisionMetros: entregaEditando.precisionMetros,
-        fechaHoraIso: entregaEditando.capturadoEn || entregaEditando.fechaServicio,
-        direccionGps: entregaEditando.direccionGps || undefined,
-        salaTexto: entregaEditando.salaServicio || undefined,
-        servicioTexto: entregaEditando.descripcionServicio,
-        ubicacionTexto: entregaEditando.ubicacionNombre || undefined,
-        entregadorNombre: entregaEditando.entregadorNombre || tablero.usuarioActualNombre,
-      });
+      const listaActual = normalizarImagenesEvidenciaEntrega(entregaEditando);
+      const nuevas: ImagenEvidenciaEntrega[] = [...listaActual];
+      const origUrl = await subirDataUrlEvidencia(baseDataUrl);
+      const sinOrig = !listaActual.some((x) => x.tipo === "ORIGINAL");
+      const sinGps = !listaActual.some((x) => x.tipo === "GPS");
 
-      const supabase = crearClienteNavegador();
-      let publicUrlFinal: string | null = null;
-      const upCli = await subirArchivoOperativoStorage(
-        supabase,
-        "evidencias-entregas",
-        negNorm,
-        dataUrlABlob(estampada),
-        "jpg",
-        "image/jpeg"
-      );
-      if (upCli.ok) {
-        publicUrlFinal = upCli.publicUrl;
-      } else {
-        const upSrv = await subirArchivoEvidenciaServidorAction({
-          negocio: negNorm,
-          carpeta: "evidencias-entregas",
-          dataUrl: estampada,
-          extension: "jpg",
+      if (estamparAlAgregarEnModal || sinGps) {
+        const estampada = await estamparDataUrlConTarjetaGps(baseDataUrl, {
+          latitud: entregaEditando.latitud,
+          longitud: entregaEditando.longitud,
+          precisionMetros: entregaEditando.precisionMetros,
+          fechaHoraIso: entregaEditando.capturadoEn || entregaEditando.fechaServicio,
+          direccionGps: entregaEditando.direccionGps || undefined,
+          salaTexto: resolverSalaExequialEfectiva(entregaEditando.salaServicio),
+          servicioTexto: entregaEditando.descripcionServicio,
+          ubicacionTexto: entregaEditando.ubicacionNombre || undefined,
+          entregadorNombre:
+            entregaEditando.entregadorNombre &&
+            !esResponsableEntregaPendiente(entregaEditando.entregadorNombre)
+              ? entregaEditando.entregadorNombre
+              : undefined,
         });
-        if (!upSrv.ok) throw new Error(upSrv.error || upCli.error);
-        publicUrlFinal = upSrv.publicUrl;
+        const gpsUrl = await subirDataUrlEvidencia(estampada);
+        if (origUrl && sinOrig) {
+          nuevas.push({
+            id: `orig-${Date.now()}`,
+            url: origUrl,
+            tipo: "ORIGINAL",
+            etiqueta: "Foto original",
+          });
+        }
+        if (gpsUrl) {
+          nuevas.push({
+            id: `gps-${Date.now() + 1}`,
+            url: gpsUrl,
+            tipo: sinGps ? "GPS" : "ADICIONAL",
+            etiqueta: sinGps ? "Con georreferencia" : `Adicional ${nuevas.length + 1}`,
+          });
+        }
+      } else if (origUrl) {
+        nuevas.push({
+          id: `add-${Date.now()}`,
+          url: origUrl,
+          tipo: sinOrig ? "ORIGINAL" : "ADICIONAL",
+          etiqueta: sinOrig ? "Foto original" : `Adicional ${nuevas.length + 1}`,
+        });
       }
 
-      setEntregaEditando((prev) => (prev ? { ...prev, fotoUrl: publicUrlFinal } : null));
+      setEntregaEditando((prev) => aplicarListaImagenesEnEdicion(prev, nuevas));
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : "No se pudo subir la fotografía de confirmación"
+        err instanceof Error ? err.message : "No se pudo subir la fotografía"
       );
     } finally {
       setSubiendoFotoEdicion(false);
     }
   };
 
+  const handleReemplazarImagenEnModal = async (
+    imgObjetivo: ImagenEvidenciaEntrega,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const archivo = e.target.files?.[0];
+    e.target.value = "";
+    if (!archivo || !entregaEditando) return;
+    setSubiendoFotoEdicion(true);
+    setErrorMsg(null);
+    try {
+      const baseDataUrl = await leerYComprimirFotoBase(archivo, 1360, 0.86);
+      const dataUrlSubir =
+        imgObjetivo.tipo === "GPS"
+          ? await estamparDataUrlConTarjetaGps(baseDataUrl, {
+              latitud: entregaEditando.latitud,
+              longitud: entregaEditando.longitud,
+              precisionMetros: entregaEditando.precisionMetros,
+              fechaHoraIso: entregaEditando.capturadoEn || entregaEditando.fechaServicio,
+              direccionGps: entregaEditando.direccionGps || undefined,
+              salaTexto: resolverSalaExequialEfectiva(entregaEditando.salaServicio),
+              servicioTexto: entregaEditando.descripcionServicio,
+              ubicacionTexto: entregaEditando.ubicacionNombre || undefined,
+              entregadorNombre:
+                entregaEditando.entregadorNombre &&
+                !esResponsableEntregaPendiente(entregaEditando.entregadorNombre)
+                  ? entregaEditando.entregadorNombre
+                  : undefined,
+            })
+          : baseDataUrl;
+
+      const nuevaUrl = await subirDataUrlEvidencia(dataUrlSubir);
+      if (!nuevaUrl) throw new Error("No se pudo obtener la URL de la nueva foto.");
+
+      const listaActual = normalizarImagenesEvidenciaEntrega(entregaEditando);
+      const reemplazada = listaActual.map((item) =>
+        item.url === imgObjetivo.url && item.tipo === imgObjetivo.tipo
+          ? { ...item, url: nuevaUrl }
+          : item
+      );
+      setEntregaEditando((prev) => aplicarListaImagenesEnEdicion(prev, reemplazada));
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "No se pudo reemplazar la imagen"
+      );
+    } finally {
+      setSubiendoFotoEdicion(false);
+    }
+  };
+
+  const handleQuitarImagenEnModal = (imgObjetivo: ImagenEvidenciaEntrega) => {
+    if (!entregaEditando) return;
+    const listaActual = normalizarImagenesEvidenciaEntrega(entregaEditando);
+    const filtrada = listaActual.filter(
+      (item) => !(item.url === imgObjetivo.url && item.tipo === imgObjetivo.tipo)
+    );
+    setEntregaEditando((prev) => aplicarListaImagenesEnEdicion(prev, filtrada));
+  };
+
   const abrirModalEdicionEntrega = useCallback((registro: RegistroEntregaEvidencia) => {
+    const imgsNorm = normalizarImagenesEvidenciaEntrega(registro);
     setEntregaEditando({
       ...registro,
+      imagenesEvidencia: imgsNorm,
       fallecidoDestinatario: esNombreFallecidoPendiente(registro.fallecidoDestinatario)
         ? ""
         : registro.fallecidoDestinatario,
@@ -1440,15 +1577,38 @@ export function ConsolaConfirmacionEntregas({
     });
   }, []);
 
-  const handleGuardarEdicionEntrega = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const guardarEdicionEntrega = async (opciones: { confirmarOrden?: boolean } = {}) => {
     if (!entregaEditando) return;
-    setGuardandoEdicion(true);
+    const confirmar = Boolean(opciones.confirmarOrden);
+    const yaConfirmada = Boolean(entregaEditando.confirmadoOperador);
+
+    if (confirmar) {
+      const valid = validarRequisitosConfirmacionExequial(entregaEditando);
+      if (!valid.listaParaConfirmar) {
+        setErrorMsg(
+          `Para confirmar y enviar el informe por correo completa: ${valid.faltantes.join(", ")}.`
+        );
+        return;
+      }
+      setConfirmandoOrdenModal(true);
+    } else {
+      setGuardandoEdicion(true);
+    }
+    setErrorMsg(null);
+
+    const imgsNormalizadas = normalizarImagenesEvidenciaEntrega(entregaEditando);
+    const origUrl = imgsNormalizadas.find((x) => x.tipo === "ORIGINAL")?.url ?? null;
+    const gpsUrl =
+      imgsNormalizadas.find((x) => x.tipo === "GPS")?.url ??
+      imgsNormalizadas[0]?.url ??
+      null;
+
     const res = await actualizarEntregaEvidenciaAction({
       negocio: negNorm,
       entregaId: entregaEditando.id,
       cambios: {
         salaServicio: entregaEditando.salaServicio ?? "",
+        horaSolicitada: entregaEditando.horaSolicitada ?? undefined,
         fallecidoDestinatario: entregaEditando.fallecidoDestinatario,
         fechaServicio: entregaEditando.fechaServicio,
         descripcionServicio: entregaEditando.descripcionServicio,
@@ -1458,17 +1618,58 @@ export function ConsolaConfirmacionEntregas({
         entregadorNombre: entregaEditando.entregadorNombre,
         facturaReferencia: entregaEditando.facturaReferencia ?? "",
         documentosAdjuntos: entregaEditando.documentosAdjuntos ?? "",
-        fotoUrl: entregaEditando.fotoUrl ?? undefined,
+        observaciones: entregaEditando.observaciones ?? "",
+        fotoUrl: gpsUrl,
+        fotoOriginalUrl: origUrl,
+        imagenesEvidencia: imgsNormalizadas,
+        ...(confirmar
+          ? {
+              confirmadoOperador: true,
+              confirmadoPorNombre: tablero.usuarioActualNombre,
+            }
+          : {}),
       },
+      enviarCorreoInforme: confirmar || yaConfirmada,
+      esReenvioActualizacion: yaConfirmada && !confirmar,
     });
+
     setGuardandoEdicion(false);
+    setConfirmandoOrdenModal(false);
+
     if (!res.ok) {
       setErrorMsg(res.error);
       return;
     }
+
+    const cod = entregaEditando.codigoOt;
     setEntregaEditando(null);
-    setMensajeExito("Datos de la entrega actualizados correctamente.");
+
+    if (confirmar || yaConfirmada) {
+      if (res.correoEnviado) {
+        setMensajeExito(
+          yaConfirmada && !confirmar
+            ? `✅ Orden ${cod} actualizada y correo reenviado a ${res.correoDestino || "Tinkay"}.`
+            : `✅ Orden ${cod} confirmada e informe enviado por correo a ${res.correoDestino || "Tinkay"}.`
+        );
+      } else {
+        setErrorMsg(
+          `La orden ${cod} se guardó correctamente, pero falló el envío del correo (${res.correoError || "verifica la configuración SMTP en Configuración → Correo"}).`
+        );
+      }
+    } else {
+      setMensajeExito(
+        imgsNormalizadas.length > 0 && entregaEditando.estado === "PROGRAMADA"
+          ? `✅ Orden ${cod} actualizada y pasada automáticamente a estado Entregado.`
+          : `✅ Cambios de ${cod} guardados correctamente.`
+      );
+    }
+
     await recargarTablero(true);
+  };
+
+  const handleGuardarEdicionEntrega = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await guardarEdicionEntrega({ confirmarOrden: false });
   };
 
   // =========================================================================
@@ -1700,95 +1901,120 @@ export function ConsolaConfirmacionEntregas({
       },
       {
         id: "evidencia",
-        encabezado: "Foto + GPS + Entregador",
+        encabezado: "Imágenes + GPS + Resp.",
         valor: (r) => `${r.entregadorNombre} ${r.latitud || ""}`,
-        render: (r) => (
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-            {r.fotoUrl && (
-              <a href={r.fotoUrl} target="_blank" rel="noreferrer" title="Abrir fotografía georreferenciada">
-                <img
-                  src={r.fotoUrl}
-                  alt="Evidencia"
-                  style={{
-                    width: "48px",
-                    height: "48px",
-                    borderRadius: "8px",
-                    objectFit: "cover",
-                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                  }}
-                />
-              </a>
-            )}
-            <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
-              <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "var(--ct-1f1c19, #1F1C19)" }}>
-                {r.entregadorNombre}
-              </span>
-              <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                {r.latitud != null && r.longitud != null ? (
-                  <a
-                    href={`https://www.google.com/maps?q=${r.latitud},${r.longitud}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    style={{ fontSize: "0.72rem", color: "var(--ct-221e1b, #221E1B)", textDecoration: "none" }}
-                  >
-                    📍 Mapa GPS
-                  </a>
-                ) : (
-                  <span style={{ fontSize: "0.71rem", color: "var(--ct-847d74, #847D74)" }}>Sin GPS aún</span>
-                )}
-                {r.fotoUrl && (
-                  <button
-                    type="button"
-                    disabled={compartiendoWhatsapp}
-                    onClick={() =>
-                      void handleCompartirWhatsapp({
-                        imagenOrigen: r.fotoUrl!,
-                        urlPublica: r.fotoUrl,
-                        nombreBase: r.codigoOt,
-                        textoResumen: construirResumenWhatsapp({
-                          codigoOt: r.codigoOt,
-                          sala: r.salaServicio,
-                          servicio: r.descripcionServicio,
-                          fallecido: r.fallecidoDestinatario,
-                          ubicacion: (r.ubicacionNombre || r.direccionGps) ?? undefined,
-                          lat: r.latitud,
-                          lng: r.longitud,
-                        }),
-                      })
-                    }
-                    title="Compartir imagen georreferenciada por WhatsApp"
-                    aria-label="Compartir por WhatsApp"
+        render: (r) => {
+          const imgsRow = normalizarImagenesEvidenciaEntrega(r);
+          const principalUrl = r.fotoUrl || imgsRow[0]?.url || null;
+          return (
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              {principalUrl && (
+                <a
+                  href={principalUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="Abrir fotografía principal"
+                >
+                  <img
+                    src={principalUrl}
+                    alt="Evidencia"
                     style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "4px",
-                      padding: "2px 7px",
-                      borderRadius: "6px",
-                      border: "1px solid var(--cb-ceddd3, #CEDDD3)",
-                      background: "var(--cf-f2f6f3, #F2F6F3)",
-                      color: "var(--ct-2f4737, #2F4737)",
-                      fontSize: "0.7rem",
-                      fontWeight: 700,
-                      cursor: compartiendoWhatsapp ? "wait" : "pointer",
+                      width: "48px",
+                      height: "48px",
+                      borderRadius: "8px",
+                      objectFit: "cover",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
                     }}
-                  >
-                    <MessageCircle size={11} />
-                    <span>WhatsApp</span>
-                  </button>
-                )}
+                  />
+                </a>
+              )}
+              <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "var(--ct-1f1c19, #1F1C19)" }}>
+                  {r.entregadorNombre}
+                  {imgsRow.length > 1 ? ` · 📷 ${imgsRow.length}` : ""}
+                </span>
+                <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                  {r.latitud != null && r.longitud != null ? (
+                    <a
+                      href={`https://www.google.com/maps?q=${r.latitud},${r.longitud}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ fontSize: "0.72rem", color: "var(--ct-221e1b, #221E1B)", textDecoration: "none" }}
+                    >
+                      📍 Mapa GPS
+                    </a>
+                  ) : (
+                    <span style={{ fontSize: "0.71rem", color: "var(--ct-847d74, #847D74)" }}>Sin GPS</span>
+                  )}
+                  {imgsRow.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={compartiendoWhatsapp}
+                      onClick={() =>
+                        void handleCompartirWhatsapp({
+                          imagenes: imgsRow.map((img, idx) => ({
+                            origen: img.url,
+                            urlPublica: img.url,
+                            nombreArchivo: `${r.codigoOt}-${img.tipo.toLowerCase()}-${idx + 1}.jpg`,
+                            etiqueta: img.etiqueta,
+                          })),
+                          textoResumen: construirResumenWhatsapp({
+                            codigoOt: r.codigoOt,
+                            sala: r.salaServicio,
+                            servicio: r.descripcionServicio,
+                            fallecido: r.fallecidoDestinatario,
+                            ubicacion: (r.ubicacionNombre || r.direccionGps) ?? undefined,
+                            lat: r.latitud,
+                            lng: r.longitud,
+                          }),
+                        })
+                      }
+                      title="Enviar fotografía original y georreferenciada por WhatsApp"
+                      aria-label="WhatsApp"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        padding: "2px 7px",
+                        borderRadius: "6px",
+                        border: "1px solid var(--cb-ceddd3, #CEDDD3)",
+                        background: "var(--cf-f2f6f3, #F2F6F3)",
+                        color: "var(--ct-2f4737, #2F4737)",
+                        fontSize: "0.7rem",
+                        fontWeight: 700,
+                        cursor: compartiendoWhatsapp ? "wait" : "pointer",
+                      }}
+                    >
+                      <MessageCircle size={11} />
+                      <span>WhatsApp</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        ),
+          );
+        },
       },
       {
         id: "estado",
         encabezado: "Estado / Informe",
-        valor: (r) => `${r.estado} ${r.numeroInforme || ""}`,
+        valor: (r) => `${resolverEstadoOperativoEntregaExequial(r)} ${r.numeroInforme || ""}`,
         render: (r) => {
-          const esProg = r.estado === "PROGRAMADA";
-          const esInf = r.estado === "INCLUIDA_EN_INFORME";
-          const pendiente = r.estado !== "ANULADA" && entregaTieneDatosPendientes(r);
+          const estadoOp = resolverEstadoOperativoEntregaExequial(r);
+          const pendienteDatos = estadoOp !== "ANULADA" && entregaTieneDatosPendientes(r);
+          const pillCfg =
+            estadoOp === "PENDIENTE"
+              ? { texto: "⏳ Pendiente", bg: "#FAF6EE", color: "#8F6A2E", border: "#E5D7BC" }
+              : estadoOp === "ENTREGADO"
+                ? { texto: "📦 Entregado", bg: "#EFF6FF", color: "#1D4ED8", border: "#BFDBFE" }
+                : estadoOp === "CONFIRMADO"
+                  ? { texto: "✅ Confirmado", bg: "#EEF5F0", color: "#2B4A36", border: "#CEDDD3" }
+                  : {
+                      texto: `📄 ${r.numeroInforme || "En Informe"}`,
+                      bg: "#EFECE6",
+                      color: "#3A3530",
+                      border: "#D5CFC4",
+                    };
           return (
             <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
               <span
@@ -1797,38 +2023,41 @@ export function ConsolaConfirmacionEntregas({
                   borderRadius: "999px",
                   fontSize: "0.72rem",
                   fontWeight: 700,
-                  background: esProg ? "var(--cf-faf6ee, #FAF6EE)" : esInf ? "var(--cf-efece6, #EFECE6)" : "var(--cf-f2f6f3, #F2F6F3)",
-                  color: esProg ? "var(--ct-745622, #745622)" : esInf ? "var(--ct-3a3530, #3A3530)" : "var(--ct-2b4a36, #2B4A36)",
+                  background: pillCfg.bg,
+                  color: pillCfg.color,
+                  border: `1px solid ${pillCfg.border}`,
                 }}
               >
-                {esProg
-                  ? "⏳ Programada"
-                  : esInf
-                    ? `📄 ${r.numeroInforme || "En Informe"}`
-                    : "✅ Entregada"}
+                {pillCfg.texto}
               </span>
               {tablero.esAdminOperador && (
                 <button
                   type="button"
                   onClick={() => abrirModalEdicionEntrega(r)}
-                  title={pendiente ? "Completar fallecido y responsable" : "Editar datos de la entrega"}
-                  aria-label={pendiente ? "Completar" : "Editar"}
+                  title={
+                    pendienteDatos
+                      ? "Completar datos pendientes y confirmar entrega"
+                      : "Ver imágenes, editar datos o reenviar informe"
+                  }
+                  aria-label={pendienteDatos ? "Completar" : "Ver / Editar"}
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
                     gap: "4px",
                     padding: "4px 9px",
                     borderRadius: "7px",
-                    border: pendiente ? "1px solid #D97706" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                    background: pendiente ? "#FEF3C7" : "var(--cf-ffffff, #FFFFFF)",
-                    color: pendiente ? "#92400E" : "var(--ct-1f1c19, #1F1C19)",
+                    border: pendienteDatos
+                      ? "1px solid #D97706"
+                      : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    background: pendienteDatos ? "#FEF3C7" : "var(--cf-ffffff, #FFFFFF)",
+                    color: pendienteDatos ? "#92400E" : "var(--ct-1f1c19, #1F1C19)",
                     fontSize: "0.73rem",
                     fontWeight: 700,
                     cursor: "pointer",
                   }}
                 >
                   <Edit3 size={12} />
-                  <span>{pendiente ? "Completar" : "Editar"}</span>
+                  <span>{pendienteDatos ? "Completar" : "Ver / Editar"}</span>
                 </button>
               )}
             </div>
@@ -2139,20 +2368,18 @@ export function ConsolaConfirmacionEntregas({
             <CheckCircle2 size={16} />
             <span>{mensajeExito}</span>
           </div>
-          {ultimaFotoConfirmada && (
+          {ultimaFotoConfirmada && ultimaFotoConfirmada.imagenes.length > 0 && (
             <button
               type="button"
               disabled={compartiendoWhatsapp}
               onClick={() =>
                 void handleCompartirWhatsapp({
-                  imagenOrigen: ultimaFotoConfirmada.imagenOrigen,
-                  urlPublica: ultimaFotoConfirmada.urlPublica,
-                  nombreBase: ultimaFotoConfirmada.codigoOt,
+                  imagenes: ultimaFotoConfirmada.imagenes,
                   textoResumen: ultimaFotoConfirmada.textoResumen,
                 })
               }
-              title="Enviar la fotografía georreferenciada directamente por WhatsApp"
-              aria-label="Compartir WhatsApp"
+              title="Enviar fotografía original y georreferenciada por WhatsApp"
+              aria-label="WhatsApp"
               style={{
                 display: "inline-flex",
                 alignItems: "center",
@@ -2168,7 +2395,9 @@ export function ConsolaConfirmacionEntregas({
               }}
             >
               {compartiendoWhatsapp ? <Loader2 size={14} /> : <MessageCircle size={14} />}
-              <span>Compartir WhatsApp</span>
+              <span>
+                WhatsApp ({ultimaFotoConfirmada.imagenes.length})
+              </span>
             </button>
           )}
         </div>
@@ -2211,29 +2440,65 @@ export function ConsolaConfirmacionEntregas({
               type="button"
               onClick={() => {
                 setTipoOrigenCaptura("ORDEN_TRABAJO_CONVENIO");
+                setModoCapturaExequial("SALA");
                 limpiarFormularioCaptura();
                 setOpcionServicio("Set condolencias (3 arreglos)");
                 setDescripcionServicioLibre("");
               }}
               style={{
-                flex: "1 1 240px",
+                flex: "1 1 220px",
                 padding: "12px 14px",
                 borderRadius: "12px",
                 border:
-                  tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO"
+                  tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && modoCapturaExequial === "SALA"
                     ? "2px solid var(--cb-1f1c19, #1F1C19)"
                     : "1px solid var(--cb-d5cfc4, #D5CFC4)",
                 background:
-                  tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" ? "var(--cf-f8f7f4, #F8F7F4)" : "var(--cf-ffffff, #FFFFFF)",
+                  tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && modoCapturaExequial === "SALA"
+                    ? "var(--cf-f8f7f4, #F8F7F4)"
+                    : "var(--cf-ffffff, #FFFFFF)",
                 textAlign: "left",
                 cursor: "pointer",
               }}
             >
               <strong style={{ display: "block", fontSize: "0.9rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
-                🕊️ Orden de Trabajo — Exequiales IESS
+                🕊️ Entregas Exequiales ({totalPendientesExequialesPorSala} pend.)
               </strong>
               <span style={{ fontSize: "0.76rem", color: "var(--ct-847d74, #847D74)" }}>
-                Solo Foto GPS + Número de Sala obligatorios en entrega rápida
+                Elige sala/orden para tomar Foto Original + GPS y enviar por WhatsApp
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setTipoOrigenCaptura("ORDEN_TRABAJO_CONVENIO");
+                setModoCapturaExequial("SOLO_FOTO");
+                setModoFechaEntrega("HOY");
+                setEstamparSelloEnFoto(true);
+                limpiarFormularioCaptura();
+              }}
+              style={{
+                flex: "1 1 200px",
+                padding: "12px 14px",
+                borderRadius: "12px",
+                border:
+                  tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && modoCapturaExequial === "SOLO_FOTO"
+                    ? "2px solid #8F6A2E"
+                    : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                background:
+                  tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && modoCapturaExequial === "SOLO_FOTO"
+                    ? "#FAF6EE"
+                    : "var(--cf-ffffff, #FFFFFF)",
+                textAlign: "left",
+                cursor: "pointer",
+              }}
+            >
+              <strong style={{ display: "block", fontSize: "0.9rem", color: "#745622" }}>
+                📷 Solo Fotografía
+              </strong>
+              <span style={{ fontSize: "0.76rem", color: "#8F6A2E" }}>
+                Captura Original + GPS y envía por WhatsApp sin crear orden
               </span>
             </button>
 
@@ -2241,11 +2506,12 @@ export function ConsolaConfirmacionEntregas({
               type="button"
               onClick={() => {
                 setTipoOrigenCaptura("PEDIDO_TIENDA");
+                setModoCapturaExequial("SALA");
                 limpiarFormularioCaptura();
                 setDescripcionServicioLibre("Entrega de pedido floral");
               }}
               style={{
-                flex: "1 1 240px",
+                flex: "1 1 220px",
                 padding: "12px 14px",
                 borderRadius: "12px",
                 border:
@@ -2258,7 +2524,7 @@ export function ConsolaConfirmacionEntregas({
               }}
             >
               <strong style={{ display: "block", fontSize: "0.9rem", color: "var(--ct-2b4a36, #2B4A36)" }}>
-                🛍️ Resto de Pedidos de la Tienda ({tablero.pedidosPendientesTienda.length})
+                🛍️ Resto de Pedidos ({tablero.pedidosPendientesTienda.length})
               </strong>
               <span style={{ fontSize: "0.76rem", color: "var(--ct-2f4737, #2F4737)" }}>
                 Confirmar entrega fotográfica de pedidos Web / WhatsApp / Tienda
@@ -2266,51 +2532,110 @@ export function ConsolaConfirmacionEntregas({
             </button>
           </div>
 
-          {tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && otsProgramadas.length > 0 && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-              <label
+          {tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && modoCapturaExequial === "SOLO_FOTO" && (
+            <div
+              style={{
+                padding: "12px 14px",
+                borderRadius: "12px",
+                background: "#FAF6EE",
+                border: "1px solid #E5D7BC",
+                color: "#745622",
+                fontSize: "0.82rem",
+                lineHeight: 1.45,
+              }}
+            >
+              <strong>Modo Solo Fotografía:</strong> toma o adjunta la foto para generar al instante
+              la <strong>Original</strong> y la <strong>Georreferenciada (GPS)</strong> y enviarlas por
+              WhatsApp sin crear ni modificar ninguna orden en el sistema.
+            </div>
+          )}
+
+          {tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && modoCapturaExequial === "SALA" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              <div
                 style={{
-                  display: "block",
-                  fontSize: "0.82rem",
-                  fontWeight: 800,
-                  color: "var(--ct-1f1c19, #1F1C19)",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "8px",
+                  flexWrap: "wrap",
                 }}
               >
-                📋 Pedidos Exequiales Enviados desde Operador / Taller ({otsProgramadas.length}) — toca
-                para precargar y confirmar (o cambiar Sala si hubo cambio)
-              </label>
+                <label
+                  style={{
+                    fontSize: "0.84rem",
+                    fontWeight: 800,
+                    color: "var(--ct-1f1c19, #1F1C19)",
+                  }}
+                >
+                  Salas y Órdenes Pendientes ({totalPendientesExequialesPorSala})
+                </label>
+                {otSeleccionadaObj ? (
+                  <span
+                    style={{
+                      fontSize: "0.76rem",
+                      fontWeight: 700,
+                      padding: "3px 10px",
+                      borderRadius: "999px",
+                      background: "#EEF5F0",
+                      border: "1px solid #CEDDD3",
+                      color: "#2F4737",
+                    }}
+                  >
+                    Actualizando {otSeleccionadaObj.codigoOt} · {resolverSalaExequialEfectiva(otSeleccionadaObj.salaServicio)}
+                  </span>
+                ) : salaServicio ? (
+                  <span
+                    style={{
+                      fontSize: "0.76rem",
+                      fontWeight: 700,
+                      padding: "3px 10px",
+                      borderRadius: "999px",
+                      background: "#FAF6EE",
+                      border: "1px solid #E5D7BC",
+                      color: "#745622",
+                    }}
+                  >
+                    Creará orden en {salaServicio}
+                  </span>
+                ) : null}
+              </div>
+
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-                  gap: "8px",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(215px, 1fr))",
+                  gap: "10px",
                 }}
               >
-                {otsProgramadas.map((ot) => {
-                  const sel = otSeleccionadaId === ot.id;
-                  const listo = ot.estadoTaller === "LISTO_ENTREGA";
-                  const enPrep = ot.estadoTaller === "EN_PREPARACION";
+                {OPCIONES_SALA_EXEQUIALES.map((opSala) => {
+                  const pendientesSala = pendientesExequialesPorSala[opSala] ?? [];
+                  const salaActiva = salaServicio === opSala;
+                  const esOfi = esSalaOficinaSinRestriccion(opSala);
+                  const evalSala = evaluarControlDiarioSetCondolencias({
+                    entregasExistentes: entregasParaControlDiario,
+                    salaServicio: opSala,
+                    descripcionServicio,
+                    fechaServicioYmd: fechaActivaControlYmd,
+                    entregaIdActual: otSeleccionadaId || null,
+                  });
+                  const entregadasDia = evalSala.existentesMismoDia.length;
+
                   return (
-                    <button
-                      key={ot.id}
-                      type="button"
-                      onClick={() =>
-                        handleSeleccionarOtProgramada(sel ? "" : ot.id)
-                      }
+                    <div
+                      key={opSala}
                       style={{
-                        padding: "10px 12px",
+                        padding: "11px 12px",
                         borderRadius: "12px",
-                        border: sel
+                        border: salaActiva
                           ? "2px solid #2F4737"
-                          : listo
-                            ? "1.5px solid var(--cb-ceddd3, #CEDDD3)"
+                          : pendientesSala.length > 0
+                            ? "1.5px solid #CEDDD3"
                             : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                        background: sel ? "var(--cf-f2f6f3, #F2F6F3)" : "var(--cf-ffffff, #FFFFFF)",
-                        textAlign: "left",
-                        cursor: "pointer",
+                        background: salaActiva ? "var(--cf-f2f6f3, #F2F6F3)" : "var(--cf-ffffff, #FFFFFF)",
                         display: "flex",
                         flexDirection: "column",
-                        gap: "4px",
+                        gap: "8px",
                       }}
                     >
                       <div
@@ -2321,38 +2646,163 @@ export function ConsolaConfirmacionEntregas({
                           gap: "6px",
                         }}
                       >
-                        <strong style={{ fontSize: "0.82rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
-                          {ot.codigoOt} {ot.salaServicio ? `· 🏛️ ${ot.salaServicio}` : ""}
+                        <strong style={{ fontSize: "0.86rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
+                          🏛️ {opSala}
                         </strong>
-                        <span
-                          style={{
-                            padding: "2px 7px",
-                            borderRadius: "999px",
-                            fontSize: "0.68rem",
-                            fontWeight: 800,
-                            background: listo ? "var(--cf-f2f6f3, #F2F6F3)" : enPrep ? "var(--cf-f5efe3, #F5EFE3)" : "var(--cf-f4f2ee, #F4F2EE)",
-                            color: listo ? "var(--ct-2f4737, #2F4737)" : enPrep ? "var(--ct-745622, #745622)" : "var(--ct-3a3530, #3A3530)",
-                          }}
-                        >
-                          {listo
-                            ? "🟢 Listo entrega"
-                            : enPrep
-                              ? "🔨 En preparación"
-                              : "📨 En Taller"}
-                        </span>
+                        {esOfi ? (
+                          <span
+                            style={{
+                              fontSize: "0.68rem",
+                              fontWeight: 700,
+                              padding: "2px 7px",
+                              borderRadius: "999px",
+                              background: "#EEF5F0",
+                              color: "#2F4737",
+                            }}
+                          >
+                            {pendientesSala.length} pend · N perm.
+                          </span>
+                        ) : entregadasDia > 0 ? (
+                          <span
+                            style={{
+                              fontSize: "0.68rem",
+                              fontWeight: 700,
+                              padding: "2px 7px",
+                              borderRadius: "999px",
+                              background: "#FEF3C7",
+                              color: "#92400E",
+                            }}
+                          >
+                            {entregadasDia} entregada hoy
+                          </span>
+                        ) : null}
                       </div>
-                      <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--ct-221e1b, #221E1B)" }}>
-                        💐 {ot.descripcionServicio}
-                      </span>
-                      <span style={{ fontSize: "0.73rem", color: "var(--ct-57524c, #57524C)" }}>
-                        {ot.coordinadorNombre ? `Solicita: ${ot.coordinadorNombre} · ` : ""}
-                        {ot.horaSolicitada ? `⏰ ${ot.horaSolicitada} · ` : ""}
-                        🕊️ {ot.fallecidoDestinatario}
-                      </span>
-                    </button>
+
+                      {pendientesSala.length > 0 && (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+                          {pendientesSala.map((ot) => {
+                            const otSel = otSeleccionadaId === ot.id;
+                            const listo = ot.estadoTaller === "LISTO_ENTREGA";
+                            const enPrep = ot.estadoTaller === "EN_PREPARACION";
+                            return (
+                              <button
+                                key={ot.id}
+                                type="button"
+                                onClick={() => {
+                                  handleSeleccionarOtProgramada(otSel ? "" : ot.id);
+                                  if (!otSel) setSalaServicio(opSala);
+                                }}
+                                title={`Seleccionar orden ${ot.codigoOt} en ${opSala}`}
+                                aria-label={`Orden ${ot.codigoOt}`}
+                                style={{
+                                  padding: "7px 9px",
+                                  borderRadius: "9px",
+                                  border: otSel ? "2px solid #2F4737" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                  background: otSel ? "#2F4737" : "var(--cf-f8f7f4, #F8F7F4)",
+                                  color: otSel ? "#FFFFFF" : "var(--ct-1f1c19, #1F1C19)",
+                                  textAlign: "left",
+                                  cursor: "pointer",
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  gap: "2px",
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    justifyContent: "space-between",
+                                    alignItems: "center",
+                                    gap: "6px",
+                                    fontSize: "0.77rem",
+                                    fontWeight: 800,
+                                  }}
+                                >
+                                  <span>
+                                    {ot.codigoOt}
+                                    {ot.horaSolicitada ? ` · ⏰ ${ot.horaSolicitada}` : ""}
+                                  </span>
+                                  <span style={{ fontSize: "0.68rem", fontWeight: 700 }}>
+                                    {listo ? "🟢 Listo" : enPrep ? "🔨 Prep." : "📨 Taller"}
+                                  </span>
+                                </div>
+                                <span
+                                  style={{
+                                    fontSize: "0.72rem",
+                                    opacity: otSel ? 0.92 : 0.8,
+                                  }}
+                                >
+                                  {ot.descripcionServicio}
+                                  {!esNombreFallecidoPendiente(ot.fallecidoDestinatario)
+                                    ? ` · ${ot.fallecidoDestinatario}`
+                                    : ""}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleSeleccionarOtProgramada("");
+                          setSalaServicio(opSala);
+                        }}
+                        title={`Crear nueva entrega directa en ${opSala}`}
+                        aria-label={pendientesSala.length > 0 ? `Nueva en ${opSala}` : `Seleccionar ${opSala}`}
+                        style={{
+                          padding: "7px 10px",
+                          borderRadius: "8px",
+                          border:
+                            salaActiva && !otSeleccionadaId
+                              ? "1.5px solid #2F4737"
+                              : "1px dashed var(--cb-d5cfc4, #D5CFC4)",
+                          background:
+                            salaActiva && !otSeleccionadaId ? "#2F4737" : "var(--cf-f8f7f4, #F8F7F4)",
+                          color:
+                            salaActiva && !otSeleccionadaId ? "#FFFFFF" : "var(--ct-2b4a36, #2B4A36)",
+                          fontSize: "0.75rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          textAlign: "center",
+                        }}
+                      >
+                        {pendientesSala.length > 0
+                          ? salaActiva && !otSeleccionadaId
+                            ? "✓ Nueva seleccionada"
+                            : "+ Nueva aquí"
+                          : salaActiva && !otSeleccionadaId
+                            ? "✓ Seleccionada"
+                            : "Tomar Foto aquí"}
+                      </button>
+                    </div>
                   );
                 })}
               </div>
+
+              {controlDiarioSala.requiereConfirmacion && (
+                <div
+                  style={{
+                    padding: "9px 12px",
+                    borderRadius: "10px",
+                    background: "#FEF3C7",
+                    border: "1px solid #F59E0B",
+                    color: "#92400E",
+                    fontSize: "0.78rem",
+                    fontWeight: 600,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "7px",
+                  }}
+                >
+                  <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+                  <span>
+                    Ya existe {controlDiarioSala.existentesMismoDia.length} Set condolencias en{" "}
+                    <strong>{salaServicio}</strong> para el <strong>{fechaActivaControlYmd}</strong>.
+                    Puedes reportarlo, pero te pediremos confirmación antes de guardar.
+                  </span>
+                </div>
+              )}
             </div>
           )}
 
@@ -2488,7 +2938,7 @@ export function ConsolaConfirmacionEntregas({
           )}
 
           {/* 0. FECHA DE ENTREGA EXEQUIAL (HOY O RETROACTIVA DEL MES ACTUAL) */}
-          {tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && (
+          {tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && modoCapturaExequial === "SALA" && (
             <div
               style={{
                 padding: "13px 15px",
@@ -2643,173 +3093,8 @@ export function ConsolaConfirmacionEntregas({
             </div>
           )}
 
-          {/* 1. ÚNICO CAMPO OBLIGATORIO EN EXEQUIALES: NÚMERO DE SALA */}
-          {tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && (
-            <div
-              style={{
-                padding: "14px 16px",
-                borderRadius: "14px",
-                background: salaServicio ? "var(--cf-f2f6f3, #F2F6F3)" : "var(--cf-faf6ee, #FAF6EE)",
-                border: salaServicio ? "1px solid var(--cb-ceddd3, #CEDDD3)" : "1px solid var(--cb-e5d7bc, #E5D7BC)",
-                display: "flex",
-                flexDirection: "column",
-                gap: "10px",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: "8px",
-                  flexWrap: "wrap",
-                }}
-              >
-                <label
-                  style={{
-                    fontSize: "0.84rem",
-                    fontWeight: 800,
-                    color: "var(--ct-1f1c19, #1F1C19)",
-                  }}
-                >
-                  Número de Sala *{" "}
-                  <span style={{ fontWeight: 500, fontSize: "0.76rem", color: "var(--ct-57524c, #57524C)" }}>
-                    (1 Set condolencias diario por sala · Oficina sin límite)
-                  </span>
-                </label>
-                {salaServicio && (
-                  <span
-                    style={{
-                      fontSize: "0.76rem",
-                      fontWeight: 700,
-                      color: "var(--ct-2f4737, #2F4737)",
-                    }}
-                  >
-                    ✓ Seleccionado: {salaServicio}
-                  </span>
-                )}
-              </div>
-
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(125px, 1fr))",
-                  gap: "8px",
-                }}
-              >
-                {OPCIONES_SALA_EXEQUIALES.map((opSala) => {
-                  const activa = salaServicio === opSala;
-                  const evalSala = evaluarControlDiarioSetCondolencias({
-                    entregasExistentes: entregasParaControlDiario,
-                    salaServicio: opSala,
-                    descripcionServicio,
-                    fechaServicioYmd: fechaActivaControlYmd,
-                    entregaIdActual: otSeleccionadaId || null,
-                  });
-                  const cantExistente = evalSala.existentesMismoDia.length;
-                  const esOfi = esSalaOficinaSinRestriccion(opSala);
-                  return (
-                    <button
-                      key={opSala}
-                      type="button"
-                      onClick={() => setSalaServicio(opSala)}
-                      title={`Seleccionar ${opSala}`}
-                      aria-label={opSala}
-                      style={{
-                        padding: "10px 10px",
-                        borderRadius: "10px",
-                        border: activa ? "2px solid #2F4737" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                        background: activa ? "#2F4737" : "var(--cf-ffffff, #FFFFFF)",
-                        color: activa ? "#FFFFFF" : "var(--ct-1f1c19, #1F1C19)",
-                        fontSize: "0.84rem",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                        textAlign: "center",
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "center",
-                        gap: "3px",
-                      }}
-                    >
-                      <span>{opSala}</span>
-                      {esOfi ? (
-                        <span
-                          style={{
-                            fontSize: "0.66rem",
-                            fontWeight: 600,
-                            padding: "1px 6px",
-                            borderRadius: "999px",
-                            background: activa ? "rgba(255,255,255,0.2)" : "#EEF5F0",
-                            color: activa ? "#FFFFFF" : "#2F4737",
-                          }}
-                        >
-                          {cantExistente > 0 ? `${cantExistente} · Sin límite` : "Sin límite"}
-                        </span>
-                      ) : cantExistente > 0 ? (
-                        <span
-                          style={{
-                            fontSize: "0.66rem",
-                            fontWeight: 700,
-                            padding: "1px 6px",
-                            borderRadius: "999px",
-                            background: activa ? "rgba(254, 243, 199, 0.95)" : "#FEF3C7",
-                            color: "#92400E",
-                          }}
-                        >
-                          {cantExistente} reg. ese día
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {controlDiarioSala.requiereConfirmacion && (
-                <div
-                  style={{
-                    padding: "9px 12px",
-                    borderRadius: "10px",
-                    background: "#FEF3C7",
-                    border: "1px solid #F59E0B",
-                    color: "#92400E",
-                    fontSize: "0.78rem",
-                    fontWeight: 600,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "7px",
-                  }}
-                >
-                  <AlertTriangle size={15} style={{ flexShrink: 0 }} />
-                  <span>
-                    Ya existe {controlDiarioSala.existentesMismoDia.length} Set condolencias en{" "}
-                    <strong>{salaServicio}</strong> para el <strong>{fechaActivaControlYmd}</strong>.
-                    Puedes reportarlo, pero te pediremos confirmación antes de guardar.
-                  </span>
-                </div>
-              )}
-
-              {controlDiarioSala.esOficina && controlDiarioSala.existentesMismoDia.length > 0 && (
-                <div
-                  style={{
-                    padding: "8px 11px",
-                    borderRadius: "10px",
-                    background: "#EEF5F0",
-                    border: "1px solid #CEDDD3",
-                    color: "#2B4A36",
-                    fontSize: "0.76rem",
-                    fontWeight: 600,
-                  }}
-                >
-                  ✓ {salaServicio} permite registrar más de un Set condolencias en el mismo día sin
-                  restricción ({controlDiarioSala.existentesMismoDia.length} ya registrado(s) el{" "}
-                  {fechaActivaControlYmd}).
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* 2. DESCRIPCIÓN DEL SERVICIO: 3 OPCIONES TÁCTILES + LIBRE ESCRITURA */}
-          {tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" ? (
+          {/* 2. DESCRIPCIÓN DEL SERVICIO (OCULTO EN MODO SOLO FOTOGRAFÍA) */}
+          {tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && modoCapturaExequial === "SOLO_FOTO" ? null : tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" ? (
             <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
               <label
                 style={{
@@ -3069,30 +3354,100 @@ export function ConsolaConfirmacionEntregas({
               </span>
             </label>
 
-            {fotoCapturadaDataUrl && (
+            {fotoCapturadaDataUrl && (() => {
+              const imagenesPreview: ItemImagenCompartirWhatsapp[] = [
+                ...(fotoBaseSinSelloDataUrl
+                  ? [
+                      {
+                        origen: fotoBaseSinSelloDataUrl,
+                        nombreArchivo: `${(salaServicio || "tinkay").replace(/[^a-zA-Z0-9-_]/g, "_")}-original.jpg`,
+                        etiqueta: "Foto Original",
+                      },
+                    ]
+                  : []),
+                ...(fotoCapturadaDataUrl !== fotoBaseSinSelloDataUrl
+                  ? [
+                      {
+                        origen: fotoCapturadaDataUrl,
+                        nombreArchivo: `${(salaServicio || "tinkay").replace(/[^a-zA-Z0-9-_]/g, "_")}-georreferencia.jpg`,
+                        etiqueta: "Con Georreferencia",
+                      },
+                    ]
+                  : []),
+              ];
+              return (
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                 <div
                   style={{
-                    background: "#1F1C19",
-                    borderRadius: "12px",
-                    padding: "6px",
-                    border: "2px solid #2F4737",
-                    display: "flex",
-                    justifyContent: "center",
+                    display: "grid",
+                    gridTemplateColumns:
+                      fotoBaseSinSelloDataUrl && fotoCapturadaDataUrl !== fotoBaseSinSelloDataUrl
+                        ? "repeat(auto-fit, minmax(220px, 1fr))"
+                        : "1fr",
+                    gap: "10px",
                   }}
                 >
-                  <img
-                    src={fotoCapturadaDataUrl}
-                    alt="Fotografía con mapa GPS y georreferencia incrustada"
+                  {fotoBaseSinSelloDataUrl && fotoCapturadaDataUrl !== fotoBaseSinSelloDataUrl && (
+                    <div
+                      style={{
+                        background: "#1F1C19",
+                        borderRadius: "12px",
+                        padding: "6px",
+                        border: "1px solid #4A453F",
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        gap: "6px",
+                      }}
+                    >
+                      <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "#E6E2DA" }}>
+                        Foto Original
+                      </span>
+                      <img
+                        src={fotoBaseSinSelloDataUrl}
+                        alt="Fotografía original sin sello"
+                        style={{
+                          maxWidth: "100%",
+                          maxHeight: "340px",
+                          width: "auto",
+                          height: "auto",
+                          objectFit: "contain",
+                          borderRadius: "8px",
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  <div
                     style={{
-                      maxWidth: "100%",
-                      maxHeight: "440px",
-                      width: "auto",
-                      height: "auto",
-                      objectFit: "contain",
-                      borderRadius: "8px",
+                      background: "#1F1C19",
+                      borderRadius: "12px",
+                      padding: "6px",
+                      border: "2px solid #2F4737",
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      gap: "6px",
                     }}
-                  />
+                  >
+                    <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "#CEDDD3" }}>
+                      {fotoCapturadaDataUrl !== fotoBaseSinSelloDataUrl
+                        ? "Con Georreferencia (GPS)"
+                        : "Fotografía Capturada"}
+                    </span>
+                    <img
+                      src={fotoCapturadaDataUrl}
+                      alt="Fotografía con mapa GPS y georreferencia incrustada"
+                      style={{
+                        maxWidth: "100%",
+                        maxHeight: "340px",
+                        width: "auto",
+                        height: "auto",
+                        objectFit: "contain",
+                        borderRadius: "8px",
+                      }}
+                    />
+                  </div>
                 </div>
 
                 <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
@@ -3101,14 +3456,18 @@ export function ConsolaConfirmacionEntregas({
                     disabled={compartiendoWhatsapp}
                     onClick={() =>
                       void handleCompartirWhatsapp({
-                        imagenOrigen: fotoCapturadaDataUrl,
-                        nombreBase: salaServicio || "entrega-gps",
+                        imagenes: imagenesPreview,
                         textoResumen: construirResumenWhatsapp({
+                          codigoOt: otSeleccionadaObj?.codigoOt,
                           sala:
-                            tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO"
+                            tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" &&
+                            modoCapturaExequial === "SALA"
                               ? salaServicio || undefined
                               : undefined,
-                          servicio: descripcionServicio,
+                          servicio:
+                            modoCapturaExequial === "SOLO_FOTO"
+                              ? "Registro fotográfico con georreferencia"
+                              : descripcionServicio,
                           fallecido: fallecidoDestinatario.trim(),
                           ubicacion:
                             ubicacionNombre.trim() || direccionGpsResuelta?.direccionCompleta,
@@ -3117,8 +3476,8 @@ export function ConsolaConfirmacionEntregas({
                         }),
                       })
                     }
-                    title="Compartir esta imagen georreferenciada directamente por WhatsApp"
-                    aria-label="Compartir WhatsApp"
+                    title="Compartir imagen original y georreferenciada por WhatsApp"
+                    aria-label="WhatsApp"
                     style={{
                       display: "inline-flex",
                       alignItems: "center",
@@ -3134,42 +3493,73 @@ export function ConsolaConfirmacionEntregas({
                     }}
                   >
                     {compartiendoWhatsapp ? <Loader2 size={15} /> : <MessageCircle size={15} />}
-                    <span>Compartir WhatsApp</span>
+                    <span>WhatsApp ({imagenesPreview.length})</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleDescargarFotoLocal(
-                        fotoCapturadaDataUrl,
-                        (salaServicio || "tinkay").replace(/[^a-zA-Z0-9-_]/g, "_")
-                      )
-                    }
-                    title="Guardar fotografía con sello GPS en la galería del teléfono"
-                    aria-label="Descargar Foto"
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "6px",
-                      padding: "9px 14px",
-                      borderRadius: "9px",
-                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                      background: "var(--cf-ffffff, #FFFFFF)",
-                      color: "var(--ct-1f1c19, #1F1C19)",
-                      fontSize: "0.81rem",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <Download size={14} />
-                    <span>Descargar Foto</span>
-                  </button>
+                  {imagenesPreview.map((imgItem, idxImg) => (
+                    <button
+                      key={`${imgItem.etiqueta}-${idxImg}`}
+                      type="button"
+                      onClick={() =>
+                        handleDescargarFotoLocal(
+                          imgItem.origen,
+                          (imgItem.nombreArchivo || "evidencia").replace(/\.jpg$/i, "")
+                        )
+                      }
+                      title={`Descargar ${imgItem.etiqueta}`}
+                      aria-label={`Descargar ${imgItem.etiqueta}`}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "9px 12px",
+                        borderRadius: "9px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: "var(--cf-ffffff, #FFFFFF)",
+                        color: "var(--ct-1f1c19, #1F1C19)",
+                        fontSize: "0.79rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Download size={14} />
+                      <span>{imgItem.etiqueta}</span>
+                    </button>
+                  ))}
+
+                  {modoCapturaExequial === "SOLO_FOTO" && (
+                    <button
+                      type="button"
+                      onClick={() => limpiarFormularioCaptura()}
+                      title="Limpiar captura y tomar una nueva fotografía"
+                      aria-label="Nueva Foto"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "9px 13px",
+                        borderRadius: "9px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: "var(--cf-f8f7f4, #F8F7F4)",
+                        color: "var(--ct-57524c, #57524C)",
+                        fontSize: "0.79rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Camera size={14} />
+                      <span>Nueva Foto</span>
+                    </button>
+                  )}
                 </div>
               </div>
-            )}
+              );
+            })()}
           </div>
 
-          {/* 4. DATOS COMPLEMENTARIOS OPCIONALES (PUEDEN QUEDAR VACÍOS; ADMIN COMPLETA LUEGO) */}
+          {/* 4. DATOS COMPLEMENTARIOS Y BOTÓN GUARDAR (OCULTOS EN MODO SOLO FOTOGRAFÍA) */}
+          {!(tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && modoCapturaExequial === "SOLO_FOTO") && (
+          <>
           <details
             open={tipoOrigenCaptura === "PEDIDO_TIENDA"}
             style={{
@@ -3416,9 +3806,17 @@ export function ConsolaConfirmacionEntregas({
               }}
             >
               {guardandoEntrega ? <Loader2 size={16} /> : <CheckCircle2 size={16} />}
-              <span>{guardandoEntrega ? "Guardando..." : "Reportar Entrega"}</span>
+              <span>
+                {guardandoEntrega
+                  ? "Guardando..."
+                  : otSeleccionadaId
+                    ? "Actualizar Orden"
+                    : "Reportar Entrega"}
+              </span>
             </button>
           </div>
+          </>
+          )}
         </form>
       )}
 
@@ -3450,25 +3848,52 @@ export function ConsolaConfirmacionEntregas({
                 gap: "10px",
               }}
             >
-              <SelectConBuscador
-                value={otNuevaSala}
-                onChange={(e) => setOtNuevaSala(e.target.value)}
-                aria-label="Sala de servicio"
-                style={{
-                  padding: "9px 11px",
-                  borderRadius: "9px",
-                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                  fontSize: "0.84rem",
-                  fontWeight: 700,
-                  background: "var(--cf-f8f7f4, #F8F7F4)",
-                }}
-              >
-                {OPCIONES_SALA_EXEQUIALES.map((s) => (
-                  <option key={s} value={s}>
-                    {s} *
-                  </option>
-                ))}
-              </SelectConBuscador>
+              <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                <label style={{ fontSize: "0.72rem", fontWeight: 800, color: "#92400E" }}>
+                  Hora máxima de entrega *
+                </label>
+                <input
+                  type="time"
+                  required
+                  value={otNuevaHoraMax}
+                  onChange={(e) => setOtNuevaHoraMax(e.target.value)}
+                  aria-label="Hora máxima de entrega"
+                  style={{
+                    padding: "8px 11px",
+                    borderRadius: "9px",
+                    border: "1.5px solid #2F4737",
+                    fontSize: "0.84rem",
+                    fontWeight: 700,
+                    background: "var(--cf-f8f7f4, #F8F7F4)",
+                  }}
+                />
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                <label style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)" }}>
+                  Sala (opcional)
+                </label>
+                <SelectConBuscador
+                  value={otNuevaSala}
+                  onChange={(e) => setOtNuevaSala(e.target.value)}
+                  aria-label="Sala de servicio"
+                  style={{
+                    padding: "9px 11px",
+                    borderRadius: "9px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    fontSize: "0.84rem",
+                    fontWeight: 600,
+                    background: "var(--cf-f8f7f4, #F8F7F4)",
+                  }}
+                >
+                  <option value="">Sin sala (Capilla / Oficina)</option>
+                  {OPCIONES_SALA_EXEQUIALES.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </SelectConBuscador>
+              </div>
 
               <SelectConBuscador
                 value={otNuevaOpcionServicio}
@@ -3513,14 +3938,13 @@ export function ConsolaConfirmacionEntregas({
 
               <input
                 type="text"
-                required
                 value={otNuevaFallecido}
                 onChange={(e) => setOtNuevaFallecido(e.target.value)}
-                placeholder="Persona Fallecida (requerido) *"
+                placeholder="Persona Fallecida (opcional)"
                 style={{
                   padding: "9px 11px",
                   borderRadius: "9px",
-                  border: "1.5px solid var(--cb-4a453f, #4A453F)",
+                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
                   fontSize: "0.84rem",
                 }}
               />
@@ -3577,56 +4001,103 @@ export function ConsolaConfirmacionEntregas({
               gap: "12px",
             }}
           >
-            {totalPendientesCompletar > 0 && (
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: "10px",
-                  flexWrap: "wrap",
-                  padding: "10px 12px",
-                  borderRadius: "10px",
-                  background: "#FFFBEB",
-                  border: "1px solid #F59E0B",
-                }}
-              >
-                <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#92400E" }}>
-                  ⚠️ Hay {totalPendientesCompletar} entrega(s) reportadas solo con foto esperando
-                  completar datos.
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSoloPendientesCompletar((prev) => !prev)}
-                  title="Filtrar entregas con datos pendientes de completar"
-                  aria-label="Por completar"
+            {(() => {
+              const cntPend = entregasExequiales.filter(
+                (e) => resolverEstadoOperativoEntregaExequial(e) === "PENDIENTE"
+              ).length;
+              const cntEntr = entregasExequiales.filter(
+                (e) => resolverEstadoOperativoEntregaExequial(e) === "ENTREGADO"
+              ).length;
+              const cntConf = entregasExequiales.filter((e) => {
+                const st = resolverEstadoOperativoEntregaExequial(e);
+                return st === "CONFIRMADO" || st === "EN_INFORME";
+              }).length;
+
+              return (
+                <div
                   style={{
-                    padding: "6px 12px",
-                    borderRadius: "999px",
-                    border: soloPendientesCompletar ? "1px solid #92400E" : "1px solid #D97706",
-                    background: soloPendientesCompletar ? "#92400E" : "#FFFFFF",
-                    color: soloPendientesCompletar ? "#FFFFFF" : "#92400E",
-                    fontSize: "0.75rem",
-                    fontWeight: 700,
-                    cursor: "pointer",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "10px",
+                    flexWrap: "wrap",
                   }}
                 >
-                  {soloPendientesCompletar
-                    ? `Viendo pendientes (${totalPendientesCompletar})`
-                    : `Por completar (${totalPendientesCompletar})`}
-                </button>
-              </div>
-            )}
+                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                    {(
+                      [
+                        { id: "TODAS", label: `Todas (${entregasExequiales.length})` },
+                        { id: "PENDIENTE", label: `Pendientes (${cntPend})` },
+                        { id: "ENTREGADO", label: `Entregadas (${cntEntr})` },
+                        { id: "CONFIRMADO", label: `Confirmadas (${cntConf})` },
+                      ] as const
+                    ).map((f) => {
+                      const act = filtroEstadoExequial === f.id && !soloPendientesCompletar;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => {
+                            setFiltroEstadoExequial(f.id);
+                            setSoloPendientesCompletar(false);
+                          }}
+                          style={{
+                            padding: "6px 12px",
+                            borderRadius: "999px",
+                            border: act
+                              ? "1.5px solid #1F1C19"
+                              : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                            background: act ? "#1F1C19" : "var(--cf-ffffff, #FFFFFF)",
+                            color: act ? "#FFFFFF" : "var(--ct-57524c, #57524C)",
+                            fontSize: "0.76rem",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                        >
+                          {f.label}
+                        </button>
+                      );
+                    })}
+                    {totalPendientesCompletar > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSoloPendientesCompletar((prev) => !prev)}
+                        title="Filtrar entregas con datos pendientes de completar"
+                        aria-label="Por completar"
+                        style={{
+                          padding: "6px 12px",
+                          borderRadius: "999px",
+                          border: soloPendientesCompletar ? "1px solid #92400E" : "1px solid #F59E0B",
+                          background: soloPendientesCompletar ? "#92400E" : "#FEF3C7",
+                          color: soloPendientesCompletar ? "#FFFFFF" : "#92400E",
+                          fontSize: "0.76rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Por completar ({totalPendientesCompletar})
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             <DataGrid
               columnas={columnasOrdenesOt}
-              filas={
-                soloPendientesCompletar
-                  ? entregasExequiales.filter(
-                      (e) => e.estado !== "ANULADA" && entregaTieneDatosPendientes(e)
-                    )
-                  : entregasExequiales
-              }
+              filas={entregasExequiales.filter((e) => {
+                if (e.estado === "ANULADA") return false;
+                if (soloPendientesCompletar) {
+                  return entregaTieneDatosPendientes(e);
+                }
+                const st = resolverEstadoOperativoEntregaExequial(e);
+                if (filtroEstadoExequial === "PENDIENTE") return st === "PENDIENTE";
+                if (filtroEstadoExequial === "ENTREGADO") return st === "ENTREGADO";
+                if (filtroEstadoExequial === "CONFIRMADO") {
+                  return st === "CONFIRMADO" || st === "EN_INFORME";
+                }
+                return true;
+              })}
               idFila={(r) => r.id}
               nombreExportacion={`ordenes-exequiales-${negNorm}`}
             />
@@ -4100,7 +4571,8 @@ export function ConsolaConfirmacionEntregas({
             <DataGrid
               columnas={columnasOrdenesOt}
               filas={tablero.entregas.filter((e) => {
-                if (e.estado === "PROGRAMADA" || e.estado === "ANULADA") return false;
+                if (e.estado === "ANULADA") return false;
+                if (resolverEstadoOperativoEntregaExequial(e) === "PENDIENTE") return false;
                 if (soloPendientesCompletar) {
                   return e.tipoOrigen === "ORDEN_TRABAJO_CONVENIO" && entregaTieneDatosPendientes(e);
                 }
@@ -4170,9 +4642,74 @@ export function ConsolaConfirmacionEntregas({
               overflowY: "auto",
             }}
           >
-            <h3 style={{ margin: 0, fontSize: "1.02rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
-              Editar Registro de Servicio ({entregaEditando.codigoOt})
-            </h3>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "8px",
+                flexWrap: "wrap",
+              }}
+            >
+              <h3 style={{ margin: 0, fontSize: "1.02rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
+                Ver / Editar Entrega ({entregaEditando.codigoOt})
+              </h3>
+              {(() => {
+                const stModal = resolverEstadoOperativoEntregaExequial(entregaEditando);
+                const etqSt =
+                  stModal === "EN_INFORME"
+                    ? "En Informe"
+                    : stModal === "CONFIRMADO"
+                      ? "Confirmado"
+                      : stModal === "ENTREGADO"
+                        ? "Entregado"
+                        : "Pendiente";
+                return (
+                  <span
+                    style={{
+                      padding: "3px 9px",
+                      borderRadius: "999px",
+                      fontSize: "0.73rem",
+                      fontWeight: 800,
+                      background:
+                        stModal === "CONFIRMADO" || stModal === "EN_INFORME"
+                          ? "#EEF5F0"
+                          : stModal === "ENTREGADO"
+                            ? "#F0F9FF"
+                            : "#FAF6EE",
+                      color:
+                        stModal === "CONFIRMADO" || stModal === "EN_INFORME"
+                          ? "#2F4737"
+                          : stModal === "ENTREGADO"
+                            ? "#0369A1"
+                            : "#8F6A2E",
+                    }}
+                  >
+                    {etqSt}
+                  </span>
+                );
+              })()}
+            </div>
+
+            {entregaEditando.confirmadoOperador && entregaEditando.ultimoInformeCorreoEn && (
+              <div
+                style={{
+                  padding: "8px 11px",
+                  borderRadius: "9px",
+                  background: "#EEF5F0",
+                  border: "1px solid #CEDDD3",
+                  color: "#2F4737",
+                  fontSize: "0.75rem",
+                  lineHeight: 1.4,
+                }}
+              >
+                <Mail size={13} style={{ display: "inline", verticalAlign: "middle", marginRight: "5px" }} />
+                Informe enviado a <strong>{entregaEditando.ultimoInformeCorreoPara || "Tinkay"}</strong> el{" "}
+                {new Date(entregaEditando.ultimoInformeCorreoEn).toLocaleString("es-EC")} (
+                {entregaEditando.totalEnviosCorreoInforme || 1} envío(s)). Al guardar cambios se
+                reenviará automáticamente el correo actualizado.
+              </div>
+            )}
 
             <div>
               <label
@@ -4280,6 +4817,7 @@ export function ConsolaConfirmacionEntregas({
                 ["entregadorNombre", "Responsable de Entrega (Colaborador)", "Ingresar nombre de quien entregó"],
                 ["facturaReferencia", "Factura o Comprobante de Pago", "Opcional"],
                 ["documentosAdjuntos", "Documentos Adjuntos", "Opcional"],
+                ["observaciones", "Observaciones", "Nota breve de entrega o edición"],
               ] as const
             ).map(([campo, etq, ph]) => (
               <div key={campo}>
@@ -4353,122 +4891,402 @@ export function ConsolaConfirmacionEntregas({
               />
             </div>
 
-            <div
-              style={{
-                padding: "12px",
-                borderRadius: "10px",
-                background: "var(--cf-f8f7f4, #F8F7F4)",
-                border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-                display: "flex",
-                flexDirection: "column",
-                gap: "8px",
-              }}
-            >
-              <label
-                style={{
-                  display: "block",
-                  fontSize: "0.76rem",
-                  fontWeight: 700,
-                  color: "var(--ct-57524c, #57524C)",
-                }}
-              >
-                Fotografía de Confirmación (Informe / Evidencia Permanente)
-              </label>
-              {entregaEditando.fotoUrl && (
-                <img
-                  src={entregaEditando.fotoUrl}
-                  alt="Foto confirmación"
-                  style={{
-                    width: "100%",
-                    maxHeight: "190px",
-                    objectFit: "cover",
-                    borderRadius: "8px",
-                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                  }}
-                />
-              )}
-              <label
-                style={{
-                  alignSelf: "flex-start",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "6px",
-                  padding: "7px 12px",
-                  borderRadius: "8px",
-                  border: "1px solid #2F4737",
-                  background: "var(--cf-f2f6f3, #F2F6F3)",
-                  color: "var(--ct-2b4a36, #2B4A36)",
-                  fontSize: "0.78rem",
-                  fontWeight: 700,
-                  cursor: subiendoFotoEdicion ? "wait" : "pointer",
-                }}
-              >
-                {subiendoFotoEdicion ? <Loader2 size={14} /> : <Camera size={14} />}
-                <span>
-                  {subiendoFotoEdicion
-                    ? "Almacenando foto..."
-                    : entregaEditando.fotoUrl
-                      ? "Reemplazar Foto"
-                      : "Adjuntar Foto"}
-                </span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  disabled={subiendoFotoEdicion}
-                  onChange={(ev) => void handleSubirFotoEnModalEdicion(ev)}
-                  style={{ display: "none" }}
-                />
-              </label>
-            </div>
+            {(() => {
+              const imgsModal = normalizarImagenesEvidenciaEntrega(entregaEditando);
+              const valConf = validarRequisitosConfirmacionExequial(entregaEditando);
+              return (
+                <>
+                  <div
+                    style={{
+                      padding: "12px",
+                      borderRadius: "10px",
+                      background: "var(--cf-f8f7f4, #F8F7F4)",
+                      border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "10px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <label
+                        style={{
+                          fontSize: "0.76rem",
+                          fontWeight: 800,
+                          color: "var(--ct-57524c, #57524C)",
+                        }}
+                      >
+                        Imágenes Cargadas ({imgsModal.length})
+                      </label>
+                      {imgsModal.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={compartiendoWhatsapp}
+                          onClick={() =>
+                            void handleCompartirWhatsapp({
+                              imagenes: imgsModal.map((img, idx) => ({
+                                origen: img.url,
+                                urlPublica: img.url,
+                                nombreArchivo: `${entregaEditando.codigoOt}-${img.tipo.toLowerCase()}-${idx + 1}.jpg`,
+                                etiqueta: img.etiqueta,
+                              })),
+                              textoResumen: construirResumenWhatsapp({
+                                codigoOt: entregaEditando.codigoOt,
+                                sala: entregaEditando.salaServicio,
+                                servicio: entregaEditando.descripcionServicio,
+                                fallecido: entregaEditando.fallecidoDestinatario,
+                                ubicacion:
+                                  entregaEditando.ubicacionNombre ||
+                                  entregaEditando.direccionGps ||
+                                  undefined,
+                                lat: entregaEditando.latitud,
+                                lng: entregaEditando.longitud,
+                              }),
+                            })
+                          }
+                          title="Reenviar imágenes original y georreferenciada por WhatsApp"
+                          aria-label="WhatsApp"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "5px",
+                            padding: "5px 10px",
+                            borderRadius: "8px",
+                            border: "none",
+                            background: "#2F4737",
+                            color: "#FFFFFF",
+                            fontSize: "0.74rem",
+                            fontWeight: 700,
+                            cursor: compartiendoWhatsapp ? "wait" : "pointer",
+                          }}
+                        >
+                          <MessageCircle size={13} />
+                          <span>WhatsApp ({imgsModal.length})</span>
+                        </button>
+                      )}
+                    </div>
 
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "flex-end",
-                gap: "8px",
-                paddingTop: "8px",
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setEntregaEditando(null)}
-                title="Cancelar edición"
-                aria-label="Cancelar"
-                style={{
-                  padding: "9px 14px",
-                  borderRadius: "9px",
-                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                  background: "var(--cf-ffffff, #FFFFFF)",
-                  fontSize: "0.82rem",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={guardandoEdicion}
-                title="Guardar cambios en la entrega"
-                aria-label="Guardar cambios"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "6px",
-                  padding: "9px 16px",
-                  borderRadius: "9px",
-                  border: "none",
-                  background: "#2F4737",
-                  color: "#FFFFFF",
-                  fontSize: "0.82rem",
-                  fontWeight: 700,
-                  cursor: guardandoEdicion ? "wait" : "pointer",
-                }}
-              >
-                {guardandoEdicion ? <Loader2 size={14} /> : <Save size={14} />}
-                <span>Guardar</span>
-              </button>
-            </div>
+                    {imgsModal.length === 0 ? (
+                      <span style={{ fontSize: "0.76rem", color: "#8A2E2E" }}>
+                        No hay fotografías adjuntas aún. Agrega al menos una imagen.
+                      </span>
+                    ) : (
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                          gap: "10px",
+                        }}
+                      >
+                        {imgsModal.map((img, idx) => (
+                          <div
+                            key={`${img.id}-${idx}`}
+                            style={{
+                              background: "#FFFFFF",
+                              border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                              borderRadius: "10px",
+                              padding: "8px",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: "6px",
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                gap: "6px",
+                              }}
+                            >
+                              <strong style={{ fontSize: "0.72rem", color: "#2F4737" }}>
+                                {img.etiqueta || img.tipo}
+                              </strong>
+                              <span style={{ fontSize: "0.66rem", color: "#847D74" }}>
+                                {img.tipo}
+                              </span>
+                            </div>
+
+                            <a href={img.url} target="_blank" rel="noreferrer">
+                              <img
+                                src={img.url}
+                                alt={img.etiqueta}
+                                style={{
+                                  width: "100%",
+                                  height: "135px",
+                                  objectFit: "cover",
+                                  borderRadius: "7px",
+                                  border: "1px solid #E6E2DA",
+                                }}
+                              />
+                            </a>
+
+                            <div style={{ display: "flex", gap: "5px", flexWrap: "wrap" }}>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void descargarImagenDesdeOrigen(
+                                    img.url,
+                                    `${entregaEditando.codigoOt}-${img.tipo.toLowerCase()}-${idx + 1}.jpg`
+                                  )
+                                }
+                                title="Descargar imagen"
+                                aria-label="Descargar"
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "4px",
+                                  padding: "4px 8px",
+                                  borderRadius: "6px",
+                                  border: "1px solid #D5CFC4",
+                                  background: "#FFFFFF",
+                                  color: "#1F1C19",
+                                  fontSize: "0.7rem",
+                                  fontWeight: 700,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                <Download size={11} />
+                                <span>Descargar</span>
+                              </button>
+
+                              <label
+                                title="Reemplazar esta fotografía"
+                                aria-label="Reemplazar"
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "4px",
+                                  padding: "4px 8px",
+                                  borderRadius: "6px",
+                                  border: "1px solid #CEDDD3",
+                                  background: "#F2F6F3",
+                                  color: "#2B4A36",
+                                  fontSize: "0.7rem",
+                                  fontWeight: 700,
+                                  cursor: subiendoFotoEdicion ? "wait" : "pointer",
+                                }}
+                              >
+                                <RefreshCw size={11} />
+                                <span>Reemplazar</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  disabled={subiendoFotoEdicion}
+                                  onChange={(ev) => void handleReemplazarImagenEnModal(img, ev)}
+                                  style={{ display: "none" }}
+                                />
+                              </label>
+
+                              <button
+                                type="button"
+                                onClick={() => handleQuitarImagenEnModal(img)}
+                                title="Quitar imagen de esta orden"
+                                aria-label="Quitar"
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "4px",
+                                  padding: "4px 7px",
+                                  borderRadius: "6px",
+                                  border: "1px solid #E5CACA",
+                                  background: "#FAF2F2",
+                                  color: "#8A2E2E",
+                                  fontSize: "0.7rem",
+                                  fontWeight: 700,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                <Trash2 size={11} />
+                                <span>Quitar</span>
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "10px",
+                        flexWrap: "wrap",
+                        paddingTop: "4px",
+                      }}
+                    >
+                      <label
+                        title="Agregar nueva fotografía (original y opcionalmente con GPS)"
+                        aria-label="Agregar Foto"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          padding: "7px 12px",
+                          borderRadius: "8px",
+                          border: "1px solid #2F4737",
+                          background: "var(--cf-f2f6f3, #F2F6F3)",
+                          color: "var(--ct-2b4a36, #2B4A36)",
+                          fontSize: "0.78rem",
+                          fontWeight: 700,
+                          cursor: subiendoFotoEdicion ? "wait" : "pointer",
+                        }}
+                      >
+                        {subiendoFotoEdicion ? <Loader2 size={14} /> : <Plus size={14} />}
+                        <span>{subiendoFotoEdicion ? "Subiendo..." : "Agregar Foto"}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={subiendoFotoEdicion}
+                          onChange={(ev) => void handleAgregarFotoEnModal(ev)}
+                          style={{ display: "none" }}
+                        />
+                      </label>
+
+                      <label
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          fontSize: "0.73rem",
+                          color: "#57524C",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={estamparAlAgregarEnModal}
+                          onChange={(e) => setEstamparAlAgregarEnModal(e.target.checked)}
+                        />
+                        <span>Estampar sello GPS al agregar</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  {entregaEditando.tipoOrigen === "ORDEN_TRABAJO_CONVENIO" &&
+                    !entregaEditando.confirmadoOperador &&
+                    !valConf.listaParaConfirmar && (
+                      <div
+                        style={{
+                          padding: "8px 11px",
+                          borderRadius: "9px",
+                          background: "#FEF3C7",
+                          border: "1px solid #F59E0B",
+                          color: "#92400E",
+                          fontSize: "0.75rem",
+                          fontWeight: 600,
+                        }}
+                      >
+                        Para confirmar y enviar informe falta: {valConf.faltantes.join(" · ")}
+                      </div>
+                    )}
+
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "flex-end",
+                      gap: "8px",
+                      flexWrap: "wrap",
+                      paddingTop: "8px",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setEntregaEditando(null)}
+                      title="Cancelar edición"
+                      aria-label="Cancelar"
+                      style={{
+                        padding: "9px 14px",
+                        borderRadius: "9px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: "var(--cf-ffffff, #FFFFFF)",
+                        fontSize: "0.82rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Cancelar
+                    </button>
+
+                    <button
+                      type="submit"
+                      disabled={guardandoEdicion || confirmandoOrdenModal}
+                      title={
+                        entregaEditando.confirmadoOperador
+                          ? "Guardar cambios y reenviar informe PDF por correo"
+                          : "Guardar cambios en la orden"
+                      }
+                      aria-label={
+                        entregaEditando.confirmadoOperador ? "Guardar y Reenviar" : "Guardar"
+                      }
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "9px 15px",
+                        borderRadius: "9px",
+                        border: entregaEditando.confirmadoOperador ? "none" : "1px solid #2F4737",
+                        background: entregaEditando.confirmadoOperador ? "#1F1C19" : "#FFFFFF",
+                        color: entregaEditando.confirmadoOperador ? "#FFFFFF" : "#2F4737",
+                        fontSize: "0.82rem",
+                        fontWeight: 700,
+                        cursor: guardandoEdicion || confirmandoOrdenModal ? "wait" : "pointer",
+                      }}
+                    >
+                      {guardandoEdicion ? <Loader2 size={14} /> : <Save size={14} />}
+                      <span>
+                        {entregaEditando.confirmadoOperador
+                          ? "Guardar y Reenviar"
+                          : "Guardar"}
+                      </span>
+                    </button>
+
+                    {entregaEditando.tipoOrigen === "ORDEN_TRABAJO_CONVENIO" &&
+                      !entregaEditando.confirmadoOperador && (
+                        <button
+                          type="button"
+                          disabled={
+                            guardandoEdicion ||
+                            confirmandoOrdenModal ||
+                            !valConf.listaParaConfirmar
+                          }
+                          onClick={() => void guardarEdicionEntrega({ confirmarOrden: true })}
+                          title="Confirmar orden completa, generar informe PDF y enviar por correo a Tinkay"
+                          aria-label="Confirmar Orden"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            padding: "9px 16px",
+                            borderRadius: "9px",
+                            border: "none",
+                            background: valConf.listaParaConfirmar ? "#2F4737" : "#D5CFC4",
+                            color: "#FFFFFF",
+                            fontSize: "0.82rem",
+                            fontWeight: 700,
+                            cursor: confirmandoOrdenModal
+                              ? "wait"
+                              : valConf.listaParaConfirmar
+                                ? "pointer"
+                                : "not-allowed",
+                          }}
+                        >
+                          {confirmandoOrdenModal ? <Loader2 size={14} /> : <Mail size={14} />}
+                          <span>Confirmar Orden</span>
+                        </button>
+                      )}
+                  </div>
+                </>
+              );
+            })()}
           </form>
         </div>
       )}

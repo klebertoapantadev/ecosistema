@@ -4,14 +4,20 @@ import { revalidatePath } from "next/cache";
 import {
   COLORES_ROSAS_ESTANDAR,
   DATOS_PROVEEDOR_TINKAY_DEFECTO,
+  RESPONSABLE_ENTREGA_POR_ASIGNAR,
   combinarUsosConInferidos,
+  construirIsoFechaEcuador,
   esNombreFallecidoPendiente,
   extraerConteoJsonDesdeRespuestaAria,
   inferirClasificacionPedido,
   inferirUsosEntregaInmediata,
   normalizarConfigTvTaller,
   normalizarFranjaHorariaTienda,
+  normalizarImagenesEvidenciaEntrega,
+  obtenerFechaHoraLocalEcuadorInput,
   obtenerFechaHoyEcuadorYmd,
+  obtenerFechaYmdEcuador,
+  resolverSalaExequialEfectiva,
   type ArregloEntregaInmediata,
   type ClasificacionOperativaPedido,
   type ConfiguracionTvTaller,
@@ -25,6 +31,7 @@ import {
   type EstadoOrdenTaller,
   type EstadoPedidoConfig,
   type FotoConteoBonches,
+  type ImagenEvidenciaEntrega,
   esEstadoVisibleEnTaller,
   type InformeQuincenalEntregas,
   type ItemOrdenTaller,
@@ -1486,6 +1493,100 @@ export async function obtenerTableroEntregasAction(
               },
             ];
 
+      let entregasEnriquecidas: RegistroEntregaEvidencia[] = Array.isArray(data.entregas)
+        ? data.entregas
+        : [];
+
+      // Enriquecer con ent_detalle_entrega vía RLS para retrocompatibilidad inmediata
+      if (entregasEnriquecidas.length > 0) {
+        try {
+          const ids = entregasEnriquecidas
+            .map((e) => e.id)
+            .filter((id) => Boolean(id && /^[0-9a-f-]{36}$/i.test(id)));
+          if (ids.length > 0) {
+            const { data: filasDetalle } = await esquema
+              .from("com_entrega_evidencia")
+              .select("ent_id, ent_detalle_entrega, ent_foto_url, ent_estado, ent_hora_solicitada")
+              .eq("ent_negocio", neg)
+              .in("ent_id", ids);
+
+            if (Array.isArray(filasDetalle) && filasDetalle.length > 0) {
+              const mapaDetalle = new Map<string, any>();
+              for (const row of filasDetalle) {
+                if (row?.ent_id) mapaDetalle.set(String(row.ent_id), row);
+              }
+              entregasEnriquecidas = entregasEnriquecidas.map((ent) => {
+                const row = mapaDetalle.get(ent.id);
+                if (!row) return ent;
+                const det =
+                  row.ent_detalle_entrega && typeof row.ent_detalle_entrega === "object"
+                    ? (row.ent_detalle_entrega as Record<string, any>)
+                    : {};
+                const fotoOrig =
+                  ent.fotoOriginalUrl ||
+                  (typeof det.foto_original_url === "string" && det.foto_original_url.trim()
+                    ? det.foto_original_url.trim()
+                    : null);
+                const imgs =
+                  Array.isArray(ent.imagenesEvidencia) && ent.imagenesEvidencia.length > 0
+                    ? ent.imagenesEvidencia
+                    : Array.isArray(det.imagenes_evidencia)
+                      ? (det.imagenes_evidencia as ImagenEvidenciaEntrega[])
+                      : undefined;
+                const tieneFoto = Boolean(
+                  (ent.fotoUrl || row.ent_foto_url || fotoOrig || "").trim() ||
+                    (imgs && imgs.length > 0)
+                );
+                const estadoNormalizado =
+                  ent.estado === "PROGRAMADA" && tieneFoto
+                    ? ("ENTREGADA_PENDIENTE_INFORME" as const)
+                    : ent.estado;
+
+                return {
+                  ...ent,
+                  fotoUrl: ent.fotoUrl ?? row.ent_foto_url ?? null,
+                  fotoOriginalUrl: fotoOrig,
+                  imagenesEvidencia: imgs,
+                  horaSolicitada:
+                    ent.horaSolicitada ||
+                    row.ent_hora_solicitada ||
+                    (typeof det.hora_solicitada === "string" ? det.hora_solicitada : null),
+                  confirmadoOperador:
+                    typeof ent.confirmadoOperador === "boolean"
+                      ? ent.confirmadoOperador
+                      : Boolean(det.confirmado_operador),
+                  confirmadoEn:
+                    ent.confirmadoEn ||
+                    (typeof det.confirmado_en === "string" ? det.confirmado_en : null),
+                  confirmadoPorNombre:
+                    ent.confirmadoPorNombre ||
+                    (typeof det.confirmado_por_nombre === "string"
+                      ? det.confirmado_por_nombre
+                      : null),
+                  ultimoInformeCorreoEn:
+                    ent.ultimoInformeCorreoEn ||
+                    (typeof det.ultimo_informe_correo_en === "string"
+                      ? det.ultimo_informe_correo_en
+                      : null),
+                  ultimoInformeCorreoPara:
+                    ent.ultimoInformeCorreoPara ||
+                    (typeof det.ultimo_informe_correo_para === "string"
+                      ? det.ultimo_informe_correo_para
+                      : null),
+                  totalEnviosCorreoInforme:
+                    typeof ent.totalEnviosCorreoInforme === "number"
+                      ? ent.totalEnviosCorreoInforme
+                      : Number(det.total_envios_correo_informe || 0),
+                  estado: estadoNormalizado,
+                };
+              });
+            }
+          }
+        } catch {
+          // Continuar con los datos del RPC si el enriquecimiento falla
+        }
+      }
+
       return {
         ok: true,
         datos: {
@@ -1495,7 +1596,7 @@ export async function obtenerTableroEntregasAction(
           esAdminOperador: Boolean(data.esAdminOperador),
           esSubcontratado: Boolean(data.esSubcontratado),
           convenios,
-          entregas: Array.isArray(data.entregas) ? data.entregas : [],
+          entregas: entregasEnriquecidas,
           informes: Array.isArray(data.informes) ? data.informes : [],
           pedidosPendientesTienda: Array.isArray(data.pedidosPendientesTienda)
             ? data.pedidosPendientesTienda
@@ -1560,6 +1661,7 @@ export async function registrarOSincronizarEntregaAction(entrada: {
   capturadoEn?: string;
   descripcionServicio: string;
   salaServicio?: string;
+  horaSolicitada?: string;
   ubicacionNombre?: string;
   coordinadorNombre?: string;
   recursosUtilizados?: string;
@@ -1568,6 +1670,8 @@ export async function registrarOSincronizarEntregaAction(entrada: {
   precisionMetros?: number | null;
   direccionGps?: string | null;
   fotoUrl?: string | null;
+  fotoOriginalUrl?: string | null;
+  imagenesEvidencia?: ImagenEvidenciaEntrega[];
   mapaUrl?: string | null;
   facturaReferencia?: string | null;
   documentosAdjuntos?: string | null;
@@ -1581,6 +1685,14 @@ export async function registrarOSincronizarEntregaAction(entrada: {
     const { crearClienteServidor } = await import("@eco/supabase/servidor");
     const supabase = await crearClienteServidor();
     const esquema = supabase.schema("comun_comercio") as any;
+
+    const detalleExtraPayload: Record<string, any> = {};
+    if (entrada.salaServicio) detalleExtraPayload.sala_servicio = entrada.salaServicio;
+    if (entrada.horaSolicitada) detalleExtraPayload.hora_solicitada = entrada.horaSolicitada;
+    if (entrada.fotoOriginalUrl) detalleExtraPayload.foto_original_url = entrada.fotoOriginalUrl;
+    if (Array.isArray(entrada.imagenesEvidencia) && entrada.imagenesEvidencia.length > 0) {
+      detalleExtraPayload.imagenes_evidencia = entrada.imagenesEvidencia;
+    }
 
     const { data, error } = await esquema.rpc("com_fn_registrar_o_sincronizar_entrega", {
       p_negocio: neg,
@@ -1606,10 +1718,10 @@ export async function registrarOSincronizarEntregaAction(entrada: {
         capturadoEn: entrada.capturadoEn,
         descripcionServicio: entrada.descripcionServicio,
         salaServicio: entrada.salaServicio ?? "",
+        horaSolicitada: entrada.horaSolicitada ?? "",
         ubicacionNombre: entrada.ubicacionNombre ?? "",
-        detalleExtra: entrada.salaServicio
-          ? { sala_servicio: entrada.salaServicio }
-          : undefined,
+        detalleExtra:
+          Object.keys(detalleExtraPayload).length > 0 ? detalleExtraPayload : undefined,
         coordinadorNombre: entrada.coordinadorNombre,
         recursosUtilizados: entrada.recursosUtilizados,
         latitud: entrada.latitud != null ? String(entrada.latitud) : null,
@@ -1618,6 +1730,8 @@ export async function registrarOSincronizarEntregaAction(entrada: {
           entrada.precisionMetros != null ? String(entrada.precisionMetros) : null,
         direccionGps: entrada.direccionGps,
         fotoUrl: entrada.fotoUrl,
+        fotoOriginalUrl: entrada.fotoOriginalUrl ?? null,
+        imagenesEvidencia: entrada.imagenesEvidencia ?? undefined,
         mapaUrl: entrada.mapaUrl,
         facturaReferencia: entrada.facturaReferencia,
         documentosAdjuntos: entrada.documentosAdjuntos,
@@ -1630,6 +1744,65 @@ export async function registrarOSincronizarEntregaAction(entrada: {
       return { ok: false, error: String(data?.error || "No se pudo registrar la entrega") };
     }
 
+    const entregaIdGuardada = String(data.entregaId);
+
+    // Respaldo RLS inmediato para foto original, galería, hora solicitada y estado ENTREGADO
+    if (
+      entregaIdGuardada &&
+      /^[0-9a-f-]{36}$/i.test(entregaIdGuardada) &&
+      (entrada.fotoOriginalUrl ||
+        entrada.fotoUrl ||
+        (entrada.imagenesEvidencia && entrada.imagenesEvidencia.length > 0) ||
+        entrada.horaSolicitada)
+    ) {
+      try {
+        const { data: actual } = await esquema
+          .from("com_entrega_evidencia")
+          .select("ent_detalle_entrega, ent_estado, ent_foto_url")
+          .eq("ent_id", entregaIdGuardada)
+          .eq("ent_negocio", neg)
+          .maybeSingle();
+
+        const detPrev =
+          actual?.ent_detalle_entrega && typeof actual.ent_detalle_entrega === "object"
+            ? (actual.ent_detalle_entrega as Record<string, any>)
+            : {};
+
+        const imgsNormalizadas = normalizarImagenesEvidenciaEntrega({
+          fotoUrl: entrada.fotoUrl ?? actual?.ent_foto_url ?? null,
+          fotoOriginalUrl: entrada.fotoOriginalUrl ?? null,
+          imagenesEvidencia: entrada.imagenesEvidencia,
+        });
+
+        const detNuevo: Record<string, any> = {
+          ...detPrev,
+          ...(entrada.salaServicio ? { sala_servicio: entrada.salaServicio } : {}),
+          ...(entrada.horaSolicitada ? { hora_solicitada: entrada.horaSolicitada } : {}),
+          ...(entrada.fotoOriginalUrl ? { foto_original_url: entrada.fotoOriginalUrl } : {}),
+          ...(imgsNormalizadas.length > 0 ? { imagenes_evidencia: imgsNormalizadas } : {}),
+        };
+
+        const patch: Record<string, any> = {
+          ent_detalle_entrega: detNuevo,
+          ent_actualizado_en: new Date().toISOString(),
+        };
+        if (entrada.horaSolicitada) {
+          patch.ent_hora_solicitada = entrada.horaSolicitada;
+        }
+        if (imgsNormalizadas.length > 0 && actual?.ent_estado === "PROGRAMADA") {
+          patch.ent_estado = "ENTREGADA_PENDIENTE_INFORME";
+        }
+
+        await esquema
+          .from("com_entrega_evidencia")
+          .update(patch)
+          .eq("ent_id", entregaIdGuardada)
+          .eq("ent_negocio", neg);
+      } catch {
+        // No bloquear si el RPC ya persistió todo
+      }
+    }
+
     if (!entrada.soloProgramarOt) {
       const { despacharPushCambioEstadoPedidoTodosLosRoles } = await import(
         "./notificaciones-pedidos-push"
@@ -1637,7 +1810,7 @@ export async function registrarOSincronizarEntregaAction(entrada: {
       await despacharPushCambioEstadoPedidoTodosLosRoles({
         supabase,
         negocio: neg,
-        pedidoId: entrada.proformaId || String(data.entregaId),
+        pedidoId: entrada.proformaId || entregaIdGuardada,
         codigoOrden: String(data.codigoOt || "PEDIDO"),
         nuevoEstado: "ENTREGADO",
         etiquetaEstado: "Entregado (GPS)",
@@ -1648,7 +1821,7 @@ export async function registrarOSincronizarEntregaAction(entrada: {
     revalidarRutasTienda(neg);
     return {
       ok: true,
-      entregaId: String(data.entregaId),
+      entregaId: entregaIdGuardada,
       codigoOt: String(data.codigoOt || "OT"),
       estado: String(data.estado || "ENTREGADA_PENDIENTE_INFORME"),
     };
@@ -1656,6 +1829,253 @@ export async function registrarOSincronizarEntregaAction(entrada: {
     return {
       ok: false,
       error: err instanceof Error ? err.message : "Error inesperado al sincronizar entrega",
+    };
+  }
+}
+
+function escaparHtmlCorreoExequial(texto?: string | null): string {
+  return String(texto || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+async function enviarCorreoInformeIndividualExequial(params: {
+  supabase: any;
+  negocio: string;
+  entregaId: string;
+  esActualizacion: boolean;
+}): Promise<{ ok: true; destino: string } | { ok: false; error: string }> {
+  try {
+    const esquemaCom = params.supabase.schema("comun_comercio") as any;
+    const esquemaCfg = params.supabase.schema("comun_configuracion") as any;
+
+    const { data: row, error: errRow } = await esquemaCom
+      .from("com_entrega_evidencia")
+      .select("*")
+      .eq("ent_id", params.entregaId)
+      .eq("ent_negocio", params.negocio)
+      .maybeSingle();
+
+    if (errRow || !row) {
+      return {
+        ok: false,
+        error: errRow?.message || "No se encontró la entrega para generar el informe.",
+      };
+    }
+
+    const { data: convenio } = await esquemaCom
+      .from("com_convenio_entrega")
+      .select("cve_datos_proveedor")
+      .eq("cve_negocio", params.negocio)
+      .is("cve_eliminado_en", null)
+      .order("cve_secuencial", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+
+    const { data: cfgNeg } = await esquemaCfg
+      .from("cfg_negocio")
+      .select("cfg_detalle_configuracion")
+      .eq("cfg_negocio", params.negocio)
+      .maybeSingle();
+
+    const datosProveedor: DatosProveedorInformeIess = {
+      ...DATOS_PROVEEDOR_TINKAY_DEFECTO,
+      ...(convenio?.cve_datos_proveedor && typeof convenio.cve_datos_proveedor === "object"
+        ? convenio.cve_datos_proveedor
+        : {}),
+    };
+
+    const detCfg =
+      cfgNeg?.cfg_detalle_configuracion && typeof cfgNeg.cfg_detalle_configuracion === "object"
+        ? (cfgNeg.cfg_detalle_configuracion as Record<string, any>)
+        : {};
+
+    const correoDestino = String(
+      (typeof detCfg.correoNotificaciones === "string" && detCfg.correoNotificaciones.trim()) ||
+        datosProveedor.correoElectronico ||
+        DATOS_PROVEEDOR_TINKAY_DEFECTO.correoElectronico ||
+        "tinkay.uio@gmail.com"
+    )
+      .trim()
+      .toLowerCase();
+
+    const detEnt =
+      row.ent_detalle_entrega && typeof row.ent_detalle_entrega === "object"
+        ? (row.ent_detalle_entrega as Record<string, any>)
+        : {};
+
+    const codigoOt = String(
+      row.ent_codigo_ot || `OT-${String(row.ent_secuencial || 0).padStart(4, "0")}`
+    );
+    const salaEfectiva = resolverSalaExequialEfectiva(
+      row.ent_sala_servicio || detEnt.sala_servicio
+    );
+    const fechaYmd = obtenerFechaYmdEcuador(row.ent_fecha_servicio) || obtenerFechaHoyEcuadorYmd();
+    const fechaHoraLegible = obtenerFechaHoraLocalEcuadorInput(row.ent_fecha_servicio).replace(
+      "T",
+      " "
+    );
+
+    const imagenesLista = normalizarImagenesEvidenciaEntrega({
+      fotoUrl: row.ent_foto_url || null,
+      fotoOriginalUrl:
+        typeof detEnt.foto_original_url === "string" ? detEnt.foto_original_url : null,
+      imagenesEvidencia: Array.isArray(detEnt.imagenes_evidencia)
+        ? (detEnt.imagenes_evidencia as ImagenEvidenciaEntrega[])
+        : [],
+    });
+
+    const fotoPrincipalParaPdf =
+      row.ent_foto_url ||
+      imagenesLista.find((x) => x.tipo === "GPS")?.url ||
+      imagenesLista[0]?.url ||
+      null;
+
+    const registroParaPdf: RegistroEntregaEvidencia = {
+      id: String(row.ent_id),
+      uuidCliente: String(row.ent_uuid_cliente || row.ent_id),
+      codigoOt,
+      tipoOrigen: row.ent_tipo_origen || "ORDEN_TRABAJO_CONVENIO",
+      entregadorNombre: String(row.ent_entregador_nombre || RESPONSABLE_ENTREGA_POR_ASIGNAR),
+      fallecidoDestinatario: String(row.ent_fallecido_destinatario || ""),
+      fechaServicio: String(row.ent_fecha_servicio || new Date().toISOString()),
+      capturadoEn: String(
+        row.ent_capturado_en || row.ent_fecha_servicio || new Date().toISOString()
+      ),
+      descripcionServicio: String(row.ent_descripcion_servicio || "Set condolencias (3 arreglos)"),
+      salaServicio: salaEfectiva,
+      ubicacionNombre: String(row.ent_ubicacion_nombre || "Exequiales del IESS"),
+      coordinadorNombre: row.ent_coordinador_nombre || null,
+      recursosUtilizados: row.ent_recursos_utilizados || "Flores, follaje, bases y oasis",
+      latitud: row.ent_latitud != null ? Number(row.ent_latitud) : null,
+      longitud: row.ent_longitud != null ? Number(row.ent_longitud) : null,
+      precisionMetros: row.ent_precision_metros != null ? Number(row.ent_precision_metros) : null,
+      direccionGps: row.ent_direccion_gps || null,
+      fotoUrl: fotoPrincipalParaPdf,
+      fotoOriginalUrl:
+        typeof detEnt.foto_original_url === "string" ? detEnt.foto_original_url : null,
+      imagenesEvidencia: imagenesLista,
+      mapaUrl: row.ent_mapa_url || null,
+      facturaReferencia: row.ent_factura_referencia || null,
+      documentosAdjuntos: row.ent_documentos_adjuntos || null,
+      observaciones: row.ent_observaciones || null,
+      estado: row.ent_estado || "ENTREGADA_PENDIENTE_INFORME",
+    };
+
+    const { generarPdfInformeQuincenalIess } = await import("./pdf-informe-iess");
+    const pdfBytes = await generarPdfInformeQuincenalIess({
+      numeroInforme: codigoOt,
+      fechaInforme: obtenerFechaHoyEcuadorYmd(),
+      fechaInicio: fechaYmd,
+      fechaFin: fechaYmd,
+      datosProveedor,
+      entregas: [registroParaPdf],
+      facturaGlobal: row.ent_factura_referencia || undefined,
+      documentosAdjuntosGlobal: row.ent_documentos_adjuntos || undefined,
+      incluirPortadaResumen: false,
+    });
+
+    const salaSlug = salaEfectiva
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-zA-Z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+    const nombrePdf = `Informe-Exequiales-${codigoOt}-${fechaYmd}-${salaSlug || "Sala"}.pdf`;
+
+    const prefijoAsunto = params.esActualizacion ? "[Actualizado] " : "";
+    const asunto = `${prefijoAsunto}Informe Exequiales ${codigoOt} · ${fechaYmd} · ${salaEfectiva}`;
+
+    const linksFotosHtml =
+      imagenesLista.length > 0
+        ? `<div style="margin:14px 0;padding:12px 14px;border-radius:10px;background:#F2F6F3;border:1px solid #CEDDD3;">
+            <p style="margin:0 0 8px;font-weight:700;color:#2F4737;font-size:13px;">Imágenes de evidencia (${imagenesLista.length}):</p>
+            <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.7;">
+              ${imagenesLista
+                .map(
+                  (img) =>
+                    `<li><a href="${escaparHtmlCorreoExequial(img.url)}" style="color:#2F4737;font-weight:600;">${escaparHtmlCorreoExequial(
+                      img.etiqueta ||
+                        (img.tipo === "ORIGINAL"
+                          ? "Foto Original"
+                          : img.tipo === "GPS"
+                            ? "Foto con Georreferencia"
+                            : "Foto Adicional")
+                    )}</a></li>`
+                )
+                .join("")}
+            </ul>
+          </div>`
+        : "";
+
+    const html = `<div style="font-family:Segoe UI,Arial,sans-serif;max-width:620px;margin:0 auto;color:#1F1C19;">
+      <div style="background:#2F4737;color:#FFFFFF;padding:18px 22px;border-radius:12px 12px 0 0;">
+        <p style="margin:0;font-size:12px;letter-spacing:0.06em;text-transform:uppercase;opacity:0.85;">Tinkay Floristería · Exequiales IESS</p>
+        <h2 style="margin:6px 0 0;font-size:20px;">${params.esActualizacion ? "Informe Actualizado" : "Informe de Entrega Confirmada"} · ${escaparHtmlCorreoExequial(codigoOt)}</h2>
+      </div>
+      <div style="border:1px solid #E6E2DA;border-top:none;border-radius:0 0 12px 12px;padding:18px 22px;background:#FFFFFF;">
+        <p style="margin:0 0 14px;font-size:14px;color:#3A3530;">
+          Se adjunta el informe PDF oficial correspondiente a la orden <strong>${escaparHtmlCorreoExequial(codigoOt)}</strong>${params.esActualizacion ? " con los cambios actualizados por el operador" : " confirmada con todos los datos completos"}.
+        </p>
+        <table style="width:100%;border-collapse:collapse;font-size:13.5px;margin-bottom:14px;">
+          <tr><td style="padding:6px 0;color:#6E6861;width:165px;"><strong>N.º de Orden:</strong></td><td style="padding:6px 0;">${escaparHtmlCorreoExequial(codigoOt)}</td></tr>
+          <tr><td style="padding:6px 0;color:#6E6861;"><strong>Fecha de Entrega:</strong></td><td style="padding:6px 0;">${escaparHtmlCorreoExequial(fechaHoraLegible || fechaYmd)}</td></tr>
+          <tr><td style="padding:6px 0;color:#6E6861;"><strong>Sala de Entrega:</strong></td><td style="padding:6px 0;"><strong>${escaparHtmlCorreoExequial(salaEfectiva)}</strong></td></tr>
+          <tr><td style="padding:6px 0;color:#6E6861;"><strong>Servicio:</strong></td><td style="padding:6px 0;">${escaparHtmlCorreoExequial(registroParaPdf.descripcionServicio)}</td></tr>
+          <tr><td style="padding:6px 0;color:#6E6861;"><strong>Persona Fallecida:</strong></td><td style="padding:6px 0;">${escaparHtmlCorreoExequial(registroParaPdf.fallecidoDestinatario)}</td></tr>
+          <tr><td style="padding:6px 0;color:#6E6861;"><strong>Responsable:</strong></td><td style="padding:6px 0;">${escaparHtmlCorreoExequial(registroParaPdf.entregadorNombre)}</td></tr>
+          ${registroParaPdf.coordinadorNombre ? `<tr><td style="padding:6px 0;color:#6E6861;"><strong>Coordinador:</strong></td><td style="padding:6px 0;">${escaparHtmlCorreoExequial(registroParaPdf.coordinadorNombre)}</td></tr>` : ""}
+          ${registroParaPdf.observaciones ? `<tr><td style="padding:6px 0;color:#6E6861;"><strong>Observaciones:</strong></td><td style="padding:6px 0;">${escaparHtmlCorreoExequial(registroParaPdf.observaciones)}</td></tr>` : ""}
+        </table>
+        ${linksFotosHtml}
+        <p style="margin:14px 0 0;font-size:12px;color:#847D74;">Generado automáticamente desde el Portal Operativo de Tinkay Floristería.</p>
+      </div>
+    </div>`;
+
+    const { enviarCorreo } = await import("@eco/notificaciones/enviar-correo");
+    const resCorreo = await enviarCorreo({
+      negocio: params.negocio,
+      para: correoDestino,
+      asunto,
+      html,
+      adjuntos: [
+        {
+          filename: nombrePdf,
+          content: Buffer.from(pdfBytes).toString("base64"),
+          contentType: "application/pdf",
+          encoding: "base64",
+        },
+      ],
+    });
+
+    if (!resCorreo.ok) {
+      return { ok: false, error: resCorreo.error };
+    }
+
+    const ahoraIso = new Date().toISOString();
+    const totalEnvios = Number(detEnt.total_envios_correo_informe || 0) + 1;
+    await esquemaCom
+      .from("com_entrega_evidencia")
+      .update({
+        ent_detalle_entrega: {
+          ...detEnt,
+          ultimo_informe_correo_en: ahoraIso,
+          ultimo_informe_correo_para: correoDestino,
+          total_envios_correo_informe: totalEnvios,
+        },
+        ent_actualizado_en: ahoraIso,
+      })
+      .eq("ent_id", params.entregaId)
+      .eq("ent_negocio", params.negocio);
+
+    return { ok: true, destino: correoDestino };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error ? err.message : "No se pudo generar o enviar el informe por correo.",
     };
   }
 }
@@ -1668,27 +2088,50 @@ export async function actualizarEntregaEvidenciaAction(entrada: {
     fechaServicio?: string;
     descripcionServicio?: string;
     salaServicio?: string;
+    horaSolicitada?: string;
     ubicacionNombre?: string;
     coordinadorNombre?: string;
     recursosUtilizados?: string;
     entregadorNombre?: string;
     facturaReferencia?: string;
     documentosAdjuntos?: string;
-    fotoUrl?: string;
+    observaciones?: string;
+    fotoUrl?: string | null;
+    fotoOriginalUrl?: string | null;
+    imagenesEvidencia?: ImagenEvidenciaEntrega[];
     mapaUrl?: string;
+    confirmadoOperador?: boolean;
+    confirmadoPorNombre?: string;
     anular?: boolean;
   };
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+  enviarCorreoInforme?: boolean;
+  esReenvioActualizacion?: boolean;
+}): Promise<
+  | {
+      ok: true;
+      correoEnviado?: boolean;
+      correoDestino?: string;
+      correoError?: string;
+      estadoFinal?: string;
+    }
+  | { ok: false; error: string }
+> {
   try {
     const neg = normalizarNegocio(entrada.negocio);
     const { crearClienteServidor } = await import("@eco/supabase/servidor");
     const supabase = await crearClienteServidor();
     const esquema = supabase.schema("comun_comercio") as any;
 
+    const ahoraIso = new Date().toISOString();
+    const cambiosRpc: Record<string, any> = {
+      ...entrada.cambios,
+      ...(entrada.cambios.confirmadoOperador === true ? { confirmadoEn: ahoraIso } : {}),
+    };
+
     const { data, error } = await esquema.rpc("com_fn_actualizar_entrega_evidencia", {
       p_negocio: neg,
       p_entrega_id: entrada.entregaId,
-      p_cambios: entrada.cambios,
+      p_cambios: cambiosRpc,
     });
 
     if (error) return { ok: false, error: error.message };
@@ -1696,8 +2139,146 @@ export async function actualizarEntregaEvidenciaAction(entrada: {
       return { ok: false, error: String(data?.error || "No se pudo actualizar la entrega") };
     }
 
+    let estadoFinal = String(data.estado || "");
+    let yaEstabaConfirmada = false;
+
+    try {
+      const { data: rowActual } = await esquema
+        .from("com_entrega_evidencia")
+        .select("ent_id, ent_estado, ent_foto_url, ent_orden_taller_id, ent_detalle_entrega")
+        .eq("ent_id", entrada.entregaId)
+        .eq("ent_negocio", neg)
+        .maybeSingle();
+
+      if (rowActual) {
+        const detPrev =
+          rowActual.ent_detalle_entrega && typeof rowActual.ent_detalle_entrega === "object"
+            ? (rowActual.ent_detalle_entrega as Record<string, any>)
+            : {};
+        yaEstabaConfirmada = Boolean(detPrev.confirmado_operador);
+
+        const detNuevo: Record<string, any> = { ...detPrev };
+        if (entrada.cambios.salaServicio !== undefined) {
+          detNuevo.sala_servicio = entrada.cambios.salaServicio || null;
+        }
+        if (entrada.cambios.horaSolicitada !== undefined) {
+          detNuevo.hora_solicitada = entrada.cambios.horaSolicitada || null;
+        }
+        if (entrada.cambios.fotoOriginalUrl !== undefined) {
+          detNuevo.foto_original_url = entrada.cambios.fotoOriginalUrl || null;
+        }
+        if (Array.isArray(entrada.cambios.imagenesEvidencia)) {
+          detNuevo.imagenes_evidencia = entrada.cambios.imagenesEvidencia;
+        }
+        if (typeof entrada.cambios.confirmadoOperador === "boolean") {
+          detNuevo.confirmado_operador = entrada.cambios.confirmadoOperador;
+          if (entrada.cambios.confirmadoOperador) {
+            detNuevo.confirmado_en = ahoraIso;
+            if (entrada.cambios.confirmadoPorNombre) {
+              detNuevo.confirmado_por_nombre = entrada.cambios.confirmadoPorNombre;
+            }
+          }
+        }
+
+        const imgsLista = Array.isArray(entrada.cambios.imagenesEvidencia)
+          ? entrada.cambios.imagenesEvidencia
+          : Array.isArray(detNuevo.imagenes_evidencia)
+            ? (detNuevo.imagenes_evidencia as ImagenEvidenciaEntrega[])
+            : [];
+
+        const fotoPrincipalFinal =
+          entrada.cambios.fotoUrl !== undefined
+            ? entrada.cambios.fotoUrl || null
+            : rowActual.ent_foto_url || null;
+
+        const tieneAlgunaFoto = Boolean(
+          (fotoPrincipalFinal || "").trim() ||
+            (typeof detNuevo.foto_original_url === "string" &&
+              detNuevo.foto_original_url.trim()) ||
+            imgsLista.length > 0
+        );
+
+        const patch: Record<string, any> = {
+          ent_detalle_entrega: detNuevo,
+          ent_actualizado_en: ahoraIso,
+        };
+        if (entrada.cambios.fotoUrl !== undefined) {
+          patch.ent_foto_url = fotoPrincipalFinal;
+        }
+        if (entrada.cambios.observaciones !== undefined) {
+          patch.ent_observaciones = entrada.cambios.observaciones || null;
+        }
+        if (entrada.cambios.horaSolicitada !== undefined) {
+          patch.ent_hora_solicitada = entrada.cambios.horaSolicitada || null;
+        }
+
+        if (
+          !entrada.cambios.anular &&
+          tieneAlgunaFoto &&
+          rowActual.ent_estado === "PROGRAMADA"
+        ) {
+          patch.ent_estado = "ENTREGADA_PENDIENTE_INFORME";
+          estadoFinal = "ENTREGADA_PENDIENTE_INFORME";
+          if (rowActual.ent_orden_taller_id) {
+            await invocarRpcComercio(supabase, "com_fn_actualizar_estado_taller", {
+              p_negocio: neg,
+              p_orden_id: rowActual.ent_orden_taller_id,
+              p_nuevo_estado: "ENTREGADO",
+              p_notas_taller: null,
+            }).catch(() => {});
+          }
+        } else {
+          estadoFinal = String(rowActual.ent_estado || estadoFinal);
+        }
+
+        await esquema
+          .from("com_entrega_evidencia")
+          .update(patch)
+          .eq("ent_id", entrada.entregaId)
+          .eq("ent_negocio", neg);
+      }
+    } catch {
+      // Continuar con resultado principal del RPC
+    }
+
+    const debeEnviarCorreo = Boolean(
+      !entrada.cambios.anular &&
+        (entrada.enviarCorreoInforme ||
+          entrada.cambios.confirmadoOperador === true ||
+          yaEstabaConfirmada)
+    );
+
+    let correoEnviado = false;
+    let correoDestino: string | undefined;
+    let correoError: string | undefined;
+
+    if (debeEnviarCorreo) {
+      const esAct = Boolean(
+        entrada.esReenvioActualizacion ||
+          (yaEstabaConfirmada && entrada.cambios.confirmadoOperador !== true)
+      );
+      const resMail = await enviarCorreoInformeIndividualExequial({
+        supabase,
+        negocio: neg,
+        entregaId: entrada.entregaId,
+        esActualizacion: esAct,
+      });
+      if (resMail.ok) {
+        correoEnviado = true;
+        correoDestino = resMail.destino;
+      } else {
+        correoError = resMail.error;
+      }
+    }
+
     revalidarRutasTienda(neg);
-    return { ok: true };
+    return {
+      ok: true,
+      correoEnviado,
+      correoDestino,
+      correoError,
+      estadoFinal: estadoFinal || undefined,
+    };
   } catch (err) {
     return {
       ok: false,
@@ -2347,17 +2928,6 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
       items: entrada.items,
     });
 
-    if (
-      (clasifResuelta === "EXEQUIALES" || entrada.origenTipo === "EXEQUIALES_LLAMADA") &&
-      esNombreFallecidoPendiente(entrada.destinatarioFallecido)
-    ) {
-      return {
-        ok: false,
-        error:
-          "En pedidos de Exequiales, el nombre de la Persona Fallecida (Destinatario) es obligatorio.",
-      };
-    }
-
     const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
     const supabase = await crearClienteServidor();
     const dbMeta: any = crearClienteAdmin() ?? supabase;
@@ -2515,29 +3085,37 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
       return { ok: false, error: error.message };
     }
 
-    if (data && data.ok === false) {
-      return { ok: false, error: String(data.error || "No se pudo guardar el pedido") };
+    const msgErrorRpc = String(data?.error || "");
+    const esFalloFallecidoLegacy =
+      (clasifResuelta === "EXEQUIALES" || entrada.origenTipo === "EXEQUIALES_LLAMADA") &&
+      /Persona Fallecida|Destinatario.*obligatorio/i.test(msgErrorRpc);
+
+    if (data && data.ok === false && !esFalloFallecidoLegacy) {
+      return { ok: false, error: msgErrorRpc || "No se pudo guardar el pedido" };
     }
 
-    // Respaldo resiliente sobre com_entrega_evidencia (si es Exequiales) o com_proforma (si es Manual)
-    if (entrada.origenTipo === "EXEQUIALES_LLAMADA") {
+    // Respaldo resiliente sobre com_entrega_evidencia (si es Exequiales o el RPC aún exige fallecido)
+    if (entrada.origenTipo === "EXEQUIALES_LLAMADA" || clasifResuelta === "EXEQUIALES") {
       const uuidCli = crypto.randomUUID();
       const resOt = await registrarOSincronizarEntregaAction({
         negocio: neg,
         uuidCliente: uuidCli,
         tipoOrigen: "ORDEN_TRABAJO_CONVENIO",
         soloProgramarOt: true,
+        entregadorNombre: RESPONSABLE_ENTREGA_POR_ASIGNAR,
         fallecidoDestinatario:
           entrada.destinatarioFallecido?.trim() ||
-          `Por confirmar (${entrada.salaServicio || "Exequiales"})`,
-        fechaServicio: `${entrada.fechaEntrega}T12:00:00.000Z`,
+          `Por confirmar (${entrada.salaServicio || "Capilla / Oficina"})`,
+        fechaServicio: construirIsoFechaEcuador(
+          entrada.fechaEntrega,
+          entrada.horaEspecifica || "12:00"
+        ),
+        horaSolicitada: entrada.horaEspecifica || entrada.franjaHoraria || undefined,
         descripcionServicio: entrada.productoResumen || "Set condolencias (3 arreglos)",
         salaServicio: entrada.salaServicio,
         ubicacionNombre: entrada.ubicacionEntrega || "Exequiales del IESS",
-        coordinadorNombre: entrada.clienteSolicita,
-        observaciones: entrada.horaEspecifica
-          ? `Hora: ${entrada.horaEspecifica}${entrada.observaciones ? ` · ${entrada.observaciones}` : ""}`
-          : entrada.observaciones,
+        coordinadorNombre: entrada.clienteSolicita || "Exequiales IESS",
+        observaciones: entrada.observaciones,
       });
       if (!resOt.ok) return { ok: false, error: resOt.error };
       revalidarRutasTienda(neg);

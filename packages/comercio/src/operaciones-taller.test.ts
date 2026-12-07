@@ -8,11 +8,13 @@ import {
   PRESETS_ENTREGA_INMEDIATA,
   RANGOS_HORARIO_ENTREGA_TIENDA,
   SOLICITANTES_EXEQUIALES_FRECUENTES,
+  agruparPendientesExequialesPorSala,
   combinarUsosConInferidos,
   consolidarFotosInventario,
   construirIsoFechaEcuador,
   construirValoresHorarioGuardar,
   entregaTieneDatosPendientes,
+  entregaTieneFotografia,
   esEntregaConfirmadaOrden,
   esFechaDentroDeMesActualEcuador,
   esNombreFallecidoPendiente,
@@ -31,6 +33,7 @@ import {
   inferirClasificacionPedido,
   inferirUsosEntregaInmediata,
   normalizarFranjaHorariaTienda,
+  normalizarImagenesEvidenciaEntrega,
   obtenerFechaHoraLocalEcuadorInput,
   obtenerFechaYmdEcuador,
   obtenerRangoMesActualEcuador,
@@ -38,7 +41,10 @@ import {
   ordenarPedidosPorPrioridadTaller,
   parsearColoresPedido,
   resolverEstadoInicialHorario,
+  resolverEstadoOperativoEntregaExequial,
   resolverPresetEntregaInmediataPorNombre,
+  resolverSalaExequialEfectiva,
+  validarRequisitosConfirmacionExequial,
 } from "./operaciones-taller";
 import {
   CATALOGO_SEMILLA_VARIEDADES_ROSAS,
@@ -505,5 +511,104 @@ describe("operaciones-taller y pdf-informe-iess", () => {
     const iso = construirIsoFechaEcuador("2026-12-05", "14:30");
     expect(iso).toBe("2026-12-05T19:30:00.000Z");
     expect(obtenerFechaHoraLocalEcuadorInput(iso)).toBe("2026-12-05T14:30");
+  });
+
+  it("agrupa órdenes pendientes sin sala en Capilla / Oficina, fuerza Entregado si hay foto y valida requisitos de Confirmado", () => {
+    expect(resolverSalaExequialEfectiva(null)).toBe("Capilla / Oficina");
+    expect(resolverSalaExequialEfectiva("")).toBe("Capilla / Oficina");
+    expect(resolverSalaExequialEfectiva("Sala 3")).toBe("Sala 3");
+
+    const baseReg = {
+      uuidCliente: "00000000-0000-4000-8000-000000000010",
+      tipoOrigen: "ORDEN_TRABAJO_CONVENIO" as const,
+      fallecidoDestinatario: "Por confirmar",
+      fechaServicio: "2026-12-07T15:00:00.000Z",
+      capturadoEn: "2026-12-07T15:00:00.000Z",
+      descripcionServicio: "Set condolencias (3 arreglos)",
+      ubicacionNombre: "Exequiales",
+      entregadorNombre: "Por asignar",
+    };
+
+    const pendientesAgrupadas = agruparPendientesExequialesPorSala([
+      { ...baseReg, id: "p1", codigoOt: "OT-1", salaServicio: "Sala 1", estado: "PROGRAMADA", fotoUrl: null },
+      { ...baseReg, id: "p2", codigoOt: "OT-2", salaServicio: null, estado: "PROGRAMADA", fotoUrl: null },
+      { ...baseReg, id: "p3", codigoOt: "OT-3", salaServicio: "Capilla / Oficina", estado: "PROGRAMADA", fotoUrl: "" },
+      // Ya tiene foto -> aunque estado diga PROGRAMADA, debe resolverse como ENTREGADO (no pendiente)
+      { ...baseReg, id: "p4", codigoOt: "OT-4", salaServicio: "Sala 2", estado: "PROGRAMADA", fotoUrl: "https://cdn/gps.jpg" },
+    ]);
+
+    expect(pendientesAgrupadas.totalPendientes).toBe(3);
+    expect(pendientesAgrupadas.porSala["Sala 1"]?.map((x) => x.codigoOt)).toEqual(["OT-1"]);
+    expect(pendientesAgrupadas.porSala["Sala 2"]).toEqual([]);
+    expect(pendientesAgrupadas.porSala["Capilla / Oficina"]?.map((x) => x.codigoOt)).toEqual([
+      "OT-2",
+      "OT-3",
+    ]);
+
+    // Transiciones de estado
+    expect(
+      resolverEstadoOperativoEntregaExequial({
+        estado: "PROGRAMADA",
+        fotoUrl: null,
+        fotoOriginalUrl: null,
+      })
+    ).toBe("PENDIENTE");
+    expect(
+      resolverEstadoOperativoEntregaExequial({
+        estado: "PROGRAMADA",
+        fotoUrl: "https://cdn/gps.jpg",
+      })
+    ).toBe("ENTREGADO");
+    expect(
+      resolverEstadoOperativoEntregaExequial({
+        estado: "ENTREGADA_PENDIENTE_INFORME",
+        fotoUrl: "https://cdn/gps.jpg",
+        confirmadoOperador: true,
+      })
+    ).toBe("CONFIRMADO");
+    expect(
+      resolverEstadoOperativoEntregaExequial({
+        estado: "INCLUIDA_EN_INFORME",
+        fotoUrl: "https://cdn/gps.jpg",
+        confirmadoOperador: true,
+      })
+    ).toBe("EN_INFORME");
+
+    // Normalización y deduplicación de doble foto (Original + GPS + adicional)
+    const imgs = normalizarImagenesEvidenciaEntrega({
+      fotoOriginalUrl: "https://cdn/orig.jpg",
+      fotoUrl: "https://cdn/gps.jpg",
+      imagenesEvidencia: [
+        { id: "orig", url: "https://cdn/orig.jpg", tipo: "ORIGINAL" },
+        { id: "extra", url: "https://cdn/extra.jpg", tipo: "ADICIONAL" },
+      ],
+    });
+    expect(imgs.map((x) => x.tipo)).toEqual(["ORIGINAL", "GPS", "ADICIONAL"]);
+    expect(entregaTieneFotografia({ fotoOriginalUrl: "https://cdn/orig.jpg" })).toBe(true);
+
+    // Validación para pasar a Confirmado
+    expect(
+      validarRequisitosConfirmacionExequial({
+        salaServicio: "Sala 1",
+        fallecidoDestinatario: "Por confirmar (Sala 1)",
+        entregadorNombre: "Por asignar",
+        fotoUrl: "https://cdn/gps.jpg",
+      })
+    ).toEqual({
+      listaParaConfirmar: false,
+      faltantes: ["Nombre del fallecido", "Responsable de entrega"],
+    });
+
+    expect(
+      validarRequisitosConfirmacionExequial({
+        salaServicio: "Sala 1",
+        fallecidoDestinatario: "Luis Alberto Mena",
+        entregadorNombre: "Carlos Pérez",
+        fotoUrl: "https://cdn/gps.jpg",
+      })
+    ).toEqual({
+      listaParaConfirmar: true,
+      faltantes: [],
+    });
   });
 });
