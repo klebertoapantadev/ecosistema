@@ -10,10 +10,17 @@ import {
   SOLICITANTES_EXEQUIALES_FRECUENTES,
   combinarUsosConInferidos,
   consolidarFotosInventario,
+  construirIsoFechaEcuador,
   construirValoresHorarioGuardar,
+  entregaTieneDatosPendientes,
   esEntregaConfirmadaOrden,
+  esFechaDentroDeMesActualEcuador,
   esNombreFallecidoPendiente,
   esPedidoDeElaboracionEnFecha,
+  esResponsableEntregaPendiente,
+  esSalaOficinaSinRestriccion,
+  esServicioSetCondolencias,
+  evaluarControlDiarioSetCondolencias,
   extraerConteoJsonDesdeRespuestaAria,
   extraerYoutubeVideoOPlaylist,
   formatearFechaCorteInventario,
@@ -24,6 +31,9 @@ import {
   inferirClasificacionPedido,
   inferirUsosEntregaInmediata,
   normalizarFranjaHorariaTienda,
+  obtenerFechaHoraLocalEcuadorInput,
+  obtenerFechaYmdEcuador,
+  obtenerRangoMesActualEcuador,
   obtenerRangoSemanaLunesADomingo,
   ordenarPedidosPorPrioridadTaller,
   parsearColoresPedido,
@@ -353,5 +363,147 @@ describe("operaciones-taller y pdf-informe-iess", () => {
     );
     expect(resolverPresetEntregaInmediataPorNombre("Caja 24 Rosas Rojas")).toBe("otros");
     expect(resolverPresetEntregaInmediataPorNombre("")).toBe("");
+  });
+
+  it("controla 1 Set condolencias diario por sala, permite múltiples en Oficina sin restricción y detecta datos pendientes", () => {
+    expect(esSalaOficinaSinRestriccion("Capilla / Oficina")).toBe(true);
+    expect(esSalaOficinaSinRestriccion("Oficina")).toBe(true);
+    expect(esSalaOficinaSinRestriccion("Sala 1")).toBe(false);
+
+    expect(esServicioSetCondolencias("Set condolencias (3 arreglos)")).toBe(true);
+    expect(esServicioSetCondolencias("SetCondolencias")).toBe(true);
+    expect(esServicioSetCondolencias("Cubre cofre (1 arreglo)")).toBe(false);
+
+    const entregasBase = [
+      {
+        id: "ent-s1",
+        codigoOt: "OT-0101",
+        tipoOrigen: "ORDEN_TRABAJO_CONVENIO" as const,
+        estado: "ENTREGADA_PENDIENTE_INFORME" as const,
+        salaServicio: "Sala 1",
+        descripcionServicio: "Set condolencias (3 arreglos)",
+        fallecidoDestinatario: "Por confirmar (Sala 1)",
+        fechaServicio: "2026-12-07T15:00:00.000Z", // 2026-12-07 10:00 Ecuador
+        entregadorNombre: "Por asignar",
+        fotoUrl: "https://cdn/foto1.jpg",
+      },
+      {
+        id: "ent-s2-anulada",
+        codigoOt: "OT-0102",
+        tipoOrigen: "ORDEN_TRABAJO_CONVENIO" as const,
+        estado: "ANULADA" as const,
+        salaServicio: "Sala 2",
+        descripcionServicio: "Set condolencias (3 arreglos)",
+        fallecidoDestinatario: "Anulada",
+        fechaServicio: "2026-12-07T15:00:00.000Z",
+        entregadorNombre: "Pedro",
+      },
+      {
+        id: "ent-s2-cofre",
+        codigoOt: "OT-0103",
+        tipoOrigen: "ORDEN_TRABAJO_CONVENIO" as const,
+        estado: "ENTREGADA_PENDIENTE_INFORME" as const,
+        salaServicio: "Sala 2",
+        descripcionServicio: "Cubre cofre (1 arreglo)",
+        fallecidoDestinatario: "María Pérez",
+        fechaServicio: "2026-12-07T16:00:00.000Z",
+        entregadorNombre: "Carlos",
+      },
+      {
+        id: "ent-ofi",
+        codigoOt: "OT-0104",
+        tipoOrigen: "ORDEN_TRABAJO_CONVENIO" as const,
+        estado: "ENTREGADA_PENDIENTE_INFORME" as const,
+        salaServicio: "Capilla / Oficina",
+        descripcionServicio: "Set condolencias (3 arreglos)",
+        fallecidoDestinatario: "Por confirmar (Capilla / Oficina)",
+        fechaServicio: "2026-12-07T17:00:00.000Z",
+        entregadorNombre: "Por asignar",
+      },
+    ];
+
+    // Mismo día y misma sala normal (Sala 1) -> requiere confirmación
+    const resSala1 = evaluarControlDiarioSetCondolencias({
+      entregasExistentes: entregasBase,
+      salaServicio: "Sala 1",
+      descripcionServicio: "Set condolencias (3 arreglos)",
+      fechaServicioYmd: "2026-12-07",
+    });
+    expect(resSala1.aplicaControl).toBe(true);
+    expect(resSala1.esOficina).toBe(false);
+    expect(resSala1.requiereConfirmacion).toBe(true);
+    expect(resSala1.existentesMismoDia).toHaveLength(1);
+    expect(resSala1.mensajeAdvertencia).toContain("Sala 1");
+
+    // Completando esa misma entrega programada -> no requiere confirmación
+    const resMismoId = evaluarControlDiarioSetCondolencias({
+      entregasExistentes: entregasBase,
+      salaServicio: "Sala 1",
+      descripcionServicio: "Set condolencias (3 arreglos)",
+      fechaServicioYmd: "2026-12-07",
+      entregaIdActual: "ent-s1",
+    });
+    expect(resMismoId.requiereConfirmacion).toBe(false);
+
+    // Misma Sala 1 en fecha distinta -> sin alerta
+    const resOtroDia = evaluarControlDiarioSetCondolencias({
+      entregasExistentes: entregasBase,
+      salaServicio: "Sala 1",
+      descripcionServicio: "Set condolencias (3 arreglos)",
+      fechaServicioYmd: "2026-12-06",
+    });
+    expect(resOtroDia.requiereConfirmacion).toBe(false);
+
+    // Sala 2 solo tiene ANULADA y Cubre cofre -> permitido directo
+    const resSala2 = evaluarControlDiarioSetCondolencias({
+      entregasExistentes: entregasBase,
+      salaServicio: "Sala 2",
+      descripcionServicio: "Set condolencias (3 arreglos)",
+      fechaServicioYmd: "2026-12-07",
+    });
+    expect(resSala2.requiereConfirmacion).toBe(false);
+
+    // Oficina (Capilla / Oficina) ya tiene 1 Set condolencias -> permite otro sin restricción
+    const resOficina = evaluarControlDiarioSetCondolencias({
+      entregasExistentes: entregasBase,
+      salaServicio: "Capilla / Oficina",
+      descripcionServicio: "Set condolencias (3 arreglos)",
+      fechaServicioYmd: "2026-12-07",
+    });
+    expect(resOficina.esOficina).toBe(true);
+    expect(resOficina.requiereConfirmacion).toBe(false);
+    expect(resOficina.existentesMismoDia).toHaveLength(1);
+
+    // Datos pendientes de completar por administrador
+    expect(esResponsableEntregaPendiente("Por asignar")).toBe(true);
+    expect(esResponsableEntregaPendiente("")).toBe(true);
+    expect(esResponsableEntregaPendiente("Juan López")).toBe(false);
+    expect(entregaTieneDatosPendientes(entregasBase[0]!)).toBe(true);
+    expect(entregaTieneDatosPendientes(entregasBase[2]!)).toBe(false);
+    expect(
+      entregaTieneDatosPendientes({
+        tipoOrigen: "ORDEN_TRABAJO_CONVENIO",
+        fallecidoDestinatario: "Luis Andrade",
+        entregadorNombre: "Por asignar",
+      })
+    ).toBe(true);
+  });
+
+  it("calcula rango del mes actual en Ecuador y convierte timestamps sin desfase UTC", () => {
+    // 2026-12-08 02:30Z = 2026-12-07 21:30 Ecuador (UTC-5)
+    const refNoche = new Date("2026-12-08T02:30:00.000Z");
+    expect(obtenerFechaYmdEcuador(refNoche)).toBe("2026-12-07");
+    expect(obtenerRangoMesActualEcuador(refNoche)).toEqual({
+      inicioMes: "2026-12-01",
+      hoy: "2026-12-07",
+    });
+    expect(esFechaDentroDeMesActualEcuador("2026-12-01", refNoche)).toBe(true);
+    expect(esFechaDentroDeMesActualEcuador("2026-12-07", refNoche)).toBe(true);
+    expect(esFechaDentroDeMesActualEcuador("2026-11-30", refNoche)).toBe(false);
+    expect(esFechaDentroDeMesActualEcuador("2026-12-08", refNoche)).toBe(false);
+
+    const iso = construirIsoFechaEcuador("2026-12-05", "14:30");
+    expect(iso).toBe("2026-12-05T19:30:00.000Z");
+    expect(obtenerFechaHoraLocalEcuadorInput(iso)).toBe("2026-12-05T14:30");
   });
 });

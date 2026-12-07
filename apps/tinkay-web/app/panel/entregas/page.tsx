@@ -4,7 +4,7 @@ import { ConsolaConfirmacionEntregas, obtenerTableroEntregasAction } from "@eco/
 import { obtenerContextoAccesoTinkay } from "../acceso-tinkay";
 
 export const metadata: Metadata = {
-  title: "Confirmación de Entregas e Informes Quincenales — Tinkay Floristería",
+  title: "Entregas Exequiales e Informes — Tinkay Floristería",
 };
 export const dynamic = "force-dynamic";
 
@@ -40,14 +40,14 @@ export default async function PaginaConfirmacionEntregasTinkay() {
         <h1 style={{ fontSize: "1.12rem", fontWeight: 600, margin: "0 0 4px 0", color: "#1F1C19" }}>
           {esRolDelivery
             ? "Mis Entregas Pendientes y Confirmación GPS"
-            : "Confirmación de Entregas GPS, Exequiales IESS e Informes Quincenales"}
+            : "Entregas Exequiales e Informes"}
         </h1>
         <p style={{ margin: 0, fontSize: "0.8rem", color: "#6E6861", lineHeight: 1.5 }}>
           {ctx.rolPrincipal === "DELIVERY_EXTERNO"
             ? "Consulta los pedidos asignados a tu cuenta, comparte tu ubicación mientras estás en ruta y confirma cada entrega con fotografía GPS."
             : esRolDelivery
               ? "Consulta los pedidos listos o asignados, activa Iniciar Ruta cuando salgas a entregar y confirma con fotografía georreferenciada (incluso sin internet)."
-              : "Captura fotográfica georreferenciada (incluso sin internet), órdenes de trabajo directas de Exequiales del IESS, confirmación del resto de pedidos y emisión de informes PDF."}
+              : "Reporte rápido con foto por sala, control diario de Set condolencias, registro de entregas previas del mes e informes quincenales IESS."}
         </p>
       </div>
 

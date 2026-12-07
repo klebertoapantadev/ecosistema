@@ -2282,3 +2282,277 @@ export function esEstadoVisibleEnTaller(
   }
   return estadoVisibleEnTallerPorDefecto(cod);
 }
+
+// =============================================================================
+// MÓDULO 6: CONTROL DIARIO DE SALAS EXEQUIALES, FECHAS RETROACTIVAS Y PENDIENTES
+// =============================================================================
+
+export const RESPONSABLE_ENTREGA_POR_ASIGNAR = "Por asignar";
+
+function normalizarTextoControlSala(valor?: string | null): string {
+  return String(valor || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
+/**
+ * Convierte un Date o string ISO a YYYY-MM-DD en zona horaria America/Guayaquil (UTC-5).
+ * Si recibe `undefined`, usa la fecha/hora actual; si recibe null/""/inválido, retorna "".
+ */
+export function obtenerFechaYmdEcuador(fecha?: Date | string | null): string {
+  if (fecha === undefined) {
+    return obtenerFechaHoyEcuadorYmd(new Date());
+  }
+  if (fecha === null) return "";
+  if (fecha instanceof Date) {
+    return Number.isNaN(fecha.getTime()) ? "" : obtenerFechaHoyEcuadorYmd(fecha);
+  }
+  const limpio = String(fecha).trim();
+  if (!limpio) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(limpio)) {
+    return limpio;
+  }
+  const parsed = new Date(limpio);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return obtenerFechaHoyEcuadorYmd(parsed);
+}
+
+/**
+ * Devuelve el rango [primer día del mes en curso, hoy] en Ecuador (YYYY-MM-DD).
+ */
+export function obtenerRangoMesActualEcuador(ahora: Date = new Date()): {
+  inicioMes: string;
+  hoy: string;
+} {
+  const hoy = obtenerFechaHoyEcuadorYmd(ahora);
+  return {
+    inicioMes: `${hoy.slice(0, 7)}-01`,
+    hoy,
+  };
+}
+
+/**
+ * Convierte un timestamp ISO a "YYYY-MM-DDTHH:mm" en hora de Ecuador (America/Guayaquil)
+ * para inputs <input type="datetime-local" /> sin desfase UTC.
+ */
+export function obtenerFechaHoraLocalEcuadorInput(iso?: string | null): string {
+  if (!iso) return "";
+  const fecha = new Date(iso);
+  if (Number.isNaN(fecha.getTime())) return "";
+  try {
+    const partes = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Guayaquil",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(fecha);
+    const map: Record<string, string> = {};
+    for (const p of partes) {
+      map[p.type] = p.value;
+    }
+    const hh = map.hour === "24" ? "00" : map.hour;
+    if (map.year && map.month && map.day && hh && map.minute) {
+      return `${map.year}-${map.month}-${map.day}T${hh}:${map.minute}`;
+    }
+  } catch {
+    // Fallback manual UTC-5
+  }
+  const ajustada = new Date(fecha.getTime() - 5 * 3600 * 1000);
+  return ajustada.toISOString().slice(0, 16);
+}
+
+/**
+ * Construye un ISO UTC válido a partir de fecha (YYYY-MM-DD) y hora (HH:mm) interpretados en Ecuador (UTC-5).
+ */
+export function construirIsoFechaEcuador(fechaYmd: string, horaHm = "12:00"): string {
+  const fechaLimpia = /^\d{4}-\d{2}-\d{2}$/.test(fechaYmd.trim())
+    ? fechaYmd.trim()
+    : obtenerFechaHoyEcuadorYmd();
+  const horaLimpia = /^\d{2}:\d{2}$/.test(horaHm.trim()) ? horaHm.trim() : "12:00";
+  const parsed = new Date(`${fechaLimpia}T${horaLimpia}:00-05:00`);
+  if (Number.isNaN(parsed.getTime())) {
+    return new Date().toISOString();
+  }
+  return parsed.toISOString();
+}
+
+/**
+ * Verifica que una fecha YYYY-MM-DD se encuentre dentro del mes actual en Ecuador (entre el 1ro del mes y hoy).
+ */
+export function esFechaDentroDeMesActualEcuador(
+  fechaYmd: string,
+  ahora: Date = new Date()
+): boolean {
+  const limpio = String(fechaYmd || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(limpio)) return false;
+  const { inicioMes, hoy } = obtenerRangoMesActualEcuador(ahora);
+  return limpio >= inicioMes && limpio <= hoy;
+}
+
+/**
+ * Indica si la sala corresponde a Oficina ("Capilla / Oficina" u "Oficina"), donde se permite
+ * entregar más de un Set condolencias diario sin restricción ni confirmación adicional.
+ */
+export function esSalaOficinaSinRestriccion(sala?: string | null): boolean {
+  const norm = normalizarTextoControlSala(sala);
+  return norm.includes("oficina");
+}
+
+/**
+ * Indica si la descripción del servicio corresponde a un Set condolencias.
+ */
+export function esServicioSetCondolencias(descripcion?: string | null): boolean {
+  const norm = normalizarTextoControlSala(descripcion);
+  if (!norm) return false;
+  return (
+    norm.includes("set condolencia") ||
+    norm.includes("set de condolencia") ||
+    norm.includes("setcondolencia")
+  );
+}
+
+/**
+ * Indica si el responsable / entregador de la entrega aún no ha sido asignado.
+ */
+export function esResponsableEntregaPendiente(nombre?: string | null): boolean {
+  const norm = normalizarTextoControlSala(nombre);
+  if (!norm) return true;
+  return (
+    norm === "por asignar" ||
+    norm === "sin asignar" ||
+    norm === "pendiente" ||
+    norm === "por confirmar" ||
+    norm === "sin responsable"
+  );
+}
+
+/**
+ * Indica si una entrega registrada tiene datos pendientes de completar por un administrador
+ * (nombre del fallecido/destinatario y/o responsable de entrega).
+ */
+export function entregaTieneDatosPendientes(
+  entrega: Pick<
+    RegistroEntregaEvidencia,
+    "tipoOrigen" | "fallecidoDestinatario" | "entregadorNombre"
+  >
+): boolean {
+  return (
+    esNombreFallecidoPendiente(entrega.fallecidoDestinatario) ||
+    esResponsableEntregaPendiente(entrega.entregadorNombre)
+  );
+}
+
+export interface ItemEntregaMismoDiaSala {
+  id: string;
+  codigoOt: string;
+  fallecidoDestinatario: string;
+  fechaServicio: string;
+  entregadorNombre: string;
+  fotoUrl?: string | null;
+  esOffline?: boolean;
+}
+
+export interface ResultadoControlDiarioSala {
+  aplicaControl: boolean;
+  esOficina: boolean;
+  requiereConfirmacion: boolean;
+  existentesMismoDia: ItemEntregaMismoDiaSala[];
+  mensajeAdvertencia: string | null;
+}
+
+/**
+ * Evalúa la regla de negocio Exequiales:
+ * - A diario se entrega 1 Set condolencias por sala.
+ * - Solo en Oficina ("Capilla / Oficina") se puede entregar más de uno sin restricción.
+ * - En el resto de salas, si ya existe al menos 1 Set condolencias para esa sala en la misma fecha,
+ *   se puede reportar otro pero pidiendo confirmación explícita al usuario.
+ */
+export function evaluarControlDiarioSetCondolencias(params: {
+  entregasExistentes: Array<
+    Pick<
+      RegistroEntregaEvidencia,
+      | "id"
+      | "codigoOt"
+      | "tipoOrigen"
+      | "estado"
+      | "salaServicio"
+      | "descripcionServicio"
+      | "fallecidoDestinatario"
+      | "fechaServicio"
+      | "entregadorNombre"
+      | "fotoUrl"
+    > & { esOffline?: boolean }
+  >;
+  salaServicio: string | null | undefined;
+  descripcionServicio: string | null | undefined;
+  fechaServicioYmd: string;
+  entregaIdActual?: string | null;
+}): ResultadoControlDiarioSala {
+  const salaRaw = String(params.salaServicio || "").trim();
+  const salaNorm = normalizarTextoControlSala(salaRaw);
+  const fechaYmd = String(params.fechaServicioYmd || "").slice(0, 10);
+
+  if (!esServicioSetCondolencias(params.descripcionServicio) || !salaNorm || !fechaYmd) {
+    return {
+      aplicaControl: false,
+      esOficina: false,
+      requiereConfirmacion: false,
+      existentesMismoDia: [],
+      mensajeAdvertencia: null,
+    };
+  }
+
+  const existentesMismoDia: ItemEntregaMismoDiaSala[] = params.entregasExistentes
+    .filter((e) => {
+      if (e.tipoOrigen !== "ORDEN_TRABAJO_CONVENIO") return false;
+      if (e.estado === "ANULADA") return false;
+      if (params.entregaIdActual && e.id === params.entregaIdActual) return false;
+      if (normalizarTextoControlSala(e.salaServicio) !== salaNorm) return false;
+      if (obtenerFechaYmdEcuador(e.fechaServicio) !== fechaYmd) return false;
+      return esServicioSetCondolencias(e.descripcionServicio);
+    })
+    .map((e) => ({
+      id: e.id,
+      codigoOt: e.codigoOt,
+      fallecidoDestinatario: e.fallecidoDestinatario,
+      fechaServicio: e.fechaServicio,
+      entregadorNombre: e.entregadorNombre,
+      fotoUrl: e.fotoUrl ?? null,
+      esOffline: Boolean(e.esOffline),
+    }));
+
+  if (esSalaOficinaSinRestriccion(salaRaw)) {
+    return {
+      aplicaControl: true,
+      esOficina: true,
+      requiereConfirmacion: false,
+      existentesMismoDia,
+      mensajeAdvertencia: null,
+    };
+  }
+
+  if (existentesMismoDia.length > 0) {
+    const plural = existentesMismoDia.length === 1 ? "1 Set condolencias" : `${existentesMismoDia.length} Set condolencias`;
+    return {
+      aplicaControl: true,
+      esOficina: false,
+      requiereConfirmacion: true,
+      existentesMismoDia,
+      mensajeAdvertencia: `Ya existe ${plural} registrado en ${salaRaw} para el ${fechaYmd}. ¿Confirmas que deseas reportar uno adicional en esta sala?`,
+    };
+  }
+
+  return {
+    aplicaControl: true,
+    esOficina: false,
+    requiereConfirmacion: false,
+    existentesMismoDia: [],
+    mensajeAdvertencia: null,
+  };
+}

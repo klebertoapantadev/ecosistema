@@ -6,6 +6,7 @@ import { DataGrid, type ColumnaDataGrid } from "@eco/datagrid";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
 import {
   AlertTriangle,
+  CalendarDays,
   Camera,
   CheckCircle2,
   CloudOff,
@@ -22,6 +23,7 @@ import {
   Share2,
   Smartphone,
   Upload,
+  UserCheck,
   Wifi,
   X,
 } from "lucide-react";
@@ -38,13 +40,25 @@ import {
   DATOS_PROVEEDOR_TINKAY_DEFECTO,
   OPCIONES_DESCRIPCION_SERVICIO_EXEQUIALES,
   OPCIONES_SALA_EXEQUIALES,
+  RESPONSABLE_ENTREGA_POR_ASIGNAR,
+  construirIsoFechaEcuador,
   eliminarDeColaOfflineEntrega,
+  entregaTieneDatosPendientes,
+  esFechaDentroDeMesActualEcuador,
+  esNombreFallecidoPendiente,
+  esResponsableEntregaPendiente,
+  esSalaOficinaSinRestriccion,
+  evaluarControlDiarioSetCondolencias,
   guardarEntregaEnColaOffline,
   listarColaOfflineEntregas,
+  obtenerFechaHoraLocalEcuadorInput,
+  obtenerFechaYmdEcuador,
+  obtenerRangoMesActualEcuador,
   type DatosProveedorInformeIess,
   type InformeQuincenalEntregas,
   type ItemColaOfflineEntrega,
   type RegistroEntregaEvidencia,
+  type ResultadoControlDiarioSala,
   type TipoOrigenEntrega,
 } from "../operaciones-taller";
 import { generarPdfInformeQuincenalIess } from "../pdf-informe-iess";
@@ -68,14 +82,13 @@ export interface PropsConsolaConfirmacionEntregas {
 type PestanaEntregas = "captura" | "ordenes_ot" | "informe_quincenal" | "historico";
 
 function fechaHoyIsoCorto(): string {
-  return new Date().toISOString().slice(0, 10);
+  return obtenerFechaYmdEcuador();
 }
 
 function fechaInicioQuincenaIso(): string {
-  const hoy = new Date();
-  const dia = hoy.getDate();
-  const inicio = new Date(hoy.getFullYear(), hoy.getMonth(), dia <= 15 ? 1 : 16);
-  return inicio.toISOString().slice(0, 10);
+  const hoyYmd = obtenerFechaYmdEcuador();
+  const dia = Number(hoyYmd.slice(8, 10)) || 1;
+  return `${hoyYmd.slice(0, 7)}-${dia <= 15 ? "01" : "16"}`;
 }
 
 export function ConsolaConfirmacionEntregas({
@@ -151,6 +164,17 @@ export function ConsolaConfirmacionEntregas({
     "Flores, follaje, bases y oasis"
   );
   const [observacionesCaptura, setObservacionesCaptura] = useState<string>("");
+  const rangoMesActual = useMemo(() => obtenerRangoMesActualEcuador(), []);
+  const [modoFechaEntrega, setModoFechaEntrega] = useState<"HOY" | "PREVIO_MES">("HOY");
+  const [fechaEntregaPrevia, setFechaEntregaPrevia] = useState<string>(() =>
+    obtenerFechaYmdEcuador()
+  );
+  const [horaEntregaPrevia, setHoraEntregaPrevia] = useState<string>("12:00");
+  const [estamparSelloEnFoto, setEstamparSelloEnFoto] = useState<boolean>(true);
+  const [responsableEntrega, setResponsableEntrega] = useState<string>("");
+  const [confirmacionDuplicadoSala, setConfirmacionDuplicadoSala] =
+    useState<ResultadoControlDiarioSala | null>(null);
+  const [soloPendientesCompletar, setSoloPendientesCompletar] = useState<boolean>(false);
 
   const descripcionServicio = useMemo(() => {
     if (tipoOrigenCaptura === "PEDIDO_TIENDA") {
@@ -771,6 +795,40 @@ export function ConsolaConfirmacionEntregas({
     }
   };
 
+  const fechaActivaControlYmd = useMemo(
+    () => (modoFechaEntrega === "PREVIO_MES" ? fechaEntregaPrevia : obtenerFechaYmdEcuador()),
+    [modoFechaEntrega, fechaEntregaPrevia]
+  );
+
+  const entregasParaControlDiario = useMemo(() => {
+    const offlineMapeadas = colaOffline.map((item) => ({
+      id: `offline-${item.uuidCliente}`,
+      codigoOt: "OFFLINE",
+      tipoOrigen: item.tipoOrigen,
+      estado: "ENTREGADA_PENDIENTE_INFORME" as const,
+      salaServicio: item.salaServicio ?? null,
+      descripcionServicio: item.descripcionServicio,
+      fallecidoDestinatario: item.fallecidoDestinatario,
+      fechaServicio: item.fechaServicio,
+      entregadorNombre: item.entregadorNombre,
+      fotoUrl: item.fotoDataUrl,
+      esOffline: true,
+    }));
+    return [...tablero.entregas, ...offlineMapeadas];
+  }, [tablero.entregas, colaOffline]);
+
+  const controlDiarioSala = useMemo(
+    () =>
+      evaluarControlDiarioSetCondolencias({
+        entregasExistentes: entregasParaControlDiario,
+        salaServicio,
+        descripcionServicio,
+        fechaServicioYmd: fechaActivaControlYmd,
+        entregaIdActual: otSeleccionadaId || null,
+      }),
+    [entregasParaControlDiario, salaServicio, descripcionServicio, fechaActivaControlYmd, otSeleccionadaId]
+  );
+
   const handleTomarOSubirFotoEntrega = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const archivo = e.target.files?.[0];
     e.target.value = "";
@@ -779,55 +837,70 @@ export function ConsolaConfirmacionEntregas({
     setProcesandoFoto(true);
     setErrorMsg(null);
 
+    const esFechaPrevia =
+      tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && modoFechaEntrega === "PREVIO_MES";
+
     let coords: {
       lat: number;
       lng: number;
       acc: number;
       dir: DireccionGpsResuelta | null;
-    } | null =
-      latitud != null && longitud != null
-        ? {
-            lat: latitud,
-            lng: longitud,
-            acc: precisionMetros ?? 15,
-            dir: direccionGpsResuelta,
-          }
-        : null;
+    } | null = null;
 
-    if (!coords) {
-      coords = await capturarUbicacionGps();
-    } else if (!coords.dir) {
-      try {
-        const dir = await obtenerDireccionLegibleGps(coords.lat, coords.lng);
-        setDireccionGpsResuelta(dir);
-        coords = { ...coords, dir };
-      } catch {
-        // Ignorar
+    if (!esFechaPrevia) {
+      coords =
+        latitud != null && longitud != null
+          ? {
+              lat: latitud,
+              lng: longitud,
+              acc: precisionMetros ?? 15,
+              dir: direccionGpsResuelta,
+            }
+          : null;
+
+      if (!coords) {
+        coords = await capturarUbicacionGps();
+      } else if (!coords.dir) {
+        try {
+          const dir = await obtenerDireccionLegibleGps(coords.lat, coords.lng);
+          setDireccionGpsResuelta(dir);
+          coords = { ...coords, dir };
+        } catch {
+          // Ignorar
+        }
       }
     }
 
-    const instanteIso = new Date().toISOString();
+    const instanteIso = esFechaPrevia
+      ? construirIsoFechaEcuador(fechaEntregaPrevia, horaEntregaPrevia)
+      : new Date().toISOString();
     setHoraCapturaIso(instanteIso);
 
     try {
       const baseDataUrl = await leerYComprimirFotoBase(archivo, 1360, 0.86);
       setFotoBaseSinSelloDataUrl(baseDataUrl);
 
-      const estampada = await estamparDataUrlConTarjetaGps(baseDataUrl, {
-        latitud: coords?.lat ?? latitud,
-        longitud: coords?.lng ?? longitud,
-        precisionMetros: coords?.acc ?? precisionMetros,
-        fechaHoraIso: instanteIso,
-        tituloCiudad: coords?.dir?.tituloCiudad,
-        direccionGps: coords?.dir?.direccionCompleta,
-        salaTexto: tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" ? salaServicio || undefined : undefined,
-        servicioTexto: descripcionServicio,
-        ubicacionTexto: ubicacionNombre || undefined,
-        entregadorNombre: tablero.usuarioActualNombre,
-      });
-      setFotoCapturadaDataUrl(estampada);
+      if (!estamparSelloEnFoto) {
+        setFotoCapturadaDataUrl(baseDataUrl);
+      } else {
+        const estampada = await estamparDataUrlConTarjetaGps(baseDataUrl, {
+          latitud: esFechaPrevia ? null : coords?.lat ?? latitud,
+          longitud: esFechaPrevia ? null : coords?.lng ?? longitud,
+          precisionMetros: esFechaPrevia ? null : coords?.acc ?? precisionMetros,
+          fechaHoraIso: instanteIso,
+          tituloCiudad: esFechaPrevia ? "Quito, Ecuador" : coords?.dir?.tituloCiudad,
+          direccionGps: esFechaPrevia
+            ? ubicacionNombre.trim() || "Registro de entrega previa"
+            : coords?.dir?.direccionCompleta,
+          salaTexto: tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" ? salaServicio || undefined : undefined,
+          servicioTexto: descripcionServicio,
+          ubicacionTexto: ubicacionNombre || undefined,
+          entregadorNombre: responsableEntrega.trim() || undefined,
+        });
+        setFotoCapturadaDataUrl(estampada);
+      }
 
-      if (coords && !mapaGeneradoDataUrl) {
+      if (!esFechaPrevia && coords && !mapaGeneradoDataUrl) {
         const mapa = await generarTarjetaMapaGpsDataUrl(
           coords.lat,
           coords.lng,
@@ -843,23 +916,34 @@ export function ConsolaConfirmacionEntregas({
     }
   };
 
-  // Re-estampa automáticamente la tarjeta GPS sobre la foto original cuando cambia Sala o Servicio
+  // Re-estampa o muestra la imagen limpia automáticamente cuando cambia Sala, Servicio, Fecha o toggle de sello
   useEffect(() => {
     if (!fotoBaseSinSelloDataUrl) return;
+    if (!estamparSelloEnFoto) {
+      setFotoCapturadaDataUrl(fotoBaseSinSelloDataUrl);
+      return;
+    }
+    const esFechaPrevia =
+      tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && modoFechaEntrega === "PREVIO_MES";
+    const fechaSelloIso = esFechaPrevia
+      ? construirIsoFechaEcuador(fechaEntregaPrevia, horaEntregaPrevia)
+      : horaCapturaIso || new Date().toISOString();
     let cancelado = false;
     const timer = setTimeout(() => {
       void estamparDataUrlConTarjetaGps(fotoBaseSinSelloDataUrl, {
-        latitud,
-        longitud,
-        precisionMetros,
-        fechaHoraIso: horaCapturaIso || new Date().toISOString(),
-        tituloCiudad: direccionGpsResuelta?.tituloCiudad,
-        direccionGps: direccionGpsResuelta?.direccionCompleta,
+        latitud: esFechaPrevia ? null : latitud,
+        longitud: esFechaPrevia ? null : longitud,
+        precisionMetros: esFechaPrevia ? null : precisionMetros,
+        fechaHoraIso: fechaSelloIso,
+        tituloCiudad: esFechaPrevia ? "Quito, Ecuador" : direccionGpsResuelta?.tituloCiudad,
+        direccionGps: esFechaPrevia
+          ? ubicacionNombre.trim() || "Registro de entrega previa"
+          : direccionGpsResuelta?.direccionCompleta,
         salaTexto:
           tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" ? salaServicio || undefined : undefined,
         servicioTexto: descripcionServicio,
         ubicacionTexto: ubicacionNombre || undefined,
-        entregadorNombre: tablero.usuarioActualNombre,
+        entregadorNombre: responsableEntrega.trim() || undefined,
       }).then((nuevaEstampada) => {
         if (!cancelado) setFotoCapturadaDataUrl(nuevaEstampada);
       });
@@ -870,6 +954,7 @@ export function ConsolaConfirmacionEntregas({
     };
   }, [
     fotoBaseSinSelloDataUrl,
+    estamparSelloEnFoto,
     latitud,
     longitud,
     precisionMetros,
@@ -879,7 +964,10 @@ export function ConsolaConfirmacionEntregas({
     ubicacionNombre,
     horaCapturaIso,
     tipoOrigenCaptura,
-    tablero.usuarioActualNombre,
+    modoFechaEntrega,
+    fechaEntregaPrevia,
+    horaEntregaPrevia,
+    responsableEntrega,
   ]);
 
   const construirResumenWhatsapp = useCallback(
@@ -952,6 +1040,7 @@ export function ConsolaConfirmacionEntregas({
     setPedidoSeleccionadoId("");
     setSalaServicio("");
     setFallecidoDestinatario("");
+    setResponsableEntrega("");
     setUbicacionNombre("");
     setCoordinadorNombre("");
     setObservacionesCaptura("");
@@ -959,34 +1048,24 @@ export function ConsolaConfirmacionEntregas({
     setFotoCapturadaDataUrl("");
     setMapaGeneradoDataUrl("");
     setHoraCapturaIso("");
+    setConfirmacionDuplicadoSala(null);
   };
 
-  const handleRegistrarEntregaCampo = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!fotoCapturadaDataUrl) {
-      setErrorMsg("Toma o adjunta la fotografía georreferenciada de la entrega.");
-      return;
-    }
-
-    if (tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO") {
-      if (!salaServicio.trim()) {
-        setErrorMsg("Selecciona el número de Sala (Sala 1 a 4 o Capilla / Oficina).");
-        return;
-      }
-    } else if (!pedidoSeleccionadoId && !fallecidoDestinatario.trim()) {
-      setErrorMsg("Selecciona el pedido de la tienda o ingresa el destinatario.");
-      return;
-    }
-
+  const ejecutarRegistroEntregaCampo = async (confirmadoDuplicado = false) => {
     setGuardandoEntrega(true);
     setErrorMsg(null);
     setMensajeExito(null);
+
+    const esFechaPrevia =
+      tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && modoFechaEntrega === "PREVIO_MES";
 
     const uuidCli =
       typeof crypto !== "undefined" && "randomUUID" in crypto
         ? crypto.randomUUID()
         : `${Date.now()}-0000-4000-8000-${Math.random().toString(16).slice(2, 14)}`;
-    const instante = horaCapturaIso || new Date().toISOString();
+    const instante = esFechaPrevia
+      ? construirIsoFechaEcuador(fechaEntregaPrevia, horaEntregaPrevia)
+      : horaCapturaIso || new Date().toISOString();
 
     const destinatarioFinal =
       fallecidoDestinatario.trim() ||
@@ -994,8 +1073,33 @@ export function ConsolaConfirmacionEntregas({
         ? `Por confirmar (${salaServicio.trim()})`
         : "Entrega directa tienda");
 
+    const entregadorFinal =
+      responsableEntrega.trim() ||
+      (tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO"
+        ? RESPONSABLE_ENTREGA_POR_ASIGNAR
+        : tablero.usuarioActualNombre);
+
     const ubicacionFinal =
-      ubicacionNombre.trim() || direccionGpsResuelta?.direccionCompleta || "";
+      ubicacionNombre.trim() ||
+      (esFechaPrevia ? "Exequiales" : direccionGpsResuelta?.direccionCompleta || "");
+
+    const latFinal = esFechaPrevia ? null : latitud;
+    const lngFinal = esFechaPrevia ? null : longitud;
+    const accFinal = esFechaPrevia ? null : precisionMetros;
+    const dirFinal = esFechaPrevia ? undefined : direccionGpsResuelta?.direccionCompleta;
+    const mapaFinal = esFechaPrevia ? null : mapaGeneradoDataUrl || null;
+
+    const notasArray: string[] = [];
+    if (observacionesCaptura.trim()) notasArray.push(observacionesCaptura.trim());
+    if (confirmadoDuplicado) {
+      notasArray.push(
+        `[Confirmado Set condolencias adicional en ${salaServicio.trim()} para ${fechaActivaControlYmd}]`
+      );
+    }
+    if (esFechaPrevia) {
+      notasArray.push(`[Registro retroactivo del mes: ${fechaEntregaPrevia}]`);
+    }
+    const observacionesFinal = notasArray.join(" · ") || undefined;
 
     const fotoRespaldoParaWhatsapp = fotoCapturadaDataUrl;
 
@@ -1006,7 +1110,7 @@ export function ConsolaConfirmacionEntregas({
       tipoOrigen: tipoOrigenCaptura,
       convenioId: convenioPrincipal?.id ?? null,
       proformaId: tipoOrigenCaptura === "PEDIDO_TIENDA" ? pedidoSeleccionadoId || null : null,
-      entregadorNombre: tablero.usuarioActualNombre,
+      entregadorNombre: entregadorFinal,
       salaServicio:
         tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" ? salaServicio.trim() : null,
       fallecidoDestinatario: destinatarioFinal,
@@ -1016,13 +1120,13 @@ export function ConsolaConfirmacionEntregas({
       ubicacionNombre: ubicacionFinal,
       coordinadorNombre: coordinadorNombre.trim() || undefined,
       recursosUtilizados: recursosUtilizados.trim() || undefined,
-      latitud,
-      longitud,
-      precisionMetros,
-      direccionGps: direccionGpsResuelta?.direccionCompleta,
+      latitud: latFinal,
+      longitud: lngFinal,
+      precisionMetros: accFinal,
+      direccionGps: dirFinal,
       fotoDataUrl: fotoCapturadaDataUrl,
-      mapaDataUrl: mapaGeneradoDataUrl || null,
-      observaciones: observacionesCaptura.trim() || undefined,
+      mapaDataUrl: mapaFinal,
+      observaciones: observacionesFinal,
       intentosSync: 0,
     };
 
@@ -1031,8 +1135,8 @@ export function ConsolaConfirmacionEntregas({
       servicio: paqueteOffline.descripcionServicio,
       fallecido: fallecidoDestinatario.trim(),
       ubicacion: ubicacionFinal,
-      lat: latitud,
-      lng: longitud,
+      lat: latFinal,
+      lng: lngFinal,
     });
 
     // Si estamos sin internet, guardar directamente en IndexedDB
@@ -1088,12 +1192,12 @@ export function ConsolaConfirmacionEntregas({
       }
 
       let mapaUrlSubida: string | null = null;
-      if (mapaGeneradoDataUrl) {
+      if (mapaFinal) {
         const upMapa = await subirArchivoOperativoStorage(
           supabase,
           "evidencias-entregas",
           negNorm,
-          dataUrlABlob(mapaGeneradoDataUrl),
+          dataUrlABlob(mapaFinal),
           "jpg",
           "image/jpeg"
         );
@@ -1103,7 +1207,7 @@ export function ConsolaConfirmacionEntregas({
           const upMapaSrv = await subirArchivoEvidenciaServidorAction({
             negocio: negNorm,
             carpeta: "evidencias-entregas",
-            dataUrl: mapaGeneradoDataUrl,
+            dataUrl: mapaFinal,
             extension: "jpg",
           });
           if (upMapaSrv.ok) mapaUrlSubida = upMapaSrv.publicUrl;
@@ -1117,7 +1221,7 @@ export function ConsolaConfirmacionEntregas({
         tipoOrigen: tipoOrigenCaptura,
         convenioId: convenioPrincipal?.id ?? null,
         proformaId: tipoOrigenCaptura === "PEDIDO_TIENDA" ? pedidoSeleccionadoId || null : null,
-        entregadorNombre: tablero.usuarioActualNombre,
+        entregadorNombre: entregadorFinal,
         salaServicio: paqueteOffline.salaServicio ?? undefined,
         fallecidoDestinatario: paqueteOffline.fallecidoDestinatario,
         fechaServicio: instante,
@@ -1126,9 +1230,9 @@ export function ConsolaConfirmacionEntregas({
         ubicacionNombre: paqueteOffline.ubicacionNombre,
         coordinadorNombre: paqueteOffline.coordinadorNombre,
         recursosUtilizados: paqueteOffline.recursosUtilizados,
-        latitud,
-        longitud,
-        precisionMetros,
+        latitud: latFinal,
+        longitud: lngFinal,
+        precisionMetros: accFinal,
         direccionGps: paqueteOffline.direccionGps,
         fotoUrl: fotoUrlSubida,
         mapaUrl: mapaUrlSubida,
@@ -1149,13 +1253,17 @@ export function ConsolaConfirmacionEntregas({
           servicio: paqueteOffline.descripcionServicio,
           fallecido: fallecidoDestinatario.trim(),
           ubicacion: ubicacionFinal,
-          lat: latitud,
-          lng: longitud,
+          lat: latFinal,
+          lng: lngFinal,
         }),
         codigoOt: res.codigoOt,
       });
       limpiarFormularioCaptura();
-      setMensajeExito(`✅ Entrega registrada y georreferenciada (${res.codigoOt}).`);
+      setMensajeExito(
+        esFechaPrevia
+          ? `✅ Entrega previa del ${fechaEntregaPrevia} registrada (${res.codigoOt}).`
+          : `✅ Entrega registrada (${res.codigoOt}).`
+      );
       await recargarTablero(true);
     } catch (errRed) {
       try {
@@ -1180,6 +1288,40 @@ export function ConsolaConfirmacionEntregas({
     } finally {
       setGuardandoEntrega(false);
     }
+  };
+
+  const handleRegistrarEntregaCampo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fotoCapturadaDataUrl) {
+      setErrorMsg("Toma o adjunta la fotografía de confirmación de la entrega.");
+      return;
+    }
+
+    if (tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO") {
+      if (!salaServicio.trim()) {
+        setErrorMsg("Selecciona el número de Sala (Sala 1 a 4 o Capilla / Oficina).");
+        return;
+      }
+      if (
+        modoFechaEntrega === "PREVIO_MES" &&
+        !esFechaDentroDeMesActualEcuador(fechaEntregaPrevia)
+      ) {
+        setErrorMsg(
+          `Solo puedes registrar entregas previas dentro del mes en curso (${rangoMesActual.inicioMes} a ${rangoMesActual.hoy}).`
+        );
+        return;
+      }
+      if (controlDiarioSala.requiereConfirmacion) {
+        setErrorMsg(null);
+        setConfirmacionDuplicadoSala(controlDiarioSala);
+        return;
+      }
+    } else if (!pedidoSeleccionadoId && !fallecidoDestinatario.trim()) {
+      setErrorMsg("Selecciona el pedido de la tienda o ingresa el destinatario.");
+      return;
+    }
+
+    await ejecutarRegistroEntregaCampo(false);
   };
 
   // Programar nueva Orden de Trabajo Exequiales desde taller
@@ -1286,6 +1428,18 @@ export function ConsolaConfirmacionEntregas({
     }
   };
 
+  const abrirModalEdicionEntrega = useCallback((registro: RegistroEntregaEvidencia) => {
+    setEntregaEditando({
+      ...registro,
+      fallecidoDestinatario: esNombreFallecidoPendiente(registro.fallecidoDestinatario)
+        ? ""
+        : registro.fallecidoDestinatario,
+      entregadorNombre: esResponsableEntregaPendiente(registro.entregadorNombre)
+        ? ""
+        : registro.entregadorNombre,
+    });
+  }, []);
+
   const handleGuardarEdicionEntrega = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!entregaEditando) return;
@@ -1325,11 +1479,18 @@ export function ConsolaConfirmacionEntregas({
     [tablero.entregas]
   );
 
+  const totalPendientesCompletar = useMemo(
+    () =>
+      entregasExequiales.filter((e) => e.estado !== "ANULADA" && entregaTieneDatosPendientes(e))
+        .length,
+    [entregasExequiales]
+  );
+
   const entregasEnRangoInforme = useMemo(() => {
     return entregasExequiales.filter((e) => {
       if (e.estado === "PROGRAMADA" || e.estado === "ANULADA") return false;
       if (!incluirYaLiquidadas && e.estado === "INCLUIDA_EN_INFORME") return false;
-      const ymd = (e.fechaServicio || "").slice(0, 10);
+      const ymd = obtenerFechaYmdEcuador(e.fechaServicio);
       if (fechaInicioInf && ymd < fechaInicioInf) return false;
       if (fechaFinInf && ymd > fechaFinInf) return false;
       return true;
@@ -1474,14 +1635,35 @@ export function ConsolaConfirmacionEntregas({
         id: "fallecido",
         encabezado: "Fallecido / Destinatario",
         valor: (r) => `${r.fallecidoDestinatario} ${r.descripcionServicio}`,
-        render: (r) => (
-          <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-            <strong style={{ fontSize: "0.85rem", color: "var(--ct-221e1b, #221E1B)" }}>
-              {r.fallecidoDestinatario}
-            </strong>
-            <span style={{ fontSize: "0.74rem", color: "var(--ct-847d74, #847D74)" }}>{r.descripcionServicio}</span>
-          </div>
-        ),
+        render: (r) => {
+          const pendiente = entregaTieneDatosPendientes(r);
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+              <strong style={{ fontSize: "0.85rem", color: "var(--ct-221e1b, #221E1B)" }}>
+                {r.fallecidoDestinatario}
+              </strong>
+              <span style={{ fontSize: "0.74rem", color: "var(--ct-847d74, #847D74)" }}>
+                {r.descripcionServicio}
+              </span>
+              {pendiente && r.estado !== "ANULADA" && (
+                <span
+                  style={{
+                    alignSelf: "flex-start",
+                    padding: "2px 7px",
+                    borderRadius: "999px",
+                    background: "#FEF3C7",
+                    border: "1px solid #F59E0B",
+                    color: "#92400E",
+                    fontSize: "0.69rem",
+                    fontWeight: 700,
+                  }}
+                >
+                  ⚠️ Datos pendientes
+                </span>
+              )}
+            </div>
+          );
+        },
       },
       {
         id: "ubicacion",
@@ -1606,6 +1788,7 @@ export function ConsolaConfirmacionEntregas({
         render: (r) => {
           const esProg = r.estado === "PROGRAMADA";
           const esInf = r.estado === "INCLUIDA_EN_INFORME";
+          const pendiente = r.estado !== "ANULADA" && entregaTieneDatosPendientes(r);
           return (
             <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
               <span
@@ -1627,24 +1810,25 @@ export function ConsolaConfirmacionEntregas({
               {tablero.esAdminOperador && (
                 <button
                   type="button"
-                  onClick={() => setEntregaEditando({ ...r })}
-                  title="Editar datos de la entrega"
-                  aria-label="Editar entrega"
+                  onClick={() => abrirModalEdicionEntrega(r)}
+                  title={pendiente ? "Completar fallecido y responsable" : "Editar datos de la entrega"}
+                  aria-label={pendiente ? "Completar" : "Editar"}
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
                     gap: "4px",
-                    padding: "4px 8px",
+                    padding: "4px 9px",
                     borderRadius: "7px",
-                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                    background: "var(--cf-ffffff, #FFFFFF)",
+                    border: pendiente ? "1px solid #D97706" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    background: pendiente ? "#FEF3C7" : "var(--cf-ffffff, #FFFFFF)",
+                    color: pendiente ? "#92400E" : "var(--ct-1f1c19, #1F1C19)",
                     fontSize: "0.73rem",
-                    fontWeight: 600,
+                    fontWeight: 700,
                     cursor: "pointer",
                   }}
                 >
                   <Edit3 size={12} />
-                  <span>Editar</span>
+                  <span>{pendiente ? "Completar" : "Editar"}</span>
                 </button>
               )}
             </div>
@@ -1657,6 +1841,7 @@ export function ConsolaConfirmacionEntregas({
       compartiendoWhatsapp,
       construirResumenWhatsapp,
       handleCompartirWhatsapp,
+      abrirModalEdicionEntrega,
     ]
   );
 
@@ -2302,6 +2487,162 @@ export function ConsolaConfirmacionEntregas({
             </div>
           )}
 
+          {/* 0. FECHA DE ENTREGA EXEQUIAL (HOY O RETROACTIVA DEL MES ACTUAL) */}
+          {tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && (
+            <div
+              style={{
+                padding: "13px 15px",
+                borderRadius: "13px",
+                background:
+                  modoFechaEntrega === "PREVIO_MES" ? "#FAF6EE" : "var(--cf-f8f7f4, #F8F7F4)",
+                border:
+                  modoFechaEntrega === "PREVIO_MES"
+                    ? "1px solid #E5D7BC"
+                    : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                display: "flex",
+                flexDirection: "column",
+                gap: "10px",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "10px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "7px" }}>
+                  <CalendarDays size={16} color="#2F4737" />
+                  <span style={{ fontSize: "0.82rem", fontWeight: 800, color: "#1F1C19" }}>
+                    Fecha de entrega
+                  </span>
+                </div>
+                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModoFechaEntrega("HOY");
+                      setEstamparSelloEnFoto(true);
+                      setEstadoGpsTexto("Listo para capturar GPS");
+                    }}
+                    title="Registrar entrega realizada hoy"
+                    aria-label="Hoy"
+                    style={{
+                      padding: "6px 12px",
+                      borderRadius: "9px",
+                      border:
+                        modoFechaEntrega === "HOY" ? "1.5px solid #2F4737" : "1px solid #D5CFC4",
+                      background: modoFechaEntrega === "HOY" ? "#2F4737" : "#FFFFFF",
+                      color: modoFechaEntrega === "HOY" ? "#FFFFFF" : "#3A3530",
+                      fontSize: "0.78rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Hoy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModoFechaEntrega("PREVIO_MES");
+                      setEstamparSelloEnFoto(false);
+                      setEstadoGpsTexto("Registro de fecha previa (sin GPS en vivo)");
+                    }}
+                    title="Registrar una entrega realizada días atrás dentro del mes actual"
+                    aria-label="Fecha previa"
+                    style={{
+                      padding: "6px 12px",
+                      borderRadius: "9px",
+                      border:
+                        modoFechaEntrega === "PREVIO_MES"
+                          ? "1.5px solid #8F6A2E"
+                          : "1px solid #D5CFC4",
+                      background: modoFechaEntrega === "PREVIO_MES" ? "#8F6A2E" : "#FFFFFF",
+                      color: modoFechaEntrega === "PREVIO_MES" ? "#FFFFFF" : "#3A3530",
+                      fontSize: "0.78rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Fecha previa (mes)
+                  </button>
+                </div>
+              </div>
+
+              {modoFechaEntrega === "PREVIO_MES" && (
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(155px, 1fr))",
+                    gap: "10px",
+                    alignItems: "end",
+                  }}
+                >
+                  <div>
+                    <label
+                      style={{
+                        display: "block",
+                        fontSize: "0.74rem",
+                        fontWeight: 700,
+                        color: "#57524C",
+                        marginBottom: "4px",
+                      }}
+                    >
+                      Día del mes ({rangoMesActual.inicioMes} a {rangoMesActual.hoy}) *
+                    </label>
+                    <input
+                      type="date"
+                      value={fechaEntregaPrevia}
+                      min={rangoMesActual.inicioMes}
+                      max={rangoMesActual.hoy}
+                      onChange={(ev) => setFechaEntregaPrevia(ev.target.value)}
+                      style={{
+                        width: "100%",
+                        padding: "8px 10px",
+                        borderRadius: "8px",
+                        border: "1px solid #C8B48A",
+                        background: "#FFFFFF",
+                        fontSize: "0.84rem",
+                        fontWeight: 600,
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      style={{
+                        display: "block",
+                        fontSize: "0.74rem",
+                        fontWeight: 700,
+                        color: "#57524C",
+                        marginBottom: "4px",
+                      }}
+                    >
+                      Hora aproximada
+                    </label>
+                    <input
+                      type="time"
+                      value={horaEntregaPrevia}
+                      onChange={(ev) => setHoraEntregaPrevia(ev.target.value || "12:00")}
+                      style={{
+                        width: "100%",
+                        padding: "8px 10px",
+                        borderRadius: "8px",
+                        border: "1px solid #C8B48A",
+                        background: "#FFFFFF",
+                        fontSize: "0.84rem",
+                      }}
+                    />
+                  </div>
+                  <div style={{ fontSize: "0.75rem", color: "#745622", lineHeight: 1.4 }}>
+                    Se guardará con esta fecha y aparecerá automáticamente en el informe del periodo.
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* 1. ÚNICO CAMPO OBLIGATORIO EN EXEQUIALES: NÚMERO DE SALA */}
           {tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && (
             <div
@@ -2333,7 +2674,7 @@ export function ConsolaConfirmacionEntregas({
                 >
                   Número de Sala *{" "}
                   <span style={{ fontWeight: 500, fontSize: "0.76rem", color: "var(--ct-57524c, #57524C)" }}>
-                    (único dato obligatorio junto a la foto)
+                    (1 Set condolencias diario por sala · Oficina sin límite)
                   </span>
                 </label>
                 {salaServicio && (
@@ -2352,12 +2693,21 @@ export function ConsolaConfirmacionEntregas({
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(115px, 1fr))",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(125px, 1fr))",
                   gap: "8px",
                 }}
               >
                 {OPCIONES_SALA_EXEQUIALES.map((opSala) => {
                   const activa = salaServicio === opSala;
+                  const evalSala = evaluarControlDiarioSetCondolencias({
+                    entregasExistentes: entregasParaControlDiario,
+                    salaServicio: opSala,
+                    descripcionServicio,
+                    fechaServicioYmd: fechaActivaControlYmd,
+                    entregaIdActual: otSeleccionadaId || null,
+                  });
+                  const cantExistente = evalSala.existentesMismoDia.length;
+                  const esOfi = esSalaOficinaSinRestriccion(opSala);
                   return (
                     <button
                       key={opSala}
@@ -2366,7 +2716,7 @@ export function ConsolaConfirmacionEntregas({
                       title={`Seleccionar ${opSala}`}
                       aria-label={opSala}
                       style={{
-                        padding: "11px 10px",
+                        padding: "10px 10px",
                         borderRadius: "10px",
                         border: activa ? "2px solid #2F4737" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
                         background: activa ? "#2F4737" : "var(--cf-ffffff, #FFFFFF)",
@@ -2375,13 +2725,86 @@ export function ConsolaConfirmacionEntregas({
                         fontWeight: 700,
                         cursor: "pointer",
                         textAlign: "center",
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        gap: "3px",
                       }}
                     >
-                      {opSala}
+                      <span>{opSala}</span>
+                      {esOfi ? (
+                        <span
+                          style={{
+                            fontSize: "0.66rem",
+                            fontWeight: 600,
+                            padding: "1px 6px",
+                            borderRadius: "999px",
+                            background: activa ? "rgba(255,255,255,0.2)" : "#EEF5F0",
+                            color: activa ? "#FFFFFF" : "#2F4737",
+                          }}
+                        >
+                          {cantExistente > 0 ? `${cantExistente} · Sin límite` : "Sin límite"}
+                        </span>
+                      ) : cantExistente > 0 ? (
+                        <span
+                          style={{
+                            fontSize: "0.66rem",
+                            fontWeight: 700,
+                            padding: "1px 6px",
+                            borderRadius: "999px",
+                            background: activa ? "rgba(254, 243, 199, 0.95)" : "#FEF3C7",
+                            color: "#92400E",
+                          }}
+                        >
+                          {cantExistente} reg. ese día
+                        </span>
+                      ) : null}
                     </button>
                   );
                 })}
               </div>
+
+              {controlDiarioSala.requiereConfirmacion && (
+                <div
+                  style={{
+                    padding: "9px 12px",
+                    borderRadius: "10px",
+                    background: "#FEF3C7",
+                    border: "1px solid #F59E0B",
+                    color: "#92400E",
+                    fontSize: "0.78rem",
+                    fontWeight: 600,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "7px",
+                  }}
+                >
+                  <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+                  <span>
+                    Ya existe {controlDiarioSala.existentesMismoDia.length} Set condolencias en{" "}
+                    <strong>{salaServicio}</strong> para el <strong>{fechaActivaControlYmd}</strong>.
+                    Puedes reportarlo, pero te pediremos confirmación antes de guardar.
+                  </span>
+                </div>
+              )}
+
+              {controlDiarioSala.esOficina && controlDiarioSala.existentesMismoDia.length > 0 && (
+                <div
+                  style={{
+                    padding: "8px 11px",
+                    borderRadius: "10px",
+                    background: "#EEF5F0",
+                    border: "1px solid #CEDDD3",
+                    color: "#2B4A36",
+                    fontSize: "0.76rem",
+                    fontWeight: 600,
+                  }}
+                >
+                  ✓ {salaServicio} permite registrar más de un Set condolencias en el mismo día sin
+                  restricción ({controlDiarioSala.existentesMismoDia.length} ya registrado(s) el{" "}
+                  {fechaActivaControlYmd}).
+                </div>
+              )}
             </div>
           )}
 
@@ -2502,87 +2925,119 @@ export function ConsolaConfirmacionEntregas({
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <MapPin
-                  size={18}
-                  style={{ color: latitud != null ? "var(--ct-2f4737, #2F4737)" : "var(--ct-8f6a2e, #8F6A2E)", flexShrink: 0 }}
-                />
-                <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--ct-221e1b, #221E1B)" }}>
-                  {estadoGpsTexto}
-                </span>
+                {tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && modoFechaEntrega === "PREVIO_MES" ? (
+                  <>
+                    <CalendarDays size={18} style={{ color: "#8F6A2E", flexShrink: 0 }} />
+                    <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--ct-221e1b, #221E1B)" }}>
+                      Entrega previa: {fechaEntregaPrevia} · {horaEntregaPrevia}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <MapPin
+                      size={18}
+                      style={{ color: latitud != null ? "var(--ct-2f4737, #2F4737)" : "var(--ct-8f6a2e, #8F6A2E)", flexShrink: 0 }}
+                    />
+                    <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--ct-221e1b, #221E1B)" }}>
+                      {estadoGpsTexto}
+                    </span>
+                  </>
+                )}
               </div>
 
               <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                <button
-                  type="button"
-                  onClick={() => void capturarUbicacionGps()}
-                  disabled={obteniendoGps}
-                  title="Actualizar coordenadas GPS actuales del teléfono"
-                  aria-label="Capturar GPS"
+                {!(tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && modoFechaEntrega === "PREVIO_MES") && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void capturarUbicacionGps()}
+                      disabled={obteniendoGps}
+                      title="Actualizar coordenadas GPS actuales del teléfono"
+                      aria-label="Capturar GPS"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "8px 13px",
+                        borderRadius: "9px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: "var(--cf-ffffff, #FFFFFF)",
+                        color: "var(--ct-1f1c19, #1F1C19)",
+                        fontSize: "0.8rem",
+                        fontWeight: 700,
+                        cursor: obteniendoGps ? "wait" : "pointer",
+                      }}
+                    >
+                      {obteniendoGps ? <Loader2 size={14} /> : <Navigation size={14} />}
+                      <span>Capturar GPS</span>
+                    </button>
+
+                    <label
+                      title="Abrir cámara para confirmar entrega"
+                      aria-label="Tomar Foto"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "7px",
+                        padding: "9px 15px",
+                        borderRadius: "9px",
+                        background: "#1F1C19",
+                        color: "#FFFFFF",
+                        fontSize: "0.83rem",
+                        fontWeight: 700,
+                        cursor: procesandoFoto ? "wait" : "pointer",
+                      }}
+                    >
+                      {procesandoFoto ? <Loader2 size={15} /> : <Camera size={15} />}
+                      <span>Tomar Foto</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        onChange={(e) => void handleTomarOSubirFotoEntrega(e)}
+                        disabled={procesandoFoto}
+                        style={{ display: "none" }}
+                      />
+                    </label>
+                  </>
+                )}
+
+                <label
+                  title="Adjuntar foto de confirmación desde galería o archivos"
+                  aria-label="Adjuntar Imagen"
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
                     gap: "6px",
-                    padding: "8px 13px",
+                    padding: "9px 14px",
                     borderRadius: "9px",
-                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                    background: "var(--cf-ffffff, #FFFFFF)",
-                    color: "var(--ct-1f1c19, #1F1C19)",
-                    fontSize: "0.8rem",
-                    fontWeight: 700,
-                    cursor: obteniendoGps ? "wait" : "pointer",
-                  }}
-                >
-                  {obteniendoGps ? <Loader2 size={14} /> : <Navigation size={14} />}
-                  <span>Capturar GPS</span>
-                </button>
-
-                <label
-                  title="Abrir cámara y estampar mapa satelital, dirección, coordenadas y hora sobre la foto"
-                  aria-label="Tomar foto GPS"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "7px",
-                    padding: "9px 15px",
-                    borderRadius: "9px",
-                    background: "#1F1C19",
-                    color: "#FFFFFF",
-                    fontSize: "0.83rem",
-                    fontWeight: 700,
-                    cursor: procesandoFoto ? "wait" : "pointer",
-                  }}
-                >
-                  {procesandoFoto ? <Loader2 size={15} /> : <Camera size={15} />}
-                  <span>Tomar Foto GPS</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    onChange={(e) => void handleTomarOSubirFotoEntrega(e)}
-                    disabled={procesandoFoto}
-                    style={{ display: "none" }}
-                  />
-                </label>
-
-                <label
-                  title="Subir foto desde galería y estampar sello GPS"
-                  aria-label="Galería"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    padding: "9px 13px",
-                    borderRadius: "9px",
-                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                    background: "var(--cf-ffffff, #FFFFFF)",
-                    color: "var(--ct-57524c, #57524C)",
+                    border:
+                      tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" &&
+                      modoFechaEntrega === "PREVIO_MES"
+                        ? "none"
+                        : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    background:
+                      tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" &&
+                      modoFechaEntrega === "PREVIO_MES"
+                        ? "#1F1C19"
+                        : "var(--cf-ffffff, #FFFFFF)",
+                    color:
+                      tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" &&
+                      modoFechaEntrega === "PREVIO_MES"
+                        ? "#FFFFFF"
+                        : "var(--ct-57524c, #57524C)",
                     fontSize: "0.81rem",
-                    fontWeight: 600,
+                    fontWeight: 700,
                     cursor: procesandoFoto ? "wait" : "pointer",
                   }}
                 >
-                  <Upload size={14} />
-                  <span>Galería</span>
+                  {procesandoFoto ? <Loader2 size={14} /> : <Upload size={14} />}
+                  <span>
+                    {tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" &&
+                    modoFechaEntrega === "PREVIO_MES"
+                      ? "Adjuntar Imagen"
+                      : "Galería"}
+                  </span>
                   <input
                     type="file"
                     accept="image/*"
@@ -2593,6 +3048,26 @@ export function ConsolaConfirmacionEntregas({
                 </label>
               </div>
             </div>
+
+            <label
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "7px",
+                fontSize: "0.76rem",
+                color: "var(--ct-57524c, #57524C)",
+                cursor: "pointer",
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={estamparSelloEnFoto}
+                onChange={(e) => setEstamparSelloEnFoto(e.target.checked)}
+              />
+              <span>
+                Estampar fecha y sala sobre la imagen (desmarcar si la foto ya trae sello)
+              </span>
+            </label>
 
             {fotoCapturadaDataUrl && (
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
@@ -2694,75 +3169,35 @@ export function ConsolaConfirmacionEntregas({
             )}
           </div>
 
-          {/* 4. DATOS COMPLEMENTARIOS OPCIONALES (SE PUEDEN COMPLETAR DESPUÉS PARA EL INFORME) */}
-          <div
+          {/* 4. DATOS COMPLEMENTARIOS OPCIONALES (PUEDEN QUEDAR VACÍOS; ADMIN COMPLETA LUEGO) */}
+          <details
+            open={tipoOrigenCaptura === "PEDIDO_TIENDA"}
             style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
-              gap: "12px",
+              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+              borderRadius: "12px",
+              padding: "12px 14px",
+              background: "#FAF8F4",
             }}
           >
-            <div>
-              <label
-                style={{
-                  display: "block",
-                  fontSize: "0.78rem",
-                  fontWeight: 700,
-                  color: "var(--ct-57524c, #57524C)",
-                  marginBottom: "4px",
-                }}
-              >
-                {tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO"
-                  ? "Nombre del Fallecido (opcional)"
-                  : "Destinatario / Orden"}
-              </label>
-              <input
-                type="text"
-                value={fallecidoDestinatario}
-                onChange={(e) => setFallecidoDestinatario(e.target.value)}
-                placeholder={
-                  tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO"
-                    ? "Opcional en entrega — editable luego"
-                    : "Nombre de quien recibe"
-                }
-                style={{
-                  width: "100%",
-                  padding: "9px 11px",
-                  borderRadius: "9px",
-                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                  fontSize: "0.85rem",
-                }}
-              />
-            </div>
+            <summary
+              style={{
+                cursor: "pointer",
+                fontSize: "0.82rem",
+                fontWeight: 700,
+                color: "#2F4737",
+              }}
+            >
+              Datos opcionales: fallecido, responsable y coordinador (admin completa luego)
+            </summary>
 
-            <div>
-              <label
-                style={{
-                  display: "block",
-                  fontSize: "0.78rem",
-                  fontWeight: 700,
-                  color: "var(--ct-57524c, #57524C)",
-                  marginBottom: "4px",
-                }}
-              >
-                Ubicación / Funeraria (opcional)
-              </label>
-              <input
-                type="text"
-                value={ubicacionNombre}
-                onChange={(e) => setUbicacionNombre(e.target.value)}
-                placeholder="Se autocompleta con la dirección GPS si queda vacío"
-                style={{
-                  width: "100%",
-                  padding: "9px 11px",
-                  borderRadius: "9px",
-                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                  fontSize: "0.85rem",
-                }}
-              />
-            </div>
-
-            {tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && (
+            <div
+              style={{
+                marginTop: "12px",
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                gap: "12px",
+              }}
+            >
               <div>
                 <label
                   style={{
@@ -2773,24 +3208,175 @@ export function ConsolaConfirmacionEntregas({
                     marginBottom: "4px",
                   }}
                 >
-                  Coordinador del Servicio IESS (opcional)
+                  {tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO"
+                    ? "Nombre del Fallecido (opcional)"
+                    : "Destinatario / Orden"}
                 </label>
                 <input
                   type="text"
-                  value={coordinadorNombre}
-                  onChange={(e) => setCoordinadorNombre(e.target.value)}
-                  placeholder="Ej. Cristian Montaluiza"
+                  value={fallecidoDestinatario}
+                  onChange={(e) => setFallecidoDestinatario(e.target.value)}
+                  placeholder={
+                    tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO"
+                      ? "Dejar vacío si completa admin luego"
+                      : "Nombre de quien recibe"
+                  }
                   style={{
                     width: "100%",
                     padding: "9px 11px",
                     borderRadius: "9px",
                     border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    background: "#FFFFFF",
                     fontSize: "0.85rem",
                   }}
                 />
               </div>
-            )}
-          </div>
+
+              <div>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "6px",
+                    marginBottom: "4px",
+                  }}
+                >
+                  <label
+                    style={{
+                      fontSize: "0.78rem",
+                      fontWeight: 700,
+                      color: "var(--ct-57524c, #57524C)",
+                    }}
+                  >
+                    Responsable (opcional)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setResponsableEntrega(tablero.usuarioActualNombre || "")}
+                    title="Asignar mi nombre como responsable de entrega"
+                    aria-label="Usar mi nombre"
+                    style={{
+                      border: "1px solid #CEDDD3",
+                      background: "#EEF5F0",
+                      color: "#2F4737",
+                      borderRadius: "999px",
+                      padding: "2px 8px",
+                      fontSize: "0.69rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "4px",
+                    }}
+                  >
+                    <UserCheck size={11} />
+                    <span>Usar mi nombre</span>
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={responsableEntrega}
+                  onChange={(e) => setResponsableEntrega(e.target.value)}
+                  placeholder="Vacío = sin responsable (completa admin)"
+                  style={{
+                    width: "100%",
+                    padding: "9px 11px",
+                    borderRadius: "9px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    background: "#FFFFFF",
+                    fontSize: "0.85rem",
+                  }}
+                />
+              </div>
+
+              <div>
+                <label
+                  style={{
+                    display: "block",
+                    fontSize: "0.78rem",
+                    fontWeight: 700,
+                    color: "var(--ct-57524c, #57524C)",
+                    marginBottom: "4px",
+                  }}
+                >
+                  Ubicación / Funeraria (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={ubicacionNombre}
+                  onChange={(e) => setUbicacionNombre(e.target.value)}
+                  placeholder="Opcional (ej. Exequiales IESS)"
+                  style={{
+                    width: "100%",
+                    padding: "9px 11px",
+                    borderRadius: "9px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    background: "#FFFFFF",
+                    fontSize: "0.85rem",
+                  }}
+                />
+              </div>
+
+              {tipoOrigenCaptura === "ORDEN_TRABAJO_CONVENIO" && (
+                <div>
+                  <label
+                    style={{
+                      display: "block",
+                      fontSize: "0.78rem",
+                      fontWeight: 700,
+                      color: "var(--ct-57524c, #57524C)",
+                      marginBottom: "4px",
+                    }}
+                  >
+                    Coordinador IESS (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={coordinadorNombre}
+                    onChange={(e) => setCoordinadorNombre(e.target.value)}
+                    placeholder="Ej. Cristian Montaluiza"
+                    style={{
+                      width: "100%",
+                      padding: "9px 11px",
+                      borderRadius: "9px",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      background: "#FFFFFF",
+                      fontSize: "0.85rem",
+                    }}
+                  />
+                </div>
+              )}
+
+              <div>
+                <label
+                  style={{
+                    display: "block",
+                    fontSize: "0.78rem",
+                    fontWeight: 700,
+                    color: "var(--ct-57524c, #57524C)",
+                    marginBottom: "4px",
+                  }}
+                >
+                  Observaciones (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={observacionesCaptura}
+                  onChange={(e) => setObservacionesCaptura(e.target.value)}
+                  placeholder="Nota breve si hace falta"
+                  style={{
+                    width: "100%",
+                    padding: "9px 11px",
+                    borderRadius: "9px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    background: "#FFFFFF",
+                    fontSize: "0.85rem",
+                  }}
+                />
+              </div>
+            </div>
+          </details>
 
           <div
             style={{
@@ -2804,14 +3390,17 @@ export function ConsolaConfirmacionEntregas({
             }}
           >
             <span style={{ fontSize: "0.79rem", color: "var(--ct-847d74, #847D74)" }}>
-              Entregador identificado: <strong>{tablero.usuarioActualNombre}</strong>
+              Responsable:{" "}
+              <strong>
+                {responsableEntrega.trim() || "Sin asignar (completa admin luego)"}
+              </strong>
             </span>
 
             <button
               type="submit"
               disabled={guardandoEntrega}
-              title="Registrar entrega georreferenciada (en línea o en memoria offline)"
-              aria-label="Confirmar Entrega"
+              title="Registrar entrega (en línea o en memoria offline)"
+              aria-label="Reportar Entrega"
               style={{
                 display: "inline-flex",
                 alignItems: "center",
@@ -2827,7 +3416,7 @@ export function ConsolaConfirmacionEntregas({
               }}
             >
               {guardandoEntrega ? <Loader2 size={16} /> : <CheckCircle2 size={16} />}
-              <span>{guardandoEntrega ? "Guardando..." : "Confirmar Entrega"}</span>
+              <span>{guardandoEntrega ? "Guardando..." : "Reportar Entrega"}</span>
             </button>
           </div>
         </form>
@@ -2983,11 +3572,61 @@ export function ConsolaConfirmacionEntregas({
               border: "1px solid var(--cb-e6e2da, #E6E2DA)",
               borderRadius: "16px",
               padding: "18px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
             }}
           >
+            {totalPendientesCompletar > 0 && (
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "10px",
+                  flexWrap: "wrap",
+                  padding: "10px 12px",
+                  borderRadius: "10px",
+                  background: "#FFFBEB",
+                  border: "1px solid #F59E0B",
+                }}
+              >
+                <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#92400E" }}>
+                  ⚠️ Hay {totalPendientesCompletar} entrega(s) reportadas solo con foto esperando
+                  completar datos.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSoloPendientesCompletar((prev) => !prev)}
+                  title="Filtrar entregas con datos pendientes de completar"
+                  aria-label="Por completar"
+                  style={{
+                    padding: "6px 12px",
+                    borderRadius: "999px",
+                    border: soloPendientesCompletar ? "1px solid #92400E" : "1px solid #D97706",
+                    background: soloPendientesCompletar ? "#92400E" : "#FFFFFF",
+                    color: soloPendientesCompletar ? "#FFFFFF" : "#92400E",
+                    fontSize: "0.75rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  {soloPendientesCompletar
+                    ? `Viendo pendientes (${totalPendientesCompletar})`
+                    : `Por completar (${totalPendientesCompletar})`}
+                </button>
+              </div>
+            )}
+
             <DataGrid
               columnas={columnasOrdenesOt}
-              filas={entregasExequiales}
+              filas={
+                soloPendientesCompletar
+                  ? entregasExequiales.filter(
+                      (e) => e.estado !== "ANULADA" && entregaTieneDatosPendientes(e)
+                    )
+                  : entregasExequiales
+              }
               idFila={(r) => r.id}
               nombreExportacion={`ordenes-exequiales-${negNorm}`}
             />
@@ -3267,6 +3906,7 @@ export function ConsolaConfirmacionEntregas({
             <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
               {entregasEnRangoInforme.map((item) => {
                 const incluida = !idsExcluidosInforme.has(item.id);
+                const pendiente = entregaTieneDatosPendientes(item);
                 return (
                   <div
                     key={item.id}
@@ -3277,7 +3917,7 @@ export function ConsolaConfirmacionEntregas({
                       gap: "12px",
                       padding: "10px 14px",
                       borderRadius: "10px",
-                      border: `1px solid ${incluida ? "var(--cb-d5cfc4, #D5CFC4)" : "var(--cb-e6e2da, #E6E2DA)"}`,
+                      border: `1px solid ${pendiente ? "#F59E0B" : incluida ? "var(--cb-d5cfc4, #D5CFC4)" : "var(--cb-e6e2da, #E6E2DA)"}`,
                       background: incluida ? "var(--cf-ffffff, #FFFFFF)" : "var(--cf-f8f7f4, #F8F7F4)",
                       opacity: incluida ? 1 : 0.6,
                       flexWrap: "wrap",
@@ -3319,35 +3959,52 @@ export function ConsolaConfirmacionEntregas({
                       <div>
                         <strong style={{ fontSize: "0.86rem", color: "var(--ct-1f1c19, #1F1C19)", display: "block" }}>
                           {item.fallecidoDestinatario}
+                          {pendiente && (
+                            <span
+                              style={{
+                                marginLeft: "7px",
+                                padding: "1px 7px",
+                                borderRadius: "999px",
+                                background: "#FEF3C7",
+                                border: "1px solid #F59E0B",
+                                color: "#92400E",
+                                fontSize: "0.69rem",
+                                fontWeight: 700,
+                              }}
+                            >
+                              ⚠️ Datos pendientes
+                            </span>
+                          )}
                         </strong>
                         <span style={{ fontSize: "0.76rem", color: "var(--ct-847d74, #847D74)" }}>
                           {new Date(item.fechaServicio).toLocaleDateString("es-EC")} ·{" "}
-                          {item.ubicacionNombre} · {item.descripcionServicio} · Entrega:{" "}
-                          {item.entregadorNombre}
+                          {item.salaServicio || item.ubicacionNombre} · {item.descripcionServicio} ·
+                          Responsable: {item.entregadorNombre}
                         </span>
                       </div>
                     </label>
 
                     <button
                       type="button"
-                      onClick={() => setEntregaEditando({ ...item })}
-                      title="Editar información antes de generar el PDF"
-                      aria-label="Editar fila"
+                      onClick={() => abrirModalEdicionEntrega(item)}
+                      title={pendiente ? "Completar datos pendientes antes de emitir PDF" : "Editar información antes de generar el PDF"}
+                      aria-label={pendiente ? "Completar" : "Editar fila"}
                       style={{
                         display: "inline-flex",
                         alignItems: "center",
                         gap: "5px",
                         padding: "6px 11px",
                         borderRadius: "8px",
-                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                        background: "var(--cf-ffffff, #FFFFFF)",
+                        border: pendiente ? "1px solid #D97706" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: pendiente ? "#FEF3C7" : "var(--cf-ffffff, #FFFFFF)",
+                        color: pendiente ? "#92400E" : "var(--ct-1f1c19, #1F1C19)",
                         fontSize: "0.76rem",
-                        fontWeight: 600,
+                        fontWeight: 700,
                         cursor: "pointer",
                       }}
                     >
                       <Edit3 size={13} />
-                      <span>Editar</span>
+                      <span>{pendiente ? "Completar" : "Editar"}</span>
                     </button>
                   </div>
                 );
@@ -3393,12 +4050,15 @@ export function ConsolaConfirmacionEntregas({
                     { id: "TIENDA", label: "Resto de Pedidos" },
                   ] as const
                 ).map((op) => {
-                  const act = filtroHistoricoEntregas === op.id;
+                  const act = filtroHistoricoEntregas === op.id && !soloPendientesCompletar;
                   return (
                     <button
                       key={op.id}
                       type="button"
-                      onClick={() => setFiltroHistoricoEntregas(op.id)}
+                      onClick={() => {
+                        setFiltroHistoricoEntregas(op.id);
+                        setSoloPendientesCompletar(false);
+                      }}
                       style={{
                         padding: "5px 11px",
                         borderRadius: "999px",
@@ -3414,6 +4074,26 @@ export function ConsolaConfirmacionEntregas({
                     </button>
                   );
                 })}
+                {totalPendientesCompletar > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSoloPendientesCompletar((prev) => !prev)}
+                    title="Filtrar entregas con datos pendientes de completar"
+                    aria-label="Por completar"
+                    style={{
+                      padding: "5px 11px",
+                      borderRadius: "999px",
+                      border: soloPendientesCompletar ? "1px solid #92400E" : "1px solid #F59E0B",
+                      background: soloPendientesCompletar ? "#92400E" : "#FEF3C7",
+                      color: soloPendientesCompletar ? "#FFFFFF" : "#92400E",
+                      fontSize: "0.75rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Por completar ({totalPendientesCompletar})
+                  </button>
+                )}
               </div>
             </div>
 
@@ -3421,6 +4101,9 @@ export function ConsolaConfirmacionEntregas({
               columnas={columnasOrdenesOt}
               filas={tablero.entregas.filter((e) => {
                 if (e.estado === "PROGRAMADA" || e.estado === "ANULADA") return false;
+                if (soloPendientesCompletar) {
+                  return e.tipoOrigen === "ORDEN_TRABAJO_CONVENIO" && entregaTieneDatosPendientes(e);
+                }
                 if (filtroHistoricoEntregas === "EXEQUIALES") {
                   return e.tipoOrigen === "ORDEN_TRABAJO_CONVENIO";
                 }
@@ -3590,15 +4273,15 @@ export function ConsolaConfirmacionEntregas({
 
             {(
               [
-                ["fallecidoDestinatario", "Nombre del Fallecido / Destinatario"],
-                ["ubicacionNombre", "Ubicación del Servicio / Funeraria"],
-                ["coordinadorNombre", "Coordinador del Servicio"],
-                ["recursosUtilizados", "Equipo y Recursos Utilizados"],
-                ["entregadorNombre", "Entregado por (Colaborador)"],
-                ["facturaReferencia", "Factura o Comprobante de Pago"],
-                ["documentosAdjuntos", "Documentos Adjuntos"],
+                ["fallecidoDestinatario", "Nombre del Fallecido / Destinatario", "Ingresar nombre completo del fallecido"],
+                ["ubicacionNombre", "Ubicación del Servicio / Funeraria", "Ej. Exequiales IESS"],
+                ["coordinadorNombre", "Coordinador del Servicio", "Ej. Cristian Montaluisa"],
+                ["recursosUtilizados", "Equipo y Recursos Utilizados", "Flores, follaje, bases y oasis"],
+                ["entregadorNombre", "Responsable de Entrega (Colaborador)", "Ingresar nombre de quien entregó"],
+                ["facturaReferencia", "Factura o Comprobante de Pago", "Opcional"],
+                ["documentosAdjuntos", "Documentos Adjuntos", "Opcional"],
               ] as const
-            ).map(([campo, etq]) => (
+            ).map(([campo, etq, ph]) => (
               <div key={campo}>
                 <label
                   style={{
@@ -3614,6 +4297,7 @@ export function ConsolaConfirmacionEntregas({
                 <input
                   type="text"
                   value={String(entregaEditando[campo] ?? "")}
+                  placeholder={ph}
                   onChange={(e) =>
                     setEntregaEditando((prev) =>
                       prev ? { ...prev, [campo]: e.target.value } : null
@@ -3640,18 +4324,25 @@ export function ConsolaConfirmacionEntregas({
                   marginBottom: "3px",
                 }}
               >
-                Fecha y Hora del Servicio
+                Fecha y Hora del Servicio (Ecuador)
               </label>
               <input
                 type="datetime-local"
-                value={(entregaEditando.fechaServicio || "").slice(0, 16)}
-                onChange={(e) =>
+                value={obtenerFechaHoraLocalEcuadorInput(entregaEditando.fechaServicio)}
+                onChange={(e) => {
+                  const valor = e.target.value;
+                  if (!valor) return;
+                  const [fechaParte, horaParte] = valor.split("T");
+                  if (!fechaParte) return;
                   setEntregaEditando((prev) =>
                     prev
-                      ? { ...prev, fechaServicio: new Date(e.target.value).toISOString() }
+                      ? {
+                          ...prev,
+                          fechaServicio: construirIsoFechaEcuador(fechaParte, horaParte || "12:00"),
+                        }
                       : null
-                  )
-                }
+                  );
+                }}
                 style={{
                   width: "100%",
                   padding: "8px 10px",
@@ -3779,6 +4470,155 @@ export function ConsolaConfirmacionEntregas({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* MODAL DE CONFIRMACIÓN POR ENTREGA ADICIONAL EN SALA */}
+      {confirmacionDuplicadoSala && (
+        <div
+          onClick={() => setConfirmacionDuplicadoSala(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.6)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+            zIndex: 9999,
+          }}
+        >
+          <div
+            onClick={(ev) => ev.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: "460px",
+              background: "#FFFFFF",
+              borderRadius: "16px",
+              padding: "20px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.28)",
+              borderTop: "4px solid #D97706",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <AlertTriangle size={20} color="#D97706" />
+              <h3 style={{ margin: 0, fontSize: "1rem", fontWeight: 700, color: "#1F1C19" }}>
+                Confirmar Set adicional en {salaServicio}
+              </h3>
+            </div>
+
+            <p style={{ margin: 0, fontSize: "0.84rem", color: "#3A3530", lineHeight: 1.5 }}>
+              A diario solo se entrega <strong>1 Set condolencias</strong> por sala (solo{" "}
+              <strong>Capilla / Oficina</strong> no tiene restricción). Ya existe registro para{" "}
+              <strong>{salaServicio}</strong> el <strong>{fechaActivaControlYmd}</strong>:
+            </p>
+
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+                maxHeight: "190px",
+                overflowY: "auto",
+              }}
+            >
+              {confirmacionDuplicadoSala.existentesMismoDia.map((prev) => (
+                <div
+                  key={prev.id}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "10px",
+                    padding: "8px 10px",
+                    borderRadius: "10px",
+                    background: "#FAF8F4",
+                    border: "1px solid #E6E2DA",
+                  }}
+                >
+                  {prev.fotoUrl && (
+                    <img
+                      src={prev.fotoUrl}
+                      alt={prev.codigoOt}
+                      style={{
+                        width: "40px",
+                        height: "40px",
+                        borderRadius: "7px",
+                        objectFit: "cover",
+                        flexShrink: 0,
+                      }}
+                    />
+                  )}
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: "0.8rem", fontWeight: 700, color: "#1F1C19" }}>
+                      {prev.codigoOt} · {prev.fallecidoDestinatario}
+                    </div>
+                    <div style={{ fontSize: "0.73rem", color: "#6E6861" }}>
+                      {obtenerFechaHoraLocalEcuadorInput(prev.fechaServicio).replace("T", " ")} ·
+                      Resp: {prev.entregadorNombre}
+                      {prev.esOffline ? " (Offline)" : ""}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "flex-end",
+                gap: "8px",
+                paddingTop: "6px",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setConfirmacionDuplicadoSala(null)}
+                title="Cancelar registro duplicado"
+                aria-label="Cancelar"
+                style={{
+                  padding: "9px 14px",
+                  borderRadius: "9px",
+                  border: "1px solid #D5CFC4",
+                  background: "#FFFFFF",
+                  color: "#1F1C19",
+                  fontSize: "0.82rem",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={guardandoEntrega}
+                onClick={() => {
+                  setConfirmacionDuplicadoSala(null);
+                  void ejecutarRegistroEntregaCampo(true);
+                }}
+                title="Confirmar y guardar Set condolencias adicional en esta sala"
+                aria-label="Confirmar Entrega"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "9px 16px",
+                  borderRadius: "9px",
+                  border: "none",
+                  background: "#92400E",
+                  color: "#FFFFFF",
+                  fontSize: "0.82rem",
+                  fontWeight: 700,
+                  cursor: guardandoEntrega ? "wait" : "pointer",
+                }}
+              >
+                <CheckCircle2 size={14} />
+                <span>Confirmar Entrega</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

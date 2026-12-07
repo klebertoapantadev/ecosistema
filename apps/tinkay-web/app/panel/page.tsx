@@ -44,7 +44,7 @@ import {
   obtenerRutaAterrizajePorRolTinkay,
 } from "./acceso-tinkay";
 
-export const metadata: Metadata = { title: "Panel — Tinkay Floristería" };
+export const metadata: Metadata = { title: "Menú Principal — Tinkay Floristería" };
 export const dynamic = "force-dynamic";
 
 const NEGOCIO = "tinkay";
@@ -265,21 +265,67 @@ const MODULOS_TINKAY: Record<string, WidgetInfo> = {
   },
 };
 
+interface AccesoRapidoMenuPrincipal {
+  clave: string;
+  titulo: string;
+  subtitulo: string;
+  ruta: string;
+  icono: LucideIcon;
+  fondoIcono: string;
+  colorIcono: string;
+  bordeAcento: string;
+}
+
+const ACCESOS_RAPIDOS_MENU_PRINCIPAL: AccesoRapidoMenuPrincipal[] = [
+  {
+    clave: "consola_chat",
+    titulo: "Chat Ventas",
+    subtitulo: "Atender chats y ventas en vivo",
+    ruta: "/panel/conversaciones",
+    icono: MessageSquare,
+    fondoIcono: "#EEF5F0",
+    colorIcono: "#2F4737",
+    bordeAcento: "#2F4737",
+  },
+  {
+    clave: "confirmacion_entregas",
+    titulo: "Entregas Exequiales",
+    subtitulo: "Reportar entregas con foto e informes",
+    ruta: "/panel/entregas",
+    icono: MapPinCheck,
+    fondoIcono: "#FDF6E7",
+    colorIcono: "#8C641C",
+    bordeAcento: "#C8A25A",
+  },
+  {
+    clave: "taller_floral",
+    titulo: "Taller",
+    subtitulo: "Ver pedidos y producción del día",
+    ruta: "/panel/taller",
+    icono: Hammer,
+    fondoIcono: "#F4F1EC",
+    colorIcono: "#443B32",
+    bordeAcento: "#847D74",
+  },
+];
+
+const CLAVES_ACCESO_RAPIDO = new Set(ACCESOS_RAPIDOS_MENU_PRINCIPAL.map((a) => a.clave));
+
 const DESCRIPCION_BANNER_POR_ROL: Record<string, { subtitulo: string; descripcion: string }> = {
   SUPERADMIN: {
-    subtitulo: "Administración Tinkay",
+    subtitulo: "Menú Principal · Administración Tinkay",
     descripcion:
-      "Centro de operaciones y configuración de Tinkay Floristería. Administra el catálogo floral, el equipo (Ventas, Operador, Delivery) y las integraciones.",
+      "Accesos rápidos para operar Chat Ventas, Entregas Exequiales y Taller, además de configuración y reportes.",
   },
   ADMINISTRADOR: {
-    subtitulo: "Administración Tinkay",
+    subtitulo: "Menú Principal · Administración Tinkay",
     descripcion:
-      "Centro de operaciones y configuración de Tinkay Floristería. Administra el catálogo floral, el equipo (Ventas, Operador, Delivery) y las integraciones.",
+      "Accesos rápidos para operar Chat Ventas, Entregas Exequiales y Taller, además de configuración y reportes.",
   },
   OPERADOR: {
-    subtitulo: "Taller Floral & Operaciones",
+    subtitulo: "Menú Principal · Taller y Operación",
     descripcion:
-      "Gestiona la preparación de pedidos del taller floral, hoja de ruta, catálogo de arreglos y cobertura logística.",
+      "Accesos rápidos para operar Chat Ventas, Entregas Exequiales y Taller.",
   },
   VENTAS: {
     subtitulo: "Portal Comercial & Ventas",
@@ -352,26 +398,32 @@ export default async function PaginaPanel() {
   const misProformas = resMisProformas.ok ? resMisProformas.proformas : [];
   const datosEstadisticasAdmin = resEstadisticasAdmin.ok ? resEstadisticasAdmin.datos : null;
 
-  // Vista para Personal de Tienda (DELIVERY, VENTAS, OPERADOR, ADMINISTRADOR, SUPERADMIN)
+  // Vista para Personal de Tienda (OPERADOR, ADMINISTRADOR, SUPERADMIN)
+  const accesosRapidosDisponibles = ACCESOS_RAPIDOS_MENU_PRINCIPAL.filter((item) =>
+    clavesAutorizadas.has(item.clave)
+  );
   const modulosDisponibles = Object.values(MODULOS_TINKAY).filter(
     (m) =>
       clavesAutorizadas.has(m.clave) ||
       (esAdminTienda &&
         (m.clave === "facturacion_electronica" || m.clave === "configuracion_facturacion_sri"))
   );
-  const modulosOperacion = modulosDisponibles.filter((m) => m.grupo === "operacion");
+  const modulosOperacionSecundarios = modulosDisponibles.filter(
+    (m) => m.grupo === "operacion" && !CLAVES_ACCESO_RAPIDO.has(m.clave)
+  );
   const modulosConfiguracion = modulosDisponibles.filter((m) => m.grupo === "configuracion");
+  const totalModulosAdicionales = modulosOperacionSecundarios.length + modulosConfiguracion.length;
 
   return (
-    <div style={{ maxWidth: "1120px", margin: "0 auto", display: "flex", flexDirection: "column", gap: "22px" }}>
-      {/* Cabecera Sobria y Editorial del Panel */}
+    <div style={{ maxWidth: "1120px", margin: "0 auto", display: "flex", flexDirection: "column", gap: "18px" }}>
+      {/* Cabecera Sobria y Editorial del Menú Principal */}
       <div
         style={{
           background: "#FFFFFF",
           border: "1px solid #E6E2DA",
           borderLeft: "3px solid #2F4737",
           borderRadius: "12px",
-          padding: "clamp(16px, 3vw, 22px) clamp(16px, 3.5vw, 24px)",
+          padding: "clamp(14px, 2.8vw, 20px) clamp(14px, 3vw, 22px)",
           color: "#1F1C19",
         }}
       >
@@ -381,7 +433,7 @@ export default async function PaginaPanel() {
             justifyContent: "space-between",
             alignItems: "center",
             flexWrap: "wrap",
-            gap: "14px",
+            gap: "12px",
           }}
         >
           <div style={{ minWidth: 0 }}>
@@ -401,10 +453,10 @@ export default async function PaginaPanel() {
               <Sparkles size={12} color="#B8923F" />
               {infoBanner.subtitulo}
             </div>
-            <h1 style={{ fontSize: "1.15rem", fontWeight: 600, margin: "0 0 4px 0", color: "#1F1C19" }}>
+            <h1 style={{ fontSize: "1.12rem", fontWeight: 600, margin: "0 0 4px 0", color: "#1F1C19" }}>
               {saludo ?? `Hola, ${nombre}`}
             </h1>
-            <p style={{ margin: 0, fontSize: "0.82rem", color: "#57524C", maxWidth: "640px", lineHeight: 1.48 }}>
+            <p style={{ margin: 0, fontSize: "0.81rem", color: "#57524C", maxWidth: "640px", lineHeight: 1.45 }}>
               {infoBanner.descripcion}
             </p>
           </div>
@@ -434,6 +486,124 @@ export default async function PaginaPanel() {
         </div>
       </div>
 
+      {/* Bloque protagonista: Accesos Rápidos del Menú Principal */}
+      {accesosRapidosDisponibles.length > 0 && (
+        <section style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "baseline",
+              flexWrap: "wrap",
+              gap: "8px",
+            }}
+          >
+            <h2
+              style={{
+                fontSize: "0.78rem",
+                fontWeight: 700,
+                textTransform: "uppercase",
+                letterSpacing: "0.07em",
+                margin: 0,
+                color: "#2F4737",
+              }}
+            >
+              Menú Principal — Accesos Rápidos
+            </h2>
+            <span style={{ fontSize: "0.76rem", color: "#847D74" }}>
+              Operación diaria inmediata
+            </span>
+          </div>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(240px, 100%), 1fr))",
+              gap: "12px",
+            }}
+          >
+            {accesosRapidosDisponibles.map((acceso) => {
+              const Icono = acceso.icono;
+              return (
+                <Link
+                  key={acceso.clave}
+                  href={acceso.ruta}
+                  title={`Ir a ${acceso.titulo}`}
+                  aria-label={acceso.titulo}
+                  style={{
+                    textDecoration: "none",
+                    background: "#FFFFFF",
+                    borderRadius: "14px",
+                    padding: "18px 20px",
+                    border: "1px solid #DFD9CF",
+                    borderTop: `3px solid ${acceso.bordeAcento}`,
+                    boxShadow: "0 4px 14px rgba(31, 28, 25, 0.04)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "14px",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "14px", minWidth: 0 }}>
+                    <div
+                      style={{
+                        width: "46px",
+                        height: "46px",
+                        borderRadius: "12px",
+                        background: acceso.fondoIcono,
+                        color: acceso.colorIcono,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Icono size={22} />
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <div
+                        style={{
+                          fontSize: "1rem",
+                          fontWeight: 700,
+                          color: "#1F1C19",
+                          lineHeight: 1.25,
+                          marginBottom: "3px",
+                        }}
+                      >
+                        {acceso.titulo}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: "0.78rem",
+                          color: "#6E6861",
+                          lineHeight: 1.35,
+                        }}
+                      >
+                        {acceso.subtitulo}
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      width: "32px",
+                      height: "32px",
+                      borderRadius: "999px",
+                      background: "#F6F4F0",
+                      color: "#2F4737",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <ArrowRight size={16} />
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Resumen rápido de uso del E-Commerce para Administradores */}
       {esAdminTienda && (
         <ResumenEstadisticasAdminWidget
@@ -445,38 +615,62 @@ export default async function PaginaPanel() {
       {/* Mis Proformas de Eventos y Pedidos personales si tuviese */}
       <ListaMisProformasCliente proformasIniciales={misProformas} />
 
-      {/* Grupo 1: Operación Comercial */}
-      {modulosOperacion.length > 0 && (
-        <section style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "8px" }}>
-            <h2 style={{ fontSize: "0.78rem", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.07em", margin: 0, color: "#57524C" }}>
-              Operación Comercial y Equipo
-            </h2>
-            <span style={{ fontSize: "0.76rem", color: "#847D74" }}>Gestión diaria de la floristería</span>
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(265px, 100%), 1fr))", gap: "12px" }}>
-            {modulosOperacion.map((mod) => (
-              <TarjetaModuloPanel key={mod.clave} mod={mod} />
-            ))}
-          </div>
-        </section>
-      )}
+      {/* Módulos adicionales y configuración colapsados para mantener limpio el Menú Principal */}
+      {totalModulosAdicionales > 0 && (
+        <details
+          style={{
+            background: "#FAF8F4",
+            border: "1px solid #E6E2DA",
+            borderRadius: "12px",
+            padding: "12px 16px",
+          }}
+        >
+          <summary
+            style={{
+              cursor: "pointer",
+              fontSize: "0.84rem",
+              fontWeight: 700,
+              color: "#2F4737",
+              listStylePosition: "inside",
+            }}
+          >
+            Más módulos de operación y configuración ({totalModulosAdicionales})
+          </summary>
 
-      {/* Grupo 2: Configuración e Integraciones */}
-      {modulosConfiguracion.length > 0 && (
-        <section style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "8px" }}>
-            <h2 style={{ fontSize: "0.78rem", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.07em", margin: 0, color: "#57524C" }}>
-              Configuración e Integraciones
-            </h2>
-            <span style={{ fontSize: "0.76rem", color: "#847D74" }}>Parámetros exclusivos de Tinkay en Vault</span>
+          <div style={{ display: "flex", flexDirection: "column", gap: "18px", marginTop: "14px" }}>
+            {modulosOperacionSecundarios.length > 0 && (
+              <section style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "8px" }}>
+                  <h2 style={{ fontSize: "0.76rem", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.07em", margin: 0, color: "#57524C" }}>
+                    Operación Comercial y Equipo
+                  </h2>
+                  <span style={{ fontSize: "0.74rem", color: "#847D74" }}>Gestión complementaria de la floristería</span>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(265px, 100%), 1fr))", gap: "12px" }}>
+                  {modulosOperacionSecundarios.map((mod) => (
+                    <TarjetaModuloPanel key={mod.clave} mod={mod} />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {modulosConfiguracion.length > 0 && (
+              <section style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "8px" }}>
+                  <h2 style={{ fontSize: "0.76rem", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.07em", margin: 0, color: "#57524C" }}>
+                    Configuración e Integraciones
+                  </h2>
+                  <span style={{ fontSize: "0.74rem", color: "#847D74" }}>Parámetros exclusivos de Tinkay en Vault</span>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(240px, 100%), 1fr))", gap: "12px" }}>
+                  {modulosConfiguracion.map((mod) => (
+                    <TarjetaModuloPanel key={mod.clave} mod={mod} />
+                  ))}
+                </div>
+              </section>
+            )}
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(240px, 100%), 1fr))", gap: "12px" }}>
-            {modulosConfiguracion.map((mod) => (
-              <TarjetaModuloPanel key={mod.clave} mod={mod} />
-            ))}
-          </div>
-        </section>
+        </details>
       )}
     </div>
   );

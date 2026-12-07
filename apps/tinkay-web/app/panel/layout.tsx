@@ -29,7 +29,7 @@ const NEGOCIO = "tinkay";
 const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
   {
     clave: "resumen",
-    nombre: "Resumen del Panel",
+    nombre: "Menú Principal",
     ruta: "/panel",
     icono: "resumen",
     grupo: "operacion",
@@ -43,7 +43,7 @@ const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
   },
   {
     clave: "consola_chat",
-    nombre: "Ventas y Chats en Vivo",
+    nombre: "Chat Ventas",
     ruta: "/panel/conversaciones",
     icono: "conversaciones",
     grupo: "operacion",
@@ -78,7 +78,7 @@ const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
   },
   {
     clave: "confirmacion_entregas",
-    nombre: "Entregas e Informes GPS",
+    nombre: "Entregas Exequiales",
     ruta: "/panel/entregas",
     icono: "entregas_gps",
     grupo: "operacion",
