@@ -41,10 +41,6 @@ export default async function PaginaPanelClientes() {
     rolActivo = "OPERADOR";
   } else if (perfilesUpper.includes("ABOGADO")) {
     rolActivo = "ABOGADO";
-  } else if (perfilesUpper.includes("TECNICO")) {
-    rolActivo = "TECNICO";
-  } else if (perfilesUpper.includes("AUXILIAR")) {
-    rolActivo = "AUXILIAR";
   } else {
     rolActivo = perfilesUpper[0] || "CLIENTE";
   }

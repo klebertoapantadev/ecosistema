@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { User, Users, History, KeyRound, ShieldAlert, Settings, Mail, Bell, Star, ChevronRight, ShieldCheck, Sliders, Receipt, Lock, FileText, BarChart2, FileCheck, Folder, ShoppingBag, CreditCard, CalendarPlus, CalendarCheck, CalendarClock, Shuffle, Building2, Scale, Briefcase, Bot, MapPin, ClipboardList, MessageSquare, MessageSquareHeart, Megaphone, type LucideIcon } from "lucide-react";
+import { User, Users, History, KeyRound, ShieldAlert, Settings, Mail, Bell, Star, ChevronRight, ShieldCheck, Sliders, Receipt, Lock, FileText, BarChart2, FileCheck, Folder, ShoppingBag, CreditCard, CalendarPlus, CalendarCheck, CalendarClock, Shuffle, Building2, Scale, Briefcase, Bot, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useCustomWidgets } from "./gestorTitulosWidgets";
 
@@ -232,110 +232,6 @@ const CATALOGO_FAVORITOS: Record<string, WidgetFavInfo> = {
     icono: Bot,
     href: "/panel/aria",
     origen: "Configurar"
-  },
-  configuracion_marketing_meta: {
-    id: "configuracion_marketing_meta",
-    titulo: "Marketing & Meta (Pixel / Catálogo)",
-    subtitulo: "Meta Pixel, CAPI en Vault, catálogo Facebook/WhatsApp y atribución de campañas ARIA",
-    icono: Megaphone,
-    href: "/panel/marketing-meta",
-    origen: "Configurar"
-  },
-  configuracion_logistica: {
-    id: "configuracion_logistica",
-    titulo: "Envíos, Zonas y Cobertura GPS",
-    subtitulo: "Polígonos de cobertura en Pichincha, envío gratis por sector y tarifa por km vial",
-    icono: MapPin,
-    href: "/panel/logistica",
-    origen: "Configurar"
-  },
-  consola_chat: {
-    id: "consola_chat",
-    titulo: "Ventas Omnicanal & Chats en Vivo",
-    subtitulo: "Monitoreo de conversaciones, intervención humana vs ARIA, etiquetas, /atajos y compras web",
-    icono: MessageSquare,
-    href: "/panel/conversaciones",
-    origen: "Administrar"
-  },
-  directorio_contactos: {
-    id: "directorio_contactos",
-    titulo: "Contactos y Listas WhatsApp",
-    subtitulo: "Extracción .vcf/.csv/Excel, Join/Merge, contactos personales a ignorar y múltiples teléfonos WA",
-    icono: Users,
-    href: "/panel/contactos",
-    origen: "Administrar"
-  },
-  galeria_inmediata: {
-    id: "galeria_inmediata",
-    titulo: "Entrega Inmediata (1–2h)",
-    subtitulo: "Arreglos listos en tienda con precio especial y baja automática al venderse",
-    icono: MessageSquare,
-    href: "/panel/entrega-inmediata",
-    origen: "Administrar"
-  },
-  inventario_rosas: {
-    id: "inventario_rosas",
-    titulo: "Inventario de Rosas (Conteo IA)",
-    subtitulo: "Conteo fotográfico de bonches por color asistido por ARIA",
-    icono: MessageSquare,
-    href: "/panel/inventario-rosas",
-    origen: "Administrar"
-  },
-  envio_pedidos_taller: {
-    id: "envio_pedidos_taller",
-    titulo: "Enviar Pedidos a Taller",
-    subtitulo: "Validación de ventas, calendario de entregas, llamadas Exequiales y despacho diario",
-    icono: ClipboardList,
-    href: "/panel/envio-pedidos",
-    origen: "Administrar"
-  },
-  chat_equipo: {
-    id: "chat_equipo",
-    titulo: "Chat del Equipo",
-    subtitulo: "Sala grupal interna con @menciones, fotografías y reenvío de consultas",
-    icono: MessageSquare,
-    href: "/panel/chat-equipo",
-    origen: "Administrar"
-  },
-  taller_floral: {
-    id: "taller_floral",
-    titulo: "Taller — Producción",
-    subtitulo: "Alertas en tiempo real, calendario de elaboración y estado En Preparación / Listo Entrega",
-    icono: ClipboardList,
-    href: "/panel/taller",
-    origen: "Administrar"
-  },
-  confirmacion_entregas: {
-    id: "confirmacion_entregas",
-    titulo: "Entregas e Informes GPS",
-    subtitulo: "Wizard móvil de entregas por sala o solo fotografía GPS",
-    icono: MessageSquare,
-    href: "/panel/entregas",
-    origen: "Administrar"
-  },
-  admin_exequiales: {
-    id: "admin_exequiales",
-    titulo: "Administrar Exequiales e Informes",
-    subtitulo: "Gestión por fechas, completar datos, galería y envío de informe por correo",
-    icono: ClipboardList,
-    href: "/panel/exequiales-admin",
-    origen: "Administrar"
-  },
-  pedidos_tienda: {
-    id: "pedidos_tienda",
-    titulo: "Pedidos de Tienda y Despachos",
-    subtitulo: "Bandeja de órdenes con mapa GPS, dedicatorias y desglose interno de logística",
-    icono: ClipboardList,
-    href: "/panel/pedidos",
-    origen: "Administrar"
-  },
-  testimonios_clientes: {
-    id: "testimonios_clientes",
-    titulo: "Testimonios & Reseñas de Clientes",
-    subtitulo: "Capturas de WhatsApp, entregas en vivo y enlace a Google Photos",
-    icono: MessageSquareHeart,
-    href: "/panel/testimonios",
-    origen: "Administrar"
   },
   tokens_mcp: {
     id: "tokens_mcp",

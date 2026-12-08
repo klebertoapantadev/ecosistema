@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import { Users, Search, ShieldCheck, RefreshCw, RotateCcw, Filter, UserCheck, Share2, CheckCircle2, Trash2 } from "lucide-react";
 import { DataGrid, type ColumnaDataGrid } from "@eco/datagrid";
 import { ModalNotificacionPush } from "../../../notificaciones/src/ModalNotificacionPush";
@@ -12,6 +13,7 @@ import {
   eliminarUsuarioSuperAdminAction
 } from "../acciones";
 import type { UsuarioConMembresia, PerfilAsignable } from "../consultas";
+import { obtenerCatalogoPerfilesNegocio } from "../catalogo-perfiles-negocio";
 
 interface Props {
   negocio?: string;
@@ -26,61 +28,79 @@ interface PerfilConsultaDef {
   widgets: Record<string, string[]>;
 }
 
-const MATRIZ_PERFILES_CONSULTA: PerfilConsultaDef[] = [
-  {
-    clave: "CLIENTE",
-    nombre: "Cliente (Jerarquía Base)",
-    nivel: 1,
-    descripcion: "Perfil base de usuario. Acceso a paneles de Inicio, Mi Cuenta y Preferencias de Notificaciones.",
+const MATRIZ_PERFILES_DETALLE_BASE: Record<string, { paneles: string[]; widgets: Record<string, string[]> }> = {
+  CLIENTE: {
     paneles: ["Inicio", "Mi cuenta"],
     widgets: {
       "Inicio": ["Gestor de Accesos Rápidos & Favoritos"],
       "Mi cuenta": ["Perfil & Datos de Contacto", "Datos de Facturación", "Seguridad MFA"]
     }
   },
-  {
-    clave: "OPERADOR",
-    nombre: "Operador / Auxiliar",
-    nivel: 30,
-    descripcion: "Operación diaria, soporte, atención a usuarios y notificaciones multicanal.",
-    paneles: ["Inicio", "Mi cuenta", "Administrar", "Herramientas", "Seguridad"],
+  DELIVERY_EXTERNO: {
+    paneles: ["Administrar", "Mi cuenta"],
+    widgets: {
+      "Administrar": ["Confirmación de Entregas GPS", "Chat del Equipo"],
+      "Mi cuenta": ["Perfil & Datos de Contacto", "Seguridad MFA"]
+    }
+  },
+  DELIVERY: {
+    paneles: ["Administrar", "Mi cuenta"],
+    widgets: {
+      "Administrar": ["Confirmación de Entregas GPS", "Chat del Equipo"],
+      "Mi cuenta": ["Perfil & Datos de Contacto", "Seguridad MFA"]
+    }
+  },
+  TALLER: {
+    paneles: ["Administrar", "Mi cuenta"],
+    widgets: {
+      "Administrar": ["Taller Floral", "Chat del Equipo", "Inventario de Rosas", "Entrega Inmediata"],
+      "Mi cuenta": ["Perfil & Datos de Contacto", "Seguridad MFA"]
+    }
+  },
+  VENTAS: {
+    paneles: ["Inicio", "Clientes", "Administrar", "Mi cuenta"],
+    widgets: {
+      "Inicio": ["Gestor de Accesos Rápidos & Favoritos"],
+      "Clientes": ["Oferta Comercial", "CRM Clientes"],
+      "Administrar": ["Ventas Omnicanal", "Enviar Pedidos a Taller", "Pedidos de Tienda", "Entrega Inmediata"],
+      "Mi cuenta": ["Selector 'Ver Como'", "Perfil & Datos de Contacto", "Datos de Facturación"]
+    }
+  },
+  OPERADOR: {
+    paneles: ["Inicio", "Mi cuenta", "Administrar", "Herramientas"],
     widgets: {
       "Inicio": ["Gestor de Accesos Rápidos & Favoritos"],
       "Mi cuenta": ["Selector 'Ver Como'", "Perfil & Datos de Contacto"],
-      "Administrar": ["Aprobación de Socios Abogados"],
-      "Herramientas": ["Emisión de Notificaciones Multicanal"],
-      "Seguridad": ["Auditoría por Triggers BDD", "Solicitudes de Socios"]
+      "Administrar": ["Gestión Operativa del Negocio"],
+      "Herramientas": ["Emisión de Notificaciones Multicanal"]
     }
   },
-  {
-    clave: "ABOGADO",
-    nombre: "Socio Abogado / Profesional",
-    nivel: 50,
-    descripcion: "Abogados acreditados en el sistema legal Tranqui. Perfil profesional y causas.",
-    paneles: ["Inicio", "Mi cuenta"],
+  ABOGADO: {
+    paneles: ["Inicio", "Agendamiento", "Herramientas", "Mi cuenta"],
     widgets: {
       "Inicio": ["Gestor de Accesos Rápidos & Favoritos"],
+      "Agendamiento": ["Mis Especialidades y Cobertura", "Disponibilidad", "Citas Programadas"],
       "Mi cuenta": ["Perfil Profesional de Abogado (MFA)", "Perfil & Datos de Contacto"]
     }
   },
-  {
-    clave: "ADMINISTRADOR",
-    nombre: "Administrador del Negocio",
-    nivel: 80,
-    descripcion: "Gestión operativa, asignación de perfiles, notificaciones y auditoría PostgreSQL.",
+  TECNICO: {
+    paneles: ["Inicio", "Administrar", "Mi cuenta"],
+    widgets: {
+      "Inicio": ["Gestor de Accesos Rápidos & Favoritos"],
+      "Administrar": ["Órdenes y Despachos"],
+      "Mi cuenta": ["Perfil & Datos de Contacto", "Seguridad MFA"]
+    }
+  },
+  ADMINISTRADOR: {
     paneles: ["Inicio", "Mi cuenta", "Configuración", "Administrar"],
     widgets: {
       "Inicio": ["Gestor de Accesos Rápidos & Favoritos"],
       "Mi cuenta": ["Perfil & Datos de Contacto", "Datos de Facturación", "Seguridad MFA"],
       "Configuración": ["Configuración del Negocio", "Servidor SMTP", "Gestión de Usuarios & Membresías", "Notificaciones"],
-      "Administrar": ["Gestión de Usuarios", "Aprobación de Socios", "Solicitudes de Socios", "Notificaciones", "Auditoría"]
+      "Administrar": ["Gestión de Usuarios", "Notificaciones", "Auditoría"]
     }
   },
-  {
-    clave: "SUPERADMIN",
-    nombre: "SuperAdmin de Plataforma",
-    nivel: 100,
-    descripcion: "Control total multi-tenant, auditoría PostgreSQL inmutable y arquitectura global.",
+  SUPERADMIN: {
     paneles: ["Inicio", "Mi cuenta", "Configuración", "Administrar"],
     widgets: {
       "Inicio": ["Todos los módulos asignados"],
@@ -89,7 +109,21 @@ const MATRIZ_PERFILES_CONSULTA: PerfilConsultaDef[] = [
       "Administrar": ["Todos los módulos de administración"]
     }
   }
-];
+};
+
+function obtenerMatrizPerfilesConsulta(negocio: string): PerfilConsultaDef[] {
+  return obtenerCatalogoPerfilesNegocio(negocio, true).map((p) => {
+    const base = MATRIZ_PERFILES_DETALLE_BASE[p.clave] ?? { paneles: ["Inicio", "Mi cuenta"], widgets: {} };
+    return {
+      clave: p.clave,
+      nombre: p.nombre,
+      nivel: p.nivel,
+      descripcion: p.descripcion,
+      paneles: base.paneles,
+      widgets: base.widgets,
+    };
+  });
+}
 
 function CeldaPerfilesInteractiva({
   usuario,
@@ -211,6 +245,7 @@ function CeldaPerfilesInteractiva({
 
 function CeldaAccionUsuario({ usuario, puedeEliminar = false }: { usuario: UsuarioConMembresia; puedeEliminar?: boolean }) {
   const [eliminando, setEliminando] = useState(false);
+  const [confirmarEliminarUsuario, setConfirmarEliminarUsuario] = useState(false);
   const [modalPush, setModalPush] = useState<{
     abierto: boolean;
     titulo: string;
@@ -231,38 +266,30 @@ function CeldaAccionUsuario({ usuario, puedeEliminar = false }: { usuario: Usuar
   }
 
   async function handleEliminar() {
-    setModalPush({
-      abierto: true,
-      tipo: "advertencia",
-      titulo: "Eliminar Cuenta de Usuario",
-      mensaje: `¿Estás seguro de ELIMINAR la cuenta de "${usuario.usu_correo}"?\n\nSe borrarán todas sus solicitudes, perfiles y datos.`,
-      mostrarConfirmacion: true,
-      alAceptar: async () => {
-        setModalPush((prev) => ({ ...prev, abierto: false }));
-        setEliminando(true);
-        const res = await eliminarUsuarioSuperAdminAction(usuario.usu_id);
-        if (res.ok) {
-          setModalPush({
-            abierto: true,
-            tipo: "exito",
-            titulo: "Usuario Eliminado",
-            mensaje: "El usuario ha sido eliminado exitosamente del sistema.",
-            alAceptar: () => window.location.reload(),
-          });
-        } else {
-          setModalPush({
-            abierto: true,
-            tipo: "error",
-            titulo: "Error al Eliminar",
-            mensaje: res.error || "No se pudo eliminar el usuario",
-          });
-          setEliminando(false);
-        }
-      },
-      alCancelar: () => {
-        setModalPush((prev) => ({ ...prev, abierto: false }));
-      },
-    });
+    setConfirmarEliminarUsuario(true);
+  }
+
+  async function confirmarEliminacionUsuario() {
+    setEliminando(true);
+    const res = await eliminarUsuarioSuperAdminAction(usuario.usu_id);
+    setConfirmarEliminarUsuario(false);
+    if (res.ok) {
+      setModalPush({
+        abierto: true,
+        tipo: "exito",
+        titulo: "Usuario Eliminado",
+        mensaje: "El usuario ha sido eliminado exitosamente del sistema.",
+        alAceptar: () => window.location.reload(),
+      });
+    } else {
+      setModalPush({
+        abierto: true,
+        tipo: "error",
+        titulo: "Error al Eliminar",
+        mensaje: res.error || "No se pudo eliminar el usuario",
+      });
+      setEliminando(false);
+    }
   }
 
   if (usuario.perfiles?.includes("SUPERADMIN") || usuario.nivelMaximo >= 100) {
@@ -304,6 +331,16 @@ function CeldaAccionUsuario({ usuario, puedeEliminar = false }: { usuario: Usuar
         mostrarConfirmacion={modalPush.mostrarConfirmacion}
         alAceptar={modalPush.alAceptar || (() => setModalPush((prev) => ({ ...prev, abierto: false })))}
         alCancelar={modalPush.alCancelar || (() => setModalPush((prev) => ({ ...prev, abierto: false })))}
+      />
+      <ModalConfirmarEliminacion
+        abierto={confirmarEliminarUsuario}
+        titulo="Eliminar Cuenta de Usuario"
+        descripcion={`Se eliminará la cuenta "${usuario.usu_correo}" junto con sus solicitudes, perfiles y datos asociados.`}
+        codigoRegistro={usuario.usu_correo}
+        cargando={eliminando}
+        etiquetaBoton="Eliminar Usuario"
+        onCancelar={() => setConfirmarEliminarUsuario(false)}
+        onConfirmar={confirmarEliminacionUsuario}
       />
     </>
   );
@@ -524,7 +561,11 @@ export function ConsultaUsuariosPerfilesWidget({ negocio = "TRANQ" }: Props) {
     }
   ];
 
-  const perfilObjConsulta = MATRIZ_PERFILES_CONSULTA.find((p) => p.clave === perfilSeleccionado) || MATRIZ_PERFILES_CONSULTA[1]!;
+  const matrizPerfilesNegocio = obtenerMatrizPerfilesConsulta(negocio);
+  const perfilObjConsulta =
+    matrizPerfilesNegocio.find((p) => p.clave === perfilSeleccionado) ||
+    matrizPerfilesNegocio.find((p) => p.clave === "OPERADOR") ||
+    matrizPerfilesNegocio[0]!;
 
   return (
     <div style={{ background: "var(--cf-ffffff, #ffffff)", borderRadius: "16px", border: "1px solid var(--cb-e4e4e4, #E4E4E4)", padding: "24px", width: "100%" }}>
@@ -697,7 +738,7 @@ export function ConsultaUsuariosPerfilesWidget({ negocio = "TRANQ" }: Props) {
 
           {/* Selector de Perfil */}
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "20px" }}>
-            {MATRIZ_PERFILES_CONSULTA.map((p) => (
+            {matrizPerfilesNegocio.map((p) => (
               <button
                 key={p.clave}
                 type="button"

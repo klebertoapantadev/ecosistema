@@ -41,7 +41,7 @@ export default async function PaginaGestionUsuarios({
           Gestión de Equipo, Invitaciones y Roles
         </h1>
         <p style={{ margin: 0, fontSize: "0.8rem", color: "#6E6861", lineHeight: 1.5 }}>
-          Envía invitaciones por correo electrónico definiendo el rol en el portal (<strong>Ventas</strong>, <strong>Taller Floral</strong>, <strong>Delivery Interno</strong>, <strong>Delivery Subcontratado</strong>, <strong>Operador</strong> o <strong>Administrador</strong>). Al instalar una única App en su celular, cada perfil ingresa directamente a las pantallas de su rol.
+          Envía invitaciones por correo electrónico definiendo el rol en el portal (<strong>Ventas Tinkay</strong>, <strong>Taller Floral Tinkay</strong>, <strong>Delivery Interno Tinkay</strong>, <strong>Delivery Subcontratado Tinkay</strong>, <strong>Operador Tinkay</strong> o <strong>Admin Tinkay</strong>). Al instalar una única App en su celular, cada perfil ingresa directamente a las pantallas de su rol.
         </p>
       </div>
 

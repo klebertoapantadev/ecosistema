@@ -121,7 +121,7 @@ const WIDGETS_BASE: WidgetDef[] = [
   {
     id: "rol_activo",
     titulo: "Ver Como",
-    subtitulo: "Alternar la vista previa del portal entre Cliente, Socio Abogado y Administrador",
+    subtitulo: "Alternar la vista previa del portal entre Cliente Tranqi, Abogado Tranqi, Operador Tranqi y Admin Tranqi",
     icono: ShieldCheck,
     colorIcono: "var(--ct-5000ba, var(--violeta, #5000BA))",
     categoria: "Gobernanza"
@@ -152,7 +152,7 @@ function obtenerWidgetsInicialesCuenta(tieneMultiplesRoles: boolean): WidgetDef[
   else if (matchFav && matchFav[1]) rolActivo = matchFav[1].toUpperCase();
 
   let ids: string[] = ["mi_cuenta", "datos_facturacion", "historial_pagos", "mfa_seguridad", "baja_cuenta"];
-  if (rolActivo === "OPERADOR" || rolActivo === "AUXILIAR" || rolActivo === "TECNICO") {
+  if (rolActivo === "OPERADOR") {
     ids = ["ver_como", "mi_cuenta", "datos_facturacion", "historial_pagos", "historial_accesos", "mfa_seguridad", "baja_cuenta"];
   } else if (rolActivo === "ABOGADO") {
     ids = ["perfil_abogado", "mi_cuenta", "historial_pagos", "mfa_seguridad", "baja_cuenta"];
@@ -226,7 +226,7 @@ export function PanelCuentaModular({ perfil, historial, puedeConmutar = true, ro
 
         // 1. Presets por defecto según rol para panel_cuenta
         let idsAsignados: string[] = [];
-        if (rolActivo === "OPERADOR" || rolActivo === "AUXILIAR" || rolActivo === "TECNICO") {
+        if (rolActivo === "OPERADOR") {
           idsAsignados = ["ver_como", "mi_cuenta", "datos_facturacion", "historial_pagos", "historial_accesos", "mfa_seguridad", "baja_cuenta"];
         } else if (rolActivo === "CLIENTE") {
           idsAsignados = ["mi_cuenta", "datos_facturacion", "historial_pagos", "mfa_seguridad", "baja_cuenta"];

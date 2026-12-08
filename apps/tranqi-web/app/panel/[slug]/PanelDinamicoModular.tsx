@@ -6,7 +6,7 @@ import {
   LayoutGrid, Wrench, Shield, Users, Bell, UserCog, ClipboardList, FileText,
   Settings, ChevronRight, CircleUser, KeyRound, FileCheck, Folder, Calendar, type LucideIcon,
   Bot, ShoppingBag, CreditCard, Receipt, Share2, CheckCircle2, Sparkles, Building2, Scale, Gift,
-  ShieldCheck, Briefcase, Pencil, Coins, MapPin, MessageSquare, MessageSquareHeart, Megaphone
+  ShieldCheck, Briefcase, Pencil, Coins
 } from "lucide-react";
 import { ModalEditarWidget } from "../ModalEditarWidget";
 import { WidgetProximamente } from "../WidgetProximamente";
@@ -19,7 +19,6 @@ import { GestionTerminosConsentimientosWidget } from "@eco/identidad/componentes
 import { FormularioConfiguracionNegocio } from "@eco/configuracion-negocio/componentes/FormularioConfiguracionNegocio";
 import { FormularioSmtp } from "@eco/configuracion-negocio/componentes/FormularioSmtp";
 import { FormularioAria } from "@eco/configuracion-negocio/componentes/FormularioAria";
-import { FormularioMarketingMeta } from "@eco/configuracion-negocio/componentes/FormularioMarketingMeta";
 import { GestionTokensMcpWidget } from "@eco/configuracion-negocio/componentes/GestionTokensMcpWidget";
 import { FormularioPerfil } from "@eco/identidad/componentes/FormularioPerfil";
 import { WidgetConfiguracionMfa } from "@eco/identidad/componentes/WidgetConfiguracionMfa";
@@ -44,18 +43,6 @@ import {
   TableroBeneficiosAvisosWidget,
   ComplianceScoreEmpresarial,
   LegalHRLaboral,
-  FormularioLogisticaCobertura,
-  BandejaPedidosTienda,
-  ConsolaTestimoniosClientes,
-  ConsolaVentasOmnicanal,
-  ConsolaDirectorioContactos,
-  ConsolaInventarioRosas,
-  ConsolaEntregaInmediata,
-  ConsolaConfirmacionEntregas,
-  ConsolaAdminExequiales,
-  ConsolaEnvioPedidosTaller,
-  ConsolaTallerFloral,
-  ChatEquipoInterno,
 } from "@eco/comercio";
 import { SociosWidget } from "../administrar/PanelAdministrarModular";
 import { ConfiguracionContratoAbogadoWidget } from "@/modulos/socios/componentes/ConfiguracionContratoAbogadoWidget";
@@ -70,6 +57,7 @@ import {
 } from "@/modulos/agenda/componentes/WidgetsAgendaInline";
 import { obtenerConfiguracionNavegacionRolAction } from "@eco/gestion-usuarios/acciones";
 import { MATRIZ_FUNCIONAL_ROLES } from "@eco/gestion-usuarios/matriz-roles";
+import { esWidgetPermitidoEnNegocio } from "@eco/gestion-usuarios/catalogo-perfiles-negocio";
 
 interface Props {
   slug: string;
@@ -270,62 +258,6 @@ const INVENTARIO_GLOBAL_WIDGETS: Record<string, { titulo: string; subtitulo: str
     colorIcono: "var(--exito)",
     categoria: "Comercio y Pagos"
   },
-  testimonios_clientes: {
-    titulo: "Testimonios y Reseñas de Clientes",
-    subtitulo: "Gestión de capturas de WhatsApp, fotos de entregas reales y enlace a Google Photos",
-    icono: MessageSquareHeart,
-    colorIcono: "var(--aviso)",
-    categoria: "Comercio & Catálogo"
-  },
-  galeria_inmediata: {
-    titulo: "Galería de Entrega Inmediata (1–2h)",
-    subtitulo: "Publicación de arreglos listos en tienda con precio especial y retiro automático al venderse",
-    icono: Sparkles,
-    colorIcono: "var(--aviso)",
-    categoria: "Comercio & Catálogo"
-  },
-  inventario_rosas: {
-    titulo: "Inventario de Rosas con Conteo IA",
-    subtitulo: "Conteo fotográfico de paquetes de rosas por color asistido por ARIA Visión",
-    icono: Sparkles,
-    colorIcono: "var(--ct-be185d, #BE185D)",
-    categoria: "Comercio & Catálogo"
-  },
-  envio_pedidos_taller: {
-    titulo: "Enviar Pedidos a Taller",
-    subtitulo: "Validación de ventas, calendario Hoy/Semana/Mes, llamadas Exequiales y despacho diario",
-    icono: ClipboardList,
-    colorIcono: "var(--texto)",
-    categoria: "Comercio & Catálogo"
-  },
-  chat_equipo: {
-    titulo: "Chat Grupal del Equipo",
-    subtitulo: "Conversación interna de trabajo con @menciones, fotografías y reenvío de consultas",
-    icono: Users,
-    colorIcono: "var(--ct-6d28d9, #6D28D9)",
-    categoria: "Comercio & Catálogo"
-  },
-  taller_floral: {
-    titulo: "Taller — Producción y Elaboración",
-    subtitulo: "Consola de producción con notificaciones en vivo y cambio de estado (En preparación / Listo entrega)",
-    icono: Sparkles,
-    colorIcono: "var(--exito)",
-    categoria: "Comercio & Catálogo"
-  },
-  confirmacion_entregas: {
-    titulo: "Confirmación de Entregas e Informes GPS",
-    subtitulo: "PWA Offline-First para evidencias georreferenciadas, OTs Exequiales IESS e informes quincenales PDF",
-    icono: MapPin,
-    colorIcono: "var(--exito)",
-    categoria: "Comercio & Catálogo"
-  },
-  admin_exequiales: {
-    titulo: "Administrar Exequiales e Informes",
-    subtitulo: "Filtros por fecha, galería editable, confirmación de órdenes e informes PDF por correo",
-    icono: ClipboardList,
-    colorIcono: "var(--exito)",
-    categoria: "Comercio & Catálogo"
-  },
   facturacion_electronica: {
     titulo: "Historial de Pagos",
     subtitulo: "Valores generados, valores pagados, detalle del rubro facturado y descarga de facturas electrónicas SRI",
@@ -430,41 +362,6 @@ const INVENTARIO_GLOBAL_WIDGETS: Record<string, { titulo: string; subtitulo: str
     icono: Bot,
     colorIcono: "var(--exito)",
     categoria: "Seguridad & Integraciones"
-  },
-  configuracion_marketing_meta: {
-    titulo: "Marketing & Meta (Pixel / Catálogo)",
-    subtitulo: "Meta Pixel, Conversions API (CAPI) en Vault, feed de catálogo Facebook/WhatsApp y atribución ARIA",
-    icono: Megaphone,
-    colorIcono: "var(--acento)",
-    categoria: "Seguridad & Integraciones"
-  },
-  configuracion_logistica: {
-    titulo: "Envíos, Zonas y Cobertura GPS",
-    subtitulo: "Polígonos de cobertura en Pichincha, sector de envío gratis por defecto y recargo por km vial",
-    icono: MapPin,
-    colorIcono: "var(--exito)",
-    categoria: "Comercio & Pagos"
-  },
-  consola_chat: {
-    titulo: "Ventas Omnicanal & Conversaciones en Vivo",
-    subtitulo: "Bandeja unificada (reemplazo ManyChat): chats web, intervención humana vs ARIA, etiquetas, /atajos y compras web",
-    icono: MessageSquare,
-    colorIcono: "var(--ct-db2777, #DB2777)",
-    categoria: "Comercio & Pagos"
-  },
-  directorio_contactos: {
-    titulo: "Contactos y Listas WhatsApp (Join/Merge)",
-    subtitulo: "Extracción .vcf/.csv/Excel/celular, deduplicación, contactos personales a ignorar y múltiples teléfonos WhatsApp",
-    icono: Users,
-    colorIcono: "var(--ct-7c3aed, #7C3AED)",
-    categoria: "Comercio & Pagos"
-  },
-  pedidos_tienda: {
-    titulo: "Pedidos de Tienda y Despachos",
-    subtitulo: "Órdenes registradas con ubicación GPS, dedicatorias y desglose logístico interno",
-    icono: ClipboardList,
-    colorIcono: "var(--acento)",
-    categoria: "Comercio & Pagos"
   },
   tokens_mcp: {
     titulo: "Tokens & APIs MCP",
@@ -747,7 +644,7 @@ function obtenerWidgetsInicialesDinamicos(panelId: string, slugStr: string, rolD
       matrizRol.widgetsPorPanel[panelId] ??
       matrizRol.widgetsPorPanel[slugNorm] ??
       matrizRol.widgetsPorPanel[`panel_${slugNorm}`];
-    if (Array.isArray(w)) return [...w];
+    if (Array.isArray(w)) return w.filter((item) => esWidgetPermitidoEnNegocio(item, "tranqi"));
   }
 
   return [];
@@ -772,7 +669,11 @@ export function PanelDinamicoModular({ slug, negocio, rolInicial = "ADMINISTRADO
   const [widgetsAsignados, setWidgetsAsignados] = useState<string[]>(() => {
     if (widgetsIniciales && widgetsIniciales.length > 0) {
       let w = Array.from(
-        new Set(widgetsIniciales.map(item => (item === "facturacion_electronica" ? "historial_pagos" : item)))
+        new Set(
+          widgetsIniciales
+            .map(item => (item === "facturacion_electronica" ? "historial_pagos" : item))
+            .filter(item => esWidgetPermitidoEnNegocio(item, negocio))
+        )
       );
       if (rolInicial?.toUpperCase() === "OPERADOR" && (panelIdBuscado === "panel_usuarios" || slugNormalizado === "usuarios")) {
         w = w.filter(item => item !== "crm_clientes");
@@ -1058,47 +959,6 @@ export function PanelDinamicoModular({ slug, negocio, rolInicial = "ADMINISTRADO
       case "configuracion_aria":
       case "aria":
         return <FormularioAria inicial={null} negocio={negocio} />;
-      case "configuracion_marketing_meta":
-      case "marketing_meta":
-        return <FormularioMarketingMeta inicial={null} negocio={negocio} />;
-      case "configuracion_logistica":
-      case "logistica":
-        return <FormularioLogisticaCobertura negocio={negocio} />;
-      case "consola_chat":
-      case "consola-chat":
-      case "conversaciones":
-      case "ventas_omnicanal":
-        return <ConsolaVentasOmnicanal negocio={negocio} />;
-      case "directorio_contactos":
-      case "directorio-contactos":
-      case "contactos":
-        return <ConsolaDirectorioContactos negocio={negocio} />;
-      case "galeria_inmediata":
-      case "entrega_inmediata":
-        return <ConsolaEntregaInmediata negocio={negocio} />;
-      case "inventario_rosas":
-        return <ConsolaInventarioRosas negocio={negocio} />;
-      case "envio_pedidos_taller":
-      case "envio-pedidos":
-        return <ConsolaEnvioPedidosTaller negocio={negocio} />;
-      case "chat_equipo":
-      case "chat-equipo":
-        return <ChatEquipoInterno negocio={negocio} />;
-      case "taller_floral":
-      case "taller":
-        return <ConsolaTallerFloral negocio={negocio} />;
-      case "confirmacion_entregas":
-      case "entregas":
-        return <ConsolaConfirmacionEntregas negocio={negocio} />;
-      case "admin_exequiales":
-      case "exequiales-admin":
-        return <ConsolaAdminExequiales negocio={negocio} />;
-      case "pedidos_tienda":
-      case "pedidos":
-        return <BandejaPedidosTienda negocio={negocio} />;
-      case "testimonios_clientes":
-      case "testimonios":
-        return <ConsolaTestimoniosClientes negocio={negocio} />;
       case "tokens_mcp":
       case "tokens":
       case "mcp_tokens":

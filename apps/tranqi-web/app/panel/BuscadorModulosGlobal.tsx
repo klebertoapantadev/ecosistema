@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from "react";
 import {
   Search, X, Users, UserCog, UserCheck, Settings, Mail, Bell, Shield, ShieldCheck,
   CircleUser, ChevronRight, Sliders, Briefcase, FileText, BarChart2, FileCheck, Folder,
-  CalendarClock, CalendarPlus, CalendarCheck, Shuffle, ShoppingBag, CreditCard, Building2, Scale, KeyRound, Sparkles, Bot, MapPin, ClipboardList, MessageSquare, MessageSquareHeart, Megaphone
+  CalendarClock, CalendarPlus, CalendarCheck, Shuffle, ShoppingBag, CreditCard, Building2, Scale, KeyRound, Sparkles, Bot
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCustomWidgets } from "./gestorTitulosWidgets";
@@ -161,136 +161,6 @@ const CATALOGO_MODULOS: ModuloInfoDef[] = [
     minNivel: 80,
     icono: Bot,
     colorIcono: "var(--exito)"
-  },
-  {
-    clave: "configuracion_marketing_meta",
-    nombre: "Marketing & Meta (Pixel / Catálogo)",
-    detalle: "Meta Pixel, Conversions API (CAPI) en Vault, feed de catálogo Facebook/WhatsApp y atribución ARIA",
-    ruta: "/panel/marketing-meta",
-    categoria: "Seguridad & Integraciones",
-    minNivel: 80,
-    icono: Megaphone,
-    colorIcono: "var(--acento)"
-  },
-  {
-    clave: "configuracion_logistica",
-    nombre: "Envíos, Zonas y Cobertura GPS",
-    detalle: "Configuración de sector con Envío Gratis, polígonos de cobertura en Pichincha y cálculo por km vial",
-    ruta: "/panel/logistica",
-    categoria: "Comercio & Pagos",
-    minNivel: 80,
-    icono: MapPin,
-    colorIcono: "var(--exito)"
-  },
-  {
-    clave: "consola_chat",
-    nombre: "Ventas Omnicanal & Conversaciones en Vivo",
-    detalle: "Reemplazo ManyChat: monitoreo de chats web, respuestas de vendedores vs ARIA, etiquetas, mensajes predeterminados y compras web",
-    ruta: "/panel/conversaciones",
-    categoria: "Comercio & Pagos",
-    minNivel: 20,
-    icono: MessageSquare,
-    colorIcono: "var(--ct-db2777, #DB2777)"
-  },
-  {
-    clave: "directorio_contactos",
-    nombre: "Contactos y Listas WhatsApp (Join/Merge)",
-    detalle: "Extraer contactos .vcf/.csv/Excel/celular, consolidar duplicados, lista personal a ignorar y gestionar múltiples teléfonos WhatsApp",
-    ruta: "/panel/contactos",
-    categoria: "Comercio & Pagos",
-    minNivel: 20,
-    icono: Users,
-    colorIcono: "var(--ct-7c3aed, #7C3AED)"
-  },
-  {
-    clave: "galeria_inmediata",
-    nombre: "Galería de Entrega Inmediata (1 a 2 Horas)",
-    detalle: "Publicar arreglos listos en tienda con precio especial y baja automática al venderse",
-    ruta: "/panel/entrega-inmediata",
-    categoria: "Comercio & Pagos",
-    minNivel: 20,
-    icono: MessageSquare,
-    colorIcono: "var(--aviso)"
-  },
-  {
-    clave: "inventario_rosas",
-    nombre: "Inventario de Rosas con IA (ARIA)",
-    detalle: "Subir fotos de bonches de rosas para conteo automático por colores y consolidado",
-    ruta: "/panel/inventario-rosas",
-    categoria: "Comercio & Pagos",
-    minNivel: 20,
-    icono: MessageSquare,
-    colorIcono: "var(--ct-be185d, #BE185D)"
-  },
-  {
-    clave: "envio_pedidos_taller",
-    nombre: "Enviar Pedidos a Taller y Programación",
-    detalle: "Validar ventas, calendario Hoy/Semana/Mes, llamadas Exequiales y despacho diario a Taller",
-    ruta: "/panel/envio-pedidos",
-    categoria: "Comercio & Pagos",
-    minNivel: 20,
-    icono: ClipboardList,
-    colorIcono: "var(--texto)"
-  },
-  {
-    clave: "chat_equipo",
-    nombre: "Chat Grupal del Equipo",
-    detalle: "Conversación interna de trabajo con @menciones, fotografías y reenvío de consultas entre áreas",
-    ruta: "/panel/chat-equipo",
-    categoria: "Comercio & Pagos",
-    minNivel: 12,
-    icono: Users,
-    colorIcono: "var(--ct-6d28d9, #6D28D9)"
-  },
-  {
-    clave: "taller_floral",
-    nombre: "Taller — Producción y Elaboración",
-    detalle: "Notificaciones en vivo de nuevos pedidos, calendario de elaboración y estado En Preparación / Listo Entrega",
-    ruta: "/panel/taller",
-    categoria: "Comercio & Pagos",
-    minNivel: 15,
-    icono: ClipboardList,
-    colorIcono: "var(--exito)"
-  },
-  {
-    clave: "confirmacion_entregas",
-    nombre: "Confirmación de Entregas GPS (Wizard Campo)",
-    detalle: "Wizard móvil para entrega por sala o solo foto georreferenciada con envío WhatsApp",
-    ruta: "/panel/entregas",
-    categoria: "Comercio & Pagos",
-    minNivel: 15,
-    icono: MessageSquare,
-    colorIcono: "var(--exito)"
-  },
-  {
-    clave: "admin_exequiales",
-    nombre: "Administrar Exequiales e Informes IESS",
-    detalle: "Filtros por fecha, completar datos, galería editable, confirmar y enviar PDF por correo",
-    ruta: "/panel/exequiales-admin",
-    categoria: "Comercio & Pagos",
-    minNivel: 40,
-    icono: ClipboardList,
-    colorIcono: "var(--exito)"
-  },
-  {
-    clave: "pedidos_tienda",
-    nombre: "Pedidos de Tienda y Despachos",
-    detalle: "Órdenes e-commerce con ubicación GPS, dedicatorias y fórmula logística interna",
-    ruta: "/panel/pedidos",
-    categoria: "Comercio & Pagos",
-    minNivel: 40,
-    icono: ClipboardList,
-    colorIcono: "var(--acento)"
-  },
-  {
-    clave: "testimonios_clientes",
-    nombre: "Testimonios y Reseñas de Clientes",
-    detalle: "Gestión de capturas de WhatsApp, fotos de entregas en taller y enlace a Google Photos",
-    ruta: "/panel/testimonios",
-    categoria: "Comercio & Pagos",
-    minNivel: 40,
-    icono: MessageSquareHeart,
-    colorIcono: "var(--aviso)"
   },
   {
     clave: "tokens_mcp",

@@ -1,4 +1,10 @@
 import { crearClienteServidor, crearClienteAdmin } from "@eco/supabase/servidor";
+import {
+  esPerfilPermitidoEnNegocio,
+  normalizarNegocioCanonico,
+  obtenerCatalogoPerfilesNegocio,
+  obtenerNombrePerfilNegocio,
+} from "./catalogo-perfiles-negocio";
 
 export interface UsuarioConMembresia {
   usu_id: string;
@@ -19,111 +25,68 @@ export interface PerfilAsignable {
   nivel: number;
 }
 
-// Catalogo de perfiles asignables (PLT-003 regla 4). Excluye los no
-// asignables: SUPERADMIN esta en la escala como techo, pero es un perfil de
-// plataforma, no un perfil de negocio.
-export async function obtenerPerfilesAsignables(negocio?: string): Promise<PerfilAsignable[]> {
-  const supabase = await crearClienteServidor();
-  const { data } = await supabase
-    .schema("comun_seguridad")
-    .from("seg_perfil")
-    .select("per_clave, per_nombre, per_nivel")
-    .eq("per_activo", true)
-    .eq("per_asignable", true)
-    .order("per_nivel", { ascending: true });
+// Catalogo de perfiles asignables (PLT-003 regla 4 & 6). Excluye los no
+// asignables y filtra estrictamente los perfiles pertenecientes al negocio indicado.
+export async function obtenerPerfilesAsignables(negocio: string = "tranqi"): Promise<PerfilAsignable[]> {
+  const negCanon = normalizarNegocioCanonico(negocio);
+  const catalogoFallback = obtenerCatalogoPerfilesNegocio(negCanon, false).map((p) => ({
+    clave: p.clave,
+    nombre: p.nombre,
+    nivel: p.nivel,
+  }));
 
-  let perfiles = (data ?? []).map((p) => ({ clave: p.per_clave, nombre: p.per_nombre, nivel: p.per_nivel }));
+  try {
+    const supabase = await crearClienteServidor();
+    const { data, error } = await supabase
+      .schema("comun_seguridad")
+      .from("seg_perfil")
+      .select("per_clave, per_nombre, per_nivel, per_negocios, per_nombres_por_negocio")
+      .eq("per_activo", true)
+      .eq("per_asignable", true)
+      .order("per_nivel", { ascending: true });
 
-  if (negocio) {
-    const negLimpio = negocio.trim().toLowerCase();
-    if (negLimpio === "tinkay" || negLimpio === "tnk") {
-      // Sembrar de forma resiliente los perfiles canónicos de Tinkay (VENTAS, DELIVERY, OPERADOR, ADMINISTRADOR)
-      const adminClient = crearClienteAdmin();
-      if (adminClient) {
-        try {
-          await adminClient
-            .schema("comun_seguridad")
-            .from("seg_perfil")
-            .upsert(
-              [
-                {
-                  per_clave: "DELIVERY",
-                  per_nombre: "Delivery / Repartidor",
-                  per_nivel: 15,
-                  per_activo: true,
-                  per_asignable: true,
-                },
-                {
-                  per_clave: "VENTAS",
-                  per_nombre: "Ventas / Asesor Comercial",
-                  per_nivel: 20,
-                  per_activo: true,
-                  per_asignable: true,
-                },
-              ],
-              { onConflict: "per_clave" }
-            );
-        } catch {
-          // Continuar con descriptores en memoria si falla upsert
-        }
-      }
-
-      // Perfiles autorizados para Tinkay Floristería (Ventas / Taller / Operador / Delivery / Subcontratado / Administrador / Cliente)
-      const perfilesPermitidos = [
-        "CLIENTE",
-        "DELIVERY_EXTERNO",
-        "DELIVERY",
-        "TALLER",
-        "VENTAS",
-        "OPERADOR",
-        "ADMINISTRADOR",
-      ];
-      const mapaExistentes = new Map(perfiles.map((p) => [p.clave.toUpperCase(), p]));
-
-      if (!mapaExistentes.has("CLIENTE")) {
-        mapaExistentes.set("CLIENTE", { clave: "CLIENTE", nombre: "Cliente", nivel: 10 });
-      }
-      if (!mapaExistentes.has("DELIVERY_EXTERNO")) {
-        mapaExistentes.set("DELIVERY_EXTERNO", {
-          clave: "DELIVERY_EXTERNO",
-          nombre: "Delivery Subcontratado",
-          nivel: 12,
-        });
-      }
-      if (!mapaExistentes.has("DELIVERY")) {
-        mapaExistentes.set("DELIVERY", { clave: "DELIVERY", nombre: "Delivery Interno", nivel: 15 });
-      } else {
-        mapaExistentes.set("DELIVERY", {
-          ...mapaExistentes.get("DELIVERY")!,
-          nombre: "Delivery Interno",
-        });
-      }
-      if (!mapaExistentes.has("TALLER")) {
-        mapaExistentes.set("TALLER", { clave: "TALLER", nombre: "Taller Floral", nivel: 18 });
-      }
-      if (!mapaExistentes.has("VENTAS")) {
-        mapaExistentes.set("VENTAS", { clave: "VENTAS", nombre: "Ventas / Asesor Comercial", nivel: 20 });
-      } else {
-        mapaExistentes.set("VENTAS", {
-          ...mapaExistentes.get("VENTAS")!,
-          nombre: "Ventas / Asesor Comercial",
-        });
-      }
-      if (!mapaExistentes.has("OPERADOR")) {
-        mapaExistentes.set("OPERADOR", { clave: "OPERADOR", nombre: "Operador", nivel: 30 });
-      }
-      if (!mapaExistentes.has("ADMINISTRADOR")) {
-        mapaExistentes.set("ADMINISTRADOR", { clave: "ADMINISTRADOR", nombre: "Administrador", nivel: 80 });
-      }
-
-      perfiles = perfilesPermitidos
-        .map((k) => mapaExistentes.get(k))
-        .filter((p): p is PerfilAsignable => Boolean(p))
-        .sort((a, b) => a.nivel - b.nivel);
+    if (error || !data || data.length === 0) {
+      return catalogoFallback;
     }
-  }
 
-  return perfiles;
+    const filtrados = data
+      .filter((p) => {
+        const clave = String(p.per_clave || "").toUpperCase().trim();
+        if (!esPerfilPermitidoEnNegocio(clave, negCanon, false)) return false;
+        if (Array.isArray(p.per_negocios) && p.per_negocios.length > 0) {
+          return p.per_negocios.map((n) => normalizarNegocioCanonico(n)).includes(negCanon);
+        }
+        return true;
+      })
+      .map((p) => {
+        const clave = String(p.per_clave || "").toUpperCase().trim();
+        const mapaNombres =
+          p.per_nombres_por_negocio && typeof p.per_nombres_por_negocio === "object"
+            ? (p.per_nombres_por_negocio as Record<string, string>)
+            : null;
+        const nombreNegocio = mapaNombres?.[negCanon] || obtenerNombrePerfilNegocio(clave, negCanon);
+        return {
+          clave,
+          nombre: nombreNegocio,
+          nivel: p.per_nivel,
+        };
+      });
+
+    if (filtrados.length === 0) {
+      return catalogoFallback;
+    }
+
+    const mapaExistentes = new Map(filtrados.map((p) => [p.clave, p]));
+    for (const def of catalogoFallback) {
+      if (!mapaExistentes.has(def.clave)) {
+        mapaExistentes.set(def.clave, def);
+      }
+    }
+
+    return Array.from(mapaExistentes.values()).sort((a, b) => a.nivel - b.nivel);
+  } catch {
+    return catalogoFallback;
+  }
 }
 
 function resolverFiltroNegocio(negocioRaw: string): { canon: string; variantes: string[] } {
@@ -207,6 +170,7 @@ export async function buscarUsuarios(
         if (!listaClaves.includes("CLIENTE")) {
           listaClaves.push("CLIENTE");
         }
+        listaClaves = listaClaves.filter((c) => esPerfilPermitidoEnNegocio(c, negocioCanon, true));
 
         let nMax = 10;
         for (const c of listaClaves) {
@@ -385,6 +349,7 @@ export async function buscarUsuarios(
     if (!listaClaves.includes("CLIENTE")) {
       listaClaves.push("CLIENTE");
     }
+    listaClaves = listaClaves.filter((c) => esPerfilPermitidoEnNegocio(c, negocioCanon, true));
 
     let nMax = 10;
     for (const c of listaClaves) {

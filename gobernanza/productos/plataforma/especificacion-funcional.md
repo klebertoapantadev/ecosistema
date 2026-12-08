@@ -192,8 +192,11 @@ Gestiona el control de acceso basado en roles y perfiles (RBAC/ABAC) aislado por
 5. **Control de Asignación y Delegación por Jerarquía (Techo Jerárquico):**
    - Un usuario gestor únicamente puede **asignar, modificar o remover perfiles** a otros usuarios si la jerarquía del perfil a asignar es **igual o menor ($\le$)** a la jerarquía máxima que ostenta el gestor en esa empresa.
    - Ningún gestor puede asignar perfiles de jerarquía superior a la suya propia ni auto-elevar sus privilegios.
-6. **Aislamiento de Perfiles por Negocio:**
-   - Los perfiles y membresías están aislados por producto. Tener el perfil `ADMINISTRADOR` en Tranqi no otorga privilegios ni perfiles en Tinkay, FastFix o Margaritas.
+6. **Aislamiento de Perfiles por Negocio y Nomenclatura Diferenciada:**
+   - Los perfiles y membresías están aislados por producto tanto en `seg_membresia.mem_negocio` como en el catálogo `comun_seguridad.seg_perfil` mediante `per_negocios text[]` y `per_nombres_por_negocio jsonb`. Tener el perfil `ADMINISTRADOR` en Tranqi no otorga privilegios ni perfiles en Tinkay, FastFix o Margaritas.
+   - **Catálogo estricto por negocio:** `tranqi` solo expone y permite asignar `CLIENTE`, `OPERADOR`, `ABOGADO`, `ADMINISTRADOR` (y `SUPERADMIN` como techo de plataforma); `tinkay` y `margaritas` exponen `CLIENTE`, `DELIVERY_EXTERNO`, `DELIVERY`, `TALLER`, `VENTAS`, `OPERADOR`, `ADMINISTRADOR`; `fastfix` expone `CLIENTE`, `OPERADOR`, `TECNICO`, `ADMINISTRADOR`. Los RPCs `seg_fn_asignar_perfil`, `seg_fn_asignar_perfil_negocio`, `seg_fn_perfiles`, `seg_fn_perfiles_de` y `seg_fn_listar_usuarios_negocio` rechazan cualquier perfil ajeno al negocio normalizado.
+   - **Nomenclatura diferenciada por negocio:** para evitar confusión operativa entre negocios, las etiquetas visibles llevan el identificador del negocio (`Admin Tranqi` vs `Admin Tinkay` vs `Admin FastFix` vs `Admin Margaritas`, `Operador Tranqi` vs `Operador Tinkay`, `Cliente Tranqi` vs `Cliente Tinkay`, `Abogado Tranqi`, `Técnico FastFix`, `Ventas Tinkay`, `Taller Floral Tinkay`, `Delivery Interno Tinkay`, `Delivery Subcontratado Tinkay`), conservando las claves técnicas `per_clave` para compatibilidad con RLS.
+   - **Aislamiento de widgets por dominio:** los módulos exclusivos de floristería / comercio físico / e-commerce (`taller_floral`, `inventario_rosas`, `galeria_inmediata`, `envio_pedidos_taller`, `confirmacion_entregas`, `admin_exequiales`, `configuracion_marketing_meta`, `configuracion_logistica`, `consola_chat`, `directorio_contactos`, `chat_equipo`, `pedidos_tienda`, `testimonios_clientes`, `estadisticas_ecommerce`) no se exponen ni se activan en `tranqi`.
 7. **Verificación de Estado Adicional para Capacidades Operativas:**
    - Ostentar un perfil en la membresía es condición necesaria pero no suficiente: si el negocio exige una aprobación explícita en sus tablas operativas (ej. registro en `trq_abogado` en estado `APROBADO` o `ffh_tecnico` habilitado), las capacidades operativas avanzadas se activan únicamente al verificar dicho estado.
 8. **Notificación Automática Multicanal por Cambio de Perfil:**
@@ -229,7 +232,7 @@ Actualizado en cada PR que toque este requerimiento. `Parcial` significa que exi
 | 3 · Perfiles múltiples simultáneos | ✅ Implementado | `seg_membresia_perfil` (tabla de unión). `mem_rol` queda deprecada |
 | 4 · Escala jerárquica 1–100 | ✅ Implementado | `seg_perfil` con `per_nivel`; `SUPERADMIN` figura como techo pero `per_asignable = false` |
 | 5 · Techo jerárquico | ✅ Implementado | `seg_fn_asignar_perfil()` / `seg_fn_quitar_perfil()`; la tabla de unión no tiene política de escritura, así que no hay vía que lo evite |
-| 6 · Aislamiento por negocio | ✅ Implementado | `mem_negocio`; el nivel del gestor se calcula **por negocio**, no global |
+| 6 · Aislamiento por negocio y nombres diferenciados | ✅ Implementado | `seg_perfil.per_negocios` + `per_nombres_por_negocio`, `seg_fn_listar_perfiles_negocio()`, `@eco/gestion-usuarios/catalogo-perfiles-negocio`, validación en RPCs y aislamiento de widgets en `seg_widget` / `seg_rol_widget` |
 | 7 · Verificación de estado adicional | ✅ Implementado | `trq_abogado` y validación de perfiles por negocio |
 | 8 · Notificación multicanal por cambio de perfil | ✅ Implementado | `emision_notificaciones` (`PLT-013`) + bandeja persistente en `seg_usuario.usu_detalle_usuario` |
 | 9 · Conmutador de rol activo & Tematización por Perfil | ✅ Implementado | Conmutador `ver_como` y paleta de colores dinámica por perfil en `AdministracionPerfilesWidget.tsx` |

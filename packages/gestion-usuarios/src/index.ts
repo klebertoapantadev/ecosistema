@@ -19,3 +19,4 @@ export { FormularioInvitacionEquipo } from "./componentes/FormularioInvitacionEq
 export { AdministracionPerfilesWidget } from "./componentes/AdministracionPerfilesWidget";
 export { ConsultaUsuariosPerfilesWidget } from "./componentes/ConsultaUsuariosPerfilesWidget";
 export * from "./matriz-roles";
+export * from "./catalogo-perfiles-negocio";

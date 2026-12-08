@@ -2783,8 +2783,10 @@ export type Database = {
           per_creado_en: string
           per_detalle_perfil: Json
           per_id: string
+          per_negocios: string[]
           per_nivel: number
           per_nombre: string
+          per_nombres_por_negocio: Json
           per_secuencial: number
         }
         Insert: {
@@ -2795,8 +2797,10 @@ export type Database = {
           per_creado_en?: string
           per_detalle_perfil?: Json
           per_id?: string
+          per_negocios?: string[]
           per_nivel: number
           per_nombre: string
+          per_nombres_por_negocio?: Json
           per_secuencial?: never
         }
         Update: {
@@ -2807,8 +2811,10 @@ export type Database = {
           per_creado_en?: string
           per_detalle_perfil?: Json
           per_id?: string
+          per_negocios?: string[]
           per_nivel?: number
           per_nombre?: string
+          per_nombres_por_negocio?: Json
           per_secuencial?: never
         }
         Relationships: []

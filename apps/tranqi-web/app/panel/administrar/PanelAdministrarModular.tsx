@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Users, ClipboardList, Bell, Shield, ChevronRight, Star, Lock, Eye, Pencil, Sliders, RotateCcw, BarChart2, Receipt, Calendar, Building2, Scale, ShieldCheck, Briefcase, FileText, MessageSquare, type LucideIcon } from "lucide-react";
+import { Users, ClipboardList, Bell, Shield, ChevronRight, Star, Lock, Eye, Pencil, Sliders, RotateCcw, BarChart2, Receipt, Calendar, Building2, Scale, ShieldCheck, Briefcase, FileText, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { ConsultaUsuariosPerfilesWidget } from "@eco/gestion-usuarios/componentes/ConsultaUsuariosPerfilesWidget";
 import { AdministracionPerfilesWidget } from "@eco/gestion-usuarios/componentes/AdministracionPerfilesWidget";
@@ -13,7 +13,7 @@ import { GestionRedProfesionalWidget } from "../../../modulos/socios/componentes
 import { ConfiguracionHorariosAtencionWidget } from "../../../modulos/agenda/componentes/ConfiguracionHorariosAtencionWidget";
 import { WidgetAsignacionesAgendaInline } from "../../../modulos/agenda/componentes/WidgetsAgendaInline";
 import { BandejaClientesCRM } from "../../../modulos/crm-clientes/componentes/BandejaClientesCRM";
-import { WidgetFacturacionElectronica, GestionConveniosCorporativos, ConsolaGestionInformativosWidget, ComplianceScoreEmpresarial, LegalHRLaboral, ConsolaVentasOmnicanal, ConsolaDirectorioContactos, BandejaPedidosTienda, ConsolaTestimoniosClientes, ConsolaEnvioPedidosTaller, ConsolaTallerFloral, ChatEquipoInterno } from "@eco/comercio";
+import { WidgetFacturacionElectronica, GestionConveniosCorporativos, ConsolaGestionInformativosWidget, ComplianceScoreEmpresarial, LegalHRLaboral } from "@eco/comercio";
 import { DataGrid, type ColumnaDataGrid } from "@eco/datagrid";
 import { useCustomWidgets } from "../gestorTitulosWidgets";
 import { ModalEditarWidget } from "../ModalEditarWidget";
@@ -43,60 +43,6 @@ export interface ModuloAdminDef {
 }
 
 const MODULOS_ADMIN: ModuloAdminDef[] = [
-  {
-    id: "consola_chat",
-    titulo: "Ventas Omnicanal & Conversaciones en Vivo",
-    subtitulo: "Bandeja unificada (reemplazo ManyChat): chats web en vivo, intervención humana vs ARIA, etiquetas, respuestas rápidas y compras web",
-    ruta: "/panel/conversaciones",
-    icono: MessageSquare,
-    colorIcono: "var(--ct-db2777, #DB2777)",
-    categoria: "Comercio & Comunicación"
-  },
-  {
-    id: "directorio_contactos",
-    titulo: "Contactos y Listas WhatsApp (Join/Merge)",
-    subtitulo: "Extracción multi-fuente (.vcf/.csv/.xlsx/celular), lista personal a ignorar y múltiples teléfonos WhatsApp",
-    ruta: "/panel/contactos",
-    icono: Users,
-    colorIcono: "var(--ct-7c3aed, #7C3AED)",
-    categoria: "Comercio & Comunicación"
-  },
-  {
-    id: "envio_pedidos_taller",
-    titulo: "Enviar Pedidos a Taller",
-    subtitulo: "Validación de ventas, calendario de entregas (Hoy/Semana/Mes), llamadas Exequiales y despacho diario a Taller",
-    ruta: "/panel/administrar?widget=envio_pedidos_taller",
-    icono: ClipboardList,
-    colorIcono: "var(--texto)",
-    categoria: "Comercio y Pagos"
-  },
-  {
-    id: "chat_equipo",
-    titulo: "Chat Grupal del Equipo",
-    subtitulo: "Conversación interna de trabajo con @menciones, fotografías y reenvío de consultas",
-    ruta: "/panel/administrar?widget=chat_equipo",
-    icono: Users,
-    colorIcono: "var(--ct-6d28d9, #6D28D9)",
-    categoria: "Comercio y Pagos"
-  },
-  {
-    id: "taller_floral",
-    titulo: "Taller — Producción y Elaboración",
-    subtitulo: "Consola de producción con alertas en tiempo real y actualización de estado (En preparación / Listo entrega)",
-    ruta: "/panel/administrar?widget=taller_floral",
-    icono: ClipboardList,
-    colorIcono: "var(--exito)",
-    categoria: "Comercio y Pagos"
-  },
-  {
-    id: "pedidos_tienda",
-    titulo: "Pedidos de Tienda y Despachos",
-    subtitulo: "Bandeja operativa de órdenes e-commerce con ubicación GPS, dedicatorias y desglose interno de logística",
-    ruta: "/panel/pedidos",
-    icono: ClipboardList,
-    colorIcono: "var(--acento)",
-    categoria: "Comercio y Pagos"
-  },
   {
     id: "gestion_informativos",
     titulo: "Gestión de Informativos & Beneficios",
@@ -1018,45 +964,6 @@ export function PanelAdministrarModular({ negocio = "TRANQ", esSuperAdmin = fals
             {widgetActivo === "asignaciones_agenda" && (
               <div style={{ width: "100%" }}>
                 <WidgetAsignacionesAgendaInline />
-              </div>
-            )}
-
-            {/* 10. VENTAS OMNICANAL & CHATS EN VIVO (REEMPLAZO MANYCHAT) */}
-            {(widgetActivo === "consola_chat" || widgetActivo === "conversaciones") && (
-              <div style={{ width: "100%" }}>
-                <ConsolaVentasOmnicanal negocio={negocio} />
-              </div>
-            )}
-            {(widgetActivo === "directorio_contactos" || widgetActivo === "contactos") && (
-              <div style={{ width: "100%" }}>
-                <ConsolaDirectorioContactos negocio={negocio} />
-              </div>
-            )}
-
-            {/* 11. PEDIDOS DE TIENDA, DESPACHO A TALLER & TESTIMONIOS */}
-            {widgetActivo === "envio_pedidos_taller" && (
-              <div style={{ width: "100%" }}>
-                <ConsolaEnvioPedidosTaller negocio={negocio} />
-              </div>
-            )}
-            {widgetActivo === "chat_equipo" && (
-              <div style={{ width: "100%" }}>
-                <ChatEquipoInterno negocio={negocio} />
-              </div>
-            )}
-            {widgetActivo === "taller_floral" && (
-              <div style={{ width: "100%" }}>
-                <ConsolaTallerFloral negocio={negocio} />
-              </div>
-            )}
-            {widgetActivo === "pedidos_tienda" && (
-              <div style={{ width: "100%" }}>
-                <BandejaPedidosTienda negocio={negocio} />
-              </div>
-            )}
-            {widgetActivo === "testimonios_clientes" && (
-              <div style={{ width: "100%" }}>
-                <ConsolaTestimoniosClientes negocio={negocio} />
               </div>
             )}
           </div>

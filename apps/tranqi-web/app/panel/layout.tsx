@@ -18,20 +18,29 @@ import type { ModoRol } from "./SelectorRolActivo";
 const NEGOCIO = "tranqi";
 
 const ETIQUETAS_ROL: Record<string, string> = {
-  abogado: "Socio Abogado",
-  socio: "Socio Abogado",
-  admin: "Administrador",
-  administrador: "Administrador",
-  operador: "Operador",
-  auxiliar: "Auxiliar",
-  tecnico: "Técnico",
-  superadmin: "SuperAdmin",
-  cliente: "Cliente"
+  abogado: "Abogado Tranqi",
+  socio: "Abogado Tranqi",
+  admin: "Admin Tranqi",
+  administrador: "Admin Tranqi",
+  operador: "Operador Tranqi",
+  superadmin: "SuperAdmin de Plataforma",
+  cliente: "Cliente Tranqi"
 };
+
+const ROLES_VALIDOS_TRANQI = new Set([
+  "cliente",
+  "operador",
+  "abogado",
+  "socio",
+  "admin",
+  "administrador",
+  "superadmin"
+]);
 
 function modoValido(valor: string | undefined): ModoRol | null {
   if (!valor || !valor.trim()) return null;
-  return valor.toLowerCase().trim() as ModoRol;
+  const limpio = valor.toLowerCase().trim();
+  return ROLES_VALIDOS_TRANQI.has(limpio) ? (limpio as ModoRol) : null;
 }
 
 function modoDePerfiles(perfiles: string[]): ModoRol {
@@ -39,9 +48,7 @@ function modoDePerfiles(perfiles: string[]): ModoRol {
   if (perfiles.includes("ADMINISTRADOR")) return "admin";
   if (perfiles.includes("ABOGADO")) return "abogado";
   if (perfiles.includes("OPERADOR")) return "operador";
-  if (perfiles.includes("TECNICO")) return "tecnico";
-  if (perfiles.includes("AUXILIAR")) return "auxiliar";
-  return (perfiles[0]?.toLowerCase() ?? "cliente") as ModoRol;
+  return "cliente";
 }
 
 function resolverModoRolSeguro(
@@ -51,12 +58,12 @@ function resolverModoRolSeguro(
 ): ModoRol {
   const modoNormalizado = modoValido(modoCookie ?? undefined);
 
-  // 1. Si es SUPERADMIN de la plataforma, tiene permiso de conmutar a cualquier rol ("Ver como")
+  // 1. Si es SUPERADMIN de la plataforma, tiene permiso de conmutar entre los roles válidos de Tranqi
   if (esSuperAdmin) {
     return modoNormalizado ?? "superadmin";
   }
 
-  // 2. Si el usuario NO es superadmin, solo puede usar un rol que REALMENTE tenga asignado en la BDD
+  // 2. Si el usuario NO es superadmin, solo puede usar un rol de Tranqi que REALMENTE tenga asignado en la BDD
   const perfilesUpper = perfiles.map((p) => p.toUpperCase().trim());
 
   if (modoNormalizado) {
@@ -64,9 +71,7 @@ function resolverModoRolSeguro(
     const esValido = perfilesUpper.some((p) => {
       if (p === "ADMINISTRADOR" && (modoUpper === "ADMIN" || modoUpper === "ADMINISTRADOR")) return true;
       if (p === "OPERADOR" && modoUpper === "OPERADOR") return true;
-      if (p === "ABOGADO" && modoUpper === "ABOGADO") return true;
-      if (p === "TECNICO" && modoUpper === "TECNICO") return true;
-      if (p === "AUXILIAR" && modoUpper === "AUXILIAR") return true;
+      if (p === "ABOGADO" && (modoUpper === "ABOGADO" || modoUpper === "SOCIO")) return true;
       if (p === "CLIENTE" && modoUpper === "CLIENTE") return true;
       return false;
     });
@@ -76,7 +81,7 @@ function resolverModoRolSeguro(
     }
   }
 
-  // 3. Fallback estricto al rol más alto que el usuario posea
+  // 3. Fallback estricto al rol más alto que el usuario posea en Tranqi
   return modoDePerfiles(perfiles);
 }
 
@@ -127,10 +132,8 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
   const MAPA_CLASES_PERFIL: Record<string, string> = {
     cliente: "perfil-cliente",
     operador: "perfil-operador",
-    auxiliar: "perfil-operador",
     abogado: "perfil-abogado",
     socio: "perfil-abogado",
-    tecnico: "perfil-tecnico",
     admin: "perfil-admin",
     administrador: "perfil-admin",
     superadmin: "perfil-superadmin"

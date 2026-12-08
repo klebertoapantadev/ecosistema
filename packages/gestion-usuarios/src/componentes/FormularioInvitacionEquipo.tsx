@@ -3,6 +3,7 @@ import { SelectConBuscador } from "@eco/datagrid";
 
 import { useState, useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import { Mail, Send, Trash2, CheckCircle2, Clock, ShieldCheck } from "lucide-react";
 import {
   invitarUsuarioPorCorreoAction,
@@ -10,6 +11,7 @@ import {
   type InvitacionEquipoPortal,
   type RolEquipoPortal,
 } from "../acciones";
+import { obtenerNombrePerfilNegocio } from "../catalogo-perfiles-negocio";
 
 const OPCIONES_ROL: Array<{
   clave: RolEquipoPortal;
@@ -81,14 +83,23 @@ export function FormularioInvitacionEquipo({
   const [invitaciones, setInvitaciones] = useState<InvitacionEquipoPortal[]>(invitacionesIniciales);
   const [mensajeExito, setMensajeExito] = useState<string | null>(null);
   const [mensajeError, setMensajeError] = useState<string | null>(null);
+  const [invitacionPendienteEliminar, setInvitacionPendienteEliminar] = useState<{
+    id: string;
+    correo?: string;
+  } | null>(null);
   const [isPending, startTransition] = useTransition();
 
   useEffect(() => {
     setInvitaciones(invitacionesIniciales);
   }, [invitacionesIniciales]);
 
+  const opcionesRolNegocio = OPCIONES_ROL.map((op) => ({
+    ...op,
+    etiqueta: obtenerNombrePerfilNegocio(op.clave, negocio),
+  }));
+
   const rolSeleccionadoInfo =
-    OPCIONES_ROL.find((r) => r.clave === rol) ?? OPCIONES_ROL[0]!;
+    opcionesRolNegocio.find((r) => r.clave === rol) ?? opcionesRolNegocio[0]!;
 
   function manejarEnvio(e: React.FormEvent) {
     e.preventDefault();
@@ -124,10 +135,17 @@ export function FormularioInvitacionEquipo({
   }
 
   function manejarEliminar(id: string, correoInv?: string) {
+    setInvitacionPendienteEliminar({ id, correo: correoInv });
+  }
+
+  function confirmarEliminarInvitacion() {
+    if (!invitacionPendienteEliminar) return;
+    const { id, correo: correoInv } = invitacionPendienteEliminar;
     setMensajeError(null);
     setMensajeExito(null);
     startTransition(async () => {
       const res = await eliminarInvitacionEquipoAction(id, negocio, correoInv);
+      setInvitacionPendienteEliminar(null);
       if (!res.ok) {
         setMensajeError(res.error || "No se pudo revocar la invitación.");
         return;
@@ -300,7 +318,7 @@ export function FormularioInvitacionEquipo({
               boxSizing: "border-box",
             }}
           >
-            {OPCIONES_ROL.map((op) => (
+            {opcionesRolNegocio.map((op) => (
               <option key={op.clave} value={op.clave}>
                 {op.etiqueta}
               </option>
@@ -408,7 +426,7 @@ export function FormularioInvitacionEquipo({
           <div style={{ display: "grid", gap: 8 }}>
             {invitaciones.map((inv) => {
               const infoRol =
-                OPCIONES_ROL.find((r) => r.clave === inv.rol) ?? OPCIONES_ROL[0]!;
+                opcionesRolNegocio.find((r) => r.clave === inv.rol) ?? opcionesRolNegocio[0]!;
               return (
                 <div
                   key={inv.id}
@@ -491,6 +509,17 @@ export function FormularioInvitacionEquipo({
           </div>
         </div>
       )}
+
+      <ModalConfirmarEliminacion
+        abierto={Boolean(invitacionPendienteEliminar)}
+        titulo="Revocar invitación de equipo"
+        descripcion={`Se eliminará la invitación enviada a ${invitacionPendienteEliminar?.correo || "este colaborador"}.`}
+        codigoRegistro={invitacionPendienteEliminar?.correo || null}
+        cargando={isPending}
+        etiquetaBoton="Revocar"
+        onCancelar={() => setInvitacionPendienteEliminar(null)}
+        onConfirmar={confirmarEliminarInvitacion}
+      />
     </section>
   );
 }

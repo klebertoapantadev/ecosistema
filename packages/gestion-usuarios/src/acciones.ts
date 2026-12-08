@@ -4,6 +4,12 @@ import { revalidatePath } from "next/cache";
 import { crearClienteServidor, crearClienteAdmin } from "@eco/supabase/servidor";
 import { buscarUsuarios, obtenerPerfilesAsignables } from "./consultas";
 import { MATRIZ_FUNCIONAL_ROLES } from "./matriz-roles";
+import {
+  esPerfilPermitidoEnNegocio,
+  esWidgetPermitidoEnNegocio,
+  normalizarNegocioCanonico,
+  obtenerNombrePerfilNegocio,
+} from "./catalogo-perfiles-negocio";
 
 export interface Resultado<T = void> {
   ok: boolean;
@@ -111,48 +117,38 @@ export async function asignarPerfil(usuarioId: string, perfil: string, negocio: 
   const supabase = await crearClienteServidor();
   const adminClient = (crearClienteAdmin() || supabase) as any;
   const perfilClaveUpper = perfil.toUpperCase().trim();
+  const negCanon = normalizarNegocioCanonico(negocio);
   const negocioUpper = (negocio || "TRANQ").toUpperCase().trim();
-  const esTinkay = negocioUpper === "TINKAY" || negocioUpper === "TNK";
+  const esTinkay = negCanon === "tinkay";
+
+  if (!esPerfilPermitidoEnNegocio(perfilClaveUpper, negCanon, false)) {
+    return {
+      ok: false,
+      error: `El perfil ${perfilClaveUpper} no pertenece a este negocio (${negCanon}).`,
+    };
+  }
 
   try {
-    if (perfilClaveUpper === "DELIVERY" || perfilClaveUpper === "VENTAS") {
-      try {
-        await adminClient
-          .schema("comun_seguridad")
-          .from("seg_perfil")
-          .upsert(
-            [
-              {
-                per_clave: "DELIVERY",
-                per_nombre: "Delivery / Repartidor",
-                per_nivel: 15,
-                per_activo: true,
-                per_asignable: true,
-              },
-              {
-                per_clave: "VENTAS",
-                per_nombre: "Ventas / Asesor Comercial",
-                per_nivel: 20,
-                per_activo: true,
-                per_asignable: true,
-              },
-            ],
-            { onConflict: "per_clave" }
-          );
-      } catch {
-        // Continuar
-      }
-    }
-
     const { data: dbPerfil } = await adminClient
       .schema("comun_seguridad")
       .from("seg_perfil")
-      .select("per_id, per_nombre, per_nivel, per_activo")
+      .select("per_id, per_nombre, per_nivel, per_activo, per_negocios, per_nombres_por_negocio")
       .eq("per_clave", perfilClaveUpper)
       .maybeSingle();
 
     if (!dbPerfil?.per_id) {
       return { ok: false, error: `Perfil no encontrado en catálogo: ${perfilClaveUpper}` };
+    }
+
+    if (
+      Array.isArray(dbPerfil.per_negocios) &&
+      dbPerfil.per_negocios.length > 0 &&
+      !dbPerfil.per_negocios.map((n: string) => normalizarNegocioCanonico(n)).includes(negCanon)
+    ) {
+      return {
+        ok: false,
+        error: `El perfil ${perfilClaveUpper} no pertenece a este negocio (${negCanon}).`,
+      };
     }
 
     if (dbPerfil.per_nivel > nivelGestor) {
@@ -195,7 +191,7 @@ export async function asignarPerfil(usuarioId: string, perfil: string, negocio: 
       timeZone: "America/Guayaquil",
     });
 
-    const rolNombreLegible = dbPerfil.per_nombre || perfilClaveUpper;
+    const rolNombreLegible = obtenerNombrePerfilNegocio(perfilClaveUpper, negCanon);
 
     // En Tinkay Floristería (Ventas / Taller / Operador / Delivery / Administrador), aplicar rol vía RPC transaccional SECURITY DEFINER
     if (esTinkay) {
@@ -1145,7 +1141,19 @@ export async function obtenerConfiguracionTodosPerfilesAction(
         for (const [k, val] of Object.entries(perfilesNav as Record<string, any>)) {
           const clave = String(k || "").toUpperCase().trim();
           if (!clave || !val || typeof val !== "object") continue;
-          const widgetsMap = val.widgetsAsignadosPorPanel || val.widgetsPorPanel;
+          if (!esPerfilPermitidoEnNegocio(clave, cfgNegocioKey, true)) continue;
+          const widgetsMapRaw = val.widgetsAsignadosPorPanel || val.widgetsPorPanel;
+          const widgetsMap: Record<string, string[]> | undefined =
+            widgetsMapRaw && typeof widgetsMapRaw === "object"
+              ? Object.fromEntries(
+                  Object.entries(widgetsMapRaw).map(([pKey, list]) => [
+                    pKey,
+                    Array.isArray(list)
+                      ? list.map(String).filter((w) => esWidgetPermitidoEnNegocio(w, cfgNegocioKey))
+                      : [],
+                  ])
+                )
+              : undefined;
           const panelesArr = val.panelesAsignados;
           const retiradosMap = val.widgetsRetiradosPorPanel;
           const titulosMap = val.titulosWidgetsPorPanel;
@@ -1154,7 +1162,7 @@ export async function obtenerConfiguracionTodosPerfilesAction(
               clave,
               configuradoExplicitamente: Boolean(val.configuradoExplicitamente || widgetsMap),
               panelesAsignados: Array.isArray(panelesArr) ? panelesArr.map(String) : undefined,
-              widgetsAsignadosPorPanel: widgetsMap && typeof widgetsMap === "object" ? widgetsMap : undefined,
+              widgetsAsignadosPorPanel: widgetsMap,
               widgetsRetiradosPorPanel: retiradosMap && typeof retiradosMap === "object" ? retiradosMap : undefined,
               titulosWidgetsPorPanel: titulosMap && typeof titulosMap === "object" ? titulosMap : undefined,
               actualizadoEn: val.actualizadoEn
@@ -1175,17 +1183,29 @@ export async function obtenerConfiguracionTodosPerfilesAction(
 
       for (const fila of (filas || []) as any[]) {
         const clave = String(fila?.per_clave || "").toUpperCase().trim();
-        if (!clave) continue;
+        if (!clave || !esPerfilPermitidoEnNegocio(clave, cfgNegocioKey, true)) continue;
         const detalle = (fila?.per_detalle_perfil || {}) as Record<string, any>;
         const negocioCfg =
           clavesNegocio.map(k => detalle.negocios?.[k]).find(Boolean) ||
           null;
 
-        const widgetsMap =
+        const widgetsMapRaw =
           negocioCfg?.widgetsAsignadosPorPanel ||
           negocioCfg?.widgetsPorPanel ||
           detalle.widgetsAsignadosPorPanel ||
           detalle.widgetsPorPanel;
+
+        const widgetsMap: Record<string, string[]> | undefined =
+          widgetsMapRaw && typeof widgetsMapRaw === "object"
+            ? Object.fromEntries(
+                Object.entries(widgetsMapRaw).map(([pKey, list]) => [
+                  pKey,
+                  Array.isArray(list)
+                    ? list.map(String).filter((w) => esWidgetPermitidoEnNegocio(w, cfgNegocioKey))
+                    : [],
+                ])
+              )
+            : undefined;
 
         const panelesArr =
           negocioCfg?.panelesAsignados ||
@@ -1211,7 +1231,7 @@ export async function obtenerConfiguracionTodosPerfilesAction(
               widgetsMap
             ),
             panelesAsignados: Array.isArray(panelesArr) ? panelesArr.map(String) : undefined,
-            widgetsAsignadosPorPanel: widgetsMap && typeof widgetsMap === "object" ? widgetsMap : undefined,
+            widgetsAsignadosPorPanel: widgetsMap,
             widgetsRetiradosPorPanel: retiradosMap && typeof retiradosMap === "object" ? retiradosMap : undefined,
             titulosWidgetsPorPanel: titulosMap && typeof titulosMap === "object" ? titulosMap : undefined,
             actualizadoEn: negocioCfg?.actualizadoEn || detalle.actualizadoEn
@@ -1248,7 +1268,7 @@ export async function obtenerConfiguracionNavegacionRolAction(
 
   // 1. Inicializar valores base desde MATRIZ_FUNCIONAL_ROLES (solo para paneles que no hayan sido personalizados)
   for (const [panelId, widgets] of Object.entries(matrizRol.widgetsPorPanel)) {
-    widgetsPorPanel[panelId] = [...widgets];
+    widgetsPorPanel[panelId] = widgets.filter((w) => esWidgetPermitidoEnNegocio(w, cfgNegocioKey));
   }
   panelesAsignados = [...(matrizRol.paneles || ["panel_inicio", "panel_cuenta"])];
 
@@ -1329,7 +1349,9 @@ export async function obtenerConfiguracionNavegacionRolAction(
             .filter((w) => !retiradosPanel.has(w) && !(w === "historial_pagos" && retiradosPanel.has("facturacion_electronica")));
 
           // Respetar exactamente la lista guardada para este panel sin re-inyectar widgets canónicos eliminados
-          widgetsPorPanel[pId] = Array.from(new Set(normalizados));
+          widgetsPorPanel[pId] = Array.from(
+            new Set(normalizados.filter((w) => esWidgetPermitidoEnNegocio(w, cfgNegocioKey)))
+          );
         }
       }
     }
@@ -1357,6 +1379,12 @@ export async function obtenerConfiguracionNavegacionRolAction(
       }
       if (!widgetsPorPanel["panel_productos_servicios"] || widgetsPorPanel["panel_productos_servicios"].length === 0) {
         widgetsPorPanel["panel_productos_servicios"] = ["productos_servicios"];
+      }
+    }
+    // Garantizar que ningún widget excluido de este negocio se cuele en paneles
+    for (const [pId, wList] of Object.entries(widgetsPorPanel)) {
+      if (Array.isArray(wList)) {
+        widgetsPorPanel[pId] = wList.filter((w) => esWidgetPermitidoEnNegocio(w, cfgNegocioKey));
       }
     }
     titulosWidgetsPorPanel = bddTitulos;
@@ -1733,47 +1761,6 @@ export async function invitarUsuarioPorCorreoAction(entrada: {
     aplicadoInmediato = Boolean(rpcInv.aplicadoInmediato);
   } else {
     // Fallback con validación estricta de filas afectadas (Cero Supresión Silenciosa de Errores)
-    try {
-      await db
-        .schema("comun_seguridad")
-        .from("seg_perfil")
-        .upsert(
-          [
-            {
-              per_clave: "DELIVERY_EXTERNO",
-              per_nombre: "Delivery Subcontratado",
-              per_nivel: 12,
-              per_activo: true,
-              per_asignable: true,
-            },
-            {
-              per_clave: "DELIVERY",
-              per_nombre: "Delivery Interno",
-              per_nivel: 15,
-              per_activo: true,
-              per_asignable: true,
-            },
-            {
-              per_clave: "TALLER",
-              per_nombre: "Taller Floral",
-              per_nivel: 18,
-              per_activo: true,
-              per_asignable: true,
-            },
-            {
-              per_clave: "VENTAS",
-              per_nombre: "Ventas / Asesor Comercial",
-              per_nivel: 20,
-              per_activo: true,
-              per_asignable: true,
-            },
-          ],
-          { onConflict: "per_clave" }
-        );
-    } catch {
-      // Continuar
-    }
-
     const { data: usuarioExistente } = await db
       .schema("comun_seguridad")
       .from("seg_usuario")
@@ -1925,7 +1912,7 @@ export async function invitarUsuarioPorCorreoAction(entrada: {
   }
 
   // 4. Enviar correo de invitación con el rol y permisos asignados
-  const etiquetaRol = ETIQUETA_ROL_PORTAL[rolUpper] || rolUpper;
+  const etiquetaRol = obtenerNombrePerfilNegocio(rolUpper, negNorm) || ETIQUETA_ROL_PORTAL[rolUpper] || rolUpper;
   const permisosRol = PERMISOS_RESUMEN_ROL[rolUpper] || [];
   const urlBase =
     process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") || "https://tinkay-web.vercel.app";

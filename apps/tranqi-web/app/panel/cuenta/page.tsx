@@ -16,7 +16,7 @@ export default async function PaginaCuenta() {
   const historial = perfil ? await obtenerHistorialAccesos(supabase, perfil.usu_id, 10, "tranqi") : [];
 
   const [perfilesAsignables, perfilesUsuario, materias, provincias, solicitudExistente] = await Promise.all([
-    obtenerPerfilesAsignables(),
+    obtenerPerfilesAsignables("tranqi"),
     obtenerPerfiles("tranqi"),
     listarMaterias(),
     listarProvincias(),
@@ -54,7 +54,7 @@ export default async function PaginaCuenta() {
     setPerfiles.add("CLIENTE");
     rolesFinales = perfilesAsignables.filter(p => setPerfiles.has(p.clave.toUpperCase()));
     if (rolesFinales.length === 0) {
-      rolesFinales = [{ clave: "CLIENTE", nombre: "Cliente", nivel: 1 }];
+      rolesFinales = [{ clave: "CLIENTE", nombre: "Cliente Tranqi", nivel: 10 }];
     }
   }
 

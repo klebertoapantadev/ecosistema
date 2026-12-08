@@ -5,7 +5,7 @@
 ---
 
 ## 1. Principio Fundamental
-**Cero Widgets Huérfanos.** Cada nuevo módulo, panel o widget de interfaz DEBE nacer completamente pre-configurado y asignado a los roles correspondientes en el panel más adecuado según su propósito funcional y las especificaciones de negocio.
+**Cero Widgets Huérfanos y Cero Contaminación Cruzada entre Negocios.** Cada nuevo módulo, panel o widget de interfaz DEBE nacer completamente pre-configurado y asignado **únicamente** a los negocios y roles a los que pertenece según su propósito funcional y las especificaciones de negocio. Queda prohibido registrar o activar widgets exclusivos de un giro (ej. floristería, logística de entregas o e-commerce físico) en aplicaciones de otro giro (ej. servicios legales en `tranqi-web`) o asignar roles de otro negocio en `seg_rol_widget`.
 
 El usuario o SuperAdmin tiene la potestad de reconfigurar o retirar el widget posteriormente desde la consola de gobernanza, pero **el agente de IA debe dejar la pre-configuración totalmente operativa desde el momento del desarrollo inicial**. Nunca se debe forzar al usuario o SuperAdmin a configurar manualmente un widget recién desarrollado para poder verlo.
 

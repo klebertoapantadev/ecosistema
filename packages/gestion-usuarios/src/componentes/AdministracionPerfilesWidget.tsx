@@ -1,7 +1,7 @@
 "use client";
-import { SelectConBuscador } from "@eco/datagrid";
-
 import React, { useState, useEffect, useRef } from "react";
+import { SelectConBuscador } from "@eco/datagrid";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import {
   ShieldCheck, Users,
   CheckCircle2, ChevronDown, ChevronUp, Search, Sliders,
@@ -21,6 +21,12 @@ import {
 } from "../acciones";
 import { MATRIZ_FUNCIONAL_ROLES } from "../matriz-roles";
 import type { UsuarioConMembresia } from "../consultas";
+import {
+  esPerfilPermitidoEnNegocio,
+  esWidgetPermitidoEnNegocio,
+  normalizarNegocioCanonico,
+  obtenerNombrePerfilNegocio,
+} from "../catalogo-perfiles-negocio";
 
 export const CATALOGO_ICONOS_PANEL: Record<string, LucideIcon> = {
   Home,
@@ -1562,10 +1568,9 @@ function RenderizadorWidgetReal({ clave, negocio }: { clave: string; negocio: st
             Selecciona el rol con el que deseas navegar la plataforma para simular permisos y vistas:
           </p>
           <SelectConBuscador style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "2px solid var(--violeta, #5000BA)", fontSize: "0.88rem", fontWeight: 800, background: "var(--cf-f5f3ff, #F5F3FF)", color: "var(--ct-4c1d95, #4C1D95)", cursor: "pointer" }}>
-            <option>Cliente (Jerarquía Base) - Nivel 1</option>
-            <option>Operador / Auxiliar - Nivel 30</option>
-            <option>Socio Abogado / Profesional - Nivel 50</option>
-            <option>Administrador del Negocio - Nivel 80</option>
+            <option>{obtenerNombrePerfilNegocio("CLIENTE", negocio)} - Nivel 10</option>
+            <option>{obtenerNombrePerfilNegocio("OPERADOR", negocio)} - Nivel 30</option>
+            <option>{obtenerNombrePerfilNegocio("ADMINISTRADOR", negocio)} - Nivel 80</option>
             <option>SuperAdmin de Plataforma - Nivel 100</option>
           </SelectConBuscador>
         </div>
@@ -1736,11 +1741,29 @@ interface Props {
 }
 
 export function AdministracionPerfilesWidget({ esAdmin, negocio }: Props) {
+  const negocioCanon = normalizarNegocioCanonico(negocio);
+  const inventarioWidgetsNegocio = WIDGETS_INVENTARIO_INICIALES.filter((w) =>
+    esWidgetPermitidoEnNegocio(w.clave, negocioCanon)
+  );
+  const perfilesInicialesNegocio: PerfilDef[] = PERFILES_INICIALES.filter((p) =>
+    esPerfilPermitidoEnNegocio(p.clave, negocioCanon, true)
+  ).map((p) => {
+    const widgetsFiltrados: Record<string, string[]> = {};
+    for (const [panKey, list] of Object.entries(p.widgetsAsignadosPorPanel || {})) {
+      widgetsFiltrados[panKey] = list.filter((w) => esWidgetPermitidoEnNegocio(w, negocioCanon));
+    }
+    return {
+      ...p,
+      nombre: obtenerNombrePerfilNegocio(p.clave, negocioCanon),
+      widgetsAsignadosPorPanel: widgetsFiltrados,
+    };
+  });
+
   const [tabActiva, setTabActiva] = useState<"matriz_paneles" | "matriz_widgets" | "inventario_widgets" | "perfiles" | "reporte_gobernanza">("matriz_widgets");
   // Estado local
-  const [perfiles, setPerfiles] = useState<PerfilDef[]>(PERFILES_INICIALES);
+  const [perfiles, setPerfiles] = useState<PerfilDef[]>(perfilesInicialesNegocio);
   const [panelesSidebar, setPanelesSidebar] = useState<PanelSidebarDef[]>(PANELES_SIDEBAR_INICIALES);
-  const [inventarioWidgets, setInventarioWidgets] = useState<WidgetInventarioDef[]>(WIDGETS_INVENTARIO_INICIALES);
+  const [inventarioWidgets, setInventarioWidgets] = useState<WidgetInventarioDef[]>(inventarioWidgetsNegocio);
   const [criterioOrden, setCriterioOrden] = useState<"fecha" | "nombre" | "directorio">("fecha");
 
   // Estado del Reporte de Gobernanza
@@ -1924,40 +1947,45 @@ export function AdministracionPerfilesWidget({ esAdmin, negocio }: Props) {
   const sincronizarCatalogoMaestro = () => {
     try {
       const clavesActuales = new Set(inventarioWidgets.map(w => w.clave));
-      const faltantesInventario = WIDGETS_INVENTARIO_INICIALES.filter(w => !clavesActuales.has(w.clave));
+      const faltantesInventario = inventarioWidgetsNegocio.filter(w => !clavesActuales.has(w.clave));
       const inventarioActualizado = [
-        ...inventarioWidgets.map(w => {
-          const original = WIDGETS_INVENTARIO_INICIALES.find(o => o.clave === w.clave);
-          return original ? { ...w, ...original, nombre: w.nombre || original.nombre } : w;
-        }),
+        ...inventarioWidgets
+          .filter(w => esWidgetPermitidoEnNegocio(w.clave, negocioCanon))
+          .map(w => {
+            const original = inventarioWidgetsNegocio.find(o => o.clave === w.clave);
+            return original ? { ...w, ...original, nombre: w.nombre || original.nombre } : w;
+          }),
         ...faltantesInventario
       ];
       setInventarioWidgets(inventarioActualizado);
       localStorage.setItem(`tranqi_inventario_widgets_${negocio}`, JSON.stringify(inventarioActualizado));
 
-      const perfilesActualizados = perfiles.map(p => {
-        const base = PERFILES_INICIALES.find(b => b.clave === p.clave);
-        if (!base) return p;
-        const panelesMerged = Array.isArray(p.panelesAsignados) && p.panelesAsignados.length > 0
-          ? p.panelesAsignados
-          : [...base.panelesAsignados];
-        const retiradosPorPanel = p.widgetsRetiradosPorPanel || {};
-        const widgetsMerged: Record<string, string[]> = { ...(p.widgetsAsignadosPorPanel || {}) };
-        Object.entries(base.widgetsAsignadosPorPanel || {}).forEach(([panelKey, listBase]) => {
-          const retiradosSet = new Set(retiradosPorPanel[panelKey] || []);
-          const currentList = widgetsMerged[panelKey];
-          if (currentList === undefined) {
-            widgetsMerged[panelKey] = listBase.filter(w => !retiradosSet.has(w));
-          } else {
-            widgetsMerged[panelKey] = currentList.filter(w => !retiradosSet.has(w));
-          }
+      const perfilesActualizados = perfiles
+        .filter(p => esPerfilPermitidoEnNegocio(p.clave, negocioCanon, true))
+        .map(p => {
+          const base = perfilesInicialesNegocio.find(b => b.clave === p.clave);
+          if (!base) return p;
+          const panelesMerged = Array.isArray(p.panelesAsignados) && p.panelesAsignados.length > 0
+            ? p.panelesAsignados
+            : [...base.panelesAsignados];
+          const retiradosPorPanel = p.widgetsRetiradosPorPanel || {};
+          const widgetsMerged: Record<string, string[]> = { ...(p.widgetsAsignadosPorPanel || {}) };
+          Object.entries(base.widgetsAsignadosPorPanel || {}).forEach(([panelKey, listBase]) => {
+            const retiradosSet = new Set(retiradosPorPanel[panelKey] || []);
+            const currentList = widgetsMerged[panelKey];
+            if (currentList === undefined) {
+              widgetsMerged[panelKey] = listBase.filter(w => !retiradosSet.has(w) && esWidgetPermitidoEnNegocio(w, negocioCanon));
+            } else {
+              widgetsMerged[panelKey] = currentList.filter(w => !retiradosSet.has(w) && esWidgetPermitidoEnNegocio(w, negocioCanon));
+            }
+          });
+          return {
+            ...p,
+            nombre: obtenerNombrePerfilNegocio(p.clave, negocioCanon),
+            panelesAsignados: panelesMerged,
+            widgetsAsignadosPorPanel: widgetsMerged
+          };
         });
-        return {
-          ...p,
-          panelesAsignados: panelesMerged,
-          widgetsAsignadosPorPanel: widgetsMerged
-        };
-      });
       setPerfiles(perfilesActualizados);
       persistirPerfilesEnLocalStorage(perfilesActualizados);
 
@@ -1993,8 +2021,9 @@ export function AdministracionPerfilesWidget({ esAdmin, negocio }: Props) {
     let cancelado = false;
 
     const normalizarPerfilesCargados = (parsed: any[]): PerfilDef[] => {
-      return parsed.map((p: any) => {
-        const base = PERFILES_INICIALES.find(b => b.clave === p.clave);
+      const filtrados = parsed.filter((p: any) => esPerfilPermitidoEnNegocio(String(p?.clave || ""), negocioCanon, true));
+      const normalizados = filtrados.map((p: any) => {
+        const base = perfilesInicialesNegocio.find(b => b.clave === p.clave);
         if (!base) return p;
 
         // Respetar los paneles asignados configurados por el usuario; solo usar base si nunca se definieron
@@ -2021,7 +2050,12 @@ export function AdministracionPerfilesWidget({ esAdmin, negocio }: Props) {
               new Set(
                 currentList
                   .map((w: string) => (w === "facturacion_electronica" ? "historial_pagos" : w))
-                  .filter((w: string) => !retiradosSet.has(w) && !(w === "historial_pagos" && retiradosSet.has("facturacion_electronica")))
+                  .filter(
+                    (w: string) =>
+                      esWidgetPermitidoEnNegocio(w, negocioCanon) &&
+                      !retiradosSet.has(w) &&
+                      !(w === "historial_pagos" && retiradosSet.has("facturacion_electronica"))
+                  )
               )
             );
           }
@@ -2035,11 +2069,15 @@ export function AdministracionPerfilesWidget({ esAdmin, negocio }: Props) {
         return {
           ...base,
           ...p,
+          nombre: obtenerNombrePerfilNegocio(p.clave, negocioCanon),
           panelesAsignados: panelesMerged,
           widgetsAsignadosPorPanel: widgetsMerged,
           widgetsRetiradosPorPanel: retiradosPorPanel
         };
       });
+      const existentes = new Set(normalizados.map((p: PerfilDef) => p.clave));
+      const faltantes = perfilesInicialesNegocio.filter((b) => !existentes.has(b.clave));
+      return [...normalizados, ...faltantes];
     };
 
     try {
@@ -2095,10 +2133,11 @@ export function AdministracionPerfilesWidget({ esAdmin, negocio }: Props) {
       if (savedInventario) {
         const parsed = JSON.parse(savedInventario);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const clavesExistentes = new Set(parsed.map((w: any) => w.clave));
-          const nuevosWidgets = WIDGETS_INVENTARIO_INICIALES.filter(w => !clavesExistentes.has(w.clave));
-          const actualizados = parsed.map((w: any) => {
-            const original = WIDGETS_INVENTARIO_INICIALES.find(o => o.clave === w.clave);
+          const parsedPermitidos = parsed.filter((w: any) => esWidgetPermitidoEnNegocio(String(w?.clave || ""), negocioCanon));
+          const clavesExistentes = new Set(parsedPermitidos.map((w: any) => w.clave));
+          const nuevosWidgets = inventarioWidgetsNegocio.filter(w => !clavesExistentes.has(w.clave));
+          const actualizados = parsedPermitidos.map((w: any) => {
+            const original = inventarioWidgetsNegocio.find(o => o.clave === w.clave);
             return original ? { ...w, creadoEn: original.creadoEn, rutaFisica: original.rutaFisica } : w;
           });
           setInventarioWidgets([...actualizados, ...nuevosWidgets]);
@@ -2189,11 +2228,16 @@ export function AdministracionPerfilesWidget({ esAdmin, negocio }: Props) {
                 const retSet = new Set<string>(
                   Array.isArray(retiradosCombinados[panelKey]) ? retiradosCombinados[panelKey].map(String) : []
                 );
-                widgetsLimpios[panelKey] = Array.from(
+                  widgetsLimpios[panelKey] = Array.from(
                   new Set(
                     wList
                       .map((w: string) => (w === "facturacion_electronica" ? "historial_pagos" : w))
-                      .filter((w: string) => !retSet.has(w) && !(w === "historial_pagos" && retSet.has("facturacion_electronica")))
+                      .filter(
+                        (w: string) =>
+                          esWidgetPermitidoEnNegocio(w, negocioCanon) &&
+                          !retSet.has(w) &&
+                          !(w === "historial_pagos" && retSet.has("facturacion_electronica"))
+                      )
                   )
                 );
               }
@@ -2869,6 +2913,7 @@ export function AdministracionPerfilesWidget({ esAdmin, negocio }: Props) {
   });
 
   const [nuevoWidgetPerfiles, setNuevoWidgetPerfiles] = useState<string[]>(["ADMINISTRADOR", "SUPERADMIN"]);
+  const [perfilPendienteEliminar, setPerfilPendienteEliminar] = useState<string | null>(null);
 
   // Alternar asignación de Panel al Sidebar de un Perfil
   const togglePanelPerfil = (perfilClave: string, panelId: string) => {
@@ -3213,10 +3258,13 @@ export function AdministracionPerfilesWidget({ esAdmin, negocio }: Props) {
       alert(`El perfil base "${clave}" es un rol protegido del sistema y no puede eliminarse.`);
       return;
     }
-    if (!confirm(`¿Estás seguro de eliminar el perfil personalizado "${clave}"? Se retirarán sus accesos y asignaciones.`)) {
-      return;
-    }
+    setPerfilPendienteEliminar(clave);
+  };
 
+  const confirmarEliminarPerfilPersonalizado = () => {
+    if (!perfilPendienteEliminar) return;
+    const clave = perfilPendienteEliminar;
+    setPerfilPendienteEliminar(null);
     const actualizados = perfiles.filter(p => p.clave.toUpperCase() !== clave.toUpperCase());
     setPerfiles(actualizados);
     try {
@@ -6653,6 +6701,14 @@ export function AdministracionPerfilesWidget({ esAdmin, negocio }: Props) {
           </div>
         </div>
       )}
+      <ModalConfirmarEliminacion
+        abierto={Boolean(perfilPendienteEliminar)}
+        titulo={`Eliminar perfil "${perfilPendienteEliminar || ""}"`}
+        descripcion={`Se eliminará el perfil personalizado "${perfilPendienteEliminar || ""}" junto con sus accesos y asignaciones.`}
+        codigoRegistro={perfilPendienteEliminar}
+        onCancelar={() => setPerfilPendienteEliminar(null)}
+        onConfirmar={confirmarEliminarPerfilPersonalizado}
+      />
     </div>
   );
 }

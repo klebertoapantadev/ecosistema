@@ -28,14 +28,14 @@ export interface ContextoAccesoTinkay {
 }
 
 const ETIQUETAS_ROL: Record<RolTinkayPortal, string> = {
-  SUPERADMIN: "SuperAdmin",
-  ADMINISTRADOR: "Administrador",
-  OPERADOR: "Operador",
-  VENTAS: "Ventas",
-  TALLER: "Taller",
-  DELIVERY: "Delivery Interno",
-  DELIVERY_EXTERNO: "Delivery Externo",
-  CLIENTE: "Cliente",
+  SUPERADMIN: "SuperAdmin de Plataforma",
+  ADMINISTRADOR: "Admin Tinkay",
+  OPERADOR: "Operador Tinkay",
+  VENTAS: "Ventas Tinkay",
+  TALLER: "Taller Floral Tinkay",
+  DELIVERY: "Delivery Interno Tinkay",
+  DELIVERY_EXTERNO: "Delivery Subcontratado Tinkay",
+  CLIENTE: "Cliente Tinkay",
 };
 
 /**

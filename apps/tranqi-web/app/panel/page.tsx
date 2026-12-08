@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import {
   Calendar, Upload, Coins, MessageCircle, FileText,
   Briefcase, UserCheck, Users, Settings, ShieldCheck, Bell, FileCheck,
-  ShoppingBag, CreditCard, Folder, Receipt, Building2, Scale, Award, Bot, MapPin, ClipboardList, Megaphone,
+  ShoppingBag, CreditCard, Folder, Receipt, Building2, Scale, Award, Bot,
   type LucideIcon
 } from "lucide-react";
 import { obtenerPerfilActual, obtenerSaludo, obtenerPerfiles, obtenerNivelMaximo } from "@eco/identidad";
@@ -65,12 +65,6 @@ const WIDGETS_OPERADOR: { clave: string; icono: LucideIcon; nombre: string; deta
   { clave: "socios", icono: UserCheck, nombre: "Aprobación de socios", detalle: "Cédula, título y matrícula", ruta: "/panel/socios" },
   { clave: "solicitud_socio", icono: Briefcase, nombre: "Solicitudes de socios", detalle: "Postulaciones en revisión", ruta: "/panel/administrar?widget=solicitud_socio" },
   { clave: "catalogo_productos", icono: ShoppingBag, nombre: "Catálogo & Precios", detalle: "Servicios con IVA", ruta: "/panel/catalogo-productos" },
-  { clave: "consola_chat", icono: MessageCircle, nombre: "Ventas & Chats en Vivo", detalle: "Inbox omnicanal, IA vs humano, etiquetas y compras web", ruta: "/panel/conversaciones" },
-  { clave: "directorio_contactos", icono: Users, nombre: "Contactos y Listas WA", detalle: "Join/Merge, lista personal a ignorar y multi-celular WhatsApp", ruta: "/panel/contactos" },
-  { clave: "chat_equipo", icono: Users, nombre: "Chat del Equipo", detalle: "Conversación interna con @menciones y fotos", ruta: "/panel/administrar?widget=chat_equipo" },
-  { clave: "envio_pedidos_taller", icono: ClipboardList, nombre: "Enviar Pedidos", detalle: "Calendario de entregas, Exequiales y despacho diario", ruta: "/panel/administrar?widget=envio_pedidos_taller" },
-  { clave: "taller_floral", icono: ClipboardList, nombre: "Taller", detalle: "Elaboración, alertas y estado Listo Entrega", ruta: "/panel/administrar?widget=taller_floral" },
-  { clave: "pedidos_tienda", icono: ClipboardList, nombre: "Pedidos de Tienda", detalle: "Órdenes, ruta GPS y flete interno", ruta: "/panel/pedidos" },
   { clave: "billetera_documentos", icono: Folder, nombre: "Billetera digital", detalle: "Bóveda con OCR y TTL", ruta: "/panel/billetera-documentos" },
   { clave: "firma_documentos_pdf", icono: FileCheck, nombre: "Firmar documentos", detalle: "Firma digital .p12 y QR", ruta: "/panel/firma-documentos" },
   { clave: "emision_notificaciones", icono: Bell, nombre: "Emisión de avisos", detalle: "Despacho multicanal", ruta: "/panel/emision-notificaciones" },
@@ -92,14 +86,6 @@ const WIDGETS_ADMIN: { clave: string; icono: LucideIcon; nombre: string; detalle
   { clave: "gestion_usuarios", icono: Users, nombre: "Gestión de usuarios", detalle: "Membresías y perfiles", ruta: "/panel/usuarios", estado: "registrado" },
   { clave: "socios", icono: UserCheck, nombre: "Aprobación de socios", detalle: "Cédula, título y matrícula", ruta: "/panel/socios", estado: "registrado" },
   { clave: "configuracion_aria", icono: Bot, nombre: "Agente ARIA", detalle: "Parámetros ARIA y Vault del negocio", ruta: "/panel/aria", estado: "registrado" },
-  { clave: "configuracion_marketing_meta", icono: Megaphone, nombre: "Marketing & Meta", detalle: "Pixel, CAPI en Vault y Catálogo XML", ruta: "/panel/marketing-meta", estado: "registrado" },
-  { clave: "configuracion_logistica", icono: MapPin, nombre: "Envíos y Cobertura", detalle: "Zonas Pichincha, envío gratis y km vial", ruta: "/panel/logistica", estado: "registrado" },
-  { clave: "consola_chat", icono: MessageCircle, nombre: "Ventas & Chats en Vivo", detalle: "Inbox omnicanal, IA vs humano, etiquetas y compras web", ruta: "/panel/conversaciones", estado: "registrado" },
-  { clave: "directorio_contactos", icono: Users, nombre: "Contactos y Listas WA", detalle: "Join/Merge, lista personal a ignorar y multi-celular WhatsApp", ruta: "/panel/contactos", estado: "registrado" },
-  { clave: "chat_equipo", icono: Users, nombre: "Chat del Equipo", detalle: "Conversación interna con @menciones y fotos", ruta: "/panel/administrar?widget=chat_equipo", estado: "registrado" },
-  { clave: "envio_pedidos_taller", icono: ClipboardList, nombre: "Enviar Pedidos", detalle: "Calendario de entregas, Exequiales y despacho diario", ruta: "/panel/administrar?widget=envio_pedidos_taller", estado: "registrado" },
-  { clave: "taller_floral", icono: ClipboardList, nombre: "Taller", detalle: "Elaboración, alertas y estado Listo Entrega", ruta: "/panel/administrar?widget=taller_floral", estado: "registrado" },
-  { clave: "pedidos_tienda", icono: ClipboardList, nombre: "Pedidos de Tienda", detalle: "Órdenes, ruta GPS y flete interno", ruta: "/panel/pedidos", estado: "registrado" },
   { clave: "configuracion_negocio", icono: Settings, nombre: "Configuración del negocio", detalle: "Términos, locales y canales", ruta: "/panel/configuracion", estado: "registrado" },
   { clave: "auditoria", icono: ShieldCheck, nombre: "Auditoría", detalle: "Registro de actividad y cambios", ruta: "/panel/auditoria", estado: "registrado" },
   { clave: "emision_notificaciones", icono: Bell, nombre: "Envío de notificaciones", detalle: "Envío de avisos multicanal", ruta: "/panel/emision-notificaciones", estado: "registrado" },
@@ -109,9 +95,20 @@ interface Props {
   searchParams: Promise<{ modo?: string }>;
 }
 
+const ROLES_VALIDOS_TRANQI_HOME = new Set([
+  "cliente",
+  "operador",
+  "abogado",
+  "socio",
+  "admin",
+  "administrador",
+  "superadmin",
+]);
+
 function modoValido(valor: string | undefined): ModoRol | null {
   if (!valor || !valor.trim()) return null;
-  return valor.toLowerCase().trim() as ModoRol;
+  const limpio = valor.toLowerCase().trim();
+  return ROLES_VALIDOS_TRANQI_HOME.has(limpio) ? (limpio as ModoRol) : null;
 }
 
 function modoDePerfiles(perfiles: string[]): ModoRol {
@@ -137,10 +134,12 @@ function fotoDe(detalle: unknown): string | null {
 }
 
 function textoRol(modo: ModoRol): string {
-  if (modo === "abogado") return "Socio Abogado";
-  if (modo === "admin") return "Administrador";
-  if (modo === "superadmin") return "SuperAdmin Plataforma";
-  if (modo === "operador") return "Operador / Auxiliar";
+  const m = modo.toLowerCase();
+  if (m === "abogado" || m === "socio") return "Abogado Tranqi";
+  if (m === "admin" || m === "administrador") return "Admin Tranqi";
+  if (m === "superadmin") return "SuperAdmin de Plataforma";
+  if (m === "operador") return "Operador Tranqi";
+  if (m === "cliente") return "Cliente Tranqi";
   return modo.charAt(0).toUpperCase() + modo.slice(1);
 }
 
@@ -185,7 +184,7 @@ export default async function PagePanel({ searchParams }: Props) {
     || modoValido(cookieStore.get("tranqi_rol_favorito")?.value);
 
   const candidatoModo = modoURL ?? modoCookie;
-  let modo: ModoRol = modoDePerfiles(perfiles);
+  let modo: ModoRol = esSuperAdminPlataforma ? "superadmin" : modoDePerfiles(perfiles);
   if (esSuperAdminPlataforma && candidatoModo) {
     modo = candidatoModo;
   } else if (candidatoModo) {

@@ -14,6 +14,7 @@ import type { ModoRol } from "./SelectorRolActivo";
 import { useRail } from "./CapaPerfilRail";
 import { obtenerConfiguracionNavegacionRolAction } from "@eco/gestion-usuarios/acciones";
 import { MATRIZ_FUNCIONAL_ROLES } from "@eco/gestion-usuarios/matriz-roles";
+import { esWidgetPermitidoEnNegocio } from "@eco/gestion-usuarios/catalogo-perfiles-negocio";
 
 interface PanelDefNav {
   id: string;
@@ -129,7 +130,7 @@ function obtenerPanelesInicialesPorRol(modoActivo: ModoRol): PanelDefNav[] {
     return PANELES_BASE_DEFAULT.filter(p => p.id === "panel_inicio" || p.id === "panel_cuenta");
   }
 
-  if (rolKey === "OPERADOR" || rolKey === "AUXILIAR" || rolKey === "TECNICO") {
+  if (rolKey === "OPERADOR") {
     return PANELES_BASE_DEFAULT.filter(p => p.id !== "panel_configuracion");
   }
 
@@ -191,11 +192,13 @@ export function NavegacionSidebar({
         const bddConfigurado = Boolean(resBdd.ok && resBdd.data?.configuradoExplicitamente);
         const tsBdd = resBdd.ok && resBdd.data?.actualizadoEn ? Date.parse(resBdd.data.actualizadoEn) || 0 : 0;
 
-        // Base canónica desde MATRIZ_FUNCIONAL_ROLES
+        // Base canónica desde MATRIZ_FUNCIONAL_ROLES (filtrada por widgets permitidos en el negocio)
         const matrizRol = MATRIZ_FUNCIONAL_ROLES[rolKey] || MATRIZ_FUNCIONAL_ROLES["CLIENTE"] || { widgetsPorPanel: {} };
         const widgetsPorPanel: Record<string, string[]> = {};
         for (const [pId, wList] of Object.entries(matrizRol.widgetsPorPanel || {})) {
-          widgetsPorPanel[pId] = Array.isArray(wList) ? [...wList] : [];
+          widgetsPorPanel[pId] = Array.isArray(wList)
+            ? wList.filter((w) => esWidgetPermitidoEnNegocio(w, negocio))
+            : [];
         }
 
         let panelesAsignadosExplicitos: string[] | null = null;
@@ -206,7 +209,7 @@ export function NavegacionSidebar({
           if (resBdd.data.widgetsPorPanel) {
             for (const [pId, wList] of Object.entries(resBdd.data.widgetsPorPanel)) {
               if (Array.isArray(wList)) {
-                widgetsPorPanel[pId] = [...wList];
+                widgetsPorPanel[pId] = wList.filter((w) => esWidgetPermitidoEnNegocio(w, negocio));
               }
             }
           }
@@ -234,7 +237,9 @@ export function NavegacionSidebar({
                 for (const [pId, wList] of Object.entries(perfilObj.widgetsAsignadosPorPanel)) {
                   if (Array.isArray(wList)) {
                     const retirados = new Set<string>(perfilObj.widgetsRetiradosPorPanel?.[pId] || []);
-                    widgetsPorPanel[pId] = (wList as string[]).filter(w => !retirados.has(w));
+                    widgetsPorPanel[pId] = (wList as string[]).filter(
+                      w => !retirados.has(w) && esWidgetPermitidoEnNegocio(w, negocio)
+                    );
                   }
                 }
               }
@@ -257,25 +262,6 @@ export function NavegacionSidebar({
           const listaCfg = widgetsPorPanel["panel_configuracion"] || [];
           if (!listaCfg.includes("configuracion_facturacion_sri")) {
             widgetsPorPanel["panel_configuracion"] = [...listaCfg, "configuracion_facturacion_sri"];
-          }
-        }
-
-        // Pre-asignación base de consola_chat en panel_administrar para roles comerciales y operativos
-        if (
-          rolKey === "VENTAS" ||
-          rolKey === "VENDEDOR" ||
-          rolKey === "DELIVERY" ||
-          rolKey === "OPERADOR" ||
-          rolKey === "ADMINISTRADOR"
-        ) {
-          const listaAdm = widgetsPorPanel["panel_administrar"] || [];
-          const baseNuevos =
-            rolKey === "DELIVERY"
-              ? ["taller_floral", "confirmacion_entregas", "chat_equipo"]
-              : ["consola_chat", "directorio_contactos", "chat_equipo", "envio_pedidos_taller", "taller_floral", "galeria_inmediata", "inventario_rosas", "confirmacion_entregas", "admin_exequiales"];
-          const faltantes = baseNuevos.filter((w) => !listaAdm.includes(w));
-          if (faltantes.length > 0) {
-            widgetsPorPanel["panel_administrar"] = [...faltantes, ...listaAdm];
           }
         }
 
