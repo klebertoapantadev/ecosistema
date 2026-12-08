@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useId, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   useReactTable,
   getCoreRowModel,
@@ -48,6 +48,12 @@ export interface DataGridProps<T> {
   contenidoExpandible?: (fila: T) => React.ReactNode;
   busquedaInicial?: string;
   filasExpandidasIniciales?: string[];
+  alHacerDobleClickFila?: (fila: T) => void;
+}
+
+function esClickEnControlInteractivo(target: EventTarget | null): boolean {
+  if (typeof Element === "undefined" || !(target instanceof Element)) return false;
+  return Boolean(target.closest("button, a, input, select, textarea, label"));
 }
 
 export function DataGrid<T>({
@@ -58,6 +64,7 @@ export function DataGrid<T>({
   contenidoExpandible,
   busquedaInicial = "",
   filasExpandidasIniciales,
+  alHacerDobleClickFila,
 }: DataGridProps<T>) {
   const [busqueda, setBusqueda] = useState(busquedaInicial);
   const [orden, setOrden] = useState<SortingState>([]);
@@ -66,6 +73,7 @@ export function DataGrid<T>({
   const [expandidas, setExpandidas] = useState<Set<string>>(
     () => new Set(filasExpandidasIniciales ?? [])
   );
+  const ultimoToqueFilaRef = useRef<{ id: string; ts: number } | null>(null);
 
   useEffect(() => {
     setBusqueda(busquedaInicial);
@@ -314,7 +322,41 @@ export function DataGrid<T>({
                 const expandidaAhora = expandidas.has(fila.id);
                 return (
                   <Fragment key={fila.id}>
-                    <tr>
+                    <tr
+                      style={alHacerDobleClickFila ? { cursor: "pointer" } : undefined}
+                      title={alHacerDobleClickFila ? "Doble clic o doble toque para editar" : undefined}
+                      onDoubleClick={
+                        alHacerDobleClickFila
+                          ? (e) => {
+                              if (esClickEnControlInteractivo(e.target)) return;
+                              alHacerDobleClickFila(fila.original);
+                            }
+                          : undefined
+                      }
+                      onTouchMove={
+                        alHacerDobleClickFila
+                          ? () => {
+                              ultimoToqueFilaRef.current = null;
+                            }
+                          : undefined
+                      }
+                      onTouchEnd={
+                        alHacerDobleClickFila
+                          ? (e) => {
+                              if (esClickEnControlInteractivo(e.target)) return;
+                              const ahora = Date.now();
+                              const prev = ultimoToqueFilaRef.current;
+                              if (prev && prev.id === fila.id && ahora - prev.ts <= 360) {
+                                ultimoToqueFilaRef.current = null;
+                                e.preventDefault();
+                                alHacerDobleClickFila(fila.original);
+                              } else {
+                                ultimoToqueFilaRef.current = { id: fila.id, ts: ahora };
+                              }
+                            }
+                          : undefined
+                      }
+                    >
                       {contenidoExpandible && (
                         <td className="datagrid-td-expandir">
                           <button type="button" className="datagrid-boton-expandir" onClick={() => alternarExpandida(fila.id)}>

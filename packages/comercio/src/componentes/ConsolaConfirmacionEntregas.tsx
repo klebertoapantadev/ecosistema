@@ -308,8 +308,31 @@ export function ConsolaConfirmacionEntregas({
     null
   );
 
-  // Edición de entrega antes del informe
+  // Edición de entrega antes del informe + control de botón Atrás (móvil/navegador)
   const [entregaEditando, setEntregaEditando] = useState<RegistroEntregaEvidencia | null>(null);
+  const modalEdicionEnHistorialRef = useRef<boolean>(false);
+  const cerrarModalEdicionEntrega = useCallback(() => {
+    setEntregaEditando(null);
+    if (typeof window !== "undefined" && modalEdicionEnHistorialRef.current) {
+      modalEdicionEnHistorialRef.current = false;
+      window.history.back();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const alNavegarAtras = () => {
+      if (modalEdicionEnHistorialRef.current) {
+        modalEdicionEnHistorialRef.current = false;
+        setOrdenPendienteEliminar(null);
+        setEntregaEditando(null);
+      }
+    };
+    window.addEventListener("popstate", alNavegarAtras);
+    return () => {
+      window.removeEventListener("popstate", alNavegarAtras);
+    };
+  }, []);
   const [guardandoEdicion, setGuardandoEdicion] = useState<boolean>(false);
   const [confirmandoOrdenModal, setConfirmandoOrdenModal] = useState<boolean>(false);
   const [subiendoFotoEdicion, setSubiendoFotoEdicion] = useState<boolean>(false);
@@ -1538,7 +1561,7 @@ export function ConsolaConfirmacionEntregas({
     }
     const codElim = res.codigoOt || ordenPendienteEliminar.codigoOt;
     if (entregaEditando?.id === ordenPendienteEliminar.id) {
-      setEntregaEditando(null);
+      cerrarModalEdicionEntrega();
     }
     setOrdenPendienteEliminar(null);
     setMensajeExito(`🗑️ Orden ${codElim} eliminada correctamente.`);
@@ -1746,6 +1769,17 @@ export function ConsolaConfirmacionEntregas({
 
   const abrirModalEdicionEntrega = useCallback((registro: RegistroEntregaEvidencia) => {
     const imgsNorm = normalizarImagenesEvidenciaEntrega(registro);
+    if (typeof window !== "undefined" && !modalEdicionEnHistorialRef.current) {
+      try {
+        window.history.pushState(
+          { ...(window.history.state || {}), __exequialEditModal: registro.id },
+          ""
+        );
+        modalEdicionEnHistorialRef.current = true;
+      } catch {
+        modalEdicionEnHistorialRef.current = false;
+      }
+    }
     setEntregaEditando({
       ...registro,
       imagenesEvidencia: imgsNorm,
@@ -1823,7 +1857,7 @@ export function ConsolaConfirmacionEntregas({
     }
 
     const cod = entregaEditando.codigoOt;
-    setEntregaEditando(null);
+    cerrarModalEdicionEntrega();
 
     if (confirmar || yaConfirmada) {
       if (res.correoEnviado) {
@@ -4902,6 +4936,9 @@ export function ConsolaConfirmacionEntregas({
                     filas={filasListaActuales}
                     idFila={(r) => r.id}
                     nombreExportacion={`ordenes-exequiales-${negNorm}`}
+                    alHacerDobleClickFila={
+                      tablero.esAdminOperador ? abrirModalEdicionEntrega : undefined
+                    }
                   />
                     </>
                     );
@@ -6395,6 +6432,7 @@ export function ConsolaConfirmacionEntregas({
               })}
               idFila={(r) => r.id}
               nombreExportacion={`historial-entregas-permanente-${negNorm}`}
+              alHacerDobleClickFila={tablero.esAdminOperador ? abrirModalEdicionEntrega : undefined}
             />
           </div>
 
@@ -6425,6 +6463,7 @@ export function ConsolaConfirmacionEntregas({
       {/* MODAL DE EDICIÓN PREVIA AL INFORME */}
       {entregaEditando && (
         <div
+          onClick={() => cerrarModalEdicionEntrega()}
           style={{
             position: "fixed",
             inset: 0,
@@ -6437,6 +6476,7 @@ export function ConsolaConfirmacionEntregas({
           }}
         >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => void handleGuardarEdicionEntrega(e)}
             style={{
               background: "var(--cf-ffffff, #FFFFFF)",
@@ -7183,7 +7223,7 @@ export function ConsolaConfirmacionEntregas({
 
                     <button
                       type="button"
-                      onClick={() => setEntregaEditando(null)}
+                      onClick={() => cerrarModalEdicionEntrega()}
                       title="Cancelar edición"
                       aria-label="Cancelar"
                       style={{
