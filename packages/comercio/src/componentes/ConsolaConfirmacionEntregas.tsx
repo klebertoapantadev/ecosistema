@@ -69,6 +69,7 @@ import {
   obtenerFechaYmdEcuador,
   obtenerMesesConEntregasEcuador,
   obtenerRangoMesActualEcuador,
+  obtenerResumenCalendarioMesEcuador,
   resolverEstadoOperativoEntregaExequial,
   resolverSalaExequialEfectiva,
   validarRequisitosConfirmacionExequial,
@@ -268,6 +269,7 @@ export function ConsolaConfirmacionEntregas({
 
   // Eliminación lógica de órdenes Exequiales + vistas de Consultas (Lista vs Calendario)
   const [vistaConsultaAdmin, setVistaConsultaAdmin] = useState<"LISTA" | "CALENDARIO">("LISTA");
+  const [modoDetalleCalendario, setModoDetalleCalendario] = useState<"DIA" | "MES">("DIA");
   const [calendarioMesYm, setCalendarioMesYm] = useState<string>(() =>
     obtenerFechaYmdEcuador().slice(0, 7)
   );
@@ -291,6 +293,7 @@ export function ConsolaConfirmacionEntregas({
     setDiaSeleccionadoCalendario(diaFoco || `${ym}-01`);
     setCalRangoDesde(`${ym}-01`);
     setCalRangoHasta(`${ym}-${String(ultDia).padStart(2, "0")}`);
+    setModoDetalleCalendario("DIA");
   };
   const [alertaDescargaRango, setAlertaDescargaRango] = useState<{
     entregas: RegistroEntregaEvidencia[];
@@ -4539,7 +4542,22 @@ export function ConsolaConfirmacionEntregas({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setVistaConsultaAdmin("CALENDARIO")}
+                          onClick={() => {
+                            const resumenActual = obtenerResumenCalendarioMesEcuador(
+                              entregasExequiales,
+                              calendarioMesYm
+                            );
+                            const tieneOrdenesEnDiaSel = entregasExequiales.some(
+                              (e) =>
+                                e.estado !== "ANULADA" &&
+                                obtenerFechaYmdEcuador(e.fechaServicio) === diaSeleccionadoCalendario
+                            );
+                            if (!tieneOrdenesEnDiaSel && resumenActual.ultimoDiaConOrden) {
+                              setDiaSeleccionadoCalendario(resumenActual.ultimoDiaConOrden);
+                            }
+                            setModoDetalleCalendario("DIA");
+                            setVistaConsultaAdmin("CALENDARIO");
+                          }}
                           title="Consultar órdenes en calendario mensual"
                           aria-label="Calendario mes"
                           style={{
@@ -4833,6 +4851,17 @@ export function ConsolaConfirmacionEntregas({
                       calMes
                     );
                     const mesesConOrdenes = obtenerMesesConEntregasEcuador(entregasExequiales);
+                    const resumenMesActual = obtenerResumenCalendarioMesEcuador(
+                      entregasExequiales,
+                      calendarioMesYm
+                    );
+                    const ordenesDelMesVisibles = entregasExequiales
+                      .filter(
+                        (e) =>
+                          e.estado !== "ANULADA" &&
+                          obtenerFechaYmdEcuador(e.fechaServicio).startsWith(`${calendarioMesYm}-`)
+                      )
+                      .sort((a, b) => a.fechaServicio.localeCompare(b.fechaServicio));
                     const diasEnMes = new Date(calAnio, calMes, 0).getDate();
                     const primerDiaSemana = (new Date(calAnio, calMes - 1, 1).getDay() + 6) % 7; // Lun=0
                     const nombreMes = new Date(calAnio, calMes - 1, 15).toLocaleDateString("es-EC", {
@@ -4867,6 +4896,8 @@ export function ConsolaConfirmacionEntregas({
                       ...Array.from({ length: diasEnMes }, (_, idx) => idx + 1),
                     ];
                     const entregasDiaSel = mapaDias[diaSeleccionadoCalendario] ?? [];
+                    const filasDetalleCalendario =
+                      modoDetalleCalendario === "MES" ? ordenesDelMesVisibles : entregasDiaSel;
 
                     return (
                       <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
@@ -4884,7 +4915,7 @@ export function ConsolaConfirmacionEntregas({
                             }}
                           >
                             <span style={{ fontSize: "0.74rem", fontWeight: 800, color: "#57524C" }}>
-                              Meses con órdenes:
+                              Meses con entregas cargadas:
                             </span>
                             {mesesConOrdenes.map((mesItem) => {
                               const activoMes = mesItem.ym === calendarioMesYm;
@@ -4922,7 +4953,7 @@ export function ConsolaConfirmacionEntregas({
                                       style={{
                                         padding: "1px 6px",
                                         borderRadius: "999px",
-                                        background: activoMes ? "#FEF3C7" : "#FEF3C7",
+                                        background: "#FEF3C7",
                                         color: "#92400E",
                                         fontSize: "0.66rem",
                                         fontWeight: 800,
@@ -4936,6 +4967,200 @@ export function ConsolaConfirmacionEntregas({
                             })}
                           </div>
                         )}
+
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                          <button
+                            type="button"
+                            onClick={() => moverMes(-1)}
+                            title="Mes anterior"
+                            aria-label="Anterior"
+                            style={{ padding: "6px 12px", borderRadius: "8px", border: "1px solid #D5CFC4", background: "#FFFFFF", fontWeight: 700, cursor: "pointer" }}
+                          >
+                            ‹ Anterior
+                          </button>
+                          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center" }}>
+                            <strong style={{ fontSize: "0.95rem", textTransform: "capitalize", color: "#1F1C19" }}>
+                              {nombreMes}
+                            </strong>
+                            <span style={{ fontSize: "0.72rem", fontWeight: 700, color: resumenMesActual.totalMes > 0 ? "#2F4737" : "#92400E" }}>
+                              {resumenMesActual.totalMes > 0
+                                ? `${resumenMesActual.totalMes} ${resumenMesActual.totalMes === 1 ? "entrega" : "entregas"} en ${resumenMesActual.diasConOrdenes} ${resumenMesActual.diasConOrdenes === 1 ? "día" : "días"}`
+                                : "0 entregas en este mes"}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => moverMes(1)}
+                            title="Mes siguiente"
+                            aria-label="Siguiente"
+                            style={{ padding: "6px 12px", borderRadius: "8px", border: "1px solid #D5CFC4", background: "#FFFFFF", fontWeight: 700, cursor: "pointer" }}
+                          >
+                            Siguiente ›
+                          </button>
+                        </div>
+
+                        {resumenMesActual.totalMes === 0 && mesesConOrdenes.length > 0 && (
+                          <div
+                            style={{
+                              padding: "10px 12px",
+                              borderRadius: "10px",
+                              background: "#FFFBEB",
+                              border: "1px solid #F59E0B",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: "8px",
+                            }}
+                          >
+                            <div style={{ fontSize: "0.77rem", color: "#78350F", lineHeight: 1.45 }}>
+                              <strong>No hay entregas registradas en {nombreMes}.</strong>{" "}
+                              Los informes históricos cargados actualmente corresponden a{" "}
+                              {mesesConOrdenes.map((m) => `${m.etiqueta} (${m.total})`).join(" · ")}.
+                            </div>
+                            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                              {resumenMesActual.mesAnteriorConOrdenes && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    sincronizarRangoCalendarioAMes(
+                                      resumenMesActual.mesAnteriorConOrdenes!.ym,
+                                      resumenMesActual.mesAnteriorConOrdenes!.primerDiaConOrden
+                                    )
+                                  }
+                                  title={`Ir a ${resumenMesActual.mesAnteriorConOrdenes.etiqueta}`}
+                                  aria-label={`Ir a ${resumenMesActual.mesAnteriorConOrdenes.etiqueta}`}
+                                  style={{
+                                    padding: "6px 11px",
+                                    borderRadius: "8px",
+                                    border: "none",
+                                    background: "#2F4737",
+                                    color: "#FFFFFF",
+                                    fontSize: "0.74rem",
+                                    fontWeight: 700,
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  ← Ir a {resumenMesActual.mesAnteriorConOrdenes.etiqueta} ({resumenMesActual.mesAnteriorConOrdenes.total})
+                                </button>
+                              )}
+                              {mesesConOrdenes
+                                .filter((m) => m.ym !== resumenMesActual.mesAnteriorConOrdenes?.ym)
+                                .map((m) => (
+                                  <button
+                                    key={`empty-jump-${m.ym}`}
+                                    type="button"
+                                    onClick={() =>
+                                      sincronizarRangoCalendarioAMes(m.ym, m.primerDiaConOrden)
+                                    }
+                                    title={`Ver ${m.etiqueta}`}
+                                    aria-label={`Ver ${m.etiqueta}`}
+                                    style={{
+                                      padding: "6px 10px",
+                                      borderRadius: "8px",
+                                      border: "1px solid #D5CFC4",
+                                      background: "#FFFFFF",
+                                      color: "#1F1C19",
+                                      fontSize: "0.73rem",
+                                      fontWeight: 700,
+                                      cursor: "pointer",
+                                    }}
+                                  >
+                                    {m.etiqueta} ({m.total})
+                                  </button>
+                                ))}
+                            </div>
+                          </div>
+                        )}
+
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: "5px" }}>
+                          {["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map((dSem) => (
+                            <div key={dSem} style={{ textAlign: "center", fontSize: "0.71rem", fontWeight: 800, color: "#847D74", padding: "3px 0" }}>
+                              {dSem}
+                            </div>
+                          ))}
+                          {celdas.map((numDia, idx) => {
+                            if (!numDia) {
+                              return <div key={`empty-${idx}`} style={{ minHeight: "54px" }} />;
+                            }
+                            const ymd = `${calAnio}-${String(calMes).padStart(2, "0")}-${String(numDia).padStart(2, "0")}`;
+                            const listaDia = mapaDias[ymd] ?? [];
+                            const selDia = diaSeleccionadoCalendario === ymd;
+                            const dentroRango = ymd >= rangoInicioNorm && ymd <= rangoFinNorm;
+                            const esHoy = ymd === hoyYmd;
+                            const tieneFaltantesDia = listaDia.some((itemDia) =>
+                              entregaTieneDatosPendientes(itemDia)
+                            );
+                            const todasPagadasDia =
+                              listaDia.length > 0 &&
+                              listaDia.every(
+                                (itemDia) =>
+                                  itemDia.pagado || itemDia.estadoFacturacion === "PAGADO"
+                              );
+                            return (
+                              <button
+                                key={ymd}
+                                type="button"
+                                onClick={() => {
+                                  setDiaSeleccionadoCalendario(ymd);
+                                  setModoDetalleCalendario("DIA");
+                                }}
+                                style={{
+                                  minHeight: "62px",
+                                  padding: "5px",
+                                  borderRadius: "9px",
+                                  border: selDia
+                                    ? "2px solid #2F4737"
+                                    : esHoy
+                                      ? "1.5px solid #8F6A2E"
+                                      : dentroRango && listaDia.length > 0
+                                        ? "1.5px solid #9CB8A6"
+                                        : "1px solid #E6E2DA",
+                                  background: selDia
+                                    ? "#E3EFE7"
+                                    : listaDia.length > 0
+                                      ? dentroRango
+                                        ? "#F2F7F4"
+                                        : "#FAF6EE"
+                                      : dentroRango
+                                        ? "#FCFCFA"
+                                        : "#FFFFFF",
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  alignItems: "flex-start",
+                                  justifyContent: "space-between",
+                                  gap: "3px",
+                                  cursor: "pointer",
+                                }}
+                              >
+                                <span style={{ fontSize: "0.75rem", fontWeight: 800, color: "#1F1C19" }}>
+                                  {numDia}
+                                </span>
+                                {listaDia.length > 0 && (
+                                  <div style={{ display: "flex", alignItems: "center", gap: "3px", flexWrap: "wrap" }}>
+                                    <span style={{ padding: "1px 6px", borderRadius: "999px", background: "#2F4737", color: "#FFFFFF", fontSize: "0.66rem", fontWeight: 800 }}>
+                                      #{listaDia.length}
+                                    </span>
+                                    {tieneFaltantesDia && (
+                                      <span
+                                        title="Órdenes con datos o foto faltante"
+                                        style={{ padding: "1px 4px", borderRadius: "999px", background: "#FEF3C7", color: "#92400E", fontSize: "0.63rem", fontWeight: 800 }}
+                                      >
+                                        ⚠
+                                      </span>
+                                    )}
+                                    {todasPagadasDia && (
+                                      <span
+                                        title="Órdenes del día pagadas"
+                                        style={{ padding: "1px 4px", borderRadius: "999px", background: "#ECFDF5", color: "#065F46", fontSize: "0.62rem", fontWeight: 800 }}
+                                      >
+                                        $
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
 
                         <div
                           style={{
@@ -5055,123 +5280,53 @@ export function ConsolaConfirmacionEntregas({
                           </div>
                         </div>
 
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                          <button
-                            type="button"
-                            onClick={() => moverMes(-1)}
-                            title="Mes anterior"
-                            aria-label="Anterior"
-                            style={{ padding: "6px 12px", borderRadius: "8px", border: "1px solid #D5CFC4", background: "#FFFFFF", fontWeight: 700, cursor: "pointer" }}
-                          >
-                            ‹ Anterior
-                          </button>
-                          <strong style={{ fontSize: "0.95rem", textTransform: "capitalize", color: "#1F1C19" }}>
-                            {nombreMes}
-                          </strong>
-                          <button
-                            type="button"
-                            onClick={() => moverMes(1)}
-                            title="Mes siguiente"
-                            aria-label="Siguiente"
-                            style={{ padding: "6px 12px", borderRadius: "8px", border: "1px solid #D5CFC4", background: "#FFFFFF", fontWeight: 700, cursor: "pointer" }}
-                          >
-                            Siguiente ›
-                          </button>
-                        </div>
-
-                        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: "5px" }}>
-                          {["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map((dSem) => (
-                            <div key={dSem} style={{ textAlign: "center", fontSize: "0.71rem", fontWeight: 800, color: "#847D74", padding: "3px 0" }}>
-                              {dSem}
-                            </div>
-                          ))}
-                          {celdas.map((numDia, idx) => {
-                            if (!numDia) {
-                              return <div key={`empty-${idx}`} style={{ minHeight: "54px" }} />;
-                            }
-                            const ymd = `${calAnio}-${String(calMes).padStart(2, "0")}-${String(numDia).padStart(2, "0")}`;
-                            const listaDia = mapaDias[ymd] ?? [];
-                            const selDia = diaSeleccionadoCalendario === ymd;
-                            const dentroRango = ymd >= rangoInicioNorm && ymd <= rangoFinNorm;
-                            const esHoy = ymd === hoyYmd;
-                            const tieneFaltantesDia = listaDia.some((itemDia) =>
-                              entregaTieneDatosPendientes(itemDia)
-                            );
-                            const todasPagadasDia =
-                              listaDia.length > 0 &&
-                              listaDia.every(
-                                (itemDia) =>
-                                  itemDia.pagado || itemDia.estadoFacturacion === "PAGADO"
-                              );
-                            return (
-                              <button
-                                key={ymd}
-                                type="button"
-                                onClick={() => setDiaSeleccionadoCalendario(ymd)}
-                                style={{
-                                  minHeight: "62px",
-                                  padding: "5px",
-                                  borderRadius: "9px",
-                                  border: selDia
-                                    ? "2px solid #2F4737"
-                                    : esHoy
-                                      ? "1.5px solid #8F6A2E"
-                                      : dentroRango && listaDia.length > 0
-                                        ? "1.5px solid #9CB8A6"
-                                        : "1px solid #E6E2DA",
-                                  background: selDia
-                                    ? "#E3EFE7"
-                                    : listaDia.length > 0
-                                      ? dentroRango
-                                        ? "#F2F7F4"
-                                        : "#FAF6EE"
-                                      : dentroRango
-                                        ? "#FCFCFA"
-                                        : "#FFFFFF",
-                                  display: "flex",
-                                  flexDirection: "column",
-                                  alignItems: "flex-start",
-                                  justifyContent: "space-between",
-                                  gap: "3px",
-                                  cursor: "pointer",
-                                }}
-                              >
-                                <span style={{ fontSize: "0.75rem", fontWeight: 800, color: "#1F1C19" }}>
-                                  {numDia}
-                                </span>
-                                {listaDia.length > 0 && (
-                                  <div style={{ display: "flex", alignItems: "center", gap: "3px", flexWrap: "wrap" }}>
-                                    <span style={{ padding: "1px 6px", borderRadius: "999px", background: "#2F4737", color: "#FFFFFF", fontSize: "0.66rem", fontWeight: 800 }}>
-                                      #{listaDia.length}
-                                    </span>
-                                    {tieneFaltantesDia && (
-                                      <span
-                                        title="Órdenes con datos o foto faltante"
-                                        style={{ padding: "1px 4px", borderRadius: "999px", background: "#FEF3C7", color: "#92400E", fontSize: "0.63rem", fontWeight: 800 }}
-                                      >
-                                        ⚠
-                                      </span>
-                                    )}
-                                    {todasPagadasDia && (
-                                      <span
-                                        title="Órdenes del día pagadas"
-                                        style={{ padding: "1px 4px", borderRadius: "999px", background: "#ECFDF5", color: "#065F46", fontSize: "0.62rem", fontWeight: 800 }}
-                                      >
-                                        $
-                                      </span>
-                                    )}
-                                  </div>
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-
                         <div style={{ padding: "12px", borderRadius: "12px", background: "#F8F7F4", border: "1px solid #E6E2DA", display: "flex", flexDirection: "column", gap: "8px" }}>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                            <strong style={{ fontSize: "0.86rem", color: "#1F1C19" }}>
-                              Órdenes del {diaSeleccionadoCalendario} ({entregasDiaSel.length})
-                            </strong>
+                            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                              <strong style={{ fontSize: "0.86rem", color: "#1F1C19" }}>
+                                {modoDetalleCalendario === "MES"
+                                  ? `Entregas de ${nombreMes} (${ordenesDelMesVisibles.length})`
+                                  : `Órdenes del ${diaSeleccionadoCalendario} (${entregasDiaSel.length})`}
+                              </strong>
+                              <div style={{ display: "inline-flex", gap: "4px" }}>
+                                <button
+                                  type="button"
+                                  onClick={() => setModoDetalleCalendario("DIA")}
+                                  title="Ver órdenes del día seleccionado"
+                                  aria-label="Ver día"
+                                  style={{
+                                    padding: "3px 8px",
+                                    borderRadius: "7px",
+                                    border: modoDetalleCalendario === "DIA" ? "1.5px solid #2F4737" : "1px solid #D5CFC4",
+                                    background: modoDetalleCalendario === "DIA" ? "#2F4737" : "#FFFFFF",
+                                    color: modoDetalleCalendario === "DIA" ? "#FFFFFF" : "#57524C",
+                                    fontSize: "0.71rem",
+                                    fontWeight: 700,
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  Día ({entregasDiaSel.length})
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setModoDetalleCalendario("MES")}
+                                  title="Listar todas las entregas del mes visible"
+                                  aria-label="Ver mes"
+                                  style={{
+                                    padding: "3px 8px",
+                                    borderRadius: "7px",
+                                    border: modoDetalleCalendario === "MES" ? "1.5px solid #2F4737" : "1px solid #D5CFC4",
+                                    background: modoDetalleCalendario === "MES" ? "#2F4737" : "#FFFFFF",
+                                    color: modoDetalleCalendario === "MES" ? "#FFFFFF" : "#57524C",
+                                    fontSize: "0.71rem",
+                                    fontWeight: 700,
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  Mes ({ordenesDelMesVisibles.length})
+                                </button>
+                              </div>
+                            </div>
                             <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
                               <button
                                 type="button"
@@ -5206,16 +5361,70 @@ export function ConsolaConfirmacionEntregas({
                             </div>
                           </div>
 
-                          {entregasDiaSel.length === 0 ? (
-                            <span style={{ fontSize: "0.78rem", color: "#847D74" }}>
-                              No hay órdenes registradas este día.
-                            </span>
+                          {filasDetalleCalendario.length === 0 ? (
+                            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                              <span style={{ fontSize: "0.78rem", color: "#847D74" }}>
+                                {resumenMesActual.totalMes === 0
+                                  ? `No hay órdenes registradas en ${nombreMes}. Los informes cargados están en:`
+                                  : "No hay órdenes registradas este día. Puedes seleccionar otro día marcado en el calendario o ver todo el mes."}
+                              </span>
+                              {resumenMesActual.totalMes === 0 && mesesConOrdenes.length > 0 && (
+                                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                                  {mesesConOrdenes.map((m) => (
+                                    <button
+                                      key={`detail-jump-${m.ym}`}
+                                      type="button"
+                                      onClick={() =>
+                                        sincronizarRangoCalendarioAMes(m.ym, m.primerDiaConOrden)
+                                      }
+                                      title={`Ir a ${m.etiqueta}`}
+                                      aria-label={`Ir a ${m.etiqueta}`}
+                                      style={{
+                                        padding: "5px 10px",
+                                        borderRadius: "8px",
+                                        border: "1px solid #2F4737",
+                                        background: "#FFFFFF",
+                                        color: "#2F4737",
+                                        fontSize: "0.73rem",
+                                        fontWeight: 700,
+                                        cursor: "pointer",
+                                      }}
+                                    >
+                                      Ver {m.etiqueta} ({m.total})
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                              {resumenMesActual.totalMes > 0 && modoDetalleCalendario === "DIA" && (
+                                <div>
+                                  <button
+                                    type="button"
+                                    onClick={() => setModoDetalleCalendario("MES")}
+                                    title="Ver todas las órdenes de este mes"
+                                    aria-label="Ver mes completo"
+                                    style={{
+                                      padding: "5px 10px",
+                                      borderRadius: "8px",
+                                      border: "1px solid #2F4737",
+                                      background: "#FFFFFF",
+                                      color: "#2F4737",
+                                      fontSize: "0.73rem",
+                                      fontWeight: 700,
+                                      cursor: "pointer",
+                                    }}
+                                  >
+                                    Ver {ordenesDelMesVisibles.length} del mes
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           ) : (
-                            entregasDiaSel.map((itemDia) => {
+                            filasDetalleCalendario.map((itemDia) => {
                               const faltanDatos = entregaTieneDatosPendientes(itemDia);
                               const estaPagadaItem = Boolean(
                                 itemDia.pagado || itemDia.estadoFacturacion === "PAGADO"
                               );
+                              const fechaItemYmd = obtenerFechaYmdEcuador(itemDia.fechaServicio);
                               return (
                               <div
                                 key={itemDia.id}
@@ -5233,6 +5442,11 @@ export function ConsolaConfirmacionEntregas({
                               >
                                 <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
                                   <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                                    {modoDetalleCalendario === "MES" && fechaItemYmd && (
+                                      <span style={{ padding: "1px 6px", borderRadius: "6px", background: "#EEF5F0", color: "#2F4737", fontSize: "0.68rem", fontWeight: 800 }}>
+                                        {fechaItemYmd}
+                                      </span>
+                                    )}
                                     <strong style={{ fontSize: "0.82rem", color: "#1F1C19" }}>
                                       {itemDia.codigoOt} · {resolverSalaExequialEfectiva(itemDia.salaServicio)}
                                     </strong>

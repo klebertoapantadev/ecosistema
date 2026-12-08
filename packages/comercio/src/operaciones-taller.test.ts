@@ -45,6 +45,7 @@ import {
   obtenerMesesConEntregasEcuador,
   obtenerRangoMesActualEcuador,
   obtenerRangoSemanaLunesADomingo,
+  obtenerResumenCalendarioMesEcuador,
   ordenarPedidosPorPrioridadTaller,
   parsearColoresPedido,
   resolverEstadoInicialHorario,
@@ -767,5 +768,92 @@ describe("operaciones-taller y pdf-informe-iess", () => {
     expect(validarTextoConfirmacionEliminacion("ELIMINAR", "OT-0010")).toBe(true);
     expect(validarTextoConfirmacionEliminacion("OT-0010", "OT-0010")).toBe(true);
     expect(validarTextoConfirmacionEliminacion("ot-0010", "OT-0010")).toBe(true);
+  });
+
+  it("resume actividad mensual del calendario y ubica meses adyacentes con órdenes cuando un mes está vacío", () => {
+    const baseItem = {
+      secuencial: 1,
+      uuidCliente: "uuid-test",
+      capturadoEn: "2026-09-01T14:00:00.000Z",
+      tipoOrigen: "ORDEN_TRABAJO_CONVENIO" as const,
+      clasificacionPedido: "EXEQUIALES" as const,
+      entregadoPor: null,
+      entregadorNombre: "",
+      ubicacionNombre: UBICACION_FIJA_EXEQUIALES,
+      descripcionServicio: "Set condolencias (3 arreglos)",
+      recursosUtilizados: "Flores, follaje, bases y oasis",
+      estado: "INCLUIDA_EN_INFORME" as const,
+      confirmadoOperador: true,
+    };
+
+    const lista = [
+      {
+        ...baseItem,
+        id: "s1",
+        codigoOt: "OT-SEP1-01",
+        fallecidoDestinatario: "Perez Juan",
+        fechaServicio: "2026-09-10T14:00:00.000Z",
+        salaServicio: "Sala 1",
+        coordinadorNombre: "Cristian Montaluiza",
+        fotoUrl: "/evidencias-historico-sep-2026/sep1-01-img1.jpg",
+      },
+      {
+        ...baseItem,
+        id: "o1",
+        codigoOt: "OT-OCT1-01",
+        fallecidoDestinatario: "Galarraga Carlos",
+        fechaServicio: "2026-10-03T14:00:00.000Z",
+        salaServicio: "Sala 2",
+        coordinadorNombre: "Cristian Montaluiza",
+        fotoUrl: "/evidencias-historico-oct-2026/oct1-01-img1.jpg",
+      },
+      {
+        ...baseItem,
+        id: "d1",
+        codigoOt: "OT-0011",
+        fallecidoDestinatario: "Por confirmar",
+        fechaServicio: "2026-12-07T14:00:00.000Z",
+        salaServicio: "Sala 1",
+        coordinadorNombre: "Cristian Montaluiza",
+        fotoUrl: "https://ejemplo/1.jpg",
+        estado: "ENTREGADA_PENDIENTE_INFORME" as const,
+      },
+      {
+        ...baseItem,
+        id: "d2",
+        codigoOt: "OT-0012",
+        fallecidoDestinatario: "Aguayo Octavio",
+        fechaServicio: "2026-12-07T14:28:00.000Z",
+        salaServicio: "Sala 2",
+        coordinadorNombre: "Cristian Montaluiza",
+        fotoUrl: "https://ejemplo/2.jpg",
+        estado: "ENTREGADA_PENDIENTE_INFORME" as const,
+      },
+      {
+        ...baseItem,
+        id: "d3",
+        codigoOt: "OT-0015",
+        fallecidoDestinatario: "Por confirmar",
+        fechaServicio: "2026-12-07T15:00:00.000Z",
+        salaServicio: "Capilla / Oficina",
+        coordinadorNombre: "Cristina",
+        fotoUrl: "https://ejemplo/3.jpg",
+        estado: "ENTREGADA_PENDIENTE_INFORME" as const,
+      },
+    ];
+
+    const resNov = obtenerResumenCalendarioMesEcuador(lista, "2026-11");
+    expect(resNov.totalMes).toBe(0);
+    expect(resNov.diasConOrdenes).toBe(0);
+    expect(resNov.ultimoDiaConOrden).toBeNull();
+    expect(resNov.mesAnteriorConOrdenes?.ym).toBe("2026-10");
+    expect(resNov.mesSiguienteConOrdenes?.ym).toBe("2026-12");
+
+    const resDic = obtenerResumenCalendarioMesEcuador(lista, "2026-12");
+    expect(resDic.totalMes).toBe(3);
+    expect(resDic.diasConOrdenes).toBe(1);
+    expect(resDic.ultimoDiaConOrden).toBe("2026-12-07");
+    expect(resDic.mesAnteriorConOrdenes?.ym).toBe("2026-10");
+    expect(resDic.mesSiguienteConOrdenes).toBeNull();
   });
 });

@@ -2934,3 +2934,44 @@ export function obtenerMesesConEntregasEcuador(
       };
     });
 }
+
+export interface ResumenCalendarioMesExequiales {
+  ym: string;
+  totalMes: number;
+  diasConOrdenes: number;
+  ultimoDiaConOrden: string | null;
+  mesAnteriorConOrdenes: ResumenMesEntregasExequiales | null;
+  mesSiguienteConOrdenes: ResumenMesEntregasExequiales | null;
+}
+
+/**
+ * Resume la actividad de un mes `YYYY-MM` en el calendario exequial y ubica
+ * los meses adyacentes (anterior y siguiente) que sí tienen órdenes cargadas.
+ */
+export function obtenerResumenCalendarioMesEcuador(
+  entregas: RegistroEntregaEvidencia[],
+  ym: string
+): ResumenCalendarioMesExequiales {
+  const meses = obtenerMesesConEntregasEcuador(entregas);
+  const ordenesMes = entregas.filter(
+    (e) =>
+      e.tipoOrigen === "ORDEN_TRABAJO_CONVENIO" &&
+      e.estado !== "ANULADA" &&
+      obtenerFechaYmdEcuador(e.fechaServicio).startsWith(`${ym}-`)
+  );
+  const diasUnicos = Array.from(
+    new Set(ordenesMes.map((e) => obtenerFechaYmdEcuador(e.fechaServicio)).filter(Boolean))
+  ).sort();
+
+  const anteriores = meses.filter((m) => m.ym < ym);
+  const siguientes = meses.filter((m) => m.ym > ym);
+
+  return {
+    ym,
+    totalMes: ordenesMes.length,
+    diasConOrdenes: diasUnicos.length,
+    ultimoDiaConOrden: diasUnicos.length > 0 ? diasUnicos[diasUnicos.length - 1]! : null,
+    mesAnteriorConOrdenes: anteriores.length > 0 ? anteriores[anteriores.length - 1]! : null,
+    mesSiguienteConOrdenes: siguientes.length > 0 ? siguientes[0]! : null,
+  };
+}
