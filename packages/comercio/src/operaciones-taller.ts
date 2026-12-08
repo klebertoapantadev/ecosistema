@@ -2870,6 +2870,29 @@ export function evaluarAlertasInformesExequiales(
 }
 
 /**
+ * Ordena cronológicamente (ascendente) una lista de entregas exequiales por su
+ * fecha/hora real de entrega (`fechaServicio`), desempatando por `capturadoEn` y `codigoOt`.
+ */
+export function ordenarEntregasPorFechaHoraAsc(
+  entregas: RegistroEntregaEvidencia[]
+): RegistroEntregaEvidencia[] {
+  const resolverMs = (iso?: string | null): number => {
+    if (!iso) return Number.POSITIVE_INFINITY;
+    const ms = Date.parse(iso);
+    return Number.isNaN(ms) ? Number.POSITIVE_INFINITY : ms;
+  };
+  return [...entregas].sort((a, b) => {
+    const msA = resolverMs(a.fechaServicio || a.capturadoEn);
+    const msB = resolverMs(b.fechaServicio || b.capturadoEn);
+    if (msA !== msB) return msA - msB;
+    const capA = resolverMs(a.capturadoEn);
+    const capB = resolverMs(b.capturadoEn);
+    if (capA !== capB) return capA - capB;
+    return String(a.codigoOt || "").localeCompare(String(b.codigoOt || ""));
+  });
+}
+
+/**
  * Filtra entregas exequiales no anuladas dentro de un rango inclusivo `YYYY-MM-DD` (Ecuador).
  */
 export function filtrarEntregasExequialesPorRangoEcuador(
@@ -2879,15 +2902,14 @@ export function filtrarEntregasExequialesPorRangoEcuador(
 ): RegistroEntregaEvidencia[] {
   const d = String(fechaDesde || "").trim().slice(0, 10);
   const h = String(fechaHasta || "").trim().slice(0, 10);
-  return entregas
-    .filter((e) => {
-      if (e.tipoOrigen !== "ORDEN_TRABAJO_CONVENIO" || e.estado === "ANULADA") return false;
-      const ymd = obtenerFechaYmdEcuador(e.fechaServicio);
-      if (d && ymd < d) return false;
-      if (h && ymd > h) return false;
-      return true;
-    })
-    .sort((a, b) => a.fechaServicio.localeCompare(b.fechaServicio));
+  const filtradas = entregas.filter((e) => {
+    if (e.tipoOrigen !== "ORDEN_TRABAJO_CONVENIO" || e.estado === "ANULADA") return false;
+    const ymd = obtenerFechaYmdEcuador(e.fechaServicio);
+    if (d && ymd < d) return false;
+    if (h && ymd > h) return false;
+    return true;
+  });
+  return ordenarEntregasPorFechaHoraAsc(filtradas);
 }
 
 export interface ResumenMesEntregasExequiales {

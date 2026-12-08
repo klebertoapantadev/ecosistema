@@ -1,4 +1,5 @@
 import { validarTextoConfirmacionEliminacion } from "@eco/primitivas";
+import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import {
   CLASIFICACIONES_OPERATIVAS_PEDIDO,
@@ -28,6 +29,7 @@ import {
   esServicioSetCondolencias,
   evaluarAlertasInformesExequiales,
   evaluarControlDiarioSetCondolencias,
+  ordenarEntregasPorFechaHoraAsc,
   extraerConteoJsonDesdeRespuestaAria,
   extraerYoutubeVideoOPlaylist,
   filtrarEntregasExequialesPorRangoEcuador,
@@ -855,5 +857,58 @@ describe("operaciones-taller y pdf-informe-iess", () => {
     expect(resDic.ultimoDiaConOrden).toBe("2026-12-07");
     expect(resDic.mesAnteriorConOrdenes?.ym).toBe("2026-10");
     expect(resDic.mesSiguienteConOrdenes).toBeNull();
+  });
+
+  it("ordena entregas cronológicamente por fecha/hora y genera un único PDF consolidado con carátula paginada", async () => {
+    const desordenadas = Array.from({ length: 40 }, (_, idx) => 40 - idx).map((n) => {
+      const dia = String(((n - 1) % 28) + 1).padStart(2, "0");
+      const hora = n > 28 ? "18:30:00.000Z" : "14:00:00.000Z";
+      return {
+        id: `pdf-${n}`,
+        secuencial: n,
+        uuidCliente: `uuid-${n}`,
+        codigoOt: `OT-T-${String(n).padStart(2, "0")}`,
+        tipoOrigen: "ORDEN_TRABAJO_CONVENIO" as const,
+        clasificacionPedido: "EXEQUIALES" as const,
+        entregadoPor: null,
+        entregadorNombre: "",
+        fallecidoDestinatario: `Fallecido ${n}`,
+        fechaServicio: `2026-09-${dia}T${hora}`,
+        capturadoEn: `2026-09-${dia}T${hora}`,
+        descripcionServicio: "Set condolencias (3 arreglos)",
+        salaServicio: "Sala 1",
+        ubicacionNombre: UBICACION_FIJA_EXEQUIALES,
+        coordinadorNombre: "Sonia Posso",
+        recursosUtilizados: "Flores, follaje, bases y oasis",
+        estado: "INCLUIDA_EN_INFORME" as const,
+        confirmadoOperador: true,
+      };
+    });
+
+    const copiaOriginal = desordenadas.map((x) => x.id);
+    const ordenadas = ordenarEntregasPorFechaHoraAsc(desordenadas);
+    // No muta el arreglo original
+    expect(desordenadas.map((x) => x.id)).toEqual(copiaOriginal);
+    // Primera entrega corresponde al día 01 (14:00Z), últimas las de hora 18:30Z
+    expect(Date.parse(ordenadas[0]!.fechaServicio)).toBeLessThanOrEqual(
+      Date.parse(ordenadas[1]!.fechaServicio)
+    );
+    expect(Date.parse(ordenadas[ordenadas.length - 1]!.fechaServicio)).toBeGreaterThanOrEqual(
+      Date.parse(ordenadas[ordenadas.length - 2]!.fechaServicio)
+    );
+
+    const bytes = await generarPdfInformeQuincenalIess({
+      numeroInforme: "INF-TEST-UNICO",
+      fechaInforme: "2026-09-30",
+      fechaInicio: "2026-09-01",
+      fechaFin: "2026-09-30",
+      datosProveedor: DATOS_PROVEEDOR_TINKAY_DEFECTO,
+      entregas: desordenadas,
+      incluirPortadaResumen: true,
+    });
+
+    const doc = await PDFDocument.load(bytes);
+    // 40 fichas individuales + al menos 2 páginas de carátula resumen paginada (40 filas > 34 por hoja)
+    expect(doc.getPageCount()).toBeGreaterThanOrEqual(42);
   });
 });

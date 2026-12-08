@@ -3,6 +3,7 @@ import {
   UBICACION_FIJA_EXEQUIALES,
   esResponsableEntregaPendiente,
   normalizarImagenesEvidenciaEntrega,
+  ordenarEntregasPorFechaHoraAsc,
   type DatosProveedorInformeIess,
   type RegistroEntregaEvidencia,
 } from "./operaciones-taller";
@@ -156,10 +157,56 @@ function dibujarFilaCampo(
   return cursorY - 20;
 }
 
+function dibujarEncabezadoTablaResumen(
+  page: PDFPage,
+  y: number,
+  anchoPagina: number,
+  fontBold: PDFFont
+): number {
+  page.drawRectangle({
+    x: 55,
+    y: y - 6,
+    width: anchoPagina - 110,
+    height: 20,
+    color: rgb(0.18, 0.27, 0.21),
+  });
+  page.drawText("#", { x: 62, y, size: 8.5, font: fontBold, color: rgb(1, 1, 1) });
+  page.drawText("Fecha / Hora", {
+    x: 84,
+    y,
+    size: 8.5,
+    font: fontBold,
+    color: rgb(1, 1, 1),
+  });
+  page.drawText("Fallecido / Servicio", {
+    x: 175,
+    y,
+    size: 8.5,
+    font: fontBold,
+    color: rgb(1, 1, 1),
+  });
+  page.drawText("Sala / Ubicacion", {
+    x: 345,
+    y,
+    size: 8.5,
+    font: fontBold,
+    color: rgb(1, 1, 1),
+  });
+  page.drawText("Entregado por", {
+    x: 465,
+    y,
+    size: 8.5,
+    font: fontBold,
+    color: rgb(1, 1, 1),
+  });
+  return y - 20;
+}
+
 /**
  * Genera en memoria (Uint8Array) el PDF oficial "INFORME DE SERVICIO PROVEEDORES"
  * replicando las 5 secciones del formato requerido por Exequiales del IESS,
- * con numeración del informe, carátula resumen opcional y 1 hoja oficial por entrega.
+ * con numeración del informe, carátula resumen paginada y 1 hoja oficial por entrega
+ * ordenadas cronológicamente por fecha y hora de entrega.
  */
 export async function generarPdfInformeQuincenalIess(
   opciones: OpcionesGenerarPdfInformeIess
@@ -172,13 +219,14 @@ export async function generarPdfInformeQuincenalIess(
   const altoPagina = 841.89;
   const prov = opciones.datosProveedor;
   const tituloDoc = limpiarWinAnsi(prov.tituloInforme || "INFORME DE SERVICIO PROVEEDORES");
+  const entregasOrdenadas = ordenarEntregasPorFechaHoraAsc(opciones.entregas);
 
-  // 1. Carátula Resumen Quincenal (cuando se incluye y hay entregas)
-  if (opciones.incluirPortadaResumen && opciones.entregas.length > 0) {
-    const portada = pdfDoc.addPage([anchoPagina, altoPagina]);
+  // 1. Carátula Resumen (con continuación automática en nuevas páginas si supera 1 hoja)
+  if (opciones.incluirPortadaResumen && entregasOrdenadas.length > 0) {
+    let paginaResumen = pdfDoc.addPage([anchoPagina, altoPagina]);
     let py = altoPagina - 60;
 
-    portada.drawText(tituloDoc, {
+    paginaResumen.drawText(tituloDoc, {
       x: (anchoPagina - fontBold.widthOfTextAtSize(tituloDoc, 13)) / 2,
       y: py,
       size: 13,
@@ -188,9 +236,9 @@ export async function generarPdfInformeQuincenalIess(
     py -= 20;
 
     const subResumen = limpiarWinAnsi(
-      `RESUMEN QUINCENAL DE ENTREGAS GEORREFERENCIADAS - INFORME N. ${opciones.numeroInforme}`
+      `RESUMEN CONSOLIDADO DE ENTREGAS GEORREFERENCIADAS - INFORME N. ${opciones.numeroInforme}`
     );
-    portada.drawText(subResumen, {
+    paginaResumen.drawText(subResumen, {
       x: (anchoPagina - fontBold.widthOfTextAtSize(subResumen, 10)) / 2,
       y: py,
       size: 10,
@@ -199,7 +247,7 @@ export async function generarPdfInformeQuincenalIess(
     });
     py -= 30;
 
-    portada.drawRectangle({
+    paginaResumen.drawRectangle({
       x: 55,
       y: py - 88,
       width: anchoPagina - 110,
@@ -210,7 +258,7 @@ export async function generarPdfInformeQuincenalIess(
     });
 
     py -= 16;
-    portada.drawText(
+    paginaResumen.drawText(
       limpiarWinAnsi(`Proveedor: ${prov.razonSocial} (${prov.nombreProveedor}) - RUC: ${prov.ruc}`),
       { x: 68, y: py, size: 9.5, font: fontBold, color: rgb(0.1, 0.1, 0.1) }
     );
@@ -221,21 +269,21 @@ export async function generarPdfInformeQuincenalIess(
     ]
       .filter(Boolean)
       .join(" | ");
-    portada.drawText(
+    paginaResumen.drawText(
       limpiarWinAnsi(
         `Periodo Evaluado: Del ${formatearFechaCortaEc(opciones.fechaInicio)} al ${formatearFechaCortaEc(opciones.fechaFin)}${textoFacturaPortada ? `   |   ${textoFacturaPortada}` : ""}`
       ),
       { x: 68, y: py, size: 9.5, font: fontRegular, color: rgb(0.15, 0.15, 0.15) }
     );
     py -= 16;
-    portada.drawText(
+    paginaResumen.drawText(
       limpiarWinAnsi(
-        `Fecha de Emision del Informe: ${formatearFechaCortaEc(opciones.fechaInforme)}   |   Total Servicios Entregados: ${opciones.entregas.length}`
+        `Fecha de Emision del Informe: ${formatearFechaCortaEc(opciones.fechaInforme)}   |   Total Servicios Entregados: ${entregasOrdenadas.length}`
       ),
       { x: 68, y: py, size: 9.5, font: fontRegular, color: rgb(0.15, 0.15, 0.15) }
     );
     py -= 16;
-    portada.drawText(
+    paginaResumen.drawText(
       limpiarWinAnsi(
         `Contacto: ${prov.personaContacto} (${prov.telefono} / ${prov.correoElectronico})`
       ),
@@ -243,74 +291,51 @@ export async function generarPdfInformeQuincenalIess(
     );
     py -= 36;
 
-    // Encabezado de tabla resumen
-    portada.drawRectangle({
-      x: 55,
-      y: py - 6,
-      width: anchoPagina - 110,
-      height: 20,
-      color: rgb(0.18, 0.27, 0.21),
-    });
-    portada.drawText("#", { x: 62, y: py, size: 8.5, font: fontBold, color: rgb(1, 1, 1) });
-    portada.drawText("Fecha / Hora", {
-      x: 84,
-      y: py,
-      size: 8.5,
-      font: fontBold,
-      color: rgb(1, 1, 1),
-    });
-    portada.drawText("Fallecido / Servicio", {
-      x: 175,
-      y: py,
-      size: 8.5,
-      font: fontBold,
-      color: rgb(1, 1, 1),
-    });
-    portada.drawText("Ubicacion / Funeraria", {
-      x: 345,
-      y: py,
-      size: 8.5,
-      font: fontBold,
-      color: rgb(1, 1, 1),
-    });
-    portada.drawText("Entregado por", {
-      x: 465,
-      y: py,
-      size: 8.5,
-      font: fontBold,
-      color: rgb(1, 1, 1),
-    });
-    py -= 20;
+    py = dibujarEncabezadoTablaResumen(paginaResumen, py, anchoPagina, fontBold);
 
-    for (let idx = 0; idx < opciones.entregas.length; idx++) {
-      if (py < 95) break;
-      const e = opciones.entregas[idx]!;
-      portada.drawText(String(idx + 1), { x: 62, y: py, size: 8, font: fontRegular });
-      portada.drawText(formatearFechaCortaEc(e.fechaServicio, true).slice(0, 18), {
+    for (let idx = 0; idx < entregasOrdenadas.length; idx++) {
+      if (py < 108) {
+        paginaResumen = pdfDoc.addPage([anchoPagina, altoPagina]);
+        py = altoPagina - 52;
+        paginaResumen.drawText(
+          limpiarWinAnsi(
+            `${tituloDoc} - Continuacion Resumen (${opciones.numeroInforme})`
+          ),
+          { x: 55, y: py, size: 10, font: fontBold, color: rgb(0.25, 0.35, 0.28) }
+        );
+        py -= 24;
+        py = dibujarEncabezadoTablaResumen(paginaResumen, py, anchoPagina, fontBold);
+      }
+      const e = entregasOrdenadas[idx]!;
+      paginaResumen.drawText(String(idx + 1), { x: 62, y: py, size: 8, font: fontRegular });
+      paginaResumen.drawText(formatearFechaCortaEc(e.fechaServicio, true).slice(0, 18), {
         x: 84,
         y: py,
         size: 8,
         font: fontRegular,
       });
-      portada.drawText(limpiarWinAnsi(e.fallecidoDestinatario).slice(0, 32), {
+      paginaResumen.drawText(limpiarWinAnsi(e.fallecidoDestinatario).slice(0, 32), {
         x: 175,
         y: py,
         size: 8,
         font: fontBold,
       });
-      portada.drawText(limpiarWinAnsi(e.ubicacionNombre).slice(0, 22), {
+      paginaResumen.drawText(limpiarWinAnsi(e.salaServicio || e.ubicacionNombre).slice(0, 22), {
         x: 345,
         y: py,
         size: 8,
         font: fontRegular,
       });
-      portada.drawText(limpiarWinAnsi(e.entregadorNombre).slice(0, 15), {
+      const entregadorCorto = esResponsableEntregaPendiente(e.entregadorNombre)
+        ? "-"
+        : limpiarWinAnsi(e.entregadorNombre).slice(0, 15) || "-";
+      paginaResumen.drawText(entregadorCorto, {
         x: 465,
         y: py,
         size: 8,
         font: fontRegular,
       });
-      portada.drawLine({
+      paginaResumen.drawLine({
         start: { x: 55, y: py - 4 },
         end: { x: anchoPagina - 55, y: py - 4 },
         thickness: 0.4,
@@ -319,32 +344,32 @@ export async function generarPdfInformeQuincenalIess(
       py -= 15;
     }
 
-    portada.drawLine({
+    paginaResumen.drawLine({
       start: { x: 65, y: 78 },
       end: { x: 225, y: 78 },
       thickness: 0.8,
       color: rgb(0.2, 0.2, 0.2),
     });
-    portada.drawText("Firma del Proveedor", { x: 65, y: 64, size: 10, font: fontRegular });
+    paginaResumen.drawText("Firma del Proveedor", { x: 65, y: 64, size: 10, font: fontRegular });
 
-    portada.drawLine({
+    paginaResumen.drawLine({
       start: { x: 355, y: 78 },
       end: { x: 515, y: 78 },
       thickness: 0.8,
       color: rgb(0.2, 0.2, 0.2),
     });
-    portada.drawText("Firma del responsable", { x: 355, y: 64, size: 10, font: fontRegular });
+    paginaResumen.drawText("Firma del responsable", { x: 355, y: 64, size: 10, font: fontRegular });
   }
 
-  // 2. Fichas Oficiales Individuales (1 página por entrega, idéntica al formato requerido)
-  for (let idx = 0; idx < opciones.entregas.length; idx++) {
-    const entrega = opciones.entregas[idx]!;
+  // 2. Fichas Oficiales Individuales (1 página por entrega, ordenadas cronológicamente)
+  for (let idx = 0; idx < entregasOrdenadas.length; idx++) {
+    const entrega = entregasOrdenadas[idx]!;
     const page = pdfDoc.addPage([anchoPagina, altoPagina]);
     let y = altoPagina - 48;
 
     // Marca superior discreta de numeración de informe y folio
     const metaSup = limpiarWinAnsi(
-      `Informe: ${opciones.numeroInforme}  |  Emision: ${formatearFechaCortaEc(opciones.fechaInforme)}  |  Servicio ${idx + 1} de ${opciones.entregas.length}`
+      `Informe: ${opciones.numeroInforme}  |  Emision: ${formatearFechaCortaEc(opciones.fechaInforme)}  |  Servicio ${idx + 1} de ${entregasOrdenadas.length}`
     );
     page.drawText(metaSup, {
       x: anchoPagina - 65 - fontRegular.widthOfTextAtSize(metaSup, 7.8),

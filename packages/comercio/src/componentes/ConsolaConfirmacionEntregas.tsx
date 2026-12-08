@@ -70,6 +70,7 @@ import {
   obtenerMesesConEntregasEcuador,
   obtenerRangoMesActualEcuador,
   obtenerResumenCalendarioMesEcuador,
+  ordenarEntregasPorFechaHoraAsc,
   resolverEstadoOperativoEntregaExequial,
   resolverSalaExequialEfectiva,
   validarRequisitosConfirmacionExequial,
@@ -276,24 +277,20 @@ export function ConsolaConfirmacionEntregas({
   const [diaSeleccionadoCalendario, setDiaSeleccionadoCalendario] = useState<string>(() =>
     obtenerFechaYmdEcuador()
   );
-  const [calRangoDesde, setCalRangoDesde] = useState<string>(() => {
-    const ym = obtenerFechaYmdEcuador().slice(0, 7);
-    return `${ym}-01`;
-  });
-  const [calRangoHasta, setCalRangoHasta] = useState<string>(() => {
-    const ymd = obtenerFechaYmdEcuador();
-    const [anioNum, mesNum] = ymd.split("-").map(Number);
-    const ultDia = new Date(anioNum || 2026, mesNum || 12, 0).getDate();
-    return `${ymd.slice(0, 7)}-${String(ultDia).padStart(2, "0")}`;
-  });
-  const sincronizarRangoCalendarioAMes = (ym: string, diaFoco?: string) => {
-    const [anioNum, mesNum] = ym.split("-").map(Number);
-    const ultDia = new Date(anioNum || 2026, mesNum || 12, 0).getDate();
+  const [calRangoDesde, setCalRangoDesde] = useState<string>("");
+  const [calRangoHasta, setCalRangoHasta] = useState<string>("");
+  const navegarCalendarioAMes = (ym: string, diaFoco?: string) => {
     setCalendarioMesYm(ym);
     setDiaSeleccionadoCalendario(diaFoco || `${ym}-01`);
+    setCalRangoDesde("");
+    setCalRangoHasta("");
+    setModoDetalleCalendario("DIA");
+  };
+  const seleccionarTodoElMesEnRango = (ym: string) => {
+    const [anioNum, mesNum] = ym.split("-").map(Number);
+    const ultDia = new Date(anioNum || 2026, mesNum || 12, 0).getDate();
     setCalRangoDesde(`${ym}-01`);
     setCalRangoHasta(`${ym}-${String(ultDia).padStart(2, "0")}`);
-    setModoDetalleCalendario("DIA");
   };
   const [alertaDescargaRango, setAlertaDescargaRango] = useState<{
     entregas: RegistroEntregaEvidencia[];
@@ -321,8 +318,8 @@ export function ConsolaConfirmacionEntregas({
     "TODAS" | "PENDIENTE" | "ENTREGADO" | "CONFIRMADO"
   >("TODAS");
   const [filtroFechaModo, setFiltroFechaModo] = useState<
-    "TODAS" | "HOY" | "AYER" | "MES" | "RANGO"
-  >("TODAS");
+    "HOY" | "AYER" | "SEMANA" | "MES" | "RANGO"
+  >("MES");
   const [filtroFechaDesde, setFiltroFechaDesde] = useState<string>("");
   const [filtroFechaHasta, setFiltroFechaHasta] = useState<string>("");
   const [mostrarModalFechaPrevia, setMostrarModalFechaPrevia] = useState<boolean>(false);
@@ -1900,6 +1897,10 @@ export function ConsolaConfirmacionEntregas({
   };
 
   const handleEmitirYDescargarInforme = async () => {
+    if (!fechaInicioInf || !fechaFinInf) {
+      setErrorMsg("Selecciona un rango de fechas (Desde y Hasta) para emitir el informe.");
+      return;
+    }
     if (entregasSeleccionadasInforme.length === 0) {
       setErrorMsg("No hay entregas seleccionadas en este rango de fechas.");
       return;
@@ -1910,6 +1911,7 @@ export function ConsolaConfirmacionEntregas({
     setMensajeExito(null);
 
     try {
+      const entregasOrdenadas = ordenarEntregasPorFechaHoraAsc(entregasSeleccionadasInforme);
       const numFinal = numeroInforme.trim() || `INF-IESS-${new Date().getFullYear()}-001`;
       const pdfBytes = await generarPdfInformeQuincenalIess({
         numeroInforme: numFinal,
@@ -1917,7 +1919,7 @@ export function ConsolaConfirmacionEntregas({
         fechaInicio: fechaInicioInf,
         fechaFin: fechaFinInf,
         datosProveedor: datosProveedorForm,
-        entregas: entregasSeleccionadasInforme,
+        entregas: entregasOrdenadas,
         facturaGlobal: facturaGlobalInf,
         fechaFacturaGlobal: fechaFacturaGlobalInf || undefined,
         documentosAdjuntosGlobal: docsAdjuntosGlobalInf,
@@ -1945,7 +1947,7 @@ export function ConsolaConfirmacionEntregas({
         fechaInforme: fechaEmisionInf,
         fechaInicio: fechaInicioInf,
         fechaFin: fechaFinInf,
-        entregasIds: entregasSeleccionadasInforme.map((x) => x.id),
+        entregasIds: entregasOrdenadas.map((x) => x.id),
         datosProveedor: datosProveedorForm,
         facturaReferencia: facturaGlobalInf,
         fechaFactura: fechaFacturaGlobalInf || undefined,
@@ -2012,6 +2014,7 @@ export function ConsolaConfirmacionEntregas({
       setErrorMsg("No hay entregas seleccionadas en este rango de fechas.");
       return;
     }
+    const entregasOrdenadas = ordenarEntregasPorFechaHoraAsc(entregasLote);
     setGenerandoPdf(true);
     setErrorMsg(null);
     setMensajeExito(null);
@@ -2026,19 +2029,19 @@ export function ConsolaConfirmacionEntregas({
         fechaInicio: fechaDesde,
         fechaFin: fechaHasta,
         datosProveedor: datosProveedorForm,
-        entregas: entregasLote,
+        entregas: entregasOrdenadas,
         facturaGlobal: facturaGlobalInf,
         fechaFacturaGlobal: fechaFacturaGlobalInf || undefined,
         documentosAdjuntosGlobal: docsAdjuntosGlobalInf,
         incluirPortadaResumen: incluirPortada,
       });
-      descargarBytesPdf(bytes, `Informes-${fechaDesde}-a-${fechaHasta}.pdf`);
+      descargarBytesPdf(bytes, `Informe-Exequiales-${fechaDesde}-a-${fechaHasta}.pdf`);
       setMensajeExito(
-        `📥 PDF descargado con ${entregasLote.length} informe(s) del ${fechaDesde} al ${fechaHasta}.`
+        `📥 PDF único descargado con ${entregasOrdenadas.length} entrega(s) del ${fechaDesde} al ${fechaHasta} (ordenado por fecha y hora).`
       );
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : "Error al descargar los informes del rango."
+        err instanceof Error ? err.message : "Error al descargar el informe PDF único."
       );
     } finally {
       setGenerandoPdf(false);
@@ -2051,14 +2054,19 @@ export function ConsolaConfirmacionEntregas({
     fechaHasta: string,
     numRef?: string
   ) => {
+    if (!fechaDesde || !fechaHasta) {
+      setErrorMsg("Selecciona fecha Desde y Hasta para descargar el PDF único consolidado.");
+      return;
+    }
     if (entregasLote.length === 0) {
       setErrorMsg("No hay órdenes exequiales en este rango de fechas.");
       return;
     }
-    const evalAlertas = evaluarAlertasInformesExequiales(entregasLote);
+    const entregasOrdenadas = ordenarEntregasPorFechaHoraAsc(entregasLote);
+    const evalAlertas = evaluarAlertasInformesExequiales(entregasOrdenadas);
     if (evalAlertas.totalConAlertas > 0) {
       setAlertaDescargaRango({
-        entregas: entregasLote,
+        entregas: entregasOrdenadas,
         fechaDesde,
         fechaHasta,
         numRef,
@@ -2066,7 +2074,7 @@ export function ConsolaConfirmacionEntregas({
       });
       return;
     }
-    await ejecutarDescargaPdfLote(entregasLote, fechaDesde, fechaHasta, numRef);
+    await ejecutarDescargaPdfLote(entregasOrdenadas, fechaDesde, fechaHasta, numRef);
   };
 
   const handleDescargarPdfRango = async () => {
@@ -2587,194 +2595,343 @@ export function ConsolaConfirmacionEntregas({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
       {/* BARRA SUPERIOR DE RED, COLA OFFLINE E INSTALACIÓN MÓVIL */}
-      <div
-        style={{
-          padding: "12px 16px",
-          borderRadius: "14px",
-          background: "var(--cf-ffffff, #FFFFFF)",
-          border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          gap: "10px",
-          flexWrap: "wrap",
-        }}
-      >
-        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-          {(
-            modoSoloAdmin
-              ? [
-                  {
-                    id: "ordenes_ot" as PestanaEntregas,
-                    label: "📋 Consultas",
-                    badge: entregasExequiales.length,
-                  },
-                  {
-                    id: "crear_orden" as PestanaEntregas,
-                    label: "➕ Crear Orden",
-                    badge: "+",
-                  },
-                  {
-                    id: "informe_quincenal" as PestanaEntregas,
-                    label: "📄 Informes",
-                    badge: entregasEnRangoInforme.length,
-                  },
-                ]
-              : [
-                  { id: "captura" as PestanaEntregas, label: "📸 Capturar Entrega", badge: otsProgramadas.length },
-                  {
-                    id: "ordenes_ot" as PestanaEntregas,
-                    label: "📋 Órdenes Exequiales",
-                    badge: entregasExequiales.length,
-                  },
-                  ...(tablero.esAdminOperador
-                    ? [
-                        {
-                          id: "informe_quincenal" as PestanaEntregas,
-                          label: "📄 Emitir Informe IESS",
-                          badge: entregasEnRangoInforme.length,
-                        },
-                        {
-                          id: "historico" as PestanaEntregas,
-                          label: "🗂️ Histórico",
-                          badge: tablero.informes.length,
-                        },
-                      ]
-                    : []),
-                ]
-          ).map((tab: { id: PestanaEntregas; label: string; badge: number | string }) => {
-            const activa = pestana === tab.id;
-            return (
+      {modoSoloAdmin ? (
+        <div
+          style={{
+            padding: "10px 14px",
+            borderRadius: "14px",
+            background: "var(--cf-ffffff, #FFFFFF)",
+            border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "8px",
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+            <button
+              type="button"
+              onClick={() => {
+                setPestana("ordenes_ot");
+                setVistaConsultaAdmin("LISTA");
+              }}
+              title="Ver órdenes en listado"
+              aria-label="Lista"
+              style={{
+                padding: "7px 13px",
+                borderRadius: "9px",
+                border:
+                  pestana === "ordenes_ot" && vistaConsultaAdmin === "LISTA"
+                    ? "1.5px solid #1F1C19"
+                    : "1px solid #D5CFC4",
+                background:
+                  pestana === "ordenes_ot" && vistaConsultaAdmin === "LISTA"
+                    ? "#1F1C19"
+                    : "#FFFFFF",
+                color:
+                  pestana === "ordenes_ot" && vistaConsultaAdmin === "LISTA"
+                    ? "#FFFFFF"
+                    : "#57524C",
+                fontSize: "0.79rem",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              📋 Lista
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const resumenActual = obtenerResumenCalendarioMesEcuador(
+                  entregasExequiales,
+                  calendarioMesYm
+                );
+                const tieneOrdenesEnDiaSel = entregasExequiales.some(
+                  (e) =>
+                    e.estado !== "ANULADA" &&
+                    obtenerFechaYmdEcuador(e.fechaServicio) === diaSeleccionadoCalendario
+                );
+                if (!tieneOrdenesEnDiaSel && resumenActual.ultimoDiaConOrden) {
+                  setDiaSeleccionadoCalendario(resumenActual.ultimoDiaConOrden);
+                }
+                setModoDetalleCalendario("DIA");
+                setPestana("ordenes_ot");
+                setVistaConsultaAdmin("CALENDARIO");
+              }}
+              title="Consultar órdenes en calendario mensual"
+              aria-label="Calendario mes"
+              style={{
+                padding: "7px 13px",
+                borderRadius: "9px",
+                border:
+                  pestana === "ordenes_ot" && vistaConsultaAdmin === "CALENDARIO"
+                    ? "1.5px solid #2F4737"
+                    : "1px solid #D5CFC4",
+                background:
+                  pestana === "ordenes_ot" && vistaConsultaAdmin === "CALENDARIO"
+                    ? "#2F4737"
+                    : "#FFFFFF",
+                color:
+                  pestana === "ordenes_ot" && vistaConsultaAdmin === "CALENDARIO"
+                    ? "#FFFFFF"
+                    : "#57524C",
+                fontSize: "0.79rem",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              🗓️ Calendario mes
+            </button>
+            <button
+              type="button"
+              onClick={() => setPestana("informe_quincenal")}
+              title="Emitir y administrar informes consolidados IESS"
+              aria-label="Informes"
+              style={{
+                padding: "7px 13px",
+                borderRadius: "9px",
+                border: pestana === "informe_quincenal" ? "1.5px solid #1F1C19" : "1px solid #D5CFC4",
+                background: pestana === "informe_quincenal" ? "#1F1C19" : "#FFFFFF",
+                color: pestana === "informe_quincenal" ? "#FFFFFF" : "#57524C",
+                fontSize: "0.79rem",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              📄 Informes ({tablero.informes.length})
+            </button>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            {colaOffline.length > 0 && (
               <button
-                key={tab.id}
                 type="button"
-                onClick={() => setPestana(tab.id)}
+                onClick={() => void sincronizarPendientesOffline()}
+                disabled={sincronizandoOffline}
+                title="Subir entregas almacenadas localmente en el teléfono"
+                aria-label="Sincronizar"
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
                   gap: "6px",
-                  padding: "8px 13px",
-                  borderRadius: "10px",
-                  border: activa ? "1px solid var(--cb-1f1c19, #1F1C19)" : "1px solid var(--cb-e6e2da, #E6E2DA)",
-                  background: activa ? "#1F1C19" : "var(--cf-f8f7f4, #F8F7F4)",
-                  color: activa ? "#FFFFFF" : "var(--ct-57524c, #57524C)",
-                  fontSize: "0.81rem",
+                  padding: "7px 12px",
+                  borderRadius: "9px",
+                  border: "none",
+                  background: "#8F6A2E",
+                  color: "#FFFFFF",
+                  fontSize: "0.78rem",
                   fontWeight: 700,
-                  cursor: "pointer",
+                  cursor: sincronizandoOffline ? "wait" : "pointer",
                 }}
               >
-                <span>{tab.label}</span>
-                <span
-                  style={{
-                    padding: "1px 7px",
-                    borderRadius: "999px",
-                    fontSize: "0.7rem",
-                    background: activa ? "rgba(255,255,255,0.2)" : "var(--cf-e6e2da, #E6E2DA)",
-                    color: activa ? "#FFFFFF" : "var(--ct-57524c, #57524C)",
-                  }}
-                >
-                  {tab.badge}
-                </span>
+                {sincronizandoOffline ? <Loader2 size={14} /> : <Upload size={14} />}
+                <span>Sincronizar ({colaOffline.length})</span>
               </button>
-            );
-          })}
-        </div>
-
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-          <span
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "6px",
-              padding: "6px 11px",
-              borderRadius: "999px",
-              background: enLinea ? "var(--cf-f2f6f3, #F2F6F3)" : "var(--cf-faf6ee, #FAF6EE)",
-              border: `1px solid ${enLinea ? "var(--cb-ceddd3, #CEDDD3)" : "var(--cb-e5d7bc, #E5D7BC)"}`,
-              color: enLinea ? "var(--ct-2f4737, #2F4737)" : "var(--ct-745622, #745622)",
-              fontSize: "0.76rem",
-              fontWeight: 700,
-            }}
-          >
-            {enLinea ? <Wifi size={13} /> : <CloudOff size={13} />}
-            <span>{enLinea ? "En línea" : "Modo Offline Activo"}</span>
-          </span>
-
-          {colaOffline.length > 0 && (
+            )}
             <button
               type="button"
-              onClick={() => void sincronizarPendientesOffline()}
-              disabled={sincronizandoOffline}
-              title="Subir entregas almacenadas localmente en el teléfono"
-              aria-label="Sincronizar entregas pendientes"
+              onClick={() => {
+                setOtNuevaFecha(
+                  vistaConsultaAdmin === "CALENDARIO"
+                    ? diaSeleccionadoCalendario
+                    : obtenerFechaYmdEcuador()
+                );
+                setPestana("crear_orden");
+              }}
+              title="Crear nueva orden (hoy o fecha anterior)"
+              aria-label="Crear Orden"
               style={{
                 display: "inline-flex",
                 alignItems: "center",
-                gap: "6px",
-                padding: "7px 12px",
+                gap: "5px",
+                padding: "7px 13px",
                 borderRadius: "9px",
                 border: "none",
-                background: "#8F6A2E",
+                background: pestana === "crear_orden" ? "#1F1C19" : "#2F4737",
                 color: "#FFFFFF",
-                fontSize: "0.78rem",
-                fontWeight: 700,
-                cursor: sincronizandoOffline ? "wait" : "pointer",
-              }}
-            >
-              {sincronizandoOffline ? <Loader2 size={14} /> : <Upload size={14} />}
-              <span>Sincronizar ({colaOffline.length})</span>
-            </button>
-          )}
-
-          {!appInstalada && (
-            <button
-              type="button"
-              onClick={() => void handleInstalarPwa()}
-              title="Instalar aplicación en la pantalla de inicio del celular"
-              aria-label="Instalar App"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "6px",
-                padding: "7px 12px",
-                borderRadius: "9px",
-                border: "1px solid #2F4737",
-                background: "var(--cf-f2f6f3, #F2F6F3)",
-                color: "var(--ct-2b4a36, #2B4A36)",
                 fontSize: "0.78rem",
                 fontWeight: 700,
                 cursor: "pointer",
               }}
             >
-              <Smartphone size={14} />
-              <span>Instalar App</span>
+              <Plus size={14} />
+              <span>Crear Orden</span>
             </button>
-          )}
-
-          <button
-            type="button"
-            className="btn-responsive-accion"
-            onClick={() => void recargarTablero(false)}
-            title="Actualizar órdenes y entregas"
-            aria-label="Actualizar"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "6px",
-              padding: "7px 11px",
-              borderRadius: "9px",
-              border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-              background: "var(--cf-ffffff, #FFFFFF)",
-              color: "var(--ct-1f1c19, #1F1C19)",
-              fontSize: "0.79rem",
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
-          >
-            {cargando ? <Loader2 size={14} /> : <RefreshCw size={14} />}
-            <span className="btn-texto-responsive">Actualizar</span>
-          </button>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div
+          style={{
+            padding: "12px 16px",
+            borderRadius: "14px",
+            background: "var(--cf-ffffff, #FFFFFF)",
+            border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "10px",
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+            {(
+              [
+                { id: "captura" as PestanaEntregas, label: "📸 Capturar Entrega", badge: otsProgramadas.length },
+                {
+                  id: "ordenes_ot" as PestanaEntregas,
+                  label: "📋 Órdenes Exequiales",
+                  badge: entregasExequiales.length,
+                },
+                ...(tablero.esAdminOperador
+                  ? [
+                      {
+                        id: "informe_quincenal" as PestanaEntregas,
+                        label: "📄 Emitir Informe IESS",
+                        badge: entregasEnRangoInforme.length,
+                      },
+                      {
+                        id: "historico" as PestanaEntregas,
+                        label: "🗂️ Histórico",
+                        badge: tablero.informes.length,
+                      },
+                    ]
+                  : []),
+              ]
+            ).map((tab: { id: PestanaEntregas; label: string; badge: number | string }) => {
+              const activa = pestana === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setPestana(tab.id)}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    padding: "8px 13px",
+                    borderRadius: "10px",
+                    border: activa ? "1px solid var(--cb-1f1c19, #1F1C19)" : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                    background: activa ? "#1F1C19" : "var(--cf-f8f7f4, #F8F7F4)",
+                    color: activa ? "#FFFFFF" : "var(--ct-57524c, #57524C)",
+                    fontSize: "0.81rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    style={{
+                      padding: "1px 7px",
+                      borderRadius: "999px",
+                      fontSize: "0.7rem",
+                      background: activa ? "rgba(255,255,255,0.2)" : "var(--cf-e6e2da, #E6E2DA)",
+                      color: activa ? "#FFFFFF" : "var(--ct-57524c, #57524C)",
+                    }}
+                  >
+                    {tab.badge}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "6px 11px",
+                borderRadius: "999px",
+                background: enLinea ? "var(--cf-f2f6f3, #F2F6F3)" : "var(--cf-faf6ee, #FAF6EE)",
+                border: `1px solid ${enLinea ? "var(--cb-ceddd3, #CEDDD3)" : "var(--cb-e5d7bc, #E5D7BC)"}`,
+                color: enLinea ? "var(--ct-2f4737, #2F4737)" : "var(--ct-745622, #745622)",
+                fontSize: "0.76rem",
+                fontWeight: 700,
+              }}
+            >
+              {enLinea ? <Wifi size={13} /> : <CloudOff size={13} />}
+              <span>{enLinea ? "En línea" : "Modo Offline Activo"}</span>
+            </span>
+
+            {colaOffline.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void sincronizarPendientesOffline()}
+                disabled={sincronizandoOffline}
+                title="Subir entregas almacenadas localmente en el teléfono"
+                aria-label="Sincronizar entregas pendientes"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "7px 12px",
+                  borderRadius: "9px",
+                  border: "none",
+                  background: "#8F6A2E",
+                  color: "#FFFFFF",
+                  fontSize: "0.78rem",
+                  fontWeight: 700,
+                  cursor: sincronizandoOffline ? "wait" : "pointer",
+                }}
+              >
+                {sincronizandoOffline ? <Loader2 size={14} /> : <Upload size={14} />}
+                <span>Sincronizar ({colaOffline.length})</span>
+              </button>
+            )}
+
+            {!appInstalada && (
+              <button
+                type="button"
+                onClick={() => void handleInstalarPwa()}
+                title="Instalar aplicación en la pantalla de inicio del celular"
+                aria-label="Instalar App"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "7px 12px",
+                  borderRadius: "9px",
+                  border: "1px solid #2F4737",
+                  background: "var(--cf-f2f6f3, #F2F6F3)",
+                  color: "var(--ct-2b4a36, #2B4A36)",
+                  fontSize: "0.78rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                <Smartphone size={14} />
+                <span>Instalar App</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="btn-responsive-accion"
+              onClick={() => void recargarTablero(false)}
+              title="Actualizar órdenes y entregas"
+              aria-label="Actualizar"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "7px 11px",
+                borderRadius: "9px",
+                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                background: "var(--cf-ffffff, #FFFFFF)",
+                color: "var(--ct-1f1c19, #1F1C19)",
+                fontSize: "0.79rem",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              {cargando ? <Loader2 size={14} /> : <RefreshCw size={14} />}
+              <span className="btn-texto-responsive">Actualizar</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {tablero.migracionPendiente && (
         <div
@@ -4470,6 +4627,9 @@ export function ConsolaConfirmacionEntregas({
             {(() => {
               const hoyYmd = obtenerFechaYmdEcuador();
               const ayerYmd = obtenerFechaYmdEcuador(new Date(Date.now() - 86400000).toISOString());
+              const inicioSemanaYmd = obtenerFechaYmdEcuador(
+                new Date(Date.now() - 6 * 86400000).toISOString()
+              );
               const inicioMesYmd = rangoMesActual.inicioMes;
 
               const cumplenFecha = (e: RegistroEntregaEvidencia) => {
@@ -4477,10 +4637,19 @@ export function ConsolaConfirmacionEntregas({
                 const ymd = obtenerFechaYmdEcuador(e.fechaServicio);
                 if (filtroFechaModo === "HOY") return ymd === hoyYmd;
                 if (filtroFechaModo === "AYER") return ymd === ayerYmd;
+                if (filtroFechaModo === "SEMANA") return ymd >= inicioSemanaYmd && ymd <= hoyYmd;
                 if (filtroFechaModo === "MES") return ymd >= inicioMesYmd && ymd <= hoyYmd;
                 if (filtroFechaModo === "RANGO") {
-                  if (filtroFechaDesde && ymd < filtroFechaDesde) return false;
-                  if (filtroFechaHasta && ymd > filtroFechaHasta) return false;
+                  const desdeNorm =
+                    filtroFechaDesde && filtroFechaHasta && filtroFechaDesde > filtroFechaHasta
+                      ? filtroFechaHasta
+                      : filtroFechaDesde;
+                  const hastaNorm =
+                    filtroFechaDesde && filtroFechaHasta && filtroFechaDesde > filtroFechaHasta
+                      ? filtroFechaDesde
+                      : filtroFechaHasta;
+                  if (desdeNorm && ymd < desdeNorm) return false;
+                  if (hastaNorm && ymd > hastaNorm) return false;
                 }
                 return true;
               };
@@ -4506,110 +4675,6 @@ export function ConsolaConfirmacionEntregas({
                     gap: "10px",
                   }}
                 >
-                  {modoSoloAdmin && (
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: "8px",
-                        flexWrap: "wrap",
-                        paddingBottom: "8px",
-                        borderBottom: "1px solid var(--cb-f4f2ee, #F4F2EE)",
-                      }}
-                    >
-                      <div style={{ display: "flex", gap: "6px" }}>
-                        <button
-                          type="button"
-                          onClick={() => setVistaConsultaAdmin("LISTA")}
-                          title="Ver órdenes en listado por filtros"
-                          aria-label="Lista"
-                          style={{
-                            padding: "7px 14px",
-                            borderRadius: "9px",
-                            border:
-                              vistaConsultaAdmin === "LISTA"
-                                ? "1.5px solid #1F1C19"
-                                : "1px solid #D5CFC4",
-                            background: vistaConsultaAdmin === "LISTA" ? "#1F1C19" : "#FFFFFF",
-                            color: vistaConsultaAdmin === "LISTA" ? "#FFFFFF" : "#57524C",
-                            fontSize: "0.79rem",
-                            fontWeight: 700,
-                            cursor: "pointer",
-                          }}
-                        >
-                          📋 Lista
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const resumenActual = obtenerResumenCalendarioMesEcuador(
-                              entregasExequiales,
-                              calendarioMesYm
-                            );
-                            const tieneOrdenesEnDiaSel = entregasExequiales.some(
-                              (e) =>
-                                e.estado !== "ANULADA" &&
-                                obtenerFechaYmdEcuador(e.fechaServicio) === diaSeleccionadoCalendario
-                            );
-                            if (!tieneOrdenesEnDiaSel && resumenActual.ultimoDiaConOrden) {
-                              setDiaSeleccionadoCalendario(resumenActual.ultimoDiaConOrden);
-                            }
-                            setModoDetalleCalendario("DIA");
-                            setVistaConsultaAdmin("CALENDARIO");
-                          }}
-                          title="Consultar órdenes en calendario mensual"
-                          aria-label="Calendario mes"
-                          style={{
-                            padding: "7px 14px",
-                            borderRadius: "9px",
-                            border:
-                              vistaConsultaAdmin === "CALENDARIO"
-                                ? "1.5px solid #2F4737"
-                                : "1px solid #D5CFC4",
-                            background: vistaConsultaAdmin === "CALENDARIO" ? "#2F4737" : "#FFFFFF",
-                            color: vistaConsultaAdmin === "CALENDARIO" ? "#FFFFFF" : "#57524C",
-                            fontSize: "0.79rem",
-                            fontWeight: 700,
-                            cursor: "pointer",
-                          }}
-                        >
-                          🗓️ Calendario mes
-                        </button>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOtNuevaFecha(
-                            vistaConsultaAdmin === "CALENDARIO"
-                              ? diaSeleccionadoCalendario
-                              : obtenerFechaYmdEcuador()
-                          );
-                          setPestana("crear_orden");
-                        }}
-                        title="Crear nueva orden (hoy o fecha anterior)"
-                        aria-label="Crear Orden"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "5px",
-                          padding: "7px 13px",
-                          borderRadius: "9px",
-                          border: "none",
-                          background: "#2F4737",
-                          color: "#FFFFFF",
-                          fontSize: "0.78rem",
-                          fontWeight: 700,
-                          cursor: "pointer",
-                        }}
-                      >
-                        <Plus size={14} />
-                        <span>Crear Orden</span>
-                      </button>
-                    </div>
-                  )}
-
                   {(!modoSoloAdmin || vistaConsultaAdmin === "LISTA") ? (() => {
                     const filasListaActuales = basePorFecha.filter((e) => {
                       if (soloPendientesCompletar) {
@@ -4623,19 +4688,16 @@ export function ConsolaConfirmacionEntregas({
                       }
                       return true;
                     });
-                    const fechasListaOrdenadas = filasListaActuales
-                      .map((item) => obtenerFechaYmdEcuador(item.fechaServicio || item.capturadoEn))
-                      .filter(Boolean)
-                      .sort();
+                    const tieneRangoListaActivo =
+                      filtroFechaModo === "RANGO" && Boolean(filtroFechaDesde && filtroFechaHasta);
                     const listaDesde =
-                      filtroFechaModo === "RANGO" && filtroFechaDesde
+                      tieneRangoListaActivo && filtroFechaDesde <= filtroFechaHasta
                         ? filtroFechaDesde
-                        : fechasListaOrdenadas[0] || obtenerFechaYmdEcuador();
+                        : filtroFechaHasta;
                     const listaHasta =
-                      filtroFechaModo === "RANGO" && filtroFechaHasta
+                      tieneRangoListaActivo && filtroFechaDesde <= filtroFechaHasta
                         ? filtroFechaHasta
-                        : fechasListaOrdenadas[fechasListaOrdenadas.length - 1] ||
-                          obtenerFechaYmdEcuador();
+                        : filtroFechaDesde;
                     return (
                     <>
                   <div
@@ -4650,11 +4712,11 @@ export function ConsolaConfirmacionEntregas({
                     <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
                       {(
                         [
-                          { id: "TODAS", label: "Todas fechas" },
                           { id: "HOY", label: "Hoy" },
                           { id: "AYER", label: "Ayer" },
+                          { id: "SEMANA", label: "Semana (7 días)" },
                           { id: "MES", label: "Este mes" },
-                          { id: "RANGO", label: "Rango" },
+                          { id: "RANGO", label: "Rango definido" },
                         ] as const
                       ).map((ff) => {
                         const actF = filtroFechaModo === ff.id;
@@ -4716,37 +4778,39 @@ export function ConsolaConfirmacionEntregas({
 
                     {tablero.esAdminOperador && (
                       <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                        <button
-                          type="button"
-                          disabled={generandoPdf || filasListaActuales.length === 0}
-                          onClick={() =>
-                            void solicitarDescargaPdfRango(
-                              filasListaActuales,
-                              listaDesde,
-                              listaHasta,
-                              numeroInforme.trim() || undefined
-                            )
-                          }
-                          title="Descargar informes PDF consolidados de esta vista (muestra alertas si faltan datos)"
-                          aria-label="Descargar PDF"
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "5px",
-                            padding: "7px 12px",
-                            borderRadius: "9px",
-                            border: "1px solid #2F4737",
-                            background: "#EEF5F0",
-                            color: "#2F4737",
-                            fontSize: "0.77rem",
-                            fontWeight: 700,
-                            cursor: generandoPdf ? "wait" : "pointer",
-                            opacity: filasListaActuales.length === 0 ? 0.55 : 1,
-                          }}
-                        >
-                          <Download size={14} />
-                          <span>Descargar PDF ({filasListaActuales.length})</span>
-                        </button>
+                        {tieneRangoListaActivo && (
+                          <button
+                            type="button"
+                            disabled={generandoPdf || filasListaActuales.length === 0}
+                            onClick={() =>
+                              void solicitarDescargaPdfRango(
+                                filasListaActuales,
+                                listaDesde,
+                                listaHasta,
+                                numeroInforme.trim() || undefined
+                              )
+                            }
+                            title="Descargar único PDF consolidado del rango seleccionado (ordenado por fecha y hora)"
+                            aria-label="Descargar PDF"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "5px",
+                              padding: "7px 12px",
+                              borderRadius: "9px",
+                              border: "1px solid #2F4737",
+                              background: "#EEF5F0",
+                              color: "#2F4737",
+                              fontSize: "0.77rem",
+                              fontWeight: 700,
+                              cursor: generandoPdf ? "wait" : "pointer",
+                              opacity: filasListaActuales.length === 0 ? 0.55 : 1,
+                            }}
+                          >
+                            <Download size={14} />
+                            <span>Descargar PDF ({filasListaActuales.length})</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -4872,24 +4936,24 @@ export function ConsolaConfirmacionEntregas({
                       const d = new Date(calAnio, calMes - 1 + delta, 1);
                       const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
                       const resumenMes = mesesConOrdenes.find((m) => m.ym === ym);
-                      sincronizarRangoCalendarioAMes(ym, resumenMes?.primerDiaConOrden);
+                      navegarCalendarioAMes(ym, resumenMes?.primerDiaConOrden);
                     };
-                    const rangoCalValidoDesde = calRangoDesde || `${calendarioMesYm}-01`;
-                    const rangoCalValidoHasta =
-                      calRangoHasta || `${calendarioMesYm}-${String(diasEnMes).padStart(2, "0")}`;
+                    const tieneRangoCalActivo = Boolean(calRangoDesde && calRangoHasta);
                     const rangoInicioNorm =
-                      rangoCalValidoDesde <= rangoCalValidoHasta
-                        ? rangoCalValidoDesde
-                        : rangoCalValidoHasta;
+                      tieneRangoCalActivo && calRangoDesde <= calRangoHasta
+                        ? calRangoDesde
+                        : calRangoHasta;
                     const rangoFinNorm =
-                      rangoCalValidoDesde <= rangoCalValidoHasta
-                        ? rangoCalValidoHasta
-                        : rangoCalValidoDesde;
-                    const entregasEnRangoCal = filtrarEntregasExequialesPorRangoEcuador(
-                      entregasExequiales,
-                      rangoInicioNorm,
-                      rangoFinNorm
-                    );
+                      tieneRangoCalActivo && calRangoDesde <= calRangoHasta
+                        ? calRangoHasta
+                        : calRangoDesde;
+                    const entregasEnRangoCal = tieneRangoCalActivo
+                      ? filtrarEntregasExequialesPorRangoEcuador(
+                          entregasExequiales,
+                          rangoInicioNorm,
+                          rangoFinNorm
+                        )
+                      : [];
                     const alertasRangoCal = evaluarAlertasInformesExequiales(entregasEnRangoCal);
                     const celdas: Array<number | null> = [
                       ...Array.from({ length: primerDiaSemana }, () => null),
@@ -4924,7 +4988,7 @@ export function ConsolaConfirmacionEntregas({
                                   key={mesItem.ym}
                                   type="button"
                                   onClick={() =>
-                                    sincronizarRangoCalendarioAMes(
+                                    navegarCalendarioAMes(
                                       mesItem.ym,
                                       mesItem.primerDiaConOrden
                                     )
@@ -5021,7 +5085,7 @@ export function ConsolaConfirmacionEntregas({
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    sincronizarRangoCalendarioAMes(
+                                    navegarCalendarioAMes(
                                       resumenMesActual.mesAnteriorConOrdenes!.ym,
                                       resumenMesActual.mesAnteriorConOrdenes!.primerDiaConOrden
                                     )
@@ -5049,7 +5113,7 @@ export function ConsolaConfirmacionEntregas({
                                     key={`empty-jump-${m.ym}`}
                                     type="button"
                                     onClick={() =>
-                                      sincronizarRangoCalendarioAMes(m.ym, m.primerDiaConOrden)
+                                      navegarCalendarioAMes(m.ym, m.primerDiaConOrden)
                                     }
                                     title={`Ver ${m.etiqueta}`}
                                     aria-label={`Ver ${m.etiqueta}`}
@@ -5084,7 +5148,8 @@ export function ConsolaConfirmacionEntregas({
                             const ymd = `${calAnio}-${String(calMes).padStart(2, "0")}-${String(numDia).padStart(2, "0")}`;
                             const listaDia = mapaDias[ymd] ?? [];
                             const selDia = diaSeleccionadoCalendario === ymd;
-                            const dentroRango = ymd >= rangoInicioNorm && ymd <= rangoFinNorm;
+                            const dentroRango =
+                              tieneRangoCalActivo && ymd >= rangoInicioNorm && ymd <= rangoFinNorm;
                             const esHoy = ymd === hoyYmd;
                             const tieneFaltantesDia = listaDia.some((itemDia) =>
                               entregaTieneDatosPendientes(itemDia)
@@ -5208,12 +5273,7 @@ export function ConsolaConfirmacionEntregas({
                             />
                             <button
                               type="button"
-                              onClick={() =>
-                                sincronizarRangoCalendarioAMes(
-                                  calendarioMesYm,
-                                  diaSeleccionadoCalendario
-                                )
-                              }
+                              onClick={() => seleccionarTodoElMesEnRango(calendarioMesYm)}
                               title="Seleccionar todo el mes visible"
                               aria-label="Todo el mes"
                               style={{
@@ -5229,6 +5289,29 @@ export function ConsolaConfirmacionEntregas({
                             >
                               Todo el mes
                             </button>
+                            {(calRangoDesde || calRangoHasta) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCalRangoDesde("");
+                                  setCalRangoHasta("");
+                                }}
+                                title="Limpiar rango seleccionado"
+                                aria-label="Limpiar"
+                                style={{
+                                  padding: "5px 9px",
+                                  borderRadius: "7px",
+                                  border: "1px solid #E5CACA",
+                                  background: "#FFFFFF",
+                                  color: "#8A2E2E",
+                                  fontSize: "0.73rem",
+                                  fontWeight: 700,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                Limpiar
+                              </button>
+                            )}
                           </div>
 
                           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
@@ -5249,7 +5332,7 @@ export function ConsolaConfirmacionEntregas({
                             )}
                             <button
                               type="button"
-                              disabled={generandoPdf || entregasEnRangoCal.length === 0}
+                              disabled={!tieneRangoCalActivo || generandoPdf || entregasEnRangoCal.length === 0}
                               onClick={() =>
                                 void solicitarDescargaPdfRango(
                                   entregasEnRangoCal,
@@ -5257,7 +5340,11 @@ export function ConsolaConfirmacionEntregas({
                                   rangoFinNorm
                                 )
                               }
-                              title="Descargar todos los informes PDF del rango seleccionado"
+                              title={
+                                tieneRangoCalActivo
+                                  ? "Descargar único PDF consolidado del rango seleccionado (ordenado por fecha y hora)"
+                                  : "Selecciona fecha Desde y Hasta para habilitar el PDF único consolidado"
+                              }
                               aria-label="Descargar PDF"
                               style={{
                                 display: "inline-flex",
@@ -5270,12 +5357,20 @@ export function ConsolaConfirmacionEntregas({
                                 color: "#FFFFFF",
                                 fontSize: "0.76rem",
                                 fontWeight: 700,
-                                cursor: generandoPdf ? "wait" : "pointer",
-                                opacity: entregasEnRangoCal.length === 0 ? 0.55 : 1,
+                                cursor: generandoPdf
+                                  ? "wait"
+                                  : !tieneRangoCalActivo || entregasEnRangoCal.length === 0
+                                    ? "not-allowed"
+                                    : "pointer",
+                                opacity: !tieneRangoCalActivo || entregasEnRangoCal.length === 0 ? 0.5 : 1,
                               }}
                             >
                               <Download size={14} />
-                              <span>Descargar PDF ({entregasEnRangoCal.length})</span>
+                              <span>
+                                {tieneRangoCalActivo
+                                  ? `Descargar PDF (${entregasEnRangoCal.length})`
+                                  : "Descargar PDF"}
+                              </span>
                             </button>
                           </div>
                         </div>
@@ -5375,7 +5470,7 @@ export function ConsolaConfirmacionEntregas({
                                       key={`detail-jump-${m.ym}`}
                                       type="button"
                                       onClick={() =>
-                                        sincronizarRangoCalendarioAMes(m.ym, m.primerDiaConOrden)
+                                        navegarCalendarioAMes(m.ym, m.primerDiaConOrden)
                                       }
                                       title={`Ir a ${m.etiqueta}`}
                                       aria-label={`Ir a ${m.etiqueta}`}
@@ -5964,8 +6059,13 @@ export function ConsolaConfirmacionEntregas({
                 <button
                   type="button"
                   onClick={() => void handleDescargarPdfRango()}
-                  disabled={generandoPdf || entregasSeleccionadasInforme.length === 0}
-                  title="Descargar el PDF consolidado de todas las órdenes del rango seleccionado"
+                  disabled={
+                    !fechaInicioInf ||
+                    !fechaFinInf ||
+                    generandoPdf ||
+                    entregasSeleccionadasInforme.length === 0
+                  }
+                  title="Descargar único PDF consolidado del rango seleccionado (ordenado por fecha y hora)"
                   aria-label="Descargar PDF"
                   style={{
                     display: "inline-flex",
@@ -5978,8 +6078,12 @@ export function ConsolaConfirmacionEntregas({
                     color: "#2F4737",
                     fontSize: "0.84rem",
                     fontWeight: 700,
-                    cursor: generandoPdf ? "wait" : "pointer",
-                    opacity: entregasSeleccionadasInforme.length === 0 ? 0.55 : 1,
+                    cursor: generandoPdf
+                      ? "wait"
+                      : !fechaInicioInf || !fechaFinInf || entregasSeleccionadasInforme.length === 0
+                        ? "not-allowed"
+                        : "pointer",
+                    opacity: !fechaInicioInf || !fechaFinInf || entregasSeleccionadasInforme.length === 0 ? 0.5 : 1,
                   }}
                 >
                   <Download size={15} />
@@ -5989,8 +6093,13 @@ export function ConsolaConfirmacionEntregas({
                 <button
                   type="button"
                   onClick={() => void handleEmitirYDescargarInforme()}
-                  disabled={generandoPdf || entregasSeleccionadasInforme.length === 0}
-                  title="Emitir informe numerado, guardar histórico y descargar PDF con fotos"
+                  disabled={
+                    !fechaInicioInf ||
+                    !fechaFinInf ||
+                    generandoPdf ||
+                    entregasSeleccionadasInforme.length === 0
+                  }
+                  title="Emitir informe numerado, guardar histórico y descargar PDF único ordenado"
                   aria-label="Generar informe"
                   style={{
                     display: "inline-flex",
@@ -6003,8 +6112,12 @@ export function ConsolaConfirmacionEntregas({
                     color: "#FFFFFF",
                     fontSize: "0.86rem",
                     fontWeight: 700,
-                    cursor: generandoPdf ? "wait" : "pointer",
-                    opacity: entregasSeleccionadasInforme.length === 0 ? 0.55 : 1,
+                    cursor: generandoPdf
+                      ? "wait"
+                      : !fechaInicioInf || !fechaFinInf || entregasSeleccionadasInforme.length === 0
+                        ? "not-allowed"
+                        : "pointer",
+                    opacity: !fechaInicioInf || !fechaFinInf || entregasSeleccionadasInforme.length === 0 ? 0.5 : 1,
                   }}
                 >
                   {generandoPdf ? <Loader2 size={16} /> : <FileText size={16} />}
@@ -7972,7 +8085,8 @@ export function ConsolaConfirmacionEntregas({
               Se encontraron {alertaDescargaRango.entregas.length} órdenes entre{" "}
               <strong>{alertaDescargaRango.fechaDesde}</strong> y{" "}
               <strong>{alertaDescargaRango.fechaHasta}</strong>. Puedes editar las órdenes con
-              faltantes o descargar el PDF consolidado de todas formas:
+              faltantes o descargar el único PDF consolidado (ordenado por fecha y hora) de todas
+              formas:
             </p>
             <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "320px", overflowY: "auto" }}>
               {alertaDescargaRango.alertas.map((al) => {
