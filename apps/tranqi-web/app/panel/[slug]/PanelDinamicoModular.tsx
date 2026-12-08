@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { ModalEditarWidget } from "../ModalEditarWidget";
 import { WidgetProximamente } from "../WidgetProximamente";
+import { WidgetFinanciamientoCredito } from "../WidgetFinanciamientoCredito";
 import { useWidgetEnUrl } from "../useWidgetEnUrl";
 import { BotonVolverWidget } from "../BotonVolverWidget";
 import { AdministracionPerfilesWidget } from "@eco/gestion-usuarios/componentes/AdministracionPerfilesWidget";
@@ -616,9 +617,9 @@ const INVENTARIO_GLOBAL_WIDGETS: Record<string, { titulo: string; subtitulo: str
     categoria: "Gobernanza"
   },
   financiamiento: {
-    titulo: "Financiamiento & Cuotas para tu Caso",
-    subtitulo: "Planes de pago en cuotas flexibles y financiamiento legal (Próximamente disponible)",
-    icono: Coins,
+    titulo: "Crédito y Pagos Diferidos",
+    subtitulo: "Difiere servicios profesionales y trámites jurídicos a 3, 6, 9 o 12 meses con tarjeta de crédito",
+    icono: CreditCard,
     colorIcono: "var(--ct-5000ba, #5000BA)",
     categoria: "Comercio Personas"
   }
@@ -1062,6 +1063,7 @@ export function PanelDinamicoModular({ slug, negocio, rolInicial = "ADMINISTRADO
       case "auditoria":
         return <VisorAuditoriaWidget negocio={negocio} />;
       case "financiamiento":
+        return <WidgetFinanciamientoCredito />;
       case "proximamente":
         return <WidgetProximamente moduloClave={wClave} />;
       default:

@@ -315,8 +315,8 @@ const CATALOGO_FAVORITOS: Record<string, WidgetFavInfo> = {
   },
   financiamiento: {
     id: "financiamiento",
-    titulo: "Financiamiento & Cuotas",
-    subtitulo: "Cuotas para tu caso legal (Próximamente disponible)",
+    titulo: "Crédito Diferido",
+    subtitulo: "3, 6, 9 y 12 meses con tarjeta de crédito",
     icono: CreditCard,
     href: "/panel/clientes?widget=financiamiento",
     origen: "Herramientas"

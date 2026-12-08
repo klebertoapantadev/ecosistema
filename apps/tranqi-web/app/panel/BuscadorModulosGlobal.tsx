@@ -464,8 +464,8 @@ const CATALOGO_MODULOS: ModuloInfoDef[] = [
   },
   {
     clave: "financiamiento",
-    nombre: "Financiamiento & Cuotas para tu Caso",
-    detalle: "Planes de pago en cuotas para tu caso legal (Próximamente disponible)",
+    nombre: "Crédito y Pagos Diferidos",
+    detalle: "Difiere servicios profesionales y trámites jurídicos a 3, 6, 9 o 12 meses con tarjeta de crédito",
     ruta: "/panel/clientes?widget=financiamiento",
     categoria: "Comercio & Clientes",
     minNivel: 1,

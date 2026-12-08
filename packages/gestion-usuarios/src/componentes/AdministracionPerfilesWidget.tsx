@@ -9,7 +9,7 @@ import {
   Palette, UserCheck, X, Sparkles, Trash2, Star, Move, Copy, Package, GripVertical,
   Home, User, Settings, Shield, Folder, Wrench, Building, Briefcase, Bell, Database,
   Activity, Globe, Lock, KeyRound, CheckSquare, Terminal, Zap, Pencil, LogOut, LogIn,
-  Forward, Inbox, FileText, Download, Printer, Share2, RotateCcw, Loader2, Scale, Bot, MapPin, ClipboardList, MessageSquare, MessageSquareHeart, Megaphone, type LucideIcon
+  Forward, Inbox, FileText, Download, Printer, Share2, RotateCcw, Loader2, Scale, Bot, MapPin, ClipboardList, MessageSquare, MessageSquareHeart, Megaphone, CreditCard, type LucideIcon
 } from "lucide-react";
 import {
   guardarPerfil,
@@ -1194,11 +1194,11 @@ const WIDGETS_INVENTARIO_INICIALES: WidgetInventarioDef[] = [
   },
   {
     clave: "financiamiento",
-    nombre: "Financiamiento & Cuotas para tu Caso",
-    descripcion: "Widget informativo de planes de financiamiento y cuotas para casos legales (En desarrollo / Próximamente disponible).",
+    nombre: "Crédito y Pagos Diferidos",
+    descripcion: "Información de pagos diferidos a 3, 6, 9 y 12 meses con tarjeta de crédito para servicios profesionales y trámites jurídicos.",
     categoria: "Comercio",
     ruta: "/panel/clientes?widget=financiamiento",
-    rutaFisica: "/panel/WidgetProximamente.tsx",
+    rutaFisica: "/panel/WidgetFinanciamientoCredito.tsx",
     panelId: "panel_clientes",
     activo: true,
     creadoEn: "2026-11-08"
@@ -1212,13 +1212,13 @@ function RenderizadorWidgetReal({ clave, negocio }: { clave: string; negocio: st
       return (
         <div style={{ background: "var(--cf-ffffff, #ffffff)", padding: "18px", borderRadius: "12px", border: "1.5px solid #5000BA", boxShadow: "0 4px 12px rgba(80,0,186,0.08)" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 800, fontSize: "0.95rem", color: "var(--ct-5000ba, #5000BA)", marginBottom: "10px" }}>
-            <Sparkles size={18} /> Financiamiento & Cuotas para tu Caso
+            <CreditCard size={18} /> Crédito y Pagos Diferidos
           </div>
           <p style={{ fontSize: "0.82rem", color: "var(--ct-64748b, #64748B)", marginBottom: "12px" }}>
-            Estamos trabajando en ello. Próximamente estará disponible esta funcionalidad para financiar y diferir trámites legales en cuotas.
+            Difiere tus servicios profesionales y trámites jurídicos a 3, 6, 9 o 12 meses de plazo con tarjeta de crédito.
           </p>
-          <div style={{ padding: "12px", background: "var(--cf-fffbeb, #FFFBEB)", borderRadius: "8px", border: "1px dashed var(--cb-fde68a, #FDE68A)", textAlign: "center", fontSize: "0.82rem", color: "var(--ct-b45309, #B45309)", fontWeight: 700 }}>
-            Próximamente Disponible · Cuotas Flexibles · Simulador en Línea
+          <div style={{ padding: "12px", background: "var(--exito-diluido, #ECFDF5)", borderRadius: "8px", border: "1px dashed var(--exito-linea, #A7F3D0)", textAlign: "center", fontSize: "0.82rem", color: "var(--exito-texto, #0E6648)", fontWeight: 700 }}>
+            Disponible · 3, 6, 9 y 12 meses · Tarjeta de Crédito
           </div>
         </div>
       );

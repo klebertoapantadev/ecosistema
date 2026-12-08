@@ -40,7 +40,7 @@ const ACCESOS_CLIENTE: { icono: LucideIcon; nombre: string; detalle: string; hre
   { icono: Bell, nombre: "Avisos & Alertas", detalle: "Novedades y alertas legales", href: "/panel/herramientas?widget=muro_informativo_comunidad" },
   { icono: Folder, nombre: "Billetera digital", detalle: "Documentos con OCR y TTL", href: "/panel/billetera-documentos" },
   { icono: FileCheck, nombre: "Firmar un documento", detalle: "Con tu certificado digital", href: "/panel/firma-documentos" },
-  { icono: Coins, nombre: "Financiamiento", detalle: "Cuotas para tu caso", href: "/panel/herramientas?widget=financiamiento" },
+  { icono: CreditCard, nombre: "Crédito Diferido", detalle: "3, 6, 9 y 12 meses con tarjeta", href: "/panel/herramientas?widget=financiamiento" },
 ];
 
 const ACCESOS_ABOGADO: { icono: LucideIcon; nombre: string; detalle: string; href?: string }[] = [
