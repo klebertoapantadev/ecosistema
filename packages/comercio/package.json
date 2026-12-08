@@ -35,6 +35,7 @@
     "@eco/datagrid": "workspace:*",
     "@eco/db": "workspace:*",
     "@eco/notificaciones": "workspace:*",
+    "@eco/primitivas": "workspace:*",
     "@eco/supabase": "workspace:*",
     "lucide-react": "1.27.0",
     "node-forge": "1.4.3",

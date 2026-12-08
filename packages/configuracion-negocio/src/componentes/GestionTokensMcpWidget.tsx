@@ -2,6 +2,7 @@
 import { SelectConBuscador } from "@eco/comercio";
 
 import React, { useState, useEffect, useTransition } from "react";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import { KeyRound, Plus, Copy, Check, AlertTriangle, ShieldCheck, Trash2, RefreshCw, Terminal } from "lucide-react";
 import type { TokenMcpItem, RespuestaGenerarTokenMcp } from "@eco/agentes-ia";
 import {
@@ -28,6 +29,10 @@ export function GestionTokensMcpWidget({ negocio }: Props) {
   const [alcancePedidos, setAlcancePedidos] = useState(false);
   const [alcanceProspectos, setAlcanceProspectos] = useState(false);
   const [expiracionDias, setExpiracionDias] = useState<number | 0>(0);
+  const [tokenPendienteRevocar, setTokenPendienteRevocar] = useState<{
+    id: string;
+    nombre: string;
+  } | null>(null);
   const [isPending, startTransition] = useTransition();
 
   async function cargarTokens() {
@@ -78,12 +83,15 @@ export function GestionTokensMcpWidget({ negocio }: Props) {
   }
 
   function handleRevocar(tokenId: string, nombreToken: string) {
-    if (!confirm(`¿Estás seguro de revocar el token "${nombreToken}"? Toda integración que lo use perderá acceso de inmediato.`)) {
-      return;
-    }
+    setTokenPendienteRevocar({ id: tokenId, nombre: nombreToken });
+  }
 
+  function confirmarRevocarToken() {
+    if (!tokenPendienteRevocar) return;
+    const objetivo = tokenPendienteRevocar;
     startTransition(async () => {
-      const res = await revocarTokenMcpAction(negocio, tokenId);
+      const res = await revocarTokenMcpAction(negocio, objetivo.id);
+      setTokenPendienteRevocar(null);
       if (res.ok) {
         void cargarTokens();
       } else {
@@ -592,6 +600,17 @@ export function GestionTokensMcpWidget({ negocio }: Props) {
           </div>
         </div>
       )}
+
+      <ModalConfirmarEliminacion
+        abierto={Boolean(tokenPendienteRevocar)}
+        titulo={`Revocar token "${tokenPendienteRevocar?.nombre || ""}"`}
+        descripcion={`Toda integración que utilice la credencial "${tokenPendienteRevocar?.nombre || ""}" perderá acceso de inmediato.`}
+        codigoRegistro={tokenPendienteRevocar?.nombre || null}
+        cargando={isPending}
+        etiquetaBoton="Revocar Token"
+        onCancelar={() => setTokenPendienteRevocar(null)}
+        onConfirmar={confirmarRevocarToken}
+      />
     </div>
   );
 }

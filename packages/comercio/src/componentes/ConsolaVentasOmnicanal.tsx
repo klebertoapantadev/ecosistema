@@ -2,6 +2,7 @@
 import { SelectConBuscador } from "@eco/datagrid";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ModalConfirmarEliminacion, validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import { DataGrid, type ColumnaDataGrid } from "@eco/datagrid";
 import { coincideBusquedaOmnicanal } from "../omnicanal";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
@@ -1091,7 +1092,18 @@ export function ConsolaVentasOmnicanal({
   // Eliminación completa de conversación (exclusivo Administrador)
   const [conversacionAEliminar, setConversacionAEliminar] =
     useState<ConversacionOmnicanal | null>(null);
+  const [textoConfirmarEliminarConv, setTextoConfirmarEliminarConv] = useState<string>("");
   const [eliminandoConversacion, setEliminandoConversacion] = useState<boolean>(false);
+  const [respuestaPendienteEliminar, setRespuestaPendienteEliminar] = useState<{
+    id: string;
+    atajo: string;
+    titulo: string;
+  } | null>(null);
+  const [eliminandoRespuesta, setEliminandoRespuesta] = useState<boolean>(false);
+
+  useEffect(() => {
+    setTextoConfirmarEliminarConv("");
+  }, [conversacionAEliminar]);
   const [actualizandoPrivacidad, setActualizandoPrivacidad] = useState<boolean>(false);
   const [sincronizandoFotosGoogle, setSincronizandoFotosGoogle] = useState<boolean>(false);
   const [lineaWhatsappFiltroId, setLineaWhatsappFiltroId] = useState<string>("");
@@ -10432,9 +10444,11 @@ export function ConsolaVentasOmnicanal({
                       <button
                         type="button"
                         onClick={() =>
-                          void eliminarRespuestaRapidaOmnicanalAction(negNorm, r.id).then(() =>
-                            recargarTablero(true)
-                          )
+                          setRespuestaPendienteEliminar({
+                            id: r.id,
+                            atajo: r.atajo,
+                            titulo: r.titulo,
+                          })
                         }
                         title="Eliminar mensaje predeterminado"
                         aria-label="Eliminar"
@@ -10771,6 +10785,39 @@ export function ConsolaVentasOmnicanal({
               se abrirá una conversación nueva limpia.
             </div>
 
+            <div>
+              <label
+                htmlFor="confirm-eliminar-conversacion-omni"
+                style={{
+                  display: "block",
+                  fontSize: "0.78rem",
+                  fontWeight: 700,
+                  color: "var(--ct-1f1c19, #1F1C19)",
+                  marginBottom: "6px",
+                }}
+              >
+                Escribe <strong>Eliminar</strong> o <strong>{conversacionAEliminar.id}</strong> para confirmar
+              </label>
+              <input
+                id="confirm-eliminar-conversacion-omni"
+                type="text"
+                value={textoConfirmarEliminarConv}
+                onChange={(e) => setTextoConfirmarEliminarConv(e.target.value)}
+                placeholder="Escribe Eliminar"
+                disabled={eliminandoConversacion}
+                autoFocus
+                style={{
+                  width: "100%",
+                  boxSizing: "border-box",
+                  padding: "8px 11px",
+                  borderRadius: "8px",
+                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  fontSize: "0.84rem",
+                  outline: "none",
+                }}
+              />
+            </div>
+
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
               <button
                 type="button"
@@ -10795,7 +10842,13 @@ export function ConsolaVentasOmnicanal({
 
               <button
                 type="button"
-                disabled={eliminandoConversacion}
+                disabled={
+                  eliminandoConversacion ||
+                  !validarTextoConfirmacionEliminacion(
+                    textoConfirmarEliminarConv,
+                    conversacionAEliminar.id
+                  )
+                }
                 onClick={() => void handleConfirmarEliminarConversacion()}
                 title="Eliminar conversación permanentemente"
                 aria-label="Eliminar conversación"
@@ -10812,7 +10865,23 @@ export function ConsolaVentasOmnicanal({
                   color: "#FFFFFF",
                   fontSize: "0.82rem",
                   fontWeight: 700,
-                  cursor: eliminandoConversacion ? "wait" : "pointer",
+                  cursor:
+                    eliminandoConversacion
+                      ? "wait"
+                      : !validarTextoConfirmacionEliminacion(
+                            textoConfirmarEliminarConv,
+                            conversacionAEliminar.id
+                          )
+                        ? "not-allowed"
+                        : "pointer",
+                  opacity:
+                    !eliminandoConversacion &&
+                    !validarTextoConfirmacionEliminacion(
+                      textoConfirmarEliminarConv,
+                      conversacionAEliminar.id
+                    )
+                      ? 0.55
+                      : 1,
                 }}
               >
                 {eliminandoConversacion ? <Loader2 size={15} /> : <Trash2 size={15} />}
@@ -10822,6 +10891,31 @@ export function ConsolaVentasOmnicanal({
           </div>
         </div>
       )}
+
+      <ModalConfirmarEliminacion
+        abierto={Boolean(respuestaPendienteEliminar)}
+        titulo="Eliminar respuesta rápida"
+        descripcion="Se eliminará permanentemente esta plantilla de mensaje predeterminado."
+        codigoRegistro={respuestaPendienteEliminar?.id}
+        etiquetaRegistro={
+          respuestaPendienteEliminar
+            ? `${respuestaPendienteEliminar.atajo} · ${respuestaPendienteEliminar.titulo}`
+            : undefined
+        }
+        ejecutando={eliminandoRespuesta}
+        onCancelar={() => setRespuestaPendienteEliminar(null)}
+        onConfirmar={async () => {
+          if (!respuestaPendienteEliminar) return;
+          setEliminandoRespuesta(true);
+          try {
+            await eliminarRespuestaRapidaOmnicanalAction(negNorm, respuestaPendienteEliminar.id);
+            setRespuestaPendienteEliminar(null);
+            await recargarTablero(true);
+          } finally {
+            setEliminandoRespuesta(false);
+          }
+        }}
+      />
     </div>
   );
 }

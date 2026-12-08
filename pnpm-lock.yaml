@@ -398,6 +398,9 @@ importers:
       '@eco/notificaciones':
         specifier: workspace:*
         version: link:../notificaciones
+      '@eco/primitivas':
+        specifier: workspace:*
+        version: link:../primitivas
       '@eco/supabase':
         specifier: workspace:*
         version: link:../supabase
@@ -477,6 +480,9 @@ importers:
       '@eco/db':
         specifier: workspace:*
         version: link:../db
+      '@eco/primitivas':
+        specifier: workspace:*
+        version: link:../primitivas
       '@eco/supabase':
         specifier: workspace:*
         version: link:../supabase
@@ -569,6 +575,9 @@ importers:
       '@eco/notificaciones':
         specifier: workspace:*
         version: link:../notificaciones
+      '@eco/primitivas':
+        specifier: workspace:*
+        version: link:../primitivas
       '@eco/supabase':
         specifier: workspace:*
         version: link:../supabase

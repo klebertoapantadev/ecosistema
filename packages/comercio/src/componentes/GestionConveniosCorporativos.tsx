@@ -2,6 +2,7 @@
 import { SelectConBuscador } from "@eco/datagrid";
 
 import React, { useState, useEffect, useMemo } from "react";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import {
   Building2,
   Plus,
@@ -91,6 +92,9 @@ export function GestionConveniosCorporativos({ negocio = "tranqi" }: Props) {
   const [nuevoColabEnviarBienvenida, setNuevoColabEnviarBienvenida] = useState(true);
   const [procesandoColaborador, setProcesandoColaborador] = useState(false);
   const [enviandoCorreoId, setEnviandoCorreoId] = useState<string | null>(null);
+  const [colaboradorPendienteEliminar, setColaboradorPendienteEliminar] = useState<BeneficiarioEmpresa | null>(null);
+  const [convenioPendienteEliminar, setConvenioPendienteEliminar] = useState<{ id: string; nombre: string } | null>(null);
+  const [eliminandoItemConvenio, setEliminandoItemConvenio] = useState(false);
 
   const cargarDatos = async () => {
     setCargando(true);
@@ -411,30 +415,39 @@ export function GestionConveniosCorporativos({ negocio = "tranqi" }: Props) {
     );
   };
 
-  const handleEliminarColaborador = async (b: BeneficiarioEmpresa) => {
+  const handleEliminarColaborador = (b: BeneficiarioEmpresa) => {
     if (!convenioColaboradoresModal) return;
-    if (!confirm(`¿Quitar a "${b.bnf_nombres || b.bnf_correo_corporativo}" del convenio y liberar su cupo?`)) {
-      return;
-    }
-    const res = await eliminarBeneficiarioConvenioAction({
-      bnfId: b.bnf_id,
-      convenioId: convenioColaboradoresModal.cve_id,
-      negocio,
-    });
-    if (res.ok) {
-      const actualizada = listaColaboradores.filter((item) => item.bnf_id !== b.bnf_id);
-      setListaColaboradores(actualizada);
-      const activos = actualizada.filter(
-        (item) => item.bnf_estado === "VINCULADO" || item.bnf_estado === "PENDIENTE"
-      ).length;
-      setConvenios((prev) =>
-        prev.map((c) =>
-          c.cve_id === convenioColaboradoresModal.cve_id
-            ? { ...c, beneficiarios_activos: activos, total_beneficiarios: actualizada.length }
-            : c
-        )
-      );
-      setMensajeNotificacion({ tipo: "ok", texto: "Colaborador retirado del convenio y cupo liberado." });
+    setColaboradorPendienteEliminar(b);
+  };
+
+  const ejecutarEliminarColaborador = async () => {
+    if (!convenioColaboradoresModal || !colaboradorPendienteEliminar) return;
+    const b = colaboradorPendienteEliminar;
+    setEliminandoItemConvenio(true);
+    try {
+      const res = await eliminarBeneficiarioConvenioAction({
+        bnfId: b.bnf_id,
+        convenioId: convenioColaboradoresModal.cve_id,
+        negocio,
+      });
+      if (res.ok) {
+        const actualizada = listaColaboradores.filter((item) => item.bnf_id !== b.bnf_id);
+        setListaColaboradores(actualizada);
+        const activos = actualizada.filter(
+          (item) => item.bnf_estado === "VINCULADO" || item.bnf_estado === "PENDIENTE"
+        ).length;
+        setConvenios((prev) =>
+          prev.map((c) =>
+            c.cve_id === convenioColaboradoresModal.cve_id
+              ? { ...c, beneficiarios_activos: activos, total_beneficiarios: actualizada.length }
+              : c
+          )
+        );
+        setColaboradorPendienteEliminar(null);
+        setMensajeNotificacion({ tipo: "ok", texto: "Colaborador retirado del convenio y cupo liberado." });
+      }
+    } finally {
+      setEliminandoItemConvenio(false);
     }
   };
 
@@ -493,13 +506,22 @@ export function GestionConveniosCorporativos({ negocio = "tranqi" }: Props) {
     await alternarEstadoConvenioAction(cveId, nuevoEstado, negocio);
   };
 
-  const handleEliminarConvenio = async (cveId: string, nombre: string) => {
-    if (!confirm(`¿Estás seguro de eliminar definitivamente el convenio con "${nombre}"? Esta acción no se puede deshacer.`)) {
-      return;
+  const handleEliminarConvenio = (cveId: string, nombre: string) => {
+    setConvenioPendienteEliminar({ id: cveId, nombre });
+  };
+
+  const ejecutarEliminarConvenio = async () => {
+    if (!convenioPendienteEliminar) return;
+    const { id: cveId, nombre } = convenioPendienteEliminar;
+    setEliminandoItemConvenio(true);
+    try {
+      setConvenios((prev) => prev.filter((c) => c.cve_id !== cveId));
+      await eliminarConvenioEmpresaAction(cveId, negocio);
+      setConvenioPendienteEliminar(null);
+      setMensajeNotificacion({ tipo: "ok", texto: `Convenio con ${nombre} eliminado exitosamente.` });
+    } finally {
+      setEliminandoItemConvenio(false);
     }
-    setConvenios((prev) => prev.filter((c) => c.cve_id !== cveId));
-    await eliminarConvenioEmpresaAction(cveId, negocio);
-    setMensajeNotificacion({ tipo: "ok", texto: `Convenio con ${nombre} eliminado exitosamente.` });
   };
 
   const handleAgregarExcepcion = (productoNombre: string, productoSlug: string) => {
@@ -1849,6 +1871,33 @@ export function GestionConveniosCorporativos({ negocio = "tranqi" }: Props) {
           </div>
         </div>
       )}
+
+      <ModalConfirmarEliminacion
+        abierto={Boolean(colaboradorPendienteEliminar)}
+        titulo="Quitar colaborador del convenio"
+        descripcion="Se retirará al colaborador del convenio y se liberará su cupo."
+        codigoRegistro={colaboradorPendienteEliminar?.bnf_id}
+        etiquetaRegistro={
+          colaboradorPendienteEliminar
+            ? (colaboradorPendienteEliminar.bnf_nombres || colaboradorPendienteEliminar.bnf_correo_corporativo)
+            : undefined
+        }
+        ejecutando={eliminandoItemConvenio}
+        textoBotonConfirmar="Quitar colaborador"
+        onCancelar={() => setColaboradorPendienteEliminar(null)}
+        onConfirmar={() => void ejecutarEliminarColaborador()}
+      />
+
+      <ModalConfirmarEliminacion
+        abierto={Boolean(convenioPendienteEliminar)}
+        titulo="Eliminar convenio empresarial"
+        descripcion="Esta acción eliminará definitivamente el convenio y no se puede deshacer."
+        codigoRegistro={convenioPendienteEliminar?.id}
+        etiquetaRegistro={convenioPendienteEliminar?.nombre}
+        ejecutando={eliminandoItemConvenio}
+        onCancelar={() => setConvenioPendienteEliminar(null)}
+        onConfirmar={() => void ejecutarEliminarConvenio()}
+      />
     </div>
   );
 }

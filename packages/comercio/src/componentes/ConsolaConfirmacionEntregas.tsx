@@ -3,6 +3,7 @@ import { SelectConBuscador } from "@eco/datagrid";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DataGrid, type ColumnaDataGrid } from "@eco/datagrid";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
 import {
   AlertTriangle,
@@ -274,6 +275,9 @@ export function ConsolaConfirmacionEntregas({
     codigoOt: string;
   } | null>(null);
   const [eliminandoOrden, setEliminandoOrden] = useState<boolean>(false);
+  const [coordinadorPendienteEliminar, setCoordinadorPendienteEliminar] = useState<string | null>(
+    null
+  );
 
   // Edición de entrega antes del informe
   const [entregaEditando, setEntregaEditando] = useState<RegistroEntregaEvidencia | null>(null);
@@ -318,8 +322,9 @@ export function ConsolaConfirmacionEntregas({
     convenioPrincipal?.datosProveedor ?? DATOS_PROVEEDOR_TINKAY_DEFECTO
   );
   const [idsExcluidosInforme, setIdsExcluidosInforme] = useState<Set<string>>(new Set());
-  const [incluirYaLiquidadas, setIncluirYaLiquidadas] = useState<boolean>(false);
+  const [incluirYaLiquidadas, setIncluirYaLiquidadas] = useState<boolean>(true);
   const [generandoPdf, setGenerandoPdf] = useState<boolean>(false);
+  const [descargandoPdfIndividualId, setDescargandoPdfIndividualId] = useState<string | null>(null);
 
   // Inicializar sugerencia de numeración del informe
   useEffect(() => {
@@ -1934,6 +1939,71 @@ export function ConsolaConfirmacionEntregas({
     }
   };
 
+  const handleDescargarPdfIndividual = useCallback(
+    async (entrega: RegistroEntregaEvidencia) => {
+      setDescargandoPdfIndividualId(entrega.id);
+      setErrorMsg(null);
+      try {
+        const ymd = obtenerFechaYmdEcuador(entrega.fechaServicio) || fechaHoyIsoCorto();
+        const bytes = await generarPdfInformeQuincenalIess({
+          numeroInforme: entrega.numeroInforme || entrega.codigoOt,
+          fechaInforme: ymd,
+          fechaInicio: ymd,
+          fechaFin: ymd,
+          datosProveedor: datosProveedorForm,
+          entregas: [entrega],
+          facturaGlobal: entrega.facturaReferencia ?? null,
+          documentosAdjuntosGlobal: entrega.documentosAdjuntos ?? null,
+          incluirPortadaResumen: false,
+        });
+        descargarBytesPdf(bytes, `Informe-${entrega.codigoOt}-${ymd}.pdf`);
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error ? err.message : "No se pudo generar el PDF individual."
+        );
+      } finally {
+        setDescargandoPdfIndividualId(null);
+      }
+    },
+    [datosProveedorForm]
+  );
+
+  const handleDescargarPdfRango = async () => {
+    if (entregasSeleccionadasInforme.length === 0) {
+      setErrorMsg("No hay entregas seleccionadas en este rango de fechas.");
+      return;
+    }
+    setGenerandoPdf(true);
+    setErrorMsg(null);
+    setMensajeExito(null);
+    try {
+      const numFinal =
+        numeroInforme.trim() || `INFORME-${fechaInicioInf || "INICIO"}-${fechaFinInf || "FIN"}`;
+      const bytes = await generarPdfInformeQuincenalIess({
+        numeroInforme: numFinal,
+        fechaInforme: fechaEmisionInf,
+        fechaInicio: fechaInicioInf,
+        fechaFin: fechaFinInf,
+        datosProveedor: datosProveedorForm,
+        entregas: entregasSeleccionadasInforme,
+        facturaGlobal: facturaGlobalInf,
+        fechaFacturaGlobal: fechaFacturaGlobalInf || undefined,
+        documentosAdjuntosGlobal: docsAdjuntosGlobalInf,
+        incluirPortadaResumen: incluirPortada,
+      });
+      descargarBytesPdf(bytes, `Informes-${fechaInicioInf}-a-${fechaFinInf}.pdf`);
+      setMensajeExito(
+        `📥 PDF descargado con ${entregasSeleccionadasInforme.length} informe(s) del ${fechaInicioInf} al ${fechaFinInf}.`
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Error al descargar los informes del rango."
+      );
+    } finally {
+      setGenerandoPdf(false);
+    }
+  };
+
   const handleRegenerarInformeHistorico = async (inf: InformeQuincenalEntregas) => {
     const ents = inf.detalleInforme?.entregas ?? [];
     if (ents.length === 0) {
@@ -2039,44 +2109,41 @@ export function ConsolaConfirmacionEntregas({
       },
       {
         id: "ubicacion",
-        encabezado: "Sala y Ubicación",
-        valor: (r) => `${r.salaServicio || ""} ${r.ubicacionNombre} ${r.coordinadorNombre || ""}`,
+        encabezado: "Sala / Coordinador",
+        valor: (r) => `${resolverSalaExequialEfectiva(r.salaServicio)} ${r.coordinadorNombre || ""}`,
         render: (r) => (
-          <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
-            {r.salaServicio && (
-              <span
-                style={{
-                  alignSelf: "flex-start",
-                  padding: "2px 8px",
-                  borderRadius: "999px",
-                  background: "var(--cf-f2f6f3, #F2F6F3)",
-                  border: "1px solid var(--cb-ceddd3, #CEDDD3)",
-                  color: "var(--ct-2b4a36, #2B4A36)",
-                  fontSize: "0.72rem",
-                  fontWeight: 700,
-                }}
-              >
-                🏛️ {r.salaServicio}
-              </span>
-            )}
-            <span style={{ fontSize: "0.81rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
-              {r.ubicacionNombre || r.direccionGps || "Ubicación GPS registrada"}
+          <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+            <span
+              style={{
+                alignSelf: "flex-start",
+                padding: "2px 8px",
+                borderRadius: "999px",
+                background: "var(--cf-f2f6f3, #F2F6F3)",
+                border: "1px solid var(--cb-ceddd3, #CEDDD3)",
+                color: "var(--ct-2b4a36, #2B4A36)",
+                fontSize: "0.73rem",
+                fontWeight: 700,
+              }}
+            >
+              🏛️ {resolverSalaExequialEfectiva(r.salaServicio)}
             </span>
-            {r.coordinadorNombre && (
-              <span style={{ fontSize: "0.72rem", color: "var(--ct-847d74, #847D74)" }}>
-                Coord: {r.coordinadorNombre}
-              </span>
-            )}
+            <span style={{ fontSize: "0.74rem", color: "var(--ct-57524c, #57524C)" }}>
+              Coord: {r.coordinadorNombre || "Sin asignar"}
+            </span>
           </div>
         ),
       },
       {
         id: "evidencia",
-        encabezado: "Imágenes + GPS + Resp.",
-        valor: (r) => `${r.entregadorNombre} ${r.latitud || ""}`,
+        encabezado: "Imágenes + GPS",
+        valor: (r) =>
+          `${esResponsableEntregaPendiente(r.entregadorNombre) ? "" : r.entregadorNombre} ${r.latitud || ""}`,
         render: (r) => {
           const imgsRow = normalizarImagenesEvidenciaEntrega(r);
           const principalUrl = r.fotoUrl || imgsRow[0]?.url || null;
+          const respVis = esResponsableEntregaPendiente(r.entregadorNombre)
+            ? `${imgsRow.length} foto(s)`
+            : `${r.entregadorNombre}${imgsRow.length > 1 ? ` · 📷 ${imgsRow.length}` : ""}`;
           return (
             <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
               {principalUrl && (
@@ -2101,8 +2168,7 @@ export function ConsolaConfirmacionEntregas({
               )}
               <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
                 <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "var(--ct-1f1c19, #1F1C19)" }}>
-                  {r.entregadorNombre}
-                  {imgsRow.length > 1 ? ` · 📷 ${imgsRow.length}` : ""}
+                  {respVis}
                 </span>
                 <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
                   {r.latitud != null && r.longitud != null ? (
@@ -2233,26 +2299,26 @@ export function ConsolaConfirmacionEntregas({
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      setOrdenPendienteEliminar({ id: r.id, codigoOt: r.codigoOt })
-                    }
-                    title={`Eliminar orden ${r.codigoOt}`}
-                    aria-label="Eliminar"
+                    disabled={descargandoPdfIndividualId === r.id}
+                    onClick={() => void handleDescargarPdfIndividual(r)}
+                    title={`Descargar informe PDF individual (${r.codigoOt})`}
+                    aria-label="Descargar PDF"
                     style={{
                       display: "inline-flex",
                       alignItems: "center",
-                      justifyContent: "center",
-                      padding: "4px 7px",
+                      gap: "4px",
+                      padding: "4px 8px",
                       borderRadius: "7px",
-                      border: "1px solid #E5CACA",
-                      background: "#FAF2F2",
-                      color: "#8A2E2E",
-                      fontSize: "0.73rem",
+                      border: "1px solid #D5CFC4",
+                      background: "#F8F7F4",
+                      color: "#1F1C19",
+                      fontSize: "0.72rem",
                       fontWeight: 700,
-                      cursor: "pointer",
+                      cursor: descargandoPdfIndividualId === r.id ? "wait" : "pointer",
                     }}
                   >
-                    <Trash2 size={12} />
+                    <Download size={12} />
+                    <span>PDF</span>
                   </button>
                 </>
               )}
@@ -2264,8 +2330,10 @@ export function ConsolaConfirmacionEntregas({
     [
       tablero.esAdminOperador,
       compartiendoWhatsapp,
+      descargandoPdfIndividualId,
       construirResumenWhatsapp,
       handleCompartirWhatsapp,
+      handleDescargarPdfIndividual,
       abrirModalEdicionEntrega,
     ]
   );
@@ -4728,11 +4796,14 @@ export function ConsolaConfirmacionEntregas({
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => setOrdenPendienteEliminar({ id: itemDia.id, codigoOt: itemDia.codigoOt })}
-                                    aria-label="Eliminar"
-                                    style={{ padding: "5px 8px", borderRadius: "7px", border: "1px solid #E5CACA", background: "#FAF2F2", color: "#8A2E2E", cursor: "pointer" }}
+                                    disabled={descargandoPdfIndividualId === itemDia.id}
+                                    onClick={() => void handleDescargarPdfIndividual(itemDia)}
+                                    title={`Descargar informe PDF individual (${itemDia.codigoOt})`}
+                                    aria-label="Descargar PDF"
+                                    style={{ padding: "5px 8px", borderRadius: "7px", border: "1px solid #D5CFC4", background: "#F8F7F4", color: "#1F1C19", fontSize: "0.73rem", fontWeight: 700, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}
                                   >
-                                    <Trash2 size={12} />
+                                    <Download size={12} />
+                                    <span>PDF</span>
                                   </button>
                                 </div>
                               </div>
@@ -5208,34 +5279,61 @@ export function ConsolaConfirmacionEntregas({
                 </label>
               </div>
 
-              <button
-                type="button"
-                onClick={() => void handleEmitirYDescargarInforme()}
-                disabled={generandoPdf || entregasSeleccionadasInforme.length === 0}
-                title="Emitir informe numerado, guardar histórico y descargar PDF con fotos"
-                aria-label="Generar informe"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  padding: "11px 20px",
-                  borderRadius: "10px",
-                  border: "none",
-                  background: "#1F1C19",
-                  color: "#FFFFFF",
-                  fontSize: "0.86rem",
-                  fontWeight: 700,
-                  cursor: generandoPdf ? "wait" : "pointer",
-                  opacity: entregasSeleccionadasInforme.length === 0 ? 0.55 : 1,
-                }}
-              >
-                {generandoPdf ? <Loader2 size={16} /> : <FileText size={16} />}
-                <span>
-                  {generandoPdf
-                    ? "Generando PDF..."
-                    : `Generar Informe (${entregasSeleccionadasInforme.length})`}
-                </span>
-              </button>
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  onClick={() => void handleDescargarPdfRango()}
+                  disabled={generandoPdf || entregasSeleccionadasInforme.length === 0}
+                  title="Descargar el PDF consolidado de todas las órdenes del rango seleccionado"
+                  aria-label="Descargar PDF"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "7px",
+                    padding: "11px 16px",
+                    borderRadius: "10px",
+                    border: "1px solid #2F4737",
+                    background: "#EEF5F0",
+                    color: "#2F4737",
+                    fontSize: "0.84rem",
+                    fontWeight: 700,
+                    cursor: generandoPdf ? "wait" : "pointer",
+                    opacity: entregasSeleccionadasInforme.length === 0 ? 0.55 : 1,
+                  }}
+                >
+                  <Download size={15} />
+                  <span>Descargar PDF ({entregasSeleccionadasInforme.length})</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleEmitirYDescargarInforme()}
+                  disabled={generandoPdf || entregasSeleccionadasInforme.length === 0}
+                  title="Emitir informe numerado, guardar histórico y descargar PDF con fotos"
+                  aria-label="Generar informe"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    padding: "11px 20px",
+                    borderRadius: "10px",
+                    border: "none",
+                    background: "#1F1C19",
+                    color: "#FFFFFF",
+                    fontSize: "0.86rem",
+                    fontWeight: 700,
+                    cursor: generandoPdf ? "wait" : "pointer",
+                    opacity: entregasSeleccionadasInforme.length === 0 ? 0.55 : 1,
+                  }}
+                >
+                  {generandoPdf ? <Loader2 size={16} /> : <FileText size={16} />}
+                  <span>
+                    {generandoPdf
+                      ? "Generando PDF..."
+                      : `Generar Informe (${entregasSeleccionadasInforme.length})`}
+                  </span>
+                </button>
+              </div>
             </div>
 
             {/* Vista previa seleccionable y editable en pantalla */}
@@ -5313,35 +5411,63 @@ export function ConsolaConfirmacionEntregas({
                           )}
                         </strong>
                         <span style={{ fontSize: "0.76rem", color: "var(--ct-847d74, #847D74)" }}>
-                          {new Date(item.fechaServicio).toLocaleDateString("es-EC")} ·{" "}
-                          {item.salaServicio || item.ubicacionNombre} · {item.descripcionServicio} ·
-                          Responsable: {item.entregadorNombre}
+                          {obtenerFechaYmdEcuador(item.fechaServicio)} ·{" "}
+                          {resolverSalaExequialEfectiva(item.salaServicio)} · {item.descripcionServicio}
+                          {!esResponsableEntregaPendiente(item.entregadorNombre)
+                            ? ` · Resp: ${item.entregadorNombre}`
+                            : ""}
                         </span>
                       </div>
                     </label>
 
-                    <button
-                      type="button"
-                      onClick={() => abrirModalEdicionEntrega(item)}
-                      title={pendiente ? "Completar datos pendientes antes de emitir PDF" : "Editar información antes de generar el PDF"}
-                      aria-label={pendiente ? "Completar" : "Editar fila"}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "5px",
-                        padding: "6px 11px",
-                        borderRadius: "8px",
-                        border: pendiente ? "1px solid #D97706" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                        background: pendiente ? "#FEF3C7" : "var(--cf-ffffff, #FFFFFF)",
-                        color: pendiente ? "#92400E" : "var(--ct-1f1c19, #1F1C19)",
-                        fontSize: "0.76rem",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                      }}
-                    >
-                      <Edit3 size={13} />
-                      <span>{pendiente ? "Completar" : "Editar"}</span>
-                    </button>
+                    <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        disabled={descargandoPdfIndividualId === item.id}
+                        onClick={() => void handleDescargarPdfIndividual(item)}
+                        title={`Descargar informe PDF individual (${item.codigoOt})`}
+                        aria-label="Descargar PDF"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          padding: "6px 10px",
+                          borderRadius: "8px",
+                          border: "1px solid #D5CFC4",
+                          background: "#F8F7F4",
+                          color: "#1F1C19",
+                          fontSize: "0.75rem",
+                          fontWeight: 700,
+                          cursor: descargandoPdfIndividualId === item.id ? "wait" : "pointer",
+                        }}
+                      >
+                        <Download size={12} />
+                        <span>PDF</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => abrirModalEdicionEntrega(item)}
+                        title={pendiente ? "Completar datos pendientes antes de emitir PDF" : "Editar información antes de generar el PDF"}
+                        aria-label={pendiente ? "Completar" : "Editar fila"}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          padding: "6px 11px",
+                          borderRadius: "8px",
+                          border: pendiente ? "1px solid #D97706" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          background: pendiente ? "#FEF3C7" : "var(--cf-ffffff, #FFFFFF)",
+                          color: pendiente ? "#92400E" : "var(--ct-1f1c19, #1F1C19)",
+                          fontSize: "0.76rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <Edit3 size={13} />
+                        <span>{pendiente ? "Completar" : "Editar"}</span>
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -5815,7 +5941,7 @@ export function ConsolaConfirmacionEntregas({
                         marginBottom: "3px",
                       }}
                     >
-                      Responsable de Entrega (Colaborador)
+                      Responsable de Entrega (Opcional)
                     </label>
                     <input
                       type="text"
@@ -6236,6 +6362,31 @@ export function ConsolaConfirmacionEntregas({
                     </button>
 
                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      disabled={descargandoPdfIndividualId === entregaEditando.id}
+                      onClick={() => void handleDescargarPdfIndividual(entregaEditando)}
+                      title={`Descargar informe PDF individual (${entregaEditando.codigoOt})`}
+                      aria-label="Descargar PDF"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        padding: "9px 12px",
+                        borderRadius: "9px",
+                        border: "1px solid #D5CFC4",
+                        background: "#F8F7F4",
+                        color: "#1F1C19",
+                        fontSize: "0.8rem",
+                        fontWeight: 700,
+                        cursor:
+                          descargandoPdfIndividualId === entregaEditando.id ? "wait" : "pointer",
+                      }}
+                    >
+                      <Download size={14} />
+                      <span>PDF</span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => setEntregaEditando(null)}
@@ -6872,61 +7023,33 @@ export function ConsolaConfirmacionEntregas({
         </div>
       )}
 
-      {/* MODAL CONFIRMAR ELIMINACIÓN DE ORDEN EXEQUIAL */}
-      {ordenPendienteEliminar && (
-        <div
-          onClick={() => setOrdenPendienteEliminar(null)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(15, 23, 42, 0.6)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "16px",
-            zIndex: 10000,
-          }}
-        >
-          <div
-            onClick={(ev) => ev.stopPropagation()}
-            style={{
-              background: "#FFFFFF",
-              borderRadius: "16px",
-              padding: "20px",
-              maxWidth: "420px",
-              width: "100%",
-              display: "flex",
-              flexDirection: "column",
-              gap: "12px",
-            }}
-          >
-            <strong style={{ fontSize: "0.96rem", color: "#8A2E2E" }}>
-              Eliminar orden {ordenPendienteEliminar.codigoOt}
-            </strong>
-            <span style={{ fontSize: "0.83rem", color: "#57524C", lineHeight: 1.45 }}>
-              Esta acción anulará y quitará la orden <strong>{ordenPendienteEliminar.codigoOt}</strong>{" "}
-              (y su ficha de taller vinculada) del listado activo y del calendario.
-            </span>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
-              <button
-                type="button"
-                onClick={() => setOrdenPendienteEliminar(null)}
-                style={{ padding: "8px 13px", borderRadius: "8px", border: "1px solid #D5CFC4", background: "#FFFFFF", fontSize: "0.82rem", fontWeight: 600, cursor: "pointer" }}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={eliminandoOrden}
-                onClick={() => void handleConfirmarEliminarOrden()}
-                style={{ padding: "8px 15px", borderRadius: "8px", border: "none", background: "#8A2E2E", color: "#FFFFFF", fontSize: "0.82rem", fontWeight: 700, cursor: eliminandoOrden ? "wait" : "pointer" }}
-              >
-                {eliminandoOrden ? "Eliminando..." : "Eliminar"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* MODAL CONFIRMAR ELIMINACIÓN DE ORDEN EXEQUIAL CON CONFIRMACIÓN ESCRITA */}
+      <ModalConfirmarEliminacion
+        abierto={Boolean(ordenPendienteEliminar)}
+        titulo={`Eliminar orden ${ordenPendienteEliminar?.codigoOt || ""}`}
+        descripcion={`Esta acción anulará y quitará la orden ${ordenPendienteEliminar?.codigoOt || ""} (y su ficha de taller vinculada) del listado activo y del calendario.`}
+        codigoRegistro={ordenPendienteEliminar?.codigoOt || null}
+        cargando={eliminandoOrden}
+        onCancelar={() => setOrdenPendienteEliminar(null)}
+        onConfirmar={handleConfirmarEliminarOrden}
+      />
+
+      {/* MODAL CONFIRMAR ELIMINACIÓN DE COORDINADOR IESS CON CONFIRMACIÓN ESCRITA */}
+      <ModalConfirmarEliminacion
+        abierto={Boolean(coordinadorPendienteEliminar)}
+        titulo={`Quitar coordinador "${coordinadorPendienteEliminar || ""}"`}
+        descripcion={`Se eliminará a "${coordinadorPendienteEliminar || ""}" de la lista de coordinadores Exequiales IESS disponibles al crear o editar órdenes.`}
+        codigoRegistro={coordinadorPendienteEliminar}
+        cargando={guardandoCoordinadores}
+        etiquetaBoton="Quitar"
+        onCancelar={() => setCoordinadorPendienteEliminar(null)}
+        onConfirmar={async () => {
+          if (!coordinadorPendienteEliminar) return;
+          const objetivo = coordinadorPendienteEliminar;
+          setCoordinadorPendienteEliminar(null);
+          await handleGuardarListaCoordinadores(coordinadoresIess.filter((x) => x !== objetivo));
+        }}
+      />
 
       {/* MODAL EDITAR LISTA DE COORDINADORES IESS */}
       {mostrarModalCoordinadores && (
@@ -7004,11 +7127,7 @@ export function ConsolaConfirmacionEntregas({
                     <button
                       type="button"
                       disabled={guardandoCoordinadores}
-                      onClick={() =>
-                        void handleGuardarListaCoordinadores(
-                          coordinadoresIess.filter((x) => x !== coord)
-                        )
-                      }
+                      onClick={() => setCoordinadorPendienteEliminar(coord)}
                       aria-label={`Quitar ${coord}`}
                       style={{ border: "none", background: "transparent", color: "#8A2E2E", cursor: "pointer", padding: "2px 4px" }}
                     >

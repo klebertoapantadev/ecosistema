@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import { Trash2 } from "lucide-react";
 import { ModalNotificacionPush } from "../../../notificaciones/src/ModalNotificacionPush";
 import { asignarPerfil, quitarPerfil, eliminarUsuarioSuperAdminAction } from "../acciones";
@@ -21,6 +22,7 @@ export function FilaUsuario({
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [eliminando, setEliminando] = useState(false);
+  const [confirmarEliminarUsuario, setConfirmarEliminarUsuario] = useState(false);
   const [modalPush, setModalPush] = useState<{
     abierto: boolean;
     titulo: string;
@@ -71,38 +73,30 @@ export function FilaUsuario({
   }
 
   async function handleEliminar() {
-    setModalPush({
-      abierto: true,
-      tipo: "advertencia",
-      titulo: "Eliminar Cuenta de Usuario",
-      mensaje: `¿Estás seguro de ELIMINAR la cuenta de "${usuario.usu_correo}"?\n\nSe borrarán todas sus solicitudes, perfiles y datos.`,
-      mostrarConfirmacion: true,
-      alAceptar: async () => {
-        setModalPush(prev => ({ ...prev, abierto: false }));
-        setEliminando(true);
-        const res = await eliminarUsuarioSuperAdminAction(usuario.usu_id);
-        if (res.ok) {
-          setModalPush({
-            abierto: true,
-            tipo: "exito",
-            titulo: "Usuario Eliminado",
-            mensaje: "El usuario ha sido eliminado exitosamente del sistema.",
-            alAceptar: () => window.location.reload(),
-          });
-        } else {
-          setModalPush({
-            abierto: true,
-            tipo: "error",
-            titulo: "Error al Eliminar",
-            mensaje: res.error || "No se pudo eliminar el usuario",
-          });
-          setEliminando(false);
-        }
-      },
-      alCancelar: () => {
-        setModalPush(prev => ({ ...prev, abierto: false }));
-      },
-    });
+    setConfirmarEliminarUsuario(true);
+  }
+
+  async function confirmarEliminacionUsuario() {
+    setEliminando(true);
+    const res = await eliminarUsuarioSuperAdminAction(usuario.usu_id);
+    setConfirmarEliminarUsuario(false);
+    if (res.ok) {
+      setModalPush({
+        abierto: true,
+        tipo: "exito",
+        titulo: "Usuario Eliminado",
+        mensaje: "El usuario ha sido eliminado exitosamente del sistema.",
+        alAceptar: () => window.location.reload(),
+      });
+    } else {
+      setModalPush({
+        abierto: true,
+        tipo: "error",
+        titulo: "Error al Eliminar",
+        mensaje: res.error || "No se pudo eliminar el usuario",
+      });
+      setEliminando(false);
+    }
   }
 
   const nombre = [usuario.usu_nombres, usuario.usu_apellidos].filter(Boolean).join(" ") || "—";
@@ -197,6 +191,16 @@ export function FilaUsuario({
           mostrarConfirmacion={modalPush.mostrarConfirmacion}
           alAceptar={modalPush.alAceptar || (() => setModalPush(prev => ({ ...prev, abierto: false })))}
           alCancelar={modalPush.alCancelar || (() => setModalPush(prev => ({ ...prev, abierto: false })))}
+        />
+        <ModalConfirmarEliminacion
+          abierto={confirmarEliminarUsuario}
+          titulo="Eliminar Cuenta de Usuario"
+          descripcion={`Se eliminará la cuenta "${usuario.usu_correo}" junto con sus solicitudes, perfiles y datos asociados.`}
+          codigoRegistro={usuario.usu_correo}
+          cargando={eliminando}
+          etiquetaBoton="Eliminar Usuario"
+          onCancelar={() => setConfirmarEliminarUsuario(false)}
+          onConfirmar={confirmarEliminacionUsuario}
         />
       </td>
     </tr>

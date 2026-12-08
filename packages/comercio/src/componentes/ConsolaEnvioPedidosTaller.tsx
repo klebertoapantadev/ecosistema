@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { DataGrid, SelectConBuscador, type ColumnaDataGrid } from "@eco/datagrid";
+import { validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
 import {
   Calendar,
@@ -162,6 +163,7 @@ export function ConsolaEnvioPedidosTaller({
   // Eliminación lógica (Staff) y definitiva (Solo Administrador)
   const [ordenAEliminar, setOrdenAEliminar] = useState<OrdenTrabajoTaller | null>(null);
   const [motivoEliminacion, setMotivoEliminacion] = useState<string>("");
+  const [textoConfirmacionEliminacion, setTextoConfirmacionEliminacion] = useState<string>("");
   const [procesandoEliminacion, setProcesandoEliminacion] = useState<boolean>(false);
   const [mostrarControlTv, setMostrarControlTv] = useState<boolean>(false);
 
@@ -418,6 +420,10 @@ export function ConsolaEnvioPedidosTaller({
   const handleConfirmarEliminacion = useCallback(
     async (definitivo: boolean) => {
       if (!ordenAEliminar) return;
+      if (!validarTextoConfirmacionEliminacion(textoConfirmacionEliminacion, ordenAEliminar.codigo)) {
+        setErrorMsg(`Escribe "Eliminar" o "${ordenAEliminar.codigo}" para confirmar.`);
+        return;
+      }
       if (definitivo && !esAdminEstricto) {
         setErrorMsg("Solo el administrador puede eliminar pedidos de forma definitiva.");
         return;
@@ -448,9 +454,10 @@ export function ConsolaEnvioPedidosTaller({
       );
       setOrdenAEliminar(null);
       setMotivoEliminacion("");
+      setTextoConfirmacionEliminacion("");
       await recargarDatos(true);
     },
-    [ordenAEliminar, esAdminEstricto, negNorm, motivoEliminacion, recargarDatos]
+    [ordenAEliminar, textoConfirmacionEliminacion, esAdminEstricto, negNorm, motivoEliminacion, recargarDatos]
   );
 
   const handleRestaurarOrden = useCallback(
@@ -3277,7 +3284,12 @@ export function ConsolaEnvioPedidosTaller({
         />
       )}
 
-      {ordenAEliminar && (
+      {ordenAEliminar && (() => {
+        const confirmacionValida = validarTextoConfirmacionEliminacion(
+          textoConfirmacionEliminacion,
+          ordenAEliminar.codigo
+        );
+        return (
         <div
           style={{
             position: "fixed",
@@ -3311,7 +3323,10 @@ export function ConsolaEnvioPedidosTaller({
               </h3>
               <button
                 type="button"
-                onClick={() => setOrdenAEliminar(null)}
+                onClick={() => {
+                  setOrdenAEliminar(null);
+                  setTextoConfirmacionEliminacion("");
+                }}
                 aria-label="Cerrar"
                 style={{
                   border: "none",
@@ -3365,11 +3380,47 @@ export function ConsolaEnvioPedidosTaller({
               </>
             )}
 
+            <div
+              style={{
+                padding: "10px 12px",
+                borderRadius: "10px",
+                background: "#FAF2F2",
+                border: "1px solid #E5CACA",
+                display: "flex",
+                flexDirection: "column",
+                gap: "6px",
+              }}
+            >
+              <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "#8A2E2E" }}>
+                Para confirmar, escribe <strong>Eliminar</strong> o{" "}
+                <strong>{ordenAEliminar.codigo}</strong>:
+              </label>
+              <input
+                type="text"
+                value={textoConfirmacionEliminacion}
+                onChange={(e) => setTextoConfirmacionEliminacion(e.target.value)}
+                placeholder={`Eliminar o ${ordenAEliminar.codigo}`}
+                style={{
+                  width: "100%",
+                  padding: "8px 10px",
+                  borderRadius: "8px",
+                  border: confirmacionValida ? "1.5px solid #8A2E2E" : "1px solid #D5CFC4",
+                  background: "#FFFFFF",
+                  fontSize: "0.82rem",
+                  fontWeight: 600,
+                  boxSizing: "border-box",
+                }}
+              />
+            </div>
+
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", flexWrap: "wrap" }}>
               <button
                 type="button"
                 disabled={procesandoEliminacion}
-                onClick={() => setOrdenAEliminar(null)}
+                onClick={() => {
+                  setOrdenAEliminar(null);
+                  setTextoConfirmacionEliminacion("");
+                }}
                 style={{
                   padding: "8px 13px",
                   borderRadius: "8px",
@@ -3387,7 +3438,7 @@ export function ConsolaEnvioPedidosTaller({
               {!ordenAEliminar.eliminadoEn && (
                 <button
                   type="button"
-                  disabled={procesandoEliminacion}
+                  disabled={procesandoEliminacion || !confirmacionValida}
                   onClick={() => void handleConfirmarEliminacion(false)}
                   style={{
                     display: "inline-flex",
@@ -3400,7 +3451,8 @@ export function ConsolaEnvioPedidosTaller({
                     color: esAdminEstricto ? "var(--ct-8a2e2e, #8A2E2E)" : "#FFFFFF",
                     fontSize: "0.8rem",
                     fontWeight: 700,
-                    cursor: procesandoEliminacion ? "wait" : "pointer",
+                    cursor: procesandoEliminacion ? "wait" : confirmacionValida ? "pointer" : "not-allowed",
+                    opacity: confirmacionValida ? 1 : 0.5,
                   }}
                 >
                   {procesandoEliminacion ? <Loader2 size={13} /> : <Trash2 size={13} />}
@@ -3411,7 +3463,7 @@ export function ConsolaEnvioPedidosTaller({
               {esAdminEstricto && (
                 <button
                   type="button"
-                  disabled={procesandoEliminacion}
+                  disabled={procesandoEliminacion || !confirmacionValida}
                   onClick={() => void handleConfirmarEliminacion(true)}
                   style={{
                     display: "inline-flex",
@@ -3424,7 +3476,8 @@ export function ConsolaEnvioPedidosTaller({
                     color: "#FFFFFF",
                     fontSize: "0.8rem",
                     fontWeight: 700,
-                    cursor: procesandoEliminacion ? "wait" : "pointer",
+                    cursor: procesandoEliminacion ? "wait" : confirmacionValida ? "pointer" : "not-allowed",
+                    opacity: confirmacionValida ? 1 : 0.5,
                   }}
                 >
                   {procesandoEliminacion ? <Loader2 size={13} /> : <Trash2 size={13} />}
@@ -3434,7 +3487,8 @@ export function ConsolaEnvioPedidosTaller({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       <ControlRemotoTvTaller
         negocio={negocio}

@@ -93,3 +93,10 @@ Todo valor monetario en la lógica de negocio, cálculos de carrito, checkouts, 
 - **Librería canónica obligatoria:** importar utilidades de `@eco/primitivas` (`aCentavos`, `aDolares`, `formatearUSD`, `desglosarIvaDesdePvp`, `parsearInputMoneda`).
 - Ver detalle exhaustivo y ejemplos en [`05-manejo-monetario-y-valores.md`](05-manejo-monetario-y-valores.md).
 
+## 10. Confirmación escrita obligatoria en eliminaciones destructivas
+
+Toda pantalla o modal del ecosistema que permita **eliminar, dar de baja definitiva o desconectar un registro** prohíbe usar `window.confirm()` / `confirm()` nativos o ejecución en un solo clic. Debe exigir al usuario escribir explícitamente la palabra **`Eliminar`** (o el ID/código exacto del registro mostrado en pantalla) antes de habilitar el botón de ejecución.
+
+- **Primitivas compartidas obligatorias:** consumir `ModalConfirmarEliminacion` o el validador puro `validarTextoConfirmacionEliminacion(textoIngresado, codigoRegistro?)` desde `@eco/primitivas`.
+- **Ubicación de botones destructivos en listados:** evitar botones directos de eliminación en filas de `DataGrid` cuando exista una vista de detalle; ubicar el control de eliminación dentro del modal o detalle del registro.
+

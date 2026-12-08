@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import {
   X,
   FolderPlus,
@@ -74,7 +75,12 @@ export function ModalCrearCategoria({
   const [cargandoLista, setCargandoLista] = useState(false);
   const [busqueda, setBusqueda] = useState("");
   const [catAEliminar, setCatAEliminar] = useState<CategoriaConUso | null>(null);
+  const [textoConfirmarEliminar, setTextoConfirmarEliminar] = useState("");
   const [eliminandoId, setEliminandoId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTextoConfirmarEliminar("");
+  }, [catAEliminar]);
   const [errorEliminarModal, setErrorEliminarModal] = useState<string | null>(null);
   const [mensajeErrorGestion, setMensajeErrorGestion] = useState<string | null>(null);
   const [mensajeExitoGestion, setMensajeExitoGestion] = useState<string | null>(null);
@@ -1081,6 +1087,41 @@ export function ModalCrearCategoria({
               </div>
             )}
 
+            {!catAEliminar.en_uso && (
+              <div style={{ marginBottom: "14px" }}>
+                <label
+                  htmlFor="confirm-eliminar-categoria"
+                  style={{
+                    display: "block",
+                    fontSize: "0.78rem",
+                    fontWeight: 600,
+                    color: "var(--ct-1f1c19, #1F1C19)",
+                    marginBottom: "6px",
+                  }}
+                >
+                  Escribe <strong>Eliminar</strong> o <strong>{catAEliminar.ctg_id}</strong> para confirmar
+                </label>
+                <input
+                  id="confirm-eliminar-categoria"
+                  type="text"
+                  value={textoConfirmarEliminar}
+                  onChange={(e) => setTextoConfirmarEliminar(e.target.value)}
+                  placeholder="Escribe Eliminar"
+                  disabled={Boolean(eliminandoId)}
+                  autoFocus
+                  style={{
+                    width: "100%",
+                    boxSizing: "border-box",
+                    padding: "8px 11px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    fontSize: "0.84rem",
+                    outline: "none",
+                  }}
+                />
+              </div>
+            )}
+
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
               <button
                 type="button"
@@ -1104,7 +1145,10 @@ export function ModalCrearCategoria({
               </button>
               <button
                 type="button"
-                disabled={Boolean(eliminandoId)}
+                disabled={
+                  Boolean(eliminandoId) ||
+                  !validarTextoConfirmacionEliminacion(textoConfirmarEliminar, catAEliminar.ctg_id)
+                }
                 onClick={handleConfirmarEliminar}
                 style={{
                   background: "#221E1B",
@@ -1114,7 +1158,17 @@ export function ModalCrearCategoria({
                   borderRadius: "8px",
                   fontSize: "0.82rem",
                   fontWeight: 700,
-                  cursor: eliminandoId ? "wait" : "pointer",
+                  cursor:
+                    eliminandoId
+                      ? "wait"
+                      : !validarTextoConfirmacionEliminacion(textoConfirmarEliminar, catAEliminar.ctg_id)
+                        ? "not-allowed"
+                        : "pointer",
+                  opacity:
+                    !eliminandoId &&
+                    !validarTextoConfirmacionEliminacion(textoConfirmarEliminar, catAEliminar.ctg_id)
+                      ? 0.55
+                      : 1,
                   display: "inline-flex",
                   alignItems: "center",
                   gap: "8px",

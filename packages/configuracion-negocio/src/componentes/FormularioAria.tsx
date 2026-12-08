@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import {
   Bot,
   Camera,
@@ -157,6 +158,9 @@ export function FormularioAria({
     inicial?.tieneSttApiKey ?? false
   );
   const [mostrarAvanzadasYcloud, setMostrarAvanzadasYcloud] = useState<boolean>(false);
+  const [clavePendienteEliminar, setClavePendienteEliminar] = useState<
+    "aria" | "estudio" | "meta" | null
+  >(null);
   const [guardandoYcloud, setGuardandoYcloud] = useState<boolean>(false);
   const [mensajeYcloud, setMensajeYcloud] = useState<{ tipo: "ok" | "error"; texto: string } | null>(
     null
@@ -390,23 +394,64 @@ export function FormularioAria({
   }
 
   async function alEliminarClave() {
-    setMensaje(null);
-    setRespuestaPrueba(null);
-    setBorrando(true);
-    const resultado = await borrarClaveAria(codigoNegocio, "agent");
-    setBorrando(false);
+    setClavePendienteEliminar("aria");
+  }
 
-    if (!resultado.ok) {
-      setMensaje({ tipo: "error", texto: resultado.error });
-      return;
+  async function confirmarEliminarClaveVault() {
+    if (clavePendienteEliminar === "aria") {
+      setMensaje(null);
+      setRespuestaPrueba(null);
+      setBorrando(true);
+      const resultado = await borrarClaveAria(codigoNegocio, "agent");
+      setBorrando(false);
+      setClavePendienteEliminar(null);
+      if (!resultado.ok) {
+        setMensaje({ tipo: "error", texto: resultado.error });
+        return;
+      }
+      setTieneApiKey(false);
+      setActivo(false);
+      setMensaje({
+        tipo: "ok",
+        texto: "Clave eliminada de Supabase Vault. El agente quedó desactivado.",
+      });
+    } else if (clavePendienteEliminar === "estudio") {
+      setMensajeEstudioIa(null);
+      setBorrandoEstudioIa(true);
+      const res = await borrarClaveEstudioIaAction(codigoNegocio);
+      setBorrandoEstudioIa(false);
+      setClavePendienteEliminar(null);
+      if (!res.ok) {
+        setMensajeEstudioIa({ tipo: "error", texto: res.error });
+        return;
+      }
+      setTieneEstudioIaApiKey(false);
+      setEstudioIaActivo(false);
+      setEstudioIaApiKey("");
+      setMensajeEstudioIa({
+        tipo: "ok",
+        texto: "Clave de Estudio IA eliminada de Supabase Vault.",
+      });
+    } else if (clavePendienteEliminar === "meta") {
+      setMensajeMeta(null);
+      setBorrandoMeta(true);
+      const res = await borrarClaveMetaMensajeriaAction(codigoNegocio, "todas");
+      setBorrandoMeta(false);
+      setClavePendienteEliminar(null);
+      if (!res.ok) {
+        setMensajeMeta({ tipo: "error", texto: res.error });
+        return;
+      }
+      setTieneMetaPageToken(false);
+      setTieneMetaIgToken(false);
+      setTieneMetaAppSecret(false);
+      setMetaFbHabilitado(false);
+      setMetaIgHabilitado(false);
+      setMensajeMeta({
+        tipo: "ok",
+        texto: "Credenciales de Facebook e Instagram eliminadas de Supabase Vault.",
+      });
     }
-
-    setTieneApiKey(false);
-    setActivo(false);
-    setMensaje({
-      tipo: "ok",
-      texto: "Clave eliminada de Supabase Vault. El agente quedó desactivado.",
-    });
   }
 
   const ocupadoEstudioIa = guardandoEstudioIa || probandoEstudioIa || borrandoEstudioIa;
@@ -487,23 +532,7 @@ export function FormularioAria({
   }
 
   async function alEliminarClaveEstudioIa() {
-    setMensajeEstudioIa(null);
-    setBorrandoEstudioIa(true);
-    const res = await borrarClaveEstudioIaAction(codigoNegocio);
-    setBorrandoEstudioIa(false);
-
-    if (!res.ok) {
-      setMensajeEstudioIa({ tipo: "error", texto: res.error });
-      return;
-    }
-
-    setTieneEstudioIaApiKey(false);
-    setEstudioIaActivo(false);
-    setEstudioIaApiKey("");
-    setMensajeEstudioIa({
-      tipo: "ok",
-      texto: "Clave de Estudio IA eliminada de Supabase Vault.",
-    });
+    setClavePendienteEliminar("estudio");
   }
 
   const ocupado = guardando || probando || borrando;
@@ -632,25 +661,7 @@ export function FormularioAria({
   }
 
   async function alEliminarClavesMeta() {
-    setMensajeMeta(null);
-    setBorrandoMeta(true);
-    const res = await borrarClaveMetaMensajeriaAction(codigoNegocio, "todas");
-    setBorrandoMeta(false);
-
-    if (!res.ok) {
-      setMensajeMeta({ tipo: "error", texto: res.error });
-      return;
-    }
-
-    setTieneMetaPageToken(false);
-    setTieneMetaIgToken(false);
-    setTieneMetaAppSecret(false);
-    setMetaFbHabilitado(false);
-    setMetaIgHabilitado(false);
-    setMensajeMeta({
-      tipo: "ok",
-      texto: "Credenciales de Facebook e Instagram eliminadas de Supabase Vault.",
-    });
+    setClavePendienteEliminar("meta");
   }
 
   const vistaPreviaComentario = evaluarAutoRespuestaComentarioMeta({
@@ -2625,6 +2636,23 @@ export function FormularioAria({
         </div>
       </form>
     )}
+
+    <ModalConfirmarEliminacion
+      abierto={Boolean(clavePendienteEliminar)}
+      titulo={
+        clavePendienteEliminar === "aria"
+          ? "Eliminar Clave de Agente ARIA"
+          : clavePendienteEliminar === "estudio"
+            ? "Eliminar API Key de Estudio IA"
+            : "Eliminar Credenciales Meta (FB/IG)"
+      }
+      descripcion="Se eliminará definitivamente la credencial almacenada en Supabase Vault para este negocio."
+      codigoRegistro={codigoNegocio}
+      cargando={borrando || borrandoEstudioIa || borrandoMeta}
+      etiquetaBoton="Eliminar Clave"
+      onCancelar={() => setClavePendienteEliminar(null)}
+      onConfirmar={confirmarEliminarClaveVault}
+    />
     </div>
   );
 }

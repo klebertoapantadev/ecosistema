@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import Link from "next/link";
 import { coincideBusquedaOmnicanal } from "../omnicanal";
 import {
@@ -135,6 +136,8 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
   const [crmSemilla, setCrmSemilla] = useState<SemillaCrmContacto[]>([]);
   const [lineasWhatsapp, setLineasWhatsapp] = useState<LineaWhatsappConfig[]>([]);
   const [mensaje, setMensaje] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
+  const [contactoPendienteEliminar, setContactoPendienteEliminar] =
+    useState<ContactoDirectorioRegistro | null>(null);
 
   // Estado del asistente de extracción + Join/Merge
   const [lineaSeleccionadaId, setLineaSeleccionadaId] = useState<string>("");
@@ -2466,7 +2469,7 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
                   <button
                     type="button"
                     disabled={actualizandoId === r.id}
-                    onClick={() => void handleActualizarContacto(r, { eliminar: true })}
+                    onClick={() => setContactoPendienteEliminar(r)}
                     style={{
                       display: "inline-flex",
                       alignItems: "center",
@@ -2545,6 +2548,32 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
           onLineasActualizadas={(ls) => setLineasWhatsapp(ls)}
         />
       )}
+
+      <ModalConfirmarEliminacion
+        abierto={Boolean(contactoPendienteEliminar)}
+        titulo="Eliminar contacto del directorio"
+        descripcion="Esta acción eliminará permanentemente el contacto seleccionado del directorio."
+        codigoRegistro={contactoPendienteEliminar?.id}
+        etiquetaRegistro={
+          contactoPendienteEliminar
+            ? `${contactoPendienteEliminar.nombreConsolidado}${
+                contactoPendienteEliminar.telefonoE164
+                  ? ` (${contactoPendienteEliminar.telefonoE164})`
+                  : ""
+              }`
+            : undefined
+        }
+        ejecutando={Boolean(
+          contactoPendienteEliminar && actualizandoId === contactoPendienteEliminar.id
+        )}
+        onCancelar={() => setContactoPendienteEliminar(null)}
+        onConfirmar={async () => {
+          if (!contactoPendienteEliminar) return;
+          const objetivo = contactoPendienteEliminar;
+          await handleActualizarContacto(objetivo, { eliminar: true });
+          setContactoPendienteEliminar(null);
+        }}
+      />
     </div>
   );
 }

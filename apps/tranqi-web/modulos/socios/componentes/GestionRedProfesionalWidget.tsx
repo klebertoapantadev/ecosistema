@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { DataGrid, type ColumnaDataGrid } from "@eco/datagrid";
 import { ModalNotificacionPush } from "@eco/notificaciones";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import { huecosPorSemana, type Franja } from "@eco/agenda";
 import {
   listarRedProfesionalAbogadosAction,
@@ -138,6 +139,10 @@ export function GestionRedProfesionalWidget() {
 
   // Modal de Alta / Conversión / Edición de Socio Abogado
   const [modalAbierto, setModalAbierto] = useState(false);
+  const [especialidadPendienteEliminar, setEspecialidadPendienteEliminar] = useState<MateriaItem | null>(null);
+  const [eliminandoEspecialidadModal, setEliminandoEspecialidadModal] = useState(false);
+  const [abogadoPendienteEliminar, setAbogadoPendienteEliminar] = useState<AbogadoRedItem | null>(null);
+  const [eliminandoAbogadoModal, setEliminandoAbogadoModal] = useState(false);
   const [modoOrigenUsuario, setModoOrigenUsuario] = useState<"existente" | "nuevo">("existente");
   const [busquedaUsuario, setBusquedaUsuario] = useState("");
   const [usuariosEncontrados, setUsuariosEncontrados] = useState<UsuarioPlataformaItem[]>([]);
@@ -238,36 +243,33 @@ export function GestionRedProfesionalWidget() {
   };
 
   const handleEliminarEspecialidad = (mat: MateriaItem) => {
-    setModalConfirmacion({
-      abierto: true,
-      tipo: "advertencia",
-      titulo: "Eliminar Especialidad Legal",
-      mensaje: `¿Estás seguro de eliminar o desactivar la especialidad legal "${mat.mat_nombre}" del catálogo?\n\nSi existen expedientes históricos asociados, el sistema aplicará baja lógica para conservar la integridad referencial.`,
-      textoBoton: "Eliminar Especialidad",
-      textoCancelar: "Cancelar",
-      mostrarConfirmacion: true,
-      alAceptar: async () => {
-        cerrarModalConfirmacion();
-        setEliminandoEspecialidadId(mat.mat_id);
-        setMensaje(null);
-        try {
-          const res = await eliminarEspecialidadLegalAction(mat.mat_id);
-          if (!res.ok) {
-            setMensaje({ tipo: "error", texto: res.error });
-            return;
-          }
-          setMateriasCat((prev) => prev.filter((m) => m.mat_id !== mat.mat_id));
-          setMateriasSeleccionadas((prev) => prev.filter((id) => id !== mat.mat_id));
-          setMensaje({
-            tipo: "ok",
-            texto: `Especialidad legal "${mat.mat_nombre}" eliminada del catálogo.`,
-          });
-        } finally {
-          setEliminandoEspecialidadId(null);
-        }
-      },
-      alCancelar: cerrarModalConfirmacion,
-    });
+    setEspecialidadPendienteEliminar(mat);
+  };
+
+  const ejecutarEliminarEspecialidad = async () => {
+    if (!especialidadPendienteEliminar) return;
+    const mat = especialidadPendienteEliminar;
+    setEliminandoEspecialidadModal(true);
+    setEliminandoEspecialidadId(mat.mat_id);
+    setMensaje(null);
+    try {
+      const res = await eliminarEspecialidadLegalAction(mat.mat_id);
+      if (!res.ok) {
+        setMensaje({ tipo: "error", texto: res.error });
+        setEspecialidadPendienteEliminar(null);
+        return;
+      }
+      setMateriasCat((prev) => prev.filter((m) => m.mat_id !== mat.mat_id));
+      setMateriasSeleccionadas((prev) => prev.filter((id) => id !== mat.mat_id));
+      setMensaje({
+        tipo: "ok",
+        texto: `Especialidad legal "${mat.mat_nombre}" eliminada del catálogo.`,
+      });
+      setEspecialidadPendienteEliminar(null);
+    } finally {
+      setEliminandoEspecialidadId(null);
+      setEliminandoEspecialidadModal(false);
+    }
   };
 
   const cargarTodo = async () => {
@@ -585,37 +587,36 @@ export function GestionRedProfesionalWidget() {
       return;
     }
 
-    setModalConfirmacion({
-      abierto: true,
-      tipo: "advertencia",
-      titulo: "Confirmar Baja Lógica de Rol Abogado",
-      mensaje: `¿Confirmas dar de baja lógica el rol de Socio Abogado para "${abg.nombreCompleto}" (${abg.correo})?\n\n• Se verificó que tiene 0 casos activos asignados.\n• La baja es LÓGICA (no se eliminan sus registros históricos ni credenciales).\n• Quedará registrado en el Historial de Cambios de Rol y el usuario conservará su cuenta base de Cliente.`,
-      textoBoton: "Confirmar Baja de Rol",
-      textoCancelar: "Cancelar",
-      mostrarConfirmacion: true,
-      alAceptar: async () => {
-        cerrarModalConfirmacion();
-        const res = await eliminarAbogadoRedAction(abg.abg_id);
-        if (!res.ok) {
-          setModalConfirmacion({
-            abierto: true,
-            tipo: "error",
-            titulo: "No se pudo dar de baja el rol",
-            mensaje: res.error,
-            textoBoton: "Entendido",
-            mostrarConfirmacion: false,
-            alAceptar: cerrarModalConfirmacion,
-          });
-          return;
-        }
-        setMensaje({
-          tipo: "ok",
-          texto: `Baja lógica del rol de Socio Abogado aplicada a ${abg.nombreCompleto}. Cambio registrado en el historial.`,
+    setAbogadoPendienteEliminar(abg);
+  };
+
+  const ejecutarBajaAbogado = async () => {
+    if (!abogadoPendienteEliminar) return;
+    const abg = abogadoPendienteEliminar;
+    setEliminandoAbogadoModal(true);
+    try {
+      const res = await eliminarAbogadoRedAction(abg.abg_id);
+      setAbogadoPendienteEliminar(null);
+      if (!res.ok) {
+        setModalConfirmacion({
+          abierto: true,
+          tipo: "error",
+          titulo: "No se pudo dar de baja el rol",
+          mensaje: res.error,
+          textoBoton: "Entendido",
+          mostrarConfirmacion: false,
+          alAceptar: cerrarModalConfirmacion,
         });
-        await cargarTodo();
-      },
-      alCancelar: cerrarModalConfirmacion,
-    });
+        return;
+      }
+      setMensaje({
+        tipo: "ok",
+        texto: `Baja lógica del rol de Socio Abogado aplicada a ${abg.nombreCompleto}. Cambio registrado en el historial.`,
+      });
+      await cargarTodo();
+    } finally {
+      setEliminandoAbogadoModal(false);
+    }
   };
 
   const handlePurgarSolicitudes = () => {
@@ -3071,6 +3072,33 @@ export function GestionRedProfesionalWidget() {
         mostrarConfirmacion={modalConfirmacion.mostrarConfirmacion}
         alAceptar={modalConfirmacion.alAceptar}
         alCancelar={modalConfirmacion.alCancelar || cerrarModalConfirmacion}
+      />
+
+      <ModalConfirmarEliminacion
+        abierto={Boolean(especialidadPendienteEliminar)}
+        titulo="Eliminar Especialidad Legal"
+        descripcion="Si existen expedientes históricos asociados, el sistema aplicará baja lógica para conservar la integridad referencial."
+        codigoRegistro={especialidadPendienteEliminar?.mat_id}
+        etiquetaRegistro={especialidadPendienteEliminar?.mat_nombre}
+        ejecutando={eliminandoEspecialidadModal}
+        onCancelar={() => setEspecialidadPendienteEliminar(null)}
+        onConfirmar={() => void ejecutarEliminarEspecialidad()}
+      />
+
+      <ModalConfirmarEliminacion
+        abierto={Boolean(abogadoPendienteEliminar)}
+        titulo="Baja Lógica de Rol Abogado"
+        descripcion={
+          abogadoPendienteEliminar
+            ? `Se dará de baja lógica el rol de Socio Abogado para "${abogadoPendienteEliminar.nombreCompleto}" (${abogadoPendienteEliminar.correo}) conservando registros históricos y cuenta base.`
+            : "Confirmar baja lógica de rol."
+        }
+        codigoRegistro={abogadoPendienteEliminar?.abg_id}
+        etiquetaRegistro={abogadoPendienteEliminar?.nombreCompleto}
+        ejecutando={eliminandoAbogadoModal}
+        textoBotonConfirmar="Confirmar Baja"
+        onCancelar={() => setAbogadoPendienteEliminar(null)}
+        onConfirmar={() => void ejecutarBajaAbogado()}
       />
     </div>
   );

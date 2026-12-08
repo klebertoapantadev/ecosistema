@@ -1,5 +1,6 @@
 "use client";
 import { SelectConBuscador } from "@eco/datagrid";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -129,7 +130,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
   const [guardandoCanalKey, setGuardandoCanalKey] = useState<string | null>(null);
   const [guardandoActivoKey, setGuardandoActivoKey] = useState<string | null>(null);
   const [guardandoDestacadoKey, setGuardandoDestacadoKey] = useState<string | null>(null);
-  const [confirmarEliminarProdId, setConfirmarEliminarProdId] = useState<string | null>(null);
+  const [productoPendienteEliminar, setProductoPendienteEliminar] = useState<ProductoCatalogo | null>(null);
   const [eliminandoProdId, setEliminandoProdId] = useState<string | null>(null);
   const [mensajeErrorCanal, setMensajeErrorCanal] = useState<string | null>(null);
 
@@ -3038,60 +3039,21 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                           <button
                             type="button"
                             disabled={eliminandoProdId === p.pro_id}
-                            onClick={async (e) => {
+                            onClick={(e) => {
                               e.stopPropagation();
-                              if (confirmarEliminarProdId !== p.pro_id) {
-                                setConfirmarEliminarProdId(p.pro_id);
-                                return;
-                              }
-                              setConfirmarEliminarProdId(null);
-                              setEliminandoProdId(p.pro_id);
-                              setMensajeErrorCanal(null);
-                              try {
-                                const res = await eliminarProductoAction(p.pro_id, negocio);
-                                if (res.ok) {
-                                  setProductos((prev) =>
-                                    prev.filter((item) => item.pro_id !== p.pro_id)
-                                  );
-                                } else {
-                                  setMensajeErrorCanal(
-                                    res.error || "No se pudo eliminar definitivamente el producto."
-                                  );
-                                }
-                              } catch (err) {
-                                setMensajeErrorCanal(
-                                  err instanceof Error
-                                    ? err.message
-                                    : "Error al eliminar el producto."
-                                );
-                              } finally {
-                                setEliminandoProdId(null);
-                              }
+                              setProductoPendienteEliminar(p);
                             }}
-                            title={
-                              confirmarEliminarProdId === p.pro_id
-                                ? "Confirmar eliminación definitiva de este arreglo vendido"
-                                : "Eliminar definitivamente este arreglo de entrega inmediata vendido"
-                            }
-                            aria-label={
-                              confirmarEliminarProdId === p.pro_id
-                                ? "Confirmar eliminar"
-                                : "Eliminar definitivo"
-                            }
+                            title="Eliminar definitivamente este arreglo de entrega inmediata vendido"
+                            aria-label="Eliminar definitivo"
                             style={{
                               display: "inline-flex",
                               alignItems: "center",
                               gap: "4px",
                               padding: "3px 8px",
                               borderRadius: "6px",
-                              border:
-                                confirmarEliminarProdId === p.pro_id
-                                  ? "none"
-                                  : "1px solid var(--cb-e5caca, #E5CACA)",
-                              background:
-                                confirmarEliminarProdId === p.pro_id ? "#8A2E2E" : "var(--cf-ffffff, #FFFFFF)",
-                              color:
-                                confirmarEliminarProdId === p.pro_id ? "#FFFFFF" : "var(--ct-8a2e2e, #8A2E2E)",
+                              border: "1px solid var(--cb-e5caca, #E5CACA)",
+                              background: "var(--cf-ffffff, #FFFFFF)",
+                              color: "var(--ct-8a2e2e, #8A2E2E)",
                               fontSize: "0.7rem",
                               fontWeight: 800,
                               cursor: eliminandoProdId === p.pro_id ? "wait" : "pointer",
@@ -3100,11 +3062,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                           >
                             <Trash2 size={11} />
                             <span>
-                              {eliminandoProdId === p.pro_id
-                                ? "Eliminando..."
-                                : confirmarEliminarProdId === p.pro_id
-                                  ? "Confirmar"
-                                  : "Eliminar"}
+                              {eliminandoProdId === p.pro_id ? "Eliminando..." : "Eliminar"}
                             </span>
                           </button>
                         )}
@@ -4428,6 +4386,35 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
         categorias={categoriasLista}
         onCerrar={() => setModalMasivoAbierto(false)}
         onCatalogoActualizado={cargarDatos}
+      />
+
+      <ModalConfirmarEliminacion
+        abierto={Boolean(productoPendienteEliminar)}
+        titulo="Eliminar arreglo definitivamente"
+        descripcion="Se eliminará permanentemente este arreglo vendido del catálogo."
+        codigoRegistro={productoPendienteEliminar?.pro_id}
+        etiquetaRegistro={productoPendienteEliminar?.pro_nombre}
+        ejecutando={Boolean(productoPendienteEliminar && eliminandoProdId === productoPendienteEliminar.pro_id)}
+        onCancelar={() => setProductoPendienteEliminar(null)}
+        onConfirmar={async () => {
+          if (!productoPendienteEliminar) return;
+          const p = productoPendienteEliminar;
+          setEliminandoProdId(p.pro_id);
+          setMensajeErrorCanal(null);
+          try {
+            const res = await eliminarProductoAction(p.pro_id, negocio);
+            if (res.ok) {
+              setProductos((prev) => prev.filter((item) => item.pro_id !== p.pro_id));
+              setProductoPendienteEliminar(null);
+            } else {
+              setMensajeErrorCanal(res.error || "No se pudo eliminar definitivamente el producto.");
+            }
+          } catch (err) {
+            setMensajeErrorCanal(err instanceof Error ? err.message : "Error al eliminar el producto.");
+          } finally {
+            setEliminandoProdId(null);
+          }
+        }}
       />
     </div>
   );

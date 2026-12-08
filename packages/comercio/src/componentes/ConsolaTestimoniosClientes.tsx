@@ -2,6 +2,7 @@
 import { SelectConBuscador } from "@eco/datagrid";
 
 import React, { useState, useEffect, useRef } from 'react';
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import {
   MessageSquareHeart,
   Plus,
@@ -63,6 +64,8 @@ export function ConsolaTestimoniosClientes({
   // Subida de imagen
   const [subiendoFoto, setSubiendoFoto] = useState(false);
   const inputFotoRef = useRef<HTMLInputElement>(null);
+  const [testimonioPendienteEliminar, setTestimonioPendienteEliminar] = useState<{ id: string; nombre: string } | null>(null);
+  const [eliminandoTestimonio, setEliminandoTestimonio] = useState(false);
 
   // Enlace del álbum
   const [enlaceAlbum, setEnlaceAlbum] = useState(enlaceAlbumGoogleDefecto);
@@ -182,13 +185,19 @@ export function ConsolaTestimoniosClientes({
     }
   };
 
-  const handleEliminar = async (id: string, nombre: string) => {
-    if (!window.confirm(`¿Estás seguro de eliminar el testimonio de "${nombre}"?`)) return;
+  const handleEliminar = (id: string, nombre: string) => {
+    setTestimonioPendienteEliminar({ id, nombre });
+  };
 
+  const ejecutarEliminarTestimonio = async () => {
+    if (!testimonioPendienteEliminar) return;
+    const { id } = testimonioPendienteEliminar;
+    setEliminandoTestimonio(true);
     try {
       const res = await eliminarTestimonioAction(id, negocio);
       if (res.ok) {
         setTestimonios((prev) => prev.filter((t) => t.tes_id !== id));
+        setTestimonioPendienteEliminar(null);
         setMensajeExito('Testimonio eliminado.');
         setTimeout(() => setMensajeExito(null), 3000);
       } else {
@@ -196,6 +205,8 @@ export function ConsolaTestimoniosClientes({
       }
     } catch (e: any) {
       setMensajeError(e.message || 'Error al eliminar.');
+    } finally {
+      setEliminandoTestimonio(false);
     }
   };
 
@@ -954,6 +965,17 @@ export function ConsolaTestimoniosClientes({
           </div>
         </div>
       )}
+
+      <ModalConfirmarEliminacion
+        abierto={Boolean(testimonioPendienteEliminar)}
+        titulo="Eliminar testimonio"
+        descripcion="Se eliminará permanentemente el testimonio seleccionado."
+        codigoRegistro={testimonioPendienteEliminar?.id}
+        etiquetaRegistro={testimonioPendienteEliminar?.nombre}
+        ejecutando={eliminandoTestimonio}
+        onCancelar={() => setTestimonioPendienteEliminar(null)}
+        onConfirmar={() => void ejecutarEliminarTestimonio()}
+      />
     </div>
   );
 }

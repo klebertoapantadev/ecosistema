@@ -648,7 +648,8 @@ export const COORDENADAS_FIJAS_EXEQUIALES = {
 
 export const COORDINADORES_IESS_DEFECTO = [
   "Exequiales IESS",
-  "Cristian Montaluisa",
+  "Cristian Montaluiza",
+  "Cristina",
 ] as const;
 
 export const OPCIONES_DESCRIPCION_SERVICIO_EXEQUIALES = [
@@ -2478,7 +2479,7 @@ export function esResponsableEntregaPendiente(nombre?: string | null): boolean {
 
 /**
  * Indica si una entrega registrada tiene datos pendientes de completar por un administrador
- * (nombre del fallecido/destinatario y/o responsable de entrega).
+ * (nombre del fallecido/destinatario). El responsable de entrega es opcional.
  */
 export function entregaTieneDatosPendientes(
   entrega: Pick<
@@ -2486,10 +2487,7 @@ export function entregaTieneDatosPendientes(
     "tipoOrigen" | "fallecidoDestinatario" | "entregadorNombre"
   >
 ): boolean {
-  return (
-    esNombreFallecidoPendiente(entrega.fallecidoDestinatario) ||
-    esResponsableEntregaPendiente(entrega.entregadorNombre)
-  );
+  return esNombreFallecidoPendiente(entrega.fallecidoDestinatario);
 }
 
 export interface ItemEntregaMismoDiaSala {
@@ -2725,9 +2723,6 @@ export function validarRequisitosConfirmacionExequial(
   }
   if (esNombreFallecidoPendiente(entrega.fallecidoDestinatario)) {
     faltantes.push("Nombre del fallecido");
-  }
-  if (esResponsableEntregaPendiente(entrega.entregadorNombre)) {
-    faltantes.push("Responsable de entrega");
   }
   return {
     listaParaConfirmar: faltantes.length === 0,

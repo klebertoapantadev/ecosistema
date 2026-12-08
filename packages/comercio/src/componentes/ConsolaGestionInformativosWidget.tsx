@@ -2,6 +2,7 @@
 import { SelectConBuscador } from "@eco/datagrid";
 
 import React, { useState, useEffect, useMemo } from "react";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import {
   Megaphone,
   Award,
@@ -87,6 +88,8 @@ export function ConsolaGestionInformativosWidget({ negocio = "tranqi", esAdmin =
   // Modal Crear / Editar
   const [modalAbierto, setModalAbierto] = useState(false);
   const [campanaEditar, setCampanaEditar] = useState<CampanaInformativa | null>(null);
+  const [campanaPendienteEliminar, setCampanaPendienteEliminar] = useState<{ id: string; tit: string } | null>(null);
+  const [eliminandoCampana, setEliminandoCampana] = useState(false);
 
   // Formulario State
   const [titulo, setTitulo] = useState("");
@@ -329,32 +332,43 @@ export function ConsolaGestionInformativosWidget({ negocio = "tranqi", esAdmin =
     await alternarActivoCampanaAction(negocioNorm, id, !actual);
   };
 
-  const handleEliminar = async (id: string, tit: string) => {
-    if (!confirm(`¿Eliminar definitivamente la campaña "${tit}"?`)) return;
-    const target = campanas.find((c) => c.inf_id === id || c.inf_slug === id);
-    const targetSlug = target?.inf_slug;
-    const targetTit = target?.inf_titulo || tit;
-    guardarEliminadoLocal(id, targetSlug, targetTit);
-    const eliminados = getEliminadosLocal();
+  const handleEliminar = (id: string, tit: string) => {
+    setCampanaPendienteEliminar({ id, tit });
+  };
 
-    setCampanas((prev) => {
-      const actualizados = prev.filter(
-        (c) =>
-          c.inf_id !== id &&
-          c.inf_slug !== id &&
-          !eliminados.has(c.inf_id) &&
-          !eliminados.has(c.inf_slug) &&
-          (!c.inf_titulo || !eliminados.has(c.inf_titulo))
-      );
-      if (typeof window !== "undefined") {
-        localStorage.setItem(CACHE_KEY, JSON.stringify(actualizados));
+  const ejecutarEliminarCampana = async () => {
+    if (!campanaPendienteEliminar) return;
+    const { id, tit } = campanaPendienteEliminar;
+    setEliminandoCampana(true);
+    try {
+      const target = campanas.find((c) => c.inf_id === id || c.inf_slug === id);
+      const targetSlug = target?.inf_slug;
+      const targetTit = target?.inf_titulo || tit;
+      guardarEliminadoLocal(id, targetSlug, targetTit);
+      const eliminados = getEliminadosLocal();
+
+      setCampanas((prev) => {
+        const actualizados = prev.filter(
+          (c) =>
+            c.inf_id !== id &&
+            c.inf_slug !== id &&
+            !eliminados.has(c.inf_id) &&
+            !eliminados.has(c.inf_slug) &&
+            (!c.inf_titulo || !eliminados.has(c.inf_titulo))
+        );
+        if (typeof window !== "undefined") {
+          localStorage.setItem(CACHE_KEY, JSON.stringify(actualizados));
+        }
+        return actualizados;
+      });
+
+      const res = await eliminarCampanaInformativaAction(negocioNorm, id, targetSlug, targetTit);
+      if (!res.ok) {
+        console.warn("Aviso al eliminar en servidor:", res.error);
       }
-      return actualizados;
-    });
-
-    const res = await eliminarCampanaInformativaAction(negocioNorm, id, targetSlug, targetTit);
-    if (!res.ok) {
-      console.warn("Aviso al eliminar en servidor:", res.error);
+      setCampanaPendienteEliminar(null);
+    } finally {
+      setEliminandoCampana(false);
     }
   };
 
@@ -1393,6 +1407,17 @@ export function ConsolaGestionInformativosWidget({ negocio = "tranqi", esAdmin =
           negocio={negocio}
         />
       )}
+
+      <ModalConfirmarEliminacion
+        abierto={Boolean(campanaPendienteEliminar)}
+        titulo="Eliminar campaña informativa"
+        descripcion="Esta acción eliminará definitivamente la campaña informativa seleccionada."
+        codigoRegistro={campanaPendienteEliminar?.id}
+        etiquetaRegistro={campanaPendienteEliminar?.tit}
+        ejecutando={eliminandoCampana}
+        onCancelar={() => setCampanaPendienteEliminar(null)}
+        onConfirmar={() => void ejecutarEliminarCampana()}
+      />
     </div>
   );
 }

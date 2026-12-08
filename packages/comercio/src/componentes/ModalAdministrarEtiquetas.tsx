@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import { Check, Loader2, Pencil, Plus, Tag, Trash2, X } from "lucide-react";
 import {
   eliminarEtiquetaOmnicanalAction,
@@ -42,6 +43,7 @@ export function ModalAdministrarEtiquetas({
   const [color, setColor] = useState<string>(PALETA_ETIQUETAS[0]!);
   const [guardando, setGuardando] = useState<boolean>(false);
   const [eliminandoId, setEliminandoId] = useState<string | null>(null);
+  const [etiquetaPendienteEliminar, setEtiquetaPendienteEliminar] = useState<EtiquetaOmnicanal | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!abierto) return null;
@@ -86,7 +88,13 @@ export function ModalAdministrarEtiquetas({
     onActualizado();
   };
 
-  const handleEliminar = async (id: string) => {
+  const handleEliminar = (etiqueta: EtiquetaOmnicanal) => {
+    setEtiquetaPendienteEliminar(etiqueta);
+  };
+
+  const ejecutarEliminarEtiqueta = async () => {
+    if (!etiquetaPendienteEliminar) return;
+    const id = etiquetaPendienteEliminar.id;
     setEliminandoId(id);
     setErrorMsg(null);
     const res = await eliminarEtiquetaOmnicanalAction(negocio, id);
@@ -96,6 +104,7 @@ export function ModalAdministrarEtiquetas({
       return;
     }
     if (editandoId === id) limpiarFormulario();
+    setEtiquetaPendienteEliminar(null);
     onActualizado();
   };
 
@@ -367,7 +376,7 @@ export function ModalAdministrarEtiquetas({
                   <button
                     type="button"
                     disabled={eliminandoId === etq.id}
-                    onClick={() => void handleEliminar(etq.id)}
+                    onClick={() => handleEliminar(etq)}
                     title={`Eliminar etiqueta ${etq.nombre}`}
                     aria-label={`Eliminar ${etq.nombre}`}
                     style={{
@@ -389,6 +398,17 @@ export function ModalAdministrarEtiquetas({
           )}
         </div>
       </div>
+
+      <ModalConfirmarEliminacion
+        abierto={Boolean(etiquetaPendienteEliminar)}
+        titulo="Eliminar etiqueta"
+        descripcion="Se eliminará permanentemente esta etiqueta de chats y clientes."
+        codigoRegistro={etiquetaPendienteEliminar?.id}
+        etiquetaRegistro={etiquetaPendienteEliminar?.nombre}
+        ejecutando={Boolean(etiquetaPendienteEliminar && eliminandoId === etiquetaPendienteEliminar.id)}
+        onCancelar={() => setEtiquetaPendienteEliminar(null)}
+        onConfirmar={() => void ejecutarEliminarEtiqueta()}
+      />
     </div>
   );
 }

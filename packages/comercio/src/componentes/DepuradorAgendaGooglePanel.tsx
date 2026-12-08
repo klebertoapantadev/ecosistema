@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import { exportarHojasAExcel, leerHojasDesdeExcelBuffer } from "@eco/datagrid";
 import {
   AlertTriangle,
@@ -306,6 +307,14 @@ export function DepuradorAgendaGooglePanel({
   const [checkpointApp, setCheckpointApp] = useState<CheckpointSyncApp | null>(null);
   const [modalSync, setModalSync] = useState<EstadoModalSync | null>(null);
   const [ahoraMs, setAhoraMs] = useState<number>(() => Date.now());
+  const [conexionPendienteDesconectar, setConexionPendienteDesconectar] =
+    useState<ConexionGoogleContactsInfo | null>(null);
+  const [desconectandoGoogle, setDesconectandoGoogle] = useState<boolean>(false);
+  const [lotePapeleraPendiente, setLotePapeleraPendiente] = useState<{
+    operaciones: OperacionEscrituraGoogleContacts[];
+    gruposNecesarios: string[];
+    totalDups: number;
+  } | null>(null);
 
   const inputArchivoRef = useRef<HTMLInputElement>(null);
   const resultadosRef = useRef<HTMLDivElement>(null);
@@ -559,21 +568,27 @@ export function DepuradorAgendaGooglePanel({
     await cargarEstadoGoogle();
   };
 
-  const handleDesconectarGoogle = async (con: ConexionGoogleContactsInfo) => {
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(`¿Desconectar la cuenta Google ${con.correoGoogle}?`)
-    ) {
-      return;
+  const handleDesconectarGoogle = (con: ConexionGoogleContactsInfo) => {
+    setConexionPendienteDesconectar(con);
+  };
+
+  const ejecutarDesconectarGoogle = async () => {
+    if (!conexionPendienteDesconectar) return;
+    const con = conexionPendienteDesconectar;
+    setDesconectandoGoogle(true);
+    try {
+      const res = await desconectarGoogleContactsAction({ negocio: negNorm, conexionId: con.id });
+      if (!res.ok) {
+        setMensaje({ tipo: "error", texto: res.error });
+        return;
+      }
+      if (conexionActivaId === con.id) setConexionActivaId(null);
+      setConexionPendienteDesconectar(null);
+      setMensaje({ tipo: "ok", texto: `Cuenta ${con.correoGoogle} desconectada.` });
+      await cargarEstadoGoogle();
+    } finally {
+      setDesconectandoGoogle(false);
     }
-    const res = await desconectarGoogleContactsAction({ negocio: negNorm, conexionId: con.id });
-    if (!res.ok) {
-      setMensaje({ tipo: "error", texto: res.error });
-      return;
-    }
-    if (conexionActivaId === con.id) setConexionActivaId(null);
-    setMensaje({ tipo: "ok", texto: `Cuenta ${con.correoGoogle} desconectada.` });
-    await cargarEstadoGoogle();
   };
 
   const handleLeerDesdeGoogle = async (con: ConexionGoogleContactsInfo) => {
@@ -1538,6 +1553,15 @@ export function DepuradorAgendaGooglePanel({
       (o) => o.tipo === "ELIMINAR_DUPLICADO" || o.tipo === "ETIQUETAR_DUPLICADO"
     ).length;
 
+    if (modoDuplicadosGoogle === "PAPELERA" && totalDups > 0) {
+      setLotePapeleraPendiente({
+        operaciones,
+        gruposNecesarios: Array.from(gruposNecesarios),
+        totalDups,
+      });
+      return;
+    }
+
     const okConfirm =
       typeof window === "undefined" ||
       window.confirm(
@@ -1546,14 +1570,20 @@ export function DepuradorAgendaGooglePanel({
           (totalSoloEtiqueta > 0
             ? `• ${totalSoloEtiqueta} fichas solo etiqueta (sin tocar nombre/teléfono)\n`
             : "") +
-          `• ${totalDups} duplicados ${
-            modoDuplicadosGoogle === "PAPELERA"
-              ? "movidos a la Papelera de Google (recuperables 30 días)"
-              : "etiquetados como «Duplicado - Revisar» (sin borrar nada)"
-          }\n\n` +
+          `• ${totalDups} duplicados etiquetados como «Duplicado - Revisar» (sin borrar nada)\n\n` +
           `Primero se descargará automáticamente un respaldo .vcf de seguridad. Si se pausa o cambias de app, podrás reanudar exactamente donde quedó. ¿Continuar?`
       );
     if (!okConfirm) return;
+
+    await ejecutarAplicarEnGoogleContacts(operaciones, Array.from(gruposNecesarios));
+  };
+
+  const ejecutarAplicarEnGoogleContacts = async (
+    operaciones: OperacionEscrituraGoogleContacts[],
+    gruposNecesariosList: string[]
+  ) => {
+    if (!conexionActivaId) return;
+    const gruposNecesarios = new Set(gruposNecesariosList);
 
     // 1. Respaldo .vcf automático obligatorio antes de modificar Google Contacts
     const backupFichas = depurarAgenda2D(fichasCrudas, {
@@ -3515,6 +3545,45 @@ export function DepuradorAgendaGooglePanel({
           </div>
         </div>
       )}
+
+      <ModalConfirmarEliminacion
+        abierto={Boolean(conexionPendienteDesconectar)}
+        titulo="Desconectar cuenta Google"
+        descripcion="Se eliminará el vínculo OAuth con esta cuenta de Google Contacts."
+        codigoRegistro={conexionPendienteDesconectar?.id}
+        etiquetaRegistro={conexionPendienteDesconectar?.correoGoogle}
+        ejecutando={desconectandoGoogle}
+        textoBotonConfirmar="Desconectar"
+        onCancelar={() => setConexionPendienteDesconectar(null)}
+        onConfirmar={() => void ejecutarDesconectarGoogle()}
+      />
+
+      <ModalConfirmarEliminacion
+        abierto={Boolean(lotePapeleraPendiente)}
+        titulo="Enviar duplicados a Papelera de Google"
+        descripcion={
+          lotePapeleraPendiente
+            ? `Se enviarán ${lotePapeleraPendiente.totalDups} contacto(s) duplicado(s) a la Papelera de Google Contacts (recuperables 30 días) junto con ${lotePapeleraPendiente.operaciones.length} operación(es) totales. Se descargará un respaldo .vcf previo.`
+            : ""
+        }
+        etiquetaRegistro={
+          lotePapeleraPendiente
+            ? `${lotePapeleraPendiente.totalDups} duplicados a Papelera`
+            : undefined
+        }
+        ejecutando={aplicandoGoogle}
+        textoBotonConfirmar="Aplicar y enviar a Papelera"
+        onCancelar={() => setLotePapeleraPendiente(null)}
+        onConfirmar={async () => {
+          if (!lotePapeleraPendiente) return;
+          const payload = lotePapeleraPendiente;
+          setLotePapeleraPendiente(null);
+          await ejecutarAplicarEnGoogleContacts(
+            payload.operaciones,
+            payload.gruposNecesarios
+          );
+        }}
+      />
     </div>
   );
 }

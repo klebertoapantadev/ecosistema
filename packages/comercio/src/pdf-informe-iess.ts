@@ -1,6 +1,8 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import {
   UBICACION_FIJA_EXEQUIALES,
+  esResponsableEntregaPendiente,
+  normalizarImagenesEvidenciaEntrega,
   type DatosProveedorInformeIess,
   type RegistroEntregaEvidencia,
 } from "./operaciones-taller";
@@ -75,7 +77,15 @@ async function cargarImagenParaPdf(
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       }
     } else {
-      const res = await fetch(fuente);
+      let urlFinal = fuente.trim();
+      if (urlFinal.startsWith("/") && typeof window === "undefined") {
+        const baseSitio = (
+          process.env.NEXT_PUBLIC_SITE_URL ||
+          (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "https://tinkay-web.vercel.app")
+        ).replace(/\/+$/, "");
+        urlFinal = `${baseSitio}${urlFinal}`;
+      }
+      const res = await fetch(urlFinal);
       if (!res.ok) return null;
       mime = (res.headers.get("content-type") || "").toLowerCase();
       const ab = await res.arrayBuffer();
@@ -472,9 +482,16 @@ export async function generarPdfInformeQuincenalIess(
     const altoCajaFotos = 152;
     const baseFotosY = y - altoCajaFotos;
 
+    const imgsNorm = normalizarImagenesEvidenciaEntrega(entrega);
+    const primeraImagen = entrega.fotoUrl || imgsNorm[0]?.url || null;
+    const segundaImagen =
+      entrega.mapaUrl ||
+      imgsNorm.find((x) => x.url && x.url !== primeraImagen)?.url ||
+      null;
+
     const [imgFoto, imgMapa] = await Promise.all([
-      cargarImagenParaPdf(pdfDoc, entrega.fotoUrl),
-      cargarImagenParaPdf(pdfDoc, entrega.mapaUrl),
+      cargarImagenParaPdf(pdfDoc, primeraImagen),
+      cargarImagenParaPdf(pdfDoc, segundaImagen),
     ]);
 
     if (imgFoto) {
@@ -553,21 +570,29 @@ export async function generarPdfInformeQuincenalIess(
           color: rgb(0.8, 0.86, 0.92),
         });
       }
-      page.drawText(limpiarWinAnsi(`Entrega: ${entrega.entregadorNombre}`).slice(0, 22), {
-        x: 378,
-        y: baseFotosY + 24,
-        size: 7.5,
-        font: fontRegular,
-        color: rgb(0.85, 0.9, 0.95),
-      });
+      if (!esResponsableEntregaPendiente(entrega.entregadorNombre)) {
+        page.drawText(limpiarWinAnsi(`Entrega: ${entrega.entregadorNombre}`).slice(0, 22), {
+          x: 378,
+          y: baseFotosY + 24,
+          size: 7.5,
+          font: fontRegular,
+          color: rgb(0.85, 0.9, 0.95),
+        });
+      }
     }
 
     y = baseFotosY - 18;
 
+    const respGpsTxt = esResponsableEntregaPendiente(entrega.entregadorNombre)
+      ? ""
+      : ` - Entregado por: ${entrega.entregadorNombre}`;
     const textoGpsLinea =
       entrega.latitud != null && entrega.longitud != null
-        ? `Lat ${Number(entrega.latitud).toFixed(6)}, Lng ${Number(entrega.longitud).toFixed(6)} - Entregado por: ${entrega.entregadorNombre} (maps.google.com/?q=${Number(entrega.latitud).toFixed(6)},${Number(entrega.longitud).toFixed(6)})`
-        : entrega.direccionGps || `Registrado por: ${entrega.entregadorNombre}`;
+        ? `Lat ${Number(entrega.latitud).toFixed(6)}, Lng ${Number(entrega.longitud).toFixed(6)}${respGpsTxt} (maps.google.com/?q=${Number(entrega.latitud).toFixed(6)},${Number(entrega.longitud).toFixed(6)})`
+        : entrega.direccionGps ||
+          (esResponsableEntregaPendiente(entrega.entregadorNombre)
+            ? UBICACION_FIJA_EXEQUIALES
+            : `Registrado por: ${entrega.entregadorNombre}`);
 
     page.drawText("Ubicacion en tiempo real con GPS (en caso de transportistas):", {
       x: 65,

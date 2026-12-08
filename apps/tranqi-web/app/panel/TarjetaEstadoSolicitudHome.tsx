@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import { useRouter } from "next/navigation";
 import { Edit3, RotateCcw, Trash2, AlertTriangle, CheckCircle2, ShieldAlert } from "lucide-react";
 import { eliminarSolicitudSocioPropiaAction, reiniciarSolicitudSocioPropiaAction } from "../../modulos/socios/acciones";
@@ -18,6 +19,7 @@ export function TarjetaEstadoSolicitudHome({ solicitud }: Props) {
   const fecha = fechaStr ? new Date(String(fechaStr)).toLocaleDateString("es-EC") : null;
 
   const [modalConfirmar, setModalConfirmar] = useState<"eliminar" | "reiniciar" | null>(null);
+  const [textoConfirmarEliminar, setTextoConfirmarEliminar] = useState("");
   const [procesando, setProcesando] = useState(false);
   const [mensajeExito, setMensajeExito] = useState<string | null>(null);
   const [errorAccion, setErrorAccion] = useState<string | null>(null);
@@ -263,7 +265,10 @@ export function TarjetaEstadoSolicitudHome({ solicitud }: Props) {
 
               <button
                 type="button"
-                onClick={() => setModalConfirmar("eliminar")}
+                onClick={() => {
+                  setTextoConfirmarEliminar("");
+                  setModalConfirmar("eliminar");
+                }}
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
@@ -339,10 +344,48 @@ export function TarjetaEstadoSolicitudHome({ solicitud }: Props) {
                 : "Se limpiarán los datos y archivos cargados previamente para que puedas comenzar el formulario completamente limpio."}
             </p>
 
+            {modalConfirmar === "eliminar" && (
+              <div style={{ marginBottom: "16px", textAlign: "left" }}>
+                <label
+                  htmlFor="confirm-eliminar-solicitud-home"
+                  style={{
+                    display: "block",
+                    fontSize: "0.78rem",
+                    fontWeight: 700,
+                    color: "var(--ct-111111, #111)",
+                    marginBottom: "6px",
+                  }}
+                >
+                  Escribe <strong>Eliminar</strong>{solicitudId ? ` o ${solicitudId}` : ""} para confirmar
+                </label>
+                <input
+                  id="confirm-eliminar-solicitud-home"
+                  type="text"
+                  value={textoConfirmarEliminar}
+                  onChange={(e) => setTextoConfirmarEliminar(e.target.value)}
+                  placeholder="Escribe Eliminar"
+                  disabled={procesando}
+                  autoFocus
+                  style={{
+                    width: "100%",
+                    boxSizing: "border-box",
+                    padding: "9px 12px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--cb-cbd5e1, #CBD5E1)",
+                    fontSize: "0.85rem",
+                    outline: "none",
+                  }}
+                />
+              </div>
+            )}
+
             <div style={{ display: "flex", gap: "10px", justifyContent: "center" }}>
               <button
                 type="button"
-                onClick={() => setModalConfirmar(null)}
+                onClick={() => {
+                  setTextoConfirmarEliminar("");
+                  setModalConfirmar(null);
+                }}
                 disabled={procesando}
                 style={{
                   flex: 1,
@@ -362,7 +405,11 @@ export function TarjetaEstadoSolicitudHome({ solicitud }: Props) {
               <button
                 type="button"
                 onClick={modalConfirmar === "eliminar" ? manejarEliminar : manejarReiniciar}
-                disabled={procesando}
+                disabled={
+                  procesando ||
+                  (modalConfirmar === "eliminar" &&
+                    !validarTextoConfirmacionEliminacion(textoConfirmarEliminar, solicitudId))
+                }
                 style={{
                   flex: 1,
                   padding: "10px 16px",
@@ -372,7 +419,18 @@ export function TarjetaEstadoSolicitudHome({ solicitud }: Props) {
                   borderRadius: "8px",
                   fontSize: "0.88rem",
                   fontWeight: 700,
-                  cursor: "pointer",
+                  cursor:
+                    procesando ||
+                    (modalConfirmar === "eliminar" &&
+                      !validarTextoConfirmacionEliminacion(textoConfirmarEliminar, solicitudId))
+                      ? "not-allowed"
+                      : "pointer",
+                  opacity:
+                    procesando ||
+                    (modalConfirmar === "eliminar" &&
+                      !validarTextoConfirmacionEliminacion(textoConfirmarEliminar, solicitudId))
+                      ? 0.55
+                      : 1,
                 }}
               >
                 {procesando ? "Procesando..." : modalConfirmar === "eliminar" ? "Sí, Eliminar" : "Sí, Reiniciar"}

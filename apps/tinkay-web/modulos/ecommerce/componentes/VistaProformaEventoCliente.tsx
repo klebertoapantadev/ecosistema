@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { ModalConfirmarEliminacion } from '@eco/primitivas';
 import {
   BotonPagoPlux,
   confirmarOrdenTransferenciaProformaAction,
@@ -141,6 +142,9 @@ export function VistaProformaEventoCliente({
   } | null>(null);
   const [proformasEliminadasTodas, setProformasEliminadasTodas] = useState(false);
   const [editandoProforma, setEditandoProforma] = useState(false);
+  const [modoEliminarPendiente, setModoEliminarPendiente] = useState<'UNA' | 'OTRAS' | 'TODAS' | null>(
+    null
+  );
 
   const seleccionarVariacion = (v: ProformaEventoPublica) => {
     setIdSeleccionado(v.id);
@@ -169,17 +173,12 @@ export function VistaProformaEventoCliente({
 
   const handleEliminarVariaciones = async (modo: 'UNA' | 'OTRAS' | 'TODAS') => {
     if (bloqueadaPorPagoGrupo) return;
+    setModoEliminarPendiente(modo);
+  };
 
-    const mensajeConfirm =
-      modo === 'TODAS'
-        ? '¿Deseas eliminar todas las variaciones y anular esta proforma por completo? Esta acción solo puede hacerse antes de confirmar el pedido o pago.'
-        : modo === 'OTRAS'
-        ? `¿Deseas eliminar todas las demás variaciones no aceptadas y quedarte únicamente con ${proformaActiva.codigoProforma}?`
-        : `¿Deseas descartar y eliminar la variación ${proformaActiva.codigoProforma}?`;
-
-    if (typeof window !== 'undefined' && !window.confirm(mensajeConfirm)) {
-      return;
-    }
+  const confirmarEliminarVariacionesModal = async () => {
+    if (!modoEliminarPendiente || bloqueadaPorPagoGrupo) return;
+    const modo = modoEliminarPendiente;
 
     setProcesandoAccion(true);
     setMensajeFeedback(null);
@@ -189,6 +188,7 @@ export function VistaProformaEventoCliente({
       proformaObjetivoId: proformaActiva.id,
     });
     setProcesandoAccion(false);
+    setModoEliminarPendiente(null);
 
     if (!res.ok) {
       setMensajeFeedback({ tipo: 'error', texto: res.error });
@@ -1884,6 +1884,28 @@ export function VistaProformaEventoCliente({
           }}
         />
       )}
+
+      <ModalConfirmarEliminacion
+        abierto={Boolean(modoEliminarPendiente)}
+        titulo={
+          modoEliminarPendiente === 'TODAS'
+            ? 'Anular y eliminar proforma'
+            : modoEliminarPendiente === 'OTRAS'
+              ? 'Eliminar otras variaciones'
+              : `Eliminar variación ${proformaActiva.codigoProforma}`
+        }
+        descripcion={
+          modoEliminarPendiente === 'TODAS'
+            ? 'Se eliminarán todas las variaciones y se anulará esta proforma por completo (solo disponible antes de confirmar pago).'
+            : modoEliminarPendiente === 'OTRAS'
+              ? `Se eliminarán todas las demás variaciones no aceptadas y conservarás únicamente ${proformaActiva.codigoProforma}.`
+              : `Se descartará y eliminará la variación ${proformaActiva.codigoProforma}.`
+        }
+        codigoRegistro={proformaActiva.codigoProforma}
+        cargando={procesandoAccion}
+        onCancelar={() => setModoEliminarPendiente(null)}
+        onConfirmar={confirmarEliminarVariacionesModal}
+      />
     </div>
   );
 }

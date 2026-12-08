@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import {
   Check,
   Copy,
@@ -67,6 +68,7 @@ export function FormularioMarketingMeta({ negocio, inicial = null }: PropsFormul
 
   const [guardando, iniciarGuardado] = useTransition();
   const [probando, iniciarPrueba] = useTransition();
+  const [confirmarBorrarToken, setConfirmarBorrarToken] = useState(false);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -176,9 +178,14 @@ export function FormularioMarketingMeta({ negocio, inicial = null }: PropsFormul
   }
 
   function manejarBorrarToken() {
+    setConfirmarBorrarToken(true);
+  }
+
+  function confirmarBorrarTokenCapi() {
     setMensaje(null);
     iniciarGuardado(async () => {
       const res = await borrarTokenMarketingMetaAction(negocio);
+      setConfirmarBorrarToken(false);
       if (!res.ok) {
         setMensaje({ tipo: "error", texto: res.error });
         return;
@@ -212,6 +219,7 @@ export function FormularioMarketingMeta({ negocio, inicial = null }: PropsFormul
         : "Sin configurar";
 
   return (
+    <>
     <form onSubmit={manejarGuardar} style={estiloTarjetaConfig}>
       <div style={estiloCabeceraTarjeta}>
         <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
@@ -522,5 +530,17 @@ export function FormularioMarketingMeta({ negocio, inicial = null }: PropsFormul
         </button>
       </div>
     </form>
+
+    <ModalConfirmarEliminacion
+      abierto={confirmarBorrarToken}
+      titulo="Eliminar Token de Conversions API"
+      descripcion="Se eliminará permanentemente el token CAPI almacenado en Supabase Vault para este negocio."
+      codigoRegistro={negocio}
+      cargando={guardando}
+      etiquetaBoton="Borrar Token"
+      onCancelar={() => setConfirmarBorrarToken(false)}
+      onConfirmar={confirmarBorrarTokenCapi}
+    />
+    </>
   );
 }

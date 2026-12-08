@@ -21,6 +21,7 @@
     "@eco/agentes-ia": "workspace:*",
     "@eco/comercio": "workspace:*",
     "@eco/db": "workspace:*",
+    "@eco/primitivas": "workspace:*",
     "@eco/supabase": "workspace:*",
     "lucide-react": "1.27.0",
     "zod": "4.6.6"

@@ -2,6 +2,7 @@
 import { SelectConBuscador } from "@eco/datagrid";
 
 import React, { useState, useEffect, useMemo } from "react";
+import { validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import {
   X,
   FileEdit,
@@ -479,7 +480,12 @@ export function ModalEditarProducto({
   const [accionConfirmar, setAccionConfirmar] = useState<
     "guardar" | "cancelar" | "eliminar_producto" | "eliminar_variante" | null
   >(null);
+  const [textoConfirmarEliminar, setTextoConfirmarEliminar] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTextoConfirmarEliminar("");
+  }, [accionConfirmar]);
   const [configCopiadaTexto, setConfigCopiadaTexto] = useState(false);
 
   const handleCopiarConfiguracionActual = async () => {
@@ -6398,6 +6404,47 @@ export function ModalEditarProducto({
                 {mensajePopup}
               </p>
 
+              {esEliminar && (
+                <div style={{ marginBottom: "14px" }}>
+                  <label
+                    htmlFor="confirm-eliminar-edicion-producto"
+                    style={{
+                      display: "block",
+                      fontSize: "0.78rem",
+                      fontWeight: 600,
+                      color: "var(--ct-1f1c19, #1F1C19)",
+                      marginBottom: "6px",
+                    }}
+                  >
+                    Escribe <strong>Eliminar</strong> o{" "}
+                    <strong>
+                      {accionConfirmar === "eliminar_variante"
+                        ? varianteActual?.var_id || producto.pro_id
+                        : producto.pro_id}
+                    </strong>{" "}
+                    para confirmar
+                  </label>
+                  <input
+                    id="confirm-eliminar-edicion-producto"
+                    type="text"
+                    value={textoConfirmarEliminar}
+                    onChange={(e) => setTextoConfirmarEliminar(e.target.value)}
+                    placeholder="Escribe Eliminar"
+                    disabled={procesando}
+                    autoFocus
+                    style={{
+                      width: "100%",
+                      boxSizing: "border-box",
+                      padding: "8px 11px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      fontSize: "0.84rem",
+                      outline: "none",
+                    }}
+                  />
+                </div>
+              )}
+
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
                 <button
                   type="button"
@@ -6418,7 +6465,16 @@ export function ModalEditarProducto({
                 </button>
                 <button
                   type="button"
-                  disabled={procesando}
+                  disabled={
+                    procesando ||
+                    (esEliminar &&
+                      !validarTextoConfirmacionEliminacion(
+                        textoConfirmarEliminar,
+                        accionConfirmar === "eliminar_variante"
+                          ? varianteActual?.var_id || producto.pro_id
+                          : producto.pro_id
+                      ))
+                  }
                   onClick={() => {
                     if (accionConfirmar === "guardar") {
                       void ejecutarGuardar();
@@ -6439,8 +6495,28 @@ export function ModalEditarProducto({
                     borderRadius: "8px",
                     fontSize: "0.82rem",
                     fontWeight: 700,
-                    cursor: procesando ? "not-allowed" : "pointer",
-                    opacity: procesando ? 0.7 : 1,
+                    cursor:
+                      procesando ||
+                      (esEliminar &&
+                        !validarTextoConfirmacionEliminacion(
+                          textoConfirmarEliminar,
+                          accionConfirmar === "eliminar_variante"
+                            ? varianteActual?.var_id || producto.pro_id
+                            : producto.pro_id
+                        ))
+                        ? "not-allowed"
+                        : "pointer",
+                    opacity:
+                      procesando ||
+                      (esEliminar &&
+                        !validarTextoConfirmacionEliminacion(
+                          textoConfirmarEliminar,
+                          accionConfirmar === "eliminar_variante"
+                            ? varianteActual?.var_id || producto.pro_id
+                            : producto.pro_id
+                        ))
+                        ? 0.55
+                        : 1,
                     display: "inline-flex",
                     alignItems: "center",
                     gap: "6px",

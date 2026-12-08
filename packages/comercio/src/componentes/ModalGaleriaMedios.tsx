@@ -2,6 +2,7 @@
 import { SelectConBuscador } from "@eco/datagrid";
 
 import React, { useState, useEffect, useRef } from "react";
+import { validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import {
   X,
   Image as ImageIcon,
@@ -58,7 +59,12 @@ export function ModalGaleriaMedios({
   const [seleccionadosMultiples, setSeleccionadosMultiples] = useState<ElementoMedioGaleria[]>([]);
   const [eliminandoId, setEliminandoId] = useState<string | null>(null);
   const [confirmarEliminar, setConfirmarEliminar] = useState<ElementoMedioGaleria | null>(null);
+  const [textoConfirmarEliminar, setTextoConfirmarEliminar] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTextoConfirmarEliminar("");
+  }, [confirmarEliminar]);
   const [exito, setExito] = useState<string | null>(null);
 
   // Estados de subida
@@ -925,10 +931,43 @@ export function ModalGaleriaMedios({
                 Se eliminará el archivo <strong>"{confirmarEliminar.nombre}"</strong> de la galería en la nube de {negocio.toUpperCase()}.
                 Los productos que usen este enlace podrían dejar de mostrar la foto.
               </p>
+              <div style={{ marginBottom: "14px" }}>
+                <label
+                  htmlFor="confirm-eliminar-galeria"
+                  style={{
+                    display: "block",
+                    fontSize: "0.75rem",
+                    fontWeight: 600,
+                    color: "var(--ct-1f1c19, #1F1C19)",
+                    marginBottom: "5px",
+                  }}
+                >
+                  Escribe <strong>Eliminar</strong> o <strong>{confirmarEliminar.id}</strong> para confirmar
+                </label>
+                <input
+                  id="confirm-eliminar-galeria"
+                  type="text"
+                  value={textoConfirmarEliminar}
+                  onChange={(e) => setTextoConfirmarEliminar(e.target.value)}
+                  placeholder="Escribe Eliminar"
+                  disabled={Boolean(eliminandoId)}
+                  autoFocus
+                  style={{
+                    width: "100%",
+                    boxSizing: "border-box",
+                    padding: "7px 10px",
+                    borderRadius: "6px",
+                    border: "1px solid var(--cb-cbd5e1, #CBD5E1)",
+                    fontSize: "0.8rem",
+                    outline: "none",
+                  }}
+                />
+              </div>
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
                 <button
                   type="button"
                   onClick={() => setConfirmarEliminar(null)}
+                  disabled={Boolean(eliminandoId)}
                   style={{
                     background: "var(--cf-f1f5f9, #F1F5F9)",
                     border: "1px solid var(--cb-cbd5e1, #CBD5E1)",
@@ -944,6 +983,10 @@ export function ModalGaleriaMedios({
                 </button>
                 <button
                   type="button"
+                  disabled={
+                    Boolean(eliminandoId) ||
+                    !validarTextoConfirmacionEliminacion(textoConfirmarEliminar, confirmarEliminar.id)
+                  }
                   onClick={() => handleEliminar(confirmarEliminar)}
                   style={{
                     background: "#DC2626",
@@ -953,10 +996,19 @@ export function ModalGaleriaMedios({
                     borderRadius: "6px",
                     fontSize: "0.78rem",
                     fontWeight: 700,
-                    cursor: "pointer",
+                    cursor:
+                      Boolean(eliminandoId) ||
+                      !validarTextoConfirmacionEliminacion(textoConfirmarEliminar, confirmarEliminar.id)
+                        ? "not-allowed"
+                        : "pointer",
+                    opacity:
+                      Boolean(eliminandoId) ||
+                      !validarTextoConfirmacionEliminacion(textoConfirmarEliminar, confirmarEliminar.id)
+                        ? 0.55
+                        : 1,
                   }}
                 >
-                  Sí, Eliminar
+                  {eliminandoId ? "Eliminando..." : "Sí, Eliminar"}
                 </button>
               </div>
             </div>

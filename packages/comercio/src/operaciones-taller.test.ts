@@ -1,3 +1,4 @@
+import { validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import { describe, expect, it } from "vitest";
 import {
   CLASIFICACIONES_OPERATIVAS_PEDIDO,
@@ -483,7 +484,7 @@ describe("operaciones-taller y pdf-informe-iess", () => {
     expect(resOficina.requiereConfirmacion).toBe(false);
     expect(resOficina.existentesMismoDia).toHaveLength(1);
 
-    // Datos pendientes de completar por administrador
+    // Datos pendientes de completar por administrador (responsable es opcional)
     expect(esResponsableEntregaPendiente("Por asignar")).toBe(true);
     expect(esResponsableEntregaPendiente("")).toBe(true);
     expect(esResponsableEntregaPendiente("Juan López")).toBe(false);
@@ -495,7 +496,14 @@ describe("operaciones-taller y pdf-informe-iess", () => {
         fallecidoDestinatario: "Luis Andrade",
         entregadorNombre: "Por asignar",
       })
-    ).toBe(true);
+    ).toBe(false);
+    expect(
+      entregaTieneDatosPendientes({
+        tipoOrigen: "ORDEN_TRABAJO_CONVENIO",
+        fallecidoDestinatario: "Luis Andrade",
+        entregadorNombre: "",
+      })
+    ).toBe(false);
   });
 
   it("calcula rango del mes actual en Ecuador y convierte timestamps sin desfase UTC", () => {
@@ -589,7 +597,7 @@ describe("operaciones-taller y pdf-informe-iess", () => {
     expect(imgs.map((x) => x.tipo)).toEqual(["ORIGINAL", "GPS", "ADICIONAL"]);
     expect(entregaTieneFotografia({ fotoOriginalUrl: "https://cdn/orig.jpg" })).toBe(true);
 
-    // Validación para pasar a Confirmado
+    // Validación para pasar a Confirmado (responsable de entrega es opcional)
     expect(
       validarRequisitosConfirmacionExequial({
         salaServicio: "Sala 1",
@@ -599,7 +607,19 @@ describe("operaciones-taller y pdf-informe-iess", () => {
       })
     ).toEqual({
       listaParaConfirmar: false,
-      faltantes: ["Nombre del fallecido", "Responsable de entrega"],
+      faltantes: ["Nombre del fallecido"],
+    });
+
+    expect(
+      validarRequisitosConfirmacionExequial({
+        salaServicio: "Sala 1",
+        fallecidoDestinatario: "Luis Alberto Mena",
+        entregadorNombre: "",
+        fotoUrl: "https://cdn/gps.jpg",
+      })
+    ).toEqual({
+      listaParaConfirmar: true,
+      faltantes: [],
     });
 
     expect(
@@ -646,5 +666,15 @@ describe("operaciones-taller y pdf-informe-iess", () => {
     );
     expect(Object.keys(calMes)).toEqual(["2026-12-07"]);
     expect(calMes["2026-12-07"]?.map((x) => x.id)).toEqual(["c1"]);
+  });
+
+  it("valida texto escrito 'Eliminar' o ID exacto del registro para confirmaciones destructivas", () => {
+    expect(validarTextoConfirmacionEliminacion("", "OT-0010")).toBe(false);
+    expect(validarTextoConfirmacionEliminacion("otro", "OT-0010")).toBe(false);
+    expect(validarTextoConfirmacionEliminacion("Eliminar")).toBe(true);
+    expect(validarTextoConfirmacionEliminacion("  eliminar  ")).toBe(true);
+    expect(validarTextoConfirmacionEliminacion("ELIMINAR", "OT-0010")).toBe(true);
+    expect(validarTextoConfirmacionEliminacion("OT-0010", "OT-0010")).toBe(true);
+    expect(validarTextoConfirmacionEliminacion("ot-0010", "OT-0010")).toBe(true);
   });
 });

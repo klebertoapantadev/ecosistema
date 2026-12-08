@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import {
   Users, UserPlus, Search, Building2, User,
   Eye, CheckCircle2,
@@ -38,6 +39,8 @@ export function BandejaClientesCRM({ negocio: _negocio = "TRANQ", tipoPersoneria
   const [cargando, setCargando] = useState(true);
   const [sincronizando, setSincronizando] = useState(false);
   const [busqueda, setBusqueda] = useState("");
+  const [clientePendienteEliminar, setClientePendienteEliminar] = useState<ClienteCRMFila | null>(null);
+  const [eliminandoCliente, setEliminandoCliente] = useState(false);
 
   const resolverTipoInicial = (): "todas" | "natural" | "juridica" => {
     if (typeof window !== "undefined") {
@@ -190,17 +193,21 @@ export function BandejaClientesCRM({ negocio: _negocio = "TRANQ", tipoPersoneria
     }
   };
 
-  const manejarEliminar = async (c: ClienteCRMFila) => {
-    const nombre = c.clp_razon_social || `${c.clp_nombres || ""} ${c.clp_apellidos || ""}`.trim();
-    if (!confirm(`¿Deseas remover al prospecto "${nombre}"? (Nota: Si posee causas o pagos, el sistema solo permitirá Inactivarlo).`)) {
-      return;
-    }
+  const manejarEliminar = (c: ClienteCRMFila) => {
+    setClientePendienteEliminar(c);
+  };
 
+  const ejecutarEliminarCliente = async () => {
+    if (!clientePendienteEliminar) return;
+    const c = clientePendienteEliminar;
+    const nombre = c.clp_razon_social || `${c.clp_nombres || ""} ${c.clp_apellidos || ""}`.trim();
+    setEliminandoCliente(true);
     try {
       const res = await eliminarClienteCRMAction(c.clp_id);
       if (res.ok) {
         setToastExito(`✅ Prospecto ${nombre} eliminado.`);
         setTimeout(() => setToastExito(null), 4000);
+        setClientePendienteEliminar(null);
         cargarClientes();
       } else {
         setToastError(res.error || "No se pudo eliminar el cliente.");
@@ -210,6 +217,8 @@ export function BandejaClientesCRM({ negocio: _negocio = "TRANQ", tipoPersoneria
       const mensaje = e instanceof Error ? e.message : String(e);
       setToastError("Error: " + mensaje);
       setTimeout(() => setToastError(null), 7000);
+    } finally {
+      setEliminandoCliente(false);
     }
   };
 
@@ -869,6 +878,22 @@ export function BandejaClientesCRM({ negocio: _negocio = "TRANQ", tipoPersoneria
             manejarAbrirEditar(cliente);
           }
         }}
+      />
+      <ModalConfirmarEliminacion
+        abierto={Boolean(clientePendienteEliminar)}
+        titulo="Eliminar prospecto / cliente"
+        descripcion="Nota: Si posee causas o pagos registrados, el sistema solo permitirá inactivarlo."
+        codigoRegistro={clientePendienteEliminar?.clp_id}
+        etiquetaRegistro={
+          clientePendienteEliminar
+            ? (clientePendienteEliminar.clp_razon_social ||
+              `${clientePendienteEliminar.clp_nombres || ""} ${clientePendienteEliminar.clp_apellidos || ""}`.trim() ||
+              clientePendienteEliminar.clp_id)
+            : undefined
+        }
+        ejecutando={eliminandoCliente}
+        onCancelar={() => setClientePendienteEliminar(null)}
+        onConfirmar={() => void ejecutarEliminarCliente()}
       />
     </div>
   );

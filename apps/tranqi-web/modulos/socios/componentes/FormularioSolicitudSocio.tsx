@@ -34,6 +34,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { ModalNotificacionPush } from "@eco/notificaciones";
+import { validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import { BarraVariablesDinamicas } from "@eco/identidad/componentes/BarraVariablesDinamicas";
 import { validarIdentificacion } from "../cedula-ecuador";
 import InspeccionIdentidadAria, { type DictamenAria } from "./InspeccionIdentidadAria";
@@ -1667,6 +1668,7 @@ Como socio acreditado tendrás:
   });
 
   const [modalConfirmarAccion, setModalConfirmarAccion] = useState<"eliminar" | "reiniciar" | null>(null);
+  const [textoConfirmarEliminar, setTextoConfirmarEliminar] = useState("");
   const [procesandoAccion, setProcesandoAccion] = useState(false);
 
   const opcionesMaterias: OpcionItem[] = materias.map((m) => ({ id: m.mat_id, nombre: m.mat_nombre }));
@@ -2310,10 +2312,48 @@ Como socio acreditado tendrás:
                   : "Se limpiarán los datos y archivos cargados para que puedas comenzar el formulario desde cero."}
               </p>
 
+              {modalConfirmarAccion === "eliminar" && (
+                <div style={{ marginBottom: "16px", textAlign: "left" }}>
+                  <label
+                    htmlFor="confirm-eliminar-solicitud-v1"
+                    style={{
+                      display: "block",
+                      fontSize: "0.78rem",
+                      fontWeight: 700,
+                      color: "var(--texto)",
+                      marginBottom: "6px",
+                    }}
+                  >
+                    Escribe <strong>Eliminar</strong>{solicitudExistente?.ssc_id ? ` o ${String(solicitudExistente.ssc_id)}` : ""} para confirmar
+                  </label>
+                  <input
+                    id="confirm-eliminar-solicitud-v1"
+                    type="text"
+                    value={textoConfirmarEliminar}
+                    onChange={(e) => setTextoConfirmarEliminar(e.target.value)}
+                    placeholder="Escribe Eliminar"
+                    disabled={procesandoAccion}
+                    autoFocus
+                    style={{
+                      width: "100%",
+                      boxSizing: "border-box",
+                      padding: "9px 12px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--linea-fuerte)",
+                      fontSize: "0.85rem",
+                      outline: "none",
+                    }}
+                  />
+                </div>
+              )}
+
               <div style={{ display: "flex", gap: "10px", justifyContent: "center" }}>
                 <button
                   type="button"
-                  onClick={() => setModalConfirmarAccion(null)}
+                  onClick={() => {
+                    setTextoConfirmarEliminar("");
+                    setModalConfirmarAccion(null);
+                  }}
                   disabled={procesandoAccion}
                   style={{
                     flex: 1,
@@ -2333,7 +2373,14 @@ Como socio acreditado tendrás:
                 <button
                   type="button"
                   onClick={modalConfirmarAccion === "eliminar" ? manejarEliminarSolicitud : manejarReiniciarSolicitud}
-                  disabled={procesandoAccion}
+                  disabled={
+                    procesandoAccion ||
+                    (modalConfirmarAccion === "eliminar" &&
+                      !validarTextoConfirmacionEliminacion(
+                        textoConfirmarEliminar,
+                        (solicitudExistente?.ssc_id as string) || undefined
+                      ))
+                  }
                   style={{
                     flex: 1,
                     padding: "10px 16px",
@@ -2343,7 +2390,24 @@ Como socio acreditado tendrás:
                     borderRadius: "8px",
                     fontSize: "0.88rem",
                     fontWeight: 700,
-                    cursor: "pointer",
+                    cursor:
+                      procesandoAccion ||
+                      (modalConfirmarAccion === "eliminar" &&
+                        !validarTextoConfirmacionEliminacion(
+                          textoConfirmarEliminar,
+                          (solicitudExistente?.ssc_id as string) || undefined
+                        ))
+                        ? "not-allowed"
+                        : "pointer",
+                    opacity:
+                      procesandoAccion ||
+                      (modalConfirmarAccion === "eliminar" &&
+                        !validarTextoConfirmacionEliminacion(
+                          textoConfirmarEliminar,
+                          (solicitudExistente?.ssc_id as string) || undefined
+                        ))
+                        ? 0.55
+                        : 1,
                   }}
                 >
                   {procesandoAccion ? "Procesando…" : modalConfirmarAccion === "eliminar" ? "Sí, eliminar" : "Sí, reiniciar"}
@@ -3301,10 +3365,48 @@ Como socio acreditado tendrás:
                 : "Se limpiarán los datos y archivos cargados para que puedas comenzar el formulario desde cero."}
             </p>
 
+            {modalConfirmarAccion === "eliminar" && (
+              <div style={{ marginBottom: "16px", textAlign: "left" }}>
+                <label
+                  htmlFor="confirm-eliminar-solicitud-v2"
+                  style={{
+                    display: "block",
+                    fontSize: "0.78rem",
+                    fontWeight: 700,
+                    color: "var(--texto)",
+                    marginBottom: "6px",
+                  }}
+                >
+                  Escribe <strong>Eliminar</strong>{solicitudExistente?.ssc_id ? ` o ${String(solicitudExistente.ssc_id)}` : ""} para confirmar
+                </label>
+                <input
+                  id="confirm-eliminar-solicitud-v2"
+                  type="text"
+                  value={textoConfirmarEliminar}
+                  onChange={(e) => setTextoConfirmarEliminar(e.target.value)}
+                  placeholder="Escribe Eliminar"
+                  disabled={procesandoAccion}
+                  autoFocus
+                  style={{
+                    width: "100%",
+                    boxSizing: "border-box",
+                    padding: "9px 12px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--linea-fuerte)",
+                    fontSize: "0.85rem",
+                    outline: "none",
+                  }}
+                />
+              </div>
+            )}
+
             <div style={{ display: "flex", gap: "10px", justifyContent: "center" }}>
               <button
                 type="button"
-                onClick={() => setModalConfirmarAccion(null)}
+                onClick={() => {
+                  setTextoConfirmarEliminar("");
+                  setModalConfirmarAccion(null);
+                }}
                 disabled={procesandoAccion}
                 style={{
                   flex: 1,
@@ -3324,7 +3426,14 @@ Como socio acreditado tendrás:
               <button
                 type="button"
                 onClick={modalConfirmarAccion === "eliminar" ? manejarEliminarSolicitud : manejarReiniciarSolicitud}
-                disabled={procesandoAccion}
+                disabled={
+                  procesandoAccion ||
+                  (modalConfirmarAccion === "eliminar" &&
+                    !validarTextoConfirmacionEliminacion(
+                      textoConfirmarEliminar,
+                      (solicitudExistente?.ssc_id as string) || undefined
+                    ))
+                }
                 style={{
                   flex: 1,
                   padding: "10px 16px",
@@ -3334,7 +3443,24 @@ Como socio acreditado tendrás:
                   borderRadius: "8px",
                   fontSize: "0.88rem",
                   fontWeight: 700,
-                  cursor: "pointer",
+                  cursor:
+                    procesandoAccion ||
+                    (modalConfirmarAccion === "eliminar" &&
+                      !validarTextoConfirmacionEliminacion(
+                        textoConfirmarEliminar,
+                        (solicitudExistente?.ssc_id as string) || undefined
+                      ))
+                      ? "not-allowed"
+                      : "pointer",
+                  opacity:
+                    procesandoAccion ||
+                    (modalConfirmarAccion === "eliminar" &&
+                      !validarTextoConfirmacionEliminacion(
+                        textoConfirmarEliminar,
+                        (solicitudExistente?.ssc_id as string) || undefined
+                      ))
+                      ? 0.55
+                      : 1,
                 }}
               >
                 {procesandoAccion ? "Procesando…" : modalConfirmarAccion === "eliminar" ? "Sí, eliminar" : "Sí, reiniciar"}

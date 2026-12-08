@@ -1,6 +1,7 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import { AlertTriangle, Trash2, X } from "lucide-react";
 
 interface ModalBloqueoProps {
@@ -163,6 +164,12 @@ export function ModalConfirmarEliminarUso({
   onConfirmar,
   onCancelar,
 }: ModalConfirmarProps) {
+  const [textoConfirmacion, setTextoConfirmacion] = useState("");
+
+  useEffect(() => {
+    setTextoConfirmacion("");
+  }, [abierto, usoLabel]);
+
   if (!abierto) return null;
 
   return (
@@ -221,6 +228,38 @@ export function ModalConfirmarEliminarUso({
           Se ha verificado que <strong>ningún producto</strong> de <strong>{negocio.toUpperCase()}</strong> está utilizando este uso actualmente. Ya no aparecerá disponible al editar o crear productos.
         </p>
 
+        <div style={{ marginBottom: "14px" }}>
+          <label
+            htmlFor="confirm-eliminar-uso-catalogo"
+            style={{
+              display: "block",
+              fontSize: "0.78rem",
+              fontWeight: 600,
+              color: "var(--ct-0f172a, #0F172A)",
+              marginBottom: "5px",
+            }}
+          >
+            Escribe <strong>Eliminar</strong> para confirmar
+          </label>
+          <input
+            id="confirm-eliminar-uso-catalogo"
+            type="text"
+            value={textoConfirmacion}
+            onChange={(e) => setTextoConfirmacion(e.target.value)}
+            placeholder="Escribe Eliminar"
+            autoFocus
+            style={{
+              width: "100%",
+              boxSizing: "border-box",
+              padding: "8px 11px",
+              borderRadius: "8px",
+              border: "1px solid var(--cb-cbd5e1, #CBD5E1)",
+              fontSize: "0.84rem",
+              outline: "none",
+            }}
+          />
+        </div>
+
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
           <button
             type="button"
@@ -240,6 +279,7 @@ export function ModalConfirmarEliminarUso({
           </button>
           <button
             type="button"
+            disabled={!validarTextoConfirmacionEliminacion(textoConfirmacion, usoLabel)}
             onClick={onConfirmar}
             style={{
               background: "#DC2626",
@@ -249,7 +289,10 @@ export function ModalConfirmarEliminarUso({
               borderRadius: "8px",
               fontSize: "0.85rem",
               fontWeight: 700,
-              cursor: "pointer",
+              cursor: !validarTextoConfirmacionEliminacion(textoConfirmacion, usoLabel)
+                ? "not-allowed"
+                : "pointer",
+              opacity: !validarTextoConfirmacionEliminacion(textoConfirmacion, usoLabel) ? 0.55 : 1,
               boxShadow: "0 1px 3px rgba(220,38,38,0.3)",
             }}
           >

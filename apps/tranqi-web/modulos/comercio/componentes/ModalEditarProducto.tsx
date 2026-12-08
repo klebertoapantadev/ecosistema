@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import {
   X,
   FileEdit,
@@ -457,7 +458,12 @@ export function ModalEditarProducto({
   const [accionConfirmar, setAccionConfirmar] = useState<
     "guardar" | "cancelar" | "eliminar_producto" | null
   >(null);
+  const [textoConfirmarEliminar, setTextoConfirmarEliminar] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTextoConfirmarEliminar("");
+  }, [accionConfirmar]);
 
   // Presets de tiempo de entrega según industria
   const presetsEntrega = esFloristeria
@@ -2565,6 +2571,41 @@ export function ModalEditarProducto({
                 {mensajePopup}
               </p>
 
+              {esEliminar && (
+                <div style={{ marginBottom: "14px" }}>
+                  <label
+                    htmlFor="confirm-eliminar-producto-tranqi"
+                    style={{
+                      display: "block",
+                      fontSize: "0.78rem",
+                      fontWeight: 600,
+                      color: "var(--ct-0f172a, #0F172A)",
+                      marginBottom: "6px",
+                    }}
+                  >
+                    Escribe <strong>Eliminar</strong> o <strong>{producto.pro_id}</strong> para confirmar
+                  </label>
+                  <input
+                    id="confirm-eliminar-producto-tranqi"
+                    type="text"
+                    value={textoConfirmarEliminar}
+                    onChange={(e) => setTextoConfirmarEliminar(e.target.value)}
+                    placeholder="Escribe Eliminar"
+                    disabled={procesando}
+                    autoFocus
+                    style={{
+                      width: "100%",
+                      boxSizing: "border-box",
+                      padding: "8px 11px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--cb-cbd5e1, #CBD5E1)",
+                      fontSize: "0.84rem",
+                      outline: "none",
+                    }}
+                  />
+                </div>
+              )}
+
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
                 <button
                   type="button"
@@ -2585,7 +2626,11 @@ export function ModalEditarProducto({
                 </button>
                 <button
                   type="button"
-                  disabled={procesando}
+                  disabled={
+                    procesando ||
+                    (esEliminar &&
+                      !validarTextoConfirmacionEliminacion(textoConfirmarEliminar, producto.pro_id))
+                  }
                   onClick={() => {
                     if (accionConfirmar === "guardar") {
                       void ejecutarGuardar();
@@ -2604,8 +2649,18 @@ export function ModalEditarProducto({
                     borderRadius: "8px",
                     fontSize: "0.82rem",
                     fontWeight: 700,
-                    cursor: procesando ? "not-allowed" : "pointer",
-                    opacity: procesando ? 0.7 : 1,
+                    cursor:
+                      procesando ||
+                      (esEliminar &&
+                        !validarTextoConfirmacionEliminacion(textoConfirmarEliminar, producto.pro_id))
+                        ? "not-allowed"
+                        : "pointer",
+                    opacity:
+                      procesando ||
+                      (esEliminar &&
+                        !validarTextoConfirmacionEliminacion(textoConfirmarEliminar, producto.pro_id))
+                        ? 0.55
+                        : 1,
                     display: "inline-flex",
                     alignItems: "center",
                     gap: "6px",

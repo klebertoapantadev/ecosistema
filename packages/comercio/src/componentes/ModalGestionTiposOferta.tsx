@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import {
   X,
   Plus,
@@ -76,7 +77,12 @@ export function ModalGestionTiposOferta({
 
   // Estado gestión / eliminación
   const [itemAEliminar, setItemAEliminar] = useState<TipoOfertaComercial | null>(null);
+  const [textoConfirmarEliminar, setTextoConfirmarEliminar] = useState("");
   const [eliminandoCodigo, setEliminandoCodigo] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTextoConfirmarEliminar("");
+  }, [itemAEliminar]);
   const [restaurando, setRestaurando] = useState(false);
   const [mensajeFeedback, setMensajeFeedback] = useState<{ tipo: "ok" | "error"; texto: string } | null>(
     null
@@ -1048,6 +1054,38 @@ export function ModalGestionTiposOferta({
                     <AlertTriangle size={16} color="#221E1B" />
                     <span>¿Eliminar el tipo de oferta "{itemAEliminar.tof_nombre}"?</span>
                   </div>
+                  <div style={{ marginBottom: "10px" }}>
+                    <label
+                      htmlFor="confirm-eliminar-tipo-oferta"
+                      style={{
+                        display: "block",
+                        fontSize: "0.75rem",
+                        fontWeight: 600,
+                        color: "var(--ct-1f1c19, #1F1C19)",
+                        marginBottom: "5px",
+                      }}
+                    >
+                      Escribe <strong>Eliminar</strong> o <strong>{itemAEliminar.tof_codigo}</strong> para confirmar
+                    </label>
+                    <input
+                      id="confirm-eliminar-tipo-oferta"
+                      type="text"
+                      value={textoConfirmarEliminar}
+                      onChange={(e) => setTextoConfirmarEliminar(e.target.value)}
+                      placeholder="Escribe Eliminar"
+                      disabled={Boolean(eliminandoCodigo)}
+                      autoFocus
+                      style={{
+                        width: "100%",
+                        boxSizing: "border-box",
+                        padding: "7px 10px",
+                        borderRadius: "7px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        fontSize: "0.8rem",
+                        outline: "none",
+                      }}
+                    />
+                  </div>
                   <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
                     <button
                       type="button"
@@ -1068,7 +1106,10 @@ export function ModalGestionTiposOferta({
                     <button
                       type="button"
                       onClick={confirmarEliminacion}
-                      disabled={Boolean(eliminandoCodigo)}
+                      disabled={
+                        Boolean(eliminandoCodigo) ||
+                        !validarTextoConfirmacionEliminacion(textoConfirmarEliminar, itemAEliminar.tof_codigo)
+                      }
                       style={{
                         background: "#221E1B",
                         border: "none",
@@ -1077,7 +1118,16 @@ export function ModalGestionTiposOferta({
                         borderRadius: "7px",
                         fontSize: "0.76rem",
                         fontWeight: 700,
-                        cursor: "pointer",
+                        cursor:
+                          eliminandoCodigo ||
+                          !validarTextoConfirmacionEliminacion(textoConfirmarEliminar, itemAEliminar.tof_codigo)
+                            ? "not-allowed"
+                            : "pointer",
+                        opacity:
+                          !eliminandoCodigo &&
+                          !validarTextoConfirmacionEliminacion(textoConfirmarEliminar, itemAEliminar.tof_codigo)
+                            ? 0.55
+                            : 1,
                       }}
                     >
                       {eliminandoCodigo ? "Eliminando..." : "Confirmar baja"}

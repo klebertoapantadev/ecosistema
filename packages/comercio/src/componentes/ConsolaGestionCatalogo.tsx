@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import {
   ShoppingBag,
   Plus,
@@ -55,6 +56,8 @@ export function ConsolaGestionCatalogo({ negocio = "tranqi" }: Props) {
   const [productoAEditar, setProductoAEditar] = useState<ProductoCatalogo | null>(null);
   const [modalEditarAbierto, setModalEditarAbierto] = useState(false);
   const [modalGaleriaGlobalAbierto, setModalGaleriaGlobalAbierto] = useState(false);
+  const [productoPendienteEliminar, setProductoPendienteEliminar] = useState<string | null>(null);
+  const [eliminandoProducto, setEliminandoProducto] = useState(false);
 
   // 1. Inicializar parámetros desde URL (Deep Linking & Compartir)
   useEffect(() => {
@@ -136,13 +139,21 @@ export function ConsolaGestionCatalogo({ negocio = "tranqi" }: Props) {
     }
   };
 
-  const handleEliminar = async (proId: string) => {
-    if (!confirm("¿Estás seguro de desactivar este producto del catálogo?")) return;
+  const handleEliminar = (proId: string) => {
+    setProductoPendienteEliminar(proId);
+  };
+
+  const ejecutarEliminarProducto = async () => {
+    if (!productoPendienteEliminar) return;
+    setEliminandoProducto(true);
     try {
-      await eliminarProductoAction(proId, negocio);
-      setProductos((prev) => prev.filter((p) => p.pro_id !== proId));
+      await eliminarProductoAction(productoPendienteEliminar, negocio);
+      setProductos((prev) => prev.filter((p) => p.pro_id !== productoPendienteEliminar));
+      setProductoPendienteEliminar(null);
     } catch (err) {
       console.error("Error al desactivar:", err);
+    } finally {
+      setEliminandoProducto(false);
     }
   };
 
@@ -730,6 +741,22 @@ export function ConsolaGestionCatalogo({ negocio = "tranqi" }: Props) {
         onCerrar={() => setModalGaleriaGlobalAbierto(false)}
         negocio={negocio}
         titulo={`Biblioteca Multimedia y Galería (${negocio.toUpperCase()})`}
+      />
+
+      <ModalConfirmarEliminacion
+        abierto={Boolean(productoPendienteEliminar)}
+        titulo="Desactivar producto del catálogo"
+        descripcion="Esta acción desactivará el producto del catálogo comercial."
+        codigoRegistro={productoPendienteEliminar || undefined}
+        etiquetaRegistro={
+          productos.find((p) => p.pro_id === productoPendienteEliminar)?.pro_nombre ||
+          productoPendienteEliminar ||
+          undefined
+        }
+        ejecutando={eliminandoProducto}
+        textoBotonConfirmar="Desactivar"
+        onCancelar={() => setProductoPendienteEliminar(null)}
+        onConfirmar={() => void ejecutarEliminarProducto()}
       />
     </div>
   );

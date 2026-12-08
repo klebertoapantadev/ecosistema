@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
 import {
   CheckCircle2,
@@ -58,6 +59,8 @@ export function CatalogoVariedadesRosas({
   const [mostrarFormulario, setMostrarFormulario] = useState<boolean>(false);
 
   const [nuevoColor, setNuevoColor] = useState<string>("rojo");
+  const [variedadPendienteEliminar, setVariedadPendienteEliminar] = useState<VariedadRosaCatalogo | null>(null);
+  const [confirmarEliminarLote, setConfirmarEliminarLote] = useState(false);
   const [nuevoNombre, setNuevoNombre] = useState<string>("");
   const [nuevaImagenUrl, setNuevaImagenUrl] = useState<string>("");
   const [nuevoEsDefecto, setNuevoEsDefecto] = useState<boolean>(false);
@@ -209,15 +212,13 @@ export function CatalogoVariedadesRosas({
     });
   };
 
-  const handleEliminarLote = async () => {
+  const handleEliminarLote = () => {
     if (seleccionadosIds.size === 0) return;
-    if (
-      !window.confirm(
-        `¿Eliminar las ${seleccionadosIds.size} variedades seleccionadas del catálogo?`
-      )
-    ) {
-      return;
-    }
+    setConfirmarEliminarLote(true);
+  };
+
+  const ejecutarEliminarLote = async () => {
+    if (seleccionadosIds.size === 0) return;
     setEliminandoLote(true);
     setMensajeError(null);
     setMensajeOk(null);
@@ -233,11 +234,17 @@ export function CatalogoVariedadesRosas({
     onCatalogoActualizado(res.items);
     setSeleccionadosIds(new Set());
     setModoSeleccion(false);
+    setConfirmarEliminarLote(false);
     setMensajeOk(`Se eliminaron ${res.eliminadas} variedades del catálogo.`);
   };
 
-  const handleEliminar = async (v: VariedadRosaCatalogo) => {
-    if (!window.confirm(`¿Eliminar la variedad "${v.nombre}" del catálogo?`)) return;
+  const handleEliminar = (v: VariedadRosaCatalogo) => {
+    setVariedadPendienteEliminar(v);
+  };
+
+  const ejecutarEliminarVariedad = async () => {
+    if (!variedadPendienteEliminar) return;
+    const v = variedadPendienteEliminar;
     setProcesandoId(v.id);
     setMensajeError(null);
     setMensajeOk(null);
@@ -251,6 +258,7 @@ export function CatalogoVariedadesRosas({
       return;
     }
     onCatalogoActualizado(res.items);
+    setVariedadPendienteEliminar(null);
     setMensajeOk(`Variedad "${v.nombre}" eliminada.`);
   };
 
@@ -1065,6 +1073,27 @@ export function CatalogoVariedadesRosas({
           })}
         </div>
       </div>
+
+      <ModalConfirmarEliminacion
+        abierto={Boolean(variedadPendienteEliminar)}
+        titulo="Eliminar variedad de rosa"
+        descripcion="Se eliminará permanentemente esta variedad del catálogo de rosas."
+        codigoRegistro={variedadPendienteEliminar?.id}
+        etiquetaRegistro={variedadPendienteEliminar?.nombre}
+        ejecutando={Boolean(variedadPendienteEliminar && procesandoId === variedadPendienteEliminar.id)}
+        onCancelar={() => setVariedadPendienteEliminar(null)}
+        onConfirmar={() => void ejecutarEliminarVariedad()}
+      />
+
+      <ModalConfirmarEliminacion
+        abierto={confirmarEliminarLote}
+        titulo={`Eliminar ${seleccionadosIds.size} variedades`}
+        descripcion={`Se eliminarán permanentemente ${seleccionadosIds.size} variedades seleccionadas del catálogo.`}
+        etiquetaRegistro={`${seleccionadosIds.size} variedades seleccionadas`}
+        ejecutando={eliminandoLote}
+        onCancelar={() => setConfirmarEliminarLote(false)}
+        onConfirmar={() => void ejecutarEliminarLote()}
+      />
     </div>
   );
 }

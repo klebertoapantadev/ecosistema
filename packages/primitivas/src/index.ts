@@ -12,4 +12,9 @@ export {
   validarCorreoEstructurado,
   type ResultadoValidacionCorreo
 } from "./correo";
+export {
+  ModalConfirmarEliminacion,
+  validarTextoConfirmacionEliminacion,
+  type PropsModalConfirmarEliminacion,
+} from "./ModalConfirmarEliminacion";
 

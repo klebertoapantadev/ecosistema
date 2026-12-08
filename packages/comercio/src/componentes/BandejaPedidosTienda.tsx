@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DataGrid, SelectConBuscador, type ColumnaDataGrid } from "@eco/datagrid";
+import { validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import {
   Calendar,
   Camera,
@@ -329,6 +330,7 @@ export function BandejaPedidosTienda({
   const [verPapelera, setVerPapelera] = useState<boolean>(false);
   const [pedidoAEliminar, setPedidoAEliminar] = useState<PedidoTiendaRegistrado | null>(null);
   const [motivoEliminacion, setMotivoEliminacion] = useState<string>("");
+  const [textoConfirmacionEliminacion, setTextoConfirmacionEliminacion] = useState<string>("");
   const [procesandoEliminacion, setProcesandoEliminacion] = useState<boolean>(false);
   const [modoVista, setModoVista] = useState<"tabla" | "kanban">("kanban");
   const [filtroFecha, setFiltroFecha] = useState<FiltroFechaPedidos>("HOY");
@@ -791,6 +793,10 @@ export function BandejaPedidosTienda({
   const handleConfirmarEliminacion = useCallback(
     async (definitivo: boolean) => {
       if (!pedidoAEliminar) return;
+      if (!validarTextoConfirmacionEliminacion(textoConfirmacionEliminacion, pedidoAEliminar.codigoOrden)) {
+        setErrorMsg(`Escribe "Eliminar" o "${pedidoAEliminar.codigoOrden}" para confirmar.`);
+        return;
+      }
       if (definitivo && !esAdminEstricto) {
         setErrorMsg("Solo el administrador puede eliminar pedidos de forma definitiva.");
         return;
@@ -815,9 +821,10 @@ export function BandejaPedidosTienda({
       }
       setPedidoAEliminar(null);
       setMotivoEliminacion("");
+      setTextoConfirmacionEliminacion("");
       await cargarPedidos();
     },
-    [pedidoAEliminar, esAdminEstricto, negocio, motivoEliminacion, cargarPedidos]
+    [pedidoAEliminar, textoConfirmacionEliminacion, esAdminEstricto, negocio, motivoEliminacion, cargarPedidos]
   );
 
   const handleRestaurarPedido = useCallback(
@@ -4585,7 +4592,12 @@ export function BandejaPedidosTienda({
         </div>
       )}
 
-      {pedidoAEliminar && (
+      {pedidoAEliminar && (() => {
+        const confirmacionValida = validarTextoConfirmacionEliminacion(
+          textoConfirmacionEliminacion,
+          pedidoAEliminar.codigoOrden
+        );
+        return (
         <div
           style={{
             position: "fixed",
@@ -4619,7 +4631,10 @@ export function BandejaPedidosTienda({
               </h3>
               <button
                 type="button"
-                onClick={() => setPedidoAEliminar(null)}
+                onClick={() => {
+                  setPedidoAEliminar(null);
+                  setTextoConfirmacionEliminacion("");
+                }}
                 aria-label="Cerrar"
                 style={{
                   border: "none",
@@ -4691,11 +4706,47 @@ export function BandejaPedidosTienda({
               </>
             )}
 
+            <div
+              style={{
+                padding: "10px 12px",
+                borderRadius: "10px",
+                background: "#FAF2F2",
+                border: "1px solid #E5CACA",
+                display: "flex",
+                flexDirection: "column",
+                gap: "6px",
+              }}
+            >
+              <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "#8A2E2E" }}>
+                Para confirmar, escribe <strong>Eliminar</strong> o{" "}
+                <strong>{pedidoAEliminar.codigoOrden}</strong>:
+              </label>
+              <input
+                type="text"
+                value={textoConfirmacionEliminacion}
+                onChange={(e) => setTextoConfirmacionEliminacion(e.target.value)}
+                placeholder={`Eliminar o ${pedidoAEliminar.codigoOrden}`}
+                style={{
+                  width: "100%",
+                  padding: "8px 10px",
+                  borderRadius: "8px",
+                  border: confirmacionValida ? "1.5px solid #8A2E2E" : "1px solid #D5CFC4",
+                  background: "#FFFFFF",
+                  fontSize: "0.82rem",
+                  fontWeight: 600,
+                  boxSizing: "border-box",
+                }}
+              />
+            </div>
+
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", flexWrap: "wrap" }}>
               <button
                 type="button"
                 disabled={procesandoEliminacion}
-                onClick={() => setPedidoAEliminar(null)}
+                onClick={() => {
+                  setPedidoAEliminar(null);
+                  setTextoConfirmacionEliminacion("");
+                }}
                 style={{
                   padding: "8px 13px",
                   borderRadius: "8px",
@@ -4713,7 +4764,7 @@ export function BandejaPedidosTienda({
               {!pedidoAEliminar.eliminadoEn && (
                 <button
                   type="button"
-                  disabled={procesandoEliminacion}
+                  disabled={procesandoEliminacion || !confirmacionValida}
                   onClick={() => void handleConfirmarEliminacion(false)}
                   style={{
                     display: "inline-flex",
@@ -4726,7 +4777,8 @@ export function BandejaPedidosTienda({
                     color: esAdminEstricto ? "var(--ct-8a2e2e, #8A2E2E)" : "#FFFFFF",
                     fontSize: "0.8rem",
                     fontWeight: 700,
-                    cursor: procesandoEliminacion ? "wait" : "pointer",
+                    cursor: procesandoEliminacion ? "wait" : confirmacionValida ? "pointer" : "not-allowed",
+                    opacity: confirmacionValida ? 1 : 0.5,
                   }}
                 >
                   {procesandoEliminacion ? <Loader2 size={13} /> : <Trash2 size={13} />}
@@ -4737,7 +4789,7 @@ export function BandejaPedidosTienda({
               {esAdminEstricto && (
                 <button
                   type="button"
-                  disabled={procesandoEliminacion}
+                  disabled={procesandoEliminacion || !confirmacionValida}
                   onClick={() => void handleConfirmarEliminacion(true)}
                   style={{
                     display: "inline-flex",
@@ -4750,7 +4802,8 @@ export function BandejaPedidosTienda({
                     color: "#FFFFFF",
                     fontSize: "0.8rem",
                     fontWeight: 700,
-                    cursor: procesandoEliminacion ? "wait" : "pointer",
+                    cursor: procesandoEliminacion ? "wait" : confirmacionValida ? "pointer" : "not-allowed",
+                    opacity: confirmacionValida ? 1 : 0.5,
                   }}
                 >
                   {procesandoEliminacion ? <Loader2 size={13} /> : <Trash2 size={13} />}
@@ -4760,7 +4813,8 @@ export function BandejaPedidosTienda({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
       <ModalWizardPedidoAria
         abierto={mostrarWizardAria}
         negocio={negocio}

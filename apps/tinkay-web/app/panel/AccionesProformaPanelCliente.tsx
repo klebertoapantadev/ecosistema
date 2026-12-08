@@ -3,6 +3,7 @@
 import React, { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import {
   Download,
   ExternalLink,
@@ -66,6 +67,10 @@ export function ListaMisProformasCliente({
   const [idsEliminados, setIdsEliminados] = useState<string[]>([]);
   const [gruposEliminados, setGruposEliminados] = useState<string[]>([]);
   const [errorEliminacion, setErrorEliminacion] = useState<string | null>(null);
+  const [proformaPendienteEliminar, setProformaPendienteEliminar] = useState<{
+    prf: ResumenMiProformaEvento;
+    modo: "UNA" | "TODAS";
+  } | null>(null);
 
   const proformasVisibles = proformasIniciales.filter(
     (p) =>
@@ -88,15 +93,12 @@ export function ListaMisProformasCliente({
     prf: ResumenMiProformaEvento,
     modo: "UNA" | "TODAS"
   ) => {
-    const confirmMsg =
-      modo === "TODAS"
-        ? "¿Eliminar todas las variaciones de esta proforma de evento? Esta acción solo está disponible antes de confirmar el pago."
-        : `¿Descartar la variación ${prf.codigo}?`;
+    setProformaPendienteEliminar({ prf, modo });
+  };
 
-    if (typeof window !== "undefined" && !window.confirm(confirmMsg)) {
-      return;
-    }
-
+  const confirmarEliminarProformaCliente = () => {
+    if (!proformaPendienteEliminar) return;
+    const { prf, modo } = proformaPendienteEliminar;
     setErrorEliminacion(null);
     startTransition(async () => {
       const res = await eliminarVariacionesProformaClienteAction({
@@ -104,6 +106,7 @@ export function ListaMisProformasCliente({
         modo,
         proformaObjetivoId: prf.id,
       });
+      setProformaPendienteEliminar(null);
 
       if (!res.ok) {
         setErrorEliminacion(res.error);
@@ -785,6 +788,24 @@ export function ListaMisProformasCliente({
           )}
         </section>
       )}
+
+      <ModalConfirmarEliminacion
+        abierto={Boolean(proformaPendienteEliminar)}
+        titulo={
+          proformaPendienteEliminar?.modo === "TODAS"
+            ? "Eliminar todas las variaciones"
+            : `Eliminar proforma ${proformaPendienteEliminar?.prf.codigo || ""}`
+        }
+        descripcion={
+          proformaPendienteEliminar?.modo === "TODAS"
+            ? "Se eliminarán todas las variaciones de esta proforma de evento antes de confirmar el pago."
+            : `Se descartará definitivamente la variación ${proformaPendienteEliminar?.prf.codigo || ""}.`
+        }
+        codigoRegistro={proformaPendienteEliminar?.prf.codigo || null}
+        cargando={isPending}
+        onCancelar={() => setProformaPendienteEliminar(null)}
+        onConfirmar={confirmarEliminarProformaCliente}
+      />
     </div>
   );
 }

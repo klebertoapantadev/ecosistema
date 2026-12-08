@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import { DataGrid, SelectConBuscador, type ColumnaDataGrid } from "@eco/datagrid";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
 import {
@@ -111,7 +112,7 @@ export function ConsolaEntregaInmediata({
 
   const [linkCopiadoId, setLinkCopiadoId] = useState<string | null>(null);
   const [procesandoId, setProcesandoId] = useState<string | null>(null);
-  const [confirmarEliminarId, setConfirmarEliminarId] = useState<string | null>(null);
+  const [itemPendienteEliminar, setItemPendienteEliminar] = useState<ArregloEntregaInmediata | null>(null);
   const [mensajeExito, setMensajeExito] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -550,35 +551,33 @@ export function ConsolaEntregaInmediata({
     await recargar();
   };
 
-  const handleEliminarDefinitivo = useCallback(
-    async (item: ArregloEntregaInmediata) => {
-      if (confirmarEliminarId !== item.productoId) {
-        setConfirmarEliminarId(item.productoId);
-        return;
-      }
+  const handleEliminarDefinitivo = useCallback((item: ArregloEntregaInmediata) => {
+    setItemPendienteEliminar(item);
+  }, []);
 
-      setConfirmarEliminarId(null);
-      setProcesandoId(item.productoId);
-      setErrorMsg(null);
-      setMensajeExito(null);
+  const ejecutarEliminarDefinitivo = useCallback(async () => {
+    if (!itemPendienteEliminar) return;
+    const item = itemPendienteEliminar;
+    setProcesandoId(item.productoId);
+    setErrorMsg(null);
+    setMensajeExito(null);
 
-      const res = await eliminarDefinitivoEntregaInmediataAction({
-        negocio: negNorm,
-        productoId: item.productoId,
-      });
+    const res = await eliminarDefinitivoEntregaInmediataAction({
+      negocio: negNorm,
+      productoId: item.productoId,
+    });
 
-      setProcesandoId(null);
-      if (!res.ok) {
-        setErrorMsg(res.error);
-        return;
-      }
+    setProcesandoId(null);
+    if (!res.ok) {
+      setErrorMsg(res.error);
+      return;
+    }
 
-      setItems((prev) => prev.filter((x) => x.productoId !== item.productoId));
-      setMensajeExito(`"${item.nombre}" eliminado definitivamente del catálogo.`);
-      await recargar();
-    },
-    [confirmarEliminarId, negNorm, recargar]
-  );
+    setItemPendienteEliminar(null);
+    setItems((prev) => prev.filter((x) => x.productoId !== item.productoId));
+    setMensajeExito(`"${item.nombre}" eliminado definitivamente del catálogo.`);
+    await recargar();
+  }, [itemPendienteEliminar, negNorm, recargar]);
 
   const handleCopiarEnlace = (item: ArregloEntregaInmediata) => {
     const origen = typeof window !== "undefined" ? window.location.origin : "";
@@ -672,29 +671,24 @@ export function ConsolaEntregaInmediata({
         valor: () => "",
         render: (x) => {
           const enProceso = procesandoId === x.productoId;
-          const confirmando = confirmarEliminarId === x.productoId;
           return (
             <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
               <button
                 type="button"
                 className="btn-responsive-accion"
                 disabled={enProceso}
-                onClick={() => void handleEliminarDefinitivo(x)}
-                title={
-                  confirmando
-                    ? `Confirmar eliminación definitiva de "${x.nombre}"`
-                    : `Eliminar definitivamente "${x.nombre}" del catálogo`
-                }
-                aria-label={confirmando ? "Confirmar eliminar" : "Eliminar definitivo"}
+                onClick={() => handleEliminarDefinitivo(x)}
+                title={`Eliminar definitivamente "${x.nombre}" del catálogo`}
+                aria-label="Eliminar definitivo"
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
                   gap: "5px",
                   padding: "6px 10px",
                   borderRadius: "8px",
-                  border: confirmando ? "none" : "1px solid var(--cb-e5caca, #E5CACA)",
-                  background: confirmando ? "#8A2E2E" : "var(--cf-faf2f2, #FAF2F2)",
-                  color: confirmando ? "#FFFFFF" : "var(--ct-8a2e2e, #8A2E2E)",
+                  border: "1px solid var(--cb-e5caca, #E5CACA)",
+                  background: "var(--cf-faf2f2, #FAF2F2)",
+                  color: "var(--ct-8a2e2e, #8A2E2E)",
                   fontSize: "0.75rem",
                   fontWeight: 700,
                   cursor: enProceso ? "wait" : "pointer",
@@ -707,35 +701,15 @@ export function ConsolaEntregaInmediata({
                   <Trash2 size={13} />
                 )}
                 <span className="btn-texto-responsive">
-                  {enProceso ? "Eliminando..." : confirmando ? "Confirmar" : "Eliminar"}
+                  {enProceso ? "Eliminando..." : "Eliminar"}
                 </span>
               </button>
-              {confirmando && !enProceso && (
-                <button
-                  type="button"
-                  onClick={() => setConfirmarEliminarId(null)}
-                  title="Cancelar eliminación"
-                  aria-label="Cancelar"
-                  style={{
-                    padding: "6px 8px",
-                    borderRadius: "8px",
-                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                    background: "var(--cf-ffffff, #FFFFFF)",
-                    color: "var(--ct-57524c, #57524C)",
-                    fontSize: "0.73rem",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  ✕
-                </button>
-              )}
             </div>
           );
         },
       },
     ],
-    [procesandoId, confirmarEliminarId, handleEliminarDefinitivo]
+    [procesandoId, handleEliminarDefinitivo]
   );
 
   return (
@@ -2212,6 +2186,17 @@ export function ConsolaEntregaInmediata({
           />
         </div>
       )}
+
+      <ModalConfirmarEliminacion
+        abierto={Boolean(itemPendienteEliminar)}
+        titulo="Eliminar arreglo definitivamente"
+        descripcion="Se eliminará permanentemente este arreglo de entrega inmediata del catálogo."
+        codigoRegistro={itemPendienteEliminar?.productoId}
+        etiquetaRegistro={itemPendienteEliminar?.nombre}
+        ejecutando={Boolean(itemPendienteEliminar && procesandoId === itemPendienteEliminar.productoId)}
+        onCancelar={() => setItemPendienteEliminar(null)}
+        onConfirmar={() => void ejecutarEliminarDefinitivo()}
+      />
     </div>
   );
 }

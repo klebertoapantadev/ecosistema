@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { ModalConfirmarEliminacion } from "@eco/primitivas";
 import Link from "next/link";
 import {
   Bot,
@@ -122,6 +123,7 @@ export function GestorLineasWhatsappPanel({
   const [cargando, setCargando] = useState<boolean>(true);
   const [guardando, setGuardando] = useState<boolean>(false);
   const [eliminandoId, setEliminandoId] = useState<string | null>(null);
+  const [lineaPendienteEliminar, setLineaPendienteEliminar] = useState<LineaWhatsappConfig | null>(null);
   const [mensaje, setMensaje] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
   const [formAbierto, setFormAbierto] = useState<boolean>(false);
   const [mostrarAvanzado, setMostrarAvanzado] = useState<boolean>(false);
@@ -259,7 +261,13 @@ export function GestorLineasWhatsappPanel({
     await cargarLineas();
   };
 
-  const handleEliminar = async (linea: LineaWhatsappConfig) => {
+  const handleEliminar = (linea: LineaWhatsappConfig) => {
+    setLineaPendienteEliminar(linea);
+  };
+
+  const ejecutarEliminarLinea = async () => {
+    if (!lineaPendienteEliminar) return;
+    const linea = lineaPendienteEliminar;
     setMensaje(null);
     setEliminandoId(linea.id);
     const res = await eliminarLineaWhatsappOmnicanalAction(negNorm, linea.id);
@@ -268,6 +276,7 @@ export function GestorLineasWhatsappPanel({
       setMensaje({ tipo: "error", texto: res.error });
       return;
     }
+    setLineaPendienteEliminar(null);
     setMensaje({ tipo: "ok", texto: `Línea «${linea.nombre}» desactivada.` });
     await cargarLineas();
   };
@@ -1089,6 +1098,18 @@ export function GestorLineasWhatsappPanel({
           </div>
         )}
       </div>
+
+      <ModalConfirmarEliminacion
+        abierto={Boolean(lineaPendienteEliminar)}
+        titulo="Desactivar línea de WhatsApp"
+        descripcion="Esta acción desactivará la línea seleccionada de WhatsApp omnicanal."
+        codigoRegistro={lineaPendienteEliminar?.id}
+        etiquetaRegistro={lineaPendienteEliminar?.nombre}
+        ejecutando={Boolean(lineaPendienteEliminar && eliminandoId === lineaPendienteEliminar.id)}
+        textoBotonConfirmar="Desactivar"
+        onCancelar={() => setLineaPendienteEliminar(null)}
+        onConfirmar={() => void ejecutarEliminarLinea()}
+      />
     </section>
   );
 }
