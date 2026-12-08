@@ -650,6 +650,7 @@ export const COORDINADORES_IESS_DEFECTO = [
   "Exequiales IESS",
   "Cristian Montaluiza",
   "Cristina",
+  "Sonia Posso",
 ] as const;
 
 export const OPCIONES_DESCRIPCION_SERVICIO_EXEQUIALES = [
@@ -1553,6 +1554,10 @@ export interface RegistroEntregaEvidencia {
   imagenesEvidencia?: ImagenEvidenciaEntrega[];
   mapaUrl?: string | null;
   facturaReferencia?: string | null;
+  facturado?: boolean;
+  pagado?: boolean;
+  fechaPago?: string | null;
+  estadoFacturacion?: "PENDIENTE" | "FACTURADO" | "PAGADO";
   documentosAdjuntos?: string | null;
   observaciones?: string | null;
   informeId?: string | null;
@@ -1601,6 +1606,10 @@ export interface InformeQuincenalEntregas {
   totalEntregas: number;
   facturaReferencia?: string | null;
   fechaFactura?: string | null;
+  facturado?: boolean;
+  pagado?: boolean;
+  fechaPago?: string | null;
+  estadoFacturacion?: "PENDIENTE" | "FACTURADO" | "PAGADO";
   documentosAdjuntos?: string | null;
   estado: "BORRADOR" | "EMITIDO" | "ANULADO";
   pdfUrl?: string | null;
@@ -1609,6 +1618,10 @@ export interface InformeQuincenalEntregas {
     datosProveedor?: DatosProveedorInformeIess;
     entregas?: RegistroEntregaEvidencia[];
     fechaFactura?: string | null;
+    facturado?: boolean;
+    pagado?: boolean;
+    fechaPago?: string | null;
+    estadoFacturacion?: "PENDIENTE" | "FACTURADO" | "PAGADO";
   };
   creadoEn: string;
 }
@@ -2788,4 +2801,136 @@ export function agruparEntregasPorDiaMesEcuador(
   }
 
   return mapa;
+}
+
+export interface AlertaFaltanteInformeExequial {
+  id: string;
+  codigoOt: string;
+  fechaYmd: string;
+  sala: string;
+  fallecido: string;
+  faltantes: string[];
+}
+
+/**
+ * Evalúa qué entregas exequiales en un conjunto tienen datos faltantes
+ * (fallecido sin completar, sin fotografía, sin sala asignada o sin coordinador).
+ */
+export function evaluarAlertasInformesExequiales(
+  entregas: Array<
+    Pick<
+      RegistroEntregaEvidencia,
+      | "id"
+      | "codigoOt"
+      | "fechaServicio"
+      | "fallecidoDestinatario"
+      | "salaServicio"
+      | "coordinadorNombre"
+      | "fotoUrl"
+      | "fotoOriginalUrl"
+      | "imagenesEvidencia"
+      | "estado"
+    >
+  >
+): {
+  totalConAlertas: number;
+  alertas: AlertaFaltanteInformeExequial[];
+} {
+  const alertas: AlertaFaltanteInformeExequial[] = [];
+  for (const e of entregas) {
+    if (e.estado === "ANULADA") continue;
+    const faltantes: string[] = [];
+    if (esNombreFallecidoPendiente(e.fallecidoDestinatario)) {
+      faltantes.push("Sin nombre de fallecido");
+    }
+    if (!entregaTieneFotografia(e)) {
+      faltantes.push("Sin fotografía de evidencia");
+    }
+    if (!String(e.salaServicio || "").trim()) {
+      faltantes.push("Sin sala asignada");
+    }
+    if (!String(e.coordinadorNombre || "").trim()) {
+      faltantes.push("Sin coordinador");
+    }
+    if (faltantes.length > 0) {
+      alertas.push({
+        id: e.id,
+        codigoOt: e.codigoOt,
+        fechaYmd: obtenerFechaYmdEcuador(e.fechaServicio),
+        sala: resolverSalaExequialEfectiva(e.salaServicio),
+        fallecido: e.fallecidoDestinatario || "Por confirmar",
+        faltantes,
+      });
+    }
+  }
+  return {
+    totalConAlertas: alertas.length,
+    alertas,
+  };
+}
+
+/**
+ * Filtra entregas exequiales no anuladas dentro de un rango inclusivo `YYYY-MM-DD` (Ecuador).
+ */
+export function filtrarEntregasExequialesPorRangoEcuador(
+  entregas: RegistroEntregaEvidencia[],
+  fechaDesde?: string | null,
+  fechaHasta?: string | null
+): RegistroEntregaEvidencia[] {
+  const d = String(fechaDesde || "").trim().slice(0, 10);
+  const h = String(fechaHasta || "").trim().slice(0, 10);
+  return entregas
+    .filter((e) => {
+      if (e.tipoOrigen !== "ORDEN_TRABAJO_CONVENIO" || e.estado === "ANULADA") return false;
+      const ymd = obtenerFechaYmdEcuador(e.fechaServicio);
+      if (d && ymd < d) return false;
+      if (h && ymd > h) return false;
+      return true;
+    })
+    .sort((a, b) => a.fechaServicio.localeCompare(b.fechaServicio));
+}
+
+export interface ResumenMesEntregasExequiales {
+  ym: string;
+  etiqueta: string;
+  total: number;
+  conFaltantes: number;
+  primerDiaConOrden: string;
+}
+
+/**
+ * Resume todos los meses calendario (Ecuador) que tienen al menos una orden exequial no anulada,
+ * ordenado cronológicamente para saltos rápidos en el calendario mensual.
+ */
+export function obtenerMesesConEntregasEcuador(
+  entregas: RegistroEntregaEvidencia[]
+): ResumenMesEntregasExequiales[] {
+  const grupos = new Map<string, RegistroEntregaEvidencia[]>();
+  for (const e of entregas) {
+    if (e.tipoOrigen !== "ORDEN_TRABAJO_CONVENIO" || e.estado === "ANULADA") continue;
+    const ymd = obtenerFechaYmdEcuador(e.fechaServicio);
+    const ym = ymd.slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(ym)) continue;
+    const arr = grupos.get(ym) ?? [];
+    arr.push(e);
+    grupos.set(ym, arr);
+  }
+
+  return Array.from(grupos.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([ym, lista]) => {
+      const [yStr, mStr] = ym.split("-");
+      const y = Number(yStr) || 2026;
+      const m = Number(mStr) || 1;
+      const mesCorto = MESES_CORTOS_ES[Math.max(0, Math.min(11, m - 1))] || mStr;
+      const dias = lista.map((x) => obtenerFechaYmdEcuador(x.fechaServicio)).sort();
+      const alertas = evaluarAlertasInformesExequiales(lista);
+      return {
+        ym,
+        etiqueta: `${mesCorto} ${y}`,
+        total: lista.length,
+        conFaltantes: alertas.totalConAlertas,
+        primerDiaConOrden: dias[0] || `${ym}-01`,
+      };
+    });
 }

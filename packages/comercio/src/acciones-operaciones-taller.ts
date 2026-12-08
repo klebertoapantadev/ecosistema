@@ -1545,6 +1545,17 @@ export async function obtenerTableroEntregasAction(
                     ? ("ENTREGADA_PENDIENTE_INFORME" as const)
                     : ent.estado;
 
+                const pagadoDet = Boolean(det.pagado ?? det.estado_facturacion === "PAGADO");
+                const facturadoDet =
+                  Boolean(det.facturado) ||
+                  pagadoDet ||
+                  Boolean(String(ent.facturaReferencia || "").trim());
+                const estadoFactDet = pagadoDet
+                  ? ("PAGADO" as const)
+                  : facturadoDet
+                    ? ("FACTURADO" as const)
+                    : ("PENDIENTE" as const);
+
                 return {
                   ...ent,
                   fotoUrl: ent.fotoUrl ?? row.ent_foto_url ?? null,
@@ -1580,6 +1591,10 @@ export async function obtenerTableroEntregasAction(
                     typeof ent.totalEnviosCorreoInforme === "number"
                       ? ent.totalEnviosCorreoInforme
                       : Number(det.total_envios_correo_informe || 0),
+                  facturado: facturadoDet,
+                  pagado: pagadoDet,
+                  fechaPago: typeof det.fecha_pago === "string" ? det.fecha_pago : null,
+                  estadoFacturacion: estadoFactDet,
                   ubicacionNombre:
                     ent.tipoOrigen === "ORDEN_TRABAJO_CONVENIO"
                       ? UBICACION_FIJA_EXEQUIALES
@@ -1640,12 +1655,46 @@ export async function obtenerTableroEntregasAction(
               r.ife_detalle_informe && typeof r.ife_detalle_informe === "object"
                 ? (r.ife_detalle_informe as Record<string, any>)
                 : {};
+            const factRef = r.ife_factura_referencia ?? inf.facturaReferencia ?? null;
+            const pagadoInf = Boolean(det.pagado ?? det.estadoFacturacion === "PAGADO");
+            const facturadoInf =
+              Boolean(det.facturado) || pagadoInf || Boolean(String(factRef || "").trim());
+            const estadoFactInf = pagadoInf
+              ? ("PAGADO" as const)
+              : facturadoInf
+                ? ("FACTURADO" as const)
+                : ("PENDIENTE" as const);
             return {
               ...inf,
-              facturaReferencia: r.ife_factura_referencia ?? inf.facturaReferencia ?? null,
+              facturaReferencia: factRef,
               fechaFactura:
                 inf.fechaFactura ||
                 (typeof det.fechaFactura === "string" ? det.fechaFactura : null),
+              facturado: facturadoInf,
+              pagado: pagadoInf,
+              fechaPago: typeof det.fechaPago === "string" ? det.fechaPago : null,
+              estadoFacturacion: estadoFactInf,
+            };
+          });
+
+          const mapInfEnr = new Map(informesEnriquecidos.map((x) => [x.id, x]));
+          entregasEnriquecidas = entregasEnriquecidas.map((ent) => {
+            if (!ent.informeId) return ent;
+            const infAsoc = mapInfEnr.get(ent.informeId);
+            if (!infAsoc) return ent;
+            const pagadoFinal = Boolean(ent.pagado || infAsoc.pagado);
+            const facturadoFinal = Boolean(ent.facturado || infAsoc.facturado || pagadoFinal);
+            return {
+              ...ent,
+              facturaReferencia: ent.facturaReferencia ?? infAsoc.facturaReferencia ?? null,
+              facturado: facturadoFinal,
+              pagado: pagadoFinal,
+              fechaPago: ent.fechaPago ?? infAsoc.fechaPago ?? null,
+              estadoFacturacion: pagadoFinal
+                ? ("PAGADO" as const)
+                : facturadoFinal
+                  ? ("FACTURADO" as const)
+                  : ("PENDIENTE" as const),
             };
           });
         }
@@ -2523,6 +2572,8 @@ export async function actualizarFacturaInformeAction(entrada: {
   informeId: string;
   facturaReferencia: string;
   fechaFactura?: string | null;
+  pagado?: boolean;
+  fechaPago?: string | null;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
     const neg = normalizarNegocio(entrada.negocio);
@@ -2532,6 +2583,8 @@ export async function actualizarFacturaInformeAction(entrada: {
 
     const facturaLimpia = entrada.facturaReferencia.trim() || null;
     const fechaLimpia = entrada.fechaFactura?.trim() || null;
+    const fechaPagoLimpia = entrada.fechaPago?.trim() || null;
+    const pagadoBool = typeof entrada.pagado === "boolean" ? entrada.pagado : undefined;
 
     const { data, error } = await invocarRpcComercio(
       supabase,
@@ -2541,6 +2594,8 @@ export async function actualizarFacturaInformeAction(entrada: {
         p_informe_id: entrada.informeId,
         p_factura_referencia: facturaLimpia ?? "",
         p_fecha_factura: fechaLimpia,
+        p_pagado: pagadoBool ?? null,
+        p_fecha_pago: fechaPagoLimpia,
       }
     );
 
@@ -2567,12 +2622,23 @@ export async function actualizarFacturaInformeAction(entrada: {
         ? (rowInf.ife_detalle_informe as Record<string, any>)
         : {};
 
+    const pagadoFinal = pagadoBool ?? Boolean(detPrev.pagado);
+    const facturadoFinal = Boolean(facturaLimpia) || pagadoFinal;
+    const estadoFactFinal = pagadoFinal ? "PAGADO" : facturadoFinal ? "FACTURADO" : "PENDIENTE";
+
     const ahora = new Date().toISOString();
     const { error: errUp } = await esquema
       .from("com_informe_entregas")
       .update({
         ife_factura_referencia: facturaLimpia,
-        ife_detalle_informe: { ...detPrev, fechaFactura: fechaLimpia },
+        ife_detalle_informe: {
+          ...detPrev,
+          fechaFactura: fechaLimpia,
+          facturado: facturadoFinal,
+          pagado: pagadoFinal,
+          fechaPago: fechaPagoLimpia,
+          estadoFacturacion: estadoFactFinal,
+        },
         ife_actualizado_en: ahora,
       })
       .eq("ife_id", entrada.informeId)

@@ -26,9 +26,11 @@ import {
   esResponsableEntregaPendiente,
   esSalaOficinaSinRestriccion,
   esServicioSetCondolencias,
+  evaluarAlertasInformesExequiales,
   evaluarControlDiarioSetCondolencias,
   extraerConteoJsonDesdeRespuestaAria,
   extraerYoutubeVideoOPlaylist,
+  filtrarEntregasExequialesPorRangoEcuador,
   formatearFechaCorteInventario,
   formatearFechaEntregaHumana,
   formatearHorarioEntregaOrden,
@@ -40,6 +42,7 @@ import {
   normalizarImagenesEvidenciaEntrega,
   obtenerFechaHoraLocalEcuadorInput,
   obtenerFechaYmdEcuador,
+  obtenerMesesConEntregasEcuador,
   obtenerRangoMesActualEcuador,
   obtenerRangoSemanaLunesADomingo,
   ordenarPedidosPorPrioridadTaller,
@@ -666,6 +669,94 @@ describe("operaciones-taller y pdf-informe-iess", () => {
     );
     expect(Object.keys(calMes)).toEqual(["2026-12-07"]);
     expect(calMes["2026-12-07"]?.map((x) => x.id)).toEqual(["c1"]);
+  });
+
+  it("evalúa meses con órdenes, filtrado por rango y alertas de datos faltantes para informes", () => {
+    const baseItem = {
+      uuidCliente: "00000000-0000-4000-8000-000000000099",
+      tipoOrigen: "ORDEN_TRABAJO_CONVENIO" as const,
+      entregadorNombre: "",
+      capturadoEn: "2026-09-03T15:00:00.000Z",
+      descripcionServicio: "Set condolencias (3 arreglos)",
+      ubicacionNombre: UBICACION_FIJA_EXEQUIALES,
+      estado: "INCLUIDA_EN_INFORME" as const,
+    };
+
+    const lista = [
+      {
+        ...baseItem,
+        id: "s1",
+        codigoOt: "OT-SEP1-06",
+        fallecidoDestinatario: "Por confirmar (Capilla / Oficina)",
+        fechaServicio: "2026-09-03T15:00:00.000Z",
+        salaServicio: "Capilla / Oficina",
+        coordinadorNombre: "Sonia Posso",
+        fotoUrl: null,
+      },
+      {
+        ...baseItem,
+        id: "s2",
+        codigoOt: "OT-SEP2-01",
+        fallecidoDestinatario: "Erazo Sánchez Cristofer Santiago",
+        fechaServicio: "2026-09-16T14:00:00.000Z",
+        salaServicio: "Capilla / Oficina",
+        coordinadorNombre: "Sonia Posso",
+        fotoUrl: "/evidencias-historico-sep-2026/sep2-01-img1.jpg",
+      },
+      {
+        ...baseItem,
+        id: "o1",
+        codigoOt: "OT-OCT1-01",
+        fallecidoDestinatario: "Galarraga Carlos",
+        fechaServicio: "2026-10-03T14:00:00.000Z",
+        salaServicio: "Sala 1",
+        coordinadorNombre: "Cristian Montaluiza",
+        fotoUrl: "/evidencias-historico-oct-2026/oct1-01-img1.jpg",
+      },
+      {
+        ...baseItem,
+        id: "an1",
+        codigoOt: "OT-ANUL",
+        fallecidoDestinatario: "Por confirmar",
+        fechaServicio: "2026-11-01T14:00:00.000Z",
+        salaServicio: "Sala 2",
+        coordinadorNombre: "",
+        fotoUrl: null,
+        estado: "ANULADA" as const,
+      },
+    ];
+
+    const meses = obtenerMesesConEntregasEcuador(lista);
+    expect(meses).toEqual([
+      {
+        ym: "2026-09",
+        etiqueta: "Sep 2026",
+        total: 2,
+        conFaltantes: 1,
+        primerDiaConOrden: "2026-09-03",
+      },
+      {
+        ym: "2026-10",
+        etiqueta: "Oct 2026",
+        total: 1,
+        conFaltantes: 0,
+        primerDiaConOrden: "2026-10-03",
+      },
+    ]);
+
+    const rango = filtrarEntregasExequialesPorRangoEcuador(lista, "2026-09-01", "2026-09-30");
+    expect(rango.map((x) => x.codigoOt)).toEqual(["OT-SEP1-06", "OT-SEP2-01"]);
+
+    const evalAlertas = evaluarAlertasInformesExequiales(rango);
+    expect(evalAlertas.totalConAlertas).toBe(1);
+    expect(evalAlertas.alertas[0]).toEqual({
+      id: "s1",
+      codigoOt: "OT-SEP1-06",
+      fechaYmd: "2026-09-03",
+      sala: "Capilla / Oficina",
+      fallecido: "Por confirmar (Capilla / Oficina)",
+      faltantes: ["Sin nombre de fallecido", "Sin fotografía de evidencia"],
+    });
   });
 
   it("valida texto escrito 'Eliminar' o ID exacto del registro para confirmaciones destructivas", () => {

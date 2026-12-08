@@ -59,16 +59,20 @@ import {
   esNombreFallecidoPendiente,
   esResponsableEntregaPendiente,
   esSalaOficinaSinRestriccion,
+  evaluarAlertasInformesExequiales,
   evaluarControlDiarioSetCondolencias,
+  filtrarEntregasExequialesPorRangoEcuador,
   guardarEntregaEnColaOffline,
   listarColaOfflineEntregas,
   normalizarImagenesEvidenciaEntrega,
   obtenerFechaHoraLocalEcuadorInput,
   obtenerFechaYmdEcuador,
+  obtenerMesesConEntregasEcuador,
   obtenerRangoMesActualEcuador,
   resolverEstadoOperativoEntregaExequial,
   resolverSalaExequialEfectiva,
   validarRequisitosConfirmacionExequial,
+  type AlertaFaltanteInformeExequial,
   type DatosProveedorInformeIess,
   type ImagenEvidenciaEntrega,
   type InformeQuincenalEntregas,
@@ -270,6 +274,31 @@ export function ConsolaConfirmacionEntregas({
   const [diaSeleccionadoCalendario, setDiaSeleccionadoCalendario] = useState<string>(() =>
     obtenerFechaYmdEcuador()
   );
+  const [calRangoDesde, setCalRangoDesde] = useState<string>(() => {
+    const ym = obtenerFechaYmdEcuador().slice(0, 7);
+    return `${ym}-01`;
+  });
+  const [calRangoHasta, setCalRangoHasta] = useState<string>(() => {
+    const ymd = obtenerFechaYmdEcuador();
+    const [anioNum, mesNum] = ymd.split("-").map(Number);
+    const ultDia = new Date(anioNum || 2026, mesNum || 12, 0).getDate();
+    return `${ymd.slice(0, 7)}-${String(ultDia).padStart(2, "0")}`;
+  });
+  const sincronizarRangoCalendarioAMes = (ym: string, diaFoco?: string) => {
+    const [anioNum, mesNum] = ym.split("-").map(Number);
+    const ultDia = new Date(anioNum || 2026, mesNum || 12, 0).getDate();
+    setCalendarioMesYm(ym);
+    setDiaSeleccionadoCalendario(diaFoco || `${ym}-01`);
+    setCalRangoDesde(`${ym}-01`);
+    setCalRangoHasta(`${ym}-${String(ultDia).padStart(2, "0")}`);
+  };
+  const [alertaDescargaRango, setAlertaDescargaRango] = useState<{
+    entregas: RegistroEntregaEvidencia[];
+    fechaDesde: string;
+    fechaHasta: string;
+    numRef?: string;
+    alertas: AlertaFaltanteInformeExequial[];
+  } | null>(null);
   const [ordenPendienteEliminar, setOrdenPendienteEliminar] = useState<{
     id: string;
     codigoOt: string;
@@ -316,6 +345,8 @@ export function ConsolaConfirmacionEntregas({
     useState<InformeQuincenalEntregas | null>(null);
   const [facturaModalNumero, setFacturaModalNumero] = useState<string>("");
   const [facturaModalFecha, setFacturaModalFecha] = useState<string>("");
+  const [facturaModalPagada, setFacturaModalPagada] = useState<boolean>(false);
+  const [facturaModalFechaPago, setFacturaModalFechaPago] = useState<string>("");
   const [guardandoFacturaInforme, setGuardandoFacturaInforme] = useState<boolean>(false);
   const [incluirPortada, setIncluirPortada] = useState<boolean>(true);
   const [datosProveedorForm, setDatosProveedorForm] = useState<DatosProveedorInformeIess>(
@@ -1968,8 +1999,13 @@ export function ConsolaConfirmacionEntregas({
     [datosProveedorForm]
   );
 
-  const handleDescargarPdfRango = async () => {
-    if (entregasSeleccionadasInforme.length === 0) {
+  const ejecutarDescargaPdfLote = async (
+    entregasLote: RegistroEntregaEvidencia[],
+    fechaDesde: string,
+    fechaHasta: string,
+    numRef?: string
+  ) => {
+    if (entregasLote.length === 0) {
       setErrorMsg("No hay entregas seleccionadas en este rango de fechas.");
       return;
     }
@@ -1978,22 +2014,24 @@ export function ConsolaConfirmacionEntregas({
     setMensajeExito(null);
     try {
       const numFinal =
-        numeroInforme.trim() || `INFORME-${fechaInicioInf || "INICIO"}-${fechaFinInf || "FIN"}`;
+        numRef?.trim() ||
+        numeroInforme.trim() ||
+        `INFORME-${fechaDesde || "INICIO"}-${fechaHasta || "FIN"}`;
       const bytes = await generarPdfInformeQuincenalIess({
         numeroInforme: numFinal,
-        fechaInforme: fechaEmisionInf,
-        fechaInicio: fechaInicioInf,
-        fechaFin: fechaFinInf,
+        fechaInforme: fechaEmisionInf || obtenerFechaYmdEcuador(),
+        fechaInicio: fechaDesde,
+        fechaFin: fechaHasta,
         datosProveedor: datosProveedorForm,
-        entregas: entregasSeleccionadasInforme,
+        entregas: entregasLote,
         facturaGlobal: facturaGlobalInf,
         fechaFacturaGlobal: fechaFacturaGlobalInf || undefined,
         documentosAdjuntosGlobal: docsAdjuntosGlobalInf,
         incluirPortadaResumen: incluirPortada,
       });
-      descargarBytesPdf(bytes, `Informes-${fechaInicioInf}-a-${fechaFinInf}.pdf`);
+      descargarBytesPdf(bytes, `Informes-${fechaDesde}-a-${fechaHasta}.pdf`);
       setMensajeExito(
-        `📥 PDF descargado con ${entregasSeleccionadasInforme.length} informe(s) del ${fechaInicioInf} al ${fechaFinInf}.`
+        `📥 PDF descargado con ${entregasLote.length} informe(s) del ${fechaDesde} al ${fechaHasta}.`
       );
     } catch (err) {
       setErrorMsg(
@@ -2002,6 +2040,39 @@ export function ConsolaConfirmacionEntregas({
     } finally {
       setGenerandoPdf(false);
     }
+  };
+
+  const solicitarDescargaPdfRango = async (
+    entregasLote: RegistroEntregaEvidencia[],
+    fechaDesde: string,
+    fechaHasta: string,
+    numRef?: string
+  ) => {
+    if (entregasLote.length === 0) {
+      setErrorMsg("No hay órdenes exequiales en este rango de fechas.");
+      return;
+    }
+    const evalAlertas = evaluarAlertasInformesExequiales(entregasLote);
+    if (evalAlertas.totalConAlertas > 0) {
+      setAlertaDescargaRango({
+        entregas: entregasLote,
+        fechaDesde,
+        fechaHasta,
+        numRef,
+        alertas: evalAlertas.alertas,
+      });
+      return;
+    }
+    await ejecutarDescargaPdfLote(entregasLote, fechaDesde, fechaHasta, numRef);
+  };
+
+  const handleDescargarPdfRango = async () => {
+    await solicitarDescargaPdfRango(
+      entregasSeleccionadasInforme,
+      fechaInicioInf,
+      fechaFinInf,
+      numeroInforme.trim() || `INFORME-${fechaInicioInf || "INICIO"}-${fechaFinInf || "FIN"}`
+    );
   };
 
   const handleRegenerarInformeHistorico = async (inf: InformeQuincenalEntregas) => {
@@ -2036,6 +2107,8 @@ export function ConsolaConfirmacionEntregas({
       informeId: informeEditandoFactura.id,
       facturaReferencia: facturaModalNumero,
       fechaFactura: facturaModalFecha || null,
+      pagado: facturaModalPagada,
+      fechaPago: facturaModalPagada ? facturaModalFechaPago || obtenerFechaYmdEcuador() : null,
     });
     setGuardandoFacturaInforme(false);
     if (!res.ok) {
@@ -2045,7 +2118,7 @@ export function ConsolaConfirmacionEntregas({
     const numInf = informeEditandoFactura.numeroInforme;
     setInformeEditandoFactura(null);
     setMensajeExito(
-      `✅ Factura del informe ${numInf} actualizada (${facturaModalNumero.trim() || "Sin número"}${facturaModalFecha ? ` · ${facturaModalFecha}` : ""}).`
+      `✅ Factura del informe ${numInf} actualizada (${facturaModalNumero.trim() || "Sin número"}${facturaModalFecha ? ` · ${facturaModalFecha}` : ""}${facturaModalPagada ? " · Pagada" : ""}).`
     );
     await recargarTablero(true);
   };
@@ -2267,6 +2340,35 @@ export function ConsolaConfirmacionEntregas({
               >
                 {pillCfg.texto}
               </span>
+              {r.pagado || r.estadoFacturacion === "PAGADO" ? (
+                <span
+                  style={{
+                    padding: "3px 8px",
+                    borderRadius: "999px",
+                    fontSize: "0.7rem",
+                    fontWeight: 700,
+                    background: "#ECFDF5",
+                    color: "#065F46",
+                    border: "1px solid #A7F3D0",
+                  }}
+                >
+                  ✅ Pagada
+                </span>
+              ) : r.facturado || r.estadoFacturacion === "FACTURADO" || Boolean(r.facturaReferencia?.trim()) ? (
+                <span
+                  style={{
+                    padding: "3px 8px",
+                    borderRadius: "999px",
+                    fontSize: "0.7rem",
+                    fontWeight: 700,
+                    background: "#FAF6EE",
+                    color: "#745622",
+                    border: "1px solid #E5D3B3",
+                  }}
+                >
+                  🧾 Facturada
+                </span>
+              ) : null}
               {tablero.esAdminOperador && (
                 <>
                   <button
@@ -2369,20 +2471,48 @@ export function ConsolaConfirmacionEntregas({
       },
       {
         id: "factura",
-        encabezado: "Factura / Fecha",
-        valor: (i) => `${i.facturaReferencia || ""} ${i.fechaFactura || ""}`,
-        render: (i) => (
-          <div style={{ display: "flex", flexDirection: "column", gap: "2px", fontSize: "0.76rem" }}>
-            <strong style={{ color: i.facturaReferencia ? "#2F4737" : "#847D74" }}>
-              {i.facturaReferencia || "Sin factura"}
-            </strong>
-            {i.fechaFactura && (
-              <span style={{ color: "#57524C", fontSize: "0.71rem" }}>
-                Fecha: {i.fechaFactura}
-              </span>
-            )}
-          </div>
-        ),
+        encabezado: "Factura / Estado",
+        valor: (i) =>
+          `${i.facturaReferencia || ""} ${i.fechaFactura || ""} ${i.pagado ? "Pagada" : "Pendiente"}`,
+        render: (i) => {
+          const estaPagado = Boolean(i.pagado || i.estadoFacturacion === "PAGADO");
+          const estaFacturado = Boolean(
+            estaPagado || i.facturado || i.estadoFacturacion === "FACTURADO" || i.facturaReferencia?.trim()
+          );
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: "3px", fontSize: "0.76rem" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "5px", flexWrap: "wrap" }}>
+                <span
+                  style={{
+                    padding: "2px 8px",
+                    borderRadius: "999px",
+                    fontSize: "0.69rem",
+                    fontWeight: 800,
+                    background: estaPagado ? "#ECFDF5" : estaFacturado ? "#FAF6EE" : "#F3F4F6",
+                    color: estaPagado ? "#065F46" : estaFacturado ? "#745622" : "#6B7280",
+                    border: estaPagado
+                      ? "1px solid #A7F3D0"
+                      : estaFacturado
+                        ? "1px solid #E5D3B3"
+                        : "1px solid #D1D5DB",
+                  }}
+                >
+                  {estaPagado ? "✅ Pagada" : estaFacturado ? "🧾 Facturada" : "⏳ Por facturar"}
+                </span>
+              </div>
+              <strong style={{ color: i.facturaReferencia ? "#2F4737" : "#847D74" }}>
+                {i.facturaReferencia || "Sin factura"}
+              </strong>
+              {(i.fechaFactura || i.fechaPago) && (
+                <span style={{ color: "#57524C", fontSize: "0.7rem" }}>
+                  {i.fechaFactura ? `Fact: ${i.fechaFactura}` : ""}
+                  {i.fechaFactura && i.fechaPago ? " · " : ""}
+                  {i.fechaPago ? `Pago: ${i.fechaPago}` : ""}
+                </span>
+              )}
+            </div>
+          );
+        },
       },
       {
         id: "acciones",
@@ -2397,6 +2527,10 @@ export function ConsolaConfirmacionEntregas({
                 setFacturaModalNumero(i.facturaReferencia || "");
                 setFacturaModalFecha(
                   i.fechaFactura || i.detalleInforme?.fechaFactura || obtenerFechaYmdEcuador()
+                );
+                setFacturaModalPagada(Boolean(i.pagado || i.estadoFacturacion === "PAGADO"));
+                setFacturaModalFechaPago(
+                  i.fechaPago || i.detalleInforme?.fechaPago || obtenerFechaYmdEcuador()
                 );
               }}
               title="Actualizar número y fecha de factura del periodo"
@@ -4458,7 +4592,33 @@ export function ConsolaConfirmacionEntregas({
                     </div>
                   )}
 
-                  {(!modoSoloAdmin || vistaConsultaAdmin === "LISTA") ? (
+                  {(!modoSoloAdmin || vistaConsultaAdmin === "LISTA") ? (() => {
+                    const filasListaActuales = basePorFecha.filter((e) => {
+                      if (soloPendientesCompletar) {
+                        return entregaTieneDatosPendientes(e);
+                      }
+                      const st = resolverEstadoOperativoEntregaExequial(e);
+                      if (filtroEstadoExequial === "PENDIENTE") return st === "PENDIENTE";
+                      if (filtroEstadoExequial === "ENTREGADO") return st === "ENTREGADO";
+                      if (filtroEstadoExequial === "CONFIRMADO") {
+                        return st === "CONFIRMADO" || st === "EN_INFORME";
+                      }
+                      return true;
+                    });
+                    const fechasListaOrdenadas = filasListaActuales
+                      .map((item) => obtenerFechaYmdEcuador(item.fechaServicio || item.capturadoEn))
+                      .filter(Boolean)
+                      .sort();
+                    const listaDesde =
+                      filtroFechaModo === "RANGO" && filtroFechaDesde
+                        ? filtroFechaDesde
+                        : fechasListaOrdenadas[0] || obtenerFechaYmdEcuador();
+                    const listaHasta =
+                      filtroFechaModo === "RANGO" && filtroFechaHasta
+                        ? filtroFechaHasta
+                        : fechasListaOrdenadas[fechasListaOrdenadas.length - 1] ||
+                          obtenerFechaYmdEcuador();
+                    return (
                     <>
                   <div
                     style={{
@@ -4537,31 +4697,64 @@ export function ConsolaConfirmacionEntregas({
                     </div>
 
                     {tablero.esAdminOperador && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPreviaFotoOrigDataUrl("");
-                          setMostrarModalFechaPrevia(true);
-                        }}
-                        title="Registrar entrega con foto realizada días atrás"
-                        aria-label="Fecha Previa"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "5px",
-                          padding: "7px 12px",
-                          borderRadius: "9px",
-                          border: "1px solid #C8B48A",
-                          background: "#FAF6EE",
-                          color: "#745622",
-                          fontSize: "0.77rem",
-                          fontWeight: 700,
-                          cursor: "pointer",
-                        }}
-                      >
-                        <CalendarDays size={14} />
-                        <span>Fecha Previa</span>
-                      </button>
+                      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          disabled={generandoPdf || filasListaActuales.length === 0}
+                          onClick={() =>
+                            void solicitarDescargaPdfRango(
+                              filasListaActuales,
+                              listaDesde,
+                              listaHasta,
+                              numeroInforme.trim() || undefined
+                            )
+                          }
+                          title="Descargar informes PDF consolidados de esta vista (muestra alertas si faltan datos)"
+                          aria-label="Descargar PDF"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "5px",
+                            padding: "7px 12px",
+                            borderRadius: "9px",
+                            border: "1px solid #2F4737",
+                            background: "#EEF5F0",
+                            color: "#2F4737",
+                            fontSize: "0.77rem",
+                            fontWeight: 700,
+                            cursor: generandoPdf ? "wait" : "pointer",
+                            opacity: filasListaActuales.length === 0 ? 0.55 : 1,
+                          }}
+                        >
+                          <Download size={14} />
+                          <span>Descargar PDF ({filasListaActuales.length})</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPreviaFotoOrigDataUrl("");
+                            setMostrarModalFechaPrevia(true);
+                          }}
+                          title="Registrar entrega con foto realizada días atrás"
+                          aria-label="Fecha Previa"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "5px",
+                            padding: "7px 12px",
+                            borderRadius: "9px",
+                            border: "1px solid #C8B48A",
+                            background: "#FAF6EE",
+                            color: "#745622",
+                            fontSize: "0.77rem",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <CalendarDays size={14} />
+                          <span>Fecha Previa</span>
+                        </button>
+                      </div>
                     )}
                   </div>
 
@@ -4624,23 +4817,13 @@ export function ConsolaConfirmacionEntregas({
 
                   <DataGrid
                     columnas={columnasOrdenesOt}
-                    filas={basePorFecha.filter((e) => {
-                      if (soloPendientesCompletar) {
-                        return entregaTieneDatosPendientes(e);
-                      }
-                      const st = resolverEstadoOperativoEntregaExequial(e);
-                      if (filtroEstadoExequial === "PENDIENTE") return st === "PENDIENTE";
-                      if (filtroEstadoExequial === "ENTREGADO") return st === "ENTREGADO";
-                      if (filtroEstadoExequial === "CONFIRMADO") {
-                        return st === "CONFIRMADO" || st === "EN_INFORME";
-                      }
-                      return true;
-                    })}
+                    filas={filasListaActuales}
                     idFila={(r) => r.id}
                     nombreExportacion={`ordenes-exequiales-${negNorm}`}
                   />
                     </>
-                  ) : (() => {
+                    );
+                  })() : (() => {
                     const [calAnioStr, calMesStr] = calendarioMesYm.split("-");
                     const calAnio = Number(calAnioStr) || 2026;
                     const calMes = Number(calMesStr) || 12;
@@ -4649,6 +4832,7 @@ export function ConsolaConfirmacionEntregas({
                       calAnio,
                       calMes
                     );
+                    const mesesConOrdenes = obtenerMesesConEntregasEcuador(entregasExequiales);
                     const diasEnMes = new Date(calAnio, calMes, 0).getDate();
                     const primerDiaSemana = (new Date(calAnio, calMes - 1, 1).getDay() + 6) % 7; // Lun=0
                     const nombreMes = new Date(calAnio, calMes - 1, 15).toLocaleDateString("es-EC", {
@@ -4658,9 +4842,26 @@ export function ConsolaConfirmacionEntregas({
                     const moverMes = (delta: number) => {
                       const d = new Date(calAnio, calMes - 1 + delta, 1);
                       const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-                      setCalendarioMesYm(ym);
-                      setDiaSeleccionadoCalendario(`${ym}-01`);
+                      const resumenMes = mesesConOrdenes.find((m) => m.ym === ym);
+                      sincronizarRangoCalendarioAMes(ym, resumenMes?.primerDiaConOrden);
                     };
+                    const rangoCalValidoDesde = calRangoDesde || `${calendarioMesYm}-01`;
+                    const rangoCalValidoHasta =
+                      calRangoHasta || `${calendarioMesYm}-${String(diasEnMes).padStart(2, "0")}`;
+                    const rangoInicioNorm =
+                      rangoCalValidoDesde <= rangoCalValidoHasta
+                        ? rangoCalValidoDesde
+                        : rangoCalValidoHasta;
+                    const rangoFinNorm =
+                      rangoCalValidoDesde <= rangoCalValidoHasta
+                        ? rangoCalValidoHasta
+                        : rangoCalValidoDesde;
+                    const entregasEnRangoCal = filtrarEntregasExequialesPorRangoEcuador(
+                      entregasExequiales,
+                      rangoInicioNorm,
+                      rangoFinNorm
+                    );
+                    const alertasRangoCal = evaluarAlertasInformesExequiales(entregasEnRangoCal);
                     const celdas: Array<number | null> = [
                       ...Array.from({ length: primerDiaSemana }, () => null),
                       ...Array.from({ length: diasEnMes }, (_, idx) => idx + 1),
@@ -4669,6 +4870,191 @@ export function ConsolaConfirmacionEntregas({
 
                     return (
                       <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                        {mesesConOrdenes.length > 0 && (
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "6px",
+                              flexWrap: "wrap",
+                              padding: "8px 10px",
+                              borderRadius: "10px",
+                              background: "#F8F7F4",
+                              border: "1px solid #E6E2DA",
+                            }}
+                          >
+                            <span style={{ fontSize: "0.74rem", fontWeight: 800, color: "#57524C" }}>
+                              Meses con órdenes:
+                            </span>
+                            {mesesConOrdenes.map((mesItem) => {
+                              const activoMes = mesItem.ym === calendarioMesYm;
+                              return (
+                                <button
+                                  key={mesItem.ym}
+                                  type="button"
+                                  onClick={() =>
+                                    sincronizarRangoCalendarioAMes(
+                                      mesItem.ym,
+                                      mesItem.primerDiaConOrden
+                                    )
+                                  }
+                                  title={`Ver ${mesItem.etiqueta} (${mesItem.total} órdenes)`}
+                                  aria-label={mesItem.etiqueta}
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "5px",
+                                    padding: "5px 10px",
+                                    borderRadius: "999px",
+                                    border: activoMes ? "1.5px solid #2F4737" : "1px solid #D5CFC4",
+                                    background: activoMes ? "#2F4737" : "#FFFFFF",
+                                    color: activoMes ? "#FFFFFF" : "#1F1C19",
+                                    fontSize: "0.74rem",
+                                    fontWeight: 700,
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  <span>
+                                    {mesItem.etiqueta} ({mesItem.total})
+                                  </span>
+                                  {mesItem.conFaltantes > 0 && (
+                                    <span
+                                      style={{
+                                        padding: "1px 6px",
+                                        borderRadius: "999px",
+                                        background: activoMes ? "#FEF3C7" : "#FEF3C7",
+                                        color: "#92400E",
+                                        fontSize: "0.66rem",
+                                        fontWeight: 800,
+                                      }}
+                                    >
+                                      ⚠ {mesItem.conFaltantes}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: "10px",
+                            flexWrap: "wrap",
+                            padding: "10px 12px",
+                            borderRadius: "10px",
+                            background: "#FAF6EE",
+                            border: "1px solid #E5D3B3",
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                            <span style={{ fontSize: "0.75rem", fontWeight: 800, color: "#745622" }}>
+                              Rango PDF:
+                            </span>
+                            <input
+                              type="date"
+                              value={calRangoDesde}
+                              onChange={(ev) => setCalRangoDesde(ev.target.value)}
+                              aria-label="Fecha desde calendario"
+                              style={{
+                                padding: "5px 8px",
+                                borderRadius: "7px",
+                                border: "1px solid #D5CFC4",
+                                background: "#FFFFFF",
+                                fontSize: "0.75rem",
+                              }}
+                            />
+                            <span style={{ fontSize: "0.74rem", color: "#57524C" }}>a</span>
+                            <input
+                              type="date"
+                              value={calRangoHasta}
+                              onChange={(ev) => setCalRangoHasta(ev.target.value)}
+                              aria-label="Fecha hasta calendario"
+                              style={{
+                                padding: "5px 8px",
+                                borderRadius: "7px",
+                                border: "1px solid #D5CFC4",
+                                background: "#FFFFFF",
+                                fontSize: "0.75rem",
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                sincronizarRangoCalendarioAMes(
+                                  calendarioMesYm,
+                                  diaSeleccionadoCalendario
+                                )
+                              }
+                              title="Seleccionar todo el mes visible"
+                              aria-label="Todo el mes"
+                              style={{
+                                padding: "5px 9px",
+                                borderRadius: "7px",
+                                border: "1px solid #D5CFC4",
+                                background: "#FFFFFF",
+                                color: "#57524C",
+                                fontSize: "0.73rem",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                            >
+                              Todo el mes
+                            </button>
+                          </div>
+
+                          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                            {alertasRangoCal.totalConAlertas > 0 && (
+                              <span
+                                style={{
+                                  padding: "4px 9px",
+                                  borderRadius: "999px",
+                                  background: "#FEF3C7",
+                                  border: "1px solid #F59E0B",
+                                  color: "#92400E",
+                                  fontSize: "0.72rem",
+                                  fontWeight: 800,
+                                }}
+                              >
+                                ⚠ {alertasRangoCal.totalConAlertas} con faltantes
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              disabled={generandoPdf || entregasEnRangoCal.length === 0}
+                              onClick={() =>
+                                void solicitarDescargaPdfRango(
+                                  entregasEnRangoCal,
+                                  rangoInicioNorm,
+                                  rangoFinNorm
+                                )
+                              }
+                              title="Descargar todos los informes PDF del rango seleccionado"
+                              aria-label="Descargar PDF"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "5px",
+                                padding: "7px 12px",
+                                borderRadius: "8px",
+                                border: "none",
+                                background: "#2F4737",
+                                color: "#FFFFFF",
+                                fontSize: "0.76rem",
+                                fontWeight: 700,
+                                cursor: generandoPdf ? "wait" : "pointer",
+                                opacity: entregasEnRangoCal.length === 0 ? 0.55 : 1,
+                              }}
+                            >
+                              <Download size={14} />
+                              <span>Descargar PDF ({entregasEnRangoCal.length})</span>
+                            </button>
+                          </div>
+                        </div>
+
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                           <button
                             type="button"
@@ -4706,18 +5092,42 @@ export function ConsolaConfirmacionEntregas({
                             const ymd = `${calAnio}-${String(calMes).padStart(2, "0")}-${String(numDia).padStart(2, "0")}`;
                             const listaDia = mapaDias[ymd] ?? [];
                             const selDia = diaSeleccionadoCalendario === ymd;
+                            const dentroRango = ymd >= rangoInicioNorm && ymd <= rangoFinNorm;
                             const esHoy = ymd === hoyYmd;
+                            const tieneFaltantesDia = listaDia.some((itemDia) =>
+                              entregaTieneDatosPendientes(itemDia)
+                            );
+                            const todasPagadasDia =
+                              listaDia.length > 0 &&
+                              listaDia.every(
+                                (itemDia) =>
+                                  itemDia.pagado || itemDia.estadoFacturacion === "PAGADO"
+                              );
                             return (
                               <button
                                 key={ymd}
                                 type="button"
                                 onClick={() => setDiaSeleccionadoCalendario(ymd)}
                                 style={{
-                                  minHeight: "56px",
+                                  minHeight: "62px",
                                   padding: "5px",
                                   borderRadius: "9px",
-                                  border: selDia ? "2px solid #2F4737" : esHoy ? "1.5px solid #8F6A2E" : "1px solid #E6E2DA",
-                                  background: selDia ? "#EEF5F0" : listaDia.length > 0 ? "#FAF6EE" : "#FFFFFF",
+                                  border: selDia
+                                    ? "2px solid #2F4737"
+                                    : esHoy
+                                      ? "1.5px solid #8F6A2E"
+                                      : dentroRango && listaDia.length > 0
+                                        ? "1.5px solid #9CB8A6"
+                                        : "1px solid #E6E2DA",
+                                  background: selDia
+                                    ? "#E3EFE7"
+                                    : listaDia.length > 0
+                                      ? dentroRango
+                                        ? "#F2F7F4"
+                                        : "#FAF6EE"
+                                      : dentroRango
+                                        ? "#FCFCFA"
+                                        : "#FFFFFF",
                                   display: "flex",
                                   flexDirection: "column",
                                   alignItems: "flex-start",
@@ -4730,9 +5140,27 @@ export function ConsolaConfirmacionEntregas({
                                   {numDia}
                                 </span>
                                 {listaDia.length > 0 && (
-                                  <span style={{ padding: "1px 6px", borderRadius: "999px", background: "#2F4737", color: "#FFFFFF", fontSize: "0.66rem", fontWeight: 800 }}>
-                                    #{listaDia.length}
-                                  </span>
+                                  <div style={{ display: "flex", alignItems: "center", gap: "3px", flexWrap: "wrap" }}>
+                                    <span style={{ padding: "1px 6px", borderRadius: "999px", background: "#2F4737", color: "#FFFFFF", fontSize: "0.66rem", fontWeight: 800 }}>
+                                      #{listaDia.length}
+                                    </span>
+                                    {tieneFaltantesDia && (
+                                      <span
+                                        title="Órdenes con datos o foto faltante"
+                                        style={{ padding: "1px 4px", borderRadius: "999px", background: "#FEF3C7", color: "#92400E", fontSize: "0.63rem", fontWeight: 800 }}
+                                      >
+                                        ⚠
+                                      </span>
+                                    )}
+                                    {todasPagadasDia && (
+                                      <span
+                                        title="Órdenes del día pagadas"
+                                        style={{ padding: "1px 4px", borderRadius: "999px", background: "#ECFDF5", color: "#065F46", fontSize: "0.62rem", fontWeight: 800 }}
+                                      >
+                                        $
+                                      </span>
+                                    )}
+                                  </div>
                                 )}
                               </button>
                             );
@@ -4744,18 +5172,38 @@ export function ConsolaConfirmacionEntregas({
                             <strong style={{ fontSize: "0.86rem", color: "#1F1C19" }}>
                               Órdenes del {diaSeleccionadoCalendario} ({entregasDiaSel.length})
                             </strong>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOtNuevaFecha(diaSeleccionadoCalendario);
-                                setPestana("crear_orden");
-                              }}
-                              title="Crear orden en este día"
-                              aria-label="Crear aquí"
-                              style={{ padding: "5px 10px", borderRadius: "8px", border: "1px solid #2F4737", background: "#FFFFFF", color: "#2F4737", fontSize: "0.74rem", fontWeight: 700, cursor: "pointer" }}
-                            >
-                              + Crear aquí
-                            </button>
+                            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                              <button
+                                type="button"
+                                onClick={() => setCalRangoDesde(diaSeleccionadoCalendario)}
+                                title="Fijar este día como inicio del rango"
+                                aria-label="Desde aquí"
+                                style={{ padding: "5px 9px", borderRadius: "8px", border: "1px solid #D5CFC4", background: "#FFFFFF", color: "#57524C", fontSize: "0.72rem", fontWeight: 700, cursor: "pointer" }}
+                              >
+                                Desde aquí
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCalRangoHasta(diaSeleccionadoCalendario)}
+                                title="Fijar este día como fin del rango"
+                                aria-label="Hasta aquí"
+                                style={{ padding: "5px 9px", borderRadius: "8px", border: "1px solid #D5CFC4", background: "#FFFFFF", color: "#57524C", fontSize: "0.72rem", fontWeight: 700, cursor: "pointer" }}
+                              >
+                                Hasta aquí
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOtNuevaFecha(diaSeleccionadoCalendario);
+                                  setPestana("crear_orden");
+                                }}
+                                title="Crear orden en este día"
+                                aria-label="Crear aquí"
+                                style={{ padding: "5px 10px", borderRadius: "8px", border: "1px solid #2F4737", background: "#FFFFFF", color: "#2F4737", fontSize: "0.74rem", fontWeight: 700, cursor: "pointer" }}
+                              >
+                                + Crear aquí
+                              </button>
+                            </div>
                           </div>
 
                           {entregasDiaSel.length === 0 ? (
@@ -4763,14 +5211,19 @@ export function ConsolaConfirmacionEntregas({
                               No hay órdenes registradas este día.
                             </span>
                           ) : (
-                            entregasDiaSel.map((itemDia) => (
+                            entregasDiaSel.map((itemDia) => {
+                              const faltanDatos = entregaTieneDatosPendientes(itemDia);
+                              const estaPagadaItem = Boolean(
+                                itemDia.pagado || itemDia.estadoFacturacion === "PAGADO"
+                              );
+                              return (
                               <div
                                 key={itemDia.id}
                                 style={{
                                   padding: "9px 11px",
                                   borderRadius: "9px",
                                   background: "#FFFFFF",
-                                  border: "1px solid #D5CFC4",
+                                  border: faltanDatos ? "1px solid #F59E0B" : "1px solid #D5CFC4",
                                   display: "flex",
                                   justifyContent: "space-between",
                                   alignItems: "center",
@@ -4778,12 +5231,25 @@ export function ConsolaConfirmacionEntregas({
                                   flexWrap: "wrap",
                                 }}
                               >
-                                <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-                                  <strong style={{ fontSize: "0.82rem", color: "#1F1C19" }}>
-                                    {itemDia.codigoOt} · {resolverSalaExequialEfectiva(itemDia.salaServicio)}
-                                  </strong>
+                                <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                                  <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                                    <strong style={{ fontSize: "0.82rem", color: "#1F1C19" }}>
+                                      {itemDia.codigoOt} · {resolverSalaExequialEfectiva(itemDia.salaServicio)}
+                                    </strong>
+                                    {faltanDatos && (
+                                      <span style={{ padding: "1px 7px", borderRadius: "999px", background: "#FEF3C7", color: "#92400E", fontSize: "0.68rem", fontWeight: 700 }}>
+                                        ⚠ Faltan datos
+                                      </span>
+                                    )}
+                                    {estaPagadaItem && (
+                                      <span style={{ padding: "1px 7px", borderRadius: "999px", background: "#ECFDF5", color: "#065F46", fontSize: "0.68rem", fontWeight: 700 }}>
+                                        ✅ Pagada
+                                      </span>
+                                    )}
+                                  </div>
                                   <span style={{ fontSize: "0.74rem", color: "#57524C" }}>
                                     {itemDia.descripcionServicio} · {itemDia.fallecidoDestinatario}
+                                    {itemDia.coordinadorNombre ? ` · Coord: ${itemDia.coordinadorNombre}` : ""}
                                   </span>
                                 </div>
                                 <div style={{ display: "flex", gap: "6px" }}>
@@ -4807,7 +5273,8 @@ export function ConsolaConfirmacionEntregas({
                                   </button>
                                 </div>
                               </div>
-                            ))
+                              );
+                            })
                           )}
                         </div>
                       </div>
@@ -7196,6 +7663,41 @@ export function ConsolaConfirmacionEntregas({
                 style={{ width: "100%", padding: "9px 10px", borderRadius: "8px", border: "1px solid #D5CFC4", fontSize: "0.84rem" }}
               />
             </div>
+            <label
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                padding: "9px 10px",
+                borderRadius: "8px",
+                background: facturaModalPagada ? "#ECFDF5" : "#F8F7F4",
+                border: facturaModalPagada ? "1px solid #A7F3D0" : "1px solid #E6E2DA",
+                fontSize: "0.82rem",
+                fontWeight: 700,
+                color: facturaModalPagada ? "#065F46" : "#1F1C19",
+                cursor: "pointer",
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={facturaModalPagada}
+                onChange={(ev) => setFacturaModalPagada(ev.target.checked)}
+              />
+              <span>Factura pagada (liquidada)</span>
+            </label>
+            {facturaModalPagada && (
+              <div>
+                <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 700, marginBottom: "4px" }}>
+                  Fecha de Pago
+                </label>
+                <input
+                  type="date"
+                  value={facturaModalFechaPago}
+                  onChange={(ev) => setFacturaModalFechaPago(ev.target.value)}
+                  style={{ width: "100%", padding: "9px 10px", borderRadius: "8px", border: "1px solid #D5CFC4", fontSize: "0.84rem" }}
+                />
+              </div>
+            )}
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
               <button
                 type="button"
@@ -7213,6 +7715,153 @@ export function ConsolaConfirmacionEntregas({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* MODAL ALERTAS DE DATOS FALTANTES AL DESCARGAR INFORMES EN RANGO */}
+      {alertaDescargaRango && (
+        <div
+          onClick={() => setAlertaDescargaRango(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.6)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+            zIndex: 10001,
+          }}
+        >
+          <div
+            onClick={(ev) => ev.stopPropagation()}
+            style={{
+              background: "#FFFFFF",
+              borderRadius: "16px",
+              padding: "20px",
+              maxWidth: "560px",
+              width: "100%",
+              maxHeight: "86vh",
+              overflowY: "auto",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#92400E" }}>
+              <AlertTriangle size={20} />
+              <strong style={{ fontSize: "0.96rem" }}>
+                Faltan datos en {alertaDescargaRango.alertas.length} orden(es) del rango
+              </strong>
+            </div>
+            <p style={{ margin: 0, fontSize: "0.81rem", color: "#57524C" }}>
+              Se encontraron {alertaDescargaRango.entregas.length} órdenes entre{" "}
+              <strong>{alertaDescargaRango.fechaDesde}</strong> y{" "}
+              <strong>{alertaDescargaRango.fechaHasta}</strong>. Puedes editar las órdenes con
+              faltantes o descargar el PDF consolidado de todas formas:
+            </p>
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "320px", overflowY: "auto" }}>
+              {alertaDescargaRango.alertas.map((al) => {
+                const ordenObj = alertaDescargaRango.entregas.find((e) => e.id === al.id);
+                return (
+                  <div
+                    key={al.id}
+                    style={{
+                      padding: "9px 11px",
+                      borderRadius: "9px",
+                      background: "#FFFBEB",
+                      border: "1px solid #FCD34D",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "8px",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <div style={{ display: "flex", flexDirection: "column", gap: "2px", fontSize: "0.76rem" }}>
+                      <strong style={{ color: "#1F1C19" }}>
+                        {al.codigoOt} · {al.fechaYmd} · {al.sala}
+                      </strong>
+                      <span style={{ color: "#57524C" }}>{al.fallecido}</span>
+                      <span style={{ color: "#92400E", fontWeight: 700 }}>
+                        Falta: {al.faltantes.join(", ")}
+                      </span>
+                    </div>
+                    {ordenObj && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAlertaDescargaRango(null);
+                          abrirModalEdicionEntrega(ordenObj);
+                        }}
+                        title={`Editar orden ${al.codigoOt}`}
+                        aria-label="Editar"
+                        style={{
+                          padding: "5px 10px",
+                          borderRadius: "7px",
+                          border: "1px solid #D97706",
+                          background: "#FFFFFF",
+                          color: "#92400E",
+                          fontSize: "0.74rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Editar
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                onClick={() => setAlertaDescargaRango(null)}
+                style={{
+                  padding: "8px 13px",
+                  borderRadius: "8px",
+                  border: "1px solid #D5CFC4",
+                  background: "#FFFFFF",
+                  fontSize: "0.82rem",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={generandoPdf}
+                onClick={() => {
+                  const lote = alertaDescargaRango;
+                  setAlertaDescargaRango(null);
+                  void ejecutarDescargaPdfLote(
+                    lote.entregas,
+                    lote.fechaDesde,
+                    lote.fechaHasta,
+                    lote.numRef
+                  );
+                }}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "8px 15px",
+                  borderRadius: "8px",
+                  border: "none",
+                  background: "#2F4737",
+                  color: "#FFFFFF",
+                  fontSize: "0.82rem",
+                  fontWeight: 700,
+                  cursor: generandoPdf ? "wait" : "pointer",
+                }}
+              >
+                <Download size={14} />
+                <span>Descargar igual ({alertaDescargaRango.entregas.length})</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
