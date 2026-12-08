@@ -38,7 +38,7 @@
     "@eco/primitivas": "workspace:*",
     "@eco/supabase": "workspace:*",
     "lucide-react": "1.27.0",
-    "node-forge": "1.4.3",
+    "node-forge": "1.4.4",
     "pdf-lib": "1.17.1",
     "qrcode": "1.5.4",
     "zod": "4.6.6"
