@@ -52,6 +52,7 @@ import {
   ConsolaInventarioRosas,
   ConsolaEntregaInmediata,
   ConsolaConfirmacionEntregas,
+  ConsolaAdminExequiales,
   ConsolaEnvioPedidosTaller,
   ConsolaTallerFloral,
   ChatEquipoInterno,
@@ -315,6 +316,13 @@ const INVENTARIO_GLOBAL_WIDGETS: Record<string, { titulo: string; subtitulo: str
     titulo: "Confirmación de Entregas e Informes GPS",
     subtitulo: "PWA Offline-First para evidencias georreferenciadas, OTs Exequiales IESS e informes quincenales PDF",
     icono: MapPin,
+    colorIcono: "var(--exito)",
+    categoria: "Comercio & Catálogo"
+  },
+  admin_exequiales: {
+    titulo: "Administrar Exequiales e Informes",
+    subtitulo: "Filtros por fecha, galería editable, confirmación de órdenes e informes PDF por correo",
+    icono: ClipboardList,
     colorIcono: "var(--exito)",
     categoria: "Comercio & Catálogo"
   },
@@ -1082,6 +1090,9 @@ export function PanelDinamicoModular({ slug, negocio, rolInicial = "ADMINISTRADO
       case "confirmacion_entregas":
       case "entregas":
         return <ConsolaConfirmacionEntregas negocio={negocio} />;
+      case "admin_exequiales":
+      case "exequiales-admin":
+        return <ConsolaAdminExequiales negocio={negocio} />;
       case "pedidos_tienda":
       case "pedidos":
         return <BandejaPedidosTienda negocio={negocio} />;

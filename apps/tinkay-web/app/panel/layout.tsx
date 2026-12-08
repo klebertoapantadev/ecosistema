@@ -84,6 +84,13 @@ const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
     grupo: "operacion",
   },
   {
+    clave: "admin_exequiales",
+    nombre: "Administrar Exequiales",
+    ruta: "/panel/exequiales-admin",
+    icono: "pedidos",
+    grupo: "operacion",
+  },
+  {
     clave: "galeria_inmediata",
     nombre: "Entrega Inmediata (1–2h)",
     ruta: "/panel/entrega-inmediata",

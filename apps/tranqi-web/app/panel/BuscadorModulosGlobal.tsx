@@ -254,12 +254,22 @@ const CATALOGO_MODULOS: ModuloInfoDef[] = [
   },
   {
     clave: "confirmacion_entregas",
-    nombre: "Confirmación de Entregas GPS e Informes Exequiales IESS",
-    detalle: "PWA Offline para foto georreferenciada, órdenes de trabajo e informe quincenal PDF",
+    nombre: "Confirmación de Entregas GPS (Wizard Campo)",
+    detalle: "Wizard móvil para entrega por sala o solo foto georreferenciada con envío WhatsApp",
     ruta: "/panel/entregas",
     categoria: "Comercio & Pagos",
     minNivel: 15,
     icono: MessageSquare,
+    colorIcono: "var(--exito)"
+  },
+  {
+    clave: "admin_exequiales",
+    nombre: "Administrar Exequiales e Informes IESS",
+    detalle: "Filtros por fecha, completar datos, galería editable, confirmar y enviar PDF por correo",
+    ruta: "/panel/exequiales-admin",
+    categoria: "Comercio & Pagos",
+    minNivel: 40,
+    icono: ClipboardList,
     colorIcono: "var(--exito)"
   },
   {

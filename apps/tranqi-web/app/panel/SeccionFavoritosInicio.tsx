@@ -308,9 +308,17 @@ const CATALOGO_FAVORITOS: Record<string, WidgetFavInfo> = {
   confirmacion_entregas: {
     id: "confirmacion_entregas",
     titulo: "Entregas e Informes GPS",
-    subtitulo: "Confirmación offline de entregas, OTs Exequiales IESS e informes quincenales PDF",
+    subtitulo: "Wizard móvil de entregas por sala o solo fotografía GPS",
     icono: MessageSquare,
     href: "/panel/entregas",
+    origen: "Administrar"
+  },
+  admin_exequiales: {
+    id: "admin_exequiales",
+    titulo: "Administrar Exequiales e Informes",
+    subtitulo: "Gestión por fechas, completar datos, galería y envío de informe por correo",
+    icono: ClipboardList,
+    href: "/panel/exequiales-admin",
     origen: "Administrar"
   },
   pedidos_tienda: {

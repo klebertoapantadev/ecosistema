@@ -85,6 +85,8 @@ export * from "./componentes/ConsolaInventarioRosas";
 export * from "./componentes/AlertaInventarioRosasBanner";
 export * from "./componentes/ConsolaEntregaInmediata";
 export * from "./componentes/ConsolaConfirmacionEntregas";
+export * from "./componentes/WizardEntregaExequial";
+export * from "./componentes/ConsolaAdminExequiales";
 export * from "./componentes/InsigniaClasificacionPedido";
 export * from "./componentes/CalendarioPedidosTaller";
 export * from "./componentes/ConsolaEnvioPedidosTaller";

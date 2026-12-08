@@ -142,13 +142,23 @@ const MODULOS_TINKAY: Record<string, WidgetInfo> = {
   },
   confirmacion_entregas: {
     clave: "confirmacion_entregas",
-    nombre: "Confirmación de Entregas & Exequiales IESS",
+    nombre: "Reportar Entregas (Wizard Campo)",
     descripcion:
-      "App móvil offline para foto + GPS sin anuncios, órdenes de trabajo Exequiales IESS e informes quincenales numerados en PDF.",
+      "Asistente móvil por pasos para elegir sala o tomar solo foto GPS y enviar ambas fotografías por WhatsApp.",
     ruta: "/panel/entregas",
     icono: MapPinCheck,
     grupo: "operacion",
-    etiqueta: "PWA Offline / GPS",
+    etiqueta: "Campo / GPS",
+  },
+  admin_exequiales: {
+    clave: "admin_exequiales",
+    nombre: "Administrar Exequiales e Informes",
+    descripcion:
+      "Filtra por fecha, edita datos e imágenes (descargar/reemplazar/agregar), confirma órdenes con informe por correo y emite informes IESS.",
+    ruta: "/panel/exequiales-admin",
+    icono: ClipboardList,
+    grupo: "operacion",
+    etiqueta: "Fechas / PDF / Correo",
   },
   pedidos_tienda: {
     clave: "pedidos_tienda",
@@ -290,7 +300,7 @@ const ACCESOS_RAPIDOS_MENU_PRINCIPAL: AccesoRapidoMenuPrincipal[] = [
   {
     clave: "confirmacion_entregas",
     titulo: "Entregas Exequiales",
-    subtitulo: "Reportar entregas con foto e informes",
+    subtitulo: "Reportar foto por sala o solo foto",
     ruta: "/panel/entregas",
     icono: MapPinCheck,
     fondoIcono: "#FDF6E7",

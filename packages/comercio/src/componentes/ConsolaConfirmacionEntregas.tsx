@@ -87,6 +87,7 @@ export interface PropsConsolaConfirmacionEntregas {
   negocio: string;
   datosIniciales?: DatosTableroEntregas | null;
   modoRolDelivery?: "DELIVERY" | "DELIVERY_EXTERNO" | null;
+  modoSoloAdmin?: boolean;
 }
 
 type PestanaEntregas = "captura" | "ordenes_ot" | "informe_quincenal" | "historico";
@@ -105,6 +106,7 @@ export function ConsolaConfirmacionEntregas({
   negocio,
   datosIniciales = null,
   modoRolDelivery = null,
+  modoSoloAdmin = false,
 }: PropsConsolaConfirmacionEntregas) {
   const negNorm = negocio.trim().toLowerCase();
   const cacheKey = `eco_tablero_entregas_${negNorm}`;
@@ -133,7 +135,9 @@ export function ConsolaConfirmacionEntregas({
   const esSubcontratado =
     modoRolDelivery === "DELIVERY_EXTERNO" || Boolean(tablero.esSubcontratado);
 
-  const [pestana, setPestana] = useState<PestanaEntregas>("captura");
+  const [pestana, setPestana] = useState<PestanaEntregas>(
+    modoSoloAdmin ? "ordenes_ot" : "captura"
+  );
   const [enLinea, setEnLinea] = useState<boolean>(true);
   const [colaOffline, setColaOffline] = useState<ItemColaOfflineEntrega[]>([]);
   const [sincronizandoOffline, setSincronizandoOffline] = useState<boolean>(false);
@@ -241,6 +245,15 @@ export function ConsolaConfirmacionEntregas({
   const [filtroEstadoExequial, setFiltroEstadoExequial] = useState<
     "TODAS" | "PENDIENTE" | "ENTREGADO" | "CONFIRMADO"
   >("TODAS");
+  const [filtroFechaModo, setFiltroFechaModo] = useState<
+    "TODAS" | "HOY" | "AYER" | "MES" | "RANGO"
+  >("TODAS");
+  const [filtroFechaDesde, setFiltroFechaDesde] = useState<string>("");
+  const [filtroFechaHasta, setFiltroFechaHasta] = useState<string>("");
+  const [mostrarModalFechaPrevia, setMostrarModalFechaPrevia] = useState<boolean>(false);
+  const [guardandoFechaPreviaModal, setGuardandoFechaPreviaModal] = useState<boolean>(false);
+  const [previaFotoOrigDataUrl, setPreviaFotoOrigDataUrl] = useState<string>("");
+  const [previaEstamparSello, setPreviaEstamparSello] = useState<boolean>(false);
   const [filtroHistoricoEntregas, setFiltroHistoricoEntregas] = useState<
     "TODAS" | "EXEQUIALES" | "TIENDA"
   >("TODAS");
@@ -2155,7 +2168,9 @@ export function ConsolaConfirmacionEntregas({
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
           {(
             [
-              { id: "captura", label: "📸 Capturar Entrega", badge: otsProgramadas.length },
+              ...(!modoSoloAdmin
+                ? [{ id: "captura" as PestanaEntregas, label: "📸 Capturar Entrega", badge: otsProgramadas.length }]
+                : []),
               {
                 id: "ordenes_ot",
                 label: "📋 Órdenes Exequiales",
@@ -4002,31 +4017,153 @@ export function ConsolaConfirmacionEntregas({
             }}
           >
             {(() => {
-              const cntPend = entregasExequiales.filter(
+              const hoyYmd = obtenerFechaYmdEcuador();
+              const ayerYmd = obtenerFechaYmdEcuador(new Date(Date.now() - 86400000).toISOString());
+              const inicioMesYmd = rangoMesActual.inicioMes;
+
+              const cumplenFecha = (e: RegistroEntregaEvidencia) => {
+                if (e.estado === "ANULADA") return false;
+                const ymd = obtenerFechaYmdEcuador(e.fechaServicio);
+                if (filtroFechaModo === "HOY") return ymd === hoyYmd;
+                if (filtroFechaModo === "AYER") return ymd === ayerYmd;
+                if (filtroFechaModo === "MES") return ymd >= inicioMesYmd && ymd <= hoyYmd;
+                if (filtroFechaModo === "RANGO") {
+                  if (filtroFechaDesde && ymd < filtroFechaDesde) return false;
+                  if (filtroFechaHasta && ymd > filtroFechaHasta) return false;
+                }
+                return true;
+              };
+
+              const basePorFecha = entregasExequiales.filter(cumplenFecha);
+              const cntPend = basePorFecha.filter(
                 (e) => resolverEstadoOperativoEntregaExequial(e) === "PENDIENTE"
               ).length;
-              const cntEntr = entregasExequiales.filter(
+              const cntEntr = basePorFecha.filter(
                 (e) => resolverEstadoOperativoEntregaExequial(e) === "ENTREGADO"
               ).length;
-              const cntConf = entregasExequiales.filter((e) => {
+              const cntConf = basePorFecha.filter((e) => {
                 const st = resolverEstadoOperativoEntregaExequial(e);
                 return st === "CONFIRMADO" || st === "EN_INFORME";
               }).length;
 
               return (
+                <>
                 <div
                   style={{
                     display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
+                    flexDirection: "column",
                     gap: "10px",
-                    flexWrap: "wrap",
                   }}
                 >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "10px",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+                      {(
+                        [
+                          { id: "TODAS", label: "Todas fechas" },
+                          { id: "HOY", label: "Hoy" },
+                          { id: "AYER", label: "Ayer" },
+                          { id: "MES", label: "Este mes" },
+                          { id: "RANGO", label: "Rango" },
+                        ] as const
+                      ).map((ff) => {
+                        const actF = filtroFechaModo === ff.id;
+                        return (
+                          <button
+                            key={ff.id}
+                            type="button"
+                            onClick={() => setFiltroFechaModo(ff.id)}
+                            title={`Filtrar órdenes por ${ff.label.toLowerCase()}`}
+                            aria-label={ff.label}
+                            style={{
+                              padding: "5px 11px",
+                              borderRadius: "999px",
+                              border: actF
+                                ? "1.5px solid #2F4737"
+                                : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                              background: actF ? "#2F4737" : "var(--cf-f8f7f4, #F8F7F4)",
+                              color: actF ? "#FFFFFF" : "var(--ct-57524c, #57524C)",
+                              fontSize: "0.74rem",
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                          >
+                            {ff.label}
+                          </button>
+                        );
+                      })}
+
+                      {filtroFechaModo === "RANGO" && (
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                          <input
+                            type="date"
+                            value={filtroFechaDesde}
+                            onChange={(ev) => setFiltroFechaDesde(ev.target.value)}
+                            aria-label="Fecha desde"
+                            style={{
+                              padding: "5px 8px",
+                              borderRadius: "8px",
+                              border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                              fontSize: "0.76rem",
+                            }}
+                          />
+                          <span style={{ fontSize: "0.75rem", color: "#847D74" }}>a</span>
+                          <input
+                            type="date"
+                            value={filtroFechaHasta}
+                            onChange={(ev) => setFiltroFechaHasta(ev.target.value)}
+                            aria-label="Fecha hasta"
+                            style={{
+                              padding: "5px 8px",
+                              borderRadius: "8px",
+                              border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                              fontSize: "0.76rem",
+                            }}
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {tablero.esAdminOperador && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPreviaFotoOrigDataUrl("");
+                          setMostrarModalFechaPrevia(true);
+                        }}
+                        title="Registrar entrega realizada en días previos del mes actual"
+                        aria-label="Fecha Previa"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          padding: "7px 12px",
+                          borderRadius: "9px",
+                          border: "1px solid #C8B48A",
+                          background: "#FAF6EE",
+                          color: "#745622",
+                          fontSize: "0.77rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <CalendarDays size={14} />
+                        <span>Fecha Previa</span>
+                      </button>
+                    )}
+                  </div>
+
                   <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
                     {(
                       [
-                        { id: "TODAS", label: `Todas (${entregasExequiales.length})` },
+                        { id: "TODAS", label: `Todas (${basePorFecha.length})` },
                         { id: "PENDIENTE", label: `Pendientes (${cntPend})` },
                         { id: "ENTREGADO", label: `Entregadas (${cntEntr})` },
                         { id: "CONFIRMADO", label: `Confirmadas (${cntConf})` },
@@ -4080,27 +4217,27 @@ export function ConsolaConfirmacionEntregas({
                     )}
                   </div>
                 </div>
+
+                <DataGrid
+                  columnas={columnasOrdenesOt}
+                  filas={basePorFecha.filter((e) => {
+                    if (soloPendientesCompletar) {
+                      return entregaTieneDatosPendientes(e);
+                    }
+                    const st = resolverEstadoOperativoEntregaExequial(e);
+                    if (filtroEstadoExequial === "PENDIENTE") return st === "PENDIENTE";
+                    if (filtroEstadoExequial === "ENTREGADO") return st === "ENTREGADO";
+                    if (filtroEstadoExequial === "CONFIRMADO") {
+                      return st === "CONFIRMADO" || st === "EN_INFORME";
+                    }
+                    return true;
+                  })}
+                  idFila={(r) => r.id}
+                  nombreExportacion={`ordenes-exequiales-${negNorm}`}
+                />
+                </>
               );
             })()}
-
-            <DataGrid
-              columnas={columnasOrdenesOt}
-              filas={entregasExequiales.filter((e) => {
-                if (e.estado === "ANULADA") return false;
-                if (soloPendientesCompletar) {
-                  return entregaTieneDatosPendientes(e);
-                }
-                const st = resolverEstadoOperativoEntregaExequial(e);
-                if (filtroEstadoExequial === "PENDIENTE") return st === "PENDIENTE";
-                if (filtroEstadoExequial === "ENTREGADO") return st === "ENTREGADO";
-                if (filtroEstadoExequial === "CONFIRMADO") {
-                  return st === "CONFIRMADO" || st === "EN_INFORME";
-                }
-                return true;
-              })}
-              idFila={(r) => r.id}
-              nombreExportacion={`ordenes-exequiales-${negNorm}`}
-            />
           </div>
         </div>
       )}
@@ -5573,6 +5710,263 @@ export function ConsolaConfirmacionEntregas({
               Entendido
             </button>
           </div>
+        </div>
+      )}
+
+      {/* MODAL PARA REGISTRAR ENTREGA RETROACTIVA DEL MES ACTUAL */}
+      {mostrarModalFechaPrevia && (
+        <div
+          onClick={() => setMostrarModalFechaPrevia(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.6)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+            zIndex: 9999,
+          }}
+        >
+          <form
+            onClick={(ev) => ev.stopPropagation()}
+            onSubmit={async (ev) => {
+              ev.preventDefault();
+              if (!esFechaDentroDeMesActualEcuador(fechaEntregaPrevia)) {
+                setErrorMsg(
+                  `Solo puedes registrar entregas dentro del mes en curso (${rangoMesActual.inicioMes} a ${rangoMesActual.hoy}).`
+                );
+                return;
+              }
+              if (!previaFotoOrigDataUrl) {
+                setErrorMsg("Adjunta la fotografía de respaldo de la entrega.");
+                return;
+              }
+              setGuardandoFechaPreviaModal(true);
+              setErrorMsg(null);
+              try {
+                const salaEf = resolverSalaExequialEfectiva(salaServicio);
+                const instante = construirIsoFechaEcuador(fechaEntregaPrevia, horaEntregaPrevia);
+                const origUrl = await subirDataUrlEvidencia(previaFotoOrigDataUrl);
+                const gpsUrl = previaEstamparSello
+                  ? await subirDataUrlEvidencia(
+                      await estamparDataUrlConTarjetaGps(previaFotoOrigDataUrl, {
+                        latitud: null,
+                        longitud: null,
+                        precisionMetros: null,
+                        fechaHoraIso: instante,
+                        tituloCiudad: "Quito, Ecuador",
+                        direccionGps: ubicacionNombre.trim() || "Exequiales",
+                        salaTexto: salaEf,
+                        servicioTexto: descripcionServicio,
+                      })
+                    )
+                  : origUrl;
+                const imgs = normalizarImagenesEvidenciaEntrega({
+                  fotoUrl: gpsUrl || origUrl,
+                  fotoOriginalUrl: origUrl,
+                });
+                const res = await registrarOSincronizarEntregaAction({
+                  negocio: negNorm,
+                  uuidCliente:
+                    typeof crypto !== "undefined" && "randomUUID" in crypto
+                      ? crypto.randomUUID()
+                      : `${Date.now()}-0000-4000-8000-222222222222`,
+                  tipoOrigen: "ORDEN_TRABAJO_CONVENIO",
+                  convenioId: convenioPrincipal?.id ?? null,
+                  entregadorNombre: responsableEntrega.trim() || RESPONSABLE_ENTREGA_POR_ASIGNAR,
+                  salaServicio: salaEf,
+                  fallecidoDestinatario: fallecidoDestinatario.trim() || `Por confirmar (${salaEf})`,
+                  fechaServicio: instante,
+                  capturadoEn: instante,
+                  descripcionServicio,
+                  ubicacionNombre: ubicacionNombre.trim() || "Exequiales",
+                  fotoUrl: gpsUrl || origUrl,
+                  fotoOriginalUrl: origUrl,
+                  imagenesEvidencia: imgs,
+                  observaciones: `[Registro retroactivo del mes: ${fechaEntregaPrevia}]`,
+                });
+                if (!res.ok) throw new Error(res.error);
+                setMostrarModalFechaPrevia(false);
+                setPreviaFotoOrigDataUrl("");
+                setMensajeExito(`✅ Entrega previa ${res.codigoOt} (${fechaEntregaPrevia}) registrada.`);
+                await recargarTablero(true);
+              } catch (err) {
+                setErrorMsg(err instanceof Error ? err.message : "No se pudo registrar la entrega previa.");
+              } finally {
+                setGuardandoFechaPreviaModal(false);
+              }
+            }}
+            style={{
+              background: "#FFFFFF",
+              borderRadius: "16px",
+              padding: "20px",
+              maxWidth: "480px",
+              width: "100%",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+              maxHeight: "90vh",
+              overflowY: "auto",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <strong style={{ fontSize: "0.98rem", color: "#1F1C19" }}>
+                Registrar Entrega Previa del Mes
+              </strong>
+              <button
+                type="button"
+                onClick={() => setMostrarModalFechaPrevia(false)}
+                aria-label="Cerrar"
+                style={{ border: "none", background: "transparent", cursor: "pointer" }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+              <div>
+                <label style={{ display: "block", fontSize: "0.74rem", fontWeight: 700, marginBottom: "3px" }}>
+                  Fecha ({rangoMesActual.inicioMes} a {rangoMesActual.hoy})
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={fechaEntregaPrevia}
+                  min={rangoMesActual.inicioMes}
+                  max={rangoMesActual.hoy}
+                  onChange={(ev) => setFechaEntregaPrevia(ev.target.value)}
+                  style={{ width: "100%", padding: "8px", borderRadius: "8px", border: "1px solid #D5CFC4", fontSize: "0.84rem" }}
+                />
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: "0.74rem", fontWeight: 700, marginBottom: "3px" }}>
+                  Hora aproximada
+                </label>
+                <input
+                  type="time"
+                  value={horaEntregaPrevia}
+                  onChange={(ev) => setHoraEntregaPrevia(ev.target.value || "12:00")}
+                  style={{ width: "100%", padding: "8px", borderRadius: "8px", border: "1px solid #D5CFC4", fontSize: "0.84rem" }}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+              <div>
+                <label style={{ display: "block", fontSize: "0.74rem", fontWeight: 700, marginBottom: "3px" }}>
+                  Sala
+                </label>
+                <SelectConBuscador
+                  value={salaServicio}
+                  onChange={(ev) => setSalaServicio(ev.target.value)}
+                  style={{ width: "100%", padding: "8px", borderRadius: "8px", border: "1px solid #D5CFC4", fontSize: "0.83rem" }}
+                >
+                  <option value="">Capilla / Oficina</option>
+                  {OPCIONES_SALA_EXEQUIALES.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </SelectConBuscador>
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: "0.74rem", fontWeight: 700, marginBottom: "3px" }}>
+                  Servicio
+                </label>
+                <SelectConBuscador
+                  value={opcionServicio}
+                  onChange={(ev) => setOpcionServicio(ev.target.value as "Set condolencias (3 arreglos)" | "Cubre cofre (1 arreglo)" | "OTROS")}
+                  style={{ width: "100%", padding: "8px", borderRadius: "8px", border: "1px solid #D5CFC4", fontSize: "0.83rem" }}
+                >
+                  {OPCIONES_DESCRIPCION_SERVICIO_EXEQUIALES.map((op) => (
+                    <option key={op} value={op}>{op}</option>
+                  ))}
+                  <option value="OTROS">Otros</option>
+                </SelectConBuscador>
+              </div>
+            </div>
+
+            <input
+              type="text"
+              value={fallecidoDestinatario}
+              onChange={(ev) => setFallecidoDestinatario(ev.target.value)}
+              placeholder="Persona Fallecida (opcional)"
+              style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid #D5CFC4", fontSize: "0.84rem" }}
+            />
+
+            <input
+              type="text"
+              value={responsableEntrega}
+              onChange={(ev) => setResponsableEntrega(ev.target.value)}
+              placeholder="Responsable (opcional)"
+              style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid #D5CFC4", fontSize: "0.84rem" }}
+            />
+
+            <label
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "8px 12px",
+                borderRadius: "9px",
+                border: "1px solid #2F4737",
+                background: "#EEF5F0",
+                color: "#2F4737",
+                fontSize: "0.81rem",
+                fontWeight: 700,
+                cursor: "pointer",
+                alignSelf: "flex-start",
+              }}
+            >
+              <Upload size={14} />
+              <span>{previaFotoOrigDataUrl ? "Cambiar Imagen" : "Adjuntar Imagen"}</span>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={async (ev) => {
+                  const file = ev.target.files?.[0];
+                  ev.target.value = "";
+                  if (!file) return;
+                  const orig = await leerYComprimirFotoBase(file, 1360, 0.86);
+                  setPreviaFotoOrigDataUrl(orig);
+                }}
+                style={{ display: "none" }}
+              />
+            </label>
+
+            {previaFotoOrigDataUrl && (
+              <img
+                src={previaFotoOrigDataUrl}
+                alt="Vista previa fecha anterior"
+                style={{ width: "100%", maxHeight: "170px", objectFit: "cover", borderRadius: "8px" }}
+              />
+            )}
+
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "0.76rem", color: "#57524C" }}>
+              <input
+                type="checkbox"
+                checked={previaEstamparSello}
+                onChange={(ev) => setPreviaEstamparSello(ev.target.checked)}
+              />
+              <span>Estampar fecha y sala (desmarcar si ya tiene sello)</span>
+            </label>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+              <button
+                type="button"
+                onClick={() => setMostrarModalFechaPrevia(false)}
+                style={{ padding: "8px 13px", borderRadius: "8px", border: "1px solid #D5CFC4", background: "#FFFFFF", fontSize: "0.82rem", fontWeight: 600, cursor: "pointer" }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={guardandoFechaPreviaModal}
+                style={{ padding: "8px 15px", borderRadius: "8px", border: "none", background: "#2F4737", color: "#FFFFFF", fontSize: "0.82rem", fontWeight: 700, cursor: guardandoFechaPreviaModal ? "wait" : "pointer" }}
+              >
+                {guardandoFechaPreviaModal ? "Guardando..." : "Guardar"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>
