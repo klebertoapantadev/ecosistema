@@ -8,7 +8,10 @@ import {
   PRESETS_ENTREGA_INMEDIATA,
   RANGOS_HORARIO_ENTREGA_TIENDA,
   SOLICITANTES_EXEQUIALES_FRECUENTES,
+  agruparEntregasPorDiaMesEcuador,
   agruparPendientesExequialesPorSala,
+  COORDINADORES_IESS_DEFECTO,
+  UBICACION_FIJA_EXEQUIALES,
   combinarUsosConInferidos,
   consolidarFotosInventario,
   construirIsoFechaEcuador,
@@ -610,5 +613,38 @@ describe("operaciones-taller y pdf-informe-iess", () => {
       listaParaConfirmar: true,
       faltantes: [],
     });
+
+    // Ubicación fija, coordinadores defecto y calendario mensual
+    expect(UBICACION_FIJA_EXEQUIALES).toContain("Avenida Río Coca");
+    expect(COORDINADORES_IESS_DEFECTO.length).toBeGreaterThanOrEqual(2);
+    const calMes = agruparEntregasPorDiaMesEcuador(
+      [
+        {
+          ...baseReg,
+          id: "c1",
+          codigoOt: "OT-C1",
+          estado: "ENTREGADA_PENDIENTE_INFORME",
+          fechaServicio: "2026-12-07T14:00:00.000Z",
+        },
+        {
+          ...baseReg,
+          id: "c2",
+          codigoOt: "OT-C2",
+          estado: "ANULADA",
+          fechaServicio: "2026-12-07T18:00:00.000Z",
+        },
+        {
+          ...baseReg,
+          id: "c3",
+          codigoOt: "OT-C3",
+          estado: "ENTREGADA_PENDIENTE_INFORME",
+          fechaServicio: "2026-11-30T15:00:00.000Z",
+        },
+      ],
+      2026,
+      12
+    );
+    expect(Object.keys(calMes)).toEqual(["2026-12-07"]);
+    expect(calMes["2026-12-07"]?.map((x) => x.id)).toEqual(["c1"]);
   });
 });

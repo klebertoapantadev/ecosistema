@@ -3,8 +3,10 @@
 import { revalidatePath } from "next/cache";
 import {
   COLORES_ROSAS_ESTANDAR,
+  COORDINADORES_IESS_DEFECTO,
   DATOS_PROVEEDOR_TINKAY_DEFECTO,
   RESPONSABLE_ENTREGA_POR_ASIGNAR,
+  UBICACION_FIJA_EXEQUIALES,
   combinarUsosConInferidos,
   construirIsoFechaEcuador,
   esNombreFallecidoPendiente,
@@ -1459,6 +1461,7 @@ export interface DatosTableroEntregas {
   esAdminOperador: boolean;
   esSubcontratado?: boolean;
   convenios: ConvenioEntregaConfig[];
+  coordinadoresIess?: string[];
   entregas: RegistroEntregaEvidencia[];
   informes: InformeQuincenalEntregas[];
   pedidosPendientesTienda: PedidoPendienteConfirmacion[];
@@ -1577,6 +1580,10 @@ export async function obtenerTableroEntregasAction(
                     typeof ent.totalEnviosCorreoInforme === "number"
                       ? ent.totalEnviosCorreoInforme
                       : Number(det.total_envios_correo_informe || 0),
+                  ubicacionNombre:
+                    ent.tipoOrigen === "ORDEN_TRABAJO_CONVENIO"
+                      ? UBICACION_FIJA_EXEQUIALES
+                      : ent.ubicacionNombre,
                   estado: estadoNormalizado,
                 };
               });
@@ -1585,6 +1592,65 @@ export async function obtenerTableroEntregasAction(
         } catch {
           // Continuar con los datos del RPC si el enriquecimiento falla
         }
+      }
+
+      // Leer coordinadores configurables y fechaFactura de informes emitidos vía RLS
+      let coordinadoresIess: string[] = [...COORDINADORES_IESS_DEFECTO];
+      let informesEnriquecidos: InformeQuincenalEntregas[] = Array.isArray(data.informes)
+        ? (data.informes as InformeQuincenalEntregas[])
+        : [];
+      try {
+        const [{ data: convDet }, { data: infDet }] = await Promise.all([
+          esquema
+            .from("com_convenio_entrega")
+            .select("cve_detalle_convenio")
+            .eq("cve_negocio", neg)
+            .eq("cve_codigo", "EXEQUIALES_IESS")
+            .is("cve_eliminado_en", null)
+            .maybeSingle(),
+          informesEnriquecidos.length > 0
+            ? esquema
+                .from("com_informe_entregas")
+                .select("ife_id, ife_factura_referencia, ife_detalle_informe")
+                .eq("ife_negocio", neg)
+                .in(
+                  "ife_id",
+                  informesEnriquecidos.map((i) => i.id).filter(Boolean)
+                )
+            : Promise.resolve({ data: null }),
+        ]);
+
+        const listaCoords = convDet?.cve_detalle_convenio?.coordinadores_iess;
+        if (Array.isArray(listaCoords) && listaCoords.length > 0) {
+          const limpios = listaCoords
+            .map((x: any) => String(x || "").trim())
+            .filter(Boolean);
+          if (limpios.length > 0) coordinadoresIess = limpios;
+        }
+
+        if (Array.isArray(infDet) && infDet.length > 0) {
+          const mapInf = new Map<string, any>();
+          for (const r of infDet) {
+            if (r?.ife_id) mapInf.set(String(r.ife_id), r);
+          }
+          informesEnriquecidos = informesEnriquecidos.map((inf) => {
+            const r = mapInf.get(inf.id);
+            if (!r) return inf;
+            const det =
+              r.ife_detalle_informe && typeof r.ife_detalle_informe === "object"
+                ? (r.ife_detalle_informe as Record<string, any>)
+                : {};
+            return {
+              ...inf,
+              facturaReferencia: r.ife_factura_referencia ?? inf.facturaReferencia ?? null,
+              fechaFactura:
+                inf.fechaFactura ||
+                (typeof det.fechaFactura === "string" ? det.fechaFactura : null),
+            };
+          });
+        }
+      } catch {
+        // Ignorar si RLS o columnas aún no están listas
       }
 
       return {
@@ -1596,8 +1662,9 @@ export async function obtenerTableroEntregasAction(
           esAdminOperador: Boolean(data.esAdminOperador),
           esSubcontratado: Boolean(data.esSubcontratado),
           convenios,
+          coordinadoresIess,
           entregas: entregasEnriquecidas,
-          informes: Array.isArray(data.informes) ? data.informes : [],
+          informes: informesEnriquecidos,
           pedidosPendientesTienda: Array.isArray(data.pedidosPendientesTienda)
             ? data.pedidosPendientesTienda
             : [],
@@ -1719,7 +1786,10 @@ export async function registrarOSincronizarEntregaAction(entrada: {
         descripcionServicio: entrada.descripcionServicio,
         salaServicio: entrada.salaServicio ?? "",
         horaSolicitada: entrada.horaSolicitada ?? "",
-        ubicacionNombre: entrada.ubicacionNombre ?? "",
+        ubicacionNombre:
+          entrada.tipoOrigen === "ORDEN_TRABAJO_CONVENIO"
+            ? UBICACION_FIJA_EXEQUIALES
+            : entrada.ubicacionNombre ?? "",
         detalleExtra:
           Object.keys(detalleExtraPayload).length > 0 ? detalleExtraPayload : undefined,
         coordinadorNombre: entrada.coordinadorNombre,
@@ -1746,15 +1816,8 @@ export async function registrarOSincronizarEntregaAction(entrada: {
 
     const entregaIdGuardada = String(data.entregaId);
 
-    // Respaldo RLS inmediato para foto original, galería, hora solicitada y estado ENTREGADO
-    if (
-      entregaIdGuardada &&
-      /^[0-9a-f-]{36}$/i.test(entregaIdGuardada) &&
-      (entrada.fotoOriginalUrl ||
-        entrada.fotoUrl ||
-        (entrada.imagenesEvidencia && entrada.imagenesEvidencia.length > 0) ||
-        entrada.horaSolicitada)
-    ) {
+    // Respaldo RLS inmediato para fecha solicitada (órdenes con fecha previa), ubicación fija Exequiales, foto original, galería, hora solicitada y estado ENTREGADO
+    if (entregaIdGuardada && /^[0-9a-f-]{36}$/i.test(entregaIdGuardada)) {
       try {
         const { data: actual } = await esquema
           .from("com_entrega_evidencia")
@@ -1786,6 +1849,14 @@ export async function registrarOSincronizarEntregaAction(entrada: {
           ent_detalle_entrega: detNuevo,
           ent_actualizado_en: new Date().toISOString(),
         };
+        if (entrada.tipoOrigen === "ORDEN_TRABAJO_CONVENIO") {
+          patch.ent_ubicacion_nombre = UBICACION_FIJA_EXEQUIALES;
+          patch.ent_direccion_gps = UBICACION_FIJA_EXEQUIALES;
+        }
+        if (entrada.fechaServicio) {
+          patch.ent_fecha_servicio = entrada.fechaServicio;
+          patch.ent_capturado_en = entrada.capturadoEn || entrada.fechaServicio;
+        }
         if (entrada.horaSolicitada) {
           patch.ent_hora_solicitada = entrada.horaSolicitada;
         }
@@ -1947,7 +2018,10 @@ async function enviarCorreoInformeIndividualExequial(params: {
       ),
       descripcionServicio: String(row.ent_descripcion_servicio || "Set condolencias (3 arreglos)"),
       salaServicio: salaEfectiva,
-      ubicacionNombre: String(row.ent_ubicacion_nombre || "Exequiales del IESS"),
+      ubicacionNombre:
+        row.ent_tipo_origen === "ORDEN_TRABAJO_CONVENIO"
+          ? UBICACION_FIJA_EXEQUIALES
+          : String(row.ent_ubicacion_nombre || "Exequiales del IESS"),
       coordinadorNombre: row.ent_coordinador_nombre || null,
       recursosUtilizados: row.ent_recursos_utilizados || "Flores, follaje, bases y oasis",
       latitud: row.ent_latitud != null ? Number(row.ent_latitud) : null,
@@ -2125,6 +2199,9 @@ export async function actualizarEntregaEvidenciaAction(entrada: {
     const ahoraIso = new Date().toISOString();
     const cambiosRpc: Record<string, any> = {
       ...entrada.cambios,
+      ...(entrada.cambios.ubicacionNombre !== undefined
+        ? { ubicacionNombre: UBICACION_FIJA_EXEQUIALES }
+        : {}),
       ...(entrada.cambios.confirmadoOperador === true ? { confirmadoEn: ahoraIso } : {}),
     };
 
@@ -2145,7 +2222,7 @@ export async function actualizarEntregaEvidenciaAction(entrada: {
     try {
       const { data: rowActual } = await esquema
         .from("com_entrega_evidencia")
-        .select("ent_id, ent_estado, ent_foto_url, ent_orden_taller_id, ent_detalle_entrega")
+        .select("ent_id, ent_tipo_origen, ent_estado, ent_foto_url, ent_orden_taller_id, ent_detalle_entrega")
         .eq("ent_id", entrada.entregaId)
         .eq("ent_negocio", neg)
         .maybeSingle();
@@ -2202,6 +2279,10 @@ export async function actualizarEntregaEvidenciaAction(entrada: {
           ent_detalle_entrega: detNuevo,
           ent_actualizado_en: ahoraIso,
         };
+        if (rowActual.ent_tipo_origen === "ORDEN_TRABAJO_CONVENIO") {
+          patch.ent_ubicacion_nombre = UBICACION_FIJA_EXEQUIALES;
+          patch.ent_direccion_gps = UBICACION_FIJA_EXEQUIALES;
+        }
         if (entrada.cambios.fotoUrl !== undefined) {
           patch.ent_foto_url = fotoPrincipalFinal;
         }
@@ -2297,6 +2378,7 @@ export async function emitirInformeQuincenalAction(entrada: {
   entregasIds: string[];
   datosProveedor: DatosProveedorInformeIess;
   facturaReferencia?: string;
+  fechaFactura?: string;
   documentosAdjuntos?: string;
   pdfUrl?: string | null;
 }): Promise<
@@ -2333,16 +2415,248 @@ export async function emitirInformeQuincenalAction(entrada: {
       return { ok: false, error: String(data?.error || "No se pudo emitir el informe quincenal") };
     }
 
+    const informeId = String(data.informeId);
+    if (entrada.fechaFactura && /^[0-9a-f-]{36}$/i.test(informeId)) {
+      try {
+        const { data: rowInf } = await esquema
+          .from("com_informe_entregas")
+          .select("ife_detalle_informe")
+          .eq("ife_id", informeId)
+          .eq("ife_negocio", neg)
+          .maybeSingle();
+        const detPrev =
+          rowInf?.ife_detalle_informe && typeof rowInf.ife_detalle_informe === "object"
+            ? (rowInf.ife_detalle_informe as Record<string, any>)
+            : {};
+        await esquema
+          .from("com_informe_entregas")
+          .update({
+            ife_detalle_informe: { ...detPrev, fechaFactura: entrada.fechaFactura },
+            ife_actualizado_en: new Date().toISOString(),
+          })
+          .eq("ife_id", informeId)
+          .eq("ife_negocio", neg);
+      } catch {
+        // Ignorar si no tiene detalle aún
+      }
+    }
+
     revalidarRutasTienda(neg);
     return {
       ok: true,
-      informeId: String(data.informeId),
+      informeId,
       numeroInforme: String(data.numeroInforme),
     };
   } catch (err) {
     return {
       ok: false,
       error: err instanceof Error ? err.message : "Error al guardar informe quincenal",
+    };
+  }
+}
+
+export async function eliminarEntregaExequialAction(entrada: {
+  negocio: string;
+  entregaId: string;
+}): Promise<{ ok: true; codigoOt: string } | { ok: false; error: string }> {
+  try {
+    const neg = normalizarNegocio(entrada.negocio);
+    const { crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const esquema = supabase.schema("comun_comercio") as any;
+
+    const { data, error } = await invocarRpcComercio(
+      supabase,
+      "com_fn_eliminar_entrega_exequial",
+      {
+        p_negocio: neg,
+        p_entrega_id: entrada.entregaId,
+      }
+    );
+
+    if (!error && data?.ok) {
+      revalidarRutasTienda(neg);
+      return { ok: true, codigoOt: String(data.codigoOt || "OT") };
+    }
+    if (error && !esErrorMigracionPendiente(error.message)) {
+      return { ok: false, error: error.message };
+    }
+    if (data && data.ok === false) {
+      return { ok: false, error: String(data.error || "No se pudo eliminar la orden.") };
+    }
+
+    // Respaldo RLS mientras se ejecuta la migración 20261208000002
+    const ahora = new Date().toISOString();
+    const { data: rowElim, error: errDel } = await esquema
+      .from("com_entrega_evidencia")
+      .update({
+        ent_estado: "ANULADA",
+        ent_eliminado_en: ahora,
+        ent_actualizado_en: ahora,
+      })
+      .eq("ent_id", entrada.entregaId)
+      .eq("ent_negocio", neg)
+      .select("ent_codigo_ot, ent_orden_taller_id")
+      .maybeSingle();
+
+    if (errDel) return { ok: false, error: errDel.message };
+    if (rowElim?.ent_orden_taller_id) {
+      await esquema
+        .from("com_orden_taller")
+        .update({ ota_estado_taller: "ANULADO", ota_eliminado_en: ahora, ota_actualizado_en: ahora })
+        .eq("ota_id", rowElim.ent_orden_taller_id)
+        .eq("ota_negocio", neg);
+    }
+
+    revalidarRutasTienda(neg);
+    return { ok: true, codigoOt: String(rowElim?.ent_codigo_ot || "OT") };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Error al eliminar la orden exequial",
+    };
+  }
+}
+
+export async function actualizarFacturaInformeAction(entrada: {
+  negocio: string;
+  informeId: string;
+  facturaReferencia: string;
+  fechaFactura?: string | null;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const neg = normalizarNegocio(entrada.negocio);
+    const { crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const esquema = supabase.schema("comun_comercio") as any;
+
+    const facturaLimpia = entrada.facturaReferencia.trim() || null;
+    const fechaLimpia = entrada.fechaFactura?.trim() || null;
+
+    const { data, error } = await invocarRpcComercio(
+      supabase,
+      "com_fn_actualizar_factura_informe",
+      {
+        p_negocio: neg,
+        p_informe_id: entrada.informeId,
+        p_factura_referencia: facturaLimpia ?? "",
+        p_fecha_factura: fechaLimpia,
+      }
+    );
+
+    if (!error && data?.ok) {
+      revalidarRutasTienda(neg);
+      return { ok: true };
+    }
+    if (error && !esErrorMigracionPendiente(error.message)) {
+      return { ok: false, error: error.message };
+    }
+    if (data && data.ok === false) {
+      return { ok: false, error: String(data.error || "No se pudo actualizar la factura.") };
+    }
+
+    const { data: rowInf } = await esquema
+      .from("com_informe_entregas")
+      .select("ife_detalle_informe")
+      .eq("ife_id", entrada.informeId)
+      .eq("ife_negocio", neg)
+      .maybeSingle();
+
+    const detPrev =
+      rowInf?.ife_detalle_informe && typeof rowInf.ife_detalle_informe === "object"
+        ? (rowInf.ife_detalle_informe as Record<string, any>)
+        : {};
+
+    const ahora = new Date().toISOString();
+    const { error: errUp } = await esquema
+      .from("com_informe_entregas")
+      .update({
+        ife_factura_referencia: facturaLimpia,
+        ife_detalle_informe: { ...detPrev, fechaFactura: fechaLimpia },
+        ife_actualizado_en: ahora,
+      })
+      .eq("ife_id", entrada.informeId)
+      .eq("ife_negocio", neg);
+
+    if (errUp) return { ok: false, error: errUp.message };
+
+    await esquema
+      .from("com_entrega_evidencia")
+      .update({ ent_factura_referencia: facturaLimpia, ent_actualizado_en: ahora })
+      .eq("ent_informe_id", entrada.informeId)
+      .eq("ent_negocio", neg);
+
+    revalidarRutasTienda(neg);
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Error al actualizar factura del informe",
+    };
+  }
+}
+
+export async function guardarCoordinadoresConvenioAction(entrada: {
+  negocio: string;
+  coordinadores: string[];
+}): Promise<{ ok: true; coordinadores: string[] } | { ok: false; error: string }> {
+  try {
+    const neg = normalizarNegocio(entrada.negocio);
+    const { crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const esquema = supabase.schema("comun_comercio") as any;
+
+    const listaLimpia = Array.from(
+      new Set(entrada.coordinadores.map((c) => c.trim()).filter(Boolean))
+    );
+
+    const { data, error } = await invocarRpcComercio(
+      supabase,
+      "com_fn_guardar_coordinadores_convenio",
+      {
+        p_negocio: neg,
+        p_coordinadores: listaLimpia,
+      }
+    );
+
+    if (!error && data?.ok) {
+      revalidarRutasTienda(neg);
+      return { ok: true, coordinadores: listaLimpia };
+    }
+    if (error && !esErrorMigracionPendiente(error.message)) {
+      return { ok: false, error: error.message };
+    }
+
+    const { data: rowConv } = await esquema
+      .from("com_convenio_entrega")
+      .select("cve_detalle_convenio")
+      .eq("cve_negocio", neg)
+      .eq("cve_codigo", "EXEQUIALES_IESS")
+      .is("cve_eliminado_en", null)
+      .maybeSingle();
+
+    const detPrev =
+      rowConv?.cve_detalle_convenio && typeof rowConv.cve_detalle_convenio === "object"
+        ? (rowConv.cve_detalle_convenio as Record<string, any>)
+        : {};
+
+    const { error: errUp } = await esquema
+      .from("com_convenio_entrega")
+      .update({
+        cve_detalle_convenio: { ...detPrev, coordinadores_iess: listaLimpia },
+        cve_actualizado_en: new Date().toISOString(),
+      })
+      .eq("cve_negocio", neg)
+      .eq("cve_codigo", "EXEQUIALES_IESS");
+
+    if (errUp) return { ok: false, error: errUp.message };
+
+    revalidarRutasTienda(neg);
+    return { ok: true, coordinadores: listaLimpia };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Error al guardar lista de coordinadores",
     };
   }
 }

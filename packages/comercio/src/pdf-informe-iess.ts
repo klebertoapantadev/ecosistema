@@ -1,5 +1,9 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
-import type { DatosProveedorInformeIess, RegistroEntregaEvidencia } from "./operaciones-taller";
+import {
+  UBICACION_FIJA_EXEQUIALES,
+  type DatosProveedorInformeIess,
+  type RegistroEntregaEvidencia,
+} from "./operaciones-taller";
 
 export interface OpcionesGenerarPdfInformeIess {
   numeroInforme: string;
@@ -9,6 +13,7 @@ export interface OpcionesGenerarPdfInformeIess {
   datosProveedor: DatosProveedorInformeIess;
   entregas: RegistroEntregaEvidencia[];
   facturaGlobal?: string | null;
+  fechaFacturaGlobal?: string | null;
   documentosAdjuntosGlobal?: string | null;
   incluirPortadaResumen?: boolean;
 }
@@ -200,9 +205,15 @@ export async function generarPdfInformeQuincenalIess(
       { x: 68, y: py, size: 9.5, font: fontBold, color: rgb(0.1, 0.1, 0.1) }
     );
     py -= 16;
+    const textoFacturaPortada = [
+      opciones.facturaGlobal ? `Factura N. ${opciones.facturaGlobal}` : null,
+      opciones.fechaFacturaGlobal ? `Fecha: ${formatearFechaCortaEc(opciones.fechaFacturaGlobal)}` : null,
+    ]
+      .filter(Boolean)
+      .join(" | ");
     portada.drawText(
       limpiarWinAnsi(
-        `Periodo Evaluado: Del ${formatearFechaCortaEc(opciones.fechaInicio)} al ${formatearFechaCortaEc(opciones.fechaFin)}`
+        `Periodo Evaluado: Del ${formatearFechaCortaEc(opciones.fechaInicio)} al ${formatearFechaCortaEc(opciones.fechaFin)}${textoFacturaPortada ? `   |   ${textoFacturaPortada}` : ""}`
       ),
       { x: 68, y: py, size: 9.5, font: fontRegular, color: rgb(0.15, 0.15, 0.15) }
     );
@@ -396,10 +407,14 @@ export async function generarPdfInformeQuincenalIess(
       fontRegular,
       fontBold
     );
-    const ubicacionConSala = [entrega.salaServicio, entrega.ubicacionNombre || entrega.direccionGps]
+    const ubicacionTexto =
+      entrega.tipoOrigen === "ORDEN_TRABAJO_CONVENIO"
+        ? UBICACION_FIJA_EXEQUIALES
+        : entrega.ubicacionNombre || entrega.direccionGps || "";
+    const ubicacionConSala = [entrega.salaServicio, ubicacionTexto]
       .map((s) => (s || "").trim())
       .filter(Boolean)
-      .join(" — ");
+      .join(" - ");
 
     y = dibujarFilaCampo(
       page,
@@ -439,9 +454,12 @@ export async function generarPdfInformeQuincenalIess(
 
     const refFactura =
       entrega.facturaReferencia || opciones.facturaGlobal || "";
+    const fechaFacturaTxt = opciones.fechaFacturaGlobal
+      ? ` (Fecha: ${formatearFechaCortaEc(opciones.fechaFacturaGlobal)})`
+      : "";
     page.drawText(
       limpiarWinAnsi(
-        `Factura o Comprobante de Pago:${refFactura ? `   ${refFactura}` : ""}`
+        `Factura o Comprobante de Pago:${refFactura ? `   ${refFactura}${fechaFacturaTxt}` : ""}`
       ),
       { x: 65, y, size: 10.5, font: fontRegular }
     );

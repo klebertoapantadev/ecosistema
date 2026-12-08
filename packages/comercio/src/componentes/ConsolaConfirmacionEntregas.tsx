@@ -31,18 +31,25 @@ import {
 } from "lucide-react";
 import {
   actualizarEntregaEvidenciaAction,
+  actualizarFacturaInformeAction,
   actualizarUbicacionRutaDeliveryAction,
+  eliminarEntregaExequialAction,
   emitirInformeQuincenalAction,
+  guardarCoordinadoresConvenioAction,
   obtenerTableroEntregasAction,
   registrarOSincronizarEntregaAction,
   subirArchivoEvidenciaServidorAction,
   type DatosTableroEntregas,
 } from "../acciones-operaciones-taller";
 import {
+  COORDINADORES_IESS_DEFECTO,
+  COORDENADAS_FIJAS_EXEQUIALES,
   DATOS_PROVEEDOR_TINKAY_DEFECTO,
   OPCIONES_DESCRIPCION_SERVICIO_EXEQUIALES,
   OPCIONES_SALA_EXEQUIALES,
   RESPONSABLE_ENTREGA_POR_ASIGNAR,
+  UBICACION_FIJA_EXEQUIALES,
+  agruparEntregasPorDiaMesEcuador,
   agruparPendientesExequialesPorSala,
   construirIsoFechaEcuador,
   eliminarDeColaOfflineEntrega,
@@ -90,7 +97,12 @@ export interface PropsConsolaConfirmacionEntregas {
   modoSoloAdmin?: boolean;
 }
 
-type PestanaEntregas = "captura" | "ordenes_ot" | "informe_quincenal" | "historico";
+type PestanaEntregas =
+  | "captura"
+  | "ordenes_ot"
+  | "crear_orden"
+  | "informe_quincenal"
+  | "historico";
 
 function fechaHoyIsoCorto(): string {
   return obtenerFechaYmdEcuador();
@@ -222,19 +234,46 @@ export function ConsolaConfirmacionEntregas({
   // =========================================================================
   // ESTADO DE PROGRAMACIÓN RÁPIDA DE ORDEN DE TRABAJO (TALLER / ADMIN)
   // =========================================================================
+  const [otNuevaFecha, setOtNuevaFecha] = useState<string>(() => obtenerFechaYmdEcuador());
   const [otNuevaHoraMax, setOtNuevaHoraMax] = useState<string>(() => {
     const d = new Date(Date.now() + 60 * 60 * 1000);
     return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   });
   const [otNuevaSala, setOtNuevaSala] = useState<string>("");
   const [otNuevaFallecido, setOtNuevaFallecido] = useState<string>("");
-  const [otNuevaUbicacion, setOtNuevaUbicacion] = useState<string>("");
+  const [, setOtNuevaUbicacion] = useState<string>("");
   const [otNuevaOpcionServicio, setOtNuevaOpcionServicio] = useState<
     "Set condolencias (3 arreglos)" | "Cubre cofre (1 arreglo)" | "OTROS"
   >("Set condolencias (3 arreglos)");
   const [otNuevaDescripcionLibre, setOtNuevaDescripcionLibre] = useState<string>("");
-  const [otNuevaCoordinador, setOtNuevaCoordinador] = useState<string>("");
+  const [otNuevaCoordinador, setOtNuevaCoordinador] = useState<string>(
+    COORDINADORES_IESS_DEFECTO[0]
+  );
   const [creandoOt, setCreandoOt] = useState<boolean>(false);
+
+  // Lista editable de coordinadores Exequiales IESS
+  const [coordinadoresIess, setCoordinadoresIess] = useState<string[]>(() =>
+    datosIniciales?.coordinadoresIess && datosIniciales.coordinadoresIess.length > 0
+      ? datosIniciales.coordinadoresIess
+      : [...COORDINADORES_IESS_DEFECTO]
+  );
+  const [mostrarModalCoordinadores, setMostrarModalCoordinadores] = useState<boolean>(false);
+  const [nuevoCoordinadorInput, setNuevoCoordinadorInput] = useState<string>("");
+  const [guardandoCoordinadores, setGuardandoCoordinadores] = useState<boolean>(false);
+
+  // Eliminación lógica de órdenes Exequiales + vistas de Consultas (Lista vs Calendario)
+  const [vistaConsultaAdmin, setVistaConsultaAdmin] = useState<"LISTA" | "CALENDARIO">("LISTA");
+  const [calendarioMesYm, setCalendarioMesYm] = useState<string>(() =>
+    obtenerFechaYmdEcuador().slice(0, 7)
+  );
+  const [diaSeleccionadoCalendario, setDiaSeleccionadoCalendario] = useState<string>(() =>
+    obtenerFechaYmdEcuador()
+  );
+  const [ordenPendienteEliminar, setOrdenPendienteEliminar] = useState<{
+    id: string;
+    codigoOt: string;
+  } | null>(null);
+  const [eliminandoOrden, setEliminandoOrden] = useState<boolean>(false);
 
   // Edición de entrega antes del informe
   const [entregaEditando, setEntregaEditando] = useState<RegistroEntregaEvidencia | null>(null);
@@ -267,7 +306,13 @@ export function ConsolaConfirmacionEntregas({
   const [fechaEmisionInf, setFechaEmisionInf] = useState<string>(fechaHoyIsoCorto());
   const [numeroInforme, setNumeroInforme] = useState<string>("");
   const [facturaGlobalInf, setFacturaGlobalInf] = useState<string>("");
+  const [fechaFacturaGlobalInf, setFechaFacturaGlobalInf] = useState<string>("");
   const [docsAdjuntosGlobalInf, setDocsAdjuntosGlobalInf] = useState<string>("");
+  const [informeEditandoFactura, setInformeEditandoFactura] =
+    useState<InformeQuincenalEntregas | null>(null);
+  const [facturaModalNumero, setFacturaModalNumero] = useState<string>("");
+  const [facturaModalFecha, setFacturaModalFecha] = useState<string>("");
+  const [guardandoFacturaInforme, setGuardandoFacturaInforme] = useState<boolean>(false);
   const [incluirPortada, setIncluirPortada] = useState<boolean>(true);
   const [datosProveedorForm, setDatosProveedorForm] = useState<DatosProveedorInformeIess>(
     convenioPrincipal?.datosProveedor ?? DATOS_PROVEEDOR_TINKAY_DEFECTO
@@ -310,6 +355,9 @@ export function ConsolaConfirmacionEntregas({
         return;
       }
       setTablero(res.datos);
+      if (Array.isArray(res.datos.coordinadoresIess) && res.datos.coordinadoresIess.length > 0) {
+        setCoordinadoresIess(res.datos.coordinadoresIess);
+      }
       try {
         localStorage.setItem(cacheKey, JSON.stringify(res.datos));
       } catch {
@@ -1397,7 +1445,9 @@ export function ConsolaConfirmacionEntregas({
         : otNuevaOpcionServicio;
 
     const salaFinalOt = otNuevaSala.trim();
-    const hoyEc = obtenerFechaYmdEcuador();
+    const fechaOtEf = /^\d{4}-\d{2}-\d{2}$/.test(otNuevaFecha.trim())
+      ? otNuevaFecha.trim()
+      : obtenerFechaYmdEcuador();
 
     const res = await registrarOSincronizarEntregaAction({
       negocio: negNorm,
@@ -1408,11 +1458,11 @@ export function ConsolaConfirmacionEntregas({
       entregadorNombre: RESPONSABLE_ENTREGA_POR_ASIGNAR,
       salaServicio: salaFinalOt || undefined,
       horaSolicitada: otNuevaHoraMax.trim(),
-      fechaServicio: construirIsoFechaEcuador(hoyEc, otNuevaHoraMax.trim()),
+      fechaServicio: construirIsoFechaEcuador(fechaOtEf, otNuevaHoraMax.trim()),
       fallecidoDestinatario:
         otNuevaFallecido.trim() ||
         `Por confirmar (${salaFinalOt || "Capilla / Oficina"})`,
-      ubicacionNombre: "Exequiales",
+      ubicacionNombre: UBICACION_FIJA_EXEQUIALES,
       descripcionServicio: descProgramada,
       coordinadorNombre: otNuevaCoordinador.trim() || undefined,
     });
@@ -1426,11 +1476,61 @@ export function ConsolaConfirmacionEntregas({
     setOtNuevaFallecido("");
     setOtNuevaUbicacion("");
     setOtNuevaDescripcionLibre("");
-    setOtNuevaCoordinador("");
     setMensajeExito(
-      `Orden ${res.codigoOt} (${salaFinalOt || "Capilla / Oficina"} · Máx ${otNuevaHoraMax.trim()}) enviada a Taller y lista en Entregas Exequiales.`
+      `Orden ${res.codigoOt} (${fechaOtEf} · ${salaFinalOt || "Capilla / Oficina"} · Máx ${otNuevaHoraMax.trim()}) creada.`
     );
     await recargarTablero(true);
+    if (modoSoloAdmin) {
+      setDiaSeleccionadoCalendario(fechaOtEf);
+      setCalendarioMesYm(fechaOtEf.slice(0, 7));
+      setPestana("ordenes_ot");
+    }
+  };
+
+  const handleConfirmarEliminarOrden = async () => {
+    if (!ordenPendienteEliminar) return;
+    setEliminandoOrden(true);
+    setErrorMsg(null);
+    const res = await eliminarEntregaExequialAction({
+      negocio: negNorm,
+      entregaId: ordenPendienteEliminar.id,
+    });
+    setEliminandoOrden(false);
+    if (!res.ok) {
+      setErrorMsg(res.error);
+      return;
+    }
+    const codElim = res.codigoOt || ordenPendienteEliminar.codigoOt;
+    if (entregaEditando?.id === ordenPendienteEliminar.id) {
+      setEntregaEditando(null);
+    }
+    setOrdenPendienteEliminar(null);
+    setMensajeExito(`🗑️ Orden ${codElim} eliminada correctamente.`);
+    await recargarTablero(true);
+  };
+
+  const handleGuardarListaCoordinadores = async (nuevaLista: string[]) => {
+    const limpios = Array.from(new Set(nuevaLista.map((x) => x.trim()).filter(Boolean)));
+    if (limpios.length === 0) return;
+    setGuardandoCoordinadores(true);
+    setCoordinadoresIess(limpios);
+    try {
+      localStorage.setItem(`eco_coordinadores_iess_${negNorm}`, JSON.stringify(limpios));
+    } catch {
+      // Ignorar
+    }
+    const res = await guardarCoordinadoresConvenioAction({
+      negocio: negNorm,
+      coordinadores: limpios,
+    });
+    setGuardandoCoordinadores(false);
+    if (!res.ok) {
+      setErrorMsg(res.error);
+      return;
+    }
+    if (!limpios.includes(otNuevaCoordinador)) {
+      setOtNuevaCoordinador(limpios[0] || "");
+    }
   };
 
   const aplicarListaImagenesEnEdicion = (
@@ -1467,15 +1567,27 @@ export function ConsolaConfirmacionEntregas({
       const sinGps = !listaActual.some((x) => x.tipo === "GPS");
 
       if (estamparAlAgregarEnModal || sinGps) {
+        const esExeq = entregaEditando.tipoOrigen === "ORDEN_TRABAJO_CONVENIO";
         const estampada = await estamparDataUrlConTarjetaGps(baseDataUrl, {
-          latitud: entregaEditando.latitud,
-          longitud: entregaEditando.longitud,
-          precisionMetros: entregaEditando.precisionMetros,
+          latitud: esExeq
+            ? entregaEditando.latitud ?? COORDENADAS_FIJAS_EXEQUIALES.latitud
+            : entregaEditando.latitud,
+          longitud: esExeq
+            ? entregaEditando.longitud ?? COORDENADAS_FIJAS_EXEQUIALES.longitud
+            : entregaEditando.longitud,
+          precisionMetros: esExeq
+            ? entregaEditando.precisionMetros ?? COORDENADAS_FIJAS_EXEQUIALES.precisionMetros
+            : entregaEditando.precisionMetros,
           fechaHoraIso: entregaEditando.capturadoEn || entregaEditando.fechaServicio,
-          direccionGps: entregaEditando.direccionGps || undefined,
+          tituloCiudad: esExeq ? COORDENADAS_FIJAS_EXEQUIALES.tituloCiudad : undefined,
+          direccionGps: esExeq
+            ? UBICACION_FIJA_EXEQUIALES
+            : entregaEditando.direccionGps || undefined,
           salaTexto: resolverSalaExequialEfectiva(entregaEditando.salaServicio),
           servicioTexto: entregaEditando.descripcionServicio,
-          ubicacionTexto: entregaEditando.ubicacionNombre || undefined,
+          ubicacionTexto: esExeq
+            ? UBICACION_FIJA_EXEQUIALES
+            : entregaEditando.ubicacionNombre || undefined,
           entregadorNombre:
             entregaEditando.entregadorNombre &&
             !esResponsableEntregaPendiente(entregaEditando.entregadorNombre)
@@ -1532,14 +1644,34 @@ export function ConsolaConfirmacionEntregas({
       const dataUrlSubir =
         imgObjetivo.tipo === "GPS"
           ? await estamparDataUrlConTarjetaGps(baseDataUrl, {
-              latitud: entregaEditando.latitud,
-              longitud: entregaEditando.longitud,
-              precisionMetros: entregaEditando.precisionMetros,
+              latitud:
+                entregaEditando.tipoOrigen === "ORDEN_TRABAJO_CONVENIO"
+                  ? entregaEditando.latitud ?? COORDENADAS_FIJAS_EXEQUIALES.latitud
+                  : entregaEditando.latitud,
+              longitud:
+                entregaEditando.tipoOrigen === "ORDEN_TRABAJO_CONVENIO"
+                  ? entregaEditando.longitud ?? COORDENADAS_FIJAS_EXEQUIALES.longitud
+                  : entregaEditando.longitud,
+              precisionMetros:
+                entregaEditando.tipoOrigen === "ORDEN_TRABAJO_CONVENIO"
+                  ? entregaEditando.precisionMetros ??
+                    COORDENADAS_FIJAS_EXEQUIALES.precisionMetros
+                  : entregaEditando.precisionMetros,
               fechaHoraIso: entregaEditando.capturadoEn || entregaEditando.fechaServicio,
-              direccionGps: entregaEditando.direccionGps || undefined,
+              tituloCiudad:
+                entregaEditando.tipoOrigen === "ORDEN_TRABAJO_CONVENIO"
+                  ? COORDENADAS_FIJAS_EXEQUIALES.tituloCiudad
+                  : undefined,
+              direccionGps:
+                entregaEditando.tipoOrigen === "ORDEN_TRABAJO_CONVENIO"
+                  ? UBICACION_FIJA_EXEQUIALES
+                  : entregaEditando.direccionGps || undefined,
               salaTexto: resolverSalaExequialEfectiva(entregaEditando.salaServicio),
               servicioTexto: entregaEditando.descripcionServicio,
-              ubicacionTexto: entregaEditando.ubicacionNombre || undefined,
+              ubicacionTexto:
+                entregaEditando.tipoOrigen === "ORDEN_TRABAJO_CONVENIO"
+                  ? UBICACION_FIJA_EXEQUIALES
+                  : entregaEditando.ubicacionNombre || undefined,
               entregadorNombre:
                 entregaEditando.entregadorNombre &&
                 !esResponsableEntregaPendiente(entregaEditando.entregadorNombre)
@@ -1748,6 +1880,7 @@ export function ConsolaConfirmacionEntregas({
         datosProveedor: datosProveedorForm,
         entregas: entregasSeleccionadasInforme,
         facturaGlobal: facturaGlobalInf,
+        fechaFacturaGlobal: fechaFacturaGlobalInf || undefined,
         documentosAdjuntosGlobal: docsAdjuntosGlobalInf,
         incluirPortadaResumen: incluirPortada,
       });
@@ -1776,6 +1909,7 @@ export function ConsolaConfirmacionEntregas({
         entregasIds: entregasSeleccionadasInforme.map((x) => x.id),
         datosProveedor: datosProveedorForm,
         facturaReferencia: facturaGlobalInf,
+        fechaFactura: fechaFacturaGlobalInf || undefined,
         documentosAdjuntos: docsAdjuntosGlobalInf,
         pdfUrl: pdfPublicUrl,
       });
@@ -1801,13 +1935,12 @@ export function ConsolaConfirmacionEntregas({
   };
 
   const handleRegenerarInformeHistorico = async (inf: InformeQuincenalEntregas) => {
-    if (inf.pdfUrl) {
-      window.open(inf.pdfUrl, "_blank", "noopener,noreferrer");
+    const ents = inf.detalleInforme?.entregas ?? [];
+    if (ents.length === 0) {
+      if (inf.pdfUrl) window.open(inf.pdfUrl, "_blank", "noopener,noreferrer");
       return;
     }
     const prov = inf.detalleInforme?.datosProveedor ?? DATOS_PROVEEDOR_TINKAY_DEFECTO;
-    const ents = inf.detalleInforme?.entregas ?? [];
-    if (ents.length === 0) return;
     const bytes = await generarPdfInformeQuincenalIess({
       numeroInforme: inf.numeroInforme,
       fechaInforme: inf.fechaInforme,
@@ -1816,10 +1949,35 @@ export function ConsolaConfirmacionEntregas({
       datosProveedor: prov,
       entregas: ents,
       facturaGlobal: inf.facturaReferencia,
+      fechaFacturaGlobal: inf.fechaFactura ?? inf.detalleInforme?.fechaFactura ?? null,
       documentosAdjuntosGlobal: inf.documentosAdjuntos,
       incluirPortadaResumen: true,
     });
     descargarBytesPdf(bytes, `${inf.numeroInforme}.pdf`);
+  };
+
+  const handleGuardarFacturaInforme = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!informeEditandoFactura) return;
+    setGuardandoFacturaInforme(true);
+    setErrorMsg(null);
+    const res = await actualizarFacturaInformeAction({
+      negocio: negNorm,
+      informeId: informeEditandoFactura.id,
+      facturaReferencia: facturaModalNumero,
+      fechaFactura: facturaModalFecha || null,
+    });
+    setGuardandoFacturaInforme(false);
+    if (!res.ok) {
+      setErrorMsg(res.error);
+      return;
+    }
+    const numInf = informeEditandoFactura.numeroInforme;
+    setInformeEditandoFactura(null);
+    setMensajeExito(
+      `✅ Factura del informe ${numInf} actualizada (${facturaModalNumero.trim() || "Sin número"}${facturaModalFecha ? ` · ${facturaModalFecha}` : ""}).`
+    );
+    await recargarTablero(true);
   };
 
   // =========================================================================
@@ -2044,34 +2202,59 @@ export function ConsolaConfirmacionEntregas({
                 {pillCfg.texto}
               </span>
               {tablero.esAdminOperador && (
-                <button
-                  type="button"
-                  onClick={() => abrirModalEdicionEntrega(r)}
-                  title={
-                    pendienteDatos
-                      ? "Completar datos pendientes y confirmar entrega"
-                      : "Ver imágenes, editar datos o reenviar informe"
-                  }
-                  aria-label={pendienteDatos ? "Completar" : "Ver / Editar"}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "4px",
-                    padding: "4px 9px",
-                    borderRadius: "7px",
-                    border: pendienteDatos
-                      ? "1px solid #D97706"
-                      : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                    background: pendienteDatos ? "#FEF3C7" : "var(--cf-ffffff, #FFFFFF)",
-                    color: pendienteDatos ? "#92400E" : "var(--ct-1f1c19, #1F1C19)",
-                    fontSize: "0.73rem",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                >
-                  <Edit3 size={12} />
-                  <span>{pendienteDatos ? "Completar" : "Ver / Editar"}</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => abrirModalEdicionEntrega(r)}
+                    title={
+                      pendienteDatos
+                        ? "Completar datos pendientes y confirmar entrega"
+                        : "Ver imágenes, editar datos o reenviar informe"
+                    }
+                    aria-label={pendienteDatos ? "Completar" : "Ver / Editar"}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "4px",
+                      padding: "4px 9px",
+                      borderRadius: "7px",
+                      border: pendienteDatos
+                        ? "1px solid #D97706"
+                        : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      background: pendienteDatos ? "#FEF3C7" : "var(--cf-ffffff, #FFFFFF)",
+                      color: pendienteDatos ? "#92400E" : "var(--ct-1f1c19, #1F1C19)",
+                      fontSize: "0.73rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Edit3 size={12} />
+                    <span>{pendienteDatos ? "Completar" : "Ver / Editar"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOrdenPendienteEliminar({ id: r.id, codigoOt: r.codigoOt })
+                    }
+                    title={`Eliminar orden ${r.codigoOt}`}
+                    aria-label="Eliminar"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: "4px 7px",
+                      borderRadius: "7px",
+                      border: "1px solid #E5CACA",
+                      background: "#FAF2F2",
+                      color: "#8A2E2E",
+                      fontSize: "0.73rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </>
               )}
             </div>
           );
@@ -2117,32 +2300,79 @@ export function ConsolaConfirmacionEntregas({
         render: (i) => <strong>{i.totalEntregas} serv.</strong>,
       },
       {
+        id: "factura",
+        encabezado: "Factura / Fecha",
+        valor: (i) => `${i.facturaReferencia || ""} ${i.fechaFactura || ""}`,
+        render: (i) => (
+          <div style={{ display: "flex", flexDirection: "column", gap: "2px", fontSize: "0.76rem" }}>
+            <strong style={{ color: i.facturaReferencia ? "#2F4737" : "#847D74" }}>
+              {i.facturaReferencia || "Sin factura"}
+            </strong>
+            {i.fechaFactura && (
+              <span style={{ color: "#57524C", fontSize: "0.71rem" }}>
+                Fecha: {i.fechaFactura}
+              </span>
+            )}
+          </div>
+        ),
+      },
+      {
         id: "acciones",
-        encabezado: "Documento PDF",
+        encabezado: "Acciones",
         valor: (i) => i.pdfUrl || "generar",
         render: (i) => (
-          <button
-            type="button"
-            onClick={() => void handleRegenerarInformeHistorico(i)}
-            title="Abrir o descargar el informe PDF oficial"
-            aria-label="Descargar PDF"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "6px",
-              padding: "6px 12px",
-              borderRadius: "8px",
-              border: "none",
-              background: "#1F1C19",
-              color: "#FFFFFF",
-              fontSize: "0.76rem",
-              fontWeight: 700,
-              cursor: "pointer",
-            }}
-          >
-            <Download size={13} />
-            <span>Descargar PDF</span>
-          </button>
+          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={() => {
+                setInformeEditandoFactura(i);
+                setFacturaModalNumero(i.facturaReferencia || "");
+                setFacturaModalFecha(
+                  i.fechaFactura || i.detalleInforme?.fechaFactura || obtenerFechaYmdEcuador()
+                );
+              }}
+              title="Actualizar número y fecha de factura del periodo"
+              aria-label="Factura"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "5px",
+                padding: "6px 10px",
+                borderRadius: "8px",
+                border: "1px solid #C8B48A",
+                background: "#FAF6EE",
+                color: "#745622",
+                fontSize: "0.75rem",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              <Edit3 size={12} />
+              <span>Factura</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleRegenerarInformeHistorico(i)}
+              title="Abrir o descargar el informe PDF oficial"
+              aria-label="Descargar PDF"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "6px 12px",
+                borderRadius: "8px",
+                border: "none",
+                background: "#1F1C19",
+                color: "#FFFFFF",
+                fontSize: "0.76rem",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              <Download size={13} />
+              <span>Descargar PDF</span>
+            </button>
+          </div>
         ),
       },
     ],
@@ -2167,31 +2397,47 @@ export function ConsolaConfirmacionEntregas({
       >
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
           {(
-            [
-              ...(!modoSoloAdmin
-                ? [{ id: "captura" as PestanaEntregas, label: "📸 Capturar Entrega", badge: otsProgramadas.length }]
-                : []),
-              {
-                id: "ordenes_ot",
-                label: "📋 Órdenes Exequiales",
-                badge: entregasExequiales.length,
-              },
-              ...(tablero.esAdminOperador
-                ? [
-                    {
-                      id: "informe_quincenal",
-                      label: "📄 Emitir Informe IESS",
-                      badge: entregasEnRangoInforme.length,
-                    },
-                    {
-                      id: "historico",
-                      label: "🗂️ Histórico",
-                      badge: tablero.informes.length,
-                    },
-                  ]
-                : []),
-            ] as Array<{ id: PestanaEntregas; label: string; badge: number }>
-          ).map((tab) => {
+            modoSoloAdmin
+              ? [
+                  {
+                    id: "ordenes_ot" as PestanaEntregas,
+                    label: "📋 Consultas",
+                    badge: entregasExequiales.length,
+                  },
+                  {
+                    id: "crear_orden" as PestanaEntregas,
+                    label: "➕ Crear Orden",
+                    badge: "+",
+                  },
+                  {
+                    id: "informe_quincenal" as PestanaEntregas,
+                    label: "📄 Informes",
+                    badge: entregasEnRangoInforme.length,
+                  },
+                ]
+              : [
+                  { id: "captura" as PestanaEntregas, label: "📸 Capturar Entrega", badge: otsProgramadas.length },
+                  {
+                    id: "ordenes_ot" as PestanaEntregas,
+                    label: "📋 Órdenes Exequiales",
+                    badge: entregasExequiales.length,
+                  },
+                  ...(tablero.esAdminOperador
+                    ? [
+                        {
+                          id: "informe_quincenal" as PestanaEntregas,
+                          label: "📄 Emitir Informe IESS",
+                          badge: entregasEnRangoInforme.length,
+                        },
+                        {
+                          id: "historico" as PestanaEntregas,
+                          label: "🗂️ Histórico",
+                          badge: tablero.informes.length,
+                        },
+                      ]
+                    : []),
+                ]
+          ).map((tab: { id: PestanaEntregas; label: string; badge: number | string }) => {
             const activa = pestana === tab.id;
             return (
               <button
@@ -3840,7 +4086,7 @@ export function ConsolaConfirmacionEntregas({
       ===================================================================== */}
       {pestana === "ordenes_ot" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-          {tablero.esAdminOperador && (
+          {tablero.esAdminOperador && !modoSoloAdmin && (
           <form
             onSubmit={(e) => void handleProgramarOt(e)}
             style={{
@@ -4055,6 +4301,97 @@ export function ConsolaConfirmacionEntregas({
                     gap: "10px",
                   }}
                 >
+                  {modoSoloAdmin && (
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                        paddingBottom: "8px",
+                        borderBottom: "1px solid var(--cb-f4f2ee, #F4F2EE)",
+                      }}
+                    >
+                      <div style={{ display: "flex", gap: "6px" }}>
+                        <button
+                          type="button"
+                          onClick={() => setVistaConsultaAdmin("LISTA")}
+                          title="Ver órdenes en listado por filtros"
+                          aria-label="Lista"
+                          style={{
+                            padding: "7px 14px",
+                            borderRadius: "9px",
+                            border:
+                              vistaConsultaAdmin === "LISTA"
+                                ? "1.5px solid #1F1C19"
+                                : "1px solid #D5CFC4",
+                            background: vistaConsultaAdmin === "LISTA" ? "#1F1C19" : "#FFFFFF",
+                            color: vistaConsultaAdmin === "LISTA" ? "#FFFFFF" : "#57524C",
+                            fontSize: "0.79rem",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                        >
+                          📋 Lista
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVistaConsultaAdmin("CALENDARIO")}
+                          title="Consultar órdenes en calendario mensual"
+                          aria-label="Calendario mes"
+                          style={{
+                            padding: "7px 14px",
+                            borderRadius: "9px",
+                            border:
+                              vistaConsultaAdmin === "CALENDARIO"
+                                ? "1.5px solid #2F4737"
+                                : "1px solid #D5CFC4",
+                            background: vistaConsultaAdmin === "CALENDARIO" ? "#2F4737" : "#FFFFFF",
+                            color: vistaConsultaAdmin === "CALENDARIO" ? "#FFFFFF" : "#57524C",
+                            fontSize: "0.79rem",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                        >
+                          🗓️ Calendario mes
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOtNuevaFecha(
+                            vistaConsultaAdmin === "CALENDARIO"
+                              ? diaSeleccionadoCalendario
+                              : obtenerFechaYmdEcuador()
+                          );
+                          setPestana("crear_orden");
+                        }}
+                        title="Crear nueva orden (hoy o fecha anterior)"
+                        aria-label="Crear Orden"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          padding: "7px 13px",
+                          borderRadius: "9px",
+                          border: "none",
+                          background: "#2F4737",
+                          color: "#FFFFFF",
+                          fontSize: "0.78rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <Plus size={14} />
+                        <span>Crear Orden</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {(!modoSoloAdmin || vistaConsultaAdmin === "LISTA") ? (
+                    <>
                   <div
                     style={{
                       display: "flex",
@@ -4138,7 +4475,7 @@ export function ConsolaConfirmacionEntregas({
                           setPreviaFotoOrigDataUrl("");
                           setMostrarModalFechaPrevia(true);
                         }}
-                        title="Registrar entrega realizada en días previos del mes actual"
+                        title="Registrar entrega con foto realizada días atrás"
                         aria-label="Fecha Previa"
                         style={{
                           display: "inline-flex",
@@ -4216,30 +4553,392 @@ export function ConsolaConfirmacionEntregas({
                       </button>
                     )}
                   </div>
-                </div>
 
-                <DataGrid
-                  columnas={columnasOrdenesOt}
-                  filas={basePorFecha.filter((e) => {
-                    if (soloPendientesCompletar) {
-                      return entregaTieneDatosPendientes(e);
-                    }
-                    const st = resolverEstadoOperativoEntregaExequial(e);
-                    if (filtroEstadoExequial === "PENDIENTE") return st === "PENDIENTE";
-                    if (filtroEstadoExequial === "ENTREGADO") return st === "ENTREGADO";
-                    if (filtroEstadoExequial === "CONFIRMADO") {
-                      return st === "CONFIRMADO" || st === "EN_INFORME";
-                    }
-                    return true;
-                  })}
-                  idFila={(r) => r.id}
-                  nombreExportacion={`ordenes-exequiales-${negNorm}`}
-                />
+                  <DataGrid
+                    columnas={columnasOrdenesOt}
+                    filas={basePorFecha.filter((e) => {
+                      if (soloPendientesCompletar) {
+                        return entregaTieneDatosPendientes(e);
+                      }
+                      const st = resolverEstadoOperativoEntregaExequial(e);
+                      if (filtroEstadoExequial === "PENDIENTE") return st === "PENDIENTE";
+                      if (filtroEstadoExequial === "ENTREGADO") return st === "ENTREGADO";
+                      if (filtroEstadoExequial === "CONFIRMADO") {
+                        return st === "CONFIRMADO" || st === "EN_INFORME";
+                      }
+                      return true;
+                    })}
+                    idFila={(r) => r.id}
+                    nombreExportacion={`ordenes-exequiales-${negNorm}`}
+                  />
+                    </>
+                  ) : (() => {
+                    const [calAnioStr, calMesStr] = calendarioMesYm.split("-");
+                    const calAnio = Number(calAnioStr) || 2026;
+                    const calMes = Number(calMesStr) || 12;
+                    const mapaDias = agruparEntregasPorDiaMesEcuador(
+                      entregasExequiales,
+                      calAnio,
+                      calMes
+                    );
+                    const diasEnMes = new Date(calAnio, calMes, 0).getDate();
+                    const primerDiaSemana = (new Date(calAnio, calMes - 1, 1).getDay() + 6) % 7; // Lun=0
+                    const nombreMes = new Date(calAnio, calMes - 1, 15).toLocaleDateString("es-EC", {
+                      month: "long",
+                      year: "numeric",
+                    });
+                    const moverMes = (delta: number) => {
+                      const d = new Date(calAnio, calMes - 1 + delta, 1);
+                      const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+                      setCalendarioMesYm(ym);
+                      setDiaSeleccionadoCalendario(`${ym}-01`);
+                    };
+                    const celdas: Array<number | null> = [
+                      ...Array.from({ length: primerDiaSemana }, () => null),
+                      ...Array.from({ length: diasEnMes }, (_, idx) => idx + 1),
+                    ];
+                    const entregasDiaSel = mapaDias[diaSeleccionadoCalendario] ?? [];
+
+                    return (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                          <button
+                            type="button"
+                            onClick={() => moverMes(-1)}
+                            title="Mes anterior"
+                            aria-label="Anterior"
+                            style={{ padding: "6px 12px", borderRadius: "8px", border: "1px solid #D5CFC4", background: "#FFFFFF", fontWeight: 700, cursor: "pointer" }}
+                          >
+                            ‹ Anterior
+                          </button>
+                          <strong style={{ fontSize: "0.95rem", textTransform: "capitalize", color: "#1F1C19" }}>
+                            {nombreMes}
+                          </strong>
+                          <button
+                            type="button"
+                            onClick={() => moverMes(1)}
+                            title="Mes siguiente"
+                            aria-label="Siguiente"
+                            style={{ padding: "6px 12px", borderRadius: "8px", border: "1px solid #D5CFC4", background: "#FFFFFF", fontWeight: 700, cursor: "pointer" }}
+                          >
+                            Siguiente ›
+                          </button>
+                        </div>
+
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: "5px" }}>
+                          {["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map((dSem) => (
+                            <div key={dSem} style={{ textAlign: "center", fontSize: "0.71rem", fontWeight: 800, color: "#847D74", padding: "3px 0" }}>
+                              {dSem}
+                            </div>
+                          ))}
+                          {celdas.map((numDia, idx) => {
+                            if (!numDia) {
+                              return <div key={`empty-${idx}`} style={{ minHeight: "54px" }} />;
+                            }
+                            const ymd = `${calAnio}-${String(calMes).padStart(2, "0")}-${String(numDia).padStart(2, "0")}`;
+                            const listaDia = mapaDias[ymd] ?? [];
+                            const selDia = diaSeleccionadoCalendario === ymd;
+                            const esHoy = ymd === hoyYmd;
+                            return (
+                              <button
+                                key={ymd}
+                                type="button"
+                                onClick={() => setDiaSeleccionadoCalendario(ymd)}
+                                style={{
+                                  minHeight: "56px",
+                                  padding: "5px",
+                                  borderRadius: "9px",
+                                  border: selDia ? "2px solid #2F4737" : esHoy ? "1.5px solid #8F6A2E" : "1px solid #E6E2DA",
+                                  background: selDia ? "#EEF5F0" : listaDia.length > 0 ? "#FAF6EE" : "#FFFFFF",
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  alignItems: "flex-start",
+                                  justifyContent: "space-between",
+                                  gap: "3px",
+                                  cursor: "pointer",
+                                }}
+                              >
+                                <span style={{ fontSize: "0.75rem", fontWeight: 800, color: "#1F1C19" }}>
+                                  {numDia}
+                                </span>
+                                {listaDia.length > 0 && (
+                                  <span style={{ padding: "1px 6px", borderRadius: "999px", background: "#2F4737", color: "#FFFFFF", fontSize: "0.66rem", fontWeight: 800 }}>
+                                    #{listaDia.length}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div style={{ padding: "12px", borderRadius: "12px", background: "#F8F7F4", border: "1px solid #E6E2DA", display: "flex", flexDirection: "column", gap: "8px" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                            <strong style={{ fontSize: "0.86rem", color: "#1F1C19" }}>
+                              Órdenes del {diaSeleccionadoCalendario} ({entregasDiaSel.length})
+                            </strong>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOtNuevaFecha(diaSeleccionadoCalendario);
+                                setPestana("crear_orden");
+                              }}
+                              title="Crear orden en este día"
+                              aria-label="Crear aquí"
+                              style={{ padding: "5px 10px", borderRadius: "8px", border: "1px solid #2F4737", background: "#FFFFFF", color: "#2F4737", fontSize: "0.74rem", fontWeight: 700, cursor: "pointer" }}
+                            >
+                              + Crear aquí
+                            </button>
+                          </div>
+
+                          {entregasDiaSel.length === 0 ? (
+                            <span style={{ fontSize: "0.78rem", color: "#847D74" }}>
+                              No hay órdenes registradas este día.
+                            </span>
+                          ) : (
+                            entregasDiaSel.map((itemDia) => (
+                              <div
+                                key={itemDia.id}
+                                style={{
+                                  padding: "9px 11px",
+                                  borderRadius: "9px",
+                                  background: "#FFFFFF",
+                                  border: "1px solid #D5CFC4",
+                                  display: "flex",
+                                  justifyContent: "space-between",
+                                  alignItems: "center",
+                                  gap: "8px",
+                                  flexWrap: "wrap",
+                                }}
+                              >
+                                <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                                  <strong style={{ fontSize: "0.82rem", color: "#1F1C19" }}>
+                                    {itemDia.codigoOt} · {resolverSalaExequialEfectiva(itemDia.salaServicio)}
+                                  </strong>
+                                  <span style={{ fontSize: "0.74rem", color: "#57524C" }}>
+                                    {itemDia.descripcionServicio} · {itemDia.fallecidoDestinatario}
+                                  </span>
+                                </div>
+                                <div style={{ display: "flex", gap: "6px" }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => abrirModalEdicionEntrega(itemDia)}
+                                    style={{ padding: "5px 9px", borderRadius: "7px", border: "1px solid #D5CFC4", background: "#FFFFFF", fontSize: "0.74rem", fontWeight: 700, cursor: "pointer" }}
+                                  >
+                                    Ver / Editar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setOrdenPendienteEliminar({ id: itemDia.id, codigoOt: itemDia.codigoOt })}
+                                    aria-label="Eliminar"
+                                    style={{ padding: "5px 8px", borderRadius: "7px", border: "1px solid #E5CACA", background: "#FAF2F2", color: "#8A2E2E", cursor: "pointer" }}
+                                  >
+                                    <Trash2 size={12} />
+                                  </button>
+                                </div>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
                 </>
               );
             })()}
           </div>
         </div>
+      )}
+
+      {/* =====================================================================
+          PESTAÑA CREAR ORDEN EXEQUIAL (HOY O FECHAS ANTERIORES)
+      ===================================================================== */}
+      {pestana === "crear_orden" && tablero.esAdminOperador && (
+        <form
+          onSubmit={(e) => void handleProgramarOt(e)}
+          style={{
+            maxWidth: "560px",
+            width: "100%",
+            margin: "0 auto",
+            background: "var(--cf-ffffff, #FFFFFF)",
+            border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+            borderRadius: "16px",
+            padding: "20px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "12px",
+          }}
+        >
+          <h3 style={{ margin: 0, fontSize: "1.02rem", fontWeight: 700, color: "#1F1C19" }}>
+            Crear Orden Exequiales
+          </h3>
+
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+            <div>
+              <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 700, marginBottom: "4px", color: "#57524C" }}>
+                Fecha (Hoy o anterior)
+              </label>
+              <input
+                type="date"
+                value={otNuevaFecha}
+                onChange={(e) => setOtNuevaFecha(e.target.value)}
+                style={{
+                  width: "100%",
+                  padding: "9px 10px",
+                  borderRadius: "9px",
+                  border: "1px solid #D5CFC4",
+                  fontSize: "0.86rem",
+                  background: "#FFFFFF",
+                }}
+              />
+            </div>
+
+            <div>
+              <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 800, marginBottom: "4px", color: "#92400E" }}>
+                Hora máxima *
+              </label>
+              <input
+                type="time"
+                required
+                value={otNuevaHoraMax}
+                onChange={(e) => setOtNuevaHoraMax(e.target.value)}
+                style={{
+                  width: "100%",
+                  padding: "9px 10px",
+                  borderRadius: "9px",
+                  border: "1.5px solid #2F4737",
+                  fontSize: "0.86rem",
+                  fontWeight: 700,
+                  background: "#F8F7F4",
+                }}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 700, marginBottom: "4px", color: "#57524C" }}>
+              Sala
+            </label>
+            <SelectConBuscador
+              value={otNuevaSala}
+              onChange={(e) => setOtNuevaSala(e.target.value)}
+              style={{ width: "100%", padding: "9px 11px", borderRadius: "9px", border: "1px solid #D5CFC4", fontSize: "0.86rem" }}
+            >
+              <option value="">Capilla / Oficina (o sin sala)</option>
+              {OPCIONES_SALA_EXEQUIALES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </SelectConBuscador>
+          </div>
+
+          <div>
+            <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 700, marginBottom: "4px", color: "#57524C" }}>
+              Servicio
+            </label>
+            <SelectConBuscador
+              value={otNuevaOpcionServicio}
+              onChange={(e) =>
+                setOtNuevaOpcionServicio(
+                  e.target.value as
+                    | "Set condolencias (3 arreglos)"
+                    | "Cubre cofre (1 arreglo)"
+                    | "OTROS"
+                )
+              }
+              style={{ width: "100%", padding: "9px 11px", borderRadius: "9px", border: "1px solid #D5CFC4", fontSize: "0.86rem" }}
+            >
+              {OPCIONES_DESCRIPCION_SERVICIO_EXEQUIALES.map((op) => (
+                <option key={op} value={op}>
+                  {op}
+                </option>
+              ))}
+              <option value="OTROS">Otros</option>
+            </SelectConBuscador>
+          </div>
+
+          {otNuevaOpcionServicio === "OTROS" && (
+            <input
+              type="text"
+              value={otNuevaDescripcionLibre}
+              onChange={(e) => setOtNuevaDescripcionLibre(e.target.value)}
+              placeholder="Detalle del servicio"
+              style={{ width: "100%", padding: "9px 11px", borderRadius: "9px", border: "1px solid #D5CFC4", fontSize: "0.86rem" }}
+            />
+          )}
+
+          <div>
+            <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 700, marginBottom: "4px", color: "#57524C" }}>
+              Persona Fallecida (opcional)
+            </label>
+            <input
+              type="text"
+              value={otNuevaFallecido}
+              onChange={(e) => setOtNuevaFallecido(e.target.value)}
+              placeholder="Nombre completo del fallecido"
+              style={{ width: "100%", padding: "9px 11px", borderRadius: "9px", border: "1px solid #D5CFC4", fontSize: "0.86rem" }}
+            />
+          </div>
+
+          <div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+              <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "#57524C" }}>
+                Coordinador de IESS
+              </label>
+              <button
+                type="button"
+                onClick={() => setMostrarModalCoordinadores(true)}
+                title="Agregar o eliminar coordinadores de IESS"
+                aria-label="Editar lista"
+                style={{
+                  border: "1px solid #CEDDD3",
+                  background: "#EEF5F0",
+                  color: "#2F4737",
+                  borderRadius: "999px",
+                  padding: "2px 9px",
+                  fontSize: "0.71rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                Editar lista
+              </button>
+            </div>
+            <SelectConBuscador
+              value={otNuevaCoordinador}
+              onChange={(e) => setOtNuevaCoordinador(e.target.value)}
+              style={{ width: "100%", padding: "9px 11px", borderRadius: "9px", border: "1px solid #D5CFC4", fontSize: "0.86rem" }}
+            >
+              <option value="">-- Sin especificar --</option>
+              {coordinadoresIess.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </SelectConBuscador>
+          </div>
+
+          <button
+            type="submit"
+            disabled={creandoOt}
+            title="Guardar orden exequial"
+            aria-label="Guardar"
+            style={{
+              width: "100%",
+              padding: "12px 18px",
+              borderRadius: "11px",
+              border: "none",
+              background: "#2F4737",
+              color: "#FFFFFF",
+              fontSize: "0.92rem",
+              fontWeight: 800,
+              cursor: creandoOt ? "wait" : "pointer",
+            }}
+          >
+            {creandoOt ? "Guardando..." : "Guardar"}
+          </button>
+        </form>
       )}
 
       {/* =====================================================================
@@ -4421,34 +5120,63 @@ export function ConsolaConfirmacionEntregas({
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+                gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
                 gap: "10px",
               }}
             >
-              <input
-                type="text"
-                value={facturaGlobalInf}
-                onChange={(e) => setFacturaGlobalInf(e.target.value)}
-                placeholder="Factura o Comprobante de Pago (opcional)"
-                style={{
-                  padding: "9px 11px",
-                  borderRadius: "8px",
-                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                  fontSize: "0.83rem",
-                }}
-              />
-              <input
-                type="text"
-                value={docsAdjuntosGlobalInf}
-                onChange={(e) => setDocsAdjuntosGlobalInf(e.target.value)}
-                placeholder="4. Documentos Adjuntos (opcional)"
-                style={{
-                  padding: "9px 11px",
-                  borderRadius: "8px",
-                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                  fontSize: "0.83rem",
-                }}
-              />
+              <div>
+                <label style={{ display: "block", fontSize: "0.74rem", fontWeight: 700, marginBottom: "3px" }}>
+                  Número de Factura del Periodo (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={facturaGlobalInf}
+                  onChange={(e) => setFacturaGlobalInf(e.target.value)}
+                  placeholder="Ej. 001-001-0001234"
+                  style={{
+                    width: "100%",
+                    padding: "9px 11px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    fontSize: "0.83rem",
+                  }}
+                />
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: "0.74rem", fontWeight: 700, marginBottom: "3px" }}>
+                  Fecha de Factura (opcional)
+                </label>
+                <input
+                  type="date"
+                  value={fechaFacturaGlobalInf}
+                  onChange={(e) => setFechaFacturaGlobalInf(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: "9px 11px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    fontSize: "0.83rem",
+                  }}
+                />
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: "0.74rem", fontWeight: 700, marginBottom: "3px" }}>
+                  Documentos Adjuntos (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={docsAdjuntosGlobalInf}
+                  onChange={(e) => setDocsAdjuntosGlobalInf(e.target.value)}
+                  placeholder="Opcional"
+                  style={{
+                    width: "100%",
+                    padding: "9px 11px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    fontSize: "0.83rem",
+                  }}
+                />
+              </div>
             </div>
 
             <div
@@ -4619,6 +5347,30 @@ export function ConsolaConfirmacionEntregas({
               })}
             </div>
           </div>
+
+          {modoSoloAdmin && (
+            <div
+              style={{
+                background: "var(--cf-ffffff, #FFFFFF)",
+                border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                borderRadius: "16px",
+                padding: "18px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "12px",
+              }}
+            >
+              <h3 style={{ margin: 0, fontSize: "0.98rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
+                Histórico de Informes Emitidos ({tablero.informes.length})
+              </h3>
+              <DataGrid
+                columnas={columnasInformesHistoricos}
+                filas={tablero.informes}
+                idFila={(i) => i.id}
+                nombreExportacion={`informes-quincenales-${negNorm}`}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -4884,149 +5636,268 @@ export function ConsolaConfirmacionEntregas({
               </SelectConBuscador>
             </div>
 
-            <div>
-              <label
-                style={{
-                  display: "block",
-                  fontSize: "0.76rem",
-                  fontWeight: 700,
-                  color: "var(--ct-57524c, #57524C)",
-                  marginBottom: "4px",
-                }}
-              >
-                Descripción del Servicio
-              </label>
-              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "6px" }}>
-                {OPCIONES_DESCRIPCION_SERVICIO_EXEQUIALES.map((op) => (
-                  <button
-                    key={op}
-                    type="button"
-                    onClick={() =>
-                      setEntregaEditando((prev) =>
-                        prev ? { ...prev, descripcionServicio: op } : null
-                      )
-                    }
+            {(() => {
+              const descActual = String(entregaEditando.descripcionServicio ?? "");
+              const esPreset = (OPCIONES_DESCRIPCION_SERVICIO_EXEQUIALES as readonly string[]).includes(
+                descActual
+              );
+              const valSelectDesc = esPreset ? descActual : "OTROS";
+              const coordActual = String(entregaEditando.coordinadorNombre ?? "");
+              const listaCoordsModal =
+                coordActual && !coordinadoresIess.includes(coordActual)
+                  ? [...coordinadoresIess, coordActual]
+                  : coordinadoresIess;
+
+              return (
+                <>
+                  <div>
+                    <label
+                      style={{
+                        display: "block",
+                        fontSize: "0.76rem",
+                        fontWeight: 700,
+                        color: "var(--ct-57524c, #57524C)",
+                        marginBottom: "4px",
+                      }}
+                    >
+                      Descripción del Servicio
+                    </label>
+                    <SelectConBuscador
+                      value={valSelectDesc}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setEntregaEditando((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                descripcionServicio: val === "OTROS" ? "" : val,
+                              }
+                            : null
+                        );
+                      }}
+                      style={{
+                        width: "100%",
+                        padding: "8px 10px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        fontSize: "0.84rem",
+                      }}
+                    >
+                      {OPCIONES_DESCRIPCION_SERVICIO_EXEQUIALES.map((op) => (
+                        <option key={op} value={op}>
+                          {op}
+                        </option>
+                      ))}
+                      <option value="OTROS">Otros</option>
+                    </SelectConBuscador>
+
+                    {valSelectDesc === "OTROS" && (
+                      <input
+                        type="text"
+                        value={descActual}
+                        onChange={(e) =>
+                          setEntregaEditando((prev) =>
+                            prev ? { ...prev, descripcionServicio: e.target.value } : null
+                          )
+                        }
+                        placeholder="Escribe el detalle del servicio..."
+                        style={{
+                          width: "100%",
+                          marginTop: "6px",
+                          padding: "8px 10px",
+                          borderRadius: "8px",
+                          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          fontSize: "0.84rem",
+                        }}
+                      />
+                    )}
+                  </div>
+
+                  <div>
+                    <label
+                      style={{
+                        display: "block",
+                        fontSize: "0.76rem",
+                        fontWeight: 700,
+                        color: "var(--ct-57524c, #57524C)",
+                        marginBottom: "3px",
+                      }}
+                    >
+                      Nombre del Fallecido / Destinatario
+                    </label>
+                    <input
+                      type="text"
+                      value={String(entregaEditando.fallecidoDestinatario ?? "")}
+                      placeholder="Ingresar nombre completo del fallecido"
+                      onChange={(e) =>
+                        setEntregaEditando((prev) =>
+                          prev ? { ...prev, fallecidoDestinatario: e.target.value } : null
+                        )
+                      }
+                      style={{
+                        width: "100%",
+                        padding: "8px 10px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        fontSize: "0.84rem",
+                      }}
+                    />
+                  </div>
+
+                  <div>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        marginBottom: "3px",
+                      }}
+                    >
+                      <label
+                        style={{
+                          fontSize: "0.76rem",
+                          fontWeight: 700,
+                          color: "var(--ct-57524c, #57524C)",
+                        }}
+                      >
+                        Coordinador del Servicio
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setMostrarModalCoordinadores(true)}
+                        title="Editar lista de coordinadores de IESS"
+                        aria-label="Editar lista"
+                        style={{
+                          border: "1px solid #CEDDD3",
+                          background: "#EEF5F0",
+                          color: "#2F4737",
+                          borderRadius: "999px",
+                          padding: "2px 8px",
+                          fontSize: "0.69rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Editar lista
+                      </button>
+                    </div>
+                    <SelectConBuscador
+                      value={coordActual}
+                      onChange={(e) =>
+                        setEntregaEditando((prev) =>
+                          prev ? { ...prev, coordinadorNombre: e.target.value } : null
+                        )
+                      }
+                      style={{
+                        width: "100%",
+                        padding: "8px 10px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        fontSize: "0.84rem",
+                      }}
+                    >
+                      <option value="">-- Selecciona coordinador --</option>
+                      {listaCoordsModal.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </SelectConBuscador>
+                  </div>
+
+                  <div>
+                    <label
+                      style={{
+                        display: "block",
+                        fontSize: "0.76rem",
+                        fontWeight: 700,
+                        color: "var(--ct-57524c, #57524C)",
+                        marginBottom: "3px",
+                      }}
+                    >
+                      Responsable de Entrega (Colaborador)
+                    </label>
+                    <input
+                      type="text"
+                      value={String(entregaEditando.entregadorNombre ?? "")}
+                      placeholder="Ingresar nombre de quien entregó"
+                      onChange={(e) =>
+                        setEntregaEditando((prev) =>
+                          prev ? { ...prev, entregadorNombre: e.target.value } : null
+                        )
+                      }
+                      style={{
+                        width: "100%",
+                        padding: "8px 10px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        fontSize: "0.84rem",
+                      }}
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      style={{
+                        display: "block",
+                        fontSize: "0.76rem",
+                        fontWeight: 700,
+                        color: "var(--ct-57524c, #57524C)",
+                        marginBottom: "3px",
+                      }}
+                    >
+                      Observaciones
+                    </label>
+                    <input
+                      type="text"
+                      value={String(entregaEditando.observaciones ?? "")}
+                      placeholder="Nota breve de entrega o edición"
+                      onChange={(e) =>
+                        setEntregaEditando((prev) =>
+                          prev ? { ...prev, observaciones: e.target.value } : null
+                        )
+                      }
+                      style={{
+                        width: "100%",
+                        padding: "8px 10px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        fontSize: "0.84rem",
+                      }}
+                    />
+                  </div>
+
+                  <div
                     style={{
-                      padding: "5px 10px",
-                      borderRadius: "8px",
-                      border:
-                        entregaEditando.descripcionServicio === op
-                          ? "1px solid #2F4737"
-                          : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                      background:
-                        entregaEditando.descripcionServicio === op ? "var(--cf-f2f6f3, #F2F6F3)" : "var(--cf-f8f7f4, #F8F7F4)",
-                      color:
-                        entregaEditando.descripcionServicio === op ? "var(--ct-2b4a36, #2B4A36)" : "var(--ct-57524c, #57524C)",
-                      fontSize: "0.75rem",
-                      fontWeight: 700,
-                      cursor: "pointer",
+                      padding: "9px 11px",
+                      borderRadius: "9px",
+                      background: "#F8F7F4",
+                      border: "1px solid #E6E2DA",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "4px",
+                      fontSize: "0.77rem",
+                      color: "#57524C",
                     }}
                   >
-                    {op}
-                  </button>
-                ))}
-              </div>
-              <input
-                type="text"
-                value={String(entregaEditando.descripcionServicio ?? "")}
-                onChange={(e) =>
-                  setEntregaEditando((prev) =>
-                    prev ? { ...prev, descripcionServicio: e.target.value } : null
-                  )
-                }
-                placeholder="O escribe otra descripción libre..."
-                style={{
-                  width: "100%",
-                  padding: "8px 10px",
-                  borderRadius: "8px",
-                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                  fontSize: "0.84rem",
-                }}
-              />
-            </div>
-
-            {(
-              [
-                ["fallecidoDestinatario", "Nombre del Fallecido / Destinatario", "Ingresar nombre completo del fallecido"],
-                ["ubicacionNombre", "Ubicación del Servicio / Funeraria", "Ej. Exequiales IESS"],
-                ["coordinadorNombre", "Coordinador del Servicio", "Ej. Cristian Montaluisa"],
-                ["recursosUtilizados", "Equipo y Recursos Utilizados", "Flores, follaje, bases y oasis"],
-                ["entregadorNombre", "Responsable de Entrega (Colaborador)", "Ingresar nombre de quien entregó"],
-                ["facturaReferencia", "Factura o Comprobante de Pago", "Opcional"],
-                ["documentosAdjuntos", "Documentos Adjuntos", "Opcional"],
-                ["observaciones", "Observaciones", "Nota breve de entrega o edición"],
-              ] as const
-            ).map(([campo, etq, ph]) => (
-              <div key={campo}>
-                <label
-                  style={{
-                    display: "block",
-                    fontSize: "0.76rem",
-                    fontWeight: 700,
-                    color: "var(--ct-57524c, #57524C)",
-                    marginBottom: "3px",
-                  }}
-                >
-                  {etq}
-                </label>
-                <input
-                  type="text"
-                  value={String(entregaEditando[campo] ?? "")}
-                  placeholder={ph}
-                  onChange={(e) =>
-                    setEntregaEditando((prev) =>
-                      prev ? { ...prev, [campo]: e.target.value } : null
-                    )
-                  }
-                  style={{
-                    width: "100%",
-                    padding: "8px 10px",
-                    borderRadius: "8px",
-                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                    fontSize: "0.84rem",
-                  }}
-                />
-              </div>
-            ))}
-
-            <div>
-              <label
-                style={{
-                  display: "block",
-                  fontSize: "0.76rem",
-                  fontWeight: 700,
-                  color: "var(--ct-57524c, #57524C)",
-                  marginBottom: "3px",
-                }}
-              >
-                Fecha y Hora del Servicio (Ecuador)
-              </label>
-              <input
-                type="datetime-local"
-                value={obtenerFechaHoraLocalEcuadorInput(entregaEditando.fechaServicio)}
-                onChange={(e) => {
-                  const valor = e.target.value;
-                  if (!valor) return;
-                  const [fechaParte, horaParte] = valor.split("T");
-                  if (!fechaParte) return;
-                  setEntregaEditando((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          fechaServicio: construirIsoFechaEcuador(fechaParte, horaParte || "12:00"),
-                        }
-                      : null
-                  );
-                }}
-                style={{
-                  width: "100%",
-                  padding: "8px 10px",
-                  borderRadius: "8px",
-                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                  fontSize: "0.84rem",
-                }}
-              />
-            </div>
+                    <div>
+                      <strong style={{ color: "#1F1C19" }}>Ubicación:</strong>{" "}
+                      {entregaEditando.tipoOrigen === "ORDEN_TRABAJO_CONVENIO"
+                        ? UBICACION_FIJA_EXEQUIALES
+                        : entregaEditando.ubicacionNombre || UBICACION_FIJA_EXEQUIALES}
+                    </div>
+                    <div>
+                      <strong style={{ color: "#1F1C19" }}>Fecha y Hora de Entrega:</strong>{" "}
+                      {obtenerFechaHoraLocalEcuadorInput(entregaEditando.fechaServicio).replace(
+                        "T",
+                        " "
+                      )}{" "}
+                      (GMT -05:00)
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
 
             {(() => {
               const imgsModal = normalizarImagenesEvidenciaEntrega(entregaEditando);
@@ -5329,12 +6200,42 @@ export function ConsolaConfirmacionEntregas({
                   <div
                     style={{
                       display: "flex",
-                      justifyContent: "flex-end",
+                      justifyContent: "space-between",
+                      alignItems: "center",
                       gap: "8px",
                       flexWrap: "wrap",
                       paddingTop: "8px",
                     }}
                   >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOrdenPendienteEliminar({
+                          id: entregaEditando.id,
+                          codigoOt: entregaEditando.codigoOt,
+                        })
+                      }
+                      title="Eliminar esta orden exequial"
+                      aria-label="Eliminar"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        padding: "9px 12px",
+                        borderRadius: "9px",
+                        border: "1px solid #E5CACA",
+                        background: "#FAF2F2",
+                        color: "#8A2E2E",
+                        fontSize: "0.8rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Trash2 size={13} />
+                      <span>Eliminar</span>
+                    </button>
+
+                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                     <button
                       type="button"
                       onClick={() => setEntregaEditando(null)}
@@ -5420,6 +6321,7 @@ export function ConsolaConfirmacionEntregas({
                           <span>Confirmar Orden</span>
                         </button>
                       )}
+                    </div>
                   </div>
                 </>
               );
@@ -5964,6 +6866,231 @@ export function ConsolaConfirmacionEntregas({
                 style={{ padding: "8px 15px", borderRadius: "8px", border: "none", background: "#2F4737", color: "#FFFFFF", fontSize: "0.82rem", fontWeight: 700, cursor: guardandoFechaPreviaModal ? "wait" : "pointer" }}
               >
                 {guardandoFechaPreviaModal ? "Guardando..." : "Guardar"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL CONFIRMAR ELIMINACIÓN DE ORDEN EXEQUIAL */}
+      {ordenPendienteEliminar && (
+        <div
+          onClick={() => setOrdenPendienteEliminar(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.6)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+            zIndex: 10000,
+          }}
+        >
+          <div
+            onClick={(ev) => ev.stopPropagation()}
+            style={{
+              background: "#FFFFFF",
+              borderRadius: "16px",
+              padding: "20px",
+              maxWidth: "420px",
+              width: "100%",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+            }}
+          >
+            <strong style={{ fontSize: "0.96rem", color: "#8A2E2E" }}>
+              Eliminar orden {ordenPendienteEliminar.codigoOt}
+            </strong>
+            <span style={{ fontSize: "0.83rem", color: "#57524C", lineHeight: 1.45 }}>
+              Esta acción anulará y quitará la orden <strong>{ordenPendienteEliminar.codigoOt}</strong>{" "}
+              (y su ficha de taller vinculada) del listado activo y del calendario.
+            </span>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+              <button
+                type="button"
+                onClick={() => setOrdenPendienteEliminar(null)}
+                style={{ padding: "8px 13px", borderRadius: "8px", border: "1px solid #D5CFC4", background: "#FFFFFF", fontSize: "0.82rem", fontWeight: 600, cursor: "pointer" }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={eliminandoOrden}
+                onClick={() => void handleConfirmarEliminarOrden()}
+                style={{ padding: "8px 15px", borderRadius: "8px", border: "none", background: "#8A2E2E", color: "#FFFFFF", fontSize: "0.82rem", fontWeight: 700, cursor: eliminandoOrden ? "wait" : "pointer" }}
+              >
+                {eliminandoOrden ? "Eliminando..." : "Eliminar"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL EDITAR LISTA DE COORDINADORES IESS */}
+      {mostrarModalCoordinadores && (
+        <div
+          onClick={() => setMostrarModalCoordinadores(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.6)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+            zIndex: 10000,
+          }}
+        >
+          <div
+            onClick={(ev) => ev.stopPropagation()}
+            style={{
+              background: "#FFFFFF",
+              borderRadius: "16px",
+              padding: "20px",
+              maxWidth: "430px",
+              width: "100%",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <strong style={{ fontSize: "0.96rem", color: "#1F1C19" }}>
+                Lista de Coordinadores IESS
+              </strong>
+              <button
+                type="button"
+                onClick={() => setMostrarModalCoordinadores(false)}
+                aria-label="Cerrar"
+                style={{ border: "none", background: "transparent", cursor: "pointer" }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div style={{ display: "flex", gap: "8px" }}>
+              <input
+                type="text"
+                value={nuevoCoordinadorInput}
+                onChange={(ev) => setNuevoCoordinadorInput(ev.target.value)}
+                placeholder="Nombre de coordinador..."
+                style={{ flex: 1, padding: "8px 10px", borderRadius: "8px", border: "1px solid #D5CFC4", fontSize: "0.84rem" }}
+              />
+              <button
+                type="button"
+                disabled={guardandoCoordinadores || !nuevoCoordinadorInput.trim()}
+                onClick={() => {
+                  const val = nuevoCoordinadorInput.trim();
+                  if (!val) return;
+                  setNuevoCoordinadorInput("");
+                  void handleGuardarListaCoordinadores([...coordinadoresIess, val]);
+                }}
+                style={{ padding: "8px 13px", borderRadius: "8px", border: "none", background: "#2F4737", color: "#FFFFFF", fontSize: "0.82rem", fontWeight: 700, cursor: "pointer" }}
+              >
+                Agregar
+              </button>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px", maxHeight: "220px", overflowY: "auto" }}>
+              {coordinadoresIess.map((coord) => (
+                <div
+                  key={coord}
+                  style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "7px 10px", borderRadius: "8px", background: "#F8F7F4", border: "1px solid #E6E2DA" }}
+                >
+                  <span style={{ fontSize: "0.83rem", fontWeight: 600, color: "#1F1C19" }}>{coord}</span>
+                  {coordinadoresIess.length > 1 && (
+                    <button
+                      type="button"
+                      disabled={guardandoCoordinadores}
+                      onClick={() =>
+                        void handleGuardarListaCoordinadores(
+                          coordinadoresIess.filter((x) => x !== coord)
+                        )
+                      }
+                      aria-label={`Quitar ${coord}`}
+                      style={{ border: "none", background: "transparent", color: "#8A2E2E", cursor: "pointer", padding: "2px 4px" }}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL ACTUALIZAR FACTURA Y FECHA DE INFORME CONSOLIDADO */}
+      {informeEditandoFactura && (
+        <div
+          onClick={() => setInformeEditandoFactura(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.6)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+            zIndex: 10000,
+          }}
+        >
+          <form
+            onClick={(ev) => ev.stopPropagation()}
+            onSubmit={(ev) => void handleGuardarFacturaInforme(ev)}
+            style={{
+              background: "#FFFFFF",
+              borderRadius: "16px",
+              padding: "20px",
+              maxWidth: "420px",
+              width: "100%",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+            }}
+          >
+            <strong style={{ fontSize: "0.96rem", color: "#1F1C19" }}>
+              Factura del Periodo ({informeEditandoFactura.numeroInforme})
+            </strong>
+            <div>
+              <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 700, marginBottom: "4px" }}>
+                Número de Factura
+              </label>
+              <input
+                type="text"
+                value={facturaModalNumero}
+                onChange={(ev) => setFacturaModalNumero(ev.target.value)}
+                placeholder="Ej. 001-001-0001234"
+                style={{ width: "100%", padding: "9px 10px", borderRadius: "8px", border: "1px solid #D5CFC4", fontSize: "0.84rem" }}
+              />
+            </div>
+            <div>
+              <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 700, marginBottom: "4px" }}>
+                Fecha de Factura
+              </label>
+              <input
+                type="date"
+                value={facturaModalFecha}
+                onChange={(ev) => setFacturaModalFecha(ev.target.value)}
+                style={{ width: "100%", padding: "9px 10px", borderRadius: "8px", border: "1px solid #D5CFC4", fontSize: "0.84rem" }}
+              />
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+              <button
+                type="button"
+                onClick={() => setInformeEditandoFactura(null)}
+                style={{ padding: "8px 13px", borderRadius: "8px", border: "1px solid #D5CFC4", background: "#FFFFFF", fontSize: "0.82rem", fontWeight: 600, cursor: "pointer" }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={guardandoFacturaInforme}
+                style={{ padding: "8px 15px", borderRadius: "8px", border: "none", background: "#2F4737", color: "#FFFFFF", fontSize: "0.82rem", fontWeight: 700, cursor: guardandoFacturaInforme ? "wait" : "pointer" }}
+              >
+                {guardandoFacturaInforme ? "Guardando..." : "Guardar"}
               </button>
             </div>
           </form>

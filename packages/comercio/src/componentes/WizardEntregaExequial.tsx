@@ -25,9 +25,11 @@ import {
   type DatosTableroEntregas,
 } from "../acciones-operaciones-taller";
 import {
+  COORDENADAS_FIJAS_EXEQUIALES,
   DATOS_PROVEEDOR_TINKAY_DEFECTO,
   OPCIONES_SALA_EXEQUIALES,
   RESPONSABLE_ENTREGA_POR_ASIGNAR,
+  UBICACION_FIJA_EXEQUIALES,
   agruparPendientesExequialesPorSala,
   eliminarDeColaOfflineEntrega,
   esNombreFallecidoPendiente,
@@ -583,6 +585,10 @@ export function WizardEntregaExequial({
 
     const fallecidoFinal =
       otSeleccionadaObj?.fallecidoDestinatario || `Por confirmar (${salaEf})`;
+    const usuarioResp =
+      tablero.usuarioActualNombre && tablero.usuarioActualNombre.trim() !== "Colaborador"
+        ? tablero.usuarioActualNombre.trim()
+        : RESPONSABLE_ENTREGA_POR_ASIGNAR;
     const notaDuplicado = params.confirmadoDuplicado
       ? `[Confirmado adicional en ${salaEf} (${obtenerFechaYmdEcuador()})]`
       : undefined;
@@ -594,21 +600,20 @@ export function WizardEntregaExequial({
       tipoOrigen: "ORDEN_TRABAJO_CONVENIO",
       convenioId: convenioPrincipal?.id ?? null,
       proformaId: null,
-      entregadorNombre: RESPONSABLE_ENTREGA_POR_ASIGNAR,
+      entregadorNombre: usuarioResp,
       salaServicio: salaEf,
       horaSolicitada: otSeleccionadaObj?.horaSolicitada ?? null,
       fallecidoDestinatario: fallecidoFinal,
       fechaServicio: otSeleccionadaObj?.fechaServicio || instante,
       capturadoEn: instante,
       descripcionServicio: descripcionFinal,
-      ubicacionNombre:
-        otSeleccionadaObj?.ubicacionNombre || params.coords.dir || "Exequiales",
+      ubicacionNombre: UBICACION_FIJA_EXEQUIALES,
       coordinadorNombre: otSeleccionadaObj?.coordinadorNombre || undefined,
       recursosUtilizados: "Flores, follaje, bases y oasis",
-      latitud: params.coords.lat,
-      longitud: params.coords.lng,
-      precisionMetros: params.coords.acc,
-      direccionGps: params.coords.dir,
+      latitud: params.coords.lat ?? COORDENADAS_FIJAS_EXEQUIALES.latitud,
+      longitud: params.coords.lng ?? COORDENADAS_FIJAS_EXEQUIALES.longitud,
+      precisionMetros: params.coords.acc ?? COORDENADAS_FIJAS_EXEQUIALES.precisionMetros,
+      direccionGps: UBICACION_FIJA_EXEQUIALES,
       fotoDataUrl: params.gpsDataUrl,
       fotoOriginalDataUrl: params.origDataUrl,
       mapaDataUrl: params.mapaUrlLocal,
@@ -673,20 +678,19 @@ export function WizardEntregaExequial({
         entregaId: otSeleccionadaId || null,
         tipoOrigen: "ORDEN_TRABAJO_CONVENIO",
         convenioId: convenioPrincipal?.id ?? null,
-        entregadorNombre: RESPONSABLE_ENTREGA_POR_ASIGNAR,
+        entregadorNombre: usuarioResp,
         salaServicio: salaEf,
         horaSolicitada: otSeleccionadaObj?.horaSolicitada ?? undefined,
         fallecidoDestinatario: fallecidoFinal,
         fechaServicio: instante,
         capturadoEn: instante,
         descripcionServicio: descripcionFinal,
-        ubicacionNombre:
-          otSeleccionadaObj?.ubicacionNombre || params.coords.dir || "Exequiales",
+        ubicacionNombre: UBICACION_FIJA_EXEQUIALES,
         coordinadorNombre: otSeleccionadaObj?.coordinadorNombre || undefined,
-        latitud: params.coords.lat,
-        longitud: params.coords.lng,
-        precisionMetros: params.coords.acc,
-        direccionGps: params.coords.dir,
+        latitud: params.coords.lat ?? COORDENADAS_FIJAS_EXEQUIALES.latitud,
+        longitud: params.coords.lng ?? COORDENADAS_FIJAS_EXEQUIALES.longitud,
+        precisionMetros: params.coords.acc ?? COORDENADAS_FIJAS_EXEQUIALES.precisionMetros,
+        direccionGps: UBICACION_FIJA_EXEQUIALES,
         fotoUrl: gpsUrl,
         fotoOriginalUrl: origUrl,
         imagenesEvidencia: imgsSubidas,
@@ -778,14 +782,18 @@ export function WizardEntregaExequial({
       const salaEf = resolverSalaExequialEfectiva(salaSeleccionada);
 
       const gpsData = await estamparDataUrlConTarjetaGps(origData, {
-        latitud: gpsRes?.lat ?? latitud,
-        longitud: gpsRes?.lng ?? longitud,
-        precisionMetros: gpsRes?.acc ?? precisionMetros,
+        latitud: gpsRes?.lat ?? latitud ?? COORDENADAS_FIJAS_EXEQUIALES.latitud,
+        longitud: gpsRes?.lng ?? longitud ?? COORDENADAS_FIJAS_EXEQUIALES.longitud,
+        precisionMetros: gpsRes?.acc ?? precisionMetros ?? COORDENADAS_FIJAS_EXEQUIALES.precisionMetros,
         fechaHoraIso: instante,
-        tituloCiudad: gpsRes?.dir?.tituloCiudad,
-        direccionGps: gpsRes?.dir?.direccionCompleta,
+        tituloCiudad: COORDENADAS_FIJAS_EXEQUIALES.tituloCiudad,
+        direccionGps: UBICACION_FIJA_EXEQUIALES,
         salaTexto: salaEf,
         servicioTexto: descripcionFinal,
+        entregadorNombre:
+          tablero.usuarioActualNombre && tablero.usuarioActualNombre !== "Colaborador"
+            ? tablero.usuarioActualNombre
+            : undefined,
       });
 
       const control = evaluarControlDiarioSetCondolencias({

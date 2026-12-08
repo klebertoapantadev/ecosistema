@@ -636,6 +636,21 @@ export const OPCIONES_SALA_EXEQUIALES = [
   "Capilla / Oficina",
 ] as const;
 
+export const UBICACION_FIJA_EXEQUIALES =
+  "Avenida Río Coca, Los Laureles, 170513 Distrito Metropolitano de Quito, Pichincha, Ecuador";
+
+export const COORDENADAS_FIJAS_EXEQUIALES = {
+  latitud: -0.164698,
+  longitud: -78.468799,
+  precisionMetros: 35,
+  tituloCiudad: "Distrito Metropolitano de Quito, Ecuador",
+} as const;
+
+export const COORDINADORES_IESS_DEFECTO = [
+  "Exequiales IESS",
+  "Cristian Montaluisa",
+] as const;
+
 export const OPCIONES_DESCRIPCION_SERVICIO_EXEQUIALES = [
   "Set condolencias (3 arreglos)",
   "Cubre cofre (1 arreglo)",
@@ -1584,6 +1599,7 @@ export interface InformeQuincenalEntregas {
   fechaFin: string;
   totalEntregas: number;
   facturaReferencia?: string | null;
+  fechaFactura?: string | null;
   documentosAdjuntos?: string | null;
   estado: "BORRADOR" | "EMITIDO" | "ANULADO";
   pdfUrl?: string | null;
@@ -1591,6 +1607,7 @@ export interface InformeQuincenalEntregas {
   detalleInforme?: {
     datosProveedor?: DatosProveedorInformeIess;
     entregas?: RegistroEntregaEvidencia[];
+    fechaFactura?: string | null;
   };
   creadoEn: string;
 }
@@ -2749,4 +2766,31 @@ export function agruparPendientesExequialesPorSala(
   }
 
   return { porSala, totalPendientes };
+}
+
+/**
+ * Agrupa órdenes/entregas no anuladas por día (`YYYY-MM-DD`, zona horaria Ecuador)
+ * dentro del mes especificado para la vista de calendario administrativo.
+ */
+export function agruparEntregasPorDiaMesEcuador(
+  entregas: RegistroEntregaEvidencia[],
+  anio: number,
+  mes1a12: number
+): Record<string, RegistroEntregaEvidencia[]> {
+  const prefijo = `${anio}-${String(mes1a12).padStart(2, "0")}-`;
+  const mapa: Record<string, RegistroEntregaEvidencia[]> = {};
+
+  for (const e of entregas) {
+    if (e.estado === "ANULADA") continue;
+    const ymd = obtenerFechaYmdEcuador(e.fechaServicio);
+    if (!ymd.startsWith(prefijo)) continue;
+    if (!mapa[ymd]) mapa[ymd] = [];
+    mapa[ymd]!.push(e);
+  }
+
+  for (const key of Object.keys(mapa)) {
+    mapa[key]!.sort((a, b) => a.fechaServicio.localeCompare(b.fechaServicio));
+  }
+
+  return mapa;
 }
