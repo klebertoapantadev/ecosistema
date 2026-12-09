@@ -512,6 +512,12 @@ export function ProveedorCarrito({
 
       if (busqObjetivo) {
         setTerminoBusqueda(busqObjetivo);
+        if (hacerScrollCatalogo && typeof window !== 'undefined') {
+          setTimeout(() => {
+            const el = document.getElementById('catalogo');
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, 180);
+        }
       }
 
       if (catObjetivo) {

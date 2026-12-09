@@ -3397,9 +3397,12 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       }
     }
 
+    const dominioWebPublico =
+      negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda;
     const promptCompleto =
       `${encabezadoUsuario}${bloqueSaludoInicial}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
-      `[ENLACES DIRECTOS E-COMMERCE TINKAY: Categorías ${origenTienda}/categoria/{slug}${sufijoWref}, Entrega Inmediata ${origenTienda}/categoria/entrega-inmediata${sufijoWref}, Producto ${origenTienda}/producto/{slug}${sufijoWref}]` +
+      `[ENLACES DIRECTOS E-COMMERCE TINKAY: Búsqueda filtrada ${dominioWebPublico}/?buscar={palabra_clave}${sufijoWref ? `&wref=${encodeURIComponent(wrefActual || "")}` : ""}, Categorías ${dominioWebPublico}/categoria/{slug}${sufijoWref}, Entrega Inmediata ${dominioWebPublico}/categoria/entrega-inmediata${sufijoWref}, Producto ${dominioWebPublico}/producto/{slug}${sufijoWref}]\n` +
+      `[FORMATO OBLIGATORIO AL MOSTRAR OPCIONES DE PRODUCTOS EN WHATSAPP: 1) Escribe primero una breve línea introductoria (ej. "Le muestro algunas opciones con girasoles que tenemos disponibles:"). 2) Muestra NUNCA MÁS DE 3 PRODUCTOS, SIN numerar ("1.", "2.", "3."). Para cada producto escribe exactamente ![Nombre](url_foto) seguido en la siguiente línea de su texto descriptivo breve con precio y entrega (ej. "Bouquet de Girasoles con flores blancas y follaje natural, $25.00 con entrega incluida."). 3) Cierra SIEMPRE con un párrafo final separado invitando a ver más opciones en la web usando el enlace con filtro de búsqueda correspondiente (ej. "Puede ver más opciones con girasoles aquí: ${dominioWebPublico}/?buscar=girasoles").]` +
       bloqueInmediata +
       bloqueCotizacionGps;
 
