@@ -3802,11 +3802,14 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               concepto: datosVentaActualesWa.producto || productoYaIdentificadoWa || null,
               incluirOpcionTarjeta: false,
             });
-            const qrUrl =
-              cfgCheckout.transferencia.qrDeunaUrl &&
-              /^https?:\/\//i.test(cfgCheckout.transferencia.qrDeunaUrl)
-                ? cfgCheckout.transferencia.qrDeunaUrl
-                : null;
+            const dominioQr =
+              negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda;
+            const qrRaw = (cfgCheckout.transferencia.qrDeunaUrl || "").trim();
+            const qrUrl = qrRaw
+              ? /^https?:\/\//i.test(qrRaw)
+                ? qrRaw
+                : `${dominioQr}${qrRaw.startsWith("/") ? qrRaw : `/${qrRaw}`}`
+              : null;
             const enviado = await despacharRespuestaRapidaSistemaWa(msgTransfer, qrUrl);
             if (enviado) {
               return { ok: true, status: 200, accion: "RESPUESTA_RAPIDA_TRANSFERENCIA" };

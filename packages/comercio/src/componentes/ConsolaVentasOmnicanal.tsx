@@ -2411,16 +2411,23 @@ export function ConsolaVentasOmnicanal({
       setTextoRespuesta(mensajeFormateado);
       setRespuestaSeleccionadaId(null);
 
-      // Si hay imagen QR DeUna configurada, ofrecer adjuntarla en 1 clic
+      // Si hay imagen QR DeUna configurada, adjuntarla automáticamente al envío de datos de pago
       const qrRaw = cfgEfectiva.transferencia.qrDeunaUrl?.trim() || "";
       if (qrRaw) {
-        const qrAbsoluta =
-          /^https?:\/\//i.test(qrRaw)
-            ? qrRaw
-            : typeof window !== "undefined" && window.location?.origin
-              ? `${window.location.origin}${qrRaw.startsWith("/") ? qrRaw : `/${qrRaw}`}`
-              : qrRaw;
-        setQrDeunaSugeridoUrl(qrAbsoluta);
+        const origenPublicoQr =
+          typeof window !== "undefined" &&
+          window.location?.origin &&
+          !/localhost|127\.0\.0\.1/i.test(window.location.origin)
+            ? window.location.origin
+            : negNorm === "tinkay"
+              ? "https://www.tinkay.net"
+              : `https://${negNorm}-web.vercel.app`;
+        const qrAbsoluta = /^https?:\/\//i.test(qrRaw)
+          ? qrRaw
+          : `${origenPublicoQr}${qrRaw.startsWith("/") ? qrRaw : `/${qrRaw}`}`;
+        setDocumentoAdjuntoAsesor(null);
+        setImagenAdjuntaAsesorUrl(qrAbsoluta);
+        setQrDeunaSugeridoUrl(null);
       } else {
         setQrDeunaSugeridoUrl(null);
       }
