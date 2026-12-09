@@ -12,10 +12,12 @@ import {
   construirReglasHorariosYBotonesParaAria,
   construirRespuestaEnvioClienteSinKm,
   construirResumenEstadoChatParaReanudacion,
+  detectarPagoYaSolicitadoEnChat,
   detectarPreguntaComoPagar,
   detectarPreguntaRepetidaCliente,
   detectarSeleccionMetodoPagoBoton,
   detectarSolicitudHorarioEspecifico,
+  resolverSiguientePasoFlujoGuiadoChat,
   esPedidoUsuarioRegistrado,
   evaluarAlertaDistanciaEntregaKm,
   extraerCodigoRefWebDeTexto,
@@ -3742,25 +3744,231 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             }))
           );
 
-          // Si el cliente presionó el botón "Comprar $XX" de una tarjeta de producto:
-          // - Si ya tenemos fecha + horario + dirección/ubicación y monto > 0, vamos directo a los 2 botones de pago.
-          // - Si faltan datos de entrega, ARIA los pedirá sin volver a enviar catálogo.
-          if (productoSeleccionadoBotonWa) {
-            const totalConBoton = calcularTotalDatosVenta(datosVentaActualesWa);
-            const tieneFechaBtn = Boolean(datosVentaActualesWa.fechaEntrega?.trim());
-            const tieneHoraBtn = Boolean(datosVentaActualesWa.franjaHora?.trim());
-            const tieneUbicBtn = Boolean(
-              datosVentaActualesWa.sector?.trim() ||
-                datosVentaActualesWa.direccionReferencia?.trim() ||
-                datosVentaActualesWa.ubicacionUrl?.trim()
-            );
-            if (tieneFechaBtn && tieneHoraBtn && tieneUbicBtn && totalConBoton > 0) {
-              const msgDirectoPago = `¡Excelente elección! 🌸 Confirmamos *${productoSeleccionadoBotonWa.producto}* ($${totalConBoton.toFixed(
-                2
-              )} USD).\n\n¿Cómo prefiere realizar el pago?\n[BOTONES: Vía Transferencia | Tarjeta Crédito]`;
-              const enviadoDirecto = await despacharRespuestaRapidaSistemaWa(msgDirectoPago);
-              if (enviadoDirecto) {
-                return { ok: true, status: 200, accion: "SELECCION_PRODUCTO_A_PAGO" };
+          // 1) Comprobante de pago por transferencia enviado por el cliente -> alerta a Administrador para validar
+          const estadoPagoPrevioWa = detectarPagoYaSolicitadoEnChat(
+            datosVentaActualesWa,
+            listaHist.map((r: any) => ({
+              origen: String(r?.msg_origen || "") as MensajeOmnicanal["origen"],
+              contenido: String(r?.msg_contenido || ""),
+            }))
+          );
+          const esAdjuntoPagoTransferencia =
+            (Boolean(imagenUrlCliente) || Boolean(rec.documentoUrl)) &&
+            (estadoPagoPrevioWa === "SOLICITADO" ||
+              /\b(?:comprobante|transferencia|deuna|recibo|pagado|ya\s+pague|ya\s+pagu[eé]|baucher|voucher)\b/i.test(
+                textoCliente
+              ));
+          if (esAdjuntoPagoTransferencia && datosVentaActualesWa.estadoCobro !== "PAGADO") {
+            const motivoComp =
+              "Comprobante de transferencia recibido — requiere validación de un Administrador para confirmar el pago.";
+            const parcialComp: Partial<DatosVentaConversacion> = {
+              estadoCobro: "PAGO_SOLICITADO",
+              comprobantePendienteValidacion: true,
+              alertaAtencionHumana: true,
+              alertaAtencionHumanaTipo: "VALIDAR_COMPROBANTE_PAGO",
+              alertaAtencionHumanaMotivo: motivoComp,
+              alertaAtencionHumanaRevisada: false,
+            };
+            await esquemaComercio
+              .rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+                p_token: entrada.token,
+                p_conversacion_id: rec.conversacionId,
+                p_parcial: parcialComp,
+              })
+              .catch(() => {});
+            await esquemaComercio
+              .rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+                p_token: entrada.token,
+                p_conversacion_id: rec.conversacionId,
+                p_autor: "Validación de Pago (Admin)",
+                p_contenido: `🧾 ${motivoComp}`,
+                p_detalle: {
+                  tipo_nota: "VALIDAR_COMPROBANTE_PAGO",
+                  imagen_url: imagenUrlCliente || rec.documentoUrl || null,
+                },
+              })
+              .catch(() => {});
+            await despacharPushYCampanaStaffOmnicanal({
+              supabase,
+              negocio,
+              tokenWebhook: entrada.token,
+              soloAdmins: true,
+              soloVentas: false,
+              titulo: `🧾 Validar comprobante · ${String(rec.remitenteNombre || "Cliente WhatsApp")}`,
+              cuerpoPlano: motivoComp,
+              contenidoHtml: `<p><strong>Validación de pago requerida:</strong> ${motivoComp}</p>`,
+              tag: `wa-comp-${String(rec.conversacionId)}`,
+              claveRefBase: `alerta-comp-${String(rec.mensajeId || Date.now())}`,
+              resolverUrlPorRol: () =>
+                `/panel/conversaciones?chat=${encodeURIComponent(String(rec.conversacionId))}`,
+            });
+            const msgRecibo =
+              "¡Gracias! 🧾 Recibimos su comprobante de pago. Un administrador lo validará en breve para confirmar y agendar su pedido. 🙏🌸";
+            const envRecibo = await despacharRespuestaRapidaSistemaWa(msgRecibo);
+            if (envRecibo) {
+              return { ok: true, status: 200, accion: "COMPROBANTE_PENDIENTE_VALIDACION_ADMIN" };
+            }
+          }
+
+          // 2) Imagen citada que no pudimos reconocer -> alertar ayuda humana inmediatamente
+          if (
+            replyWamidEntrante &&
+            !respuestaACitaWa &&
+            !productoSeleccionadoBotonWa &&
+            /\b(?:este|esta|ese|esa|quiero\s+este|mejor\s+este|el\s+de\s+la\s+foto)\b/i.test(
+              textoCliente
+            )
+          ) {
+            const motivoImg =
+              "El cliente respondió sobre una imagen/mensaje que el sistema no pudo identificar — requiere ayuda humana.";
+            const parcialImg: Partial<DatosVentaConversacion> = {
+              alertaAtencionHumana: true,
+              alertaAtencionHumanaTipo: "IMAGEN_NO_RECONOCIDA",
+              alertaAtencionHumanaMotivo: motivoImg,
+              alertaAtencionHumanaRevisada: false,
+            };
+            await esquemaComercio
+              .rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+                p_token: entrada.token,
+                p_conversacion_id: rec.conversacionId,
+                p_parcial: parcialImg,
+              })
+              .catch(() => {});
+            await esquemaComercio
+              .rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+                p_token: entrada.token,
+                p_conversacion_id: rec.conversacionId,
+                p_autor: "Alerta Imagen No Reconocida",
+                p_contenido: `🖼️ ${motivoImg}`,
+                p_detalle: { tipo_nota: "ALERTA_IMAGEN_NO_RECONOCIDA", reply_wamid: replyWamidEntrante },
+              })
+              .catch(() => {});
+            await despacharPushYCampanaStaffOmnicanal({
+              supabase,
+              negocio,
+              tokenWebhook: entrada.token,
+              soloVentas: !esChatPrivado,
+              soloAdmins: visibilidadChat === "SOLO_ADMIN",
+              soloUsuarioId: visibilidadChat === "SOLO_TITULAR" ? titularPrivadoId : null,
+              titulo: `🖼️ Imagen sin reconocer · ${String(rec.remitenteNombre || "Cliente WhatsApp")}`,
+              cuerpoPlano: motivoImg,
+              contenidoHtml: `<p><strong>Atención humana:</strong> ${motivoImg}</p>`,
+              tag: `wa-img-${String(rec.conversacionId)}`,
+              claveRefBase: `alerta-img-${String(rec.mensajeId || Date.now())}`,
+              resolverUrlPorRol: () =>
+                `/panel/conversaciones?chat=${encodeURIComponent(String(rec.conversacionId))}`,
+            });
+            return { ok: true, status: 200, accion: "ALERTA_IMAGEN_NO_RECONOCIDA" };
+          }
+
+          // 3) Detección determinista de selección por botones (Fecha / Horario / Comprar $XX / Cambio de producto citado)
+          const txtLimpioPaso = textoCliente.trim();
+          const ahoraEcPaso = new Date();
+          const hoyIsoPaso = ahoraEcPaso.toLocaleDateString("sv-SE", {
+            timeZone: "America/Guayaquil",
+          });
+          const mananaIsoPaso = new Date(ahoraEcPaso.getTime() + 86_400_000).toLocaleDateString(
+            "sv-SE",
+            { timeZone: "America/Guayaquil" }
+          );
+
+          let esBotonFechaHoyOManana = false;
+          let esBotonDeseoReservar = false;
+          let esBotonHorarioPaso = false;
+          const parcialPasoActual: Partial<DatosVentaConversacion> = {};
+
+          if (/^(?:hoy|para\s+hoy|hoy\s+mismo)$/i.test(txtLimpioPaso)) {
+            parcialPasoActual.fechaEntrega = hoyIsoPaso;
+            esBotonFechaHoyOManana = true;
+          } else if (/^(?:ma[ñn]ana|para\s+ma[ñn]ana)$/i.test(txtLimpioPaso)) {
+            parcialPasoActual.fechaEntrega = mananaIsoPaso;
+            esBotonFechaHoyOManana = true;
+          } else if (/^deseo\s+reservar$/i.test(txtLimpioPaso)) {
+            esBotonDeseoReservar = true;
+          } else if (
+            /^(?:9:00\s*am\s*a\s*1:00\s*pm|0?9:00\s*[-–a]\s*13:00|rango\s*a)$/i.test(txtLimpioPaso)
+          ) {
+            parcialPasoActual.franjaHora = "A) 09:00 - 13:00";
+            esBotonHorarioPaso = true;
+          } else if (
+            /^(?:1:00\s*pm\s*a\s*5(?::00)?\s*pm|13:00\s*[-–a]\s*17:00|rango\s*b)$/i.test(
+              txtLimpioPaso
+            )
+          ) {
+            parcialPasoActual.franjaHora = "B) 13:00 - 17:00";
+            esBotonHorarioPaso = true;
+          } else if (
+            /^(?:5(?::00)?\s*pm\s*a\s*8(?::00)?\s*pm|17:00\s*[-–a]\s*20:00|rango\s*c)$/i.test(
+              txtLimpioPaso
+            )
+          ) {
+            parcialPasoActual.franjaHora = "C) 17:00 - 20:00";
+            esBotonHorarioPaso = true;
+          }
+
+          if (Object.keys(parcialPasoActual).length > 0) {
+            datosVentaActualesWa = { ...datosVentaActualesWa, ...parcialPasoActual };
+            await esquemaComercio
+              .rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+                p_token: entrada.token,
+                p_conversacion_id: rec.conversacionId,
+                p_parcial: parcialPasoActual,
+              })
+              .catch(() => {});
+          }
+
+          if (esBotonDeseoReservar) {
+            const msgReservar =
+              "¡Con gusto! 📅 ¿Para qué fecha exacta desea reservar su entrega?";
+            const envRes = await despacharRespuestaRapidaSistemaWa(msgReservar);
+            if (envRes) {
+              return { ok: true, status: 200, accion: "FLUJO_GUIADO_PEDIR_FECHA_RESERVA" };
+            }
+          }
+
+          const esCambioProductoCitadoWa = Boolean(
+            datosProductoCitadoWa &&
+              !productoSeleccionadoBotonWa &&
+              /\b(?:quiero\s+este|mejor\s+(?:quiero\s+)?este|me\s+llevo\s+este|ese|este\s+por\s+favor|elijo\s+este|prefiero\s+este)\b/i.test(
+                txtLimpioPaso
+              )
+          );
+
+          if (
+            productoSeleccionadoBotonWa ||
+            esBotonFechaHoyOManana ||
+            esBotonHorarioPaso ||
+            esCambioProductoCitadoWa
+          ) {
+            const prefijoPaso = productoSeleccionadoBotonWa
+              ? `¡Excelente elección! 🌸 Seleccionó *${productoSeleccionadoBotonWa.producto}*.`
+              : esCambioProductoCitadoWa && datosProductoCitadoWa?.producto
+                ? `¡Con gusto! 🌸 Actualizamos su pedido a *${datosProductoCitadoWa.producto}*.`
+                : null;
+            const siguientePaso = resolverSiguientePasoFlujoGuiadoChat({
+              datosVenta: datosVentaActualesWa,
+              ahora: ahoraEcPaso,
+              prefijoConfirmacion: prefijoPaso,
+            });
+            if (siguientePaso) {
+              if (siguientePaso.marcarPagoSolicitado) {
+                const parcialPagoSol: Partial<DatosVentaConversacion> = {
+                  estadoCobro: "PAGO_SOLICITADO",
+                  pagoSolicitadoEn: new Date().toISOString(),
+                  alertaAtencionHumanaRevisada: false,
+                };
+                datosVentaActualesWa = { ...datosVentaActualesWa, ...parcialPagoSol };
+                await esquemaComercio
+                  .rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+                    p_token: entrada.token,
+                    p_conversacion_id: rec.conversacionId,
+                    p_parcial: parcialPagoSol,
+                  })
+                  .catch(() => {});
+              }
+              const enviadoPaso = await despacharRespuestaRapidaSistemaWa(siguientePaso.mensaje);
+              if (enviadoPaso) {
+                return { ok: true, status: 200, accion: `FLUJO_GUIADO_${siguientePaso.paso}` };
               }
             }
           }
@@ -7714,6 +7922,93 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
     return {
       ok: false,
       error: err instanceof Error ? err.message : "No se pudo confirmar la reanudación de IA.",
+    };
+  }
+}
+
+/**
+ * Permite a un Administrador validar un comprobante de pago por transferencia en el Chat Omnicanal,
+ * marcando el pedido como PAGADO y disparando automáticamente el seguimiento post-pago
+ * (solicitud de quién recibe + tarjeta de dedicatoria, o confirmación final de coordinación).
+ */
+export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
+  negocio: string;
+  conversacionId: string;
+  referencia?: string | null;
+}): Promise<
+  | {
+      ok: true;
+      conversacionId: string;
+      mensajePostPago: string;
+      faltanDatosPostPago: boolean;
+    }
+  | { ok: false; error: string }
+> {
+  try {
+    const neg = normalizarNegocioComercio(entrada.negocio);
+    const { crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user?.id) {
+      return { ok: false, error: "Debes iniciar sesión como Administrador para validar pagos." };
+    }
+
+    const esquemaComercio = supabase.schema("comun_comercio") as any;
+    const { data, error } = await esquemaComercio.rpc(
+      "com_fn_omnicanal_confirmar_pago_chat_y_postpago",
+      {
+        p_negocio: neg,
+        p_conversacion_id: entrada.conversacionId,
+        p_proforma_id: null,
+        p_metodo: "TRANSFERENCIA_ADMIN",
+        p_referencia: entrada.referencia?.trim() || null,
+        p_desde_webhook_plux: false,
+      }
+    );
+
+    if (error || !data?.ok) {
+      return {
+        ok: false,
+        error: error?.message || data?.error || "No se pudo validar el pago por transferencia.",
+      };
+    }
+
+    await emitirBroadcastServidorOmnicanal(
+      supabase,
+      neg,
+      "actividad_chat_web",
+      {
+        eventoId: String(data.mensajeId || `pago-ok-${Date.now()}`),
+        claveHilo: String(data.claveHilo || ""),
+        conversacionId: String(data.conversacionId || entrada.conversacionId),
+        canal: "whatsapp",
+        fase: "RESPUESTA_ARIA",
+        contenido: String(data.mensajePostPago || ""),
+        autorNombre: "Tinkay · Confirmación de Pago",
+        remitenteNombre: "Cliente",
+        estadoAtencion: "BOT_ACTIVO",
+        datosVentaParcial: {
+          estadoCobro: "PAGADO",
+          comprobantePendienteValidacion: false,
+          alertaAtencionHumanaRevisada: true,
+        },
+        creadoEn: new Date().toISOString(),
+      },
+      false
+    );
+
+    return {
+      ok: true,
+      conversacionId: String(data.conversacionId || entrada.conversacionId),
+      mensajePostPago: String(data.mensajePostPago || ""),
+      faltanDatosPostPago: Boolean(data.faltanDatosPostPago),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Error validando pago por transferencia.",
     };
   }
 }

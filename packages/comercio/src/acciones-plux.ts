@@ -1196,6 +1196,27 @@ export async function confirmarPagoPluxAction(entrada: {
     }
   }
 
+  // 3.3b. Sincronizar automáticamente el pago Plux confirmado con el Chat Omnicanal vinculado
+  // (marca PAGADO y dispara solicitud de quién recibe + tarjeta o confirmación final de coordinación)
+  const proformaIdChatVinc =
+    detPrevio.proforma_id || (ordenFirmada?.ori === "LINK_PAGO_CHAT" ? ordenFirmada.id : null);
+  if (proformaIdChatVinc) {
+    try {
+      await supabase
+        .schema("comun_comercio")
+        .rpc("com_fn_omnicanal_confirmar_pago_chat_y_postpago", {
+          p_negocio: negocio,
+          p_conversacion_id: null,
+          p_proforma_id: proformaIdChatVinc,
+          p_metodo: "TARJETA_PLUX",
+          p_referencia: autorizacion || idTransaccion || null,
+          p_desde_webhook_plux: true,
+        });
+    } catch {
+      // No bloquear confirmación PLUX si la proforma no proviene de chat omnicanal
+    }
+  }
+
   // 3.4. Respaldo en comun_seguridad.seg_usuario.usu_detalle_usuario para garantizar
   // que el mecanismo de pago PLUX, código de autorización y últimos dígitos de tarjeta
   // queden siempre registrados aunque la tabla com_transaccion_pago no permita UPDATE directo por RLS

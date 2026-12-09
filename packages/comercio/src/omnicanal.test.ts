@@ -47,6 +47,7 @@ import {
   resolverConversacionPorContextoReenvio,
   resolverEstadoAtencionMetaEntrante,
   resolverRespuestaRapidaPorAtajo,
+  resolverSiguientePasoFlujoGuiadoChat,
   type ContactoUnificadoOmnicanal,
   type ConversacionOmnicanal,
 } from "./omnicanal";
@@ -1049,5 +1050,75 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
       "9:00am a 1:00pm"
     );
     expect(resolverRespuestaRapidaPorAtajo("/QuienRecibe", [])?.contenido).toContain("quién recibe");
+
+    // 7) Máquina de estados guiada (Fecha -> Hora -> Ubicación -> Confirmar y Pedir Pago -> Post-pago) + urgencia + alerta 5 min
+    expect(detectarSolicitudHorarioEspecifico("Lo necesito urgente para ya mismo")).toBe(true);
+    expect(detectarSolicitudHorarioEspecifico("Lo antes posible por favor")).toBe(true);
+
+    const pasoFecha = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: { producto: "Corona (L)", precioProducto: 70 },
+    });
+    expect(pasoFecha?.paso).toBe("PEDIR_FECHA");
+    expect(pasoFecha?.mensaje).toContain("[BOTONES: Hoy | Deseo Reservar]");
+
+    const pasoHora = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: { producto: "Corona (L)", precioProducto: 70, fechaEntrega: "2026-12-09" },
+      ahora: new Date("2026-12-09T19:00:00.000Z"), // 14:00 Ecuador
+    });
+    expect(pasoHora?.paso).toBe("PEDIR_HORARIO");
+    expect(pasoHora?.mensaje).toContain("1:00pm a 5:00pm");
+    expect(pasoHora?.mensaje).not.toContain("9:00am a 1:00pm");
+
+    const pasoUbic = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        producto: "Corona (L)",
+        precioProducto: 70,
+        fechaEntrega: "2026-12-09",
+        franjaHora: "B) 13:00 - 17:00",
+      },
+    });
+    expect(pasoUbic?.paso).toBe("PEDIR_UBICACION");
+
+    const pasoPago = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        producto: "Corona (L)",
+        precioProducto: 70,
+        costoEnvio: 1,
+        fechaEntrega: "2026-12-09",
+        franjaHora: "B) 13:00 - 17:00",
+        sector: "Camposanto Monteolivo",
+      },
+      ahora: new Date("2026-12-09T20:00:00.000Z"),
+    });
+    expect(pasoPago?.paso).toBe("CONFIRMAR_Y_PEDIR_PAGO");
+    expect(pasoPago?.marcarPagoSolicitado).toBe(true);
+    expect(pasoPago?.mensaje).toContain("*$71 USD*");
+    expect(pasoPago?.mensaje).toContain("[BOTONES: Vía Transferencia | Tarjeta Crédito]");
+
+    const pasoPostPagoFalta = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: { producto: "Corona (L)", estadoCobro: "PAGADO" },
+    });
+    expect(pasoPostPagoFalta?.paso).toBe("PEDIR_DATOS_POSTPAGO");
+
+    const pasoPostPagoOk = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        producto: "Corona (L)",
+        estadoCobro: "PAGADO",
+        quienRecibe: "María Pérez 0991112222",
+        dedicatoriaTarjeta: "Nuestras sentidas condolencias",
+      },
+    });
+    expect(pasoPostPagoOk?.paso).toBe("CONFIRMAR_COORDINACION");
+
+    // Alerta 5 min sin pago
+    const hace6Min = new Date(Date.now() - 6 * 60_000).toISOString();
+    const alerta5m = evaluarRequiereAtencionHumanaConversacion({
+      estadoAtencion: "BOT_ACTIVO",
+      ultimoMensajeOrigen: "BOT_ARIA",
+      ultimoMensajeEn: hace6Min,
+      datosVenta: { estadoCobro: "PAGO_SOLICITADO", pagoSolicitadoEn: hace6Min },
+    });
+    expect(alerta5m.requiere).toBe(true);
+    expect(alerta5m.tipo).toBe("PAGO_SIN_RESPUESTA_5MIN");
   });
 });

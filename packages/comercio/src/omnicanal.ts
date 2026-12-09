@@ -67,6 +67,10 @@ export interface DatosVentaConversacion {
   totalManual?: number | null;
   estadoCobro?: EstadoCobroChatVenta;
   codigoPedido?: string;
+  pagoSolicitadoEn?: string | null; // ISO cuando se solicitó el pago (para alerta 5 min sin respuesta)
+  pagoConfirmadoEn?: string | null; // ISO cuando el pago quedó confirmado (Plux webhook o validación Admin)
+  pagoMetodoConfirmado?: string | null; // 'TARJETA_PLUX' | 'TRANSFERENCIA_ADMIN'
+  comprobantePendienteValidacion?: boolean; // true cuando el cliente envió recibo de transferencia por validar Admin
 
   // 📍 2. Ubicación y Entrega
   fechaEntrega?: string; // YYYY-MM-DD (antes `-ℹ️ Cuando`)
@@ -88,6 +92,9 @@ export interface DatosVentaConversacion {
     | "ENTREGA_LEJANA_10KM"
     | "ESCALADO_IA"
     | "AUDIO_NO_CLARO"
+    | "IMAGEN_NO_RECONOCIDA"
+    | "VALIDAR_COMPROBANTE_PAGO"
+    | "PAGO_SIN_RESPUESTA_5MIN"
     | null;
   alertaAtencionHumanaMotivo?: string | null;
   alertaAtencionHumanaRevisada?: boolean;
@@ -404,6 +411,15 @@ export function detectarSolicitudHorarioEspecifico(texto: string | null | undefi
 
   if (
     /\b(?:hora\s+(?:exacta|fija|especifica|puntual)|horario\s+(?:fijo|especifico|exacto|puntual)|en\s+punto)\b/.test(
+      sinRangos
+    )
+  ) {
+    return true;
+  }
+
+  // Urgencia / apuro por una hora inmediata -> alertar a humano
+  if (
+    /\b(?:lo\s+antes\s+posible|urgente|urgencia|ya\s+mismo|ahorita|de\s+inmediato|para\s+ya|cuanto\s+antes|en\s+(?:15|20|30|45)\s*(?:min|minutos)|en\s+media\s+hora|en\s+(?:una|1)\s+hora|necesito\s+(?:ya|urgente|ahora\s+mismo))\b/.test(
       sinRangos
     )
   ) {
@@ -1004,12 +1020,29 @@ export interface EstadoAlertaAtencionHumana {
  * pregunta repetida, solicitud de horario específico, entrega >10 km o escalamiento por IA.
  */
 export function evaluarRequiereAtencionHumanaConversacion(
-  conv: Pick<ConversacionOmnicanal, "estadoAtencion" | "motivoEscalamiento" | "datosVenta"> | null | undefined
+  conv:
+    | Pick<
+        ConversacionOmnicanal,
+        "estadoAtencion" | "motivoEscalamiento" | "datosVenta" | "ultimoMensajeOrigen" | "ultimoMensajeEn"
+      >
+    | Pick<ConversacionOmnicanal, "estadoAtencion" | "motivoEscalamiento" | "datosVenta">
+    | null
+    | undefined,
+  ahoraMs: number = Date.now()
 ): EstadoAlertaAtencionHumana {
   if (!conv) {
     return { requiere: false, etiquetaCorta: "", motivo: "", tipo: null };
   }
   const dv = conv.datosVenta;
+  if (dv?.comprobantePendienteValidacion && dv.estadoCobro !== "PAGADO") {
+    return {
+      requiere: true,
+      etiquetaCorta: "🧾 Validar pago",
+      motivo:
+        "Comprobante de pago por transferencia recibido — requiere validación de un Administrador.",
+      tipo: "VALIDAR_COMPROBANTE_PAGO",
+    };
+  }
   if (dv?.alertaAtencionHumana && !dv.alertaAtencionHumanaRevisada) {
     const tipo = dv.alertaAtencionHumanaTipo || "ATENCION_HUMANA";
     const etiquetaCorta =
@@ -1018,18 +1051,49 @@ export function evaluarRequiereAtencionHumanaConversacion(
         : tipo === "CATALOGO_REPETIDO"
           ? "🖼️ Catálogo rep."
           : tipo === "HORARIO_ESPECIFICO"
-            ? "⏰ Hora fija"
+            ? "⏰ Hora / Urg."
             : tipo === "ENTREGA_LEJANA_10KM"
               ? "📍 >10 km"
               : tipo === "AUDIO_NO_CLARO"
                 ? "🎙️ Audio"
-                : "⚠️ Humano";
+                : tipo === "IMAGEN_NO_RECONOCIDA"
+                  ? "🖼️ Foto sin ID"
+                  : tipo === "VALIDAR_COMPROBANTE_PAGO"
+                    ? "🧾 Validar pago"
+                    : tipo === "PAGO_SIN_RESPUESTA_5MIN"
+                      ? "⏱️ Pago 5m"
+                      : "⚠️ Humano";
     return {
       requiere: true,
       etiquetaCorta,
       motivo: dv.alertaAtencionHumanaMotivo || "Requiere revisión de un asesor humano.",
       tipo,
     };
+  }
+
+  // Alerta automática a los 5 minutos si se solicitó pago y el cliente aún no responde ni paga
+  if (
+    dv?.estadoCobro === "PAGO_SOLICITADO" &&
+    conv.estadoAtencion !== "CERRADO" &&
+    !dv.alertaAtencionHumanaRevisada
+  ) {
+    const ultimoOrigen = "ultimoMensajeOrigen" in conv ? conv.ultimoMensajeOrigen : null;
+    const ultimoEn = "ultimoMensajeEn" in conv ? conv.ultimoMensajeEn : null;
+    const refIso = dv.pagoSolicitadoEn || ultimoEn || null;
+    const refMs = refIso ? new Date(refIso).getTime() : NaN;
+    if (
+      ultimoOrigen !== "CLIENTE" &&
+      Number.isFinite(refMs) &&
+      ahoraMs - refMs >= 5 * 60 * 1000
+    ) {
+      const mins = Math.max(5, Math.floor((ahoraMs - refMs) / 60_000));
+      return {
+        requiere: true,
+        etiquetaCorta: `⏱️ Pago ${mins}m`,
+        motivo: `Han pasado ${mins} min desde la solicitud de pago sin respuesta — envía un recordatorio manual (/RecordarPago).`,
+        tipo: "PAGO_SIN_RESPUESTA_5MIN",
+      };
+    }
   }
 
   if (dv?.alertaRevisionHumanaKm && !dv.alertaRevisionHumanaRevisada) {
@@ -1122,9 +1186,166 @@ export function construirReglasHorariosYBotonesParaAria(
   return (
     `[HORARIO Y CORTES TINKAY (Hora Ecuador ${horaTexto}): Tienda 09:00-18:00. Cortes para HOY: Rango A (9:00am a 1:00pm) hasta las 12:00; Rango B (1:00pm a 5:00pm) hasta las 16:00; Rango C (5:00pm a 8:00pm) solo hasta las 17:30. Después de las 17:30 NO recibimos pedidos regulares para HOY (excepción: arreglos de condolencias disponibles para entrega inmediata hasta las 20:00). Requerimos mínimo 2 horas para elaboración y coordinación de entrega (arreglos de entrega inmediata: 1 a 2 horas). ${estadoHoy}]\n` +
     `[MENSAJE SIMPLE DE HORARIOS Y BOTONES: Cuando debas pedir el rango horario, NO des explicaciones largas ni repitas la lista en texto. Responde EXACTAMENTE así de simple:\n*😊💐No manejamos horarios fijos, sino rangos de horarios:⏳*\nseguido únicamente de los botones vigentes (ej. ${botonesHoy}). Si el cliente insiste en un horario específico/fijo, NO confirmes hora fija; indícale brevemente que una asesora revisará si se puede coordinar. NUNCA repitas una pregunta ni envíes el menú de horarios dos veces en el mismo chat.]\n` +
-    `[ENVÍO SIN KILÓMETROS: NUNCA menciones kilómetros ni distancias al cliente (es dato estrictamente interno). Al confirmar envío responde solo: 'A la dirección indicada "<Parroquia/calles/sector>", el servicio de entrega es gratuito.' o 'A la dirección indicada "<Parroquia/calles/sector>", el costo de envío es de $<valor>.' (tarifa mínima adicional $1).]\n` +
+    `[ENVÍO SIN KILÓMETROS: NUNCA menciones kilómetros ni distancias al cliente (es dato estrictamente interno). Al confirmar envío responde solo: 'A la dirección indicada "<Parroquia/calles/sector>", el servicio de entrega es *gratuito*.' o 'A la dirección indicada "<Parroquia/calles/sector>", el costo de envío es de *$<valor>*.' (tarifa mínima adicional $1).]\n` +
     `[FLUJO DE CIERRE Y PAGO: 1) Para concretar la venta y pedir el pago SOLO necesitas 4 datos: producto elegido, fecha (cuándo), hora/rango y dirección de entrega. En cuanto tengas esos 4 datos, SOLICITA EL PAGO DE INMEDIATO (transferencia o tarjeta) sin pedir nada más antes de cobrar. 2) HASTA tener seleccionado el producto y coordinado el lugar, fecha y hora de entrega, NO ofrezcas ningún extra (ni cinta membretada, globos ni chocolates). 3) Los datos de la tarjeta de dedicatoria, cinta o nombre del fallecido se recolectan POSTERIOR al pago. Si el cliente pregunta antes por la tarjeta, dile que va impresa con el mensaje de su preferencia (y recolectamos el texto luego del pago) y compártele el link animado de ejemplo según corresponda: https://www.tinkay.net/tarjeta-ejemplo/dedicatoria o https://www.tinkay.net/tarjeta-ejemplo/condolencias.]`
   );
+}
+
+export interface PasoFlujoGuiadoChat {
+  paso:
+    | "PEDIR_FECHA"
+    | "PEDIR_HORARIO"
+    | "PEDIR_UBICACION"
+    | "CONFIRMAR_Y_PEDIR_PAGO"
+    | "PEDIR_DATOS_POSTPAGO"
+    | "PEDIR_RECEPTOR"
+    | "PEDIR_TARJETA"
+    | "CONFIRMAR_COORDINACION";
+  mensaje: string;
+  marcarPagoSolicitado?: boolean;
+}
+
+/**
+ * Devuelve los botones de rango horario vigentes según la fecha solicitada y la hora real de Ecuador.
+ */
+export function obtenerBotonesHorarioVigentesEcuador(
+  fechaEntregaIso?: string | null,
+  ahora: Date = new Date()
+): string[] {
+  const hoyEc = ahora.toLocaleDateString("sv-SE", { timeZone: "America/Guayaquil" });
+  const esHoy = !fechaEntregaIso || fechaEntregaIso === hoyEc;
+  if (!esHoy) {
+    return ["9:00am a 1:00pm", "1:00pm a 5:00pm", "5:00pm a 8:00pm"];
+  }
+  const partes = new Intl.DateTimeFormat("en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "America/Guayaquil",
+  }).formatToParts(ahora);
+  const h = Number(partes.find((p) => p.type === "hour")?.value ?? "0") % 24;
+  const m = Number(partes.find((p) => p.type === "minute")?.value ?? "0");
+  const minAhora = h * 60 + m;
+
+  if (minAhora <= 12 * 60) {
+    return ["9:00am a 1:00pm", "1:00pm a 5:00pm", "5:00pm a 8:00pm"];
+  }
+  if (minAhora <= 16 * 60) {
+    return ["1:00pm a 5:00pm", "5:00pm a 8:00pm"];
+  }
+  if (minAhora <= 17 * 60 + 30) {
+    return ["5:00pm a 8:00pm", "Para mañana"];
+  }
+  return ["9:00am a 1:00pm", "1:00pm a 5:00pm", "5:00pm a 8:00pm"];
+}
+
+/**
+ * Máquina de estados determinista para avanzar al siguiente dato faltante cuando el cliente
+ * presiona un botón de opción (fecha, horario, Comprar $XX) o cambia de producto sobre una foto citada:
+ *   Producto -> Fecha -> Horario -> Ubicación -> Confirmar Pedido + Solicitar Pago (2 botones)
+ *   Post-pago (PAGADO) -> Quién recibe + Tarjeta -> Confirmación final de coordinación.
+ */
+export function resolverSiguientePasoFlujoGuiadoChat(params: {
+  datosVenta: DatosVentaConversacion;
+  ahora?: Date;
+  prefijoConfirmacion?: string | null;
+}): PasoFlujoGuiadoChat | null {
+  const d = params.datosVenta ?? {};
+  const ahora = params.ahora ?? new Date();
+  const prefijo = params.prefijoConfirmacion ? `${params.prefijoConfirmacion.trim()}\n\n` : "";
+
+  const producto = (d.producto || "").trim();
+  const fecha = (d.fechaEntrega || "").trim();
+  const horario = (d.franjaHora || "").trim();
+  const ubicacion = (d.sector || d.direccionReferencia || d.ubicacionUrl || "").trim();
+  const total = calcularTotalDatosVenta(d);
+
+  // Flujo post-pago: validar quién recibe y mensaje de tarjeta
+  if (d.estadoCobro === "PAGADO") {
+    const tieneRecibe = Boolean(d.quienRecibe?.trim());
+    const tieneTarjeta = Boolean(d.dedicatoriaTarjeta?.trim());
+    if (!tieneRecibe && !tieneTarjeta) {
+      return {
+        paso: "PEDIR_DATOS_POSTPAGO",
+        mensaje: `${prefijo}¡Pago confirmado! 🌸 Para coordinar su entrega, por favor compártenos:\n1) Nombre y celular de quién recibe el arreglo\n2) Mensaje y firma para la tarjeta de dedicatoria 💌`,
+      };
+    }
+    if (!tieneRecibe) {
+      return {
+        paso: "PEDIR_RECEPTOR",
+        mensaje: `${prefijo}¡Gracias! 💐 Solo nos falta el nombre y número celular de quién recibe el arreglo para coordinar la entrega.`,
+      };
+    }
+    if (!tieneTarjeta) {
+      return {
+        paso: "PEDIR_TARJETA",
+        mensaje: `${prefijo}¡Gracias! 💌 ¿Qué mensaje y firma desea que imprimamos en la tarjeta de dedicatoria?`,
+      };
+    }
+    return {
+      paso: "CONFIRMAR_COORDINACION",
+      mensaje: `${prefijo}¡Excelente! 🌸 Ya contamos con toda la información confirmada para coordinar la elaboración y entrega de su pedido. Le avisaremos apenas salga a ruta. 🙏💐`,
+    };
+  }
+
+  // Flujo pre-pago: requiere producto para avanzar por botones
+  if (!producto) return null;
+
+  if (!fecha) {
+    return {
+      paso: "PEDIR_FECHA",
+      mensaje: `${prefijo}¿Para cuándo desea realizar su pedido? 😊\n[BOTONES: Hoy | Deseo Reservar]`,
+    };
+  }
+
+  if (!horario) {
+    const btns = obtenerBotonesHorarioVigentesEcuador(fecha, ahora);
+    return {
+      paso: "PEDIR_HORARIO",
+      mensaje: `${prefijo}*😊💐No manejamos horarios fijos, sino rangos de horarios:⏳*\n[BOTONES: ${btns.join(" | ")}]`,
+    };
+  }
+
+  if (!ubicacion) {
+    return {
+      paso: "PEDIR_UBICACION",
+      mensaje: `${prefijo}¡Perfecto! 📍 Por favor compártenos la ubicación de entrega (enlace de Google Maps o sector) para confirmar el envío y agendar su pedido.`,
+    };
+  }
+
+  // Todos los 4 datos clave listos -> confirmar pedido + lugar/fecha/hora y solicitar pago
+  const hoyEc = ahora.toLocaleDateString("sv-SE", { timeZone: "America/Guayaquil" });
+  const fechaEtiqueta = fecha === hoyEc ? "Hoy" : fecha;
+  const horarioEtiqueta = horario.replace(/^[ABC]\)\s*/i, "");
+  const precioProdTxt =
+    typeof d.precioProducto === "number" && d.precioProducto > 0
+      ? ` ($${d.precioProducto.toFixed(2)})`
+      : "";
+  const envioTxt =
+    d.costoEnvio === 0
+      ? "*gratuito*"
+      : typeof d.costoEnvio === "number" && d.costoEnvio > 0
+        ? `*$${Number.isInteger(d.costoEnvio) ? d.costoEnvio : d.costoEnvio.toFixed(2)}*`
+        : "por confirmar";
+  const lugarResumen = (d.sector || d.direccionReferencia || "Ubicación GPS registrada").slice(
+    0,
+    90
+  );
+  const totalTxt =
+    total > 0 ? `$${Number.isInteger(total) ? total : total.toFixed(2)}` : "el valor acordado";
+
+  return {
+    paso: "CONFIRMAR_Y_PEDIR_PAGO",
+    marcarPagoSolicitado: true,
+    mensaje:
+      `${prefijo}¡Perfecto! 🌸 Confirmamos su pedido:\n` +
+      `• Producto: *${producto}*${precioProdTxt}\n` +
+      `• Entrega: ${fechaEtiqueta} · ${horarioEtiqueta}\n` +
+      `• Lugar: ${lugarResumen} (envío ${envioTxt})\n` +
+      (total > 0 ? `• Total: *${totalTxt} USD*\n\n` : "\n") +
+      `Para agendar su pedido se requiere la confirmación de pago ( *${totalTxt}* ) 🙏😇 ¿Cómo prefiere realizar el pago?\n` +
+      `[BOTONES: Vía Transferencia | Tarjeta Crédito]`,
+  };
 }
 
 /** Extrae solo dígitos de un número/texto eliminando +, espacios, guiones y paréntesis. */

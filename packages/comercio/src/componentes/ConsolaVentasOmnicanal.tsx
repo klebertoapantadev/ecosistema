@@ -96,6 +96,7 @@ import {
   prepararReanudacionIaOmnicanalAction,
   sincronizarHistorialAriaOmnicanalAction,
   transcribirYResponderNotaVozOmnicanalAction,
+  validarPagoTransferenciaAdminOmnicanalAction,
   type DatosTableroOmnicanal,
   type PedidoWebConTipoCliente,
 } from "../acciones-omnicanal";
@@ -1287,6 +1288,14 @@ export function ConsolaVentasOmnicanal({
     copiado: boolean;
   } | null>(null);
   const [modalEditarRespuestasAbierto, setModalEditarRespuestasAbierto] = useState<boolean>(false);
+  const [preguntarReanudarIaConvId, setPreguntarReanudarIaConvId] = useState<string | null>(null);
+  const [validandoPagoAdmin, setValidandoPagoAdmin] = useState<boolean>(false);
+  const [ahoraRelojMs, setAhoraRelojMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const idInt = window.setInterval(() => setAhoraRelojMs(Date.now()), 30_000);
+    return () => window.clearInterval(idInt);
+  }, []);
   const [disponiblesHoy, setDisponiblesHoy] = useState<ArregloEntregaInmediata[]>([]);
   const [ultimoInvRosas, setUltimoInvRosas] = useState<CorteInventarioRosas | null>(null);
 
@@ -2082,7 +2091,7 @@ export function ConsolaVentasOmnicanal({
       ) {
         return false;
       }
-      if (filtroIzquierdo === "escalados" && !evaluarRequiereAtencionHumanaConversacion(c).requiere) {
+      if (filtroIzquierdo === "escalados" && !evaluarRequiereAtencionHumanaConversacion(c, ahoraRelojMs).requiere) {
         return false;
       }
       if (filtroIzquierdo === "ia_activa" && c.estadoAtencion !== "BOT_ACTIVO") return false;
@@ -2099,7 +2108,7 @@ export function ConsolaVentasOmnicanal({
       if (vendedorFiltroId && c.asesoraAsignadaId !== vendedorFiltroId) return false;
       if (lineaWhatsappFiltroId && c.lineaWhatsappId !== lineaWhatsappFiltroId) return false;
       if (soloNoLeidos && (c.noLeidosAsesora || 0) === 0) return false;
-      if (soloAtencionHumana && !evaluarRequiereAtencionHumanaConversacion(c).requiere) return false;
+      if (soloAtencionHumana && !evaluarRequiereAtencionHumanaConversacion(c, ahoraRelojMs).requiere) return false;
       if (canalFiltro !== "todos" && (c.canal || "web") !== canalFiltro) return false;
 
       if (q) {
@@ -2350,10 +2359,32 @@ export function ConsolaVentasOmnicanal({
 
   const alertaAtencionHumanaActiva = useMemo(() => {
     if (!conversacionActiva) return null;
-    const estado = evaluarRequiereAtencionHumanaConversacion(conversacionActiva);
+    const estado = evaluarRequiereAtencionHumanaConversacion(conversacionActiva, ahoraRelojMs);
     if (!estado.requiere) return null;
     return estado;
-  }, [conversacionActiva]);
+  }, [conversacionActiva, ahoraRelojMs]);
+
+  const handleValidarPagoTransferenciaAdmin = async () => {
+    if (!conversacionActiva || validandoPagoAdmin || !esAdminAplicacion) return;
+    setValidandoPagoAdmin(true);
+    setErrorMsg(null);
+    const res = await validarPagoTransferenciaAdminOmnicanalAction({
+      negocio: negNorm,
+      conversacionId: conversacionActiva.id,
+    });
+    setValidandoPagoAdmin(false);
+    if (!res.ok) {
+      setErrorMsg(res.error);
+      return;
+    }
+    setMensajeInfo(
+      res.faltanDatosPostPago
+        ? "✅ Pago validado — se solicitó automáticamente quién recibe y dedicatoria al cliente."
+        : "✅ Pago validado y confirmación final enviada al cliente."
+    );
+    void recargarTablero(true);
+    void cargarMensajesConversacion(conversacionActiva.id, true);
+  };
 
   const marcarAlertaAtencionHumanaRevisada = async () => {
     if (!conversacionActiva) return;
@@ -2836,6 +2867,11 @@ export function ConsolaVentasOmnicanal({
           : c
       ),
     }));
+
+    // Siempre que un humano responda manualmente, preguntar si desea reanudar el modo automático (IA)
+    if (!modoNotaInterna && !conversacionActiva.iaBloqueadaPermanente) {
+      setPreguntarReanudarIaConvId(conversacionActiva.id);
+    }
   };
 
   const handleInsertarProductoCatalogoEnCompositor = (sel: SeleccionProductoCatalogoChat) => {
@@ -9356,7 +9392,82 @@ export function ConsolaVentasOmnicanal({
                           {alertaAtencionHumanaActiva.motivo}
                         </span>
                       </span>
-                      <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                        {alertaAtencionHumanaActiva.tipo === "PAGO_SIN_RESPUESTA_5MIN" &&
+                          conversacionActiva && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const dAuto = autoCompletarDatosVentaDesdeMensajes(
+                                  conversacionActiva.datosVenta,
+                                  mensajesActivos,
+                                  conversacionActiva
+                                );
+                                handleInvocarRespuestaRapidaDesdeCampos(
+                                  "/RecordarPago",
+                                  dAuto,
+                                  calcularTotalDatosVenta(dAuto)
+                                );
+                              }}
+                              title="Enviar recordatorio manual de confirmación de pago (/RecordarPago)"
+                              aria-label="Recordar Pago"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                                padding: "5px 9px",
+                                borderRadius: "7px",
+                                border: "none",
+                                background: "#2E6F56",
+                                color: "#FFFFFF",
+                                fontSize: "0.72rem",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                            >
+                              <Send size={12} />
+                              <span>Recordar Pago</span>
+                            </button>
+                          )}
+                        {alertaAtencionHumanaActiva.tipo === "VALIDAR_COMPROBANTE_PAGO" &&
+                          (esAdminAplicacion ? (
+                            <button
+                              type="button"
+                              disabled={validandoPagoAdmin}
+                              onClick={() => void handleValidarPagoTransferenciaAdmin()}
+                              title="Validar pago por transferencia y solicitar datos de tarjeta/receptor automáticamente"
+                              aria-label="Validar Pago"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                                padding: "5px 10px",
+                                borderRadius: "7px",
+                                border: "none",
+                                background: "#15803D",
+                                color: "#FFFFFF",
+                                fontSize: "0.72rem",
+                                fontWeight: 700,
+                                cursor: validandoPagoAdmin ? "wait" : "pointer",
+                              }}
+                            >
+                              {validandoPagoAdmin ? <Loader2 size={12} /> : <Check size={12} />}
+                              <span>{validandoPagoAdmin ? "Validando…" : "Validar Pago"}</span>
+                            </button>
+                          ) : (
+                            <span
+                              style={{
+                                padding: "4px 8px",
+                                borderRadius: "7px",
+                                background: "#FEF3C7",
+                                color: "#92400E",
+                                fontSize: "0.69rem",
+                                fontWeight: 700,
+                              }}
+                            >
+                              Solo Admin valida
+                            </span>
+                          ))}
                         {conversacionActiva?.estadoAtencion !== "EN_ATENCION_ASESORA" && (
                           <button
                             type="button"
@@ -9404,6 +9515,78 @@ export function ConsolaVentasOmnicanal({
                       </div>
                     </div>
                   )}
+
+                  {preguntarReanudarIaConvId &&
+                    conversacionActiva &&
+                    preguntarReanudarIaConvId === conversacionActiva.id &&
+                    !conversacionActiva.iaBloqueadaPermanente && (
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "8px",
+                          padding: "7px 10px",
+                          borderRadius: "9px",
+                          background: "#ECFDF5",
+                          border: "1px solid #A7F3D0",
+                          color: "#065F46",
+                          fontSize: "0.75rem",
+                          fontWeight: 600,
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                          <Bot size={15} style={{ flexShrink: 0, color: "#059669" }} />
+                          <span>Respuesta manual enviada. ¿Deseas reanudar el modo automático (IA)?</span>
+                        </span>
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPreguntarReanudarIaConvId(null);
+                              void handleCambiarEstado("BOT_ACTIVO");
+                            }}
+                            title="Re-leer chat, revisar resumen y reactivar IA"
+                            aria-label="Reanudar IA"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                              padding: "5px 10px",
+                              borderRadius: "7px",
+                              border: "none",
+                              background: "#059669",
+                              color: "#FFFFFF",
+                              fontSize: "0.72rem",
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                          >
+                            <Play size={11} />
+                            <span>Reanudar IA</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPreguntarReanudarIaConvId(null)}
+                            title="Continuar atendiendo manualmente"
+                            aria-label="Seguir Manual"
+                            style={{
+                              padding: "5px 9px",
+                              borderRadius: "7px",
+                              border: "1px solid #A7F3D0",
+                              background: "#FFFFFF",
+                              color: "#065F46",
+                              fontSize: "0.72rem",
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                          >
+                            Seguir Manual
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                   {solicitudTarjetaDetectada && (
                     <div

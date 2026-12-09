@@ -2768,3 +2768,169 @@ $$;
 
 revoke all on function comun_comercio.com_fn_omnicanal_crear_link_pago_webhook(text, uuid, numeric, text, numeric, text, text, text, text, text) from public;
 grant execute on function comun_comercio.com_fn_omnicanal_crear_link_pago_webhook(text, uuid, numeric, text, numeric, text, text, text, text, text) to anon, authenticated, service_role;
+
+-- ============================================================================
+-- 8. Confirmación de pago en chat (webhook Plux tarjeta o validación Admin transferencia)
+--    + solicitud automática de datos post-pago (quién recibe + dedicatoria) o confirmación final
+-- ============================================================================
+
+create or replace function comun_comercio.com_fn_omnicanal_confirmar_pago_chat_y_postpago(
+  p_negocio text,
+  p_conversacion_id uuid default null,
+  p_proforma_id uuid default null,
+  p_metodo text default 'TRANSFERENCIA_ADMIN',
+  p_referencia text default null,
+  p_desde_webhook_plux boolean default false
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_negocio text := comun_comercio.com_fn_omnicanal_negocio_canonico(coalesce(p_negocio, 'tinkay'));
+  v_uid uuid := auth.uid();
+  v_conv_id uuid := p_conversacion_id;
+  v_prf comun_comercio.com_proforma;
+  v_cnv comun_agentes.agc_conversacion;
+  v_dv jsonb := '{}'::jsonb;
+  v_tiene_recibe boolean := false;
+  v_tiene_tarjeta boolean := false;
+  v_msg_postpago text;
+  v_nota_txt text;
+  v_envio_wa jsonb := null;
+  v_msg_bot comun_agentes.agc_mensaje;
+begin
+  if not coalesce(p_desde_webhook_plux, false) then
+    if v_uid is null or not comun_seguridad.seg_fn_es_admin_negocio_omnicanal(v_negocio) then
+      return jsonb_build_object(
+        'ok', false,
+        'error', 'Solo un Administrador puede validar recibos de pago por transferencia.'
+      );
+    end if;
+  end if;
+
+  if v_conv_id is null and p_proforma_id is not null then
+    select * into v_prf
+    from comun_comercio.com_proforma
+    where prf_id = p_proforma_id
+      and prf_eliminado_en is null
+    limit 1;
+    if v_prf.prf_id is not null
+       and coalesce(v_prf.prf_detalle_proforma->>'conversacion_id', '') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+      v_conv_id := (v_prf.prf_detalle_proforma->>'conversacion_id')::uuid;
+      v_negocio := comun_comercio.com_fn_omnicanal_negocio_canonico(v_prf.prf_negocio);
+    end if;
+  end if;
+
+  if v_conv_id is null then
+    return jsonb_build_object('ok', false, 'error', 'No hay conversación vinculada a este pago.');
+  end if;
+
+  select * into v_cnv
+  from comun_agentes.agc_conversacion
+  where cnv_id = v_conv_id
+    and cnv_negocio = v_negocio
+    and cnv_eliminado_en is null;
+
+  if v_cnv.cnv_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Conversación no encontrada.');
+  end if;
+
+  v_dv := coalesce(v_cnv.cnv_detalle_conversacion->'datos_venta', '{}'::jsonb);
+  v_dv := v_dv || jsonb_build_object(
+    'estadoCobro', 'PAGADO',
+    'pagoConfirmadoEn', now(),
+    'pagoMetodoConfirmado', coalesce(nullif(btrim(p_metodo), ''), 'TRANSFERENCIA_ADMIN'),
+    'comprobantePendienteValidacion', false,
+    'alertaAtencionHumanaRevisada', true
+  );
+
+  update comun_agentes.agc_conversacion
+     set cnv_detalle_conversacion = jsonb_set(
+           coalesce(cnv_detalle_conversacion, '{}'::jsonb),
+           '{datos_venta}',
+           v_dv,
+           true
+         ),
+         cnv_actualizado_en = now()
+   where cnv_id = v_cnv.cnv_id;
+
+  v_nota_txt := case
+    when coalesce(p_desde_webhook_plux, false) then
+      '💳 Pago con tarjeta confirmado automáticamente (Plux' ||
+      case when nullif(btrim(coalesce(p_referencia, '')), '') is not null then ' · Ref. ' || btrim(p_referencia) else '' end || ').'
+    else
+      '✅ Pago por transferencia validado por Administrador' ||
+      case when nullif(btrim(coalesce(p_referencia, '')), '') is not null then ' · Ref. ' || btrim(p_referencia) else '' end || '.'
+  end;
+
+  insert into comun_agentes.agc_mensaje (
+    msg_negocio, msg_conversacion_id, msg_origen, msg_autor_nombre,
+    msg_contenido, msg_tipo_contenido, msg_estado_entrega, msg_detalle_mensaje
+  ) values (
+    v_negocio, v_cnv.cnv_id, 'NOTA_INTERNA', 'Confirmación de Pago',
+    v_nota_txt, 'TEXTO', 'ENTREGADO',
+    jsonb_build_object('tipo_nota', 'PAGO_CONFIRMADO', 'metodo', p_metodo)
+  );
+
+  v_tiene_recibe := btrim(coalesce(v_dv->>'quienRecibe', '')) <> '';
+  v_tiene_tarjeta := btrim(coalesce(v_dv->>'dedicatoriaTarjeta', '')) <> '';
+
+  if not v_tiene_recibe and not v_tiene_tarjeta then
+    v_msg_postpago := '¡Pago confirmado! 🌸 Muchas gracias. Para coordinar la entrega de su pedido, por favor compártenos:' || E'\n' ||
+      '1) Nombre y número celular de quién recibe el arreglo' || E'\n' ||
+      '2) Mensaje y firma para la tarjeta de dedicatoria 💌';
+  elsif not v_tiene_recibe then
+    v_msg_postpago := '¡Pago confirmado! 🌸 Solo nos falta el nombre y número celular de quién recibe el arreglo para coordinar la entrega. 💐';
+  elsif not v_tiene_tarjeta then
+    v_msg_postpago := '¡Pago confirmado! 🌸 Solo nos falta el mensaje y la firma para imprimir en la tarjeta de dedicatoria. 💌';
+  else
+    v_msg_postpago := '¡Pago confirmado! 🌸 Ya contamos con toda la información para coordinar la elaboración y entrega de su pedido. Le avisaremos apenas salga a ruta. 🙏💐';
+  end if;
+
+  if lower(coalesce(v_cnv.cnv_canal, '')) = 'whatsapp' then
+    v_envio_wa := comun_comercio.com_fn_interno_despachar_whatsapp_ycloud_linea(
+      v_negocio,
+      coalesce(nullif(v_cnv.cnv_remitente_telefono, ''), v_cnv.cnv_remitente_id),
+      v_msg_postpago,
+      null,
+      null,
+      null,
+      v_cnv.cnv_linea_whatsapp_id,
+      false,
+      null,
+      0
+    );
+  end if;
+
+  insert into comun_agentes.agc_mensaje (
+    msg_negocio, msg_conversacion_id, msg_origen, msg_autor_nombre,
+    msg_contenido, msg_tipo_contenido, msg_id_externo, msg_estado_entrega, msg_detalle_mensaje
+  ) values (
+    v_negocio, v_cnv.cnv_id, 'BOT_ARIA', 'Tinkay · Confirmación de Pago',
+    v_msg_postpago, 'TEXTO', v_envio_wa->>'idExterno', 'ENVIADO',
+    jsonb_build_object('origen_respuesta', 'POST_PAGO_AUTOMATICO')
+  )
+  returning * into v_msg_bot;
+
+  update comun_agentes.agc_conversacion
+     set cnv_ultimo_mensaje_texto = left(v_msg_postpago, 280),
+         cnv_ultimo_mensaje_origen = 'BOT_ARIA',
+         cnv_ultimo_mensaje_en = now(),
+         cnv_actualizado_en = now()
+   where cnv_id = v_cnv.cnv_id;
+
+  return jsonb_build_object(
+    'ok', true,
+    'conversacionId', v_cnv.cnv_id,
+    'claveHilo', v_cnv.cnv_clave_hilo,
+    'mensajeId', v_msg_bot.msg_id,
+    'mensajePostPago', v_msg_postpago,
+    'faltanDatosPostPago', (not v_tiene_recibe or not v_tiene_tarjeta)
+  );
+end;
+$$;
+
+revoke all on function comun_comercio.com_fn_omnicanal_confirmar_pago_chat_y_postpago(text, uuid, uuid, text, text, boolean) from public;
+grant execute on function comun_comercio.com_fn_omnicanal_confirmar_pago_chat_y_postpago(text, uuid, uuid, text, text, boolean) to anon, authenticated, service_role;
