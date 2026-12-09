@@ -80,9 +80,10 @@ export interface DatosVentaConversacion {
   alertaRevisionHumanaKm?: boolean; // true cuando la dirección supera 10 km o está fuera de cobertura
   alertaRevisionHumanaMotivo?: string | null; // Detalle legible de la alerta >10 km
   alertaRevisionHumanaRevisada?: boolean; // true cuando un humano ya revisó/descartó la alerta >10 km
-  alertaAtencionHumana?: boolean; // true cuando requiere atención humana (pregunta repetida, horario específico, etc.)
+  alertaAtencionHumana?: boolean; // true cuando requiere atención humana (pregunta repetida, horario específico, catálogo repetido, etc.)
   alertaAtencionHumanaTipo?:
     | "PREGUNTA_REPETIDA"
+    | "CATALOGO_REPETIDO"
     | "HORARIO_ESPECIFICO"
     | "ENTREGA_LEJANA_10KM"
     | "ESCALADO_IA"
@@ -540,17 +541,97 @@ export function detectarPreguntaRepetidaCliente(
 }
 
 /**
- * Verifica si una respuesta generada por ARIA repite la misma pregunta o menú de botones
- * que ya envió recientemente en esta conversación (evitando bucles como enviar dos veces
- * el selector de rangos horarios).
+ * Extrae todas las URLs de imágenes Markdown (`![alt](url)`) presentes en un mensaje.
+ */
+export function extraerUrlsImagenesMarkdown(texto: string | null | undefined): string[] {
+  const bruto = String(texto ?? "");
+  if (!bruto) return [];
+  const matches = Array.from(bruto.matchAll(/!\s*\[[^\]]*\]\s*\(\s*(https?:\/\/[^)\s]+)\s*\)/gi));
+  return Array.from(new Set(matches.map((m) => String(m[1] || "").trim()).filter(Boolean)));
+}
+
+/**
+ * Determina si el mensaje actual del cliente solicita explícitamente ver más o nuevas opciones de catálogo.
+ */
+export function clienteSolicitaMasOpcionesCatalogo(texto: string | null | undefined): boolean {
+  const norm = String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  return /\b(?:otras?\s+opciones|mas\s+opciones|ver\s+mas|muestrame|enviame\s+(?:fotos|opciones|catalogo)|catalogo|que\s+(?:otros?\s+)?(?:arreglos|opciones|modelos|productos)\s+tienen|algun\s+otro|otro\s+(?:modelo|arreglo|diseno)|algo\s+mas\s+(?:economico|barato|grande|pequeno|sencillo|lujoso))\b/.test(
+    norm
+  );
+}
+
+/**
+ * Detecta si en el historial activo del chat ARIA ya mostró opciones del catálogo con fotos
+ * y/o confirmó un producto específico consultado por el cliente (ej. tras enviar una imagen).
+ */
+export function analizarContextoCatalogoEnChat(
+  respuestasPreviasBot: string[],
+  productoEnDatosVenta?: string | null
+): {
+  yaMostroCatalogoOpciones: boolean;
+  imagenesYaEnviadas: string[];
+  productoYaIdentificado: string | null;
+} {
+  const imagenesSet = new Set<string>();
+  let yaMostroCatalogoOpciones = false;
+  let productoDetectado: string | null = productoEnDatosVenta?.trim() || null;
+
+  for (const resp of respuestasPreviasBot || []) {
+    const imgs = extraerUrlsImagenesMarkdown(resp);
+    if (imgs.length >= 2) {
+      yaMostroCatalogoOpciones = true;
+    }
+    for (const u of imgs) {
+      imagenesSet.add(u);
+    }
+
+    if (!productoDetectado) {
+      const mConf = resp.match(
+        /(?:le confirmo que el|el arreglo|el modelo|el producto)\s+([^.,\n]{3,80}?)(?:\s+(?:que mostr[oó]|est[aá] en nuestro cat[aá]logo|tiene un precio|cuesta|a \$))/i
+      );
+      if (mConf?.[1]) {
+        productoDetectado = mConf[1].trim();
+      }
+    }
+  }
+
+  return {
+    yaMostroCatalogoOpciones,
+    imagenesYaEnviadas: Array.from(imagenesSet),
+    productoYaIdentificado: productoDetectado,
+  };
+}
+
+/**
+ * Verifica si una respuesta generada por ARIA repite la misma pregunta, el mismo menú de botones
+ * o reenvía fotografías de productos que YA fueron enviadas en esta misma conversación.
  */
 export function esRespuestaBotDuplicada(
   respuestaNueva: string,
   respuestasPreviasBot: string[]
 ): boolean {
-  const recientes = (respuestasPreviasBot || []).slice(-4);
-  if (recientes.length === 0) return false;
+  const todas = respuestasPreviasBot || [];
+  if (todas.length === 0) return false;
 
+  // 1. Bloqueo estricto de reenvío de fotografías de catálogo ya mostradas en el chat
+  const imgsNuevas = extraerUrlsImagenesMarkdown(respuestaNueva);
+  if (imgsNuevas.length > 0) {
+    const imgsPrevias = new Set<string>();
+    for (const prev of todas) {
+      for (const u of extraerUrlsImagenesMarkdown(prev)) {
+        imgsPrevias.add(u);
+      }
+    }
+    const repetidas = imgsNuevas.filter((u) => imgsPrevias.has(u));
+    if (repetidas.length >= 1) {
+      return true;
+    }
+  }
+
+  const recientes = todas.slice(-4);
   const nuevaExt = extraerBotonesInteractivosMensaje(respuestaNueva);
   const botonesNuevosKey =
     nuevaExt.botones.length >= 2
@@ -606,13 +687,15 @@ export function evaluarRequiereAtencionHumanaConversacion(
     const etiquetaCorta =
       tipo === "PREGUNTA_REPETIDA"
         ? "🔁 Repetida"
-        : tipo === "HORARIO_ESPECIFICO"
-          ? "⏰ Hora fija"
-          : tipo === "ENTREGA_LEJANA_10KM"
-            ? "📍 >10 km"
-            : tipo === "AUDIO_NO_CLARO"
-              ? "🎙️ Audio"
-              : "⚠️ Humano";
+        : tipo === "CATALOGO_REPETIDO"
+          ? "🖼️ Catálogo rep."
+          : tipo === "HORARIO_ESPECIFICO"
+            ? "⏰ Hora fija"
+            : tipo === "ENTREGA_LEJANA_10KM"
+              ? "📍 >10 km"
+              : tipo === "AUDIO_NO_CLARO"
+                ? "🎙️ Audio"
+                : "⚠️ Humano";
     return {
       requiere: true,
       etiquetaCorta,

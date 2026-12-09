@@ -632,7 +632,10 @@ declare
   v_ya_compartio_link_tienda boolean := false;
   v_botones_nuevos text := null;
   v_texto_norm_nuevo text := '';
+  v_imgs_nuevas text[];
+  v_es_catalogo_repetido boolean := false;
   v_es_duplicada boolean := false;
+  v_tipo_alerta_dup text := 'PREGUNTA_REPETIDA';
   v_motivo_dup text := 'Respuesta repetida bloqueada automáticamente — requiere atención humana.';
   v_hora_ec integer := 0;
   v_saludo_ec text := 'buenos días';
@@ -754,6 +757,49 @@ begin
   v_escala := (v_respuesta ~* '(te comunico ahora mismo con una de nuestras asesoras|transferir con una asesora|\[ESCALAR_HUMANO\])');
   v_respuesta := btrim(regexp_replace(v_respuesta, '\[ESCALAR_HUMANO\]', '', 'gi'));
 
+  -- Si ARIA respondió únicamente [ESCALAR_HUMANO] (sin certeza de cómo continuar), alertar a un humano sin enviar ruido al cliente
+  if v_escala and v_respuesta = '' then
+    v_tipo_alerta_dup := 'ESCALADO_IA';
+    v_motivo_dup := 'ARIA solicitó intervención de un asesor humano para continuar este chat.';
+
+    update comun_agentes.agc_conversacion
+       set cnv_estado_atencion = 'ESCALADO_HUMANO',
+           cnv_motivo_escalamiento = v_motivo_dup,
+           cnv_detalle_conversacion = jsonb_set(
+             coalesce(cnv_detalle_conversacion, '{}'::jsonb),
+             '{datos_venta}',
+             coalesce(cnv_detalle_conversacion->'datos_venta', '{}'::jsonb) || jsonb_build_object(
+               'alertaAtencionHumana', true,
+               'alertaAtencionHumanaTipo', v_tipo_alerta_dup,
+               'alertaAtencionHumanaMotivo', v_motivo_dup,
+               'alertaAtencionHumanaRevisada', false
+             ),
+             true
+           ),
+           cnv_no_leidos_asesora = greatest(cnv_no_leidos_asesora, 1),
+           cnv_actualizado_en = now()
+     where cnv_id = v_cnv.cnv_id;
+
+    insert into comun_agentes.agc_mensaje (
+      msg_negocio, msg_conversacion_id, msg_origen, msg_autor_nombre,
+      msg_contenido, msg_tipo_contenido, msg_estado_entrega, msg_detalle_mensaje
+    ) values (
+      v_negocio, v_cnv.cnv_id, 'NOTA_INTERNA', 'Alerta Atención Humana',
+      '⚠️ ' || v_motivo_dup, 'TEXTO', 'ENTREGADO',
+      jsonb_build_object('tipo_nota', 'ALERTA_ESCALADO_IA')
+    );
+
+    return jsonb_build_object(
+      'ok', true,
+      'silenciado', true,
+      'alertaAtencionHumana', true,
+      'tipoAlerta', v_tipo_alerta_dup,
+      'motivoAlerta', v_motivo_dup,
+      'conversacionId', v_cnv.cnv_id,
+      'claveHilo', v_cnv.cnv_clave_hilo
+    );
+  end if;
+
   -- Regla 1: Nunca incluir URL individual por cada producto (`/producto/...`)
   v_respuesta := regexp_replace(v_respuesta, '\[[^\]]*\]\(\s*https?://[^\s)]*/producto/[^\s)]*\)', '', 'gi');
   v_respuesta := regexp_replace(v_respuesta, '(?:ver\s+(?:aqu[ií]|producto|m[aá]s)|link|enlace)\s*:?\s*https?://[^\s)]*/producto/[^\s)]*', '', 'gi');
@@ -770,49 +816,80 @@ begin
     and msg_eliminado_en is null
     and msg_origen in ('BOT_ARIA', 'ASESORA_HUMANA');
 
-  -- Regla 2: Compartir el link filtrado de la tienda SOLO UNA VEZ en la conversación
+  -- Regla 2: Compartir el link filtrado de la tienda SOLO UNA VEZ en la conversación (eliminando también encabezados huérfanos como "Le comparto más opciones:")
   if v_ya_compartio_link_tienda then
     v_respuesta := regexp_replace(
       v_respuesta,
-      '[^\r\n]*https?://(?:www\.)?(?:tinkay\.net|tinkay-web\.vercel\.app)/(?:\?buscar=|categoria/|#catalogo)[^\r\n]*',
+      '(?:[^\r\n]*(?:le comparto|puede ver|ver m[aá]s|m[aá]s opciones|cat[aá]logo)[^\r\n]*:\s*\r?\n+)?[^\r\n]*https?://(?:www\.)?(?:tinkay\.net|tinkay-web\.vercel\.app)/(?:\?buscar=|categoria/|#catalogo)[^\r\n]*',
       '',
       'gi'
+    );
+    v_respuesta := regexp_replace(
+      v_respuesta,
+      '^\s*(?:le comparto(?: tambi[eé]n)? m[aá]s opciones|puede ver m[aá]s opciones)\s*:\s*$',
+      '',
+      'gni'
     );
     v_respuesta := btrim(regexp_replace(v_respuesta, '(\r?\n){3,}', E'\n\n', 'g'));
   end if;
 
-  -- Regla 3: Anti-repetición de bot (bloquear envío duplicado de mismos botones o misma pregunta reciente)
+  -- Regla 3: Anti-repetición de bot (bloquear reenvío de fotos del catálogo ya enviadas, mismos botones o mismo texto)
   if v_respuestas_previas > 0 then
+    select coalesce(array_agg(distinct m[1]), array[]::text[])
+    into v_imgs_nuevas
+    from regexp_matches(v_respuesta, '!\s*\[[^\]]*\]\s*\(\s*(https?://[^)\s]+)\s*\)', 'g') as m;
+
+    if coalesce(array_length(v_imgs_nuevas, 1), 0) >= 1 then
+      select exists (
+        select 1
+        from comun_agentes.agc_mensaje prev_m
+        where prev_m.msg_conversacion_id = v_cnv.cnv_id
+          and prev_m.msg_eliminado_en is null
+          and prev_m.msg_origen = 'BOT_ARIA'
+          and exists (
+            select 1
+            from unnest(v_imgs_nuevas) as img_u
+            where position(img_u in prev_m.msg_contenido) > 0
+          )
+      ) into v_es_catalogo_repetido;
+    end if;
+
     v_botones_nuevos := lower(btrim(coalesce(substring(v_respuesta from '\[\s*BOTONES\s*:\s*([^\]]+)\]'), '')));
     v_texto_norm_nuevo := lower(btrim(regexp_replace(
       regexp_replace(v_respuesta, '\[\s*BOTONES\s*:\s*[^\]]+\]', '', 'gi'),
       '[^[:alnum:]áéíóúñ]+', ' ', 'g'
     )));
 
-    select exists (
-      select 1
-      from (
-        select msg_contenido
-        from comun_agentes.agc_mensaje
-        where msg_conversacion_id = v_cnv.cnv_id
-          and msg_eliminado_en is null
-          and msg_origen = 'BOT_ARIA'
-        order by msg_creado_en desc
-        limit 4
-      ) ult
-      where (
-        v_botones_nuevos <> ''
-        and position('|' in v_botones_nuevos) > 0
-        and lower(btrim(coalesce(substring(ult.msg_contenido from '\[\s*BOTONES\s*:\s*([^\]]+)\]'), ''))) = v_botones_nuevos
-      )
-      or (
-        char_length(v_texto_norm_nuevo) >= 18
-        and lower(btrim(regexp_replace(
-          regexp_replace(ult.msg_contenido, '\[\s*BOTONES\s*:\s*[^\]]+\]', '', 'gi'),
-          '[^[:alnum:]áéíóúñ]+', ' ', 'g'
-        ))) = v_texto_norm_nuevo
-      )
-    ) into v_es_duplicada;
+    if v_es_catalogo_repetido then
+      v_es_duplicada := true;
+      v_tipo_alerta_dup := 'CATALOGO_REPETIDO';
+      v_motivo_dup := 'ARIA intentó reenviar catálogo/fotos ya mostradas al cliente — bloqueado automáticamente para que continúe un humano.';
+    else
+      select exists (
+        select 1
+        from (
+          select msg_contenido
+          from comun_agentes.agc_mensaje
+          where msg_conversacion_id = v_cnv.cnv_id
+            and msg_eliminado_en is null
+            and msg_origen = 'BOT_ARIA'
+          order by msg_creado_en desc
+          limit 4
+        ) ult
+        where (
+          v_botones_nuevos <> ''
+          and position('|' in v_botones_nuevos) > 0
+          and lower(btrim(coalesce(substring(ult.msg_contenido from '\[\s*BOTONES\s*:\s*([^\]]+)\]'), ''))) = v_botones_nuevos
+        )
+        or (
+          char_length(v_texto_norm_nuevo) >= 18
+          and lower(btrim(regexp_replace(
+            regexp_replace(ult.msg_contenido, '\[\s*BOTONES\s*:\s*[^\]]+\]', '', 'gi'),
+            '[^[:alnum:]áéíóúñ]+', ' ', 'g'
+          ))) = v_texto_norm_nuevo
+        )
+      ) into v_es_duplicada;
+    end if;
 
     if v_es_duplicada then
       update comun_agentes.agc_conversacion
@@ -821,7 +898,7 @@ begin
                '{datos_venta}',
                coalesce(cnv_detalle_conversacion->'datos_venta', '{}'::jsonb) || jsonb_build_object(
                  'alertaAtencionHumana', true,
-                 'alertaAtencionHumanaTipo', 'PREGUNTA_REPETIDA',
+                 'alertaAtencionHumanaTipo', v_tipo_alerta_dup,
                  'alertaAtencionHumanaMotivo', v_motivo_dup,
                  'alertaAtencionHumanaRevisada', false
                ),
@@ -836,14 +913,16 @@ begin
         msg_contenido, msg_tipo_contenido, msg_estado_entrega, msg_detalle_mensaje
       ) values (
         v_negocio, v_cnv.cnv_id, 'NOTA_INTERNA', 'Alerta Atención Humana',
-        '🔁 ' || v_motivo_dup, 'TEXTO', 'ENTREGADO',
-        jsonb_build_object('tipo_nota', 'ALERTA_PREGUNTA_REPETIDA', 'bloqueado_por', 'sql_antirepeticion')
+        case when v_tipo_alerta_dup = 'CATALOGO_REPETIDO' then '🖼️ ' else '🔁 ' end || v_motivo_dup,
+        'TEXTO', 'ENTREGADO',
+        jsonb_build_object('tipo_nota', 'ALERTA_' || v_tipo_alerta_dup, 'bloqueado_por', 'sql_antirepeticion')
       );
 
       return jsonb_build_object(
         'ok', true,
         'silenciado', true,
         'alertaAtencionHumana', true,
+        'tipoAlerta', v_tipo_alerta_dup,
         'motivoAlerta', v_motivo_dup,
         'conversacionId', v_cnv.cnv_id,
         'claveHilo', v_cnv.cnv_clave_hilo

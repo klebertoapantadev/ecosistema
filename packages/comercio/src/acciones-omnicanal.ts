@@ -3,8 +3,10 @@
 import {
   ETIQUETAS_OMNICANAL_POR_DEFECTO,
   RESPUESTAS_RAPIDAS_POR_DEFECTO,
+  analizarContextoCatalogoEnChat,
   anexarParametroRefUrl,
   aplicarTarifaMinimaAdicionalEnvio,
+  clienteSolicitaMasOpcionesCatalogo,
   construirReglasHorariosYBotonesParaAria,
   construirRespuestaEnvioClienteSinKm,
   detectarPreguntaRepetidaCliente,
@@ -3498,6 +3500,8 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     let bloqueSaludoInicial = "";
     let bloqueHorarioEspecificoWa = "";
     let yaCompartioLinkTiendaWa = false;
+    let yaMostroCatalogoOpcionesWa = false;
+    let productoYaIdentificadoWa: string | null = null;
     let alertaHumanaParcialWa: Partial<DatosVentaConversacion> | undefined;
 
     if (rec.conversacionId) {
@@ -3687,6 +3691,9 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               String(r?.msg_contenido || "")
             )
           );
+          const ctxCatalogoWa = analizarContextoCatalogoEnChat(respBotPrevias);
+          yaMostroCatalogoOpcionesWa = ctxCatalogoWa.yaMostroCatalogoOpciones;
+          productoYaIdentificadoWa = ctxCatalogoWa.productoYaIdentificado;
           if (listaResp.length === 0) {
             const ahoraEc = new Date();
             const horaEcNum = Number(
@@ -3721,14 +3728,26 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     const dominioWebPublico =
       negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda;
     const reglasHorarioBotonesWa = construirReglasHorariosYBotonesParaAria(new Date(), "whatsapp");
+    const pideMasOpcionesWa = clienteSolicitaMasOpcionesCatalogo(textoCliente);
+    const permitirCatalogoOpcionesWa = !yaMostroCatalogoOpcionesWa || pideMasOpcionesWa;
+
     const reglaLinkTiendaUnicoWa = yaCompartioLinkTiendaWa
-      ? `3) YA SE COMPARTIÓ EL LINK DE LA TIENDA ANTES EN ESTE CHAT: NO vuelvas a incluir ningún enlace de tienda (${dominioWebPublico}) ni enlaces individuales por producto.`
+      ? `3) YA SE COMPARTIÓ EL LINK DE LA TIENDA ANTES EN ESTE CHAT: NO vuelvas a incluir ningún enlace de tienda (${dominioWebPublico}) ni frases vacías como "Le comparto más opciones:".`
       : `3) SOLO POR ÚNICA VEZ EN ESTE CHAT (después de mostrar opciones), cierra en un párrafo separado compartiendo el link de la tienda con filtros de búsqueda relevantes separados por "+" (ej. "${dominioWebPublico}/?buscar=girasoles+aniversario", "${dominioWebPublico}/?buscar=rosas+rojas", "${dominioWebPublico}/?buscar=condolencias"${sufijoWref ? `, anexando &wref=${encodeURIComponent(wrefActual || "")}` : ""}).`;
+
+    const bloqueProductosCatalogoWa = permitirCatalogoOpcionesWa
+      ? `[FORMATO OBLIGATORIO AL MOSTRAR OPCIONES DE PRODUCTOS EN WHATSAPP: 1) Escribe primero una breve línea introductoria (ej. "Le muestro algunas opciones con girasoles que tenemos disponibles:"). 2) Muestra NUNCA MÁS DE 3 PRODUCTOS, SIN numerar ("1.", "2.", "3.") y SIN incluir URL individual por cada producto (PROHIBIDO poner links /producto/... en cada opción). Para cada producto escribe exactamente ![Nombre](url_foto) seguido en la siguiente línea de su texto descriptivo breve y precio únicamente (ej. "Bouquet de Girasoles con flores blancas y follaje natural, $25.00."). NO menciones "con entrega incluida" ni "entrega a domicilio" en las opciones de productos (solo indica "entrega en 1 a 2 horas" si es un Arreglo Listo de entrega inmediata). ${reglaLinkTiendaUnicoWa}]` +
+        bloqueInmediata
+      : `[PROHIBIDO REENVIAR CATÁLOGO O FOTOS: Ya mostraste opciones del catálogo anteriormente en este chat${
+          productoYaIdentificadoWa
+            ? ` y el cliente ya consultó/eligió "${productoYaIdentificadoWa}"`
+            : ""
+        }. El cliente NO pidió más opciones de catálogo. QUEDA ESTRICTAMENTE PROHIBIDO volver a enviar fotos ![...](...) de productos o volver a preguntar qué arreglo le interesa. Responde ÚNICAMENTE la consulta actual del cliente (ej. confirmar que sí tenemos envío a domicilio, pedir la ubicación GPS o el rango horario) avanzando con el producto ya elegido. Si NO tienes certeza de cómo continuar o necesitas criterio humano, responde ÚNICAMENTE [ESCALAR_HUMANO] para alertar a una asesora humana.]`;
+
     const promptCompleto =
       `${encabezadoUsuario}${bloqueSaludoInicial}${bloqueHorarioEspecificoWa}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
       `${reglasHorarioBotonesWa}\n` +
-      `[FORMATO OBLIGATORIO AL MOSTRAR OPCIONES DE PRODUCTOS EN WHATSAPP: 1) Escribe primero una breve línea introductoria (ej. "Le muestro algunas opciones con girasoles que tenemos disponibles:"). 2) Muestra NUNCA MÁS DE 3 PRODUCTOS, SIN numerar ("1.", "2.", "3.") y SIN incluir URL individual por cada producto (PROHIBIDO poner links /producto/... en cada opción). Para cada producto escribe exactamente ![Nombre](url_foto) seguido en la siguiente línea de su texto descriptivo breve y precio únicamente (ej. "Bouquet de Girasoles con flores blancas y follaje natural, $25.00."). NO menciones "con entrega incluida" ni "entrega a domicilio" en las opciones de productos (solo indica "entrega en 1 a 2 horas" si es un Arreglo Listo de entrega inmediata). ${reglaLinkTiendaUnicoWa}]` +
-      bloqueInmediata +
+      bloqueProductosCatalogoWa +
       bloqueCotizacionGps;
 
     const inboundMessageIdWa =
@@ -3768,10 +3787,22 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         resAria.motivoAlerta ||
           "Respuesta repetida bloqueada automáticamente — requiere atención humana."
       );
+      const tipoAlertaSql: DatosVentaConversacion["alertaAtencionHumanaTipo"] =
+        resAria.tipoAlerta === "CATALOGO_REPETIDO"
+          ? "CATALOGO_REPETIDO"
+          : resAria.tipoAlerta === "ESCALADO_IA"
+            ? "ESCALADO_IA"
+            : "PREGUNTA_REPETIDA";
+      const iconoAlertaSql =
+        tipoAlertaSql === "CATALOGO_REPETIDO"
+          ? "🖼️"
+          : tipoAlertaSql === "ESCALADO_IA"
+            ? "⚠️"
+            : "🔁";
       const parcialDup: Partial<DatosVentaConversacion> = {
         ...(datosParcialesBroadcastWa ?? {}),
         alertaAtencionHumana: true,
-        alertaAtencionHumanaTipo: "PREGUNTA_REPETIDA",
+        alertaAtencionHumanaTipo: tipoAlertaSql,
         alertaAtencionHumanaMotivo: motivoSql,
         alertaAtencionHumanaRevisada: false,
       };
@@ -3785,7 +3816,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           conversacionId: String(resAria.conversacionId || rec.conversacionId),
           canal: "whatsapp",
           fase: "NOTA_INTERNA",
-          contenido: `🔁 ${motivoSql}`,
+          contenido: `${iconoAlertaSql} ${motivoSql}`,
           autorNombre: "Alerta Atención Humana",
           remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
           remitenteTelefono: tel || null,
@@ -3795,7 +3826,22 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         },
         esChatPrivado
       );
-      return { ok: true, status: 200, accion: "RESPUESTA_DUPLICADA_BLOQUEADA" };
+      await despacharPushYCampanaStaffOmnicanal({
+        supabase,
+        negocio,
+        tokenWebhook: entrada.token,
+        soloVentas: !esChatPrivado,
+        soloAdmins: visibilidadChat === "SOLO_ADMIN",
+        soloUsuarioId: visibilidadChat === "SOLO_TITULAR" ? titularPrivadoId : null,
+        titulo: `${iconoAlertaSql} Atención humana · ${String(rec.remitenteNombre || "Cliente WhatsApp")}`,
+        cuerpoPlano: motivoSql,
+        contenidoHtml: `<p><strong>Atención humana requerida:</strong> ${motivoSql}</p>`,
+        tag: `wa-hum-${String(rec.conversacionId)}`,
+        claveRefBase: `alerta-hum-${String(rec.mensajeId || Date.now())}`,
+        resolverUrlPorRol: () =>
+          `/panel/conversaciones?chat=${encodeURIComponent(String(rec.conversacionId))}`,
+      });
+      return { ok: true, status: 200, accion: "ALERTA_ATENCION_HUMANA_BLOQUEADO" };
     }
 
     if (resAria?.ok && !resAria?.silenciado && resAria?.respuestaAria) {

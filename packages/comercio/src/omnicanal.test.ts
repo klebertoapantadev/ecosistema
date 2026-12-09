@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   coincideBusquedaOmnicanal,
   agruparConversacionesPorClienteOmnicanal,
+  analizarContextoCatalogoEnChat,
   anexarParametroRefUrl,
   aplicarTarifaMinimaAdicionalEnvio,
   autoCompletarDatosVentaDesdeMensajes,
@@ -9,6 +10,7 @@ import {
   calcularMetricasOmnicanal,
   calcularProgresoDatosVenta,
   calcularTotalDatosVenta,
+  clienteSolicitaMasOpcionesCatalogo,
   construirHrefRetornoChatCliente,
   construirMensajeProductoCatalogoOmnicanal,
   construirReglasHorariosYBotonesParaAria,
@@ -779,6 +781,36 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
       },
     });
     expect(alertaRevisada.requiere).toBe(false);
+
+    // 5. Bloqueo estricto de reenvío de catálogo cuando el cliente ya vio opciones y consultó por un arreglo específico
+    const respCatalogoInicial =
+      "Para un funeral:\n![Detalle Floral](https://cdn.test/detalle.jpg)\nDetalle $25\n![Corona L](https://cdn.test/corona.jpg)\nCorona $70";
+    const respConfirmacion =
+      "Le confirmo que el Pedestal Floral XXL para condolencias que mostró está en nuestro catálogo a $80.00.";
+    const ctxCat = analizarContextoCatalogoEnChat([respCatalogoInicial, respConfirmacion]);
+    expect(ctxCat.yaMostroCatalogoOpciones).toBe(true);
+    expect(ctxCat.productoYaIdentificado).toContain("Pedestal Floral XXL");
+    expect(clienteSolicitaMasOpcionesCatalogo("para hoy ...tiene entrega a domicilio ?")).toBe(false);
+    expect(clienteSolicitaMasOpcionesCatalogo("¿tienen otras opciones más económicas?")).toBe(true);
+
+    // Si ARIA intenta reenviar las mismas fotos del catálogo, se detecta como duplicado y se bloquea
+    const respCatalogoRepetido =
+      "Sí, tenemos entrega a domicilio.\n![Detalle Floral](https://cdn.test/detalle.jpg)\nDetalle $25";
+    expect(esRespuestaBotDuplicada(respCatalogoRepetido, [respCatalogoInicial, respConfirmacion])).toBe(
+      true
+    );
+
+    const alertaCatRep = evaluarRequiereAtencionHumanaConversacion({
+      estadoAtencion: "BOT_ACTIVO",
+      datosVenta: {
+        alertaAtencionHumana: true,
+        alertaAtencionHumanaTipo: "CATALOGO_REPETIDO",
+        alertaAtencionHumanaMotivo: "ARIA intentó reenviar catálogo ya mostrado",
+        alertaAtencionHumanaRevisada: false,
+      },
+    });
+    expect(alertaCatRep.requiere).toBe(true);
+    expect(alertaCatRep.etiquetaCorta).toContain("Catálogo rep.");
   });
 
   it("actualiza SIEMPRE con la última ubicación GPS y horario entregados por el cliente, evalúa alerta >10 km y calcula barra de progreso", () => {
