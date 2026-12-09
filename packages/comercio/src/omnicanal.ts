@@ -1425,18 +1425,53 @@ export function autoCompletarDatosVentaDesdeMensajes(
   let ultimaFechaCliente: string | null = null;
   let ultimoCodigoPedido: string | null = null;
   let ultimoProductoCitado: { producto: string; precioProducto: number | null } | null = null;
+  let ultimoProductoBoton: { producto: string; precioProducto: number | null } | null = null;
+  let ultimoCostoEnvioBot: number | null = null;
 
   for (const m of mensajes) {
     const txt = String(m.contenido || "");
     const det = (m.detalle ?? {}) as Record<string, unknown>;
+    const btnReplyId = typeof det.button_reply_id === "string" ? det.button_reply_id.trim() : "";
+    if (m.origen === "CLIENTE" && btnReplyId.startsWith("sel_prod::")) {
+      const partesSel = btnReplyId.split("::");
+      const nombreSel = String(partesSel[1] || "").trim();
+      const precioSel = Number(String(partesSel[2] || "").replace(",", "."));
+      if (nombreSel) {
+        ultimoProductoBoton = {
+          producto: nombreSel.slice(0, 90),
+          precioProducto: Number.isFinite(precioSel) && precioSel > 0 ? precioSel : null,
+        };
+      }
+    }
     const respA =
       det.respuesta_a && typeof det.respuesta_a === "object"
         ? (det.respuesta_a as Record<string, unknown>)
         : null;
-    if (m.origen === "CLIENTE" && respA?.texto) {
+    const esRespuestaBotonNoProducto =
+      /^(?:v[ií]a\s+transferencia|tarjeta\s+cr[eé]dito|hoy|deseo\s+reservar|\d{1,2}:\d{2}\s*(?:am|pm)?\s*(?:a|-)\s*\d{1,2}:\d{2}\s*(?:am|pm)?)$/i.test(
+        txt.trim()
+      );
+    if (m.origen === "CLIENTE" && respA?.texto && !esRespuestaBotonNoProducto) {
       const prodCitado = extraerProductoYPrecioDeTexto(String(respA.texto));
       if (prodCitado) {
         ultimoProductoCitado = prodCitado;
+      }
+    }
+    if (m.origen === "BOT_ARIA") {
+      if (
+        /(?:servicio\s+de\s+entrega\s+es\s+\*?gratuit[oa]\*?|env[ií]o\s+(?:es\s+)?\*?gratis\*?|sin\s+costo\s+adicional|cobertura\s+gratuita)/i.test(
+          txt
+        )
+      ) {
+        ultimoCostoEnvioBot = 0;
+      } else {
+        const mEnvio = txt.match(/costo\s+de\s+env[ií]o\s+es\s+de\s+\*?\$\s*(\d+(?:[.,]\d{1,2})?)\*?/i);
+        if (mEnvio?.[1]) {
+          const valEnv = Math.round(Number(mEnvio[1].replace(",", ".")) * 100) / 100;
+          if (Number.isFinite(valEnv) && valEnv >= 0) {
+            ultimoCostoEnvioBot = valEnv;
+          }
+        }
       }
     }
     const matchMapa = txt.match(patronUrlMapa);
@@ -1510,13 +1545,28 @@ export function autoCompletarDatosVentaDesdeMensajes(
     base.fechaEntrega = ultimaFechaCliente;
   }
 
-  if (ultimoProductoCitado) {
-    if (!base.producto) {
-      base.producto = ultimoProductoCitado.producto;
+  if (base.producto) {
+    base.producto = base.producto
+      .replace(
+        /^(?:muy\s+bien[,!.\s]+|excelente[,!.\s]+|perfecto[,!.\s]+|genial[,!.\s]+)?(?:ha\s+seleccionado|has\s+seleccionado|seleccion[oó]|eligi[oó]|confirmamos|le\s+confirmo\s+que)\s+(?:el|la|un|una)?\s*/i,
+        ""
+      )
+      .replace(/\s+(?:por|a|en|de)\s*$/i, "")
+      .trim();
+  }
+
+  const productoElegido = ultimoProductoBoton ?? ultimoProductoCitado;
+  if (productoElegido) {
+    if (!base.producto || ultimoProductoBoton) {
+      base.producto = productoElegido.producto;
     }
-    if (!base.precioProducto && ultimoProductoCitado.precioProducto) {
-      base.precioProducto = ultimoProductoCitado.precioProducto;
+    if ((!base.precioProducto || ultimoProductoBoton) && productoElegido.precioProducto) {
+      base.precioProducto = productoElegido.precioProducto;
     }
+  }
+
+  if ((base.costoEnvio === undefined || base.costoEnvio === null) && ultimoCostoEnvioBot !== null) {
+    base.costoEnvio = ultimoCostoEnvioBot;
   }
 
   return base;

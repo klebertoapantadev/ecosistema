@@ -649,20 +649,46 @@ export function PanelCamposVentaChat({
             </label>
 
             <label style={estiloLabel}>
-              <span>$ Envío</span>
+              <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "space-between", gap: "4px" }}>
+                <span>$ Envío</span>
+                {form.costoEnvio === 0 && (
+                  <span
+                    style={{
+                      padding: "1px 6px",
+                      borderRadius: "999px",
+                      background: "#E8F3EE",
+                      color: "#1F513F",
+                      fontSize: "0.63rem",
+                      fontWeight: 700,
+                    }}
+                  >
+                    Gratis ($0)
+                  </span>
+                )}
+              </span>
               <input
                 type="number"
                 step="0.01"
                 min="0"
-                value={form.costoEnvio ?? ""}
+                value={form.costoEnvio === 0 ? "0" : (form.costoEnvio ?? "")}
                 onChange={(e) =>
                   actualizarCampo(
                     "costoEnvio",
                     e.target.value === "" ? null : Number(e.target.value)
                   )
                 }
-                placeholder="0.00"
-                style={estiloInput}
+                placeholder="Sin cotizar"
+                style={{
+                  ...estiloInput,
+                  ...(form.costoEnvio === 0
+                    ? {
+                        borderColor: "#A7D5BE",
+                        background: "#F4FBF7",
+                        color: "#1F513F",
+                        fontWeight: 700,
+                      }
+                    : {}),
+                }}
               />
             </label>
           </div>

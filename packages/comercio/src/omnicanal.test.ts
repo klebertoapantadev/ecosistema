@@ -918,6 +918,40 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     expect(datosDesdeCita.producto).toBe("Corona (L)");
     expect(datosDesdeCita.precioProducto).toBe(70);
 
+    // 2b) Limpieza de frases conversacionales en producto y detección explícita de envío gratuito ($0)
+    expect(
+      extraerProductoYPrecioDeTexto("Muy bien, ha seleccionado la Corona (L) por $70.00.")
+    ).toEqual({
+      producto: "Corona (L)",
+      precioProducto: 70,
+    });
+    const datosConGratis = autoCompletarDatosVentaDesdeMensajes(
+      { producto: "Muy bien, ha seleccionado la Corona (L)" },
+      [
+        {
+          id: "m-btn-1",
+          origen: "CLIENTE",
+          contenido: "👆Comprar $70",
+          tipoContenido: "TEXTO",
+          estadoEntrega: "ENTREGADO",
+          creadoEn: "2026-12-09T18:40:00.000Z",
+          detalle: { button_reply_id: "sel_prod::Corona (L)::70.00" },
+        },
+        {
+          id: "m-bot-gratis",
+          origen: "BOT_ARIA",
+          contenido:
+            'A la dirección indicada "Funeraria Memorial", el servicio de entrega es *gratuito*.',
+          tipoContenido: "TEXTO",
+          estadoEntrega: "ENVIADO",
+          creadoEn: "2026-12-09T18:41:00.000Z",
+        },
+      ]
+    );
+    expect(datosConGratis.producto).toBe("Corona (L)");
+    expect(datosConGratis.precioProducto).toBe(70);
+    expect(datosConGratis.costoEnvio).toBe(0);
+
     // 3) Memoria visual y de citas del chat
     const memVisual = construirMemoriaVisualChat([
       {
