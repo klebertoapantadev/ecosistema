@@ -4,6 +4,7 @@ import React, { useState, useMemo } from 'react';
 import { useCarrito } from '../contexto-carrito';
 import { CATEGORIAS_TINKAY, PRODUCTOS_TINKAY } from '../datos-catalogo';
 import {
+  calcularRelevanciaBusquedaProducto,
   esIdentificadorClasificacionVirtual,
   expandirProductosVitrina,
   obtenerCategoriasVisibles,
@@ -165,6 +166,12 @@ export function VitrinaCatalogoTinkay() {
     const lista = [...productosFiltrados];
 
     return lista.sort((a, b) => {
+      if (terminoBusqueda.trim() && criterioOrden === 'recomendados') {
+        const relA = calcularRelevanciaBusquedaProducto(a, terminoBusqueda, catalogoCategorias);
+        const relB = calcularRelevanciaBusquedaProducto(b, terminoBusqueda, catalogoCategorias);
+        if (relA !== relB) return relB - relA;
+      }
+
       if (criterioOrden === 'mas-deseados') {
         const likesA = obtenerMeGustaProducto(a, a.varianteInicialSku);
         const likesB = obtenerMeGustaProducto(b, b.varianteInicialSku);
@@ -197,7 +204,14 @@ export function VitrinaCatalogoTinkay() {
         }
       }
     });
-  }, [productosFiltrados, criterioOrden, categoriaActiva, obtenerMeGustaProducto]);
+  }, [
+    productosFiltrados,
+    criterioOrden,
+    categoriaActiva,
+    obtenerMeGustaProducto,
+    terminoBusqueda,
+    catalogoCategorias,
+  ]);
 
   const clasifPrincipalObj = obtenerClasificacionPrincipalPorId(categoriaActiva);
   const subcategoriaActivaObj = subcategoriasActivas.find((s) => s.id === categoriaActiva);

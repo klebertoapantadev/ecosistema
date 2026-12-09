@@ -21,6 +21,7 @@ const CONECTORES_BUSQUEDA = new Set([
   'por',
   'para',
   'al',
+  'or',
 ]);
 
 const MAPA_SINONIMOS_USOS: Record<string, string> = {
@@ -1030,20 +1031,21 @@ export function productoCoincideConEtiquetas(
 }
 
 /**
- * Evalúa si un producto coincide con la consulta de búsqueda del cliente.
- * Soporta búsquedas parciales ("condole"), etiquetas ("#orquídeas"), múltiples palabras en cualquier orden
- * ("corona rosas", "box orquidea"), plural/singular en español y sinónimos de usos ("pesame", "cumpleaños").
+ * Calcula un puntaje de relevancia (>= 0) para una búsqueda con lógica OR:
+ * - Retorna 0 si ninguna palabra clave coincide.
+ * - Prioriza primero los productos que coinciden con TODAS las palabras clave
+ *   (ej. girasoles + aniversario), luego los que coinciden con al menos una.
  */
-export function productoCoincideConBusqueda(
+export function calcularRelevanciaBusquedaProducto(
   p: ProductoEcommerce,
   terminoBusqueda: string,
   categorias: CategoriaEcommerce[] = []
-): boolean {
+): number {
   const queryNorm = normalizarTextoEcommerce(terminoBusqueda);
-  if (!queryNorm) return true;
+  if (!queryNorm) return 1;
 
   const corpus = construirCorpusBusquedaProducto(p, categorias);
-  if (tokenCoincideEnCorpus(queryNorm, corpus)) return true;
+  const nombreNorm = normalizarTextoEcommerce(p.nombre);
 
   const palabrasRaw = queryNorm.split(' ').filter(Boolean);
   const palabrasSignificativas = palabrasRaw.filter(
@@ -1052,7 +1054,32 @@ export function productoCoincideConBusqueda(
   const tokens =
     palabrasSignificativas.length > 0 ? palabrasSignificativas : palabrasRaw;
 
-  return tokens.every((token) => tokenCoincideEnCorpus(token, corpus));
+  const coincidencias = tokens.filter((token) =>
+    tokenCoincideEnCorpus(token, corpus)
+  ).length;
+
+  if (coincidencias === 0) {
+    return tokenCoincideEnCorpus(queryNorm, corpus) ? 100 : 0;
+  }
+
+  const bonusTodas = coincidencias === tokens.length && tokens.length > 1 ? 50 : 0;
+  const bonusTitulo =
+    tokens.filter((token) => tokenCoincideEnCorpus(token, nombreNorm)).length * 10;
+
+  return coincidencias * 100 + bonusTodas + bonusTitulo;
+}
+
+/**
+ * Evalúa si un producto coincide con la consulta de búsqueda del cliente (lógica OR).
+ * Soporta búsquedas parciales ("condole"), etiquetas ("#orquídeas"), múltiples palabras
+ * combinadas ("girasoles aniversario"), plural/singular en español y sinónimos de usos.
+ */
+export function productoCoincideConBusqueda(
+  p: ProductoEcommerce,
+  terminoBusqueda: string,
+  categorias: CategoriaEcommerce[] = []
+): boolean {
+  return calcularRelevanciaBusquedaProducto(p, terminoBusqueda, categorias) > 0;
 }
 
 /**
