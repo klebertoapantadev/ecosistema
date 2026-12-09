@@ -257,7 +257,14 @@ export function PanelCamposVentaChat({
         return;
       }
       const c = res.cotizacion;
-      const costoMinAplicado = aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
+      const tarifaFijaDet = res.ubicacionFrecuenteDetectada?.tarifaEnvioUsd;
+      const tieneTarifaFijaDet =
+        typeof tarifaFijaDet === "number" &&
+        Number.isFinite(tarifaFijaDet) &&
+        tarifaFijaDet >= 0;
+      const costoMinAplicado = tieneTarifaFijaDet
+        ? Math.round(tarifaFijaDet * 100) / 100
+        : aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
       const dirNueva =
         c.detalleDireccion?.resumenDireccion || res.direccionDetectada || form.direccionReferencia || "";
       const supera10Km = evaluarAlertaDistanciaEntregaKm({
@@ -318,7 +325,13 @@ export function PanelCamposVentaChat({
         return;
       }
       const c = res.cotizacion;
-      const costoMinAplicado = aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
+      const tieneTarifaFijaCatalogo =
+        typeof ubi.tarifaEnvioUsd === "number" &&
+        Number.isFinite(ubi.tarifaEnvioUsd) &&
+        ubi.tarifaEnvioUsd >= 0;
+      const costoMinAplicado = tieneTarifaFijaCatalogo
+        ? Math.round(ubi.tarifaEnvioUsd! * 100) / 100
+        : aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
       const supera10Km = evaluarAlertaDistanciaEntregaKm({
         distanciaVialKm: c.distanciaVialKm,
         distanciaLinealKm: c.distanciaLinealKm,
@@ -1241,11 +1254,19 @@ export function PanelCamposVentaChat({
                     style={estiloInput}
                   >
                     <option value="">Seleccionar funeraria frecuente…</option>
-                    {catalogoUbicaciones.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.nombre} ({u.sector})
-                      </option>
-                    ))}
+                    {catalogoUbicaciones.map((u) => {
+                      const etiquetaTarifa =
+                        typeof u.tarifaEnvioUsd === "number" && Number.isFinite(u.tarifaEnvioUsd)
+                          ? u.tarifaEnvioUsd === 0
+                            ? " · Gratis"
+                            : ` · $${u.tarifaEnvioUsd.toFixed(2)}`
+                          : "";
+                      return (
+                        <option key={u.id} value={u.id}>
+                          {u.nombre} ({u.sector}){etiquetaTarifa}
+                        </option>
+                      );
+                    })}
                   </SelectConBuscador>
                 </label>
               )}

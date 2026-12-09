@@ -124,6 +124,8 @@ export interface UbicacionFrecuenteLogistica {
   urlMaps: string;
   latitud: number;
   longitud: number;
+  /** Tarifa fija de envío en USD para esta funeraria/ubicación (0 = gratis; null/undefined = cálculo automático GPS) */
+  tarifaEnvioUsd?: number | null;
   activo: boolean;
 }
 
@@ -637,6 +639,15 @@ export function normalizarUbicacionesFrecuentes(
     const aliases = Array.isArray(item.aliases)
       ? item.aliases.map((a) => String(a || "").trim()).filter(Boolean)
       : [];
+    const tarifaRaw = item.tarifaEnvioUsd;
+    const tarifaValida =
+      tarifaRaw !== null &&
+      tarifaRaw !== undefined &&
+      String(tarifaRaw).trim() !== "" &&
+      Number.isFinite(Number(tarifaRaw)) &&
+      Number(tarifaRaw) >= 0
+        ? Math.round(Number(tarifaRaw) * 100) / 100
+        : null;
     limpias.push({
       id: String(item.id || `ubi-${idx + 1}`).trim(),
       nombre,
@@ -653,6 +664,7 @@ export function normalizarUbicacionesFrecuentes(
       urlMaps: String(item.urlMaps || "").trim(),
       latitud: lat,
       longitud: lng,
+      tarifaEnvioUsd: tarifaValida,
       activo: item.activo !== false,
     });
   }

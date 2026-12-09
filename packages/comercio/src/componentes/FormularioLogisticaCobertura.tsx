@@ -1550,6 +1550,8 @@ export function FormularioLogisticaCobertura({
           setEnlaceSimulador(u.urlMaps || u.nombre);
           void simularPuntoOEnlace({ lat: u.latitud, lng: u.longitud });
         }}
+        onGuardar={ejecutarGuardadoDirecto}
+        guardando={guardando}
       />
 
       {/* Mensajes de estado y Botón Guardar */}

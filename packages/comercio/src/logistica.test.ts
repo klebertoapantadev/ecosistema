@@ -6,6 +6,7 @@ import {
   crearConfiguracionLogisticaPorDefecto,
   decodificarPlusCode,
   extraerNombreLugarDeUrlMapa,
+  normalizarUbicacionesFrecuentes,
   obtenerPrimeraFechaEntregaDisponible,
   resolverEnlaceMapaACoordenadas,
   resolverHorariosRepartoParaFecha,
@@ -667,6 +668,56 @@ describe("Inventario de funerarias frecuentes en Quito y reconocimiento por nomb
       ambiguas: [],
       marcaAmbigua: null,
     });
+  });
+
+  it("preserva tarifas fijas editables por funeraria (0=Gratis, $X fijo o null=Auto GPS)", () => {
+    const norm = normalizarUbicacionesFrecuentes(
+      [
+        {
+          id: "fun-monteolivo-norte",
+          nombre: "Camposanto Monteolivo",
+          tipo: "CEMENTERIO",
+          aliases: ["Monteolivo"],
+          direccion: "Av. Simón Bolívar",
+          sector: "Iñaquito",
+          urlMaps: "https://maps.app.goo.gl/LoTFSCP7ecWjNJsS6",
+          latitud: -0.1647471,
+          longitud: -78.4528934,
+          tarifaEnvioUsd: 1,
+          activo: true,
+        },
+        {
+          id: "fun-memorial-rio-coca",
+          nombre: "Memorial Río Coca",
+          tipo: "FUNERARIA",
+          aliases: ["Memorial Río Coca"],
+          direccion: "Av. Río Coca",
+          sector: "Jipijapa",
+          urlMaps: "https://maps.app.goo.gl/SYuY8J1uUkEjHeiv9",
+          latitud: -0.1640958,
+          longitud: -78.4692765,
+          tarifaEnvioUsd: 0,
+          activo: true,
+        },
+        {
+          id: "fun-sfn-18-septiembre",
+          nombre: "SFN 18 de Septiembre",
+          tipo: "FUNERARIA",
+          aliases: ["SFN 18 de septiembre"],
+          direccion: "Av. 18 de Septiembre",
+          sector: "San Juan",
+          urlMaps: "https://maps.app.goo.gl/d6bhZ4bcLHkNup8g7",
+          latitud: -0.2049194,
+          longitud: -78.5021051,
+          tarifaEnvioUsd: null,
+          activo: true,
+        },
+      ],
+      "tinkay"
+    );
+    expect(norm[0]?.tarifaEnvioUsd).toBe(1);
+    expect(norm[1]?.tarifaEnvioUsd).toBe(0);
+    expect(norm[2]?.tarifaEnvioUsd).toBeNull();
   });
 });
 

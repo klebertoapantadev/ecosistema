@@ -6,6 +6,7 @@ import {
   analizarContextoCatalogoEnChat,
   anexarParametroRefUrl,
   aplicarTarifaMinimaAdicionalEnvio,
+  autoCompletarDatosVentaDesdeMensajes,
   calcularTotalDatosVenta,
   clienteSolicitaMasOpcionesCatalogo,
   construirMemoriaVisualChat,
@@ -71,6 +72,21 @@ import { normalizarIdentificadorNegocio } from "./utils/negocio";
 
 function normalizarNegocioComercio(negocio?: string): string {
   return normalizarIdentificadorNegocio(negocio).principal;
+}
+
+/**
+ * Ejecuta cualquier consulta o RPC de Supabase (`PostgrestFilterBuilder` implementa
+ * `PromiseLike` con `.then`, pero NO `.catch()`) de forma segura sin lanzar TypeError.
+ */
+async function ejecutarRpcSeguro<T = any>(
+  consulta: PromiseLike<T>,
+  respaldo?: T
+): Promise<T> {
+  try {
+    return await consulta;
+  } catch {
+    return respaldo as T;
+  }
 }
 
 async function emitirBroadcastServidorOmnicanal(
@@ -204,12 +220,12 @@ async function despacharPushYCampanaStaffOmnicanal(params: {
             }
           );
           if (resPush.suscripcionExpirada) {
-            await esquemaComercio
-              .rpc("com_fn_push_desactivar_suscripcion", {
+            await ejecutarRpcSeguro(
+              esquemaComercio.rpc("com_fn_push_desactivar_suscripcion", {
                 p_negocio: params.negocio,
                 p_endpoint: sub.endpoint,
               })
-              .catch(() => {});
+            );
           }
         })
       );
@@ -2980,13 +2996,13 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                   .from("comun-publico")
                   .getPublicUrl(rutaStorage);
                 if (pubAud?.publicUrl) {
-                  await esquemaComercio
-                    .rpc("com_fn_omnicanal_actualizar_media_mensaje", {
+                  await ejecutarRpcSeguro(
+                    esquemaComercio.rpc("com_fn_omnicanal_actualizar_media_mensaje", {
                       p_token: entrada.token,
                       p_mensaje_id: rec.mensajeId,
                       p_audio_url: pubAud.publicUrl,
                     })
-                    .catch(() => {});
+                  );
                   audioUrlCliente = pubAud.publicUrl;
                 }
               }
@@ -3020,13 +3036,13 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                 .from("comun-publico")
                 .getPublicUrl(rutaStorage);
               if (pubDoc?.publicUrl) {
-                await esquemaComercio
-                  .rpc("com_fn_omnicanal_actualizar_media_mensaje", {
+                await ejecutarRpcSeguro(
+                  esquemaComercio.rpc("com_fn_omnicanal_actualizar_media_mensaje", {
                     p_token: entrada.token,
                     p_mensaje_id: rec.mensajeId,
                     p_documento_url: pubDoc.publicUrl,
                   })
-                  .catch(() => {});
+                );
                 documentoUrlCliente = pubDoc.publicUrl;
               }
             }
@@ -3112,12 +3128,13 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             msgAct?.msg_detalle_mensaje && typeof msgAct.msg_detalle_mensaje === "object"
               ? { ...(msgAct.msg_detalle_mensaje as Record<string, unknown>) }
               : {};
-          await adminClient
-            .schema("comun_agentes")
-            .from("agc_mensaje")
-            .update({ msg_detalle_mensaje: { ...detAct, respuesta_a: respuestaACitaWa } })
-            .eq("msg_id", rec.mensajeId)
-            .catch(() => {});
+          await ejecutarRpcSeguro(
+            adminClient
+              .schema("comun_agentes")
+              .from("agc_mensaje")
+              .update({ msg_detalle_mensaje: { ...detAct, respuesta_a: respuestaACitaWa } })
+              .eq("msg_id", rec.mensajeId)
+          );
         }
       } catch {
         // Continuar sin bloquear webhook
@@ -3166,13 +3183,13 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           };
         }
         if (rec.conversacionId) {
-          await esquemaComercio
-            .rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+          await ejecutarRpcSeguro(
+            esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
               p_token: entrada.token,
               p_conversacion_id: rec.conversacionId,
               p_parcial: datosProductoCitadoWa,
             })
-            .catch(() => {});
+          );
         }
       }
     } else if (respuestaACitaWa?.texto && rec.conversacionId) {
@@ -3182,13 +3199,13 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           producto: prodCitado.producto,
           ...(prodCitado.precioProducto ? { precioProducto: prodCitado.precioProducto } : {}),
         };
-        await esquemaComercio
-          .rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+        await ejecutarRpcSeguro(
+          esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
             p_token: entrada.token,
             p_conversacion_id: rec.conversacionId,
             p_parcial: datosProductoCitadoWa,
           })
-          .catch(() => {});
+        );
       }
     }
 
@@ -3369,23 +3386,24 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         const msgAlerta =
           "⚠️ Nota de voz recibida sin transcripción clara — requiere revisión manual de asesora (IA en pausa para este audio).";
         if (adminAudio) {
-          await adminAudio
-            .schema("comun_agentes")
-            .from("agc_mensaje")
-            .insert({
-              msg_conversacion_id: rec.conversacionId,
-              msg_origen: "NOTA_INTERNA",
-              msg_autor_nombre: "Alerta de Audio",
-              msg_contenido: msgAlerta,
-              msg_tipo_contenido: "TEXTO",
-              msg_estado_entrega: "ENTREGADO",
-              msg_detalle_mensaje: {
-                tipo_nota: "ALERTA_AUDIO_NO_CLARO",
-                audio_url: audioUrlCliente,
-                transcripcion_cruda: transcripcionNotaVoz,
-              },
-            })
-            .catch(() => {});
+          await ejecutarRpcSeguro(
+            adminAudio
+              .schema("comun_agentes")
+              .from("agc_mensaje")
+              .insert({
+                msg_conversacion_id: rec.conversacionId,
+                msg_origen: "NOTA_INTERNA",
+                msg_autor_nombre: "Alerta de Audio",
+                msg_contenido: msgAlerta,
+                msg_tipo_contenido: "TEXTO",
+                msg_estado_entrega: "ENTREGADO",
+                msg_detalle_mensaje: {
+                  tipo_nota: "ALERTA_AUDIO_NO_CLARO",
+                  audio_url: audioUrlCliente,
+                  transcripcion_cruda: transcripcionNotaVoz,
+                },
+              })
+          );
         }
         await emitirBroadcastServidorOmnicanal(
           supabase,
@@ -3436,6 +3454,19 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       : audioUrlCliente
         ? `[SISTEMA: El cliente acaba de enviar una nota de voz de audio por WhatsApp pero la transcripción automática aún no pudo ejecutarse. Pídele con mucha calidez en 1 línea si te puede escribir brevemente su consulta o indícale que una asesora escuchará su audio enseguida.]`
         : String(rec.caption || contenidoCliente || "");
+
+    // Ignorar mensajes sueltos de solo puntuación (ej. "?", "??", "!", "...") enviados tras una pregunta ya respondida
+    if (
+      !imagenUrlCliente &&
+      !audioUrlCliente &&
+      !documentoUrlCliente &&
+      !btnReplyIdEntrante &&
+      rec.latitud == null &&
+      rec.longitud == null &&
+      !/[a-zA-ZáéíóúñÁÉÍÓÚÑ0-9]/.test(textoCliente)
+    ) {
+      return { ok: true, status: 200, accion: "MENSAJE_SOLO_PUNTUACION_IGNORADO" };
+    }
     const origenTienda = (entrada.origenTiendaUrl || "https://tinkay-web.vercel.app").replace(
       /\/+$/,
       ""
@@ -3537,7 +3568,14 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           const dirRef = ubiDet
             ? [ubiDet.nombre, ubiDet.direccion].filter(Boolean).join(", ")
             : c.detalleDireccion?.resumenDireccion || cot.direccionDetectada || "Pin GPS verificado";
-          const costoEnvioCliente = aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
+          const tieneTarifaFijaUbi =
+            ubiDet &&
+            typeof ubiDet.tarifaEnvioUsd === "number" &&
+            Number.isFinite(ubiDet.tarifaEnvioUsd) &&
+            ubiDet.tarifaEnvioUsd >= 0;
+          const costoEnvioCliente = tieneTarifaFijaUbi
+            ? Math.round(ubiDet.tarifaEnvioUsd! * 100) / 100
+            : aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
           const fraseEnvioLimpia = construirRespuestaEnvioClienteSinKm({
             direccionReferencial: dirRef,
             costoEnvioUsd: costoEnvioCliente,
@@ -3581,8 +3619,8 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             alertaRevisionHumanaRevisada: false,
           };
 
-          await esquemaComercio
-            .rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+          await ejecutarRpcSeguro(
+            esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
               p_token: entrada.token,
               p_conversacion_id: rec.conversacionId,
               p_parcial: {
@@ -3596,12 +3634,12 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                 alertaRevisionHumanaRevisada: false,
               },
             })
-            .catch(() => {});
+          );
 
           if (supera10Km && rec.conversacionId) {
             const textoAlertaKm = `⚠️ Alerta logística (>10 km): dirección del cliente a ${c.distanciaVialKm.toFixed(1)} km (${dirRef}). Requiere revisión de un asesor humano.`;
-            await esquemaComercio
-              .rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+            await ejecutarRpcSeguro(
+              esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
                 p_token: entrada.token,
                 p_conversacion_id: rec.conversacionId,
                 p_autor: "Alerta Logística (>10 km)",
@@ -3613,7 +3651,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                   enlace_mapa: linkGuardar,
                 },
               })
-              .catch(() => {});
+            );
 
             await emitirBroadcastServidorOmnicanal(
               supabase,
@@ -3761,18 +3799,39 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         );
 
         if (ctxRpc?.ok) {
-          if (ctxRpc.datosVenta && typeof ctxRpc.datosVenta === "object") {
-            datosVentaActualesWa = {
-              ...(ctxRpc.datosVenta as DatosVentaConversacion),
-              ...datosVentaActualesWa,
-            };
-          }
+          const listaHist = Array.isArray(ctxRpc.mensajes) ? ctxRpc.mensajes : [];
+          const mensajesHistTipados: MensajeOmnicanal[] = listaHist.map((r: any) => ({
+            id: String(r?.msg_id || ""),
+            conversacionId: String(rec.conversacionId || ""),
+            origen: String(r?.msg_origen || "CLIENTE") as MensajeOmnicanal["origen"],
+            autorNombre: String(r?.msg_autor_nombre || ""),
+            tipoContenido: String(r?.msg_tipo_contenido || "TEXTO") as MensajeOmnicanal["tipoContenido"],
+            contenido: String(r?.msg_contenido || ""),
+            estadoEntrega: "ENTREGADO",
+            creadoEn: String(r?.msg_creado_en || new Date().toISOString()),
+            detalle:
+              r?.msg_detalle_mensaje && typeof r.msg_detalle_mensaje === "object"
+                ? (r.msg_detalle_mensaje as Record<string, unknown>)
+                : {},
+          }));
+          const datosDesdeDb =
+            ctxRpc.datosVenta && typeof ctxRpc.datosVenta === "object"
+              ? (ctxRpc.datosVenta as DatosVentaConversacion)
+              : {};
+          const datosInferidosHist = autoCompletarDatosVentaDesdeMensajes(
+            datosDesdeDb,
+            mensajesHistTipados
+          );
+          datosVentaActualesWa = {
+            ...datosInferidosHist,
+            ...datosDesdeDb,
+            ...datosVentaActualesWa,
+          };
           const ctxRean = ctxRpc.contextoReanudacionIa;
           if (ctxRean && typeof ctxRean === "object" && ctxRean.contexto && !ctxRean.consumido) {
             bloqueReanudacionIaWa = `\n${String(ctxRean.contexto)}`;
           }
 
-          const listaHist = Array.isArray(ctxRpc.mensajes) ? ctxRpc.mensajes : [];
           const listaResp = listaHist.filter(
             (r: any) => r?.msg_origen === "BOT_ARIA" || r?.msg_origen === "ASESORA_HUMANA"
           );
@@ -3800,13 +3859,76 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           if (infoProductoSolicitadaBotonWa) {
             const dominioInfo =
               negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda;
-            const { data: infoProd } = await esquemaComercio
-              .rpc("com_fn_omnicanal_obtener_info_producto_whatsapp", {
+            const resInfoRpc = await ejecutarRpcSeguro(
+              esquemaComercio.rpc("com_fn_omnicanal_obtener_info_producto_whatsapp", {
                 p_token: entrada.token,
                 p_nombre_busqueda: infoProductoSolicitadaBotonWa.producto,
                 p_precio_hint: infoProductoSolicitadaBotonWa.precioHint,
-              })
-              .catch(() => ({ data: null }));
+              }),
+              { data: null }
+            );
+            let infoProd: any = resInfoRpc?.data ?? null;
+
+            // Respaldo directo contra comun_comercio.com_producto si la RPC aún no estuviera disponible
+            if (!infoProd?.ok) {
+              try {
+                const qBase = infoProductoSolicitadaBotonWa.producto
+                  .replace(/\s*[\(,—–\-].*$/, "")
+                  .trim();
+                const resProds: any = await ejecutarRpcSeguro(
+                  esquemaComercio
+                    .from("com_producto")
+                    .select(
+                      "pro_id, pro_nombre, pro_slug, pro_descripcion, pro_detalle_producto, com_variante(var_nombre, var_sku, var_precio, var_detalle_variante, var_activo, var_eliminado_en)"
+                    )
+                    .eq("pro_negocio", negocio)
+                    .eq("pro_activo", true)
+                    .is("pro_eliminado_en", null)
+                    .ilike("pro_nombre", `%${qBase || infoProductoSolicitadaBotonWa.producto}%`)
+                    .limit(3),
+                  { data: null as any }
+                );
+                const prodMatch: any = Array.isArray(resProds?.data) ? resProds.data[0] : null;
+                if (prodMatch) {
+                  const varsAct = (Array.isArray(prodMatch.com_variante) ? prodMatch.com_variante : []).filter(
+                    (v: any) => v && v.var_activo !== false && !v.var_eliminado_en
+                  );
+                  const varPreferida =
+                    (infoProductoSolicitadaBotonWa.precioHint
+                      ? varsAct.find(
+                          (v: any) =>
+                            Math.abs(Number(v.var_precio) - infoProductoSolicitadaBotonWa!.precioHint!) < 0.5
+                        )
+                      : null) ?? varsAct[0];
+                  const detProd = (prodMatch.pro_detalle_producto ?? {}) as Record<string, any>;
+                  const detVar = (varPreferida?.var_detalle_variante ?? {}) as Record<string, any>;
+                  infoProd = {
+                    ok: true,
+                    nombre: prodMatch.pro_nombre,
+                    slug: prodMatch.pro_slug,
+                    descripcionCorta: prodMatch.pro_descripcion,
+                    descripcionLarga: detProd.descripcion_larga || detProd.descripcionLarga || null,
+                    varianteNombre: varPreferida?.var_nombre || null,
+                    sku: varPreferida?.var_sku || null,
+                    precio: varPreferida?.var_precio ? Number(varPreferida.var_precio) : null,
+                    detalleVariante:
+                      detVar.descripcion || detVar.detalle || detVar.caracteristicas || null,
+                    albumFotosUrl:
+                      detProd.album_google_photos ||
+                      detProd.google_photos_url ||
+                      detProd.albumFotosUrl ||
+                      detProd.ejemplos_reales_url ||
+                      null,
+                    variantes: varsAct.map((v: any) => ({
+                      nombre: v.var_nombre,
+                      precio: Number(v.var_precio || 0),
+                    })),
+                  };
+                }
+              } catch {
+                // Continuar con datos del botón
+              }
+            }
 
             const nombreMostrar = infoProd?.ok
               ? infoProd.varianteNombre &&
@@ -3900,15 +4022,15 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               alertaAtencionHumanaMotivo: motivoComp,
               alertaAtencionHumanaRevisada: false,
             };
-            await esquemaComercio
-              .rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+            await ejecutarRpcSeguro(
+              esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
                 p_token: entrada.token,
                 p_conversacion_id: rec.conversacionId,
                 p_parcial: parcialComp,
               })
-              .catch(() => {});
-            await esquemaComercio
-              .rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+            );
+            await ejecutarRpcSeguro(
+              esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
                 p_token: entrada.token,
                 p_conversacion_id: rec.conversacionId,
                 p_autor: "Validación de Pago (Admin)",
@@ -3918,7 +4040,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                   imagen_url: imagenUrlCliente || rec.documentoUrl || null,
                 },
               })
-              .catch(() => {});
+            );
             await despacharPushYCampanaStaffOmnicanal({
               supabase,
               negocio,
@@ -3958,22 +4080,22 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               alertaAtencionHumanaMotivo: motivoImg,
               alertaAtencionHumanaRevisada: false,
             };
-            await esquemaComercio
-              .rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+            await ejecutarRpcSeguro(
+              esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
                 p_token: entrada.token,
                 p_conversacion_id: rec.conversacionId,
                 p_parcial: parcialImg,
               })
-              .catch(() => {});
-            await esquemaComercio
-              .rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+            );
+            await ejecutarRpcSeguro(
+              esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
                 p_token: entrada.token,
                 p_conversacion_id: rec.conversacionId,
                 p_autor: "Alerta Imagen No Reconocida",
                 p_contenido: `🖼️ ${motivoImg}`,
                 p_detalle: { tipo_nota: "ALERTA_IMAGEN_NO_RECONOCIDA", reply_wamid: replyWamidEntrante },
               })
-              .catch(() => {});
+            );
             await despacharPushYCampanaStaffOmnicanal({
               supabase,
               negocio,
@@ -4039,13 +4161,13 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
 
           if (Object.keys(parcialPasoActual).length > 0) {
             datosVentaActualesWa = { ...datosVentaActualesWa, ...parcialPasoActual };
-            await esquemaComercio
-              .rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+            await ejecutarRpcSeguro(
+              esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
                 p_token: entrada.token,
                 p_conversacion_id: rec.conversacionId,
                 p_parcial: parcialPasoActual,
               })
-              .catch(() => {});
+            );
           }
 
           if (funerariaAmbiguaWa && funerariaAmbiguaWa.opciones.length >= 2) {
@@ -4108,13 +4230,13 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                   alertaAtencionHumanaRevisada: false,
                 };
                 datosVentaActualesWa = { ...datosVentaActualesWa, ...parcialPagoSol };
-                await esquemaComercio
-                  .rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+                await ejecutarRpcSeguro(
+                  esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
                     p_token: entrada.token,
                     p_conversacion_id: rec.conversacionId,
                     p_parcial: parcialPagoSol,
                   })
-                  .catch(() => {});
+                );
               }
               const enviadoPaso = await despacharRespuestaRapidaSistemaWa(siguientePaso.mensaje);
               if (enviadoPaso) {
@@ -4278,15 +4400,15 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               alertaAtencionHumanaMotivo: motivoRep,
               alertaAtencionHumanaRevisada: false,
             };
-            await esquemaComercio
-              .rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+            await ejecutarRpcSeguro(
+              esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
                 p_token: entrada.token,
                 p_conversacion_id: rec.conversacionId,
                 p_parcial: parcialRep,
               })
-              .catch(() => {});
-            await esquemaComercio
-              .rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+            );
+            await ejecutarRpcSeguro(
+              esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
                 p_token: entrada.token,
                 p_conversacion_id: rec.conversacionId,
                 p_autor: "Alerta Atención Humana",
@@ -4296,7 +4418,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                   similitud: chequeoRepeticion.similitud,
                 },
               })
-              .catch(() => {});
+            );
             await emitirBroadcastServidorOmnicanal(
               supabase,
               negocio,
@@ -4347,22 +4469,22 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               alertaAtencionHumanaMotivo: motivoHora,
               alertaAtencionHumanaRevisada: false,
             };
-            await esquemaComercio
-              .rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+            await ejecutarRpcSeguro(
+              esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
                 p_token: entrada.token,
                 p_conversacion_id: rec.conversacionId,
                 p_parcial: alertaHumanaParcialWa,
               })
-              .catch(() => {});
-            await esquemaComercio
-              .rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+            );
+            await ejecutarRpcSeguro(
+              esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
                 p_token: entrada.token,
                 p_conversacion_id: rec.conversacionId,
                 p_autor: "Alerta Horario Específico",
                 p_contenido: `⏰ ${motivoHora}`,
                 p_detalle: { tipo_nota: "ALERTA_HORARIO_ESPECIFICO" },
               })
-              .catch(() => {});
+            );
             await emitirBroadcastServidorOmnicanal(
               supabase,
               negocio,
@@ -4473,8 +4595,58 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         ? `\n[REFERENCIA EXACTA DEL CLIENTE (RESPONDIÓ CITANDO ESTA FOTO/MENSAJE EN WHATSAPP): "${respuestaACitaWa.texto}". Cuando el cliente dice "este", "ese" o "el de la foto", se refiere EXACTAMENTE a este producto.]`
         : "";
 
+    const lineasDatosConfirmadosWa: string[] = [];
+    if (datosVentaActualesWa.producto || productoYaIdentificadoWa) {
+      const pConf = datosVentaActualesWa.producto || productoYaIdentificadoWa;
+      const prConf =
+        datosVentaActualesWa.precioProducto != null && Number(datosVentaActualesWa.precioProducto) > 0
+          ? ` ($${Number(datosVentaActualesWa.precioProducto).toFixed(2)})`
+          : "";
+      lineasDatosConfirmadosWa.push(`- Producto elegido: ${pConf}${prConf}`);
+    }
+    if (datosVentaActualesWa.fechaEntrega) {
+      lineasDatosConfirmadosWa.push(`- Fecha de entrega: ${datosVentaActualesWa.fechaEntrega}`);
+    }
+    if (datosVentaActualesWa.franjaHora) {
+      lineasDatosConfirmadosWa.push(`- Rango horario: ${datosVentaActualesWa.franjaHora}`);
+    }
+    if (
+      datosVentaActualesWa.direccionReferencia ||
+      datosVentaActualesWa.sector ||
+      datosVentaActualesWa.ubicacionUrl
+    ) {
+      const ubiConf = [
+        datosVentaActualesWa.direccionReferencia,
+        datosVentaActualesWa.sector &&
+        !(datosVentaActualesWa.direccionReferencia || "")
+          .toLowerCase()
+          .includes(datosVentaActualesWa.sector.toLowerCase())
+          ? datosVentaActualesWa.sector
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      lineasDatosConfirmadosWa.push(
+        `- Ubicación / Funeraria YA CONFIRMADA: ${ubiConf || datosVentaActualesWa.ubicacionUrl}`
+      );
+      if (datosVentaActualesWa.costoEnvio != null) {
+        const cEnv = Number(datosVentaActualesWa.costoEnvio);
+        lineasDatosConfirmadosWa.push(
+          `- Costo de envío YA COTIZADO E INFORMADO AL CLIENTE: ${
+            cEnv === 0 ? "Gratuito ($0.00)" : `$${cEnv.toFixed(2)} USD`
+          }`
+        );
+      }
+    }
+    const bloqueDatosConfirmadosWa =
+      lineasDatosConfirmadosWa.length > 0
+        ? `\n[DATOS YA CONFIRMADOS EN ESTE CHAT — PROHIBIDO VOLVER A PEDIR CUALQUIER DATO QUE YA FIGURE AQUÍ:\n${lineasDatosConfirmadosWa.join(
+            "\n"
+          )}\nINSTRUCCIÓN ESTRICTA: Si la Ubicación/Funeraria y el costo de envío ya figuran arriba, NUNCA vuelvas a pedir la dirección ni el enlace de ubicación ni vuelvas a cotizar envío. Solicita ÚNICAMENTE los datos que todavía falten.]`
+        : "";
+
     const promptCompleto =
-      `${encabezadoUsuario}${bloqueSaludoInicial}${bloqueReanudacionIaWa}${bloqueCitaActualWa}${bloqueMemoriaVisualWa}${bloqueHorarioEspecificoWa}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
+      `${encabezadoUsuario}${bloqueSaludoInicial}${bloqueReanudacionIaWa}${bloqueCitaActualWa}${bloqueDatosConfirmadosWa}${bloqueMemoriaVisualWa}${bloqueHorarioEspecificoWa}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
       `${reglasHorarioBotonesWa}\n` +
       bloqueProductosCatalogoWa +
       bloqueCotizacionGps;
@@ -4861,13 +5033,13 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
                     .from("comun-publico")
                     .getPublicUrl(rutaStorage);
                   if (pubAud?.publicUrl) {
-                    await esquemaComercio
-                      .rpc("com_fn_omnicanal_actualizar_media_mensaje", {
+                    await ejecutarRpcSeguro(
+                      esquemaComercio.rpc("com_fn_omnicanal_actualizar_media_mensaje", {
                         p_token: tokenWebhook,
                         p_mensaje_id: mensajeId,
                         p_audio_url: pubAud.publicUrl,
                       })
-                      .catch(() => {});
+                    );
                     audioUrlCliente = pubAud.publicUrl;
                   }
                 }
@@ -4901,13 +5073,13 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
                   .from("comun-publico")
                   .getPublicUrl(rutaStorage);
                 if (pubDoc?.publicUrl) {
-                  await esquemaComercio
-                    .rpc("com_fn_omnicanal_actualizar_media_mensaje", {
+                  await ejecutarRpcSeguro(
+                    esquemaComercio.rpc("com_fn_omnicanal_actualizar_media_mensaje", {
                       p_token: tokenWebhook,
                       p_mensaje_id: mensajeId,
                       p_documento_url: pubDoc.publicUrl,
                     })
-                    .catch(() => {});
+                  );
                   documentoUrlCliente = pubDoc.publicUrl;
                 }
               }
@@ -5145,7 +5317,14 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
               : c.detalleDireccion?.resumenDireccion ||
                 cot.direccionDetectada ||
                 "Pin GPS verificado";
-            const costoEnvioMeta = aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
+            const tieneTarifaFijaMeta =
+              ubiDetMeta &&
+              typeof ubiDetMeta.tarifaEnvioUsd === "number" &&
+              Number.isFinite(ubiDetMeta.tarifaEnvioUsd) &&
+              ubiDetMeta.tarifaEnvioUsd >= 0;
+            const costoEnvioMeta = tieneTarifaFijaMeta
+              ? Math.round(ubiDetMeta.tarifaEnvioUsd! * 100) / 100
+              : aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
             const fraseEnvioMeta = construirRespuestaEnvioClienteSinKm({
               direccionReferencial: dirRef,
               costoEnvioUsd: costoEnvioMeta,
@@ -5186,8 +5365,8 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
               alertaRevisionHumanaMotivo: motivoAlertaKm,
               alertaRevisionHumanaRevisada: false,
             };
-            await esquemaComercio
-              .rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+            await ejecutarRpcSeguro(
+              esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
                 p_token: tokenWebhook,
                 p_conversacion_id: conversacionId,
                 p_parcial: {
@@ -5201,7 +5380,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
                   alertaRevisionHumanaRevisada: false,
                 },
               })
-              .catch(() => {});
+            );
 
             if (supera10Km && conversacionId) {
               const textoAlertaKm = `⚠️ Alerta logística (>10 km): dirección del cliente a ${c.distanciaVialKm.toFixed(1)} km (${dirRef}). Requiere revisión de un asesor humano.`;
@@ -5209,25 +5388,26 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
                 const { crearClienteAdmin } = await import("@eco/supabase/servidor");
                 const adminKm: any = crearClienteAdmin();
                 if (adminKm) {
-                  await adminKm
-                    .schema("comun_agentes")
-                    .from("agc_mensaje")
-                    .insert({
-                      msg_negocio: negocio,
-                      msg_conversacion_id: conversacionId,
-                      msg_origen: "NOTA_INTERNA",
-                      msg_autor_nombre: "Alerta Logística (>10 km)",
-                      msg_contenido: textoAlertaKm,
-                      msg_tipo_contenido: "TEXTO",
-                      msg_estado_entrega: "ENTREGADO",
-                      msg_detalle_mensaje: {
-                        tipo_nota: "ALERTA_ENTREGA_LEJANA_10KM",
-                        distancia_vial_km: c.distanciaVialKm,
-                        direccion: dirRef,
-                        enlace_mapa: linkGuardar,
-                      },
-                    })
-                    .catch(() => {});
+                  await ejecutarRpcSeguro(
+                    adminKm
+                      .schema("comun_agentes")
+                      .from("agc_mensaje")
+                      .insert({
+                        msg_negocio: negocio,
+                        msg_conversacion_id: conversacionId,
+                        msg_origen: "NOTA_INTERNA",
+                        msg_autor_nombre: "Alerta Logística (>10 km)",
+                        msg_contenido: textoAlertaKm,
+                        msg_tipo_contenido: "TEXTO",
+                        msg_estado_entrega: "ENTREGADO",
+                        msg_detalle_mensaje: {
+                          tipo_nota: "ALERTA_ENTREGA_LEJANA_10KM",
+                          distancia_vial_km: c.distanciaVialKm,
+                          direccion: dirRef,
+                          enlace_mapa: linkGuardar,
+                        },
+                      })
+                  );
                 }
               } catch {
                 // Ignorar
@@ -5486,7 +5666,14 @@ export async function simularTurnoChatAriaAction(entrada: {
           const dirRef = ubiDetSim
             ? [ubiDetSim.nombre, ubiDetSim.direccion].filter(Boolean).join(", ")
             : c.detalleDireccion?.resumenDireccion || cot.direccionDetectada || "Pin GPS verificado";
-          const costoEnvioSim = aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
+          const tieneTarifaFijaSim =
+            ubiDetSim &&
+            typeof ubiDetSim.tarifaEnvioUsd === "number" &&
+            Number.isFinite(ubiDetSim.tarifaEnvioUsd) &&
+            ubiDetSim.tarifaEnvioUsd >= 0;
+          const costoEnvioSim = tieneTarifaFijaSim
+            ? Math.round(ubiDetSim.tarifaEnvioUsd! * 100) / 100
+            : aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
           const fraseEnvioSim = construirRespuestaEnvioClienteSinKm({
             direccionReferencial: dirRef,
             costoEnvioUsd: costoEnvioSim,

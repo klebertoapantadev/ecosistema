@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import {
   Building2,
+  DollarSign,
   ExternalLink,
   Link2,
   Loader2,
@@ -10,6 +11,7 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  Save,
   Search,
   Trash2,
   X,
@@ -25,6 +27,8 @@ export interface PropsEditorUbicacionesFrecuentes {
   ubicaciones: UbicacionFrecuenteLogistica[];
   onChange: (nuevas: UbicacionFrecuenteLogistica[]) => void;
   onProbarEnMapa?: (ubicacion: UbicacionFrecuenteLogistica) => void;
+  onGuardar?: () => void;
+  guardando?: boolean;
 }
 
 const TIPOS_UBICACION: Array<{ valor: TipoUbicacionFrecuente; etiqueta: string }> = [
@@ -66,6 +70,7 @@ interface BorradorUbicacion {
   urlMaps: string;
   latitud: string;
   longitud: string;
+  tarifaEnvioUsd: string;
   activo: boolean;
 }
 
@@ -82,6 +87,7 @@ function crearBorradorVacio(): BorradorUbicacion {
     urlMaps: "",
     latitud: "",
     longitud: "",
+    tarifaEnvioUsd: "",
     activo: true,
   };
 }
@@ -99,6 +105,10 @@ function ubicacionABorrador(u: UbicacionFrecuenteLogistica): BorradorUbicacion {
     urlMaps: u.urlMaps,
     latitud: String(u.latitud),
     longitud: String(u.longitud),
+    tarifaEnvioUsd:
+      typeof u.tarifaEnvioUsd === "number" && Number.isFinite(u.tarifaEnvioUsd)
+        ? String(u.tarifaEnvioUsd)
+        : "",
     activo: u.activo !== false,
   };
 }
@@ -107,6 +117,8 @@ export function EditorUbicacionesFrecuentes({
   ubicaciones,
   onChange,
   onProbarEnMapa,
+  onGuardar,
+  guardando = false,
 }: PropsEditorUbicacionesFrecuentes) {
   const [busqueda, setBusqueda] = useState("");
   const [editandoId, setEditandoId] = useState<string | null>(null);
@@ -195,6 +207,12 @@ export function EditorUbicacionesFrecuentes({
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const tarifaLimpia = borrador.tarifaEnvioUsd.trim();
+    const tarifaNum =
+      tarifaLimpia !== "" && Number.isFinite(Number(tarifaLimpia)) && Number(tarifaLimpia) >= 0
+        ? Math.round(Number(tarifaLimpia) * 100) / 100
+        : null;
+
     const item: UbicacionFrecuenteLogistica = {
       id: editandoId || borrador.id || `ubi-${Date.now()}`,
       nombre,
@@ -209,6 +227,7 @@ export function EditorUbicacionesFrecuentes({
       urlMaps: borrador.urlMaps.trim(),
       latitud: lat,
       longitud: lng,
+      tarifaEnvioUsd: tarifaNum,
       activo: borrador.activo,
     };
 
@@ -232,6 +251,17 @@ export function EditorUbicacionesFrecuentes({
 
   function alternarActivo(id: string) {
     onChange(ubicaciones.map((u) => (u.id === id ? { ...u, activo: !u.activo } : u)));
+  }
+
+  function actualizarTarifaInline(id: string, valorTexto: string) {
+    const limpio = valorTexto.trim();
+    const tarifa =
+      limpio === ""
+        ? null
+        : Number.isFinite(Number(limpio)) && Number(limpio) >= 0
+          ? Math.round(Number(limpio) * 100) / 100
+          : null;
+    onChange(ubicaciones.map((u) => (u.id === id ? { ...u, tarifaEnvioUsd: tarifa } : u)));
   }
 
   function restaurarCatalogoQuito() {
@@ -340,6 +370,32 @@ export function EditorUbicacionesFrecuentes({
             <Plus size={14} />
             <span>Agregar Lugar</span>
           </button>
+
+          {onGuardar && (
+            <button
+              type="button"
+              disabled={guardando}
+              onClick={onGuardar}
+              title="Guardar cambios del catálogo de funerarias y tarifas"
+              aria-label="Guardar Catálogo"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "5px",
+                padding: "7px 12px",
+                borderRadius: "8px",
+                border: "1px solid #221E1B",
+                background: "#221E1B",
+                color: "#FFFFFF",
+                fontSize: "0.76rem",
+                fontWeight: 700,
+                cursor: guardando ? "wait" : "pointer",
+              }}
+            >
+              {guardando ? <Loader2 size={13} /> : <Save size={13} />}
+              <span>Guardar Catálogo</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -507,7 +563,7 @@ export function EditorUbicacionesFrecuentes({
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "2fr 1fr 1fr",
+              gridTemplateColumns: "2fr 1fr 1fr 1fr",
               gap: "8px",
             }}
           >
@@ -518,6 +574,18 @@ export function EditorUbicacionesFrecuentes({
                 value={borrador.direccion}
                 onChange={(e) => setBorrador((p) => ({ ...p, direccion: e.target.value }))}
                 placeholder="Av. 18 de Septiembre, Larrea, Parroquia San Juan, Quito"
+                style={estiloInput}
+              />
+            </div>
+            <div>
+              <label style={estiloLabel}>Envío Fijo USD (0=Gratis, vacío=GPS)</label>
+              <input
+                type="number"
+                step="0.50"
+                min="0"
+                value={borrador.tarifaEnvioUsd}
+                onChange={(e) => setBorrador((p) => ({ ...p, tarifaEnvioUsd: e.target.value }))}
+                placeholder="Auto GPS"
                 style={estiloInput}
               />
             </div>
@@ -680,6 +748,87 @@ export function EditorUbicacionesFrecuentes({
                 )}
               </div>
             )}
+
+            {/* Valor de envío editable directamente en la tarjeta */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "8px",
+                padding: "5px 8px",
+                borderRadius: "8px",
+                background: "#FFFFFF",
+                border: "1px solid #E2DDD4",
+              }}
+            >
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  fontSize: "0.7rem",
+                  fontWeight: 700,
+                  color: "#3A3530",
+                }}
+              >
+                <DollarSign size={12} color="#2F4737" />
+                <span>Valor envío:</span>
+              </span>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                <input
+                  type="number"
+                  step="0.50"
+                  min="0"
+                  value={
+                    typeof u.tarifaEnvioUsd === "number" && Number.isFinite(u.tarifaEnvioUsd)
+                      ? u.tarifaEnvioUsd
+                      : ""
+                  }
+                  onChange={(e) => actualizarTarifaInline(u.id, e.target.value)}
+                  placeholder="Auto GPS"
+                  aria-label={`Valor de envío para ${u.nombre}`}
+                  style={{
+                    width: "84px",
+                    padding: "3px 7px",
+                    borderRadius: "6px",
+                    border: "1px solid #D5CFC4",
+                    fontSize: "0.74rem",
+                    fontWeight: 700,
+                    color: "#221E1B",
+                    background: "#FAF9F6",
+                    textAlign: "right",
+                  }}
+                />
+                <span
+                  style={{
+                    fontSize: "0.65rem",
+                    fontWeight: 700,
+                    padding: "2px 6px",
+                    borderRadius: "999px",
+                    background:
+                      typeof u.tarifaEnvioUsd === "number"
+                        ? u.tarifaEnvioUsd === 0
+                          ? "#DCFCE7"
+                          : "#FEF3C7"
+                        : "#F3F4F6",
+                    color:
+                      typeof u.tarifaEnvioUsd === "number"
+                        ? u.tarifaEnvioUsd === 0
+                          ? "#166534"
+                          : "#92400E"
+                        : "#57524C",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {typeof u.tarifaEnvioUsd === "number"
+                    ? u.tarifaEnvioUsd === 0
+                      ? "Gratis"
+                      : `$${u.tarifaEnvioUsd.toFixed(2)}`
+                    : "Auto GPS"}
+                </span>
+              </div>
+            </div>
 
             <div
               style={{

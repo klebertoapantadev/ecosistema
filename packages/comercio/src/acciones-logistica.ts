@@ -158,6 +158,7 @@ const esquemaConfigLogistica = z.object({
         urlMaps: z.string().default(""),
         latitud: z.number().min(-90).max(90),
         longitud: z.number().min(-180).max(180),
+        tarifaEnvioUsd: z.number().min(0).max(200).nullable().optional(),
         activo: z.boolean().default(true),
       })
     )
@@ -881,6 +882,22 @@ export async function cotizarEnvioDesdeEntradaAction(
   }
 
   const destino = { lat: Number(lat), lng: Number(lng) };
+
+  // Si llegaron coordenadas directas (ej. desde selector del chat o pin GPS), verificar si corresponden a una funeraria del catálogo (~45m)
+  if (!ubicacionFrecuenteDetectada && Array.isArray(config.ubicacionesFrecuentes)) {
+    const cercana = config.ubicacionesFrecuentes.find(
+      (u) =>
+        u.activo !== false &&
+        Math.abs(u.latitud - destino.lat) < 0.0004 &&
+        Math.abs(u.longitud - destino.lng) < 0.0004
+    );
+    if (cercana) {
+      ubicacionFrecuenteDetectada = cercana;
+      nombreLugarPista = cercana.nombre;
+      direccionDetectada = [cercana.nombre, cercana.direccion].filter(Boolean).join(", ");
+    }
+  }
+
   const [ruta, detalleGeo] = await Promise.all([
     calcularRutaVialOsrm(
       { lat: config.origenLat, lng: config.origenLng },
@@ -911,7 +928,7 @@ export async function cotizarEnvioDesdeEntradaAction(
 
   const direccionFinal = detalleGeo?.resumenDireccion || direccionDetectada;
 
-  const cotizacion = cotizarEnvioDomicilio({
+  let cotizacion = cotizarEnvioDomicilio({
     config,
     destino,
     distanciaVialKm: ruta.distanciaKm,
@@ -923,6 +940,35 @@ export async function cotizarEnvioDesdeEntradaAction(
     retiroEnLocal: false,
     clienteRegistrado: registradoResuelto,
   });
+
+  // Si la funeraria/ubicación frecuente tiene tarifa fija configurada en el catálogo, aplicarla directamente
+  if (
+    ubicacionFrecuenteDetectada &&
+    typeof ubicacionFrecuenteDetectada.tarifaEnvioUsd === "number" &&
+    Number.isFinite(ubicacionFrecuenteDetectada.tarifaEnvioUsd) &&
+    ubicacionFrecuenteDetectada.tarifaEnvioUsd >= 0
+  ) {
+    const tarifaFija = Math.round(ubicacionFrecuenteDetectada.tarifaEnvioUsd * 100) / 100;
+    const recargoProd = Math.max(0, Number(entrada.recargoLogisticoProducto ?? 0));
+    const totalFijo = Math.round((tarifaFija + recargoProd) * 100) / 100;
+    cotizacion = {
+      ...cotizacion,
+      dentroCobertura: true,
+      reglaAplicada: tarifaFija === 0 ? "ZONA_GRATIS" : "ZONA_TARIFA_FIJA",
+      costoBaseEnvio: tarifaFija,
+      recargoProducto: recargoProd,
+      costoTotalEnvio: totalFijo,
+      etiquetaResumen:
+        totalFijo === 0
+          ? `Envío gratis (${ubicacionFrecuenteDetectada.nombre})`
+          : `Envío fijo ${ubicacionFrecuenteDetectada.nombre}`,
+      formulaDetalle: `Tarifa catálogo funeraria (${ubicacionFrecuenteDetectada.nombre}): $${tarifaFija.toFixed(
+        2
+      )} USD${recargoProd > 0 ? ` + $${recargoProd.toFixed(2)} recargo` : ""} [dist. interna ${ruta.distanciaKm.toFixed(
+        1
+      )} km].`,
+    };
+  }
 
   return {
     ok: true,
