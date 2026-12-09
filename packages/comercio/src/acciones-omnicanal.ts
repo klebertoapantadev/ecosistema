@@ -3367,6 +3367,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             .from("agc_mensaje")
             .select("msg_id", { count: "exact", head: true })
             .eq("msg_conversacion_id", rec.conversacionId)
+            .is("msg_eliminado_en", null)
             .in("msg_origen", ["CLIENTE", "BOT_ARIA", "ASESORA_HUMANA"]);
           if (typeof totalMsgsConv === "number" && totalMsgsConv <= 1) {
             const ahoraEc = new Date();

@@ -646,6 +646,8 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     expect(rManana).toContain("Hora Ecuador 10:00");
     expect(rManana).toContain("09:00 - 13:00, 13:00 - 17:00, 17:00 - 20:00");
     expect(rManana).toContain("BOTONES SIN DUPLICAR TEXTO");
+    expect(rManana).toContain("SOLO necesitas 4 datos");
+    expect(rManana).toContain("tarjeta-ejemplo/condolencias");
 
     // 14:30 EC = 19:30 UTC -> NO ofrecer 09:00 - 13:00 para hoy
     const rTarde = construirReglasHorariosYBotonesParaAria(
@@ -676,6 +678,7 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
       "web"
     );
     expect(rWeb).toContain("CORTE 17:00 ALCANZADO");
-    expect(rWeb.length).toBeLessThan(380);
+    expect(rWeb).toContain("producto, fecha, hora y dirección");
+    expect(rWeb.length).toBeLessThan(420);
   });
 });

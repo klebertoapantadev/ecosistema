@@ -100,6 +100,8 @@ import { obtenerConfiguracionTiendaCheckoutAction } from "../acciones-tienda-che
 import {
   construirMensajeConfianzaChat,
   construirMensajeDatosPagoChat,
+  construirMensajeTarjetaCondolenciasChat,
+  construirMensajeTarjetaDedicatoriaChat,
   crearConfiguracionTiendaCheckoutPorDefecto,
   detectarSolicitudPagoTarjetaEnMensaje,
   parsearComandoChatPago,
@@ -2218,6 +2220,22 @@ export function ConsolaVentasOmnicanal({
           "Envía el enlace directo a los testimonios verificados y entregas reales de clientes.",
         aliases: ["/confianza", "/testimonios", "/clientes", "/resenas", "/reseñas"],
       },
+      {
+        clave: "TARJETA_DEDICATORIA" as const,
+        atajo: "/TarjetaDedicatoria",
+        titulo: "Ejemplo Animado · Tarjeta Dedicatoria",
+        descripcion:
+          "Explica que va impresa (datos tras el pago) y envía el link animado de muestra.",
+        aliases: ["/tarjetadedicatoria", "/tarjetatedicatoria", "/dedicatoria", "/tarjeta"],
+      },
+      {
+        clave: "TARJETA_CONDOLENCIAS" as const,
+        atajo: "/TarjetaCondolencias",
+        titulo: "Ejemplo Animado · Tarjeta Condolencias",
+        descripcion:
+          "Muestra nuestra tarjeta preimpresa «Nuestras sentidas condolencias» (datos tras el pago).",
+        aliases: ["/tarjetacondolencias", "/condolencias"],
+      },
     ];
     if (!comandoSolo || comandoSolo === "/") return catalogoHerramientas;
     return catalogoHerramientas.filter(
@@ -2345,7 +2363,31 @@ export function ConsolaVentasOmnicanal({
     setTimeout(() => textareaCompositorRef.current?.focus(), 60);
   };
 
-  const handleSeleccionarHerramientaCobro = (clave: "LINK_PAGO" | "DATOS_PAGO" | "CONFIANZA") => {
+  const aplicarComandoTarjetaEjemplo = (tipo: "dedicatoria" | "condolencias") => {
+    if (!conversacionActiva) return;
+    setMostrarMenuRespuestas(false);
+    setMostrarMenuAdjuntar(false);
+    setModoNotaInterna(false);
+    setErrorMsg(null);
+    const origenActual =
+      typeof window !== "undefined" &&
+      window.location?.origin &&
+      !/localhost|127\.0\.0\.1/i.test(window.location.origin)
+        ? window.location.origin
+        : null;
+    const msg =
+      tipo === "condolencias"
+        ? construirMensajeTarjetaCondolenciasChat(negNorm, { urlBase: origenActual })
+        : construirMensajeTarjetaDedicatoriaChat(negNorm, { urlBase: origenActual });
+    setTextoRespuesta(msg);
+    setRespuestaSeleccionadaId(null);
+    setQrDeunaSugeridoUrl(null);
+    setTimeout(() => textareaCompositorRef.current?.focus(), 60);
+  };
+
+  const handleSeleccionarHerramientaCobro = (
+    clave: "LINK_PAGO" | "DATOS_PAGO" | "CONFIANZA" | "TARJETA_DEDICATORIA" | "TARJETA_CONDOLENCIAS"
+  ) => {
     if (clave === "LINK_PAGO") {
       const parsed = parsearComandoChatPago(textoRespuesta.trim());
       abrirModalLinkPago(parsed?.tipo === "LINK_PAGO" ? parsed.montoExplicito : null);
@@ -2353,6 +2395,14 @@ export function ConsolaVentasOmnicanal({
     }
     if (clave === "CONFIANZA") {
       aplicarComandoConfianza();
+      return;
+    }
+    if (clave === "TARJETA_DEDICATORIA") {
+      aplicarComandoTarjetaEjemplo("dedicatoria");
+      return;
+    }
+    if (clave === "TARJETA_CONDOLENCIAS") {
+      aplicarComandoTarjetaEjemplo("condolencias");
       return;
     }
     void aplicarComandoDatosPago();
@@ -2493,6 +2543,14 @@ export function ConsolaVentasOmnicanal({
       }
       if (cmdPago?.tipo === "CONFIANZA") {
         aplicarComandoConfianza();
+        return;
+      }
+      if (cmdPago?.tipo === "TARJETA_DEDICATORIA") {
+        aplicarComandoTarjetaEjemplo("dedicatoria");
+        return;
+      }
+      if (cmdPago?.tipo === "TARJETA_CONDOLENCIAS") {
+        aplicarComandoTarjetaEjemplo("condolencias");
         return;
       }
     }
@@ -9198,6 +9256,30 @@ export function ConsolaVentasOmnicanal({
                               visible: true,
                               onAccion: () => {
                                 aplicarComandoConfianza();
+                              },
+                            },
+                            {
+                              clave: "tarjeta_dedicatoria",
+                              etiqueta: "Ej. Tarjeta",
+                              titulo:
+                                "Insertar /TarjetaDedicatoria con el enlace animado de muestra",
+                              esPeligro: false,
+                              icono: <FileText size={20} color="#2F4737" />,
+                              visible: true,
+                              onAccion: () => {
+                                aplicarComandoTarjetaEjemplo("dedicatoria");
+                              },
+                            },
+                            {
+                              clave: "tarjeta_condolencias",
+                              etiqueta: "Ej. Pésame",
+                              titulo:
+                                "Insertar /TarjetaCondolencias con muestra preimpresa «Nuestras sentidas condolencias»",
+                              esPeligro: false,
+                              icono: <Shield size={20} color="#4B4742" />,
+                              visible: true,
+                              onAccion: () => {
+                                aplicarComandoTarjetaEjemplo("condolencias");
                               },
                             },
                             {

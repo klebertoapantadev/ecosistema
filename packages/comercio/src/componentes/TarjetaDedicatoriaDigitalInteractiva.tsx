@@ -78,6 +78,10 @@ function ContenidoInteriorTarjeta({
 }) {
   const wMm = esCondolencias ? 168 : 113;
   const firmaVisible = disenoNorm.mostrarFirma && esFirmaVisibleValida(remitente);
+  const textoDedicatoriaNorm = (dedicatoria || "").trim().toLowerCase();
+  const yaIncluyeSentidasCondolencias = textoDedicatoriaNorm.startsWith(
+    "nuestras sentidas condolencias"
+  );
 
   return (
     <div
@@ -85,112 +89,107 @@ function ContenidoInteriorTarjeta({
         position: "relative",
         width: "100%",
         height: "100%",
-        backgroundColor: esCondolencias ? "var(--cf-f7f6f2, #F7F6F2)" : "var(--cf-e8e3d9, #E8E3D9)",
+        backgroundColor: esCondolencias ? "#F3EFE6" : "var(--cf-e8e3d9, #E8E3D9)",
         backgroundImage: esCondolencias
-          ? `${TEXTURA_PAPEL_KRAFT_SVG}, linear-gradient(180deg, rgba(255,255,255,0.45) 0%, var(--cf-e4e2dc-a220, rgba(228,226,220,0.22)) 100%)`
+          ? `${TEXTURA_PAPEL_KRAFT_SVG}, radial-gradient(ellipse at center, rgba(255,255,255,0.42) 0%, rgba(223,216,202,0.28) 100%)`
           : `${TEXTURA_PAPEL_KRAFT_SVG}, radial-gradient(ellipse at center, rgba(255,255,255,0.34), var(--cf-b4aa9a-a140, rgba(180,170,154,0.14)) 100%)`,
         overflow: "hidden",
         boxSizing: "border-box",
       }}
     >
-      {/* Diseño sobrio y solemne exclusivo para Condolencias: doble filete fino y detalle lineal monocromático */}
+      {/* Diseño fiel a la cartulina real preimpresa de Condolencias Tinkay: hojas de olivo/eucalipto arriba derecha y abajo izquierda + "Nuestras sentidas condolencias" */}
       {esCondolencias && (
         <>
           <div
             aria-hidden="true"
             style={{
               position: "absolute",
-              inset: "4.6%",
-              border: "1px solid var(--cb-3f3f46-a240, rgba(63, 63, 70, 0.24))",
+              inset: "3.5%",
+              border: "1px solid rgba(92, 88, 78, 0.14)",
               pointerEvents: "none",
               zIndex: 3,
             }}
           />
-          <div
-            aria-hidden="true"
-            style={{
-              position: "absolute",
-              inset: "6.4%",
-              border: "1px solid var(--cb-3f3f46-a090, rgba(63, 63, 70, 0.09))",
-              pointerEvents: "none",
-              zIndex: 3,
-            }}
-          />
+          {/* Ramo botánico superior derecho */}
           <svg
             aria-hidden="true"
-            viewBox="0 0 64 64"
+            viewBox="0 0 120 120"
             fill="none"
             style={{
               position: "absolute",
-              top: "7.5%",
-              left: "5.5%",
-              width: "44px",
-              height: "44px",
-              opacity: 0.26,
+              top: 0,
+              right: 0,
+              width: "22%",
+              height: "auto",
+              opacity: 0.42,
               pointerEvents: "none",
               zIndex: 4,
             }}
           >
             <path
-              d="M8 54 C14 34, 28 18, 54 10"
-              stroke="#3F3F46"
-              strokeWidth="1.2"
+              d="M116 4 C92 14, 72 28, 42 52"
+              stroke="#6B705C"
+              strokeWidth="1.4"
               strokeLinecap="round"
             />
-            <path
-              d="M22 33 C17 24, 21 15, 29 18 C27 25, 24 29, 22 33 Z"
-              stroke="#3F3F46"
-              strokeWidth="1.1"
-            />
-            <path
-              d="M34 22 C35 13, 44 10, 48 16 C42 20, 38 22, 34 22 Z"
-              stroke="#3F3F46"
-              strokeWidth="1.1"
-            />
-            <path
-              d="M15 44 C22 41, 29 44, 28 51 C21 50, 17 47, 15 44 Z"
-              stroke="#3F3F46"
-              strokeWidth="1.1"
-            />
+            <path d="M118 22 C96 28, 78 36, 56 44" stroke="#6B705C" strokeWidth="1.1" />
+            <ellipse cx="78" cy="18" rx="14" ry="5.5" transform="rotate(-22 78 18)" fill="#9AA08B" fillOpacity="0.52" />
+            <ellipse cx="95" cy="30" rx="13" ry="5" transform="rotate(14 95 30)" fill="#8B917B" fillOpacity="0.48" />
+            <ellipse cx="62" cy="34" rx="12" ry="4.8" transform="rotate(-35 62 34)" fill="#A5AB96" fillOpacity="0.55" />
+            <circle cx="84" cy="42" r="4.5" fill="#7D826E" fillOpacity="0.46" />
+            <circle cx="71" cy="48" r="3.4" fill="#9AA08B" fillOpacity="0.46" />
           </svg>
+          {/* Ramo botánico inferior izquierdo */}
           <svg
             aria-hidden="true"
-            viewBox="0 0 64 64"
+            viewBox="0 0 120 120"
             fill="none"
             style={{
               position: "absolute",
-              bottom: "7.5%",
-              right: "5.5%",
-              width: "44px",
-              height: "44px",
-              opacity: 0.26,
+              bottom: 0,
+              left: 0,
+              width: "22%",
+              height: "auto",
+              opacity: 0.42,
               transform: "rotate(180deg)",
               pointerEvents: "none",
               zIndex: 4,
             }}
           >
             <path
-              d="M8 54 C14 34, 28 18, 54 10"
-              stroke="#3F3F46"
-              strokeWidth="1.2"
+              d="M116 4 C92 14, 72 28, 42 52"
+              stroke="#6B705C"
+              strokeWidth="1.4"
               strokeLinecap="round"
             />
-            <path
-              d="M22 33 C17 24, 21 15, 29 18 C27 25, 24 29, 22 33 Z"
-              stroke="#3F3F46"
-              strokeWidth="1.1"
-            />
-            <path
-              d="M34 22 C35 13, 44 10, 48 16 C42 20, 38 22, 34 22 Z"
-              stroke="#3F3F46"
-              strokeWidth="1.1"
-            />
-            <path
-              d="M15 44 C22 41, 29 44, 28 51 C21 50, 17 47, 15 44 Z"
-              stroke="#3F3F46"
-              strokeWidth="1.1"
-            />
+            <path d="M118 22 C96 28, 78 36, 56 44" stroke="#6B705C" strokeWidth="1.1" />
+            <ellipse cx="78" cy="18" rx="14" ry="5.5" transform="rotate(-22 78 18)" fill="#9AA08B" fillOpacity="0.52" />
+            <ellipse cx="95" cy="30" rx="13" ry="5" transform="rotate(14 95 30)" fill="#8B917B" fillOpacity="0.48" />
+            <ellipse cx="62" cy="34" rx="12" ry="4.8" transform="rotate(-35 62 34)" fill="#A5AB96" fillOpacity="0.55" />
+            <circle cx="84" cy="42" r="4.5" fill="#7D826E" fillOpacity="0.46" />
+            <circle cx="71" cy="48" r="3.4" fill="#9AA08B" fillOpacity="0.46" />
           </svg>
+          {!yaIncluyeSentidasCondolencias && (
+            <div
+              style={{
+                position: "absolute",
+                top: "12%",
+                left: "12%",
+                right: "12%",
+                textAlign: "center",
+                fontFamily: "'Playfair Display', Georgia, 'Times New Roman', serif",
+                fontStyle: "italic",
+                fontSize: `${Math.max(15, 16.5 * escalaFuente)}px`,
+                fontWeight: 600,
+                letterSpacing: "0.02em",
+                color: "#4B4742",
+                pointerEvents: "none",
+                zIndex: 6,
+              }}
+            >
+              Nuestras sentidas condolencias
+            </div>
+          )}
         </>
       )}
 
@@ -313,12 +312,12 @@ export function TarjetaDedicatoriaDigitalInteractiva({
   const esAudioDirecto = Boolean(musicaActivaUrl && !youtubeId);
   const tieneCancion = Boolean(!esCondolencias && (youtubeId || esAudioDirecto));
 
-  // En Dedicatoria (díptico real), inicia doblada con un giro ceremonial de entrada (-360° -> 0°)
-  // antes de pedir clic para abrir; en Condolencias (tarjeta plana sin doblez), se muestra abierta directamente.
-  const [abierta, setAbierta] = useState<boolean>(esCondolencias);
-  const [anguloY, setAnguloY] = useState<number>(esCondolencias ? 0 : -360);
-  const [entradaGirando, setEntradaGirando] = useState<boolean>(!esCondolencias);
-  const [entradaCompleta, setEntradaCompleta] = useState<boolean>(esCondolencias);
+  // En Dedicatoria (díptico real), inicia doblada con giro ceremonial (-360° -> 0°) antes de abrir.
+  // En Condolencias (tarjeta plana sin doblez), inicia con giro suave (-24° -> 0°) y permite girar 360° / voltear al reverso.
+  const [abierta, setAbierta] = useState<boolean>(false);
+  const [anguloY, setAnguloY] = useState<number>(esCondolencias ? -24 : -360);
+  const [entradaGirando, setEntradaGirando] = useState<boolean>(true);
+  const [entradaCompleta, setEntradaCompleta] = useState<boolean>(false);
   const [arrastrando360, setArrastrando360] = useState<boolean>(false);
   const [reproduciendo, setReproduciendo] = useState<boolean>(false);
   const [silenciado, setSilenciado] = useState<boolean>(false);
@@ -339,18 +338,20 @@ export function TarjetaDedicatoriaDigitalInteractiva({
   const esMargaritas = negNorm.includes("margarita");
   const nombreMarca = esMargaritas ? "Margaritas Floristería" : "Tinkay Flores y Eventos";
   const anguloNorm = ((anguloY % 360) + 360) % 360;
-  const mostrandoReverso = !abierta && anguloNorm > 90 && anguloNorm < 270;
+  const mostrandoReverso = (!abierta || esCondolencias) && anguloNorm > 90 && anguloNorm < 270;
 
-  // Efecto de entrada girando automáticamente al abrir el enlace antes de pedir clic para abrir
+  // Efecto de entrada girando automáticamente al abrir el enlace
   useEffect(() => {
-    if (esCondolencias) return;
     const tInicio = setTimeout(() => {
       setAnguloY(0);
     }, 120);
-    const tFin = setTimeout(() => {
-      setEntradaGirando(false);
-      setEntradaCompleta(true);
-    }, 3150);
+    const tFin = setTimeout(
+      () => {
+        setEntradaGirando(false);
+        setEntradaCompleta(true);
+      },
+      esCondolencias ? 1350 : 3150
+    );
     return () => {
       clearTimeout(tInicio);
       clearTimeout(tFin);
@@ -510,7 +511,7 @@ export function TarjetaDedicatoriaDigitalInteractiva({
   };
 
   const handlePointerDownTarjeta = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (abierta || esCondolencias) return;
+    if (!esCondolencias && abierta) return;
     if (e.button !== 0 && e.pointerType === "mouse") return;
     setEntradaGirando(false);
     setEntradaCompleta(true);
@@ -520,7 +521,7 @@ export function TarjetaDedicatoriaDigitalInteractiva({
   };
 
   const handlePointerMoveTarjeta = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (dragStartXRef.current === null || abierta) return;
+    if (dragStartXRef.current === null || (!esCondolencias && abierta)) return;
     const dx = e.clientX - dragStartXRef.current;
     if (Math.abs(dx) > 8) {
       arrastroRecienteRef.current = true;
@@ -658,7 +659,7 @@ export function TarjetaDedicatoriaDigitalInteractiva({
       )}
 
       {esCondolencias ? (
-        /* TARJETA PLANA DE CONDOLENCIAS (HORIZONTAL 16,8 × 11,3 cm, SIN DOBLEZ) */
+        /* TARJETA PLANA DE CONDOLENCIAS CON ANIMACIÓN 3D (FRENTE + REVERSO TINKAY) */
         <div
           style={{
             maxWidth: "560px",
@@ -672,31 +673,189 @@ export function TarjetaDedicatoriaDigitalInteractiva({
           <div
             style={{
               width: "100%",
-              aspectRatio: "168 / 113",
-              borderRadius: "6px",
-              boxShadow: "0 24px 52px -14px rgba(0, 0, 0, 0.78)",
-              overflow: "hidden",
-              border: "1px solid var(--cb-ffffff-a120, rgba(255,255,255,0.12))",
+              perspective: "1600px",
+              display: "flex",
+              justifyContent: "center",
             }}
           >
-            <ContenidoInteriorTarjeta
-              esCondolencias={true}
-              disenoNorm={disenoNorm}
-              dedicatoria={datosIniciales.dedicatoria}
-              remitente={datosIniciales.remitente}
-              escalaFuente={1.18}
-            />
+            <div
+              onClick={() => {
+                if (arrastroRecienteRef.current) return;
+                setEntradaGirando(false);
+                setEntradaCompleta(true);
+                setAnguloY((prev) => (Math.round(prev / 180) % 2 === 0 ? 180 : 0));
+              }}
+              onPointerDown={handlePointerDownTarjeta}
+              onPointerMove={handlePointerMoveTarjeta}
+              onPointerUp={handlePointerEndTarjeta}
+              onPointerCancel={handlePointerEndTarjeta}
+              onPointerLeave={handlePointerEndTarjeta}
+              role="button"
+              tabIndex={0}
+              aria-label={mostrandoReverso ? "Ver frente de la tarjeta" : "Girar tarjeta para ver reverso"}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setEntradaGirando(false);
+                  setAnguloY((prev) => (Math.round(prev / 180) % 2 === 0 ? 180 : 0));
+                }
+              }}
+              style={{
+                width: "100%",
+                aspectRatio: "168 / 113",
+                position: "relative",
+                transformStyle: "preserve-3d",
+                transform: `rotateY(${anguloY}deg)`,
+                transition: arrastrando360
+                  ? "none"
+                  : entradaGirando
+                    ? "transform 1.25s cubic-bezier(0.22, 0.85, 0.3, 1)"
+                    : "transform 1.1s cubic-bezier(0.25, 0.9, 0.3, 1)",
+                cursor: arrastrando360 ? "grabbing" : "pointer",
+                touchAction: "pan-y",
+                userSelect: "none",
+              }}
+            >
+              {/* Cara frontal (Hojas botánicas + "Nuestras sentidas condolencias" + dedicatoria) */}
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  borderRadius: "8px",
+                  overflow: "hidden",
+                  backfaceVisibility: "hidden",
+                  WebkitBackfaceVisibility: "hidden",
+                  boxShadow: "0 24px 52px -14px rgba(0, 0, 0, 0.78)",
+                  border: "1px solid rgba(255, 255, 255, 0.14)",
+                }}
+              >
+                <ContenidoInteriorTarjeta
+                  esCondolencias={true}
+                  disenoNorm={disenoNorm}
+                  dedicatoria={datosIniciales.dedicatoria}
+                  remitente={datosIniciales.remitente}
+                  escalaFuente={1.15}
+                />
+              </div>
+
+              {/* Cara posterior (Reverso real preimpreso: logo Tinkay + WhatsApp) */}
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  borderRadius: "8px",
+                  overflow: "hidden",
+                  transform: "rotateY(180deg) translateZ(1px)",
+                  backfaceVisibility: "hidden",
+                  WebkitBackfaceVisibility: "hidden",
+                  backgroundColor: "#F1EDE3",
+                  backgroundImage: `${TEXTURA_PAPEL_KRAFT_SVG}, linear-gradient(160deg, rgba(255,255,255,0.34) 0%, rgba(214,207,192,0.22) 100%)`,
+                  boxShadow: "0 24px 52px -14px rgba(0, 0, 0, 0.78)",
+                  border: "1px solid rgba(168, 160, 146, 0.55)",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "flex-end",
+                  padding: "20px 24px 12%",
+                  boxSizing: "border-box",
+                  gap: "10px",
+                  color: "#3F3B36",
+                }}
+              >
+                {!esMargaritas ? (
+                  <div
+                    style={{
+                      width: "46%",
+                      maxWidth: "185px",
+                      aspectRatio: "16 / 8.5",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <img
+                      src="/img/logo/tinkay-logo.jpg"
+                      alt="Tinkay Flores y Eventos"
+                      draggable={false}
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        objectFit: "contain",
+                        mixBlendMode: "multiply",
+                        filter: "contrast(1.25) brightness(1.03)",
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      fontFamily: "'Playfair Display', Georgia, serif",
+                      fontSize: "1.6rem",
+                      fontWeight: 700,
+                      letterSpacing: "0.04em",
+                    }}
+                  >
+                    Margaritas
+                  </div>
+                )}
+                <div
+                  style={{
+                    fontSize: "0.78rem",
+                    letterSpacing: "0.14em",
+                    fontWeight: 600,
+                    color: "#4B4742",
+                  }}
+                >
+                  099 144 4515 / 099 292 2343
+                </div>
+              </div>
+            </div>
           </div>
-          <span
+
+          <div
             style={{
-              fontSize: "0.68rem",
-              color: "rgba(228, 228, 231, 0.42)",
-              letterSpacing: "0.14em",
-              textTransform: "uppercase",
+              display: "flex",
+              alignItems: "center",
+              gap: "12px",
+              flexWrap: "wrap",
+              justifyContent: "center",
             }}
           >
-            {nombreMarca}
-          </span>
+            <button
+              type="button"
+              onClick={() => {
+                setEntradaGirando(false);
+                setAnguloY((prev) => (Math.round(prev / 180) % 2 === 0 ? 180 : 0));
+              }}
+              style={{
+                border: "1px solid rgba(255,255,255,0.22)",
+                background: "rgba(255,255,255,0.08)",
+                color: "rgba(255,255,255,0.88)",
+                padding: "6px 14px",
+                borderRadius: "999px",
+                fontSize: "0.74rem",
+                fontWeight: 600,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+              }}
+            >
+              <RotateCcw size={12} />
+              <span>{mostrandoReverso ? "Ver frente de la tarjeta" : "Girar tarjeta (ver reverso)"}</span>
+            </button>
+            <span
+              style={{
+                fontSize: "0.68rem",
+                color: "rgba(228, 228, 231, 0.45)",
+                letterSpacing: "0.14em",
+                textTransform: "uppercase",
+              }}
+            >
+              {nombreMarca}
+            </span>
+          </div>
+
           {accionesInferiores && (
             <div style={{ width: "100%", display: "flex", justifyContent: "center", marginTop: "4px" }}>
               {accionesInferiores}

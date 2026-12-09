@@ -361,14 +361,15 @@ export function construirReglasHorariosYBotonesParaAria(
         : hora < 17
           ? "HOY normal hasta 17:00 (solo 13:00-17:00 y 17:00-20:00; NO 09:00-13:00). Condolencias hasta 20:00."
           : hora < 20
-            ? "CORTE 17:00 ALCANZADO: NO recibir regulares HOY (agendar mañana). EXCEPCIÓN CONDOLENCIAS: solo stock disponible HOY hasta 20:00."
+            ? "CORTE 17:00 ALCANZADO: NO recibir regulares HOY (agendar mañana). EXCEPCIÓN CONDOLENCIAS: solo stock listo HOY hasta 20:00."
             : "ENTREGAS HOY CERRADAS (límite 20:00). Agendar mañana desde 09:00.";
-    return `[HORARIO TINKAY Quito ${horaTexto} | Tienda 09:00-18:00 | Corte mismo día 17:00 | ${estadoCorto}]`;
+    return `[HORARIO TINKAY Quito ${horaTexto} | Tienda 09:00-18:00 | Corte 17:00 | ${estadoCorto} Para cobrar pedir solo producto, fecha, hora y dirección; no ofrecer extras antes ni pedir tarjeta antes del pago.]`;
   }
 
   return (
     `[HORARIO Y CORTE TINKAY (Hora Ecuador ${horaTexto}): La tienda abre de 09:00 a 18:00. Recibimos pedidos regulares para el mismo día solo hasta las 17:00. Excepción: arreglos de condolencias siempre tienen stock listo y se pueden ofrecer solo los disponibles para entrega hasta las 20:00. ${estadoHoy}]\n` +
-    `[BOTONES SIN DUPLICAR TEXTO: Cuando uses [BOTONES: ...], pon el texto exacto de cada opción directamente en el botón (máx. 20 caracteres, ej. "[BOTONES: 09:00 - 13:00 | 13:00 - 17:00 | 17:00 - 20:00]") y NO repitas la lista ("Puede elegir: A)... B)... C)...") en el texto del mensaje.]`
+    `[BOTONES SIN DUPLICAR TEXTO: Cuando uses [BOTONES: ...], pon el texto exacto de cada opción directamente en el botón (máx. 20 caracteres, ej. "[BOTONES: 09:00 - 13:00 | 13:00 - 17:00 | 17:00 - 20:00]") y NO repitas la lista ("Puede elegir: A)... B)... C)...") en el texto del mensaje.]\n` +
+    `[FLUJO DE CIERRE Y PAGO: 1) Para concretar la venta y pedir el pago SOLO necesitas 4 datos: producto elegido, fecha (cuándo), hora/rango y dirección de entrega. En cuanto tengas esos 4 datos, SOLICITA EL PAGO DE INMEDIATO (transferencia o tarjeta) sin pedir nada más antes de cobrar. 2) HASTA tener seleccionado el producto y coordinado el lugar, fecha y hora de entrega, NO ofrezcas ningún extra (ni cinta membretada, globos ni chocolates). 3) Los datos de la tarjeta de dedicatoria, cinta o nombre del fallecido se recolectan POSTERIOR al pago. Si el cliente pregunta antes por la tarjeta, dile que va impresa con el mensaje de su preferencia (y recolectamos el texto luego del pago) y compártele el link animado de ejemplo según corresponda: https://www.tinkay.net/tarjeta-ejemplo/dedicatoria o https://www.tinkay.net/tarjeta-ejemplo/condolencias.]`
   );
 }
 

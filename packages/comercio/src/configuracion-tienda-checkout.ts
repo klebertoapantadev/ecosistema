@@ -363,7 +363,9 @@ export function construirMensajeDatosPagoChat(
 export type ComandoChatPagoDetectado =
   | { tipo: "LINK_PAGO"; montoExplicito: number | null }
   | { tipo: "DATOS_PAGO" }
-  | { tipo: "CONFIANZA" };
+  | { tipo: "CONFIANZA" }
+  | { tipo: "TARJETA_DEDICATORIA" }
+  | { tipo: "TARJETA_CONDOLENCIAS" };
 
 /**
  * Construye un mensaje listo para enviar al cliente (comando `/Confianza`) con el enlace
@@ -449,7 +451,66 @@ export function parsearComandoChatPago(texto: string): ComandoChatPagoDetectado 
     return { tipo: "CONFIANZA" };
   }
 
+  if (/^\/tarjeta(?:dedicatoria|tedicatoria)$/i.test(limpio)) {
+    return { tipo: "TARJETA_DEDICATORIA" };
+  }
+
+  if (/^\/tarjetacondolencias$/i.test(limpio)) {
+    return { tipo: "TARJETA_CONDOLENCIAS" };
+  }
+
   return null;
+}
+
+/**
+ * Construye el mensaje rápido `/TarjetaDedicatoria` (y alias `/TarjetaTedicatoria`)
+ * explicando que la tarjeta va impresa con el mensaje de preferencia (datos tras el pago)
+ * y compartiendo la vista interactiva animada.
+ */
+export function construirMensajeTarjetaDedicatoriaChat(
+  negocio: string,
+  opciones?: { urlBase?: string | null }
+): string {
+  const neg = (negocio || "tinkay").trim().toLowerCase();
+  const basePorDefecto: Record<string, string> = {
+    tinkay: "https://www.tinkay.net",
+    margaritas: "https://margaritas-web.vercel.app",
+    fastfix: "https://fastfix-web.vercel.app",
+    tranqi: "https://tranqi-web.vercel.app",
+  };
+  const base = (opciones?.urlBase?.trim() || basePorDefecto[neg] || "https://www.tinkay.net").replace(
+    /\/+$/,
+    ""
+  );
+  return [
+    "💌 Tu arreglo incluye nuestra tarjeta impresa con el mensaje de tu preferencia (los datos de la dedicatoria los recolectamos con calma luego del pago).",
+    `✨ Mira aquí cómo luce el diseño animado de nuestra tarjeta: ${base}/tarjeta-ejemplo/dedicatoria`,
+  ].join("\n\n");
+}
+
+/**
+ * Construye el mensaje rápido `/TarjetaCondolencias` con referencia a nuestras tarjetas
+ * preimpresas ("Nuestras sentidas condolencias") y la vista animada interactiva.
+ */
+export function construirMensajeTarjetaCondolenciasChat(
+  negocio: string,
+  opciones?: { urlBase?: string | null }
+): string {
+  const neg = (negocio || "tinkay").trim().toLowerCase();
+  const basePorDefecto: Record<string, string> = {
+    tinkay: "https://www.tinkay.net",
+    margaritas: "https://margaritas-web.vercel.app",
+    fastfix: "https://fastfix-web.vercel.app",
+    tranqi: "https://tranqi-web.vercel.app",
+  };
+  const base = (opciones?.urlBase?.trim() || basePorDefecto[neg] || "https://www.tinkay.net").replace(
+    /\/+$/,
+    ""
+  );
+  return [
+    '🕊️ Nuestros arreglos incluyen nuestra tarjeta preimpresa con el encabezado "Nuestras sentidas condolencias" y el mensaje de su preferencia (recolectamos el texto y firma luego del pago).',
+    `Puede ver cómo luce nuestra tarjeta de condolencias aquí: ${base}/tarjeta-ejemplo/condolencias`,
+  ].join("\n\n");
 }
 
 /**

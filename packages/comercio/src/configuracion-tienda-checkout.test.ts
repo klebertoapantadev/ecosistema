@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   construirMensajeConfianzaChat,
   construirMensajeDatosPagoChat,
+  construirMensajeTarjetaCondolenciasChat,
+  construirMensajeTarjetaDedicatoriaChat,
   construirUrlWhatsappTienda,
   crearConfiguracionTiendaCheckoutPorDefecto,
   detectarSolicitudPagoTarjetaEnMensaje,
@@ -117,6 +119,24 @@ describe("configuracion-tienda-checkout", () => {
       tipo: "LINK_PAGO",
       montoExplicito: null,
     });
+    expect(parsearComandoChatPago("/TarjetaDedicatoria")).toEqual({
+      tipo: "TARJETA_DEDICATORIA",
+    });
+    expect(parsearComandoChatPago("/TarjetaTedicatoria")).toEqual({
+      tipo: "TARJETA_DEDICATORIA",
+    });
+    expect(parsearComandoChatPago("/TarjetaCondolencias")).toEqual({
+      tipo: "TARJETA_CONDOLENCIAS",
+    });
+    expect(construirMensajeTarjetaDedicatoriaChat("tinkay")).toContain(
+      "https://www.tinkay.net/tarjeta-ejemplo/dedicatoria"
+    );
+    expect(construirMensajeTarjetaCondolenciasChat("tinkay")).toContain(
+      "https://www.tinkay.net/tarjeta-ejemplo/condolencias"
+    );
+    expect(construirMensajeTarjetaCondolenciasChat("tinkay")).toContain(
+      "Nuestras sentidas condolencias"
+    );
     expect(parsearComandoChatPago("/linkpago 45")).toEqual({
       tipo: "LINK_PAGO",
       montoExplicito: 45,
