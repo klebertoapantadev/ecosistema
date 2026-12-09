@@ -16,7 +16,14 @@ import {
   ShoppingBag,
   User,
 } from "lucide-react";
-import { cotizarEnvioDesdeEntradaAction } from "../acciones-logistica";
+import {
+  cotizarEnvioDesdeEntradaAction,
+  obtenerConfiguracionLogisticaAction,
+} from "../acciones-logistica";
+import {
+  UBICACIONES_FRECUENTES_FUNERARIAS_QUITO,
+  type UbicacionFrecuenteLogistica,
+} from "../logistica";
 import { guardarDatosVentaOmnicanalAction } from "../acciones-omnicanal";
 import { crearOActualizarPedidoOperadorAction } from "../acciones-operaciones-taller";
 import {
@@ -109,6 +116,26 @@ export function PanelCamposVentaChat({
   const [enviandoTaller, setEnviandoTaller] = useState<boolean>(false);
   const [guardadoReciente, setGuardadoReciente] = useState<boolean>(false);
   const [errorLocal, setErrorLocal] = useState<string | null>(null);
+  const [catalogoUbicaciones, setCatalogoUbicaciones] = useState<UbicacionFrecuenteLogistica[]>(
+    () =>
+      negocio === "tinkay" || negocio === "margaritas"
+        ? UBICACIONES_FRECUENTES_FUNERARIAS_QUITO
+        : []
+  );
+
+  useEffect(() => {
+    let cancelado = false;
+    obtenerConfiguracionLogisticaAction(negocio)
+      .then((cfg) => {
+        if (!cancelado && Array.isArray(cfg?.ubicacionesFrecuentes)) {
+          setCatalogoUbicaciones(cfg.ubicacionesFrecuentes.filter((u) => u.activo !== false));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelado = true;
+    };
+  }, [negocio]);
 
   // Sincronizar cuando cambia de conversación
   useEffect(() => {
@@ -260,6 +287,64 @@ export function PanelCamposVentaChat({
           `⚠️ Alerta logística: esta entrega (${c.distanciaVialKm.toFixed(1)} km) supera los ${UMBRAL_ALERTA_DISTANCIA_HUMANA_KM} km y requiere revisión humana.`
         );
       }
+    } finally {
+      setCotizandoGps(false);
+    }
+  };
+
+  const handleSeleccionarUbicacionFrecuente = async (ubicacionId: string) => {
+    if (!ubicacionId) return;
+    const ubi = catalogoUbicaciones.find((u) => u.id === ubicacionId);
+    if (!ubi) return;
+    setCotizandoGps(true);
+    setErrorLocal(null);
+    try {
+      const dirCompleta = [ubi.nombre, ubi.direccion].filter(Boolean).join(", ");
+      const res = await cotizarEnvioDesdeEntradaAction({
+        negocio,
+        lat: ubi.latitud,
+        lng: ubi.longitud,
+        clienteRegistrado: true,
+      });
+      if (!res.ok) {
+        const parcialSinCot: DatosVentaConversacion = {
+          ...form,
+          sector: ubi.sector || form.sector || "",
+          direccionReferencia: dirCompleta,
+          ubicacionUrl: ubi.urlMaps || form.ubicacionUrl || "",
+        };
+        setForm(parcialSinCot);
+        await persistirDatos(parcialSinCot);
+        return;
+      }
+      const c = res.cotizacion;
+      const costoMinAplicado = aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
+      const supera10Km = evaluarAlertaDistanciaEntregaKm({
+        distanciaVialKm: c.distanciaVialKm,
+        distanciaLinealKm: c.distanciaLinealKm,
+        dentroCobertura: c.dentroCobertura,
+      });
+      const motivoAlertaKm = supera10Km
+        ? c.dentroCobertura
+          ? `Entrega a ${c.distanciaVialKm.toFixed(1)} km (> ${UMBRAL_ALERTA_DISTANCIA_HUMANA_KM} km) — ${dirCompleta}`
+          : `Ubicación fuera de cobertura automática (${c.distanciaVialKm.toFixed(1)} km) — ${dirCompleta}`
+        : null;
+      const actualizado: DatosVentaConversacion = {
+        ...form,
+        costoEnvio: costoMinAplicado,
+        sector: ubi.sector || c.zonaDetectada?.nombre || form.sector || "",
+        direccionReferencia: dirCompleta,
+        ubicacionUrl: ubi.urlMaps || c.urlGoogleMapsDestino || "",
+        distanciaVialKm: c.distanciaVialKm,
+        alertaRevisionHumanaKm: supera10Km,
+        alertaRevisionHumanaMotivo: motivoAlertaKm,
+        alertaRevisionHumanaRevisada: false,
+      };
+      setForm(actualizado);
+      await persistirDatos(actualizado);
+      onNotificar?.(
+        `📍 ${ubi.nombre} aplicada (${costoMinAplicado === 0 ? "Envío gratis" : `Envío $${costoMinAplicado.toFixed(2)}`}).`
+      );
     } finally {
       setCotizandoGps(false);
     }
@@ -1140,6 +1225,31 @@ export function PanelCamposVentaChat({
             </label>
           ) : (
             <>
+              {catalogoUbicaciones.length > 0 && (
+                <label style={estiloLabel}>
+                  <span>Funeraria / Ubicación frecuente (Quito)</span>
+                  <SelectConBuscador
+                    value={
+                      catalogoUbicaciones.find(
+                        (u) =>
+                          (u.urlMaps && form.ubicacionUrl && u.urlMaps === form.ubicacionUrl) ||
+                          (form.direccionReferencia &&
+                            form.direccionReferencia.toLowerCase().includes(u.nombre.toLowerCase()))
+                      )?.id ?? ""
+                    }
+                    onChange={(e) => void handleSeleccionarUbicacionFrecuente(e.target.value)}
+                    style={estiloInput}
+                  >
+                    <option value="">Seleccionar funeraria frecuente…</option>
+                    {catalogoUbicaciones.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.nombre} ({u.sector})
+                      </option>
+                    ))}
+                  </SelectConBuscador>
+                </label>
+              )}
+
               <label style={estiloLabel}>
                 <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "space-between", gap: "4px" }}>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>

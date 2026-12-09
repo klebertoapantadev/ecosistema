@@ -99,6 +99,42 @@ export interface ResultadoHorariosRepartoFecha {
   franjas: FranjaHorarioReparto[];
 }
 
+export type TipoUbicacionFrecuente =
+  | "FUNERARIA"
+  | "CEMENTERIO"
+  | "IGLESIA"
+  | "HOSPITAL"
+  | "OTRO";
+
+export interface UbicacionFrecuenteLogistica {
+  id: string;
+  nombre: string;
+  tipo: TipoUbicacionFrecuente;
+  /** Etiqueta corta (<= 20 caracteres) para botones interactivos de WhatsApp */
+  etiquetaBoton?: string;
+  /** Marca o cadena para desambiguar múltiples sedes (ej. "Sociedad Funeraria Nacional", "Memorial") */
+  grupoMarca?: string;
+  /** Aliases, abreviaturas y nombres coloquiales (ej. "SFN 18 de septiembre") */
+  aliases: string[];
+  /** Dirección referencial legible (calle, barrio, parroquia) */
+  direccion: string;
+  /** Sector o parroquia corta */
+  sector: string;
+  /** Enlace oficial de Google Maps */
+  urlMaps: string;
+  latitud: number;
+  longitud: number;
+  activo: boolean;
+}
+
+export interface ResultadoBusquedaUbicacionFrecuente {
+  coincidencia: UbicacionFrecuenteLogistica | null;
+  aliasCoincidente: string | null;
+  /** Cuando el cliente menciona una marca con varias sedes sin especificar cuál (ej. solo "SFN") */
+  ambiguas: UbicacionFrecuenteLogistica[];
+  marcaAmbigua: string | null;
+}
+
 export interface ConfiguracionLogisticaNegocio {
   negocio: string;
   activo: boolean;
@@ -127,6 +163,8 @@ export interface ConfiguracionLogisticaNegocio {
   tarifaPorKmNoRegistradoUsd?: number;
   /** Configuración de rangos de horarios por defecto y calendario de fechas especiales */
   horariosReparto?: ConfiguracionHorariosReparto;
+  /** Inventario de funerarias y ubicaciones frecuentes reconocibles por nombre/alias sin enlace GPS */
+  ubicacionesFrecuentes?: UbicacionFrecuenteLogistica[];
   zonas: ZonaCoberturaLogistica[];
   actualizadoEn?: string | null;
 }
@@ -232,6 +270,555 @@ export const COORDENADAS_TALLER_TINKAY_DEFECTO: CoordenadaGeo = {
 };
 
 export const URL_TIENDA_TINKAY_DEFECTO = "https://maps.app.goo.gl/D56gQohzuwha4sLf8";
+
+/**
+ * Inventario semilla de las 15 funerarias y camposantos más frecuentes en Quito
+ * con coordenadas verificadas desde Google Maps y aliases coloquiales (ej. "SFN 18 de septiembre").
+ */
+export const UBICACIONES_FRECUENTES_FUNERARIAS_QUITO: UbicacionFrecuenteLogistica[] = [
+  {
+    id: "fun-monteolivo-norte",
+    nombre: "Camposanto Monteolivo (Norte / Simón Bolívar)",
+    tipo: "CEMENTERIO",
+    etiquetaBoton: "Monteolivo Norte",
+    grupoMarca: "Monteolivo",
+    aliases: [
+      "Monteolivo",
+      "Camposanto Monteolivo",
+      "Monteolivo Norte",
+      "Monteolivo Simón Bolívar",
+      "Monteolivo de la Simón Bolívar",
+      "Monteolivo Monteserrín",
+      "Parque Cementerio Monteolivo",
+      "Cementerio Monteolivo",
+    ],
+    direccion: "Av. Simón Bolívar (Monteserrín), Parroquia Iñaquito, Quito",
+    sector: "Monteserrín / Iñaquito",
+    urlMaps: "https://maps.app.goo.gl/LoTFSCP7ecWjNJsS6",
+    latitud: -0.1647471,
+    longitud: -78.4528934,
+    activo: true,
+  },
+  {
+    id: "fun-monteolivo-sur",
+    nombre: "Monteolivo Sur Camposanto",
+    tipo: "CEMENTERIO",
+    etiquetaBoton: "Monteolivo Sur",
+    grupoMarca: "Monteolivo",
+    aliases: [
+      "Monteolivo Sur",
+      "Camposanto Monteolivo Sur",
+      "Monteolivo Sur Camposanto",
+      "Monteolivo Turubamba",
+      "Cementerio Monteolivo Sur",
+    ],
+    direccion: "Av. Simón Bolívar, Turubamba, Sur de Quito",
+    sector: "Turubamba / Sur",
+    urlMaps: "https://maps.app.goo.gl/JEiJmop9c5ganPB4A",
+    latitud: -0.3514889,
+    longitud: -78.5227706,
+    activo: true,
+  },
+  {
+    id: "fun-casa-giron-monteolivo",
+    nombre: "Funeraria Casa Girón - Monteolivo (6 de Diciembre)",
+    tipo: "FUNERARIA",
+    etiquetaBoton: "Girón 6 Diciembre",
+    grupoMarca: "Casa Girón",
+    aliases: [
+      "Funeraria Casa Girón Monteolivo",
+      "Casa Girón Monteolivo",
+      "Casa Girón 6 de Diciembre",
+      "Casa Girón Norte",
+      "Casa Girón Kennedy",
+      "Funeraria Girón Monteolivo",
+    ],
+    direccion: "Av. 6 de Diciembre, Cooperativa Monserrat, Parroquia Kennedy, Quito",
+    sector: "Kennedy / Norte",
+    urlMaps: "https://maps.app.goo.gl/WBv98ufbxsssZa5E7",
+    latitud: -0.1225118,
+    longitud: -78.4783838,
+    activo: true,
+  },
+  {
+    id: "fun-memorial-rio-coca",
+    nombre: "Memorial Río Coca",
+    tipo: "FUNERARIA",
+    etiquetaBoton: "Memorial Río Coca",
+    grupoMarca: "Memorial",
+    aliases: [
+      "Memorial Río Coca",
+      "Memorial Rio Coca",
+      "Funeraria Memorial Río Coca",
+      "Funeraria Memorial Rio Coca",
+      "Memorial Eloy Alfaro",
+      "Memorial Jipijapa",
+      "Memorial Los Laureles",
+    ],
+    direccion: "Av. Río Coca, Los Laureles, Parroquia Jipijapa, Quito",
+    sector: "Río Coca / Jipijapa",
+    urlMaps: "https://maps.app.goo.gl/SYuY8J1uUkEjHeiv9",
+    latitud: -0.1640958,
+    longitud: -78.4692765,
+    activo: true,
+  },
+  {
+    id: "fun-memorial-america",
+    nombre: "Funeraria Memorial (Av. América)",
+    tipo: "FUNERARIA",
+    etiquetaBoton: "Memorial Av América",
+    grupoMarca: "Memorial",
+    aliases: [
+      "Funeraria Memorial América",
+      "Memorial Av América",
+      "Memorial América",
+      "Memorial Villalengua",
+      "Memorial Rumipamba",
+      "Memorial Voz de los Andes",
+    ],
+    direccion: "Av. América y Villalengua, Voz de los Andes, Parroquia Rumipamba, Quito",
+    sector: "Av. América / Rumipamba",
+    urlMaps: "https://maps.app.goo.gl/N4xUefbXqhSZeF1m7",
+    latitud: -0.1720129,
+    longitud: -78.4906737,
+    activo: true,
+  },
+  {
+    id: "fun-los-lirios",
+    nombre: "Funeraria Los Lirios",
+    tipo: "FUNERARIA",
+    etiquetaBoton: "Funeraria Los Lirios",
+    aliases: [
+      "Funeraria Los Lirios",
+      "Los Lirios",
+      "Funeraria Lirios",
+      "Lirios Av América",
+      "Los Lirios Granda Centeno",
+    ],
+    direccion: "Av. América, Granda Centeno, Parroquia Rumipamba, Quito",
+    sector: "Granda Centeno / Rumipamba",
+    urlMaps: "https://maps.app.goo.gl/PLjQDprn2v4refKC6",
+    latitud: -0.1730673,
+    longitud: -78.4925265,
+    activo: true,
+  },
+  {
+    id: "fun-exequiales-iess",
+    nombre: "Exequiales IESS (Río Coca)",
+    tipo: "FUNERARIA",
+    etiquetaBoton: "Exequiales IESS",
+    aliases: [
+      "Exequiales IESS",
+      "Funeraria IESS",
+      "Funeraria del IESS",
+      "IESS Río Coca",
+      "IESS Rio Coca",
+      "Salas de Velación IESS",
+      "Camposanto IESS",
+      "Velación IESS",
+    ],
+    direccion: "Av. Río Coca, Los Laureles, Parroquia Jipijapa, Quito",
+    sector: "Río Coca / Jipijapa",
+    urlMaps: "https://maps.app.goo.gl/1RbphEQeGVqry4WHA",
+    latitud: -0.1649558,
+    longitud: -78.4685166,
+    activo: true,
+  },
+  {
+    id: "fun-teran",
+    nombre: "Funeraria Terán",
+    tipo: "FUNERARIA",
+    etiquetaBoton: "Funeraria Terán",
+    aliases: [
+      "Funeraria Terán",
+      "Funeraria Teran",
+      "Terán Av América",
+      "Terán San Juan",
+      "Terán Miraflores",
+      "Salas de Velación Terán",
+    ],
+    direccion: "Av. América, Miraflores Bajo, Parroquia San Juan, Quito",
+    sector: "Miraflores / San Juan",
+    urlMaps: "https://maps.app.goo.gl/Dbnjj3r2b9bF7HL76",
+    latitud: -0.2043952,
+    longitud: -78.5022765,
+    activo: true,
+  },
+  {
+    id: "fun-sfn-18-septiembre",
+    nombre: "Sociedad Funeraria Nacional (Av. 18 de Septiembre)",
+    tipo: "FUNERARIA",
+    etiquetaBoton: "SFN 18 de Septiembre",
+    grupoMarca: "Sociedad Funeraria Nacional",
+    aliases: [
+      "SFN 18 de septiembre",
+      "Sociedad Funeraria Nacional 18 de septiembre",
+      "Funeraria Nacional 18 de septiembre",
+      "SFN Matriz",
+      "SFN Centro",
+      "SFN Larrea",
+      "SFN San Juan",
+      "Funeraria Nacional matriz",
+      "Funeraria Nacional centro",
+      "18 de septiembre SFN",
+    ],
+    direccion: "Av. 18 de Septiembre, Larrea, Parroquia San Juan, Quito",
+    sector: "Larrea / San Juan",
+    urlMaps: "https://maps.app.goo.gl/d6bhZ4bcLHkNup8g7",
+    latitud: -0.2049194,
+    longitud: -78.5021051,
+    activo: true,
+  },
+  {
+    id: "fun-sfn-salas-velacion",
+    nombre: "SFN Salas de Velación (18 de Septiembre)",
+    tipo: "FUNERARIA",
+    etiquetaBoton: "SFN Salas Velación",
+    grupoMarca: "Sociedad Funeraria Nacional",
+    aliases: [
+      "SFN Salas de Velación",
+      "Salas de Velación SFN",
+      "SFN Salas de Velación 18 de septiembre",
+      "Salas de Velación 18 de septiembre",
+      "Salas de Velación Sociedad Funeraria Nacional",
+      "SFN Amarilis",
+    ],
+    direccion: "Av. 18 de Septiembre (Salas de Velación), Larrea, Parroquia San Juan, Quito",
+    sector: "Larrea / San Juan",
+    urlMaps: "https://maps.app.goo.gl/HZifAvT6vsSiA1pE7",
+    latitud: -0.2050394,
+    longitud: -78.5011071,
+    activo: true,
+  },
+  {
+    id: "fun-sfn-eloy-alfaro",
+    nombre: "Sociedad Funeraria Nacional (Eloy Alfaro / Norte)",
+    tipo: "FUNERARIA",
+    etiquetaBoton: "SFN Eloy Alfaro",
+    grupoMarca: "Sociedad Funeraria Nacional",
+    aliases: [
+      "SFN Eloy Alfaro",
+      "SFN Norte",
+      "SFN Río Coca",
+      "SFN Rio Coca",
+      "SFN Jipijapa",
+      "SFN Laureles",
+      "Sociedad Funeraria Nacional Eloy Alfaro",
+      "Sociedad Funeraria Nacional Norte",
+      "Sociedad Funeraria Nacional Río Coca",
+      "Funeraria Nacional Eloy Alfaro",
+      "Funeraria Nacional Norte",
+    ],
+    direccion: "Av. General Eloy Alfaro, Los Laureles, Parroquia Jipijapa, Quito",
+    sector: "Eloy Alfaro / Jipijapa",
+    urlMaps: "https://maps.app.goo.gl/fHfYAYqFem9TpU6u5",
+    latitud: -0.1633007,
+    longitud: -78.4678913,
+    activo: true,
+  },
+  {
+    id: "fun-casa-giron-12-octubre",
+    nombre: "Casa Girón Funeraria (Av. 12 de Octubre)",
+    tipo: "FUNERARIA",
+    etiquetaBoton: "Casa Girón 12 Oct",
+    grupoMarca: "Casa Girón",
+    aliases: [
+      "Casa Girón",
+      "Casa Girón Funeraria",
+      "Funeraria Casa Girón",
+      "Casa Girón 12 de Octubre",
+      "Casa Girón Matriz",
+      "Casa Girón Mariscal",
+      "Casa Girón Floresta",
+      "Girón 12 de Octubre",
+    ],
+    direccion: "Av. 12 de Octubre, Parroquia Mariscal Sucre, Quito",
+    sector: "Mariscal Sucre / 12 de Octubre",
+    urlMaps: "https://maps.app.goo.gl/vhet1mxKPu4VimK48",
+    latitud: -0.207629,
+    longitud: -78.4899293,
+    activo: true,
+  },
+  {
+    id: "fun-casa-giron-sur",
+    nombre: "Casa Girón Sur Funeraria (Quitumbe)",
+    tipo: "FUNERARIA",
+    etiquetaBoton: "Casa Girón Sur",
+    grupoMarca: "Casa Girón",
+    aliases: [
+      "Casa Girón Sur",
+      "Casa Girón Sur Funeraria",
+      "Funeraria Casa Girón Sur",
+      "Casa Girón Quitumbe",
+      "Casa Girón Otoya Ñan",
+      "Girón Sur",
+    ],
+    direccion: "Av. Otoya Ñan, Ejército Nacional, Parroquia Quitumbe, Sur de Quito",
+    sector: "Quitumbe / Sur",
+    urlMaps: "https://maps.app.goo.gl/P2Fi23deSYCtv2YZ8",
+    latitud: -0.3011202,
+    longitud: -78.5447574,
+    activo: true,
+  },
+  {
+    id: "fun-de-la-paz",
+    nombre: "Funeraria de la Paz",
+    tipo: "FUNERARIA",
+    etiquetaBoton: "Funeraria de la Paz",
+    aliases: [
+      "Funeraria de la Paz",
+      "Funeraria La Paz",
+      "De la Paz Av América",
+      "Funeraria Paz",
+    ],
+    direccion: "Av. América, Parroquia Rumipamba, Quito",
+    sector: "Av. América / Rumipamba",
+    urlMaps: "https://maps.app.goo.gl/M91EF5VBHcCc61RQ7",
+    latitud: -0.1795481,
+    longitud: -78.4941022,
+    activo: true,
+  },
+  {
+    id: "fun-vidanova",
+    nombre: "Casa Funeraria Vidanova",
+    tipo: "FUNERARIA",
+    etiquetaBoton: "Funeraria Vidanova",
+    aliases: [
+      "Casa Funeraria Vidanova",
+      "Funeraria Vidanova",
+      "Vidanova",
+      "Vida Nova",
+      "Funeraria Vida Nova",
+      "Vidanova República",
+    ],
+    direccion: "Av. de la República, Voz de los Andes, Parroquia Rumipamba, Quito",
+    sector: "Av. República / Rumipamba",
+    urlMaps: "https://maps.app.goo.gl/BnExJ9wVmSSQcyUa7",
+    latitud: -0.1769027,
+    longitud: -78.4925296,
+    activo: true,
+  },
+];
+
+export function normalizarUbicacionesFrecuentes(
+  raw: unknown,
+  negocio?: string
+): UbicacionFrecuenteLogistica[] {
+  const negNorm = (negocio || "tinkay").trim().toLowerCase();
+  const semilla =
+    negNorm === "tinkay" || negNorm === "margaritas"
+      ? UBICACIONES_FRECUENTES_FUNERARIAS_QUITO.map((u) => ({
+          ...u,
+          aliases: [...u.aliases],
+        }))
+      : [];
+
+  if (!Array.isArray(raw)) {
+    return semilla;
+  }
+
+  const tiposValidos = new Set<TipoUbicacionFrecuente>([
+    "FUNERARIA",
+    "CEMENTERIO",
+    "IGLESIA",
+    "HOSPITAL",
+    "OTRO",
+  ]);
+
+  const limpias: UbicacionFrecuenteLogistica[] = [];
+  for (let idx = 0; idx < raw.length; idx++) {
+    const item = raw[idx] as Record<string, unknown> | null;
+    if (!item || typeof item !== "object") continue;
+    const nombre = String(item.nombre || "").trim();
+    const lat = Number(item.latitud);
+    const lng = Number(item.longitud);
+    if (!nombre || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    const tipoRaw = String(item.tipo || "FUNERARIA").toUpperCase() as TipoUbicacionFrecuente;
+    const aliases = Array.isArray(item.aliases)
+      ? item.aliases.map((a) => String(a || "").trim()).filter(Boolean)
+      : [];
+    limpias.push({
+      id: String(item.id || `ubi-${idx + 1}`).trim(),
+      nombre,
+      tipo: tiposValidos.has(tipoRaw) ? tipoRaw : "FUNERARIA",
+      ...(typeof item.etiquetaBoton === "string" && item.etiquetaBoton.trim()
+        ? { etiquetaBoton: item.etiquetaBoton.trim().slice(0, 20) }
+        : {}),
+      ...(typeof item.grupoMarca === "string" && item.grupoMarca.trim()
+        ? { grupoMarca: item.grupoMarca.trim() }
+        : {}),
+      aliases,
+      direccion: String(item.direccion || "").trim(),
+      sector: String(item.sector || "").trim(),
+      urlMaps: String(item.urlMaps || "").trim(),
+      latitud: lat,
+      longitud: lng,
+      activo: item.activo !== false,
+    });
+  }
+
+  return limpias;
+}
+
+const STOPWORDS_UBICACION_FRECUENTE = new Set([
+  "de",
+  "del",
+  "la",
+  "el",
+  "los",
+  "las",
+  "en",
+  "a",
+  "al",
+  "por",
+  "para",
+  "con",
+  "av",
+  "avenida",
+  "calle",
+  "sector",
+  "quito",
+  "ecuador",
+  "parroquia",
+  "funeraria",
+  "funerarias",
+  "casa",
+  "camposanto",
+  "cementerio",
+  "sala",
+  "salas",
+  "velacion",
+  "parque",
+  "exequial",
+  "exequiales",
+]);
+
+function normalizarTextoBusquedaUbicacion(texto: string): string {
+  return String(texto || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Busca una funeraria o ubicación frecuente dentro de un mensaje libre del cliente
+ * (ej. "es en la SFN 18 de septiembre", "para Funeraria Memorial", "Monteolivo Sur").
+ * Evita falsos positivos en frases genéricas ("necesito algo para un funeral") y
+ * detecta ambigüedades cuando el cliente menciona solo la marca sin indicar sede ("en la SFN").
+ */
+export function buscarUbicacionFrecuenteEnTexto(
+  texto: string | null | undefined,
+  catalogo?: UbicacionFrecuenteLogistica[] | null
+): ResultadoBusquedaUbicacionFrecuente {
+  const vacio: ResultadoBusquedaUbicacionFrecuente = {
+    coincidencia: null,
+    aliasCoincidente: null,
+    ambiguas: [],
+    marcaAmbigua: null,
+  };
+  const normTexto = normalizarTextoBusquedaUbicacion(texto || "");
+  if (!normTexto || normTexto.length < 3) return vacio;
+
+  const lista = (
+    catalogo && catalogo.length > 0 ? catalogo : UBICACIONES_FRECUENTES_FUNERARIAS_QUITO
+  ).filter((u) => u && u.activo !== false && Number.isFinite(u.latitud) && Number.isFinite(u.longitud));
+
+  if (lista.length === 0) return vacio;
+
+  const textoEspaciado = ` ${normTexto} `;
+  const tokensTexto = new Set(normTexto.split(" ").filter(Boolean));
+
+  let mejor: {
+    ubicacion: UbicacionFrecuenteLogistica;
+    alias: string;
+    score: number;
+  } | null = null;
+
+  for (const u of lista) {
+    const candidatos = Array.from(new Set([u.nombre, ...u.aliases].map((s) => s.trim()).filter(Boolean)));
+    for (const cand of candidatos) {
+      const candNorm = normalizarTextoBusquedaUbicacion(cand);
+      if (candNorm.length < 4) continue;
+      const tokensCand = candNorm.split(" ").filter(Boolean);
+      const tokensSig = tokensCand.filter((t) => !STOPWORDS_UBICACION_FRECUENTE.has(t));
+      if (tokensSig.length === 0) continue;
+
+      let score = 0;
+      if (textoEspaciado.includes(` ${candNorm} `)) {
+        // Coincidencia de frase completa: la especificidad (tokens significativos) prima sobre alias genéricos
+        score = tokensSig.length * 100 + candNorm.length * 6 + 30;
+      } else if (tokensSig.length >= 2) {
+        // Coincidencia por tokens significativos (tolera preposiciones: "SFN de la 18 de septiembre", "Casa Girón del sur")
+        const todosPresentes = tokensSig.every((t) => tokensTexto.has(t));
+        if (todosPresentes) {
+          const longitudSig = tokensSig.reduce((acc, t) => acc + t.length, 0);
+          score = tokensSig.length * 100 + longitudSig * 6;
+        }
+      }
+
+      if (score > 0 && (!mejor || score > mejor.score)) {
+        mejor = { ubicacion: u, alias: cand, score };
+      }
+    }
+  }
+
+  if (mejor) {
+    return {
+      coincidencia: mejor.ubicacion,
+      aliasCoincidente: mejor.alias,
+      ambiguas: [],
+      marcaAmbigua: null,
+    };
+  }
+
+  // Detección de marcas con varias sedes cuando el cliente NO especificó cuál
+  const detectarSedesPorMarca = (
+    patron: RegExp,
+    marcaNombre: string,
+    preferidasIds: string[]
+  ): ResultadoBusquedaUbicacionFrecuente | null => {
+    if (!patron.test(textoEspaciado)) return null;
+    const sedes = lista.filter(
+      (u) =>
+        normalizarTextoBusquedaUbicacion(u.grupoMarca || "") ===
+        normalizarTextoBusquedaUbicacion(marcaNombre)
+    );
+    if (sedes.length < 2) return null;
+    const ordenadas = [...sedes].sort((a, b) => {
+      const ia = preferidasIds.indexOf(a.id);
+      const ib = preferidasIds.indexOf(b.id);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+    // Evitar duplicar sedes casi idénticas (ej. SFN 18 de Septiembre y SFN Salas de Velación están a 100m)
+    const filtradas = ordenadas.filter((u) => u.id !== "fun-sfn-salas-velacion").slice(0, 3);
+    if (filtradas.length < 2) return null;
+    return {
+      coincidencia: null,
+      aliasCoincidente: null,
+      ambiguas: filtradas,
+      marcaAmbigua: marcaNombre,
+    };
+  };
+
+  const ambSfn = detectarSedesPorMarca(
+    /\b(?:sfn|sociedad\s+funeraria\s+nacional|funeraria\s+nacional)\b/,
+    "Sociedad Funeraria Nacional",
+    ["fun-sfn-18-septiembre", "fun-sfn-eloy-alfaro"]
+  );
+  if (ambSfn) return ambSfn;
+
+  const ambMemorial = detectarSedesPorMarca(
+    /\b(?:funeraria\s+memorial|memorial)\b/,
+    "Memorial",
+    ["fun-memorial-america", "fun-memorial-rio-coca"]
+  );
+  if (ambMemorial) return ambMemorial;
+
+  return vacio;
+}
 
 export const ZONAS_PICHINCHA_POR_DEFECTO: ZonaCoberturaLogistica[] = [
   {
@@ -2202,6 +2789,7 @@ export function crearConfiguracionLogisticaPorDefecto(
     tarifaBaseNoRegistradoUsd: 1.0,
     tarifaPorKmNoRegistradoUsd: 0.5,
     horariosReparto: crearHorariosRepartoPorDefecto(),
+    ubicacionesFrecuentes: normalizarUbicacionesFrecuentes(undefined, negNorm),
     zonas: ZONAS_PICHINCHA_POR_DEFECTO.map((z) => ({
       ...z,
       sectoresReferencia: [...z.sectoresReferencia],

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  buscarUbicacionFrecuenteEnTexto,
   construirDetalleDireccionDesdeNominatim,
   cotizarEnvioDomicilio,
   crearConfiguracionLogisticaPorDefecto,
@@ -8,6 +9,7 @@ import {
   obtenerPrimeraFechaEntregaDisponible,
   resolverEnlaceMapaACoordenadas,
   resolverHorariosRepartoParaFecha,
+  UBICACIONES_FRECUENTES_FUNERARIAS_QUITO,
   validarFechaYHorarioEntrega,
   ZONA_ECONOMICA_SUR_VALLE_TINKAY,
   extraerCoordenadasDeTextoOUrl,
@@ -565,6 +567,106 @@ describe("Resolución de enlaces móviles Google Maps con Plus Code y protecció
     expect(resSinPlus.nombreLugar).toBe("Funeraria Memorial, Av. América, Quito");
 
     fetchSpy.mockRestore();
+  });
+});
+
+describe("Inventario de funerarias frecuentes en Quito y reconocimiento por nombre/alias", () => {
+  it("incluye las 15 funerarias frecuentes de Quito con coordenadas válidas y enlaces Maps", () => {
+    expect(UBICACIONES_FRECUENTES_FUNERARIAS_QUITO).toHaveLength(15);
+    for (const u of UBICACIONES_FRECUENTES_FUNERARIAS_QUITO) {
+      expect(u.activo).toBe(true);
+      expect(u.latitud).toBeLessThan(0);
+      expect(u.longitud).toBeLessThan(-78);
+      expect(u.urlMaps).toMatch(/^https:\/\/maps\.app\.goo\.gl\//);
+      expect(u.aliases.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("reconoce 'SFN 18 de septiembre' y variantes coloquiales con preposiciones", () => {
+    const r1 = buscarUbicacionFrecuenteEnTexto("es en la SFN 18 de septiembre por favor");
+    expect(r1.coincidencia?.id).toBe("fun-sfn-18-septiembre");
+    expect(r1.coincidencia?.urlMaps).toBe("https://maps.app.goo.gl/d6bhZ4bcLHkNup8g7");
+
+    const r2 = buscarUbicacionFrecuenteEnTexto("entregar en la SFN de la 18 de septiembre");
+    expect(r2.coincidencia?.id).toBe("fun-sfn-18-septiembre");
+
+    const r3 = buscarUbicacionFrecuenteEnTexto("SFN Eloy Alfaro");
+    expect(r3.coincidencia?.id).toBe("fun-sfn-eloy-alfaro");
+
+    const r4 = buscarUbicacionFrecuenteEnTexto("SFN salas de velación");
+    expect(r4.coincidencia?.id).toBe("fun-sfn-salas-velacion");
+  });
+
+  it("distingue correctamente sedes Norte vs Sur (Monteolivo, Casa Girón, Memorial)", () => {
+    expect(buscarUbicacionFrecuenteEnTexto("Pueden entregar en Monteolivo de la Simón Bolívar?").coincidencia?.id).toBe(
+      "fun-monteolivo-norte"
+    );
+    expect(buscarUbicacionFrecuenteEnTexto("Es en Monteolivo Sur").coincidencia?.id).toBe(
+      "fun-monteolivo-sur"
+    );
+    expect(buscarUbicacionFrecuenteEnTexto("Casa Girón del sur").coincidencia?.id).toBe(
+      "fun-casa-giron-sur"
+    );
+    expect(buscarUbicacionFrecuenteEnTexto("Casa Girón 12 de Octubre").coincidencia?.id).toBe(
+      "fun-casa-giron-12-octubre"
+    );
+    expect(buscarUbicacionFrecuenteEnTexto("Funeraria Casa Girón Monteolivo").coincidencia?.id).toBe(
+      "fun-casa-giron-monteolivo"
+    );
+    expect(buscarUbicacionFrecuenteEnTexto("en la Memorial Río Coca").coincidencia?.id).toBe(
+      "fun-memorial-rio-coca"
+    );
+    expect(buscarUbicacionFrecuenteEnTexto("Funeraria Memorial Av América").coincidencia?.id).toBe(
+      "fun-memorial-america"
+    );
+    expect(buscarUbicacionFrecuenteEnTexto("en Vidanova").coincidencia?.id).toBe("fun-vidanova");
+    expect(buscarUbicacionFrecuenteEnTexto("Exequiales IESS").coincidencia?.id).toBe(
+      "fun-exequiales-iess"
+    );
+    expect(buscarUbicacionFrecuenteEnTexto("Funeraria Terán").coincidencia?.id).toBe("fun-teran");
+    expect(buscarUbicacionFrecuenteEnTexto("Funeraria Los Lirios").coincidencia?.id).toBe(
+      "fun-los-lirios"
+    );
+    expect(buscarUbicacionFrecuenteEnTexto("Funeraria de la Paz").coincidencia?.id).toBe(
+      "fun-de-la-paz"
+    );
+  });
+
+  it("pide desambiguación por sede cuando el cliente solo dice 'en la SFN' o 'Funeraria Memorial' sin calle", () => {
+    const ambSfn = buscarUbicacionFrecuenteEnTexto("la entrega es en la SFN");
+    expect(ambSfn.coincidencia).toBeNull();
+    expect(ambSfn.marcaAmbigua).toBe("Sociedad Funeraria Nacional");
+    expect(ambSfn.ambiguas.map((u) => u.id)).toEqual([
+      "fun-sfn-18-septiembre",
+      "fun-sfn-eloy-alfaro",
+    ]);
+
+    const ambMem = buscarUbicacionFrecuenteEnTexto("envío para Funeraria Memorial");
+    expect(ambMem.coincidencia).toBeNull();
+    expect(ambMem.marcaAmbigua).toBe("Memorial");
+    expect(ambMem.ambiguas.map((u) => u.id)).toEqual([
+      "fun-memorial-america",
+      "fun-memorial-rio-coca",
+    ]);
+  });
+
+  it("no genera falsos positivos en frases genéricas de condolencias sin nombre de funeraria", () => {
+    expect(
+      buscarUbicacionFrecuenteEnTexto("hola... necesito algo para un funeral")
+    ).toEqual({
+      coincidencia: null,
+      aliasCoincidente: null,
+      ambiguas: [],
+      marcaAmbigua: null,
+    });
+    expect(
+      buscarUbicacionFrecuenteEnTexto("tienen coronas para entregar en una funeraria en Quito?")
+    ).toEqual({
+      coincidencia: null,
+      aliasCoincidente: null,
+      ambiguas: [],
+      marcaAmbigua: null,
+    });
   });
 });
 

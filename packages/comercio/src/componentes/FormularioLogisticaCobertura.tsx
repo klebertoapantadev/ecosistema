@@ -1,6 +1,7 @@
 "use client";
 import { SelectConBuscador } from "@eco/datagrid";
 import { EditorHorariosReparto } from "./EditorHorariosReparto";
+import { EditorUbicacionesFrecuentes } from "./EditorUbicacionesFrecuentes";
 
 import React, { useEffect, useState, useTransition } from "react";
 import {
@@ -24,12 +25,14 @@ import {
 import {
   cotizarEnvioDomicilio,
   crearConfiguracionLogisticaPorDefecto,
+  UBICACIONES_FRECUENTES_FUNERARIAS_QUITO,
   ZONAS_PICHINCHA_POR_DEFECTO,
   type ConfiguracionLogisticaNegocio,
   type CoordenadaGeo,
   type DetalleDireccionGeoespacial,
   type ModoCobroZona,
   type ResultadoCotizacionEnvio,
+  type UbicacionFrecuenteLogistica,
   type ZonaCoberturaLogistica,
 } from "../logistica";
 import {
@@ -1424,7 +1427,7 @@ export function FormularioLogisticaCobertura({
             type="text"
             value={enlaceSimulador}
             onChange={(e) => setEnlaceSimulador(e.target.value)}
-            placeholder="Simulador: haz clic en cualquier punto del mapa o pega un link de Google Maps / Apple Maps / Waze..."
+            placeholder="Simulador: haz clic en cualquier punto del mapa, escribe una funeraria (ej. SFN 18 de septiembre) o pega un link de Google Maps / Waze..."
             style={{ ...estiloInput, flex: "1 1 280px" }}
           />
           <button
@@ -1531,6 +1534,23 @@ export function FormularioLogisticaCobertura({
           </div>
         )}
       </div>
+
+      {/* Inventario de Funerarias y Ubicaciones Frecuentes */}
+      <EditorUbicacionesFrecuentes
+        ubicaciones={
+          form.ubicacionesFrecuentes ??
+          (negocio === "tinkay" || negocio === "margaritas"
+            ? UBICACIONES_FRECUENTES_FUNERARIAS_QUITO
+            : [])
+        }
+        onChange={(nuevas: UbicacionFrecuenteLogistica[]) =>
+          setForm((prev) => ({ ...prev, ubicacionesFrecuentes: nuevas }))
+        }
+        onProbarEnMapa={(u) => {
+          setEnlaceSimulador(u.urlMaps || u.nombre);
+          void simularPuntoOEnlace({ lat: u.latitud, lng: u.longitud });
+        }}
+      />
 
       {/* Mensajes de estado y Botón Guardar */}
       {mensajeError && (

@@ -14,17 +14,20 @@ import type { SeleccionPersonalizacionFloral } from "./utils/personalizacionFlor
 import {
   buscarDireccionesPichincha,
   buscarMejorDireccionPichinchaConRespaldo,
+  buscarUbicacionFrecuenteEnTexto,
   calcularRutaVialOsrm,
   cotizarEnvioDomicilio,
   crearConfiguracionLogisticaPorDefecto,
   ZONA_ECONOMICA_SUR_VALLE_TINKAY,
   normalizarHorariosReparto,
+  normalizarUbicacionesFrecuentes,
   obtenerPrimeraFechaEntregaDisponible,
   resolverHorariosRepartoParaFecha,
   validarFechaYHorarioEntrega,
   type ConfiguracionHorariosReparto,
   type FechaEspecialReparto,
   type ResultadoHorariosRepartoFecha,
+  type UbicacionFrecuenteLogistica,
   esCoordenadaValida,
   geocodificarInversoCoordenadas,
   resolverEnlaceMapaACoordenadas,
@@ -141,6 +144,24 @@ const esquemaConfigLogistica = z.object({
         .default([]),
     })
     .optional(),
+  ubicacionesFrecuentes: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        nombre: z.string().min(2, "Indica el nombre del lugar"),
+        tipo: z.enum(["FUNERARIA", "CEMENTERIO", "IGLESIA", "HOSPITAL", "OTRO"]).default("FUNERARIA"),
+        etiquetaBoton: z.string().max(24).optional(),
+        grupoMarca: z.string().max(80).optional(),
+        aliases: z.array(z.string()).default([]),
+        direccion: z.string().default(""),
+        sector: z.string().default(""),
+        urlMaps: z.string().default(""),
+        latitud: z.number().min(-90).max(90),
+        longitud: z.number().min(-180).max(180),
+        activo: z.boolean().default(true),
+      })
+    )
+    .optional(),
   zonas: z.array(esquemaZona).min(1, "Debe existir al menos una zona de cobertura"),
 });
 
@@ -255,6 +276,7 @@ function normalizarConfiguracionDesdeJson(
       : base.tarifaPorKmNoRegistradoUsd ?? base.tarifaPorKm ?? 0.5,
     zonas: zonasNormalizadas.length > 0 ? zonasNormalizadas : base.zonas,
     horariosReparto: normalizarHorariosReparto(raw.horariosReparto),
+    ubicacionesFrecuentes: normalizarUbicacionesFrecuentes(raw.ubicacionesFrecuentes, negocio),
     actualizadoEn: typeof raw.actualizadoEn === "string" ? raw.actualizadoEn : null,
   };
 }
@@ -439,6 +461,12 @@ export async function obtenerConfiguracionLogisticaAction(
             }
             return normalizarHorariosReparto(rawHorarios);
           })(),
+          ubicacionesFrecuentes: normalizarUbicacionesFrecuentes(
+            fila.log_detalle_logistica && typeof fila.log_detalle_logistica === "object"
+              ? fila.log_detalle_logistica.ubicacionesFrecuentes
+              : undefined,
+            negNorm
+          ),
           actualizadoEn: fila.log_actualizado_en ?? null,
         };
       }
@@ -529,6 +557,33 @@ export async function guardarConfiguracionLogisticaAction(
   });
 
   if (!errRpc) {
+    // Persistir ubicacionesFrecuentes en log_detalle_logistica vía RLS admin sin depender de migración SQL adicional
+    if (Array.isArray(payload.ubicacionesFrecuentes)) {
+      try {
+        const esquemaComercioTabla = supabase.schema("comun_comercio") as any;
+        const { data: filaAct } = await esquemaComercioTabla
+          .from("com_logistica_negocio")
+          .select("log_detalle_logistica")
+          .eq("log_negocio", negNorm)
+          .maybeSingle();
+        const detalleActual =
+          filaAct?.log_detalle_logistica && typeof filaAct.log_detalle_logistica === "object"
+            ? (filaAct.log_detalle_logistica as Record<string, unknown>)
+            : {};
+        await esquemaComercioTabla
+          .from("com_logistica_negocio")
+          .update({
+            log_detalle_logistica: {
+              ...detalleActual,
+              ubicacionesFrecuentes: payload.ubicacionesFrecuentes,
+            },
+            log_actualizado_en: new Date().toISOString(),
+          })
+          .eq("log_negocio", negNorm);
+      } catch {
+        // No bloquear si el update complementario falla
+      }
+    }
     revalidatePath("/panel/logistica");
     revalidatePath("/panel/configuracion");
     revalidatePath("/panel/catalogo-productos");
@@ -585,6 +640,9 @@ export async function resolverEnlaceMapaAction(enlace: string): Promise<{
   lat?: number;
   lng?: number;
   urlExpandida?: string;
+  nombreLugar?: string;
+  direccionDetectada?: string;
+  sectorDetectado?: string;
   error?: string;
 }> {
   const limpio = (enlace || "").trim();
@@ -594,22 +652,37 @@ export async function resolverEnlaceMapaAction(enlace: string): Promise<{
 
   const { coordenadas, urlExpandida, nombreLugar } = await resolverEnlaceMapaACoordenadas(limpio);
   if (coordenadas) {
+    const geo = await geocodificarInversoCoordenadas(coordenadas, nombreLugar).catch(() => null);
     return {
       ok: true,
       lat: coordenadas.lat,
       lng: coordenadas.lng,
       urlExpandida,
+      ...(nombreLugar ? { nombreLugar } : {}),
+      ...(geo?.resumenDireccion ? { direccionDetectada: geo.resumenDireccion } : {}),
+      ...(geo?.sectorBarrio || geo?.parroquia
+        ? { sectorDetectado: [geo.sectorBarrio, geo.parroquia].filter(Boolean).join(" / ") }
+        : {}),
     };
   }
 
   if (nombreLugar) {
     const sugerencia = await buscarMejorDireccionPichinchaConRespaldo(nombreLugar);
     if (sugerencia) {
+      const geo = await geocodificarInversoCoordenadas(
+        { lat: sugerencia.lat, lng: sugerencia.lng },
+        nombreLugar
+      ).catch(() => null);
       return {
         ok: true,
         lat: sugerencia.lat,
         lng: sugerencia.lng,
         urlExpandida,
+        nombreLugar,
+        direccionDetectada: geo?.resumenDireccion || sugerencia.direccionCompleta,
+        ...(geo?.sectorBarrio || geo?.parroquia
+          ? { sectorDetectado: [geo.sectorBarrio, geo.parroquia].filter(Boolean).join(" / ") }
+          : {}),
       };
     }
   }
@@ -693,6 +766,7 @@ export async function cotizarEnvioDesdeEntradaAction(
       ok: true;
       cotizacion: ResultadoCotizacionEnvio;
       direccionDetectada?: string;
+      ubicacionFrecuenteDetectada?: UbicacionFrecuenteLogistica;
       clienteRegistradoEfectivo: boolean;
     }
   | {
@@ -727,6 +801,7 @@ export async function cotizarEnvioDesdeEntradaAction(
   let lng = entrada.lng;
   let direccionDetectada: string | undefined;
   let nombreLugarPista: string | undefined;
+  let ubicacionFrecuenteDetectada: UbicacionFrecuenteLogistica | undefined;
 
   if (!esCoordenadaValida(Number(lat), Number(lng))) {
     const texto = (entrada.enlaceOTexto || "").trim();
@@ -757,21 +832,42 @@ export async function cotizarEnvioDesdeEntradaAction(
       };
     }
 
-    const resuelto = await resolverEnlaceMapaACoordenadas(texto, {
-      referencia: { lat: config.origenLat, lng: config.origenLng },
-    });
-    if (resuelto.coordenadas) {
-      lat = resuelto.coordenadas.lat;
-      lng = resuelto.coordenadas.lng;
-      nombreLugarPista = resuelto.nombreLugar;
+    // 0. Prioridad: coincidencia exacta contra el inventario de funerarias / ubicaciones frecuentes (por enlace Maps o por nombre/alias)
+    const catalogoUbi = config.ubicacionesFrecuentes ?? [];
+    const matchUrlCatalogo = catalogoUbi.find(
+      (u) =>
+        u.activo !== false &&
+        u.urlMaps &&
+        texto.toLowerCase().includes(u.urlMaps.trim().toLowerCase())
+    );
+    const matchNombreCatalogo = matchUrlCatalogo
+      ? { coincidencia: matchUrlCatalogo }
+      : buscarUbicacionFrecuenteEnTexto(texto, catalogoUbi);
+
+    if (matchNombreCatalogo.coincidencia) {
+      const u = matchNombreCatalogo.coincidencia;
+      lat = u.latitud;
+      lng = u.longitud;
+      ubicacionFrecuenteDetectada = u;
+      nombreLugarPista = u.nombre;
+      direccionDetectada = [u.nombre, u.direccion].filter(Boolean).join(", ");
     } else {
-      const consultaGeo = resuelto.nombreLugar || texto;
-      const primera = await buscarMejorDireccionPichinchaConRespaldo(consultaGeo);
-      if (primera) {
-        lat = primera.lat;
-        lng = primera.lng;
-        direccionDetectada = primera.direccionCompleta;
-        nombreLugarPista = resuelto.nombreLugar || primera.nombreCorto;
+      const resuelto = await resolverEnlaceMapaACoordenadas(texto, {
+        referencia: { lat: config.origenLat, lng: config.origenLng },
+      });
+      if (resuelto.coordenadas) {
+        lat = resuelto.coordenadas.lat;
+        lng = resuelto.coordenadas.lng;
+        nombreLugarPista = resuelto.nombreLugar;
+      } else {
+        const consultaGeo = resuelto.nombreLugar || texto;
+        const primera = await buscarMejorDireccionPichinchaConRespaldo(consultaGeo);
+        if (primera) {
+          lat = primera.lat;
+          lng = primera.lng;
+          direccionDetectada = primera.direccionCompleta;
+          nombreLugarPista = resuelto.nombreLugar || primera.nombreCorto;
+        }
       }
     }
   }
@@ -791,7 +887,26 @@ export async function cotizarEnvioDesdeEntradaAction(
       destino,
       config.factorVialRespaldo
     ),
-    geocodificarInversoCoordenadas(destino, nombreLugarPista),
+    ubicacionFrecuenteDetectada
+      ? Promise.resolve<DetalleDireccionGeoespacial>({
+          resumenDireccion: [
+            ubicacionFrecuenteDetectada.nombre,
+            ubicacionFrecuenteDetectada.direccion,
+          ]
+            .filter(Boolean)
+            .join(", "),
+          callePrincipal: ubicacionFrecuenteDetectada.nombre,
+          sectorBarrio: ubicacionFrecuenteDetectada.sector || undefined,
+          ciudad: "Quito",
+          provincia: "Pichincha",
+          direccionCompleta: [
+            ubicacionFrecuenteDetectada.nombre,
+            ubicacionFrecuenteDetectada.direccion,
+          ]
+            .filter(Boolean)
+            .join(", "),
+        })
+      : geocodificarInversoCoordenadas(destino, nombreLugarPista),
   ]);
 
   const direccionFinal = detalleGeo?.resumenDireccion || direccionDetectada;
@@ -813,6 +928,7 @@ export async function cotizarEnvioDesdeEntradaAction(
     ok: true,
     cotizacion,
     direccionDetectada: direccionFinal,
+    ...(ubicacionFrecuenteDetectada ? { ubicacionFrecuenteDetectada } : {}),
     clienteRegistradoEfectivo: registradoResuelto,
   };
 }

@@ -3471,11 +3471,20 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
 
     let bloqueCotizacionGps = "";
     let datosUbicacionParcialWa: Partial<DatosVentaConversacion> | undefined;
+    let fraseEnvioReconocidoWa: string | null = null;
+    let funerariaAmbiguaWa: {
+      marca: string;
+      opciones: Array<{ id: string; etiqueta: string }>;
+    } | null = null;
     try {
-      const { cotizarEnvioDesdeEntradaAction } = await import("./acciones-logistica");
-      const { extraerCoordenadasDeTextoOUrl, extraerPrimeraUrlDeTexto } = await import(
-        "./logistica"
+      const { cotizarEnvioDesdeEntradaAction, obtenerConfiguracionLogisticaAction } = await import(
+        "./acciones-logistica"
       );
+      const {
+        buscarUbicacionFrecuenteEnTexto,
+        extraerCoordenadasDeTextoOUrl,
+        extraerPrimeraUrlDeTexto,
+      } = await import("./logistica");
       const latPin = rec.latitud != null ? Number(rec.latitud) : null;
       const lngPin = rec.longitud != null ? Number(rec.longitud) : null;
       const urlMapa = extraerPrimeraUrlDeTexto(textoCliente);
@@ -3489,9 +3498,32 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         ) ||
         Boolean(extraerCoordenadasDeTextoOUrl(textoCliente));
 
-      if (tieneMapa) {
-        const entradaUbicacion =
-          latPin != null && lngPin != null && !Number.isNaN(latPin) && !Number.isNaN(lngPin)
+      let ubicacionCatalogoWa: Awaited<
+        ReturnType<typeof buscarUbicacionFrecuenteEnTexto>
+      >["coincidencia"] = null;
+      if (!tieneMapa && textoCliente.trim().length >= 3) {
+        const cfgLogWa = await obtenerConfiguracionLogisticaAction(negocio).catch(() => null);
+        const busqUbiWa = buscarUbicacionFrecuenteEnTexto(
+          textoCliente,
+          cfgLogWa?.ubicacionesFrecuentes
+        );
+        if (busqUbiWa.coincidencia) {
+          ubicacionCatalogoWa = busqUbiWa.coincidencia;
+        } else if (busqUbiWa.ambiguas.length >= 2 && busqUbiWa.marcaAmbigua) {
+          funerariaAmbiguaWa = {
+            marca: busqUbiWa.marcaAmbigua,
+            opciones: busqUbiWa.ambiguas.slice(0, 3).map((u) => ({
+              id: u.id,
+              etiqueta: (u.etiquetaBoton || u.nombre).slice(0, 20),
+            })),
+          };
+        }
+      }
+
+      if (tieneMapa || ubicacionCatalogoWa) {
+        const entradaUbicacion = ubicacionCatalogoWa
+          ? ubicacionCatalogoWa.urlMaps || ubicacionCatalogoWa.nombre
+          : latPin != null && lngPin != null && !Number.isNaN(latPin) && !Number.isNaN(lngPin)
             ? `${latPin},${lngPin}`
             : urlMapa ?? textoCliente;
         const cot = await cotizarEnvioDesdeEntradaAction({
@@ -3501,13 +3533,17 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         });
         if (cot.ok) {
           const c = cot.cotizacion;
-          const dirRef = c.detalleDireccion?.resumenDireccion || cot.direccionDetectada || "Pin GPS verificado";
+          const ubiDet = ubicacionCatalogoWa ?? cot.ubicacionFrecuenteDetectada;
+          const dirRef = ubiDet
+            ? [ubiDet.nombre, ubiDet.direccion].filter(Boolean).join(", ")
+            : c.detalleDireccion?.resumenDireccion || cot.direccionDetectada || "Pin GPS verificado";
           const costoEnvioCliente = aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
           const fraseEnvioLimpia = construirRespuestaEnvioClienteSinKm({
             direccionReferencial: dirRef,
             costoEnvioUsd: costoEnvioCliente,
             dentroCobertura: c.dentroCobertura,
           });
+          fraseEnvioReconocidoWa = fraseEnvioLimpia;
           const notaAltEcon = c.alternativaEconomicaChat
             ? ` ALTERNATIVA ECONÓMICA (${c.alternativaEconomicaChat.zonaNombre}): $${c.alternativaEconomicaChat.tarifaUsd.toFixed(2)} USD — ${c.alternativaEconomicaChat.disponibilidadTexto} Ofrece brevemente ambas opciones (envío estándar $${costoEnvioCliente.toFixed(2)} o tarifa económica $${c.alternativaEconomicaChat.tarifaUsd.toFixed(2)}).`
             : "";
@@ -3515,6 +3551,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
 
           // Auto-poblar y actualizar SIEMPRE con los últimos valores de ubicación/envío entregados por el cliente
           const linkGuardar =
+            ubiDet?.urlMaps ||
             urlMapa ||
             (latPin != null && lngPin != null
               ? `https://www.google.com/maps?q=${latPin},${lngPin}`
@@ -3532,7 +3569,11 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           datosUbicacionParcialWa = {
             ubicacionUrl: linkGuardar || undefined,
             costoEnvio: costoEnvioCliente,
-            sector: c.zonaDetectada?.nombre || c.detalleDireccion?.parroquia || c.etiquetaResumen.replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*km\s*\)/gi, "").trim(),
+            sector:
+              ubiDet?.sector ||
+              c.zonaDetectada?.nombre ||
+              c.detalleDireccion?.parroquia ||
+              c.etiquetaResumen.replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*km\s*\)/gi, "").trim(),
             direccionReferencia: dirRef,
             distanciaVialKm: c.distanciaVialKm,
             alertaRevisionHumanaKm: supera10Km,
@@ -4007,6 +4048,15 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               .catch(() => {});
           }
 
+          if (funerariaAmbiguaWa && funerariaAmbiguaWa.opciones.length >= 2) {
+            const botonesSede = funerariaAmbiguaWa.opciones.map((o) => o.etiqueta).join(" | ");
+            const msgSede = `¿En cuál sede de *${funerariaAmbiguaWa.marca}* sería la entrega? 📍\n[BOTONES: ${botonesSede}]`;
+            const envSede = await despacharRespuestaRapidaSistemaWa(msgSede);
+            if (envSede) {
+              return { ok: true, status: 200, accion: "DESAMBIGUAR_SEDE_FUNERARIA" };
+            }
+          }
+
           if (esBotonDeseoReservar) {
             const msgReservar =
               "¡Con gusto! 📅 ¿Para qué fecha exacta desea reservar su entrega?";
@@ -4025,17 +4075,26 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                 ))
           );
 
+          const esUbicacionConProductoActivoWa = Boolean(
+            fraseEnvioReconocidoWa &&
+              datosUbicacionParcialWa &&
+              (datosVentaActualesWa.producto || productoYaIdentificadoWa)
+          );
+
           if (
             productoSeleccionadoBotonWa ||
             esBotonFechaHoyOManana ||
             esBotonHorarioPaso ||
-            esCambioProductoCitadoWa
+            esCambioProductoCitadoWa ||
+            esUbicacionConProductoActivoWa
           ) {
             const prefijoPaso = productoSeleccionadoBotonWa
               ? `¡Excelente elección! 🌸 Seleccionó *${productoSeleccionadoBotonWa.producto}*.`
               : esCambioProductoCitadoWa && datosProductoCitadoWa?.producto
                 ? `¡Con gusto! 🌸 Actualizamos su pedido a *${datosProductoCitadoWa.producto}*.`
-                : null;
+                : esUbicacionConProductoActivoWa && fraseEnvioReconocidoWa
+                  ? fraseEnvioReconocidoWa
+                  : null;
             const siguientePaso = resolverSiguientePasoFlujoGuiadoChat({
               datosVenta: datosVentaActualesWa,
               ahora: ahoraEcPaso,
@@ -5033,10 +5092,13 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
       let bloqueCotizacionGps = "";
       let datosUbicacionParcialMeta: Partial<DatosVentaConversacion> | undefined;
       try {
-        const { cotizarEnvioDesdeEntradaAction } = await import("./acciones-logistica");
-        const { extraerCoordenadasDeTextoOUrl, extraerPrimeraUrlDeTexto } = await import(
-          "./logistica"
-        );
+        const { cotizarEnvioDesdeEntradaAction, obtenerConfiguracionLogisticaAction } =
+          await import("./acciones-logistica");
+        const {
+          buscarUbicacionFrecuenteEnTexto,
+          extraerCoordenadasDeTextoOUrl,
+          extraerPrimeraUrlDeTexto,
+        } = await import("./logistica");
         const latPin = ev.latitud != null ? Number(ev.latitud) : null;
         const lngPin = ev.longitud != null ? Number(ev.longitud) : null;
         const urlMapa = extraerPrimeraUrlDeTexto(textoCliente);
@@ -5050,9 +5112,24 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
           ) ||
           Boolean(extraerCoordenadasDeTextoOUrl(textoCliente));
 
-        if (tieneMapa) {
-          const entradaUbicacion =
-            latPin != null && lngPin != null && !Number.isNaN(latPin) && !Number.isNaN(lngPin)
+        let ubicacionCatalogoMeta: Awaited<
+          ReturnType<typeof buscarUbicacionFrecuenteEnTexto>
+        >["coincidencia"] = null;
+        if (!tieneMapa && textoCliente.trim().length >= 3) {
+          const cfgLogMeta = await obtenerConfiguracionLogisticaAction(negocio).catch(() => null);
+          const busqMeta = buscarUbicacionFrecuenteEnTexto(
+            textoCliente,
+            cfgLogMeta?.ubicacionesFrecuentes
+          );
+          if (busqMeta.coincidencia) {
+            ubicacionCatalogoMeta = busqMeta.coincidencia;
+          }
+        }
+
+        if (tieneMapa || ubicacionCatalogoMeta) {
+          const entradaUbicacion = ubicacionCatalogoMeta
+            ? ubicacionCatalogoMeta.urlMaps || ubicacionCatalogoMeta.nombre
+            : latPin != null && lngPin != null && !Number.isNaN(latPin) && !Number.isNaN(lngPin)
               ? `${latPin},${lngPin}`
               : urlMapa ?? textoCliente;
           const cot = await cotizarEnvioDesdeEntradaAction({
@@ -5062,8 +5139,12 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
           });
           if (cot.ok) {
             const c = cot.cotizacion;
-            const dirRef =
-              c.detalleDireccion?.resumenDireccion || cot.direccionDetectada || "Pin GPS verificado";
+            const ubiDetMeta = ubicacionCatalogoMeta ?? cot.ubicacionFrecuenteDetectada;
+            const dirRef = ubiDetMeta
+              ? [ubiDetMeta.nombre, ubiDetMeta.direccion].filter(Boolean).join(", ")
+              : c.detalleDireccion?.resumenDireccion ||
+                cot.direccionDetectada ||
+                "Pin GPS verificado";
             const costoEnvioMeta = aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
             const fraseEnvioMeta = construirRespuestaEnvioClienteSinKm({
               direccionReferencial: dirRef,
@@ -5076,6 +5157,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
           bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO (PROHIBIDO mencionar km al cliente): Responde usando exactamente: "${fraseEnvioMeta}"${notaAltEcon}]`;
 
             const linkGuardar =
+              ubiDetMeta?.urlMaps ||
               urlMapa ||
               (latPin != null && lngPin != null
                 ? `https://www.google.com/maps?q=${latPin},${lngPin}`
@@ -5094,7 +5176,10 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
               ubicacionUrl: linkGuardar || undefined,
               costoEnvio: costoEnvioMeta,
               sector:
-                c.zonaDetectada?.nombre || c.detalleDireccion?.parroquia || c.etiquetaResumen.replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*km\s*\)/gi, "").trim(),
+                ubiDetMeta?.sector ||
+                c.zonaDetectada?.nombre ||
+                c.detalleDireccion?.parroquia ||
+                c.etiquetaResumen.replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*km\s*\)/gi, "").trim(),
               direccionReferencia: dirRef,
               distanciaVialKm: c.distanciaVialKm,
               alertaRevisionHumanaKm: supera10Km,
@@ -5359,10 +5444,14 @@ export async function simularTurnoChatAriaAction(entrada: {
 
     let bloqueCotizacionGps = "";
     try {
-      const { cotizarEnvioDesdeEntradaAction } = await import("./acciones-logistica");
-      const { extraerCoordenadasDeTextoOUrl, extraerPrimeraUrlDeTexto } = await import(
-        "./logistica"
+      const { cotizarEnvioDesdeEntradaAction, obtenerConfiguracionLogisticaAction } = await import(
+        "./acciones-logistica"
       );
+      const {
+        buscarUbicacionFrecuenteEnTexto,
+        extraerCoordenadasDeTextoOUrl,
+        extraerPrimeraUrlDeTexto,
+      } = await import("./logistica");
       const urlMapa = extraerPrimeraUrlDeTexto(texto);
       const tieneMapa =
         Boolean(
@@ -5372,16 +5461,31 @@ export async function simularTurnoChatAriaAction(entrada: {
             )
         ) || Boolean(extraerCoordenadasDeTextoOUrl(texto));
 
-      if (tieneMapa) {
+      let ubicacionCatalogoSim: Awaited<
+        ReturnType<typeof buscarUbicacionFrecuenteEnTexto>
+      >["coincidencia"] = null;
+      if (!tieneMapa && texto.trim().length >= 3) {
+        const cfgLogSim = await obtenerConfiguracionLogisticaAction(neg).catch(() => null);
+        const busqSim = buscarUbicacionFrecuenteEnTexto(texto, cfgLogSim?.ubicacionesFrecuentes);
+        if (busqSim.coincidencia) {
+          ubicacionCatalogoSim = busqSim.coincidencia;
+        }
+      }
+
+      if (tieneMapa || ubicacionCatalogoSim) {
         const cot = await cotizarEnvioDesdeEntradaAction({
           negocio: neg,
-          enlaceOTexto: urlMapa ?? texto,
+          enlaceOTexto: ubicacionCatalogoSim
+            ? ubicacionCatalogoSim.urlMaps || ubicacionCatalogoSim.nombre
+            : urlMapa ?? texto,
           clienteRegistrado: true,
         });
         if (cot.ok) {
           const c = cot.cotizacion;
-          const dirRef =
-            c.detalleDireccion?.resumenDireccion || cot.direccionDetectada || "Pin GPS verificado";
+          const ubiDetSim = ubicacionCatalogoSim ?? cot.ubicacionFrecuenteDetectada;
+          const dirRef = ubiDetSim
+            ? [ubiDetSim.nombre, ubiDetSim.direccion].filter(Boolean).join(", ")
+            : c.detalleDireccion?.resumenDireccion || cot.direccionDetectada || "Pin GPS verificado";
           const costoEnvioSim = aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
           const fraseEnvioSim = construirRespuestaEnvioClienteSinKm({
             direccionReferencial: dirRef,
@@ -5394,7 +5498,7 @@ export async function simularTurnoChatAriaAction(entrada: {
           bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO (PROHIBIDO mencionar km al cliente): Responde exactamente: "${fraseEnvioSim}"${notaAltEcon}]`;
           contextosInyectados.push(
             c.dentroCobertura
-              ? `Envío GPS: $${costoEnvioSim.toFixed(2)}`
+              ? `${ubiDetSim ? `Funeraria (${ubiDetSim.nombre})` : "Envío GPS"}: $${costoEnvioSim.toFixed(2)}`
               : "Envío GPS: Fuera de cobertura"
           );
         }

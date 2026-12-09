@@ -1,4 +1,8 @@
 import type { PedidoTiendaRegistrado } from "./acciones-logistica";
+import {
+  buscarUbicacionFrecuenteEnTexto,
+  type UbicacionFrecuenteLogistica,
+} from "./logistica";
 
 export type CanalOmnicanal =
   | "web"
@@ -1642,6 +1646,7 @@ export function autoCompletarDatosVentaDesdeMensajes(
 
   let ultimaUrlMapaCliente: string | null = null;
   let ultimaUrlMapaCualquiera: string | null = null;
+  let ultimaUbicacionFrecuenteCliente: UbicacionFrecuenteLogistica | null = null;
   let ultimaFranjaCliente: string | null = null;
   let ultimaFechaCliente: string | null = null;
   let ultimoCodigoPedido: string | null = null;
@@ -1744,12 +1749,34 @@ export function autoCompletarDatosVentaDesdeMensajes(
           });
         }
       }
+
+      if (!patronUrlMapa.test(txt)) {
+        const busqFun = buscarUbicacionFrecuenteEnTexto(txt);
+        if (busqFun.coincidencia) {
+          ultimaUbicacionFrecuenteCliente = busqFun.coincidencia;
+        }
+      }
     }
   }
 
   // Si el cliente envió una ubicación GPS en el chat, siempre reflejar la ÚLTIMA entregada por él
   if (ultimaUrlMapaCliente) {
     base.ubicacionUrl = ultimaUrlMapaCliente;
+  } else if (ultimaUbicacionFrecuenteCliente) {
+    if (!base.ubicacionUrl && ultimaUbicacionFrecuenteCliente.urlMaps) {
+      base.ubicacionUrl = ultimaUbicacionFrecuenteCliente.urlMaps;
+    }
+    if (!base.sector && ultimaUbicacionFrecuenteCliente.sector) {
+      base.sector = ultimaUbicacionFrecuenteCliente.sector;
+    }
+    if (!base.direccionReferencia) {
+      base.direccionReferencia = [
+        ultimaUbicacionFrecuenteCliente.nombre,
+        ultimaUbicacionFrecuenteCliente.direccion,
+      ]
+        .filter(Boolean)
+        .join(", ");
+    }
   } else if (!base.ubicacionUrl && ultimaUrlMapaCualquiera) {
     base.ubicacionUrl = ultimaUrlMapaCualquiera;
   }
