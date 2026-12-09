@@ -133,7 +133,9 @@ import {
   nombreCanalRealtimeOmnicanalPrivado,
   normalizarTelefonoOmnicanal,
   OPCIONES_RECORDATORIO_RAPIDO_OMNICANAL,
+  RESPUESTAS_RAPIDAS_POR_DEFECTO,
   resolverConversacionPorContextoReenvio,
+  resolverRespuestaRapidaPorAtajo,
   type CanalOmnicanal,
   type ClaveRecordatorioRapido,
   type CodigoMotivoCierreOmnicanal,
@@ -1284,6 +1286,7 @@ export function ConsolaVentasOmnicanal({
     resumen: ResumenReanudacionIaChat | null;
     copiado: boolean;
   } | null>(null);
+  const [modalEditarRespuestasAbierto, setModalEditarRespuestasAbierto] = useState<boolean>(false);
   const [disponiblesHoy, setDisponiblesHoy] = useState<ArregloEntregaInmediata[]>([]);
   const [ultimoInvRosas, setUltimoInvRosas] = useState<CorteInventarioRosas | null>(null);
 
@@ -2222,17 +2225,28 @@ export function ConsolaVentasOmnicanal({
     };
   }, [negNorm]);
 
+  const respuestasRapidasCombinadas = useMemo(() => {
+    const mapa = new Map<string, RespuestaRapidaOmnicanal>();
+    for (const r of RESPUESTAS_RAPIDAS_POR_DEFECTO) {
+      mapa.set(r.atajo.trim().toLowerCase().replace(/^\/+/, ""), r);
+    }
+    for (const r of tablero.respuestasRapidas) {
+      mapa.set(r.atajo.trim().toLowerCase().replace(/^\/+/, ""), r);
+    }
+    return Array.from(mapa.values());
+  }, [tablero.respuestasRapidas]);
+
   const respuestasSugeridasPorAtajo = useMemo(() => {
     const t = textoRespuesta.trim().toLowerCase();
     if (!mostrarMenuRespuestas && !t.startsWith("/")) return [];
     const filtro = t.startsWith("/") ? t : "";
-    return tablero.respuestasRapidas.filter(
+    return respuestasRapidasCombinadas.filter(
       (r) =>
         !filtro ||
         r.atajo.toLowerCase().includes(filtro) ||
         r.titulo.toLowerCase().includes(filtro.slice(1))
     );
-  }, [textoRespuesta, mostrarMenuRespuestas, tablero.respuestasRapidas]);
+  }, [textoRespuesta, mostrarMenuRespuestas, respuestasRapidasCombinadas]);
 
   const herramientasCobroPorAtajo = useMemo(() => {
     const t = textoRespuesta.trim().toLowerCase();
@@ -2544,15 +2558,70 @@ export function ConsolaVentasOmnicanal({
   };
 
   const handleSeleccionarRespuestaRapida = (r: RespuestaRapidaOmnicanal) => {
+    const datosAuto = conversacionActiva
+      ? autoCompletarDatosVentaDesdeMensajes(
+          conversacionActiva.datosVenta,
+          mensajesActivos,
+          conversacionActiva
+        )
+      : null;
+    const totalActual = datosAuto ? calcularTotalDatosVenta(datosAuto) : 0;
     const interpolado = interpolarRespuestaRapida(r.contenido, {
       nombre: conversacionActiva?.remitenteNombre,
       asesor: tablero.usuarioActualNombre,
       negocio: negNorm.toUpperCase(),
       orden: comprasDeConversacionActiva[0]?.codigoOrden,
+      total: totalActual > 0 ? totalActual : null,
+      producto: datosAuto?.producto ?? null,
+      sector: datosAuto?.sector ?? null,
     });
     setTextoRespuesta(interpolado);
-    setRespuestaSeleccionadaId(r.id);
+    setRespuestaSeleccionadaId(r.id.startsWith("rrp-") ? null : r.id);
     setMostrarMenuRespuestas(false);
+  };
+
+  const handleInvocarRespuestaRapidaDesdeCampos = (
+    atajo: string,
+    datosActuales: DatosVentaConversacion,
+    totalCalculado: number
+  ) => {
+    const plantilla = resolverRespuestaRapidaPorAtajo(atajo, tablero.respuestasRapidas);
+    if (!plantilla) return;
+    const interpolado = interpolarRespuestaRapida(plantilla.contenido, {
+      nombre: conversacionActiva?.remitenteNombre,
+      asesor: tablero.usuarioActualNombre,
+      negocio: negNorm.toUpperCase(),
+      orden: datosActuales.codigoPedido || comprasDeConversacionActiva[0]?.codigoOrden,
+      total: totalCalculado > 0 ? totalCalculado : null,
+      producto: datosActuales.producto ?? null,
+      sector: datosActuales.sector ?? null,
+    });
+    setModoNotaInterna(false);
+    setTextoRespuesta(interpolado);
+    setRespuestaSeleccionadaId(plantilla.id.startsWith("rrp-") ? null : plantilla.id);
+    setMostrarMenuRespuestas(false);
+    setMostrarFichaTablet(false);
+    if (modoLayoutInbox === "movil") {
+      setVistaMovilInbox("chat");
+    }
+    setMensajeInfo(`⚡ Plantilla ${plantilla.atajo} cargada — revisa y presiona Enviar.`);
+    setTimeout(() => textareaCompositorRef.current?.focus(), 80);
+  };
+
+  const handleAbrirEditorRespuestasRapidas = (atajoInicial?: string) => {
+    if (atajoInicial) {
+      const encontrada = resolverRespuestaRapidaPorAtajo(atajoInicial, tablero.respuestasRapidas);
+      if (encontrada) {
+        setFormRespuesta({
+          id: encontrada.id.startsWith("rrp-") ? undefined : encontrada.id,
+          atajo: encontrada.atajo,
+          titulo: encontrada.titulo,
+          categoria: encontrada.categoria,
+          contenido: encontrada.contenido,
+        });
+      }
+    }
+    setModalEditarRespuestasAbierto(true);
   };
 
   const chatsWhatsappResumen = useMemo<ConversacionWhatsappResumen[]>(
@@ -3800,9 +3869,11 @@ export function ConsolaVentasOmnicanal({
     e.preventDefault();
     if (!formRespuesta.atajo.trim() || !formRespuesta.contenido.trim()) return;
     setGuardandoRespuesta(true);
+    const idReal =
+      formRespuesta.id && !formRespuesta.id.startsWith("rrp-") ? formRespuesta.id : undefined;
     const res = await guardarRespuestaRapidaOmnicanalAction({
       negocio: negNorm,
-      id: formRespuesta.id,
+      id: idReal,
       atajo: formRespuesta.atajo,
       titulo: formRespuesta.titulo || formRespuesta.atajo,
       categoria: formRespuesta.categoria || "Ventas",
@@ -3814,6 +3885,7 @@ export function ConsolaVentasOmnicanal({
       return;
     }
     setFormRespuesta({ atajo: "", titulo: "", categoria: "Ventas", contenido: "" });
+    setMensajeInfo(`✅ Respuesta rápida ${formRespuesta.atajo} guardada.`);
     void recargarTablero(true);
   };
 
@@ -10379,6 +10451,12 @@ export function ConsolaVentasOmnicanal({
                     onAbrirLinkPago={(montoActual) => {
                       abrirModalLinkPago(montoActual > 0 ? montoActual : null);
                     }}
+                    onInvocarRespuestaRapida={(atajo, datosActuales, totalCalc) => {
+                      handleInvocarRespuestaRapidaDesdeCampos(atajo, datosActuales, totalCalc);
+                    }}
+                    onAbrirEditorRespuestasRapidas={(atajoIni) => {
+                      handleAbrirEditorRespuestasRapidas(atajoIni);
+                    }}
                   />
 
                   {/* Perfil compacto y sobrio del contacto (clic para abrir Ficha 360°) */}
@@ -11554,6 +11632,275 @@ export function ConsolaVentasOmnicanal({
                 {eliminandoConversacion ? <Loader2 size={15} /> : <Trash2 size={15} />}
                 <span>{eliminandoConversacion ? "Eliminando…" : "Eliminar"}</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {modalEditarRespuestasAbierto && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Editar respuestas rápidas"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1300,
+            background: "rgba(24, 24, 27, 0.56)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            style={{
+              width: "100%",
+              maxWidth: "740px",
+              borderRadius: "16px",
+              background: "var(--cf-ffffff, #FFFFFF)",
+              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+              boxShadow: "0 20px 44px rgba(0,0,0,0.22)",
+              padding: "18px 20px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "14px",
+              maxHeight: "90vh",
+              overflowY: "auto",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: "0.95rem", color: "var(--ct-221e1b, #221E1B)" }}>
+                  Editar Respuestas Rápidas
+                </div>
+                <div style={{ fontSize: "0.74rem", color: "var(--ct-716c66, #716C66)" }}>
+                  Personaliza los mensajes de /SolicitarPago, /FechaEntrega, /HorarioEntrega, /ConfirmarDireccion, /QuienRecibe y más.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalEditarRespuestasAbierto(false)}
+                title="Cerrar editor"
+                aria-label="Cerrar"
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: "var(--ct-716c66, #716C66)",
+                  cursor: "pointer",
+                  padding: "4px",
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: modoLayoutInbox === "movil" ? "1fr" : "240px 1fr",
+                gap: "14px",
+              }}
+            >
+              {/* Lista de atajos disponibles */}
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "5px",
+                  maxHeight: "380px",
+                  overflowY: "auto",
+                  paddingRight: "4px",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFormRespuesta({ atajo: "/", titulo: "", categoria: "Ventas", contenido: "" })
+                  }
+                  style={{
+                    padding: "7px 10px",
+                    borderRadius: "8px",
+                    border: "1px dashed #2E6F56",
+                    background: "#F0FDF4",
+                    color: "#166534",
+                    fontSize: "0.76rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    textAlign: "left",
+                  }}
+                >
+                  + Nueva plantilla
+                </button>
+                {respuestasRapidasCombinadas.map((r) => {
+                  const sel =
+                    formRespuesta.atajo.trim().toLowerCase() === r.atajo.trim().toLowerCase();
+                  return (
+                    <button
+                      key={r.atajo}
+                      type="button"
+                      onClick={() =>
+                        setFormRespuesta({
+                          id: r.id.startsWith("rrp-") ? undefined : r.id,
+                          atajo: r.atajo,
+                          titulo: r.titulo,
+                          categoria: r.categoria,
+                          contenido: r.contenido,
+                        })
+                      }
+                      style={{
+                        padding: "8px 10px",
+                        borderRadius: "8px",
+                        border: sel ? "1.5px solid #221E1B" : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                        background: sel ? "#F5F3EE" : "var(--cf-ffffff, #FFFFFF)",
+                        cursor: "pointer",
+                        textAlign: "left",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "2px",
+                      }}
+                    >
+                      <span style={{ fontSize: "0.76rem", fontWeight: 700, color: "#1F513F" }}>
+                        {r.atajo}
+                      </span>
+                      <span style={{ fontSize: "0.7rem", color: "var(--ct-57524c, #57524C)" }}>
+                        {r.titulo}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Formulario de edición */}
+              <form
+                onSubmit={(e) => void handleGuardarRespuestaRapida(e)}
+                style={{ display: "flex", flexDirection: "column", gap: "10px" }}
+              >
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+                  <label style={{ display: "flex", flexDirection: "column", gap: "3px", fontSize: "0.72rem", fontWeight: 700 }}>
+                    <span>Atajo (ej. /FechaEntrega)</span>
+                    <input
+                      type="text"
+                      required
+                      value={formRespuesta.atajo}
+                      onChange={(e) =>
+                        setFormRespuesta((prev) => ({ ...prev, atajo: e.target.value }))
+                      }
+                      placeholder="/FechaEntrega"
+                      style={{
+                        padding: "7px 9px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        fontSize: "0.8rem",
+                      }}
+                    />
+                  </label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: "3px", fontSize: "0.72rem", fontWeight: 700 }}>
+                    <span>Categoría</span>
+                    <input
+                      type="text"
+                      value={formRespuesta.categoria}
+                      onChange={(e) =>
+                        setFormRespuesta((prev) => ({ ...prev, categoria: e.target.value }))
+                      }
+                      placeholder="Pagos / Logística / Tarjeta"
+                      style={{
+                        padding: "7px 9px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        fontSize: "0.8rem",
+                      }}
+                    />
+                  </label>
+                </div>
+
+                <label style={{ display: "flex", flexDirection: "column", gap: "3px", fontSize: "0.72rem", fontWeight: 700 }}>
+                  <span>Título descriptivo</span>
+                  <input
+                    type="text"
+                    required
+                    value={formRespuesta.titulo}
+                    onChange={(e) =>
+                      setFormRespuesta((prev) => ({ ...prev, titulo: e.target.value }))
+                    }
+                    placeholder="Ej: Solicitar confirmación de pago"
+                    style={{
+                      padding: "7px 9px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      fontSize: "0.8rem",
+                    }}
+                  />
+                </label>
+
+                <label style={{ display: "flex", flexDirection: "column", gap: "3px", fontSize: "0.72rem", fontWeight: 700 }}>
+                  <span>Mensaje de la plantilla</span>
+                  <textarea
+                    rows={5}
+                    required
+                    value={formRespuesta.contenido}
+                    onChange={(e) =>
+                      setFormRespuesta((prev) => ({ ...prev, contenido: e.target.value }))
+                    }
+                    placeholder="Usa {{total}}, {{sector}}, {{producto}}, {{nombre}} y [BOTONES: Opción 1 | Opción 2]"
+                    style={{
+                      padding: "8px 10px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      fontSize: "0.81rem",
+                      fontFamily: "inherit",
+                      resize: "vertical",
+                    }}
+                  />
+                </label>
+
+                <div style={{ fontSize: "0.7rem", color: "var(--ct-716c66, #716C66)" }}>
+                  Variables disponibles: <code>{"{{total}}"}</code>, <code>{"{{producto}}"}</code>,{" "}
+                  <code>{"{{sector}}"}</code>, <code>{"{{nombre}}"}</code> y{" "}
+                  <code>[BOTONES: Opción 1 | Opción 2]</code>.
+                </div>
+
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+                  <button
+                    type="button"
+                    onClick={() => setModalEditarRespuestasAbierto(false)}
+                    style={{
+                      minHeight: "36px",
+                      padding: "7px 14px",
+                      borderRadius: "9px",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      background: "var(--cf-ffffff, #FFFFFF)",
+                      color: "var(--ct-57524c, #57524C)",
+                      fontSize: "0.8rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Cerrar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={guardandoRespuesta || !formRespuesta.atajo.trim() || !formRespuesta.contenido.trim()}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      minHeight: "36px",
+                      padding: "7px 16px",
+                      borderRadius: "9px",
+                      border: "none",
+                      background: "#2E6F56",
+                      color: "#FFFFFF",
+                      fontSize: "0.8rem",
+                      fontWeight: 700,
+                      cursor: guardandoRespuesta ? "wait" : "pointer",
+                    }}
+                  >
+                    {guardandoRespuesta ? <Loader2 size={14} /> : <Check size={14} />}
+                    <span>{guardandoRespuesta ? "Guardando…" : "Guardar"}</span>
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         </div>

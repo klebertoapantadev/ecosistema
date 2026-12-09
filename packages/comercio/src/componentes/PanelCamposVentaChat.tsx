@@ -10,7 +10,9 @@ import {
   Link2,
   Loader2,
   MapPin,
+  Pencil,
   Save,
+  Send,
   ShoppingBag,
   User,
 } from "lucide-react";
@@ -32,6 +34,7 @@ import {
   autoCompletarDatosVentaDesdeMensajes,
   calcularProgresoDatosVenta,
   calcularTotalDatosVenta,
+  detectarPagoYaSolicitadoEnChat,
   evaluarAlertaDistanciaEntregaKm,
   UMBRAL_ALERTA_DISTANCIA_HUMANA_KM,
   type ConversacionOmnicanal,
@@ -47,6 +50,38 @@ export interface PropsPanelCamposVentaChat {
   onGuardado?: (datos: DatosVentaConversacion, remitenteNombre?: string) => void;
   onNotificar?: (mensaje: string) => void;
   onAbrirLinkPago?: (montoActual: number, datosActuales: DatosVentaConversacion) => void;
+  onInvocarRespuestaRapida?: (
+    atajo: string,
+    datosActuales: DatosVentaConversacion,
+    totalCalculado: number
+  ) => void;
+  onAbrirEditorRespuestasRapidas?: (atajoInicial?: string) => void;
+}
+
+function PuntoEstadoDato({
+  completo,
+  titulo,
+}: {
+  completo: boolean;
+  titulo?: string;
+}) {
+  return (
+    <span
+      title={titulo ?? (completo ? "Dato completo" : "Dato pendiente requerido")}
+      aria-label={completo ? "Completo" : "Pendiente"}
+      style={{
+        display: "inline-block",
+        width: "7px",
+        height: "7px",
+        borderRadius: "999px",
+        background: completo ? "#16A34A" : "#EA580C",
+        boxShadow: completo
+          ? "0 0 0 2px rgba(22, 163, 74, 0.16)"
+          : "0 0 0 2px rgba(234, 88, 12, 0.18)",
+        flexShrink: 0,
+      }}
+    />
+  );
 }
 
 function fechaIsoOffsetDias(dias: number): string {
@@ -62,6 +97,8 @@ export function PanelCamposVentaChat({
   onGuardado,
   onNotificar,
   onAbrirLinkPago,
+  onInvocarRespuestaRapida,
+  onAbrirEditorRespuestasRapidas,
 }: PropsPanelCamposVentaChat) {
   const [seccion, setSeccion] = useState<"pedido" | "entrega" | "tarjeta">("pedido");
   const [form, setForm] = useState<DatosVentaConversacion>(() =>
@@ -352,6 +389,46 @@ export function PanelCamposVentaChat({
     fontFamily: "inherit",
   };
 
+  const estiloBtnPedirDato: React.CSSProperties = {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "4px",
+    padding: "2px 7px",
+    borderRadius: "999px",
+    border: "1px solid #FDBA74",
+    background: "#FFF7ED",
+    color: "#C2410C",
+    fontSize: "0.65rem",
+    fontWeight: 700,
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+  };
+
+  const estadoPagoChat = detectarPagoYaSolicitadoEnChat(form, mensajes);
+  const tieneProducto = Boolean(form.producto?.trim());
+  const tienePrecioProd = typeof form.precioProducto === "number" && form.precioProducto > 0;
+  const tieneEnvioCotizado = form.costoEnvio !== undefined && form.costoEnvio !== null;
+  const tieneFecha = Boolean(form.fechaEntrega?.trim());
+  const tieneHorario = Boolean(form.franjaHora?.trim());
+  const tieneSector = Boolean(form.sector?.trim());
+  const tieneDireccion = Boolean(form.direccionReferencia?.trim());
+  const tieneUbicacionGps = Boolean(form.ubicacionUrl?.trim());
+  const tieneUbicacionMin = tieneSector || tieneDireccion || tieneUbicacionGps;
+  const tieneQuienRecibe = Boolean(form.quienRecibe?.trim());
+  const tieneDedicatoria = Boolean(form.dedicatoriaTarjeta?.trim());
+  const tieneFirma = Boolean(form.firmaTarjeta?.trim());
+  const esExequialesForm = form.clasificacionPedido === "EXEQUIALES";
+
+  const pedidoCompleto = tieneProducto && tienePrecioProd && estadoPagoChat !== "PENDIENTE";
+  const entregaCompleta = tieneFecha && tieneHorario && tieneUbicacionMin && tieneSector;
+  const tarjetaCompleta = esExequialesForm
+    ? tieneQuienRecibe
+    : tieneQuienRecibe && tieneDedicatoria && tieneFirma;
+
+  const invocarAtajo = (atajo: string) => {
+    onInvocarRespuestaRapida?.(atajo, form, totalCalculado);
+  };
+
   return (
     <div
       style={{
@@ -412,6 +489,29 @@ export function PanelCamposVentaChat({
             >
               <Link2 size={12} />
               <span>Link Pago</span>
+            </button>
+          )}
+          {onAbrirEditorRespuestasRapidas && (
+            <button
+              type="button"
+              onClick={() => onAbrirEditorRespuestasRapidas()}
+              title="Editar respuestas rápidas (/SolicitarPago, /FechaEntrega, /HorarioEntrega, /QuienRecibe)"
+              aria-label="Editar respuestas rápidas"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: "26px",
+                height: "26px",
+                padding: 0,
+                borderRadius: "999px",
+                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                background: "var(--cf-ffffff, #FFFFFF)",
+                color: "var(--ct-57524c, #57524C)",
+                cursor: "pointer",
+              }}
+            >
+              <Pencil size={12} />
             </button>
           )}
         </div>
@@ -514,33 +614,83 @@ export function PanelCamposVentaChat({
               style={{
                 display: "inline-flex",
                 alignItems: "center",
-                gap: "3px",
-                padding: "2px 6px",
+                gap: "4px",
+                padding: "2px 7px",
                 borderRadius: "999px",
-                border: `1px solid ${
-                  item.completo
-                    ? "var(--cb-bbf7d0, #BBF7D0)"
-                    : "var(--cb-e2dcd2, #E2DCD2)"
-                }`,
-                background: item.completo
-                  ? "var(--cf-dcfce7, #DCFCE7)"
-                  : "var(--cf-ffffff, #FFFFFF)",
-                color: item.completo
-                  ? "var(--ct-166534, #166534)"
-                  : "var(--ct-6e6861, #6E6861)",
+                border: `1px solid ${item.completo ? "#BBF7D0" : "#FED7AA"}`,
+                background: item.completo ? "#F0FDF4" : "#FFF7ED",
+                color: item.completo ? "#166534" : "#9A3412",
                 fontSize: "0.64rem",
-                fontWeight: 600,
+                fontWeight: 700,
                 cursor: "pointer",
               }}
             >
-              <span>{item.completo ? "✓" : "○"}</span>
+              <PuntoEstadoDato completo={item.completo} />
               <span>{item.etiqueta}</span>
             </button>
           ))}
         </div>
+
+        {/* Indicador de estado de solicitud de pago + botón rápido /SolicitarPago */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "6px",
+            paddingTop: "4px",
+            borderTop: "1px dashed var(--cb-e6e2da, #E6E2DA)",
+          }}
+        >
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "5px",
+              fontSize: "0.68rem",
+              fontWeight: 700,
+              color:
+                estadoPagoChat === "PAGADO"
+                  ? "#166534"
+                  : estadoPagoChat === "SOLICITADO"
+                    ? "#166534"
+                    : "#9A3412",
+            }}
+          >
+            <PuntoEstadoDato
+              completo={estadoPagoChat !== "PENDIENTE"}
+              titulo={
+                estadoPagoChat === "PAGADO"
+                  ? "Pago confirmado"
+                  : estadoPagoChat === "SOLICITADO"
+                    ? "Pago ya solicitado en este chat"
+                    : "Aún no se ha solicitado el pago"
+              }
+            />
+            <span>
+              {estadoPagoChat === "PAGADO"
+                ? "Pago confirmado"
+                : estadoPagoChat === "SOLICITADO"
+                  ? "Pago ya solicitado"
+                  : "Pago sin solicitar"}
+            </span>
+          </span>
+          {estadoPagoChat === "PENDIENTE" && onInvocarRespuestaRapida && (
+            <button
+              type="button"
+              onClick={() => invocarAtajo("/SolicitarPago")}
+              title="Insertar respuesta rápida /SolicitarPago con el monto actual"
+              aria-label="Pedir Pago"
+              style={estiloBtnPedirDato}
+            >
+              <Send size={10} />
+              <span>Pedir Pago</span>
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Pestañas compactas de las 3 secciones depuradas */}
+      {/* Pestañas compactas de las 3 secciones depuradas con punto verde/naranja */}
       <div
         style={{
           display: "grid",
@@ -554,9 +704,9 @@ export function PanelCamposVentaChat({
       >
         {(
           [
-            { id: "pedido" as const, texto: "Pedido", icono: ShoppingBag },
-            { id: "entrega" as const, texto: "Entrega", icono: MapPin },
-            { id: "tarjeta" as const, texto: "Tarjeta", icono: User },
+            { id: "pedido" as const, texto: "Pedido", icono: ShoppingBag, ok: pedidoCompleto },
+            { id: "entrega" as const, texto: "Entrega", icono: MapPin, ok: entregaCompleta },
+            { id: "tarjeta" as const, texto: "Tarjeta", icono: User, ok: tarjetaCompleta },
           ] as const
         ).map((tab) => {
           const act = seccion === tab.id;
@@ -584,6 +734,7 @@ export function PanelCamposVentaChat({
             >
               <IconoTab size={12} />
               <span>{tab.texto}</span>
+              <PuntoEstadoDato completo={tab.ok} />
             </button>
           );
         })}
@@ -608,7 +759,10 @@ export function PanelCamposVentaChat({
           </label>
 
           <label style={estiloLabel}>
-            <span>Producto / Arreglo</span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+              <PuntoEstadoDato completo={tieneProducto} />
+              <span>Producto / Arreglo</span>
+            </span>
             <input
               type="text"
               value={form.producto ?? ""}
@@ -631,7 +785,10 @@ export function PanelCamposVentaChat({
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>
             <label style={estiloLabel}>
-              <span>$ Producto</span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                <PuntoEstadoDato completo={tienePrecioProd} />
+                <span>$ Producto</span>
+              </span>
               <input
                 type="number"
                 step="0.01"
@@ -650,7 +807,10 @@ export function PanelCamposVentaChat({
 
             <label style={estiloLabel}>
               <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "space-between", gap: "4px" }}>
-                <span>$ Envío</span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                  <PuntoEstadoDato completo={tieneEnvioCotizado} />
+                  <span>$ Envío</span>
+                </span>
                 {form.costoEnvio === 0 && (
                   <span
                     style={{
@@ -758,11 +918,24 @@ export function PanelCamposVentaChat({
       {seccion === "entrega" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
           <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span style={{ fontSize: "0.69rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)" }}>
-                Fecha de entrega
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "4px", flexWrap: "wrap" }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "0.69rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)" }}>
+                <PuntoEstadoDato completo={tieneFecha} />
+                <span>Fecha de entrega</span>
               </span>
-              <div style={{ display: "flex", gap: "4px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                {!tieneFecha && onInvocarRespuestaRapida && (
+                  <button
+                    type="button"
+                    onClick={() => invocarAtajo("/FechaEntrega")}
+                    title="Consultar al cliente con /FechaEntrega (Hoy / Reservar)"
+                    aria-label="Pedir Fecha"
+                    style={estiloBtnPedirDato}
+                  >
+                    <Send size={10} />
+                    <span>Pedir Fecha</span>
+                  </button>
+                )}
                 {[
                   { label: "Hoy", valor: fechaIsoOffsetDias(0) },
                   { label: "Mañana", valor: fechaIsoOffsetDias(1) },
@@ -801,9 +974,24 @@ export function PanelCamposVentaChat({
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
-            <span style={{ fontSize: "0.69rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)" }}>
-              Rango de entrega (selección rápida)
-            </span>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "4px" }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "0.69rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)" }}>
+                <PuntoEstadoDato completo={tieneHorario} />
+                <span>Rango de entrega</span>
+              </span>
+              {!tieneHorario && onInvocarRespuestaRapida && (
+                <button
+                  type="button"
+                  onClick={() => invocarAtajo("/HorarioEntrega")}
+                  title="Consultar horario de entrega con /HorarioEntrega"
+                  aria-label="Pedir Horario"
+                  style={estiloBtnPedirDato}
+                >
+                  <Send size={10} />
+                  <span>Pedir Horario</span>
+                </button>
+              )}
+            </div>
             <div
               style={{
                 display: "grid",
@@ -936,7 +1124,24 @@ export function PanelCamposVentaChat({
           ) : (
             <>
               <label style={estiloLabel}>
-                <span>Sector</span>
+                <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "space-between", gap: "4px" }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                    <PuntoEstadoDato completo={tieneSector} />
+                    <span>Sector</span>
+                  </span>
+                  {tieneUbicacionMin && (!tieneSector || !tieneDireccion) && onInvocarRespuestaRapida && (
+                    <button
+                      type="button"
+                      onClick={() => invocarAtajo("/ConfirmarDireccion")}
+                      title="Pedir confirmación de dirección y referencia con /ConfirmarDireccion"
+                      aria-label="Confirmar Dir."
+                      style={estiloBtnPedirDato}
+                    >
+                      <Send size={10} />
+                      <span>Confirmar Dir.</span>
+                    </button>
+                  )}
+                </span>
                 <input
                   type="text"
                   value={form.sector ?? ""}
@@ -947,7 +1152,10 @@ export function PanelCamposVentaChat({
               </label>
 
               <label style={estiloLabel}>
-                <span>Dirección / Referencia</span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                  <PuntoEstadoDato completo={tieneDireccion} />
+                  <span>Dirección / Referencia</span>
+                </span>
                 <textarea
                   rows={2}
                   value={form.direccionReferencia ?? ""}
@@ -958,10 +1166,23 @@ export function PanelCamposVentaChat({
               </label>
 
               <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span style={{ fontSize: "0.69rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)" }}>
-                    Enlace Ubicación GPS
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "4px" }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "0.69rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)" }}>
+                    <PuntoEstadoDato completo={tieneUbicacionGps} />
+                    <span>Enlace Ubicación GPS</span>
                   </span>
+                  {!tieneUbicacionGps && onInvocarRespuestaRapida && (
+                    <button
+                      type="button"
+                      onClick={() => invocarAtajo("/UbicacionEntrega")}
+                      title="Pedir ubicación GPS con /UbicacionEntrega"
+                      aria-label="Pedir GPS"
+                      style={estiloBtnPedirDato}
+                    >
+                      <Send size={10} />
+                      <span>Pedir GPS</span>
+                    </button>
+                  )}
                   {form.ubicacionUrl && /^https?:\/\//i.test(form.ubicacionUrl) && (
                     <a
                       href={form.ubicacionUrl}
@@ -1043,11 +1264,59 @@ export function PanelCamposVentaChat({
       {/* SECCIÓN 3: CLIENTE, QUIÉN RECIBE / PERSONA FALLECIDA Y DEDICATORIA */}
       {seccion === "tarjeta" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "6px",
+              padding: "6px 8px",
+              borderRadius: "8px",
+              background: tarjetaCompleta ? "#F0FDF4" : "#FFF7ED",
+              border: `1px solid ${tarjetaCompleta ? "#BBF7D0" : "#FED7AA"}`,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "0.66rem", fontWeight: 700, color: tieneQuienRecibe ? "#166534" : "#9A3412" }}>
+                <PuntoEstadoDato completo={tieneQuienRecibe} />
+                <span>Receptor</span>
+              </span>
+              {!esExequialesForm && (
+                <>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "0.66rem", fontWeight: 700, color: tieneDedicatoria ? "#166534" : "#9A3412" }}>
+                    <PuntoEstadoDato completo={tieneDedicatoria} />
+                    <span>Mensaje</span>
+                  </span>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "0.66rem", fontWeight: 700, color: tieneFirma ? "#166534" : "#9A3412" }}>
+                    <PuntoEstadoDato completo={tieneFirma} />
+                    <span>Firma</span>
+                  </span>
+                </>
+              )}
+            </div>
+            {!tarjetaCompleta && onInvocarRespuestaRapida && (
+              <button
+                type="button"
+                onClick={() => invocarAtajo(!tieneQuienRecibe ? "/QuienRecibe" : "/DatosTarjeta")}
+                title="Solicitar datos pendientes de entrega y tarjeta"
+                aria-label={!tieneQuienRecibe ? "Pedir Receptor" : "Pedir Tarjeta"}
+                style={estiloBtnPedirDato}
+              >
+                <Send size={10} />
+                <span>{!tieneQuienRecibe ? "Pedir Receptor" : "Pedir Tarjeta"}</span>
+              </button>
+            )}
+          </div>
+
           <label style={estiloLabel}>
-            <span>
-              {form.clasificacionPedido === "EXEQUIALES"
-                ? "Solicita / Coordinador"
-                : "Nombre del Cliente (compra)"}
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+              <PuntoEstadoDato completo={Boolean(form.nombreCliente?.trim())} />
+              <span>
+                {form.clasificacionPedido === "EXEQUIALES"
+                  ? "Solicita / Coordinador"
+                  : "Nombre del Cliente (compra)"}
+              </span>
             </span>
             <input
               type="text"
@@ -1069,12 +1338,29 @@ export function PanelCamposVentaChat({
                 : estiloLabel
             }
           >
-            <span>
-              {form.clasificacionPedido === "EXEQUIALES"
-                ? "Persona Fallecida (Destinatario) *"
-                : form.clasificacionPedido === "CONDOLENCIAS"
-                  ? "Destinatario / Persona Fallecida"
-                  : "Quién Recibe (Nombre y Celular)"}
+            <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "space-between", gap: "4px" }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                <PuntoEstadoDato completo={tieneQuienRecibe} />
+                <span>
+                  {form.clasificacionPedido === "EXEQUIALES"
+                    ? "Persona Fallecida (Destinatario) *"
+                    : form.clasificacionPedido === "CONDOLENCIAS"
+                      ? "Destinatario / Persona Fallecida"
+                      : "Quién Recibe (Nombre y Celular)"}
+                </span>
+              </span>
+              {!tieneQuienRecibe && onInvocarRespuestaRapida && (
+                <button
+                  type="button"
+                  onClick={() => invocarAtajo("/QuienRecibe")}
+                  title="Solicitar datos de quién recibe con /QuienRecibe"
+                  aria-label="Pedir Receptor"
+                  style={estiloBtnPedirDato}
+                >
+                  <Send size={10} />
+                  <span>Pedir Receptor</span>
+                </button>
+              )}
             </span>
             <input
               type="text"
@@ -1096,10 +1382,27 @@ export function PanelCamposVentaChat({
           {form.clasificacionPedido !== "EXEQUIALES" && (
             <>
               <label style={estiloLabel}>
-                <span>
-                  {form.clasificacionPedido === "CONDOLENCIAS"
-                    ? "Mensaje de Tarjeta de Condolencias"
-                    : "Mensaje de Tarjeta / Cinta"}
+                <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "space-between", gap: "4px" }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                    <PuntoEstadoDato completo={tieneDedicatoria} />
+                    <span>
+                      {form.clasificacionPedido === "CONDOLENCIAS"
+                        ? "Mensaje de Tarjeta de Condolencias"
+                        : "Mensaje de Tarjeta / Cinta"}
+                    </span>
+                  </span>
+                  {(!tieneDedicatoria || !tieneFirma) && onInvocarRespuestaRapida && (
+                    <button
+                      type="button"
+                      onClick={() => invocarAtajo("/DatosTarjeta")}
+                      title="Solicitar dedicatoria y firma con /DatosTarjeta"
+                      aria-label="Pedir Tarjeta"
+                      style={estiloBtnPedirDato}
+                    >
+                      <Send size={10} />
+                      <span>Pedir Tarjeta</span>
+                    </button>
+                  )}
                 </span>
                 <textarea
                   rows={3}
@@ -1111,7 +1414,10 @@ export function PanelCamposVentaChat({
               </label>
 
               <label style={estiloLabel}>
-                <span>Firma de la Tarjeta</span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                  <PuntoEstadoDato completo={tieneFirma} />
+                  <span>Firma de la Tarjeta</span>
+                </span>
                 <input
                   type="text"
                   value={form.firmaTarjeta ?? ""}

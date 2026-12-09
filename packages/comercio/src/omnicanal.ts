@@ -1618,7 +1618,102 @@ export const RESPUESTAS_RAPIDAS_POR_DEFECTO: RespuestaRapidaOmnicanal[] = [
       "Hola {{nombre}}, quedamos atentos por si tienes alguna consulta sobre las opciones que revisamos. Todavía contamos con disponibilidad para programar tu entrega.",
     usoConteo: 0,
   },
+  {
+    id: "rrp-solicitar-pago",
+    atajo: "/SolicitarPago",
+    titulo: "Solicitar Confirmación de Pago",
+    categoria: "Pagos",
+    contenido:
+      "Para agendar su pedido se requiere la confirmación de pago ( ${{total}} ) y los datos de entrega 🙏😇",
+    usoConteo: 0,
+  },
+  {
+    id: "rrp-fecha-entrega",
+    atajo: "/FechaEntrega",
+    titulo: "Consultar Fecha de Entrega (Hoy / Reservar)",
+    categoria: "Logística",
+    contenido:
+      "¿Para cuándo desea realizar su pedido? 😊\n[BOTONES: Hoy | Deseo Reservar]",
+    usoConteo: 0,
+  },
+  {
+    id: "rrp-horario-entrega",
+    atajo: "/HorarioEntrega",
+    titulo: "Consultar Horario de Entrega (Rangos)",
+    categoria: "Logística",
+    contenido:
+      "*😊💐No manejamos horarios fijos, sino rangos de horarios:⏳*\n[BOTONES: 9:00am a 1:00pm | 1:00pm a 5:00pm | 5:00pm a 8:00pm]",
+    usoConteo: 0,
+  },
+  {
+    id: "rrp-ubicacion-entrega",
+    atajo: "/UbicacionEntrega",
+    titulo: "Solicitar Ubicación GPS de Entrega",
+    categoria: "Logística",
+    contenido:
+      "Por favor compártenos la ubicación de entrega (enlace de Google Maps o sector) para cotizar el envío y coordinar la entrega 📍😊",
+    usoConteo: 0,
+  },
+  {
+    id: "rrp-confirmar-direccion",
+    atajo: "/ConfirmarDireccion",
+    titulo: "Confirmar Dirección y Referencia",
+    categoria: "Logística",
+    contenido:
+      "Para asegurar una entrega puntual en {{sector}}, ¿nos podría confirmar la dirección exacta y alguna referencia (edificio, casa, piso o fachada)? 📍😊",
+    usoConteo: 0,
+  },
+  {
+    id: "rrp-quien-recibe",
+    atajo: "/QuienRecibe",
+    titulo: "Solicitar Datos de Quién Recibe",
+    categoria: "Tarjeta y Entrega",
+    contenido:
+      "Para coordinar la entrega, ¿nos ayuda por favor con el nombre y número celular de quién recibe el arreglo? 💐📱",
+    usoConteo: 0,
+  },
+  {
+    id: "rrp-datos-tarjeta",
+    atajo: "/DatosTarjeta",
+    titulo: "Solicitar Mensaje y Firma de Tarjeta",
+    categoria: "Tarjeta y Entrega",
+    contenido:
+      "¿Qué mensaje desea incluir en la tarjeta de dedicatoria y cómo desea firmarla? 💌✨",
+    usoConteo: 0,
+  },
 ];
+
+export function resolverRespuestaRapidaPorAtajo(
+  atajo: string,
+  respuestasGuardadas?: RespuestaRapidaOmnicanal[] | null
+): RespuestaRapidaOmnicanal | null {
+  const norm = atajo.trim().toLowerCase().replace(/^\/+/, "");
+  if (!norm) return null;
+  const buscarEn = (lista: RespuestaRapidaOmnicanal[] | null | undefined) =>
+    (lista ?? []).find(
+      (r) => r.atajo.trim().toLowerCase().replace(/^\/+/, "") === norm
+    ) ?? null;
+  return buscarEn(respuestasGuardadas) ?? buscarEn(RESPUESTAS_RAPIDAS_POR_DEFECTO);
+}
+
+export function detectarPagoYaSolicitadoEnChat(
+  datosVenta: DatosVentaConversacion | null | undefined,
+  mensajes: Pick<MensajeOmnicanal, "origen" | "contenido">[]
+): "PAGADO" | "SOLICITADO" | "PENDIENTE" {
+  if (datosVenta?.estadoCobro === "PAGADO") return "PAGADO";
+  if (datosVenta?.estadoCobro === "PAGO_SOLICITADO") return "SOLICITADO";
+  const yaSolicito = mensajes.some((m) => {
+    if (m.origen !== "BOT_ARIA" && m.origen !== "ASESORA_HUMANA") return false;
+    const txt = String(m.contenido || "");
+    return (
+      /\/pagar\/[a-z0-9_-]{8,}/i.test(txt) ||
+      /confirmaci[oó]n\s+de\s+pago|datos\s+para\s+realizar\s+tu\s+pago|enlace\s+seguro\s+para\s+pagar|c[oó]mo\s+prefiere\s+realizar\s+el\s+pago/i.test(
+        txt
+      )
+    );
+  });
+  return yaSolicito ? "SOLICITADO" : "PENDIENTE";
+}
 
 export function normalizarTelefonoOmnicanal(telefono?: string | null): string {
   const digitos = String(telefono ?? "").replace(/\D/g, "");
@@ -1639,6 +1734,9 @@ export function interpolarRespuestaRapida(
     asesor?: string | null;
     negocio?: string | null;
     orden?: string | null;
+    total?: number | string | null;
+    producto?: string | null;
+    sector?: string | null;
   }
 ): string {
   const primerNombre =
@@ -1649,12 +1747,39 @@ export function interpolarRespuestaRapida(
   const asesor = (variables.asesor || "nuestro equipo").trim();
   const negocio = (variables.negocio || "").trim();
   const orden = (variables.orden || "").trim();
+  const producto = (variables.producto || "").trim();
+  const sector = (variables.sector || "").trim();
+  let totalTxt = "";
+  if (typeof variables.total === "number" && Number.isFinite(variables.total) && variables.total > 0) {
+    totalTxt = Number.isInteger(variables.total)
+      ? String(variables.total)
+      : variables.total.toFixed(2);
+  } else if (typeof variables.total === "string" && variables.total.trim()) {
+    totalTxt = variables.total.trim();
+  }
 
-  return plantilla
+  let resultado = plantilla
     .replace(/\{\{\s*nombre\s*\}\}/gi, primerNombre === "allí" ? "" : primerNombre)
     .replace(/\{\{\s*asesor\s*\}\}/gi, asesor)
     .replace(/\{\{\s*negocio\s*\}\}/gi, negocio)
     .replace(/\{\{\s*orden\s*\}\}/gi, orden)
+    .replace(/\{\{\s*producto\s*\}\}/gi, producto || "su pedido")
+    .replace(
+      /\s+en\s+\{\{\s*sector\s*\}\}/gi,
+      sector ? ` en ${sector}` : ""
+    )
+    .replace(/\{\{\s*sector\s*\}\}/gi, sector || "el sector indicado");
+
+  if (totalTxt) {
+    resultado = resultado.replace(/\{\{\s*total\s*\}\}/gi, totalTxt);
+  } else {
+    resultado = resultado
+      .replace(/\s*\(\s*\$\s*\{\{\s*total\s*\}\}\s*\)/gi, "")
+      .replace(/\$\s*\{\{\s*total\s*\}\}/gi, "el valor acordado")
+      .replace(/\{\{\s*total\s*\}\}/gi, "el valor acordado");
+  }
+
+  return resultado
     .replace(/\s+([,!?.])/g, "$1")
     .replace(/¡Hola\s*!/g, "¡Hola!")
     .replace(/Hola\s*,/g, "Hola,")

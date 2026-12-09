@@ -18,6 +18,7 @@ import {
   construirRespuestaEnvioClienteSinKm,
   construirResumenEstadoChatParaReanudacion,
   describirCalificacionCliente,
+  detectarPagoYaSolicitadoEnChat,
   detectarPreguntaComoPagar,
   detectarPreguntaRepetidaCliente,
   detectarSeleccionMetodoPagoBoton,
@@ -45,6 +46,7 @@ import {
   PALABRAS_CLAVE_COMENTARIOS_META_DEFECTO,
   resolverConversacionPorContextoReenvio,
   resolverEstadoAtencionMetaEntrante,
+  resolverRespuestaRapidaPorAtajo,
   type ContactoUnificadoOmnicanal,
   type ConversacionOmnicanal,
 } from "./omnicanal";
@@ -1019,5 +1021,30 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     expect(resumen.faltantesCierre).toContain("Ubicación");
     expect(resumen.resumenEjecutivo).toContain("Corona (L)");
     expect(resumen.contextoParaAria).toContain("CONTEXTO DE REANUDACIÓN TRAS PAUSA HUMANA");
+
+    // 6) Respuestas rápidas operativas editables (/SolicitarPago, /FechaEntrega, /HorarioEntrega, /QuienRecibe) + estado de pago
+    expect(detectarPagoYaSolicitadoEnChat({}, [])).toBe("PENDIENTE");
+    expect(
+      detectarPagoYaSolicitadoEnChat({}, [
+        {
+          origen: "ASESORA_HUMANA",
+          contenido: "Para agendar su pedido se requiere la confirmación de pago ( $30 ) y los datos de entrega 🙏😇",
+        },
+      ])
+    ).toBe("SOLICITADO");
+    expect(detectarPagoYaSolicitadoEnChat({ estadoCobro: "PAGADO" }, [])).toBe("PAGADO");
+
+    const rPago = resolverRespuestaRapidaPorAtajo("/SolicitarPago", []);
+    expect(rPago?.atajo).toBe("/SolicitarPago");
+    expect(interpolarRespuestaRapida(rPago!.contenido, { total: 30 })).toBe(
+      "Para agendar su pedido se requiere la confirmación de pago ( $30 ) y los datos de entrega 🙏😇"
+    );
+    expect(resolverRespuestaRapidaPorAtajo("/FechaEntrega", [])?.contenido).toContain(
+      "[BOTONES: Hoy | Deseo Reservar]"
+    );
+    expect(resolverRespuestaRapidaPorAtajo("/HorarioEntrega", [])?.contenido).toContain(
+      "9:00am a 1:00pm"
+    );
+    expect(resolverRespuestaRapidaPorAtajo("/QuienRecibe", [])?.contenido).toContain("quién recibe");
   });
 });
