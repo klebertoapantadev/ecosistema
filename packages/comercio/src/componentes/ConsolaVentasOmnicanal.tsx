@@ -118,6 +118,7 @@ import {
   calcularFechaRecordatorioRapido,
   calcularMetricasOmnicanal,
   calcularTotalDatosVenta,
+  construirResumenEstadoChatParaReanudacion,
   emparejarComprasConConversacion,
   evaluarRequiereAtencionHumanaConversacion,
   extraerBotonesInteractivosMensaje,
@@ -1274,6 +1275,14 @@ export function ConsolaVentasOmnicanal({
     error: string | null;
     resumen: ResumenReanudacionIaChat | null;
     responderPendiente: boolean;
+  } | null>(null);
+  const [modalResumenAgente, setModalResumenAgente] = useState<{
+    conversacionId: string;
+    remitenteNombre: string;
+    cargando: boolean;
+    error: string | null;
+    resumen: ResumenReanudacionIaChat | null;
+    copiado: boolean;
   } | null>(null);
   const [disponiblesHoy, setDisponiblesHoy] = useState<ArregloEntregaInmediata[]>([]);
   const [ultimoInvRosas, setUltimoInvRosas] = useState<CorteInventarioRosas | null>(null);
@@ -3225,6 +3234,65 @@ export function ConsolaVentasOmnicanal({
     );
     void recargarTablero(true);
     void cargarMensajesConversacion(convId, true);
+  };
+
+  const handleAbrirResumenAgente = async () => {
+    if (!conversacionActiva) return;
+    const convId = conversacionActiva.id;
+    setModalResumenAgente({
+      conversacionId: convId,
+      remitenteNombre: conversacionActiva.remitenteNombre || "Cliente",
+      cargando: true,
+      error: null,
+      resumen: null,
+      copiado: false,
+    });
+    if (convId.startsWith("rt-")) {
+      const resumenLocal = construirResumenEstadoChatParaReanudacion({
+        mensajes: mensajesActivos,
+        datosVenta: conversacionActiva.datosVenta ?? null,
+        remitenteNombre: conversacionActiva.remitenteNombre,
+      });
+      setModalResumenAgente((prev) =>
+        prev && prev.conversacionId === convId
+          ? { ...prev, cargando: false, resumen: resumenLocal }
+          : prev
+      );
+      return;
+    }
+    const res = await prepararReanudacionIaOmnicanalAction({
+      negocio: negNorm,
+      conversacionId: convId,
+      remitenteNombre: conversacionActiva.remitenteNombre,
+      canal: conversacionActiva.canal,
+      datosVenta: conversacionActiva.datosVenta ?? null,
+    });
+    if (!res.ok) {
+      setModalResumenAgente((prev) =>
+        prev && prev.conversacionId === convId
+          ? { ...prev, cargando: false, error: res.error }
+          : prev
+      );
+      return;
+    }
+    setModalResumenAgente((prev) =>
+      prev && prev.conversacionId === convId
+        ? { ...prev, cargando: false, resumen: res.resumen }
+        : prev
+    );
+  };
+
+  const handleCopiarResumenAgente = async () => {
+    if (!modalResumenAgente?.resumen) return;
+    try {
+      await navigator.clipboard.writeText(modalResumenAgente.resumen.resumenEjecutivo);
+      setModalResumenAgente((prev) => (prev ? { ...prev, copiado: true } : prev));
+      setTimeout(() => {
+        setModalResumenAgente((prev) => (prev ? { ...prev, copiado: false } : prev));
+      }, 2200);
+    } catch {
+      setErrorMsg("No se pudo copiar el resumen al portapapeles.");
+    }
   };
 
   const handleAsignarVendedor = async (valor: string) => {
@@ -8379,95 +8447,132 @@ export function ConsolaVentasOmnicanal({
                 )}
 
                 {/* Indicador en vivo de participación colaborativa + barra deslizable de acciones (solo íconos) */}
-                {participacionChatActiva.totalMensajesAtencion > 0 && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "10px",
+                    padding: modoLayoutInbox === "movil" ? "5px 10px" : "5px 14px",
+                    background: "var(--cf-ffffff, #FFFFFF)",
+                    borderBottom: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                    overflowX: "auto",
+                    flexWrap: "nowrap",
+                    WebkitOverflowScrolling: "touch",
+                    flexShrink: 0,
+                  }}
+                >
                   <div
                     style={{
                       display: "flex",
                       alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: "10px",
-                      padding: modoLayoutInbox === "movil" ? "5px 10px" : "5px 14px",
-                      background: "var(--cf-ffffff, #FFFFFF)",
-                      borderBottom: "1px solid var(--cb-e6e2da, #E6E2DA)",
-                      overflowX: "auto",
+                      gap: "5px",
                       flexWrap: "nowrap",
-                      WebkitOverflowScrolling: "touch",
                       flexShrink: 0,
                     }}
                   >
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "5px",
-                        flexWrap: "nowrap",
-                        flexShrink: 0,
-                      }}
-                    >
+                    {participacionChatActiva.totalMensajesAtencion > 0 ? (
+                      <>
+                        <span
+                          style={{
+                            fontSize: "0.67rem",
+                            fontWeight: 700,
+                            color: "var(--ct-847d74, #847D74)",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          Participación:
+                        </span>
+                        {participacionChatActiva.participantes.map((p) => {
+                          const esLider =
+                            !p.esIa && participacionChatActiva.liderHumano?.clave === p.clave;
+                          return (
+                            <span
+                              key={p.clave}
+                              title={`${p.nombre}: ${p.porcentajeReal}% (${p.mensajesConteo} mensajes)`}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "3px",
+                                padding: "1px 7px",
+                                borderRadius: "999px",
+                                fontSize: "0.66rem",
+                                fontWeight: 700,
+                                whiteSpace: "nowrap",
+                                flexShrink: 0,
+                                background: p.esIa
+                                  ? "var(--cf-f2f6f3, #F2F6F3)"
+                                  : esLider
+                                    ? "var(--cf-faf6ec, #FAF6EC)"
+                                    : "var(--cf-f8f7f4, #F8F7F4)",
+                                color: p.esIa
+                                  ? "var(--ct-2f4737, #2F4737)"
+                                  : esLider
+                                    ? "var(--ct-745622, #745622)"
+                                    : "var(--ct-57524c, #57524C)",
+                                border: esLider
+                                  ? "1px solid var(--cb-e8dec6, #E8DEC6)"
+                                  : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                              }}
+                            >
+                              {p.esIa && <Bot size={10} />}
+                              {esLider && <Award size={10} />}
+                              <span>
+                                {p.esIa ? "IA" : p.nombre.split(" ")[0]} {p.porcentajeReal}%
+                              </span>
+                            </span>
+                          );
+                        })}
+                      </>
+                    ) : (
                       <span
                         style={{
                           fontSize: "0.67rem",
-                          fontWeight: 700,
+                          fontWeight: 600,
                           color: "var(--ct-847d74, #847D74)",
                           whiteSpace: "nowrap",
                         }}
                       >
-                        Participación:
+                        Sin atención previa
                       </span>
-                      {participacionChatActiva.participantes.map((p) => {
-                        const esLider =
-                          !p.esIa && participacionChatActiva.liderHumano?.clave === p.clave;
-                        return (
-                          <span
-                            key={p.clave}
-                            title={`${p.nombre}: ${p.porcentajeReal}% (${p.mensajesConteo} mensajes)`}
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "3px",
-                              padding: "1px 7px",
-                              borderRadius: "999px",
-                              fontSize: "0.66rem",
-                              fontWeight: 700,
-                              whiteSpace: "nowrap",
-                              flexShrink: 0,
-                              background: p.esIa
-                                ? "var(--cf-f2f6f3, #F2F6F3)"
-                                : esLider
-                                  ? "var(--cf-faf6ec, #FAF6EC)"
-                                  : "var(--cf-f8f7f4, #F8F7F4)",
-                              color: p.esIa
-                                ? "var(--ct-2f4737, #2F4737)"
-                                : esLider
-                                  ? "var(--ct-745622, #745622)"
-                                  : "var(--ct-57524c, #57524C)",
-                              border: esLider
-                                ? "1px solid var(--cb-e8dec6, #E8DEC6)"
-                                : "1px solid var(--cb-e6e2da, #E6E2DA)",
-                            }}
-                          >
-                            {p.esIa && <Bot size={10} />}
-                            {esLider && <Award size={10} />}
-                            <span>
-                              {p.esIa ? "IA" : p.nombre.split(" ")[0]} {p.porcentajeReal}%
-                            </span>
-                          </span>
-                        );
-                      })}
-                    </div>
+                    )}
+                  </div>
 
-                    <div
+                  <div
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      flexWrap: "nowrap",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void handleAbrirResumenAgente()}
+                      title="Generar resumen de la conversación para retomar el chat"
+                      aria-label="Resumen del chat"
                       style={{
                         display: "inline-flex",
                         alignItems: "center",
-                        gap: "6px",
-                        flexWrap: "nowrap",
+                        justifyContent: "center",
+                        width: "30px",
+                        height: "28px",
+                        padding: 0,
+                        borderRadius: "8px",
+                        border: "1px solid #DDD6FE",
+                        background: "#F5F3FF",
+                        color: "#5B21B6",
+                        cursor: "pointer",
                         flexShrink: 0,
                       }}
                     >
-                      <button
-                        type="button"
-                        onClick={() => setModalDeliveryCascadaAbierto(true)}
+                      <ClipboardList size={14} />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setModalDeliveryCascadaAbierto(true)}
                         title="Buscar delivery (Auto/Moto) por prioridad con timer automático"
                         aria-label="Buscar Delivery"
                         style={{
@@ -8541,7 +8646,6 @@ export function ConsolaVentasOmnicanal({
                       </button>
                     </div>
                   </div>
-                )}
 
                 {/* Línea de Tiempo de Mensajes — Paleta Limpia y Sobria */}
                 <div
@@ -11442,6 +11546,332 @@ export function ConsolaVentasOmnicanal({
               >
                 {eliminandoConversacion ? <Loader2 size={15} /> : <Trash2 size={15} />}
                 <span>{eliminandoConversacion ? "Eliminando…" : "Eliminar"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {modalResumenAgente && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Resumen de la conversación para agente"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1300,
+            background: "rgba(24, 24, 27, 0.56)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            style={{
+              width: "100%",
+              maxWidth: "540px",
+              borderRadius: "16px",
+              background: "var(--cf-ffffff, #FFFFFF)",
+              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+              boxShadow: "0 20px 44px rgba(0,0,0,0.22)",
+              padding: "18px 20px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "13px",
+              maxHeight: "88vh",
+              overflowY: "auto",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "9px" }}>
+                <span
+                  style={{
+                    width: "34px",
+                    height: "34px",
+                    borderRadius: "10px",
+                    background: "#F5F3FF",
+                    color: "#5B21B6",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <ClipboardList size={18} />
+                </span>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: "0.95rem", color: "var(--ct-221e1b, #221E1B)" }}>
+                    Resumen del Chat · Agente
+                  </div>
+                  <div style={{ fontSize: "0.75rem", color: "var(--ct-716c66, #716C66)" }}>
+                    {modalResumenAgente.remitenteNombre}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalResumenAgente(null)}
+                title="Cerrar resumen"
+                aria-label="Cerrar"
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: "var(--ct-716c66, #716C66)",
+                  cursor: "pointer",
+                  padding: "4px",
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {modalResumenAgente.cargando ? (
+              <div
+                style={{
+                  padding: "24px 12px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "10px",
+                  color: "var(--ct-57524c, #57524C)",
+                  fontSize: "0.84rem",
+                }}
+              >
+                <Loader2 size={18} />
+                <span>Analizando conversación completa…</span>
+              </div>
+            ) : modalResumenAgente.error ? (
+              <div
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "10px",
+                  background: "#FEF2F2",
+                  border: "1px solid #FECACA",
+                  color: "#991B1B",
+                  fontSize: "0.81rem",
+                }}
+              >
+                {modalResumenAgente.error}
+              </div>
+            ) : modalResumenAgente.resumen ? (
+              <>
+                <div
+                  style={{
+                    padding: "11px 13px",
+                    borderRadius: "10px",
+                    background: "var(--cf-f7f5f0, #F7F5F0)",
+                    border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                    fontSize: "0.82rem",
+                    lineHeight: 1.5,
+                    color: "var(--ct-221e1b, #221E1B)",
+                    whiteSpace: "pre-line",
+                  }}
+                >
+                  {modalResumenAgente.resumen.resumenEjecutivo}
+                </div>
+
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                  {modalResumenAgente.resumen.productoDetectado && (
+                    <span
+                      style={{
+                        padding: "4px 9px",
+                        borderRadius: "999px",
+                        background: "#E8F3EE",
+                        color: "#1F513F",
+                        fontSize: "0.73rem",
+                        fontWeight: 600,
+                      }}
+                    >
+                      🌸 {modalResumenAgente.resumen.productoDetectado}
+                    </span>
+                  )}
+                  {modalResumenAgente.resumen.totalEstimadoUsd > 0 && (
+                    <span
+                      style={{
+                        padding: "4px 9px",
+                        borderRadius: "999px",
+                        background: "#EEF2FF",
+                        color: "#3730A3",
+                        fontSize: "0.73rem",
+                        fontWeight: 700,
+                      }}
+                    >
+                      💵 ${modalResumenAgente.resumen.totalEstimadoUsd.toFixed(2)}
+                    </span>
+                  )}
+                  {modalResumenAgente.resumen.fechaEntrega && (
+                    <span
+                      style={{
+                        padding: "4px 9px",
+                        borderRadius: "999px",
+                        background: "#F5F3EE",
+                        color: "#3A3530",
+                        fontSize: "0.73rem",
+                      }}
+                    >
+                      📅 {modalResumenAgente.resumen.fechaEntrega}
+                    </span>
+                  )}
+                  {modalResumenAgente.resumen.franjaHora && (
+                    <span
+                      style={{
+                        padding: "4px 9px",
+                        borderRadius: "999px",
+                        background: "#F5F3EE",
+                        color: "#3A3530",
+                        fontSize: "0.73rem",
+                      }}
+                    >
+                      ⏰ {modalResumenAgente.resumen.franjaHora}
+                    </span>
+                  )}
+                  {modalResumenAgente.resumen.ubicacion && (
+                    <span
+                      style={{
+                        padding: "4px 9px",
+                        borderRadius: "999px",
+                        background: "#F5F3EE",
+                        color: "#3A3530",
+                        fontSize: "0.73rem",
+                      }}
+                    >
+                      📍 {modalResumenAgente.resumen.ubicacion}
+                    </span>
+                  )}
+                </div>
+
+                {modalResumenAgente.resumen.faltantesCierre.length > 0 && (
+                  <div style={{ fontSize: "0.77rem", color: "#92400E" }}>
+                    <strong>Faltante para cierre:</strong>{" "}
+                    {modalResumenAgente.resumen.faltantesCierre.join(", ")}.
+                  </div>
+                )}
+
+                {modalResumenAgente.resumen.ultimoMensajeCliente && (
+                  <div
+                    style={{
+                      padding: "9px 12px",
+                      borderRadius: "10px",
+                      background: modalResumenAgente.resumen.hayMensajePendienteCliente
+                        ? "#FFFBEB"
+                        : "#F8F7F4",
+                      border: modalResumenAgente.resumen.hayMensajePendienteCliente
+                        ? "1px solid #FDE68A"
+                        : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "4px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: "0.73rem",
+                        fontWeight: 700,
+                        color: modalResumenAgente.resumen.hayMensajePendienteCliente
+                          ? "#92400E"
+                          : "var(--ct-57524c, #57524C)",
+                      }}
+                    >
+                      {modalResumenAgente.resumen.hayMensajePendienteCliente
+                        ? "⏳ Pendiente de respuesta del cliente:"
+                        : "💬 Último mensaje del cliente:"}
+                    </div>
+                    <div style={{ fontSize: "0.8rem", color: "#221E1B", fontStyle: "italic" }}>
+                      “{modalResumenAgente.resumen.ultimoMensajeCliente}”
+                    </div>
+                  </div>
+                )}
+
+                {modalResumenAgente.resumen.ultimoMensajeHumano && (
+                  <div style={{ fontSize: "0.75rem", color: "var(--ct-57524c, #57524C)" }}>
+                    <strong>Última intervención humana:</strong> “
+                    {modalResumenAgente.resumen.ultimoMensajeHumano}”
+                  </div>
+                )}
+
+                <div style={{ fontSize: "0.72rem", color: "var(--ct-716c66, #716C66)" }}>
+                  Historial analizado: {modalResumenAgente.resumen.totalMensajesLeidos} mensajes.
+                </div>
+              </>
+            ) : null}
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", flexWrap: "wrap" }}>
+              {modalResumenAgente.resumen && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopiarResumenAgente()}
+                  title="Copiar resumen al portapapeles"
+                  aria-label="Copiar Resumen"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    minHeight: "36px",
+                    padding: "7px 12px",
+                    borderRadius: "10px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    background: modalResumenAgente.copiado ? "#F0FDF4" : "var(--cf-ffffff, #FFFFFF)",
+                    color: modalResumenAgente.copiado ? "#15803D" : "var(--ct-57524c, #57524C)",
+                    fontSize: "0.8rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  {modalResumenAgente.copiado ? <Check size={14} /> : <Copy size={14} />}
+                  <span>{modalResumenAgente.copiado ? "Copiado" : "Copiar"}</span>
+                </button>
+              )}
+
+              {conversacionActiva &&
+                conversacionActiva.estadoAtencion !== "EN_ATENCION_ASESORA" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalResumenAgente(null);
+                      void handleCambiarEstado("EN_ATENCION_ASESORA");
+                      setTimeout(() => textareaCompositorRef.current?.focus(), 80);
+                    }}
+                    title="Pausar IA y tomar control del chat ahora"
+                    aria-label="Tomar Chat"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      minHeight: "36px",
+                      padding: "7px 14px",
+                      borderRadius: "10px",
+                      border: "none",
+                      background: "#2E6F56",
+                      color: "#FFFFFF",
+                      fontSize: "0.8rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <UserCheck size={14} />
+                    <span>Tomar Chat</span>
+                  </button>
+                )}
+
+              <button
+                type="button"
+                onClick={() => setModalResumenAgente(null)}
+                title="Cerrar resumen"
+                aria-label="Cerrar"
+                style={{
+                  minHeight: "36px",
+                  padding: "7px 14px",
+                  borderRadius: "10px",
+                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  background: "var(--cf-ffffff, #FFFFFF)",
+                  color: "var(--ct-57524c, #57524C)",
+                  fontSize: "0.8rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                Cerrar
               </button>
             </div>
           </div>
