@@ -28,6 +28,7 @@ import {
   type ModoSelectorHorarioEntrega,
 } from "../operaciones-taller";
 import {
+  aplicarTarifaMinimaAdicionalEnvio,
   autoCompletarDatosVentaDesdeMensajes,
   calcularProgresoDatosVenta,
   calcularTotalDatosVenta,
@@ -192,6 +193,7 @@ export function PanelCamposVentaChat({
         return;
       }
       const c = res.cotizacion;
+      const costoMinAplicado = aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
       const dirNueva =
         c.detalleDireccion?.resumenDireccion || res.direccionDetectada || form.direccionReferencia || "";
       const supera10Km = evaluarAlertaDistanciaEntregaKm({
@@ -206,8 +208,8 @@ export function PanelCamposVentaChat({
         : null;
       const actualizado: DatosVentaConversacion = {
         ...form,
-        costoEnvio: c.costoTotalEnvio,
-        sector: c.zonaDetectada?.nombre || c.detalleDireccion?.parroquia || c.etiquetaResumen || "",
+        costoEnvio: costoMinAplicado,
+        sector: c.zonaDetectada?.nombre || c.detalleDireccion?.parroquia || c.etiquetaResumen.replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*km\s*\)/gi, "").trim() || "",
         direccionReferencia: dirNueva,
         distanciaVialKm: c.distanciaVialKm,
         alertaRevisionHumanaKm: supera10Km,

@@ -103,6 +103,7 @@ import {
   construirMensajeDatosPagoChat,
   construirMensajeTarjetaCondolenciasChat,
   construirMensajeTarjetaDedicatoriaChat,
+  construirMensajeTarjetaVirtualChat,
   crearConfiguracionTiendaCheckoutPorDefecto,
   detectarSolicitudPagoTarjetaEnMensaje,
   parsearComandoChatPago,
@@ -115,6 +116,7 @@ import {
   calcularMetricasOmnicanal,
   calcularTotalDatosVenta,
   emparejarComprasConConversacion,
+  evaluarRequiereAtencionHumanaConversacion,
   extraerBotonesInteractivosMensaje,
   extraerSegmentosMultimediaMensaje,
   extraerTodasLasImagenesMensaje,
@@ -1015,6 +1017,7 @@ export function ConsolaVentasOmnicanal({
   const [etiquetaFiltroId, setEtiquetaFiltroId] = useState<string | null>(null);
   const [vendedorFiltroId, setVendedorFiltroId] = useState<string | null>(null);
   const [soloNoLeidos, setSoloNoLeidos] = useState<boolean>(false);
+  const [soloAtencionHumana, setSoloAtencionHumana] = useState<boolean>(false);
   const [estadoAperturaFiltro, setEstadoAperturaFiltro] = useState<"abiertos" | "cerrados" | "todos">(
     "abiertos"
   );
@@ -2052,7 +2055,9 @@ export function ConsolaVentasOmnicanal({
       ) {
         return false;
       }
-      if (filtroIzquierdo === "escalados" && c.estadoAtencion !== "ESCALADO_HUMANO") return false;
+      if (filtroIzquierdo === "escalados" && !evaluarRequiereAtencionHumanaConversacion(c).requiere) {
+        return false;
+      }
       if (filtroIzquierdo === "ia_activa" && c.estadoAtencion !== "BOT_ACTIVO") return false;
       if (filtroIzquierdo === "recordatorios" && !c.recordatorioEn) return false;
       if (
@@ -2067,6 +2072,7 @@ export function ConsolaVentasOmnicanal({
       if (vendedorFiltroId && c.asesoraAsignadaId !== vendedorFiltroId) return false;
       if (lineaWhatsappFiltroId && c.lineaWhatsappId !== lineaWhatsappFiltroId) return false;
       if (soloNoLeidos && (c.noLeidosAsesora || 0) === 0) return false;
+      if (soloAtencionHumana && !evaluarRequiereAtencionHumanaConversacion(c).requiere) return false;
       if (canalFiltro !== "todos" && (c.canal || "web") !== canalFiltro) return false;
 
       if (q) {
@@ -2098,6 +2104,7 @@ export function ConsolaVentasOmnicanal({
     vendedorFiltroId,
     lineaWhatsappFiltroId,
     soloNoLeidos,
+    soloAtencionHumana,
     canalFiltro,
     busquedaInbox,
   ]);
@@ -2106,6 +2113,7 @@ export function ConsolaVentasOmnicanal({
     (filtroIzquierdo !== "todos" || estadoAperturaFiltro !== "abiertos" ? 1 : 0) +
     (lineaWhatsappFiltroId ? 1 : 0) +
     (soloNoLeidos ? 1 : 0) +
+    (soloAtencionHumana ? 1 : 0) +
     (etiquetaFiltroId ? 1 : 0) +
     (vendedorFiltroId ? 1 : 0);
 
@@ -2124,6 +2132,7 @@ export function ConsolaVentasOmnicanal({
     setVendedorFiltroId(null);
     setLineaWhatsappFiltroId("");
     setSoloNoLeidos(false);
+    setSoloAtencionHumana(false);
     setBusquedaInbox("");
   }, []);
 
@@ -2239,6 +2248,14 @@ export function ConsolaVentasOmnicanal({
         aliases: ["/tarjetadedicatoria", "/tarjetatedicatoria", "/dedicatoria", "/tarjeta"],
       },
       {
+        clave: "TARJETA_VIRTUAL" as const,
+        atajo: "/TarjetaVirtual",
+        titulo: "Ejemplo Animado · Tarjeta Virtual (Audio + Letra)",
+        descripcion:
+          "Muestra la tarjeta virtual interactiva con portada «Para:», música de fondo y letra sincronizada.",
+        aliases: ["/tarjetavirtual", "/virtual", "/musica", "/audio", "/lyric", "/tarjeta"],
+      },
+      {
         clave: "TARJETA_CONDOLENCIAS" as const,
         atajo: "/TarjetaCondolencias",
         titulo: "Ejemplo Animado · Tarjeta Condolencias",
@@ -2285,28 +2302,20 @@ export function ConsolaVentasOmnicanal({
     return null;
   }, [conversacionActiva, mensajesActivos, solicitudTarjetaDescartadaMsgId]);
 
-  const alertaEntregaLejanaActiva = useMemo(() => {
+  const alertaAtencionHumanaActiva = useMemo(() => {
     if (!conversacionActiva) return null;
-    const dv = conversacionActiva.datosVenta;
-    if (dv?.alertaRevisionHumanaKm && !dv.alertaRevisionHumanaRevisada) {
-      return {
-        motivo:
-          dv.alertaRevisionHumanaMotivo ||
-          `Entrega supera 10 km (${
-            dv.distanciaVialKm != null ? `${Number(dv.distanciaVialKm).toFixed(1)} km` : ">10 km"
-          }) — revisar manualmente`,
-        distanciaKm: dv.distanciaVialKm ?? null,
-      };
-    }
-    return null;
+    const estado = evaluarRequiereAtencionHumanaConversacion(conversacionActiva);
+    if (!estado.requiere) return null;
+    return estado;
   }, [conversacionActiva]);
 
-  const marcarAlertaEntregaLejanaRevisada = async () => {
+  const marcarAlertaAtencionHumanaRevisada = async () => {
     if (!conversacionActiva) return;
     const convId = conversacionActiva.id;
-    const nuevosDatos = {
+    const nuevosDatos: DatosVentaConversacion = {
       ...(conversacionActiva.datosVenta ?? {}),
       alertaRevisionHumanaRevisada: true,
+      alertaAtencionHumanaRevisada: true,
     };
     setTablero((prev) => ({
       ...prev,
@@ -2411,7 +2420,7 @@ export function ConsolaVentasOmnicanal({
     setTimeout(() => textareaCompositorRef.current?.focus(), 60);
   };
 
-  const aplicarComandoTarjetaEjemplo = (tipo: "dedicatoria" | "condolencias") => {
+  const aplicarComandoTarjetaEjemplo = (tipo: "dedicatoria" | "virtual" | "condolencias") => {
     if (!conversacionActiva) return;
     setMostrarMenuRespuestas(false);
     setMostrarMenuAdjuntar(false);
@@ -2426,7 +2435,9 @@ export function ConsolaVentasOmnicanal({
     const msg =
       tipo === "condolencias"
         ? construirMensajeTarjetaCondolenciasChat(negNorm, { urlBase: origenActual })
-        : construirMensajeTarjetaDedicatoriaChat(negNorm, { urlBase: origenActual });
+        : tipo === "virtual"
+          ? construirMensajeTarjetaVirtualChat(negNorm, { urlBase: origenActual })
+          : construirMensajeTarjetaDedicatoriaChat(negNorm, { urlBase: origenActual });
     setTextoRespuesta(msg);
     setRespuestaSeleccionadaId(null);
     setQrDeunaSugeridoUrl(null);
@@ -2434,7 +2445,13 @@ export function ConsolaVentasOmnicanal({
   };
 
   const handleSeleccionarHerramientaCobro = (
-    clave: "LINK_PAGO" | "DATOS_PAGO" | "CONFIANZA" | "TARJETA_DEDICATORIA" | "TARJETA_CONDOLENCIAS"
+    clave:
+      | "LINK_PAGO"
+      | "DATOS_PAGO"
+      | "CONFIANZA"
+      | "TARJETA_DEDICATORIA"
+      | "TARJETA_VIRTUAL"
+      | "TARJETA_CONDOLENCIAS"
   ) => {
     if (clave === "LINK_PAGO") {
       const parsed = parsearComandoChatPago(textoRespuesta.trim());
@@ -2447,6 +2464,10 @@ export function ConsolaVentasOmnicanal({
     }
     if (clave === "TARJETA_DEDICATORIA") {
       aplicarComandoTarjetaEjemplo("dedicatoria");
+      return;
+    }
+    if (clave === "TARJETA_VIRTUAL") {
+      aplicarComandoTarjetaEjemplo("virtual");
       return;
     }
     if (clave === "TARJETA_CONDOLENCIAS") {
@@ -2595,6 +2616,10 @@ export function ConsolaVentasOmnicanal({
       }
       if (cmdPago?.tipo === "TARJETA_DEDICATORIA") {
         aplicarComandoTarjetaEjemplo("dedicatoria");
+        return;
+      }
+      if (cmdPago?.tipo === "TARJETA_VIRTUAL") {
+        aplicarComandoTarjetaEjemplo("virtual");
         return;
       }
       if (cmdPago?.tipo === "TARJETA_CONDOLENCIAS") {
@@ -4836,6 +4861,52 @@ export function ConsolaVentasOmnicanal({
                       );
                     })()}
 
+                    {/* Botón rápido Atención Humana (pregunta repetida, horario específico, >10 km, escalados) */}
+                    {(() => {
+                      const cantHumano = tablero.conversaciones.filter(
+                        (c) =>
+                          c.estadoAtencion !== "CERRADO" &&
+                          evaluarRequiereAtencionHumanaConversacion(c).requiere
+                      ).length;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => setSoloAtencionHumana((prev) => !prev)}
+                          title="Filtrar chats que requieren atención humana (pregunta repetida, hora específica, entrega >10 km)"
+                          aria-label="Atención humana"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "4px",
+                            padding: "5px 9px",
+                            borderRadius: "8px",
+                            border: soloAtencionHumana
+                              ? "1px solid #EA580C"
+                              : cantHumano > 0
+                                ? "1px solid #FDBA74"
+                                : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                            background: soloAtencionHumana
+                              ? "#EA580C"
+                              : cantHumano > 0
+                                ? "#FFF7ED"
+                                : "var(--cf-ffffff, #FFFFFF)",
+                            color: soloAtencionHumana
+                              ? "#FFFFFF"
+                              : cantHumano > 0
+                                ? "#C2410C"
+                                : "var(--ct-57524c, #57524C)",
+                            fontSize: "0.74rem",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          <AlertTriangle size={12} />
+                          <span>Atención humana{cantHumano > 0 ? ` (${cantHumano})` : ""}</span>
+                        </button>
+                      );
+                    })()}
+
                     {/* Filtro por Etiqueta de Clasificación */}
                     <SelectConBuscador
                       value={etiquetaFiltroId || ""}
@@ -5078,6 +5149,10 @@ export function ConsolaVentasOmnicanal({
                       .filter((etq): etq is EtiquetaOmnicanal => Boolean(etq))
                       .slice(0, 2);
                     const esMulticanal = grupo.conversaciones.length > 1;
+                    const alertaHumanaGrupo =
+                      grupo.conversaciones
+                        .map((c) => evaluarRequiereAtencionHumanaConversacion(c))
+                        .find((a) => a.requiere) ?? null;
 
                     return (
                       <div
@@ -5098,7 +5173,7 @@ export function ConsolaVentasOmnicanal({
                         }}
                         aria-current={seleccionada ? "true" : undefined}
                         style={{
-                          padding: "10px 12px",
+                          padding: alertaHumanaGrupo ? "10px 16px 10px 12px" : "10px 12px",
                           borderTop: seleccionada
                             ? "1px solid var(--cb-86efac, #86EFAC)"
                             : "none",
@@ -5107,9 +5182,11 @@ export function ConsolaVentasOmnicanal({
                             : "1px solid var(--cb-f4f2ee, #F4F2EE)",
                           background: seleccionada
                             ? "var(--cf-e6f4ec, #E6F4EC)"
-                            : tieneNoLeidos
-                              ? "var(--cf-f8f7f4, #F8F7F4)"
-                              : "var(--cf-ffffff, #FFFFFF)",
+                            : alertaHumanaGrupo
+                              ? "#FFFBF5"
+                              : tieneNoLeidos
+                                ? "var(--cf-f8f7f4, #F8F7F4)"
+                                : "var(--cf-ffffff, #FFFFFF)",
                           borderLeft: seleccionada
                             ? "4px solid #15803D"
                             : tieneNoLeidos
@@ -5126,6 +5203,20 @@ export function ConsolaVentasOmnicanal({
                           transition: "background 0.15s ease, border-color 0.15s ease",
                         }}
                       >
+                        {alertaHumanaGrupo && (
+                          <span
+                            title={`Requiere Atención Humana: ${alertaHumanaGrupo.motivo}`}
+                            aria-label={`Requiere atención humana: ${alertaHumanaGrupo.motivo}`}
+                            style={{
+                              position: "absolute",
+                              top: 0,
+                              right: 0,
+                              bottom: 0,
+                              width: "6px",
+                              background: "#EA580C",
+                            }}
+                          />
+                        )}
                         <div
                           style={{
                             borderRadius: "999px",
@@ -5477,6 +5568,7 @@ export function ConsolaVentasOmnicanal({
                             const mostrarFilaChips =
                               esComentarioPost ||
                               Boolean(lineaWaItem) ||
+                              Boolean(alertaHumanaGrupo) ||
                               conv.estadoAtencion === "ESCALADO_HUMANO" ||
                               conv.estadoAtencion === "EN_ATENCION_ASESORA" ||
                               (conv.estadoAtencion === "CERRADO" && Boolean(conv.cierre?.motivoEtiqueta)) ||
@@ -5595,26 +5687,22 @@ export function ConsolaVentasOmnicanal({
                                 </span>
                               )}
 
-                              {conv.datosVenta?.alertaRevisionHumanaKm &&
-                                !conv.datosVenta?.alertaRevisionHumanaRevisada && (
-                                  <span
-                                    title={
-                                      conv.datosVenta.alertaRevisionHumanaMotivo ||
-                                      "Dirección supera 10 km — requiere revisión humana"
-                                    }
-                                    style={{
-                                      fontSize: "0.64rem",
-                                      fontWeight: 700,
-                                      padding: "1px 6px",
-                                      borderRadius: "999px",
-                                      background: "#FEF3C7",
-                                      color: "#92400E",
-                                      border: "1px solid #F59E0B",
-                                    }}
-                                  >
-                                    ⚠️ &gt;10 km
-                                  </span>
-                                )}
+                              {alertaHumanaGrupo && (
+                                <span
+                                  title={`Requiere Atención Humana: ${alertaHumanaGrupo.motivo}`}
+                                  style={{
+                                    fontSize: "0.64rem",
+                                    fontWeight: 700,
+                                    padding: "1px 6px",
+                                    borderRadius: "999px",
+                                    background: "#FFEDD5",
+                                    color: "#C2410C",
+                                    border: "1px solid #FB923C",
+                                  }}
+                                >
+                                  {alertaHumanaGrupo.etiquetaCorta}
+                                </span>
+                              )}
 
                               {conv.estadoAtencion === "ESCALADO_HUMANO" && (
                                 <span
@@ -8829,7 +8917,7 @@ export function ConsolaVentasOmnicanal({
                     </div>
                   )}
 
-                  {alertaEntregaLejanaActiva && (
+                  {alertaAtencionHumanaActiva && (
                     <div
                       role="alert"
                       style={{
@@ -8839,18 +8927,20 @@ export function ConsolaVentasOmnicanal({
                         gap: "8px",
                         padding: "8px 10px",
                         borderRadius: "9px",
-                        background: "#FEF3C7",
-                        border: "1px solid #F59E0B",
-                        color: "#92400E",
+                        background: "#FFF7ED",
+                        border: "1px solid #FB923C",
+                        borderLeft: "4px solid #EA580C",
+                        color: "#9A3412",
                         fontSize: "0.75rem",
                         fontWeight: 600,
                         flexWrap: "wrap",
                       }}
                     >
                       <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", flex: 1 }}>
-                        <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+                        <AlertTriangle size={15} style={{ flexShrink: 0, color: "#EA580C" }} />
                         <span>
-                          <strong>Revisión humana (&gt;10 km):</strong> {alertaEntregaLejanaActiva.motivo}
+                          <strong>Requiere Atención Humana ({alertaAtencionHumanaActiva.etiquetaCorta}):</strong>{" "}
+                          {alertaAtencionHumanaActiva.motivo}
                         </span>
                       </span>
                       <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
@@ -8867,7 +8957,7 @@ export function ConsolaVentasOmnicanal({
                               padding: "5px 9px",
                               borderRadius: "7px",
                               border: "none",
-                              background: "#B45309",
+                              background: "#EA580C",
                               color: "#FFFFFF",
                               fontSize: "0.72rem",
                               fontWeight: 700,
@@ -8879,8 +8969,8 @@ export function ConsolaVentasOmnicanal({
                         )}
                         <button
                           type="button"
-                          onClick={() => void marcarAlertaEntregaLejanaRevisada()}
-                          title="Marcar alerta de entrega >10 km como revisada"
+                          onClick={() => void marcarAlertaAtencionHumanaRevisada()}
+                          title="Marcar alerta de atención humana como revisada"
                           aria-label="Revisado"
                           style={{
                             display: "inline-flex",
@@ -8888,9 +8978,9 @@ export function ConsolaVentasOmnicanal({
                             gap: "4px",
                             padding: "5px 9px",
                             borderRadius: "7px",
-                            border: "1px solid #D97706",
+                            border: "1px solid #FB923C",
                             background: "#FFFFFF",
-                            color: "#92400E",
+                            color: "#9A3412",
                             fontSize: "0.72rem",
                             fontWeight: 700,
                             cursor: "pointer",
@@ -9410,6 +9500,18 @@ export function ConsolaVentasOmnicanal({
                               visible: true,
                               onAccion: () => {
                                 aplicarComandoTarjetaEjemplo("dedicatoria");
+                              },
+                            },
+                            {
+                              clave: "tarjeta_virtual",
+                              etiqueta: "Ej. Virtual",
+                              titulo:
+                                "Insertar /TarjetaVirtual con portada «Para:», música y letra sincronizada",
+                              esPeligro: false,
+                              icono: <Sparkles size={20} color="#6D28D9" />,
+                              visible: true,
+                              onAccion: () => {
+                                aplicarComandoTarjetaEjemplo("virtual");
                               },
                             },
                             {

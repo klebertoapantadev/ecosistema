@@ -3,6 +3,7 @@ import {
   coincideBusquedaOmnicanal,
   agruparConversacionesPorClienteOmnicanal,
   anexarParametroRefUrl,
+  aplicarTarifaMinimaAdicionalEnvio,
   autoCompletarDatosVentaDesdeMensajes,
   calcularFechaRecordatorioRapido,
   calcularMetricasOmnicanal,
@@ -11,11 +12,16 @@ import {
   construirHrefRetornoChatCliente,
   construirMensajeProductoCatalogoOmnicanal,
   construirReglasHorariosYBotonesParaAria,
+  construirRespuestaEnvioClienteSinKm,
   describirCalificacionCliente,
+  detectarPreguntaRepetidaCliente,
+  detectarSolicitudHorarioEspecifico,
   emparejarComprasConConversacion,
+  esRespuestaBotDuplicada,
   etiquetaCanalMensajeria,
   evaluarAlertaDistanciaEntregaKm,
   evaluarAutoRespuestaComentarioMeta,
+  evaluarRequiereAtencionHumanaConversacion,
   extraerCodigoRefWebDeTexto,
   extraerCodigoRefWhatsappDeUrl,
   extraerSegmentosMultimediaMensaje,
@@ -639,33 +645,45 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     expect(coincideBusquedaOmnicanal("099 111 2222", textos, tels)).toBe(false);
   });
 
-  it("genera reglas dinámicas de horario (apertura 09-18h, corte 17:00, excepción condolencias hasta 20:00) y botones sin duplicación", () => {
+  it("genera reglas dinámicas de horario (cortes A 12:00, B 16:00, C 17:30, prep 2h, inmediata 1-2h, condolencias hasta 20:00) y mensaje simple", () => {
     // Ecuador es UTC-5: 10:00 EC = 15:00 UTC
     const rManana = construirReglasHorariosYBotonesParaAria(
       new Date("2026-12-09T15:00:00.000Z"),
       "whatsapp"
     );
     expect(rManana).toContain("Hora Ecuador 10:00");
-    expect(rManana).toContain("09:00 - 13:00, 13:00 - 17:00, 17:00 - 20:00");
-    expect(rManana).toContain("BOTONES SIN DUPLICAR TEXTO");
+    expect(rManana).toContain("9:00am a 1:00pm");
+    expect(rManana).toContain("1:00pm a 5:00pm");
+    expect(rManana).toContain("5:00pm a 8:00pm");
+    expect(rManana).toContain("No manejamos horarios fijos, sino rangos de horarios");
+    expect(rManana).toContain("mínimo 2 horas");
+    expect(rManana).toContain("NUNCA menciones kilómetros");
     expect(rManana).toContain("SOLO necesitas 4 datos");
     expect(rManana).toContain("tarjeta-ejemplo/condolencias");
 
-    // 14:30 EC = 19:30 UTC -> NO ofrecer 09:00 - 13:00 para hoy
+    // 14:30 EC = 19:30 UTC -> Rango A cerrado (corte 12:00); quedan B y C
     const rTarde = construirReglasHorariosYBotonesParaAria(
       new Date("2026-12-09T19:30:00.000Z"),
       "whatsapp"
     );
-    expect(rTarde).toContain("NO ofrecer 09:00 - 13:00 para hoy");
-    expect(rTarde).toContain("13:00 - 17:00 y 17:00 - 20:00");
+    expect(rTarde).toContain("Rango A (9:00am a 1:00pm) YA CERRADO");
+    expect(rTarde).toContain("1:00pm a 5:00pm | 5:00pm a 8:00pm");
 
-    // 18:15 EC = 23:15 UTC -> Corte 17:00 alcanzado, excepción condolencias hasta 20:00
-    const rDespues17 = construirReglasHorariosYBotonesParaAria(
+    // 16:30 EC = 21:30 UTC -> Rangos A y B cerrados (cortes 12:00 y 16:00); solo C
+    const rTardeAvanzada = construirReglasHorariosYBotonesParaAria(
+      new Date("2026-12-09T21:30:00.000Z"),
+      "whatsapp"
+    );
+    expect(rTardeAvanzada).toContain("Rangos A y B YA CERRADOS");
+    expect(rTardeAvanzada).toContain("5:00pm a 8:00pm | Para mañana");
+
+    // 18:15 EC = 23:15 UTC -> Corte 17:30 alcanzado, excepción condolencias hasta 20:00
+    const rDespues1730 = construirReglasHorariosYBotonesParaAria(
       new Date("2026-12-09T23:15:00.000Z"),
       "whatsapp"
     );
-    expect(rDespues17).toContain("CORTE 17:00 ALCANZADO");
-    expect(rDespues17).toContain("EXCEPCIÓN CONDOLENCIAS");
+    expect(rDespues1730).toContain("CORTE 17:30 ALCANZADO");
+    expect(rDespues1730).toContain("EXCEPCIÓN CONDOLENCIAS");
 
     // 21:00 EC = 02:00 UTC del día siguiente -> Entregas hoy cerradas
     const rNoche = construirReglasHorariosYBotonesParaAria(
@@ -679,9 +697,88 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
       new Date("2026-12-09T23:15:00.000Z"),
       "web"
     );
-    expect(rWeb).toContain("CORTE 17:00 ALCANZADO");
-    expect(rWeb).toContain("producto, fecha, hora y dirección");
+    expect(rWeb).toContain("CORTE 17:30 ALCANZADO");
+    expect(rWeb).toContain("Sin km al cliente");
     expect(rWeb.length).toBeLessThan(420);
+  });
+
+  it("confirma envío sin mencionar km con tarifa mínima adicional de $1, detecta pregunta repetida, horario específico y alerta visual humana", () => {
+    // 1. Envío sin km y tarifa mínima adicional de $1
+    expect(aplicarTarifaMinimaAdicionalEnvio(0)).toBe(0);
+    expect(aplicarTarifaMinimaAdicionalEnvio(0.75)).toBe(1);
+    expect(aplicarTarifaMinimaAdicionalEnvio(3.5)).toBe(3.5);
+
+    const msgGratis = construirRespuestaEnvioClienteSinKm({
+      direccionReferencial: "Funeraria Memorial, Av. América, Iñaquito, Quito",
+      costoEnvioUsd: 0,
+      dentroCobertura: true,
+    });
+    expect(msgGratis).toBe(
+      'A la dirección indicada "Funeraria Memorial, Av. América, Iñaquito, Quito", el servicio de entrega es gratuito.'
+    );
+    expect(msgGratis.toLowerCase()).not.toContain("km");
+
+    const msgPagadoMin = construirRespuestaEnvioClienteSinKm({
+      direccionReferencial: "Av. Naciones Unidas, Iñaquito, Quito",
+      costoEnvioUsd: 0.75,
+      dentroCobertura: true,
+    });
+    expect(msgPagadoMin).toBe(
+      'A la dirección indicada "Av. Naciones Unidas, Iñaquito, Quito", el costo de envío es de $1.'
+    );
+    expect(msgPagadoMin.toLowerCase()).not.toContain("km");
+
+    // 2. Detección de horario específico (alerta humana) vs rangos estándar (no alerta)
+    expect(detectarSolicitudHorarioEspecifico("9:00am a 1:00pm")).toBe(false);
+    expect(detectarSolicitudHorarioEspecifico("1:00pm a 5:00pm")).toBe(false);
+    expect(detectarSolicitudHorarioEspecifico("Necesito entrega a las 10:30am por favor")).toBe(true);
+    expect(detectarSolicitudHorarioEspecifico("Puede ser exactamente a las 3pm?")).toBe(true);
+    expect(detectarSolicitudHorarioEspecifico("Quiero hora fija para la ceremonia")).toBe(true);
+
+    // 3. Anti-repetición de pregunta del cliente y respuesta duplicada del bot
+    const rep = detectarPreguntaRepetidaCliente(
+      "¿Cuánto cuesta el envío a Cumbayá?",
+      ["¿Cuánto cuesta el envío a Cumbayá?"],
+      ['A la dirección indicada "Cumbayá", el costo de envío es de $3.50.']
+    );
+    expect(rep.repetida).toBe(true);
+
+    const noRepConfirm = detectarPreguntaRepetidaCliente(
+      "Hoy",
+      ["Hoy"],
+      ["*😊💐No manejamos horarios fijos, sino rangos de horarios:⏳*"]
+    );
+    expect(noRepConfirm.repetida).toBe(false);
+
+    expect(
+      esRespuestaBotDuplicada(
+        "Elija horario [BOTONES: 9:00am a 1:00pm | 1:00pm a 5:00pm | 5:00pm a 8:00pm]",
+        ["*😊💐No manejamos horarios fijos* [BOTONES: 9:00am a 1:00pm | 1:00pm a 5:00pm | 5:00pm a 8:00pm]"]
+      )
+    ).toBe(true);
+
+    // 4. Alerta visual unificada de Atención Humana
+    const alertaRep = evaluarRequiereAtencionHumanaConversacion({
+      estadoAtencion: "BOT_ACTIVO",
+      datosVenta: {
+        alertaAtencionHumana: true,
+        alertaAtencionHumanaTipo: "PREGUNTA_REPETIDA",
+        alertaAtencionHumanaMotivo: "Pregunta repetida",
+        alertaAtencionHumanaRevisada: false,
+      },
+    });
+    expect(alertaRep.requiere).toBe(true);
+    expect(alertaRep.etiquetaCorta).toContain("Repetida");
+
+    const alertaRevisada = evaluarRequiereAtencionHumanaConversacion({
+      estadoAtencion: "BOT_ACTIVO",
+      datosVenta: {
+        alertaAtencionHumana: true,
+        alertaAtencionHumanaTipo: "PREGUNTA_REPETIDA",
+        alertaAtencionHumanaRevisada: true,
+      },
+    });
+    expect(alertaRevisada.requiere).toBe(false);
   });
 
   it("actualiza SIEMPRE con la última ubicación GPS y horario entregados por el cliente, evalúa alerta >10 km y calcula barra de progreso", () => {

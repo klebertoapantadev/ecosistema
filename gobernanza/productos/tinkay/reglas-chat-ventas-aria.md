@@ -1,0 +1,98 @@
+# Tinkay — Reglas Operativas de Chat de Ventas, WhatsApp y Agente ARIA
+
+> **Documento vivo de gobernanza operativa** — Consolida todas las reglas de negocio, atención omnicanal, logística y control de calidad implementadas para **Tinkay Floristería** (`WhatsApp / YCloud`, `Chat Web`, `Meta Facebook/Instagram` y `Consola de Ventas Omnicanal`).
+>
+> **Última actualización:** 2026-12-09
+
+---
+
+## 1. Saludo inicial, reinicio de conversación y ritmo humano
+
+| Regla | Comportamiento implementado |
+| :--- | :--- |
+| **Saludo obligatorio en chat nuevo o reiniciado** | Siempre que no existan respuestas activas previas (`BOT_ARIA` o `ASESORA_HUMANA` con `msg_eliminado_en IS NULL`), ARIA saluda cordialmente acorde a la hora real de Ecuador (`America/Guayaquil`: `buenos días` 05:00–11:59, `buenas tardes` 12:00–18:59, `buenas noches` 19:00–04:59) presentándose brevemente (*"Soy Carolina de Tinkay Floristería en Quito"*). |
+| **Reinicio limpio tras borrar un chat** | Al eliminar una conversación desde el panel, se eliminan lógicamente mensajes/etiquetas, se limpian los `datos_venta` obsoletos, se reinician contadores a `0` y se incrementa `reinicio_sesion_aria` (generando un `conversation_id` único `wa-{uuid}-r{n}` para memoria limpia en ARIA). |
+| **Indicador "escribiendo..." y ritmo humano** | Antes de responder por WhatsApp (YCloud), se envía el indicador nativo `"escribiendo..."`, se aplica un retardo humano proporcional a la longitud del mensaje (**5 a 10 segundos**) y un intervalo mínimo de **3.2 segundos** entre mensajes consecutivos en envíos múltiples. |
+| **Notas de voz** | Si la transcripción de una nota de voz es clara, se muestra etiquetada como **`🎙️ Audio:`** y ARIA responde automáticamente usando ese contenido. Si el audio no es claro, se genera alerta interna para revisión humana y la IA no adivina. |
+
+---
+
+## 2. Recomendación de productos y enlaces a la tienda
+
+| Regla | Comportamiento implementado |
+| :--- | :--- |
+| **Despacho estructurado multi-producto (WhatsApp)** | **M1:** breve introducción en mensaje aparte → **M2..M4:** máximo **3 productos** (foto + descripción breve y precio, sin numeración huérfana `1./2./3.`) → **M_final:** mensaje separado de cierre/invitación web o botones interactivos. |
+| **Sin mención repetitiva de envío en opciones** | En las opciones de productos **NO** se incluye *"con entrega incluida"* ni *"entrega a domicilio"* (solo se indica *"entrega en 1 a 2 horas"* si corresponde a un Arreglo Listo de entrega inmediata). |
+| **Prohibido URL individual por cada producto** | Nunca se envían enlaces `/producto/{slug}` por cada producto recomendado (ni desde MCP `consultar_catalogo`, ni desde prompts ni desde SQL de despacho). |
+| **Link de la tienda con filtros SOLO UNA VEZ por chat** | Luego de compartir opciones de productos, **solo por una única ocasión** en toda la conversación activa, se comparte el link de la tienda con filtros de búsqueda útiles con lógica OR (ej. `https://www.tinkay.net/?buscar=girasoles+aniversario`, `/?buscar=rosas+rojas`, `/?buscar=condolencias`). Si ya se compartió una vez en el chat, no se vuelve a enviar. |
+
+---
+
+## 3. Horarios de tienda, rangos de entrega y cortes (Hora Ecuador)
+
+### 3.1. Mensaje simplificado de rangos de entrega
+Cuando se consulta o coordina horario, el mensaje al cliente debe ser simple y directo, sin texto redundante:
+
+```text
+*😊💐No manejamos horarios fijos, sino rangos de horarios:⏳*
+```
+
+Acompañado directamente de los **botones interactivos vigentes** (sin duplicar la lista de rangos en el cuerpo del texto):
+- `9:00am a 1:00pm` (Rango A)
+- `1:00pm a 5:00pm` (Rango B)
+- `5:00pm a 8:00pm` (Rango C)
+
+### 3.2. Reglas de corte, preparación y excepciones
+| Regla | Detalle operativo |
+| :--- | :--- |
+| **Horario de atención tienda** | **09:00 a 18:00** (Quito, Ecuador). |
+| **Rango A (`9:00am a 1:00pm`)** | Se recepta para entregas del mismo día hasta las **12:00** (mediodía). Pasadas las 12:00 ya no se ofrece para hoy. |
+| **Rango B (`1:00pm a 5:00pm`)** | Se recepta para entregas del mismo día hasta las **16:00** (4:00 PM). Pasadas las 16:00 ya no se ofrece para hoy. |
+| **Rango C (`5:00pm a 8:00pm`)** | Se recepta para entregas del mismo día únicamente hasta las **17:30** (5:30 PM). |
+| **Corte general del mismo día (17:30)** | Después de las **17:30** (ej. 18:00) **NO** se reciben pedidos regulares para el mismo día; se agenda para el día siguiente. |
+| **Excepción Condolencias (hasta 20:00)** | Siempre se mantiene disponibilidad para arreglos de condolencias listos para **entrega inmediata**; se ofrecen únicamente los arreglos disponibles para entrega el mismo día hasta las **20:00**. |
+| **Tiempos mínimos de elaboración y entrega** | Pedidos regulares / personalizados requieren **mínimo 2 horas** para elaboración y coordinación de entrega. Arreglos de **entrega inmediata** toman entre **1 y 2 horas**. |
+| **Solicitud de horario específico / hora fija** | Si el cliente exige una hora exacta o específica (ej. *"a las 10:30 en punto"*), se genera **alerta de Atención Humana** en el Chat de Ventas para que una asesora lo confirme manualmente. |
+
+---
+
+## 4. Cotización de ubicación, envío y alertas logísticas
+
+| Regla | Comportamiento implementado |
+| :--- | :--- |
+| **Resolución exacta de enlaces cortos (Google Maps / Plus Code)** | El motor logístico decodifica **Google Plus Codes** offline (ej. `RGH5+5PW`) con referencia de Quito (~20 cm de precisión), ignora el shell IP genérico del servidor en la nube (Vercel Virginia) y utiliza geocodificación progresiva en Pichincha como respaldo. |
+| **Distancia en km estrictamente interna** | **NUNCA** se informa al cliente la distancia en kilómetros (`km`); es información únicamente interna para cálculo tarifario y alertas operativas. |
+| **Formato oficial de confirmación de envío al cliente** | - **Envío gratuito:** `A la dirección indicada "<Parroquia / calles / sector>", el servicio de entrega es gratuito.`<br>- **Envío con costo (tarifa mínima adicional de $1.00):** `A la dirección indicada "<Parroquia / calles / sector>", el costo de envío es de $<valor>.` |
+| **Tarifa mínima adicional de envío** | Todo envío pagado (fuera de zona gratuita) aplica una **tarifa mínima adicional de $1.00 USD**. |
+| **Alerta automática si supera los 10 km** | Si la dirección entregada supera **10 km** (o queda fuera de cobertura automática), se registra automáticamente una **alerta de Atención Humana** (`⚠️ >10 km`), nota interna y notificación al equipo de ventas. |
+| **Actualización siempre al último valor del cliente** | Si el cliente corrige su enlace GPS, fecha o rango horario en mensajes posteriores, **Campos de Venta** se actualiza en tiempo real con el **último** valor entregado por el cliente (reemplazando enlaces previos). |
+
+---
+
+## 5. Flujo de cierre de venta, tarjeta y Campos de Venta
+
+| Regla | Comportamiento implementado |
+| :--- | :--- |
+| **4 datos mínimos para cobrar** | Para concretar la venta y solicitar el pago **solo** se requieren: **1) Producto**, **2) Fecha**, **3) Horario/rango**, **4) Dirección/ubicación**. En cuanto se completan los 4 datos se solicita el pago de inmediato. |
+| **Sin extras antes de definir pedido y entrega** | Hasta tener producto + lugar + fecha + hora definidos, **no** se ofrecen extras (cintas, globos, chocolates). |
+| **Datos de tarjeta posteriores al pago** | El texto de dedicatoria, cinta o nombre del fallecido se recolecta **después del pago**. Si el cliente pregunta antes, se informa que la tarjeta va impresa con su mensaje y se comparte el enlace interactivo correspondiente: `/tarjeta-ejemplo/dedicatoria` o `/tarjeta-ejemplo/condolencias` (también disponibles como comandos `/TarjetaDedicatoria` y `/TarjetaCondolencias`). |
+| **Barra de progreso en Campos de Venta** | Indicador visual en el panel derecho con avance de los 4 datos clave de cierre (`0%–100%`), conteo total de campos (`X/8`) y accesos directos a los campos faltantes. |
+| **Checkout simplificado por Link de Pago** | Cuando el cliente llega desde un link de pago con tarjeta, no se exige identificación, se usa el teléfono existente, el correo es opcional y se muestra directamente la opción de pago con Plux sin emisión inmediata de factura. |
+
+---
+
+## 6. Control anti-repetición y alerta visual de Atención Humana
+
+| Regla | Comportamiento implementado |
+| :--- | :--- |
+| **Nunca responder 2 veces la misma pregunta** | El sistema detecta tanto si el cliente repite explícitamente una pregunta ya respondida como si ARIA intenta repetir el mismo mensaje/menú de botones en el chat activo. La respuesta duplicada se bloquea y **no** se envía por segunda vez al cliente. |
+| **Alerta visual de Atención Humana en Chat de Ventas** | Todo chat que requiera revisión humana (**pregunta repetida**, **solicitud de horario específico**, **entrega >10 km**, **audio no claro** o **escalamiento por IA**) muestra:<br>1. Una **barra vertical naranja** en el borde derecho de la tarjeta del chat en la lista lateral.<br>2. Insignia visible con el motivo (`⚠️ Atención humana`, `🔁 Pregunta repetida`, `⏰ Hora fija`, `📍 >10 km`).<br>3. Banner superior sobre el compositor con botones **`Tomar Chat`** y **`Revisado`**. |
+
+---
+
+## 7. Operación omnicanal, contactos y despacho delivery
+
+- **Agrupación por cliente multicanal:** chats de un mismo teléfono (Web + líneas WhatsApp) se agrupan en una sola ficha manteniendo diferenciados sus canales y líneas.
+- **Clasificación de contactos:** `Cliente`, `Proveedor`, `Personal`, `Delivery Auto` y `Delivery Moto` (con prioridad).
+- **Despacho Delivery en cascada por pedido:** solicita disponibilidad al delivery prioritario asociado al `#Pedido` con temporizador de 5 minutos y cancelación automática si acepta el siguiente.
+- **Botón atrás móvil y acciones deslizables:** el botón atrás regresa de la conversación a la lista de chats; la barra de herramientas es deslizable con íconos y opción de copiar historial en JSON.

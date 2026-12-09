@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ErrorSinConfiguracionAria, invocarAgentePorNegocio } from "@eco/agentes-ia";
 import {
+  aplicarTarifaMinimaAdicionalEnvio,
   construirBloqueAtribucionParaAria,
   construirReglasHorariosYBotonesParaAria,
+  construirRespuestaEnvioClienteSinKm,
   cotizarEnvioDesdeEntradaAction,
+  detectarSolicitudHorarioEspecifico,
   evaluarAlertaDistanciaEntregaKm,
   extraerCoordenadasDeTextoOUrl,
   extraerPrimeraUrlDeTexto,
@@ -293,17 +296,25 @@ export async function POST(req: NextRequest) {
         const c = resCot.cotizacion;
         const detGeo = c.detalleDireccion;
         const direccionRef = detGeo?.resumenDireccion || resCot.direccionDetectada;
-        const mostrarKm = cfg.mostrarKilometrosCliente !== false;
+        const costoFinalWeb = aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
+        const etiquetaSinKm = c.etiquetaResumen
+          .replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*km\s*\)/gi, "")
+          .trim();
+        const fraseEnvioWeb = construirRespuestaEnvioClienteSinKm({
+          direccionReferencial: direccionRef,
+          costoEnvioUsd: costoFinalWeb,
+          dentroCobertura: c.dentroCobertura,
+        });
         const enlaceFinal =
           urlEnMensaje && /^https?:\/\//i.test(urlEnMensaje)
             ? urlEnMensaje
             : c.urlGoogleMapsDestino;
         cotizacionEnvio = {
-          etiquetaResumen: c.etiquetaResumen,
-          costoTotalEnvio: c.costoTotalEnvio,
+          etiquetaResumen: etiquetaSinKm,
+          costoTotalEnvio: costoFinalWeb,
           dentroCobertura: c.dentroCobertura,
           zonaDetectadaNombre: c.zonaDetectada?.nombre,
-          ...(mostrarKm ? { distanciaVialKm: c.distanciaVialKm } : {}),
+          distanciaVialKm: c.distanciaVialKm,
           ...(direccionRef ? { direccionReferencial: direccionRef } : {}),
           ...(detGeo?.callePrincipal ? { callePrincipal: detGeo.callePrincipal } : {}),
           ...(detGeo?.sectorBarrio ? { sectorBarrio: detGeo.sectorBarrio } : {}),
@@ -314,12 +325,7 @@ export async function POST(req: NextRequest) {
         };
 
         bloqueEnvioAria =
-          `[ENVÍO GPS TINKAY: Cobertura=${c.dentroCobertura ? "SÍ" : "NO"}; ` +
-          `Zona=${c.zonaDetectada?.nombre ?? "Domicilio"}; ` +
-          (direccionRef ? `Sector=${direccionRef.slice(0, 90)}; ` : "") +
-          (mostrarKm ? `Dist=${c.distanciaVialKm.toFixed(1)}km; ` : "") +
-          `Costo=$${c.costoTotalEnvio.toFixed(2)} USD. Usa este costo exacto; ` +
-          `${mostrarKm ? "puedes indicar km" : "NO menciones km"}; sin fórmulas internas.]`;
+          `[ENVÍO GPS TINKAY (PROHIBIDO mencionar km al cliente, es dato interno): Responde exactamente: "${fraseEnvioWeb}"]`;
       }
     } catch {
       // Si falla la resolución externa de mapas no bloqueamos la conversación con ARIA
@@ -440,6 +446,59 @@ export async function POST(req: NextRequest) {
         }
       } catch {
         // No bloquear el chat web si falla la actualización auxiliar
+      }
+    }
+
+    // Si el cliente web solicita una hora específica/fija, alertar en Chat de Ventas para revisión humana
+    if (conversacionOmnicanalId && detectarSolicitudHorarioEspecifico(textoLimpio)) {
+      try {
+        const { crearClienteAdmin } = await import("@eco/supabase/servidor");
+        const adminHoraWeb: any = crearClienteAdmin();
+        if (adminHoraWeb) {
+          const motivoHoraWeb = `El cliente solicitó horario específico ("${textoLimpio.slice(0, 80)}") — requiere confirmación humana.`;
+          const { data: cnvHora } = await adminHoraWeb
+            .schema("comun_agentes")
+            .from("agc_conversacion")
+            .select("cnv_detalle_conversacion")
+            .eq("cnv_id", conversacionOmnicanalId)
+            .maybeSingle();
+          const detHora =
+            cnvHora?.cnv_detalle_conversacion && typeof cnvHora.cnv_detalle_conversacion === "object"
+              ? { ...(cnvHora.cnv_detalle_conversacion as Record<string, unknown>) }
+              : {};
+          const dvHora =
+            detHora.datos_venta && typeof detHora.datos_venta === "object"
+              ? { ...(detHora.datos_venta as Record<string, unknown>) }
+              : {};
+          detHora.datos_venta = {
+            ...dvHora,
+            alertaAtencionHumana: true,
+            alertaAtencionHumanaTipo: "HORARIO_ESPECIFICO",
+            alertaAtencionHumanaMotivo: motivoHoraWeb,
+            alertaAtencionHumanaRevisada: false,
+          };
+          await adminHoraWeb
+            .schema("comun_agentes")
+            .from("agc_conversacion")
+            .update({ cnv_detalle_conversacion: detHora, cnv_actualizado_en: new Date().toISOString() })
+            .eq("cnv_id", conversacionOmnicanalId);
+          await adminHoraWeb
+            .schema("comun_agentes")
+            .from("agc_mensaje")
+            .insert({
+              msg_negocio: NEGOCIO,
+              msg_conversacion_id: conversacionOmnicanalId,
+              msg_origen: "NOTA_INTERNA",
+              msg_autor_nombre: "Alerta Horario Específico",
+              msg_contenido: `⏰ ${motivoHoraWeb}`,
+              msg_tipo_contenido: "TEXTO",
+              msg_estado_entrega: "ENTREGADO",
+              msg_detalle_mensaje: { tipo_nota: "ALERTA_HORARIO_ESPECIFICO" },
+            })
+            .catch(() => {});
+        }
+      } catch {
+        // Ignorar
       }
     }
   } catch {

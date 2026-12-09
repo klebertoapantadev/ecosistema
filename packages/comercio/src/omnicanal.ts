@@ -76,10 +76,20 @@ export interface DatosVentaConversacion {
   sector?: string; // Ej. Centro-Norte, Cumbayá, Sur (antes `.📍Sector`)
   direccionReferencia?: string; // Dirección escrita / sala funeraria (antes `-❓ Donde`)
   ubicacionUrl?: string; // Link Google Maps / Waze / GPS (antes `.📍Ubicacion`)
-  distanciaVialKm?: number | null; // Última distancia vial cotizada (km)
+  distanciaVialKm?: number | null; // Última distancia vial cotizada (km, solo uso interno)
   alertaRevisionHumanaKm?: boolean; // true cuando la dirección supera 10 km o está fuera de cobertura
   alertaRevisionHumanaMotivo?: string | null; // Detalle legible de la alerta >10 km
   alertaRevisionHumanaRevisada?: boolean; // true cuando un humano ya revisó/descartó la alerta >10 km
+  alertaAtencionHumana?: boolean; // true cuando requiere atención humana (pregunta repetida, horario específico, etc.)
+  alertaAtencionHumanaTipo?:
+    | "PREGUNTA_REPETIDA"
+    | "HORARIO_ESPECIFICO"
+    | "ENTREGA_LEJANA_10KM"
+    | "ESCALADO_IA"
+    | "AUDIO_NO_CLARO"
+    | null;
+  alertaAtencionHumanaMotivo?: string | null;
+  alertaAtencionHumanaRevisada?: boolean;
 
   // ✍🏼 3. Cliente, Destinatario y Tarjeta
   nombreCliente?: string; // Quién compra (antes `🤵🏻NombreCliente`)
@@ -321,10 +331,326 @@ export function extraerBotonesInteractivosMensaje(texto: string | null | undefin
   return { textoLimpio, botones };
 }
 
+export const TARIFA_MINIMA_ADICIONAL_ENVIO_USD = 1.0;
+
+/**
+ * Regla comercial de envío adicional:
+ * - $0 si es envío gratuito.
+ * - Si existe costo adicional (> $0), la tarifa mínima adicional es de $1.00 USD.
+ */
+export function aplicarTarifaMinimaAdicionalEnvio(costoUsd: number): number {
+  const num = Number(costoUsd);
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  const redondeado = Math.round(num * 100) / 100;
+  return redondeado < TARIFA_MINIMA_ADICIONAL_ENVIO_USD
+    ? TARIFA_MINIMA_ADICIONAL_ENVIO_USD
+    : redondeado;
+}
+
+/**
+ * Construye el mensaje oficial de confirmación de envío para el cliente SIN mencionar kilómetros
+ * (la distancia en km es información estrictamente interna).
+ */
+export function construirRespuestaEnvioClienteSinKm(params: {
+  direccionReferencial?: string | null;
+  costoEnvioUsd: number;
+  dentroCobertura: boolean;
+}): string {
+  const dir = (params.direccionReferencial || "la dirección enviada")
+    .trim()
+    .replace(/\(\s*\d+(?:[.,]\d+)?\s*km\s*\)/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!params.dentroCobertura) {
+    return `A la dirección indicada "${dir}", necesitamos confirmar disponibilidad y tarifa de entrega con una asesora.`;
+  }
+  const costoFinal = aplicarTarifaMinimaAdicionalEnvio(params.costoEnvioUsd);
+  if (costoFinal <= 0) {
+    return `A la dirección indicada "${dir}", el servicio de entrega es gratuito.`;
+  }
+  const costoTxt = Number.isInteger(costoFinal) ? String(costoFinal) : costoFinal.toFixed(2);
+  return `A la dirección indicada "${dir}", el costo de envío es de $${costoTxt}.`;
+}
+
+/**
+ * Detecta si el cliente está solicitando una hora específica/fija (en lugar de elegir uno de los rangos),
+ * lo cual debe generar alerta de Atención Humana para confirmación manual.
+ */
+export function detectarSolicitudHorarioEspecifico(texto: string | null | undefined): boolean {
+  const limpio = String(texto ?? "").trim();
+  if (!limpio) return false;
+  const norm = limpio
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+
+  // Ignorar selección directa de rangos estándar
+  if (
+    /^(?:rango\s*[abc]|[abc]\)|(?:0?9:00|9:00\s*am)\s*[-–a]\s*(?:13:00|1:00\s*pm)|(?:13:00|1:00\s*pm)\s*[-–a]\s*(?:17:00|5(?::00)?\s*pm)|(?:17:00|5(?::00)?\s*pm)\s*[-–a]\s*(?:20:00|8(?::00)?\s*pm))$/i.test(
+      norm
+    )
+  ) {
+    return false;
+  }
+
+  // Quitar menciones explícitas a rangos horarios (ej. "9:00am a 1:00pm" o "09:00 - 13:00") antes de evaluar hora fija
+  const sinRangos = norm.replace(
+    /\b\d{1,2}(?::\d{2})?\s*(?:am|pm|h)?\s*(?:-|–|\ba\b)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm|h)?\b/g,
+    " "
+  );
+
+  if (
+    /\b(?:hora\s+(?:exacta|fija|especifica|puntual)|horario\s+(?:fijo|especifico|exacto|puntual)|en\s+punto)\b/.test(
+      sinRangos
+    )
+  ) {
+    return true;
+  }
+
+  if (
+    /\b(?:a\s+las?|para\s+las?|antes\s+de\s+las?|despues\s+de\s+las?|exactamente\s+a\s+las?|puntual\s+a\s+las?|tipo|sobre\s+las?)\s+\d{1,2}(?:[:h]\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|h|hrs?|de\s+la\s+(?:manana|tarde|noche))?\b/.test(
+      sinRangos
+    )
+  ) {
+    return true;
+  }
+
+  if (/\b\d{1,2}\s*:\s*\d{2}\s*(?:am|pm|a\.m\.|p\.m\.|h|hrs?)?\b/.test(sinRangos)) {
+    return true;
+  }
+
+  return false;
+}
+
+const PALABRAS_VACIAS_REPETICION = new Set([
+  "de",
+  "la",
+  "el",
+  "en",
+  "y",
+  "a",
+  "un",
+  "una",
+  "por",
+  "para",
+  "con",
+  "del",
+  "los",
+  "las",
+  "que",
+  "es",
+  "me",
+  "mi",
+  "su",
+  "le",
+  "lo",
+  "se",
+  "al",
+  "favor",
+  "hola",
+  "gracias",
+  "buenos",
+  "buenas",
+  "dias",
+  "tardes",
+  "noches",
+]);
+
+function normalizarParaCompararRepeticion(texto: string): { plano: string; tokens: Set<string> } {
+  const plano = (texto || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const tokens = new Set(
+    plano
+      .split(" ")
+      .filter((t) => t.length >= 2 && !PALABRAS_VACIAS_REPETICION.has(t))
+  );
+  return { plano, tokens };
+}
+
+function similitudJaccardTokens(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let inter = 0;
+  for (const t of a) {
+    if (b.has(t)) inter += 1;
+  }
+  const union = a.size + b.size - inter;
+  return union > 0 ? inter / union : 0;
+}
+
+/**
+ * Regla anti-repetición: nunca responder 2 veces la misma pregunta del cliente.
+ * Si el cliente repite explícitamente una consulta que ya fue respondida en este chat activo,
+ * devuelve `repetida: true` para silenciar la respuesta duplicada de IA y alertar a un humano.
+ */
+export function detectarPreguntaRepetidaCliente(
+  mensajeActual: string,
+  mensajesPreviosCliente: string[],
+  respuestasPreviasBot: string[]
+): { repetida: boolean; preguntaAnterior?: string; similitud: number } {
+  if (!respuestasPreviasBot || respuestasPreviasBot.length === 0) {
+    return { repetida: false, similitud: 0 };
+  }
+  const actualRaw = (mensajeActual || "").trim();
+  if (!actualRaw || /^https?:\/\//i.test(actualRaw)) {
+    return { repetida: false, similitud: 0 };
+  }
+
+  const actual = normalizarParaCompararRepeticion(actualRaw);
+  // Excluir confirmaciones cortas o selecciones de botón habituales
+  if (
+    actual.plano.length < 6 ||
+    /^(?:si|no|ok|okay|listo|gracias|muchas gracias|hoy|manana|deseo reservar|transferencia|tarjeta|efectivo|rango [abc]|lo antes posible|9 00am a 1 00pm|1 00pm a 5 00pm|5 00pm a 8 00pm|09 00 13 00|13 00 17 00|17 00 20 00)$/.test(
+      actual.plano
+    )
+  ) {
+    return { repetida: false, similitud: 0 };
+  }
+
+  let mejorSim = 0;
+  let mejorPrev: string | undefined;
+
+  for (const prevRaw of mensajesPreviosCliente) {
+    const prev = normalizarParaCompararRepeticion(prevRaw);
+    if (prev.plano.length < 6) continue;
+    if (prev.plano === actual.plano) {
+      return { repetida: true, preguntaAnterior: prevRaw, similitud: 1 };
+    }
+    if (actual.tokens.size >= 2 && prev.tokens.size >= 2) {
+      const sim = similitudJaccardTokens(actual.tokens, prev.tokens);
+      if (sim > mejorSim) {
+        mejorSim = sim;
+        mejorPrev = prevRaw;
+      }
+    }
+  }
+
+  if (mejorSim >= 0.72) {
+    return { repetida: true, preguntaAnterior: mejorPrev, similitud: Number(mejorSim.toFixed(2)) };
+  }
+
+  return { repetida: false, similitud: Number(mejorSim.toFixed(2)) };
+}
+
+/**
+ * Verifica si una respuesta generada por ARIA repite la misma pregunta o menú de botones
+ * que ya envió recientemente en esta conversación (evitando bucles como enviar dos veces
+ * el selector de rangos horarios).
+ */
+export function esRespuestaBotDuplicada(
+  respuestaNueva: string,
+  respuestasPreviasBot: string[]
+): boolean {
+  const recientes = (respuestasPreviasBot || []).slice(-4);
+  if (recientes.length === 0) return false;
+
+  const nuevaExt = extraerBotonesInteractivosMensaje(respuestaNueva);
+  const botonesNuevosKey =
+    nuevaExt.botones.length >= 2
+      ? nuevaExt.botones.map((b) => b.toLowerCase().trim()).join("|")
+      : "";
+  const normNueva = normalizarParaCompararRepeticion(nuevaExt.textoLimpio);
+
+  for (const prev of recientes) {
+    const prevExt = extraerBotonesInteractivosMensaje(prev);
+    const botonesPrevKey =
+      prevExt.botones.length >= 2
+        ? prevExt.botones.map((b) => b.toLowerCase().trim()).join("|")
+        : "";
+    if (botonesNuevosKey && botonesPrevKey && botonesNuevosKey === botonesPrevKey) {
+      return true;
+    }
+    const normPrev = normalizarParaCompararRepeticion(prevExt.textoLimpio);
+    if (normNueva.plano.length >= 16 && normNueva.plano === normPrev.plano) {
+      return true;
+    }
+    if (
+      normNueva.tokens.size >= 4 &&
+      normPrev.tokens.size >= 4 &&
+      similitudJaccardTokens(normNueva.tokens, normPrev.tokens) >= 0.7
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export interface EstadoAlertaAtencionHumana {
+  requiere: boolean;
+  etiquetaCorta: string;
+  motivo: string;
+  tipo: string | null;
+}
+
+/**
+ * Evalúa si una conversación requiere atención humana visual (barra naranja en Consola de Ventas):
+ * pregunta repetida, solicitud de horario específico, entrega >10 km o escalamiento por IA.
+ */
+export function evaluarRequiereAtencionHumanaConversacion(
+  conv: Pick<ConversacionOmnicanal, "estadoAtencion" | "motivoEscalamiento" | "datosVenta"> | null | undefined
+): EstadoAlertaAtencionHumana {
+  if (!conv) {
+    return { requiere: false, etiquetaCorta: "", motivo: "", tipo: null };
+  }
+  const dv = conv.datosVenta;
+  if (dv?.alertaAtencionHumana && !dv.alertaAtencionHumanaRevisada) {
+    const tipo = dv.alertaAtencionHumanaTipo || "ATENCION_HUMANA";
+    const etiquetaCorta =
+      tipo === "PREGUNTA_REPETIDA"
+        ? "🔁 Repetida"
+        : tipo === "HORARIO_ESPECIFICO"
+          ? "⏰ Hora fija"
+          : tipo === "ENTREGA_LEJANA_10KM"
+            ? "📍 >10 km"
+            : tipo === "AUDIO_NO_CLARO"
+              ? "🎙️ Audio"
+              : "⚠️ Humano";
+    return {
+      requiere: true,
+      etiquetaCorta,
+      motivo: dv.alertaAtencionHumanaMotivo || "Requiere revisión de un asesor humano.",
+      tipo,
+    };
+  }
+
+  if (dv?.alertaRevisionHumanaKm && !dv.alertaRevisionHumanaRevisada) {
+    return {
+      requiere: true,
+      etiquetaCorta: "📍 >10 km",
+      motivo:
+        dv.alertaRevisionHumanaMotivo ||
+        `Entrega supera 10 km (${
+          dv.distanciaVialKm != null ? `${Number(dv.distanciaVialKm).toFixed(1)} km` : ">10 km"
+        }) — revisar manualmente.`,
+      tipo: "ENTREGA_LEJANA_10KM",
+    };
+  }
+
+  if (conv.estadoAtencion === "ESCALADO_HUMANO") {
+    return {
+      requiere: true,
+      etiquetaCorta: "⚠️ Humano",
+      motivo: conv.motivoEscalamiento || "Chat escalado para atención humana.",
+      tipo: "ESCALADO_IA",
+    };
+  }
+
+  return { requiere: false, etiquetaCorta: "", motivo: "", tipo: null };
+}
+
 /**
  * Construye en tiempo real (zona horaria Ecuador) las reglas de horario de tienda,
- * corte de pedidos para el mismo día (17:00), excepción de condolencias (hasta 20:00
- * solo con stock disponible) y formato de botones sin texto duplicado.
+ * cortes por rango (A hasta 12:00, B hasta 16:00, C hasta 17:30), tiempos mínimos
+ * (2h elaboración/coordinación, 1–2h entrega inmediata), excepción condolencias (hasta 20:00)
+ * y formato ultra-simple de rangos con botones sin duplicar texto.
  */
 export function construirReglasHorariosYBotonesParaAria(
   ahora: Date = new Date(),
@@ -341,38 +667,51 @@ export function construirReglasHorariosYBotonesParaAria(
   const mRaw = Number(partes.find((p) => p.type === "minute")?.value ?? "0");
   const hora = Number.isFinite(hRaw) ? hRaw % 24 : 0;
   const minuto = Number.isFinite(mRaw) ? mRaw : 0;
+  const minAhora = hora * 60 + minuto;
   const horaTexto = `${String(hora).padStart(2, "0")}:${String(minuto).padStart(2, "0")}`;
 
   let estadoHoy = "";
-  if (hora < 13) {
+  let botonesHoy = "[BOTONES: 9:00am a 1:00pm | 1:00pm a 5:00pm | 5:00pm a 8:00pm]";
+  if (minAhora <= 12 * 60) {
     estadoHoy =
-      "Pedidos regulares para HOY disponibles (corte 17:00). Rangos HOY: 09:00 - 13:00, 13:00 - 17:00, 17:00 - 20:00. Condolencias: siempre con stock listo hasta 20:00.";
-  } else if (hora < 17) {
+      "Para HOY siguen habilitados: Rango A (9:00am a 1:00pm, corte 12:00), Rango B (1:00pm a 5:00pm, corte 16:00) y Rango C (5:00pm a 8:00pm, corte 17:30).";
+    botonesHoy = "[BOTONES: 9:00am a 1:00pm | 1:00pm a 5:00pm | 5:00pm a 8:00pm]";
+  } else if (minAhora <= 16 * 60) {
     estadoHoy =
-      "Pedidos regulares para HOY disponibles hasta las 17:00. Rangos HOY vigentes: 13:00 - 17:00 y 17:00 - 20:00 (NO ofrecer 09:00 - 13:00 para hoy). Condolencias: siempre con stock listo hasta 20:00.";
-  } else if (hora < 20) {
+      "Rango A (9:00am a 1:00pm) YA CERRADO para HOY (corte 12:00 — NO ofrecer 9:00am a 1:00pm para hoy). Rangos HOY vigentes: Rango B (1:00pm a 5:00pm, corte 16:00) y Rango C (5:00pm a 8:00pm, corte 17:30).";
+    botonesHoy = "[BOTONES: 1:00pm a 5:00pm | 5:00pm a 8:00pm]";
+  } else if (minAhora <= 17 * 60 + 30) {
     estadoHoy =
-      "CORTE 17:00 ALCANZADO: NO recibir pedidos regulares para HOY; ofrecer agendar para mañana (09:00 - 13:00, 13:00 - 17:00, 17:00 - 20:00). EXCEPCIÓN CONDOLENCIAS: sí hay arreglos listos disponibles para entrega HOY hasta las 20:00 (ofrecer solo lo disponible).";
+      "Rangos A y B YA CERRADOS para HOY (cortes 12:00 y 16:00). ÚNICO rango vigente para HOY: Rango C (5:00pm a 8:00pm, corte 17:30).";
+    botonesHoy = "[BOTONES: 5:00pm a 8:00pm | Para mañana]";
+  } else if (minAhora < 20 * 60) {
+    estadoHoy =
+      "CORTE 17:30 ALCANZADO: NO recibir pedidos regulares para HOY (el cliente NO puede pedir a las 18:00 o después para el mismo día; agendar para mañana en los 3 rangos). EXCEPCIÓN CONDOLENCIAS: sí hay arreglos de condolencias listos para entrega inmediata (1 a 2 horas) hasta las 20:00 (ofrecer solo los disponibles).";
+    botonesHoy = "[BOTONES: 9:00am a 1:00pm | 1:00pm a 5:00pm | 5:00pm a 8:00pm]";
   } else {
     estadoHoy =
-      "ENTREGAS DE HOY CERRADAS (incluidas condolencias, límite 20:00). Tienda abre mañana 09:00; agendar para mañana (09:00 - 13:00, 13:00 - 17:00, 17:00 - 20:00).";
+      "ENTREGAS DE HOY CERRADAS (incluidas condolencias, límite 20:00). Tienda abre mañana 09:00; agendar para mañana (9:00am a 1:00pm, 1:00pm a 5:00pm, 5:00pm a 8:00pm).";
+    botonesHoy = "[BOTONES: 9:00am a 1:00pm | 1:00pm a 5:00pm | 5:00pm a 8:00pm]";
   }
 
   if (modo === "web") {
     const estadoCorto =
-      hora < 13
-        ? "HOY normal hasta 17:00 (09:00-13:00, 13:00-17:00, 17:00-20:00). Condolencias hasta 20:00."
-        : hora < 17
-          ? "HOY normal hasta 17:00 (solo 13:00-17:00 y 17:00-20:00; NO 09:00-13:00). Condolencias hasta 20:00."
-          : hora < 20
-            ? "CORTE 17:00 ALCANZADO: NO recibir regulares HOY (agendar mañana). EXCEPCIÓN CONDOLENCIAS: solo stock listo HOY hasta 20:00."
-            : "ENTREGAS HOY CERRADAS (límite 20:00). Agendar mañana desde 09:00.";
-    return `[HORARIO TINKAY Quito ${horaTexto} | Tienda 09:00-18:00 | Corte 17:00 | ${estadoCorto} Sin URL por producto; link tienda ?buscar= solo 1 vez. Para cobrar: producto, fecha, hora y dirección.]`;
+      minAhora <= 12 * 60
+        ? "HOY: A(hasta 12:00), B(hasta 16:00), C(hasta 17:30)."
+        : minAhora <= 16 * 60
+          ? "HOY: solo B(1:00pm-5:00pm) y C(5:00pm-8:00pm); NO A."
+          : minAhora <= 17 * 60 + 30
+            ? "HOY: solo C(5:00pm-8:00pm, corte 17:30)."
+            : minAhora < 20 * 60
+              ? "CORTE 17:30 ALCANZADO: NO regulares HOY (agendar mañana). EXCEPCIÓN CONDOLENCIAS: stock listo 1-2h hasta 20:00."
+              : "ENTREGAS HOY CERRADAS (20:00). Agendar mañana.";
+    return `[HORARIO TINKAY Quito ${horaTexto} | ${estadoCorto} Prep mín 2h (inmediata 1-2h). Sin km al cliente; sin URL por producto; link tienda 1 vez. Para cobrar: producto, fecha, hora y dirección.]`;
   }
 
   return (
-    `[HORARIO Y CORTE TINKAY (Hora Ecuador ${horaTexto}): La tienda abre de 09:00 a 18:00. Recibimos pedidos regulares para el mismo día solo hasta las 17:00. Excepción: arreglos de condolencias siempre tienen stock listo y se pueden ofrecer solo los disponibles para entrega hasta las 20:00. ${estadoHoy}]\n` +
-    `[BOTONES SIN DUPLICAR TEXTO: Cuando uses [BOTONES: ...], pon el texto exacto de cada opción directamente en el botón (máx. 20 caracteres, ej. "[BOTONES: 09:00 - 13:00 | 13:00 - 17:00 | 17:00 - 20:00]") y NO repitas la lista ("Puede elegir: A)... B)... C)...") en el texto del mensaje.]\n` +
+    `[HORARIO Y CORTES TINKAY (Hora Ecuador ${horaTexto}): Tienda 09:00-18:00. Cortes para HOY: Rango A (9:00am a 1:00pm) hasta las 12:00; Rango B (1:00pm a 5:00pm) hasta las 16:00; Rango C (5:00pm a 8:00pm) solo hasta las 17:30. Después de las 17:30 NO recibimos pedidos regulares para HOY (excepción: arreglos de condolencias disponibles para entrega inmediata hasta las 20:00). Requerimos mínimo 2 horas para elaboración y coordinación de entrega (arreglos de entrega inmediata: 1 a 2 horas). ${estadoHoy}]\n` +
+    `[MENSAJE SIMPLE DE HORARIOS Y BOTONES: Cuando debas pedir el rango horario, NO des explicaciones largas ni repitas la lista en texto. Responde EXACTAMENTE así de simple:\n*😊💐No manejamos horarios fijos, sino rangos de horarios:⏳*\nseguido únicamente de los botones vigentes (ej. ${botonesHoy}). Si el cliente insiste en un horario específico/fijo, NO confirmes hora fija; indícale brevemente que una asesora revisará si se puede coordinar. NUNCA repitas una pregunta ni envíes el menú de horarios dos veces en el mismo chat.]\n` +
+    `[ENVÍO SIN KILÓMETROS: NUNCA menciones kilómetros ni distancias al cliente (es dato estrictamente interno). Al confirmar envío responde solo: 'A la dirección indicada "<Parroquia/calles/sector>", el servicio de entrega es gratuito.' o 'A la dirección indicada "<Parroquia/calles/sector>", el costo de envío es de $<valor>.' (tarifa mínima adicional $1).]\n` +
     `[FLUJO DE CIERRE Y PAGO: 1) Para concretar la venta y pedir el pago SOLO necesitas 4 datos: producto elegido, fecha (cuándo), hora/rango y dirección de entrega. En cuanto tengas esos 4 datos, SOLICITA EL PAGO DE INMEDIATO (transferencia o tarjeta) sin pedir nada más antes de cobrar. 2) HASTA tener seleccionado el producto y coordinado el lugar, fecha y hora de entrega, NO ofrezcas ningún extra (ni cinta membretada, globos ni chocolates). 3) Los datos de la tarjeta de dedicatoria, cinta o nombre del fallecido se recolectan POSTERIOR al pago. Si el cliente pregunta antes por la tarjeta, dile que va impresa con el mensaje de su preferencia (y recolectamos el texto luego del pago) y compártele el link animado de ejemplo según corresponda: https://www.tinkay.net/tarjeta-ejemplo/dedicatoria o https://www.tinkay.net/tarjeta-ejemplo/condolencias.]`
   );
 }
@@ -695,19 +1034,19 @@ export function autoCompletarDatosVentaDesdeMensajes(
       const limpio = txt.trim();
       if (
         /^(?:rango\s*a|a\)?|opci[oó]n\s*a)\b/i.test(limpio) ||
-        /\b0?9\s*[:h]?\s*00\s*[-–a]\s*13\s*[:h]?\s*00\b/i.test(limpio) ||
+        /\b0?9\s*[:h]?\s*00\s*(?:am)?\s*[-–a]\s*(?:13\s*[:h]?\s*00|1\s*[:h]?\s*00\s*pm|1\s*pm)\b/i.test(limpio) ||
         /\b(?:rango\s+a|en\s+la\s+ma[ñn]ana)\b/i.test(limpio)
       ) {
         ultimaFranjaCliente = "A) 09:00 - 13:00";
       } else if (
         /^(?:rango\s*b|b\)?|opci[oó]n\s*b)\b/i.test(limpio) ||
-        /\b13\s*[:h]?\s*00\s*[-–a]\s*17\s*[:h]?\s*00\b/i.test(limpio) ||
+        /\b(?:13\s*[:h]?\s*00|1\s*[:h]?\s*00\s*pm|1\s*pm)\s*[-–a]\s*(?:17\s*[:h]?\s*00|5\s*[:h]?\s*00\s*pm|5\s*pm)\b/i.test(limpio) ||
         /\b(?:rango\s+b|en\s+la\s+tarde)\b/i.test(limpio)
       ) {
         ultimaFranjaCliente = "B) 13:00 - 17:00";
       } else if (
         /^(?:rango\s*c|c\)?|opci[oó]n\s*c)\b/i.test(limpio) ||
-        /\b17\s*[:h]?\s*00\s*[-–a]\s*20\s*[:h]?\s*00\b/i.test(limpio) ||
+        /\b(?:17\s*[:h]?\s*00|5\s*[:h]?\s*00\s*pm|5\s*pm)\s*[-–a]\s*(?:20\s*[:h]?\s*00|8\s*[:h]?\s*00\s*pm|8\s*pm)\b/i.test(limpio) ||
         /\b(?:rango\s+c|en\s+la\s+noche)\b/i.test(limpio)
       ) {
         ultimaFranjaCliente = "C) 17:00 - 20:00";

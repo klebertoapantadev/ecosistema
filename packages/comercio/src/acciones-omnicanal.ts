@@ -4,7 +4,11 @@ import {
   ETIQUETAS_OMNICANAL_POR_DEFECTO,
   RESPUESTAS_RAPIDAS_POR_DEFECTO,
   anexarParametroRefUrl,
+  aplicarTarifaMinimaAdicionalEnvio,
   construirReglasHorariosYBotonesParaAria,
+  construirRespuestaEnvioClienteSinKm,
+  detectarPreguntaRepetidaCliente,
+  detectarSolicitudHorarioEspecifico,
   esPedidoUsuarioRegistrado,
   evaluarAlertaDistanciaEntregaKm,
   extraerCodigoRefWebDeTexto,
@@ -3330,10 +3334,16 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         if (cot.ok) {
           const c = cot.cotizacion;
           const dirRef = c.detalleDireccion?.resumenDireccion || cot.direccionDetectada || "Pin GPS verificado";
+          const costoEnvioCliente = aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
+          const fraseEnvioLimpia = construirRespuestaEnvioClienteSinKm({
+            direccionReferencial: dirRef,
+            costoEnvioUsd: costoEnvioCliente,
+            dentroCobertura: c.dentroCobertura,
+          });
           const notaAltEcon = c.alternativaEconomicaChat
-            ? ` ALTERNATIVA ECONÓMICA (${c.alternativaEconomicaChat.zonaNombre}): $${c.alternativaEconomicaChat.tarifaUsd.toFixed(2)} USD — ${c.alternativaEconomicaChat.disponibilidadTexto} Ofrece brevemente ambas opciones (envío estándar $${c.costoTotalEnvio.toFixed(2)} o tarifa económica $${c.alternativaEconomicaChat.tarifaUsd.toFixed(2)}).`
+            ? ` ALTERNATIVA ECONÓMICA (${c.alternativaEconomicaChat.zonaNombre}): $${c.alternativaEconomicaChat.tarifaUsd.toFixed(2)} USD — ${c.alternativaEconomicaChat.disponibilidadTexto} Ofrece brevemente ambas opciones (envío estándar $${costoEnvioCliente.toFixed(2)} o tarifa económica $${c.alternativaEconomicaChat.tarifaUsd.toFixed(2)}).`
             : "";
-          bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO CALCULADA POR SISTEMA: ${c.etiquetaResumen}. Costo final de envío: $${c.costoTotalEnvio.toFixed(2)} USD. Dirección referencial: ${dirRef}.${notaAltEcon} Usa exactamente estos valores al responder al cliente.]`;
+          bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO (PROHIBIDO mencionar kilómetros ni distancia al cliente, es dato interno): Responde exactamente usando esta frase: "${fraseEnvioLimpia}"${notaAltEcon}]`;
 
           // Auto-poblar y actualizar SIEMPRE con los últimos valores de ubicación/envío entregados por el cliente
           const linkGuardar =
@@ -3353,8 +3363,8 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             : null;
           datosUbicacionParcialWa = {
             ubicacionUrl: linkGuardar || undefined,
-            costoEnvio: c.costoTotalEnvio,
-            sector: c.zonaDetectada?.nombre || c.detalleDireccion?.parroquia || c.etiquetaResumen,
+            costoEnvio: costoEnvioCliente,
+            sector: c.zonaDetectada?.nombre || c.detalleDireccion?.parroquia || c.etiquetaResumen.replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*km\s*\)/gi, "").trim(),
             direccionReferencia: dirRef,
             distanciaVialKm: c.distanciaVialKm,
             alertaRevisionHumanaKm: supera10Km,
@@ -3368,7 +3378,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               p_conversacion_id: rec.conversacionId,
               p_parcial: {
                 ubicacionUrl: linkGuardar,
-                costoEnvio: c.costoTotalEnvio,
+                costoEnvio: costoEnvioCliente,
                 sector: datosUbicacionParcialWa.sector,
                 direccionReferencia: dirRef,
                 distanciaVialKm: c.distanciaVialKm,
@@ -3480,23 +3490,198 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       }, esChatPrivado);
     }
 
-    // Detectar si aún no existe ninguna respuesta (IA/humana) en este chat activo y si ya se compartió el link de la tienda
+    // Detectar:
+    // 1) Si aún no existe respuesta (saludo inicial obligatorio),
+    // 2) Si ya se compartió el link de la tienda una vez,
+    // 3) Si el cliente repitió una pregunta ya respondida (NO responder 2 veces -> alertar humano),
+    // 4) Si el cliente solicitó un horario específico/fijo (-> alertar humano).
     let bloqueSaludoInicial = "";
+    let bloqueHorarioEspecificoWa = "";
     let yaCompartioLinkTiendaWa = false;
+    let alertaHumanaParcialWa: Partial<DatosVentaConversacion> | undefined;
+
     if (rec.conversacionId) {
       try {
         const { crearClienteAdmin } = await import("@eco/supabase/servidor");
         const adminCnt: any = crearClienteAdmin();
         if (adminCnt) {
-          const { data: respuestasActivas } = await adminCnt
+          const { data: historialActivo } = await adminCnt
             .schema("comun_agentes")
             .from("agc_mensaje")
-            .select("msg_origen, msg_contenido")
+            .select("msg_id, msg_origen, msg_contenido")
             .eq("msg_conversacion_id", rec.conversacionId)
             .is("msg_eliminado_en", null)
-            .in("msg_origen", ["BOT_ARIA", "ASESORA_HUMANA"])
-            .limit(40);
-          const listaResp = Array.isArray(respuestasActivas) ? respuestasActivas : [];
+            .in("msg_origen", ["CLIENTE", "BOT_ARIA", "ASESORA_HUMANA"])
+            .order("msg_creado_en", { ascending: true })
+            .limit(60);
+          const listaHist = Array.isArray(historialActivo) ? historialActivo : [];
+          const listaResp = listaHist.filter(
+            (r: any) => r?.msg_origen === "BOT_ARIA" || r?.msg_origen === "ASESORA_HUMANA"
+          );
+          const msgsClientePrevios = listaHist
+            .filter(
+              (r: any) =>
+                r?.msg_origen === "CLIENTE" &&
+                String(r?.msg_id || "") !== String(rec.mensajeId || "")
+            )
+            .map((r: any) => String(r?.msg_contenido || ""));
+          const respBotPrevias = listaResp.map((r: any) => String(r?.msg_contenido || ""));
+
+          // Control estricto anti-repetición: nunca responder 2 veces la misma pregunta del cliente
+          const chequeoRepeticion = detectarPreguntaRepetidaCliente(
+            textoCliente,
+            msgsClientePrevios,
+            respBotPrevias
+          );
+          if (chequeoRepeticion.repetida) {
+            const motivoRep = `El cliente repitió una consulta ya respondida ("${textoCliente.slice(
+              0,
+              90
+            )}") — requiere atención humana.`;
+            const parcialRep: Partial<DatosVentaConversacion> = {
+              ...(datosUbicacionParcialWa ?? {}),
+              alertaAtencionHumana: true,
+              alertaAtencionHumanaTipo: "PREGUNTA_REPETIDA",
+              alertaAtencionHumanaMotivo: motivoRep,
+              alertaAtencionHumanaRevisada: false,
+            };
+            await esquemaComercio
+              .rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+                p_token: entrada.token,
+                p_conversacion_id: rec.conversacionId,
+                p_parcial: parcialRep,
+              })
+              .catch(() => {});
+            await adminCnt
+              .schema("comun_agentes")
+              .from("agc_mensaje")
+              .insert({
+                msg_negocio: negocio,
+                msg_conversacion_id: rec.conversacionId,
+                msg_origen: "NOTA_INTERNA",
+                msg_autor_nombre: "Alerta Atención Humana",
+                msg_contenido: `🔁 ${motivoRep} (IA silenciada para no responder 2 veces la misma pregunta).`,
+                msg_tipo_contenido: "TEXTO",
+                msg_estado_entrega: "ENTREGADO",
+                msg_detalle_mensaje: {
+                  tipo_nota: "ALERTA_PREGUNTA_REPETIDA",
+                  similitud: chequeoRepeticion.similitud,
+                },
+              })
+              .catch(() => {});
+            await emitirBroadcastServidorOmnicanal(
+              supabase,
+              negocio,
+              "actividad_chat_web",
+              {
+                eventoId: `alerta-rep-${Date.now()}`,
+                claveHilo: String(rec.claveHilo || ""),
+                conversacionId: String(rec.conversacionId),
+                canal: "whatsapp",
+                fase: "NOTA_INTERNA",
+                contenido: `🔁 ${motivoRep}`,
+                autorNombre: "Alerta Atención Humana",
+                remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
+                remitenteTelefono: tel || null,
+                estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+                datosVentaParcial: parcialRep,
+                creadoEn: new Date().toISOString(),
+              },
+              esChatPrivado
+            );
+            await despacharPushYCampanaStaffOmnicanal({
+              supabase,
+              negocio,
+              tokenWebhook: entrada.token,
+              soloVentas: !esChatPrivado,
+              soloAdmins: visibilidadChat === "SOLO_ADMIN",
+              soloUsuarioId: visibilidadChat === "SOLO_TITULAR" ? titularPrivadoId : null,
+              titulo: `🔁 Atención humana · ${String(rec.remitenteNombre || "Cliente WhatsApp")}`,
+              cuerpoPlano: motivoRep,
+              contenidoHtml: `<p><strong>Atención humana requerida:</strong> ${motivoRep}</p>`,
+              tag: `wa-rep-${String(rec.conversacionId)}`,
+              claveRefBase: `alerta-rep-${String(rec.mensajeId || Date.now())}`,
+              resolverUrlPorRol: () =>
+                `/panel/conversaciones?chat=${encodeURIComponent(String(rec.conversacionId))}`,
+            });
+            return { ok: true, status: 200, accion: "PREGUNTA_REPETIDA_ALERTA_HUMANA" };
+          }
+
+          // Control de horario específico: si el cliente pide una hora fija, alertar a humano
+          if (detectarSolicitudHorarioEspecifico(textoCliente)) {
+            const motivoHora = `El cliente solicitó un horario específico ("${textoCliente.slice(
+              0,
+              90
+            )}") — requiere confirmación humana.`;
+            alertaHumanaParcialWa = {
+              alertaAtencionHumana: true,
+              alertaAtencionHumanaTipo: "HORARIO_ESPECIFICO",
+              alertaAtencionHumanaMotivo: motivoHora,
+              alertaAtencionHumanaRevisada: false,
+            };
+            await esquemaComercio
+              .rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+                p_token: entrada.token,
+                p_conversacion_id: rec.conversacionId,
+                p_parcial: alertaHumanaParcialWa,
+              })
+              .catch(() => {});
+            await adminCnt
+              .schema("comun_agentes")
+              .from("agc_mensaje")
+              .insert({
+                msg_negocio: negocio,
+                msg_conversacion_id: rec.conversacionId,
+                msg_origen: "NOTA_INTERNA",
+                msg_autor_nombre: "Alerta Horario Específico",
+                msg_contenido: `⏰ ${motivoHora}`,
+                msg_tipo_contenido: "TEXTO",
+                msg_estado_entrega: "ENTREGADO",
+                msg_detalle_mensaje: { tipo_nota: "ALERTA_HORARIO_ESPECIFICO" },
+              })
+              .catch(() => {});
+            await emitirBroadcastServidorOmnicanal(
+              supabase,
+              negocio,
+              "actividad_chat_web",
+              {
+                eventoId: `alerta-hora-${Date.now()}`,
+                claveHilo: String(rec.claveHilo || ""),
+                conversacionId: String(rec.conversacionId),
+                canal: "whatsapp",
+                fase: "NOTA_INTERNA",
+                contenido: `⏰ ${motivoHora}`,
+                autorNombre: "Alerta Horario Específico",
+                remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
+                remitenteTelefono: tel || null,
+                estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+                datosVentaParcial: {
+                  ...(datosUbicacionParcialWa ?? {}),
+                  ...alertaHumanaParcialWa,
+                },
+                creadoEn: new Date().toISOString(),
+              },
+              esChatPrivado
+            );
+            await despacharPushYCampanaStaffOmnicanal({
+              supabase,
+              negocio,
+              tokenWebhook: entrada.token,
+              soloVentas: !esChatPrivado,
+              soloAdmins: visibilidadChat === "SOLO_ADMIN",
+              soloUsuarioId: visibilidadChat === "SOLO_TITULAR" ? titularPrivadoId : null,
+              titulo: `⏰ Horario específico · ${String(rec.remitenteNombre || "Cliente WhatsApp")}`,
+              cuerpoPlano: motivoHora,
+              contenidoHtml: `<p><strong>Horario específico solicitado:</strong> ${motivoHora}</p>`,
+              tag: `wa-hora-${String(rec.conversacionId)}`,
+              claveRefBase: `alerta-hora-${String(rec.mensajeId || Date.now())}`,
+              resolverUrlPorRol: () =>
+                `/panel/conversaciones?chat=${encodeURIComponent(String(rec.conversacionId))}`,
+            });
+            bloqueHorarioEspecificoWa =
+              "\n[ALERTA INTERNA: El cliente pidió un horario específico/fijo y ya alertamos a una asesora humana. NO confirmes una hora fija; dile con calidez en 1 línea que manejamos rangos de horarios y que nuestra asesora revisará si es posible coordinar esa hora específica.]";
+          }
+
           yaCompartioLinkTiendaWa = listaResp.some((r: any) =>
             /(?:tinkay\.net|tinkay-web\.vercel\.app)\/(?:\?buscar=|categoria\/|#catalogo)/i.test(
               String(r?.msg_contenido || "")
@@ -3540,7 +3725,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       ? `3) YA SE COMPARTIÓ EL LINK DE LA TIENDA ANTES EN ESTE CHAT: NO vuelvas a incluir ningún enlace de tienda (${dominioWebPublico}) ni enlaces individuales por producto.`
       : `3) SOLO POR ÚNICA VEZ EN ESTE CHAT (después de mostrar opciones), cierra en un párrafo separado compartiendo el link de la tienda con filtros de búsqueda relevantes separados por "+" (ej. "${dominioWebPublico}/?buscar=girasoles+aniversario", "${dominioWebPublico}/?buscar=rosas+rojas", "${dominioWebPublico}/?buscar=condolencias"${sufijoWref ? `, anexando &wref=${encodeURIComponent(wrefActual || "")}` : ""}).`;
     const promptCompleto =
-      `${encabezadoUsuario}${bloqueSaludoInicial}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
+      `${encabezadoUsuario}${bloqueSaludoInicial}${bloqueHorarioEspecificoWa}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
       `${reglasHorarioBotonesWa}\n` +
       `[FORMATO OBLIGATORIO AL MOSTRAR OPCIONES DE PRODUCTOS EN WHATSAPP: 1) Escribe primero una breve línea introductoria (ej. "Le muestro algunas opciones con girasoles que tenemos disponibles:"). 2) Muestra NUNCA MÁS DE 3 PRODUCTOS, SIN numerar ("1.", "2.", "3.") y SIN incluir URL individual por cada producto (PROHIBIDO poner links /producto/... en cada opción). Para cada producto escribe exactamente ![Nombre](url_foto) seguido en la siguiente línea de su texto descriptivo breve y precio únicamente (ej. "Bouquet de Girasoles con flores blancas y follaje natural, $25.00."). NO menciones "con entrega incluida" ni "entrega a domicilio" en las opciones de productos (solo indica "entrega en 1 a 2 horas" si es un Arreglo Listo de entrega inmediata). ${reglaLinkTiendaUnicoWa}]` +
       bloqueInmediata +
@@ -3573,6 +3758,46 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       resAria = fallback4.data;
     }
 
+    const datosParcialesBroadcastWa: Partial<DatosVentaConversacion> | undefined =
+      datosUbicacionParcialWa || alertaHumanaParcialWa
+        ? { ...(datosUbicacionParcialWa ?? {}), ...(alertaHumanaParcialWa ?? {}) }
+        : undefined;
+
+    if (resAria?.ok && resAria?.alertaAtencionHumana) {
+      const motivoSql = String(
+        resAria.motivoAlerta ||
+          "Respuesta repetida bloqueada automáticamente — requiere atención humana."
+      );
+      const parcialDup: Partial<DatosVentaConversacion> = {
+        ...(datosParcialesBroadcastWa ?? {}),
+        alertaAtencionHumana: true,
+        alertaAtencionHumanaTipo: "PREGUNTA_REPETIDA",
+        alertaAtencionHumanaMotivo: motivoSql,
+        alertaAtencionHumanaRevisada: false,
+      };
+      await emitirBroadcastServidorOmnicanal(
+        supabase,
+        negocio,
+        "actividad_chat_web",
+        {
+          eventoId: `alerta-dup-sql-${Date.now()}`,
+          claveHilo: String(resAria.claveHilo || rec.claveHilo || ""),
+          conversacionId: String(resAria.conversacionId || rec.conversacionId),
+          canal: "whatsapp",
+          fase: "NOTA_INTERNA",
+          contenido: `🔁 ${motivoSql}`,
+          autorNombre: "Alerta Atención Humana",
+          remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
+          remitenteTelefono: tel || null,
+          estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+          datosVentaParcial: parcialDup,
+          creadoEn: new Date().toISOString(),
+        },
+        esChatPrivado
+      );
+      return { ok: true, status: 200, accion: "RESPUESTA_DUPLICADA_BLOQUEADA" };
+    }
+
     if (resAria?.ok && !resAria?.silenciado && resAria?.respuestaAria) {
       const eventoBot: EventoBroadcastChatWeb = {
         eventoId: String(resAria.mensajeId || `wa-bot-${Date.now()}`),
@@ -3588,7 +3813,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
         remitenteTelefono: tel || null,
         estadoAtencion: (resAria.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
-        ...(datosUbicacionParcialWa ? { datosVentaParcial: datosUbicacionParcialWa } : {}),
+        ...(datosParcialesBroadcastWa ? { datosVentaParcial: datosParcialesBroadcastWa } : {}),
         creadoEn: new Date().toISOString(),
       };
       await emitirBroadcastServidorOmnicanal(
@@ -4118,10 +4343,16 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
             const c = cot.cotizacion;
             const dirRef =
               c.detalleDireccion?.resumenDireccion || cot.direccionDetectada || "Pin GPS verificado";
+            const costoEnvioMeta = aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
+            const fraseEnvioMeta = construirRespuestaEnvioClienteSinKm({
+              direccionReferencial: dirRef,
+              costoEnvioUsd: costoEnvioMeta,
+              dentroCobertura: c.dentroCobertura,
+            });
             const notaAltEcon = c.alternativaEconomicaChat
-            ? ` ALTERNATIVA ECONÓMICA (${c.alternativaEconomicaChat.zonaNombre}): $${c.alternativaEconomicaChat.tarifaUsd.toFixed(2)} USD — ${c.alternativaEconomicaChat.disponibilidadTexto} Ofrece brevemente ambas opciones (envío estándar $${c.costoTotalEnvio.toFixed(2)} o tarifa económica $${c.alternativaEconomicaChat.tarifaUsd.toFixed(2)}).`
+            ? ` ALTERNATIVA ECONÓMICA (${c.alternativaEconomicaChat.zonaNombre}): $${c.alternativaEconomicaChat.tarifaUsd.toFixed(2)} USD — ${c.alternativaEconomicaChat.disponibilidadTexto} Ofrece brevemente ambas opciones (envío estándar $${costoEnvioMeta.toFixed(2)} o tarifa económica $${c.alternativaEconomicaChat.tarifaUsd.toFixed(2)}).`
             : "";
-          bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO CALCULADA POR SISTEMA: ${c.etiquetaResumen}. Costo final de envío: $${c.costoTotalEnvio.toFixed(2)} USD. Dirección referencial: ${dirRef}.${notaAltEcon} Usa exactamente estos valores al responder al cliente.]`;
+          bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO (PROHIBIDO mencionar km al cliente): Responde usando exactamente: "${fraseEnvioMeta}"${notaAltEcon}]`;
 
             const linkGuardar =
               urlMapa ||
@@ -4140,9 +4371,9 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
               : null;
             datosUbicacionParcialMeta = {
               ubicacionUrl: linkGuardar || undefined,
-              costoEnvio: c.costoTotalEnvio,
+              costoEnvio: costoEnvioMeta,
               sector:
-                c.zonaDetectada?.nombre || c.detalleDireccion?.parroquia || c.etiquetaResumen,
+                c.zonaDetectada?.nombre || c.detalleDireccion?.parroquia || c.etiquetaResumen.replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*km\s*\)/gi, "").trim(),
               direccionReferencia: dirRef,
               distanciaVialKm: c.distanciaVialKm,
               alertaRevisionHumanaKm: supera10Km,
@@ -4155,7 +4386,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
                 p_conversacion_id: conversacionId,
                 p_parcial: {
                   ubicacionUrl: linkGuardar,
-                  costoEnvio: c.costoTotalEnvio,
+                  costoEnvio: costoEnvioMeta,
                   sector: datosUbicacionParcialMeta.sector,
                   direccionReferencia: dirRef,
                   distanciaVialKm: c.distanciaVialKm,
@@ -4430,13 +4661,19 @@ export async function simularTurnoChatAriaAction(entrada: {
           const c = cot.cotizacion;
           const dirRef =
             c.detalleDireccion?.resumenDireccion || cot.direccionDetectada || "Pin GPS verificado";
+          const costoEnvioSim = aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
+          const fraseEnvioSim = construirRespuestaEnvioClienteSinKm({
+            direccionReferencial: dirRef,
+            costoEnvioUsd: costoEnvioSim,
+            dentroCobertura: c.dentroCobertura,
+          });
           const notaAltEcon = c.alternativaEconomicaChat
-            ? ` ALTERNATIVA ECONÓMICA (${c.alternativaEconomicaChat.zonaNombre}): $${c.alternativaEconomicaChat.tarifaUsd.toFixed(2)} USD — ${c.alternativaEconomicaChat.disponibilidadTexto} Ofrece brevemente ambas opciones (envío estándar $${c.costoTotalEnvio.toFixed(2)} o tarifa económica $${c.alternativaEconomicaChat.tarifaUsd.toFixed(2)}).`
+            ? ` ALTERNATIVA ECONÓMICA (${c.alternativaEconomicaChat.zonaNombre}): $${c.alternativaEconomicaChat.tarifaUsd.toFixed(2)} USD — ${c.alternativaEconomicaChat.disponibilidadTexto} Ofrece brevemente ambas opciones (envío estándar $${costoEnvioSim.toFixed(2)} o tarifa económica $${c.alternativaEconomicaChat.tarifaUsd.toFixed(2)}).`
             : "";
-          bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO CALCULADA POR SISTEMA: ${c.etiquetaResumen}. Costo final de envío: $${c.costoTotalEnvio.toFixed(2)} USD. Dirección referencial: ${dirRef}.${notaAltEcon} Usa exactamente estos valores al responder al cliente.]`;
+          bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO (PROHIBIDO mencionar km al cliente): Responde exactamente: "${fraseEnvioSim}"${notaAltEcon}]`;
           contextosInyectados.push(
             c.dentroCobertura
-              ? `Envío GPS: $${c.costoTotalEnvio.toFixed(2)}`
+              ? `Envío GPS: $${costoEnvioSim.toFixed(2)}`
               : "Envío GPS: Fuera de cobertura"
           );
         }

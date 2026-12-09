@@ -1728,7 +1728,7 @@ export function crearHorariosRepartoPorDefecto(): ConfiguracionHorariosReparto {
   return {
     permitirHoraExacta: true,
     antelacionMinimaMinutos: 60,
-    horaCorteMismoDia: "17:00",
+    horaCorteMismoDia: "17:30",
     franjasDefecto: [
       {
         id: "franja_a",
@@ -2197,7 +2197,7 @@ export function crearConfiguracionLogisticaPorDefecto(
     radioMaximoKm: 45.0,
     factorVialRespaldo: 1.32,
     permitirRetiroLocal: true,
-    mostrarKilometrosCliente: true,
+    mostrarKilometrosCliente: false,
     envioGratisSoloRegistrados: true,
     tarifaBaseNoRegistradoUsd: 1.0,
     tarifaPorKmNoRegistradoUsd: 0.5,

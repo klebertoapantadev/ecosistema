@@ -1,6 +1,8 @@
 import { crearServidorMcpCatalogo } from "@eco/agentes-ia";
 import {
   actualizarCamposVentaChatMcpAction,
+  aplicarTarifaMinimaAdicionalEnvio,
+  construirRespuestaEnvioClienteSinKm,
   consultarHorariosRepartoFechaAction,
   cotizarEnvioDesdeEntradaAction,
   crearPedidoPendienteChatMcpAction,
@@ -47,15 +49,22 @@ const manejarMcp = crearServidorMcpCatalogo({
     }
 
     const c = resultado.cotizacion;
-    const mostrarKm = cfg.mostrarKilometrosCliente !== false;
+    const costoFinalEnvio = aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
+    const dirRef = c.detalleDireccion?.resumenDireccion || resultado.direccionDetectada || null;
+    const etiquetaSinKm = c.etiquetaResumen.replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*km\s*\)/gi, "").trim();
+    const respuestaSugeridaCliente = construirRespuestaEnvioClienteSinKm({
+      direccionReferencial: dirRef,
+      costoEnvioUsd: costoFinalEnvio,
+      dentroCobertura: c.dentroCobertura,
+    });
     return {
       ok: true,
       dentro_cobertura: c.dentroCobertura,
       zona_detectada: c.zonaDetectada?.nombre ?? null,
-      ...(mostrarKm ? { distancia_vial_km: c.distanciaVialKm } : {}),
-      mostrar_kilometros_cliente: mostrarKm,
-      costo_envio_usd: c.costoTotalEnvio,
-      etiqueta_resumen: c.etiquetaResumen,
+      mostrar_kilometros_cliente: false,
+      costo_envio_usd: costoFinalEnvio,
+      etiqueta_resumen: etiquetaSinKm,
+      respuesta_sugerida_cliente: respuestaSugeridaCliente,
       ...(c.alternativaEconomicaChat
         ? {
             alternativa_economica_chat: {
@@ -69,13 +78,12 @@ const manejarMcp = crearServidorMcpCatalogo({
             },
           }
         : {}),
-      direccion_detectada: resultado.direccionDetectada ?? null,
+      direccion_detectada: dirRef,
       detalle_direccion: c.detalleDireccion ?? null,
       url_google_maps_destino: c.urlGoogleMapsDestino,
       tienda_fisica_maps: cfg.origenMapaUrl,
-      instruccion_presentacion_cliente: mostrarKm
-        ? "Informa únicamente el costo final de envío (puedes indicar los kilómetros). Nunca menciones tarifas por km ni descuentos internos."
-        : "Informa únicamente el costo final de envío SIN mencionar kilómetros ni fórmulas internas.",
+      instruccion_presentacion_cliente:
+        "PROHIBIDO mencionar kilómetros ni distancia al cliente (es información estrictamente interna). Responde simplemente usando `respuesta_sugerida_cliente` (parroquia/calles/sector + si el servicio de entrega es gratuito o el costo exacto en USD con tarifa mínima adicional de $1).",
     };
   },
   consultarHorariosEntrega: async (negocioId, params) => {
