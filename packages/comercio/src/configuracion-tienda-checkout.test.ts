@@ -4,6 +4,7 @@ import {
   construirMensajeDatosPagoChat,
   construirMensajeTarjetaCondolenciasChat,
   construirMensajeTarjetaDedicatoriaChat,
+  construirMensajeTarjetaVirtualChat,
   construirUrlWhatsappTienda,
   crearConfiguracionTiendaCheckoutPorDefecto,
   detectarSolicitudPagoTarjetaEnMensaje,
@@ -128,9 +129,19 @@ describe("configuracion-tienda-checkout", () => {
     expect(parsearComandoChatPago("/TarjetaCondolencias")).toEqual({
       tipo: "TARJETA_CONDOLENCIAS",
     });
+    expect(parsearComandoChatPago("/TarjetaVirtual")).toEqual({
+      tipo: "TARJETA_VIRTUAL",
+    });
+    expect(parsearComandoChatPago("/tarjetavirtual")).toEqual({
+      tipo: "TARJETA_VIRTUAL",
+    });
     expect(construirMensajeTarjetaDedicatoriaChat("tinkay")).toContain(
       "https://www.tinkay.net/tarjeta-ejemplo/dedicatoria"
     );
+    expect(construirMensajeTarjetaVirtualChat("tinkay")).toContain(
+      "https://www.tinkay.net/tarjeta-ejemplo/virtual"
+    );
+    expect(construirMensajeTarjetaVirtualChat("tinkay")).toContain("letra sincronizada");
     expect(construirMensajeTarjetaCondolenciasChat("tinkay")).toContain(
       "https://www.tinkay.net/tarjeta-ejemplo/condolencias"
     );

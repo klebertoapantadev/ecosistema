@@ -24,7 +24,7 @@ export default function TarjetaEjemploDedicatoriaPage() {
         ordenId: "demo-dedicatoria",
         codigo: "EJEMPLO-DEDICATORIA",
         negocio: "tinkay",
-        destinatario: "Para alguien especial",
+        destinatario: "",
         remitente: "Con todo mi cariño",
         dedicatoria:
           "Cada detalle lleva un mensaje único impreso especialmente para ti.\n\nGracias por iluminar mis días con tu sonrisa.",
@@ -52,7 +52,7 @@ export default function TarjetaEjemploDedicatoriaPage() {
               color: "rgba(226, 232, 240, 0.82)",
             }}
           >
-            Tu arreglo incluye esta tarjeta impresa con el mensaje de tu preferencia (los datos se coordinan tras el pago).
+            Tu arreglo incluye esta tarjeta impresa en el interior con el mensaje de tu preferencia (los datos se coordinan tras el pago).
           </p>
           <Link
             href="/"

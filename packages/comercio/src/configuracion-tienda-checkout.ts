@@ -365,6 +365,7 @@ export type ComandoChatPagoDetectado =
   | { tipo: "DATOS_PAGO" }
   | { tipo: "CONFIANZA" }
   | { tipo: "TARJETA_DEDICATORIA" }
+  | { tipo: "TARJETA_VIRTUAL" }
   | { tipo: "TARJETA_CONDOLENCIAS" };
 
 /**
@@ -455,6 +456,10 @@ export function parsearComandoChatPago(texto: string): ComandoChatPagoDetectado 
     return { tipo: "TARJETA_DEDICATORIA" };
   }
 
+  if (/^\/tarjetavirtual$/i.test(limpio)) {
+    return { tipo: "TARJETA_VIRTUAL" };
+  }
+
   if (/^\/tarjetacondolencias$/i.test(limpio)) {
     return { tipo: "TARJETA_CONDOLENCIAS" };
   }
@@ -483,8 +488,33 @@ export function construirMensajeTarjetaDedicatoriaChat(
     ""
   );
   return [
-    "💌 Tu arreglo incluye nuestra tarjeta impresa con el mensaje de tu preferencia (los datos de la dedicatoria los recolectamos con calma luego del pago).",
+    "💌 Tu arreglo incluye nuestra tarjeta impresa en el interior con el mensaje de tu preferencia (los datos de la dedicatoria los recolectamos con calma luego del pago).",
     `✨ Mira aquí cómo luce el diseño animado de nuestra tarjeta: ${base}/tarjeta-ejemplo/dedicatoria`,
+  ].join("\n\n");
+}
+
+/**
+ * Construye el mensaje rápido `/TarjetaVirtual` mostrando la tarjeta virtual interactiva
+ * con portada «Para:», dedicatoria, canción de fondo y letra sincronizada (lyric).
+ */
+export function construirMensajeTarjetaVirtualChat(
+  negocio: string,
+  opciones?: { urlBase?: string | null }
+): string {
+  const neg = (negocio || "tinkay").trim().toLowerCase();
+  const basePorDefecto: Record<string, string> = {
+    tinkay: "https://www.tinkay.net",
+    margaritas: "https://margaritas-web.vercel.app",
+    fastfix: "https://fastfix-web.vercel.app",
+    tranqi: "https://tranqi-web.vercel.app",
+  };
+  const base = (opciones?.urlBase?.trim() || basePorDefecto[neg] || "https://www.tinkay.net").replace(
+    /\/+$/,
+    ""
+  );
+  return [
+    "✨ Nuestra *Tarjeta Virtual Interactiva* permite incluir portada con destinatario («Para:»), dedicatoria personalizada, canción de fondo y letra sincronizada (los datos los coordinamos tras el pago).",
+    `🎶 Mira aquí el ejemplo animado con audio y letra: ${base}/tarjeta-ejemplo/virtual`,
   ].join("\n\n");
 }
 
