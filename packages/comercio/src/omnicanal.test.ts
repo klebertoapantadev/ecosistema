@@ -6,6 +6,7 @@ import {
   autoCompletarDatosVentaDesdeMensajes,
   calcularFechaRecordatorioRapido,
   calcularMetricasOmnicanal,
+  calcularProgresoDatosVenta,
   calcularTotalDatosVenta,
   construirHrefRetornoChatCliente,
   construirMensajeProductoCatalogoOmnicanal,
@@ -13,6 +14,7 @@ import {
   describirCalificacionCliente,
   emparejarComprasConConversacion,
   etiquetaCanalMensajeria,
+  evaluarAlertaDistanciaEntregaKm,
   evaluarAutoRespuestaComentarioMeta,
   extraerCodigoRefWebDeTexto,
   extraerCodigoRefWhatsappDeUrl,
@@ -680,5 +682,67 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     expect(rWeb).toContain("CORTE 17:00 ALCANZADO");
     expect(rWeb).toContain("producto, fecha, hora y dirección");
     expect(rWeb.length).toBeLessThan(420);
+  });
+
+  it("actualiza SIEMPRE con la última ubicación GPS y horario entregados por el cliente, evalúa alerta >10 km y calcula barra de progreso", () => {
+    const actualizado = autoCompletarDatosVentaDesdeMensajes(
+      {
+        ubicacionUrl: "https://maps.app.goo.gl/ssj411Viejo",
+        franjaHora: "C) 17:00 - 20:00",
+        producto: "Bouquet de Girasoles",
+      },
+      [
+        {
+          id: "m1",
+          origen: "CLIENTE",
+          contenido: "https://maps.app.goo.gl/HN3Qd9jJ7t8FGE2d9",
+          tipoContenido: "TEXTO",
+          estadoEntrega: "ENVIADO",
+          creadoEn: "2026-12-09T11:43:00.000Z",
+        },
+        {
+          id: "m2",
+          origen: "CLIENTE",
+          contenido: "https://maps.app.goo.gl/aU1ihN8GrRSbDD9YA esa es la ubicación correcta",
+          tipoContenido: "TEXTO",
+          estadoEntrega: "ENVIADO",
+          creadoEn: "2026-12-09T12:27:00.000Z",
+        },
+        {
+          id: "m3",
+          origen: "CLIENTE",
+          contenido: "Mejor para hoy en 09:00 - 13:00",
+          tipoContenido: "TEXTO",
+          estadoEntrega: "ENVIADO",
+          creadoEn: "2026-12-09T12:28:00.000Z",
+        },
+      ]
+    );
+
+    expect(actualizado.ubicacionUrl).toBe("https://maps.app.goo.gl/aU1ihN8GrRSbDD9YA");
+    expect(actualizado.franjaHora).toBe("A) 09:00 - 13:00");
+    expect(actualizado.fechaEntrega).toBe("2026-12-09");
+
+    // Progreso: los 4 datos clave de cierre completos => 100% listo para cobro
+    const progCompleto = calcularProgresoDatosVenta(actualizado);
+    expect(progCompleto.cierreCompletados).toBe(4);
+    expect(progCompleto.cierreTotal).toBe(4);
+    expect(progCompleto.porcentajeCierre).toBe(100);
+    expect(progCompleto.listoParaCobro).toBe(true);
+
+    // Progreso parcial (solo producto y fecha => 50%)
+    const progParcial = calcularProgresoDatosVenta({
+      producto: "Rosas Rojas",
+      fechaEntrega: "2026-12-10",
+    });
+    expect(progParcial.cierreCompletados).toBe(2);
+    expect(progParcial.porcentajeCierre).toBe(50);
+    expect(progParcial.listoParaCobro).toBe(false);
+
+    // Alerta >10 km para revisión humana
+    expect(evaluarAlertaDistanciaEntregaKm({ distanciaVialKm: 3.8, dentroCobertura: true })).toBe(false);
+    expect(evaluarAlertaDistanciaEntregaKm({ distanciaVialKm: 10.0, dentroCobertura: true })).toBe(false);
+    expect(evaluarAlertaDistanciaEntregaKm({ distanciaVialKm: 10.1, dentroCobertura: true })).toBe(true);
+    expect(evaluarAlertaDistanciaEntregaKm({ distanciaVialKm: 5.0, dentroCobertura: false })).toBe(true);
   });
 });

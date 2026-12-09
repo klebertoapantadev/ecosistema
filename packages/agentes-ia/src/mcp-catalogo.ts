@@ -340,8 +340,8 @@ export function crearServidorMcpCatalogo(opciones: OpcionesServidorMcpCatalogo) 
   const herramientas: Record<string, Herramienta<ContextoMcpCatalogo>> = {
     consultar_catalogo: {
       descripcion:
-        "Busca productos, ramos, sets de eventos, servicios y tarifas del catálogo oficial con precios, fotos, variantes y enlaces directos al E-Commerce (`url_tienda_producto`, `url_tienda_categoria`, `url_tienda_variante`). " +
-        "Comparte siempre `url_tienda_producto` o `url_tienda_categoria` cuando el cliente quiera ver fotos en la tienda (por WhatsApp o Chat Web). " +
+        "Busca productos, ramos, sets de eventos, servicios y tarifas del catálogo oficial con precios, fotos y variantes. " +
+        "REGLA ESTRICTA DE ENLACES: NO incluyas URL individual por cada producto. Luego de compartir opciones (máximo 3) y SOLO UNA VEZ en toda la conversación, comparte `url_tienda_filtro_sugerido` (link de tienda con filtros de búsqueda útiles como ?buscar=girasoles+aniversario, ?buscar=rosas+rojas o ?buscar=condolencias). " +
         "pvp_total_usd es el precio final con IVA; frecuencia indica si se cobra de forma recurrente (p. ej. MENSUAL) o es un pago único (null).",
       esquema: {
         type: "object",
@@ -439,27 +439,28 @@ export function crearServidorMcpCatalogo(opciones: OpcionesServidorMcpCatalogo) 
           });
         }
 
-        const catFiltroUrl =
-          typeof args.categoria === "string" && args.categoria.trim()
-            ? construirUrlCategoriaMcp(
-                baseTienda,
-                filtrados[0]?.categoria?.ctg_slug ||
-                  filtrados[0]?.categoria?.slug ||
-                  filtrados[0]?.categoria?.ctg_nombre ||
-                  args.categoria
-              )
-            : null;
+        const palabrasFiltroUrl = Array.from(
+          new Set([
+            ...palabrasSignificativas(typeof args.termino === "string" ? args.termino : ""),
+            ...palabrasSignificativas(typeof args.uso === "string" ? args.uso : ""),
+            ...palabrasSignificativas(typeof args.ocasion === "string" ? args.ocasion : ""),
+            ...palabrasSignificativas(typeof args.categoria === "string" ? args.categoria : ""),
+          ])
+        ).slice(0, 4);
+        const urlTiendaFiltroSugerido =
+          palabrasFiltroUrl.length > 0
+            ? `${baseTienda}/?buscar=${palabrasFiltroUrl.map((p) => encodeURIComponent(p)).join("+")}`
+            : `${baseTienda}/#catalogo`;
 
         return {
           total_encontrados: filtrados.length,
           negocio: ctx.negocioId,
-          url_tienda_general: `${baseTienda}/#catalogo`,
-          ...(catFiltroUrl ? { url_tienda_categoria_consultada: catFiltroUrl } : {}),
+          url_tienda_filtro_sugerido: urlTiendaFiltroSugerido,
+          instruccion_enlaces:
+            "NO incluyas URL individual por producto. Comparte url_tienda_filtro_sugerido SOLO UNA VEZ en toda la conversación después de mostrar opciones (máx. 3).",
           productos: filtrados.map((p) => {
-            const prodSlug = p.pro_slug || p.slug || p.pro_id || p.id;
             const catNombre =
               p.categoria?.ctg_nombre || p.categoria?.nombre || p.categoria_nombre || null;
-            const catSlug = p.categoria?.ctg_slug || p.categoria?.slug || catNombre;
             const listaVariantes = Array.isArray(p.variantes) ? p.variantes : [];
             const compMasterTxt = formatearComposicionRecetaMcp(obtenerRecetaEfectivaMcp(p));
 
@@ -467,8 +468,6 @@ export function crearServidorMcpCatalogo(opciones: OpcionesServidorMcpCatalogo) 
               id: p.pro_id || p.id || p.producto_id,
               nombre: p.pro_nombre || p.nombre,
               slug: p.pro_slug || p.slug,
-              url_tienda_producto: construirUrlProductoMcp(baseTienda, prodSlug),
-              url_tienda_categoria: construirUrlCategoriaMcp(baseTienda, catSlug),
               descripcion: p.pro_descripcion || p.descripcion,
               ...(compMasterTxt ? { composicion: compMasterTxt } : {}),
               tipo: p.pro_tipo || p.tipo,
@@ -518,11 +517,6 @@ export function crearServidorMcpCatalogo(opciones: OpcionesServidorMcpCatalogo) 
                   sku: skuVar,
                   nombre: v.var_nombre || v.nombre,
                   ...(compVarTxt ? { composicion: compVarTxt } : {}),
-                  url_tienda_variante: construirUrlProductoMcp(
-                    baseTienda,
-                    prodSlug,
-                    listaVariantes.length > 1 ? skuVar : undefined
-                  ),
                   base_imponible_usd: base,
                   tarifa_iva: tarifaIva,
                   monto_iva_usd: Number(montoIva.toFixed(2)),

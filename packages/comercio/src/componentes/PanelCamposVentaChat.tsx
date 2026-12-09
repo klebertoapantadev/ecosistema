@@ -3,6 +3,7 @@ import { SelectConBuscador } from "@eco/datagrid";
 
 import React, { useEffect, useState } from "react";
 import {
+  AlertTriangle,
   Check,
   ExternalLink,
   Hammer,
@@ -28,7 +29,10 @@ import {
 } from "../operaciones-taller";
 import {
   autoCompletarDatosVentaDesdeMensajes,
+  calcularProgresoDatosVenta,
   calcularTotalDatosVenta,
+  evaluarAlertaDistanciaEntregaKm,
+  UMBRAL_ALERTA_DISTANCIA_HUMANA_KM,
   type ConversacionOmnicanal,
   type DatosVentaConversacion,
   type EstadoCobroChatVenta,
@@ -68,7 +72,7 @@ export function PanelCamposVentaChat({
   const [guardadoReciente, setGuardadoReciente] = useState<boolean>(false);
   const [errorLocal, setErrorLocal] = useState<string | null>(null);
 
-  // Sincronizar cuando cambia de conversación o llegan nuevos mensajes con link de mapa
+  // Sincronizar cuando cambia de conversación
   useEffect(() => {
     setForm(
       autoCompletarDatosVentaDesdeMensajes(conversacion.datosVenta, mensajes, conversacion)
@@ -77,12 +81,58 @@ export function PanelCamposVentaChat({
     setGuardadoReciente(false);
   }, [conversacion.id]);
 
-  // Si el cliente acaba de enviar un link GPS, fecha o rango horario en la conversación activa y aún estaba vacío, sugerirlo
+  // Huella de datosVenta persistidos en servidor (cuando webhook/MCP actualiza ubicación, sector, envío o alerta >10 km)
+  const firmaDatosServidor = JSON.stringify({
+    ubicacionUrl: conversacion.datosVenta?.ubicacionUrl ?? null,
+    sector: conversacion.datosVenta?.sector ?? null,
+    direccionReferencia: conversacion.datosVenta?.direccionReferencia ?? null,
+    costoEnvio: conversacion.datosVenta?.costoEnvio ?? null,
+    distanciaVialKm: conversacion.datosVenta?.distanciaVialKm ?? null,
+    alertaRevisionHumanaKm: conversacion.datosVenta?.alertaRevisionHumanaKm ?? null,
+    alertaRevisionHumanaMotivo: conversacion.datosVenta?.alertaRevisionHumanaMotivo ?? null,
+    alertaRevisionHumanaRevisada: conversacion.datosVenta?.alertaRevisionHumanaRevisada ?? null,
+    fechaEntrega: conversacion.datosVenta?.fechaEntrega ?? null,
+    franjaHora: conversacion.datosVenta?.franjaHora ?? null,
+    producto: conversacion.datosVenta?.producto ?? null,
+    precioProducto: conversacion.datosVenta?.precioProducto ?? null,
+    codigoPedido: conversacion.datosVenta?.codigoPedido ?? null,
+  });
+
+  // Actualizar en vivo los últimos valores de ubicación/entrega cuando el servidor o el cliente envían nuevos datos
   useEffect(() => {
     setForm((prev) => {
-      const sugerido = autoCompletarDatosVentaDesdeMensajes(prev, mensajes, conversacion);
+      const srv = conversacion.datosVenta ?? {};
+      const combinado: DatosVentaConversacion = {
+        ...prev,
+        ...(srv.ubicacionUrl ? { ubicacionUrl: srv.ubicacionUrl } : {}),
+        ...(srv.sector ? { sector: srv.sector } : {}),
+        ...(srv.direccionReferencia ? { direccionReferencia: srv.direccionReferencia } : {}),
+        ...(srv.costoEnvio !== undefined && srv.costoEnvio !== null
+          ? { costoEnvio: srv.costoEnvio }
+          : {}),
+        ...(srv.distanciaVialKm !== undefined ? { distanciaVialKm: srv.distanciaVialKm } : {}),
+        ...(srv.alertaRevisionHumanaKm !== undefined
+          ? { alertaRevisionHumanaKm: srv.alertaRevisionHumanaKm }
+          : {}),
+        ...(srv.alertaRevisionHumanaMotivo !== undefined
+          ? { alertaRevisionHumanaMotivo: srv.alertaRevisionHumanaMotivo }
+          : {}),
+        ...(srv.alertaRevisionHumanaRevisada !== undefined
+          ? { alertaRevisionHumanaRevisada: srv.alertaRevisionHumanaRevisada }
+          : {}),
+        ...(!prev.producto && srv.producto ? { producto: srv.producto } : {}),
+        ...(!prev.precioProducto && srv.precioProducto ? { precioProducto: srv.precioProducto } : {}),
+        ...(!prev.codigoPedido && srv.codigoPedido ? { codigoPedido: srv.codigoPedido } : {}),
+      };
+      const sugerido = autoCompletarDatosVentaDesdeMensajes(combinado, mensajes, conversacion);
       if (
         sugerido.ubicacionUrl !== prev.ubicacionUrl ||
+        sugerido.sector !== prev.sector ||
+        sugerido.direccionReferencia !== prev.direccionReferencia ||
+        sugerido.costoEnvio !== prev.costoEnvio ||
+        sugerido.distanciaVialKm !== prev.distanciaVialKm ||
+        sugerido.alertaRevisionHumanaKm !== prev.alertaRevisionHumanaKm ||
+        sugerido.alertaRevisionHumanaRevisada !== prev.alertaRevisionHumanaRevisada ||
         sugerido.codigoPedido !== prev.codigoPedido ||
         sugerido.franjaHora !== prev.franjaHora ||
         sugerido.fechaEntrega !== prev.fechaEntrega
@@ -91,9 +141,10 @@ export function PanelCamposVentaChat({
       }
       return prev;
     });
-  }, [mensajes.length]);
+  }, [mensajes.length, firmaDatosServidor]);
 
   const totalCalculado = calcularTotalDatosVenta(form);
+  const progreso = calcularProgresoDatosVenta(form);
 
   const actualizarCampo = <K extends keyof DatosVentaConversacion>(
     clave: K,
@@ -141,18 +192,35 @@ export function PanelCamposVentaChat({
         return;
       }
       const c = res.cotizacion;
+      const dirNueva =
+        c.detalleDireccion?.resumenDireccion || res.direccionDetectada || form.direccionReferencia || "";
+      const supera10Km = evaluarAlertaDistanciaEntregaKm({
+        distanciaVialKm: c.distanciaVialKm,
+        distanciaLinealKm: c.distanciaLinealKm,
+        dentroCobertura: c.dentroCobertura,
+      });
+      const motivoAlertaKm = supera10Km
+        ? c.dentroCobertura
+          ? `Entrega a ${c.distanciaVialKm.toFixed(1)} km (> ${UMBRAL_ALERTA_DISTANCIA_HUMANA_KM} km) — ${dirNueva || c.etiquetaResumen}`
+          : `Ubicación fuera de cobertura automática (${c.distanciaVialKm.toFixed(1)} km) — ${dirNueva || c.etiquetaResumen}`
+        : null;
       const actualizado: DatosVentaConversacion = {
         ...form,
         costoEnvio: c.costoTotalEnvio,
-        sector: c.zonaDetectada?.nombre || c.detalleDireccion?.parroquia || form.sector || "",
-        direccionReferencia:
-          form.direccionReferencia ||
-          c.detalleDireccion?.resumenDireccion ||
-          res.direccionDetectada ||
-          "",
+        sector: c.zonaDetectada?.nombre || c.detalleDireccion?.parroquia || c.etiquetaResumen || "",
+        direccionReferencia: dirNueva,
+        distanciaVialKm: c.distanciaVialKm,
+        alertaRevisionHumanaKm: supera10Km,
+        alertaRevisionHumanaMotivo: motivoAlertaKm,
+        alertaRevisionHumanaRevisada: false,
       };
       setForm(actualizado);
       await persistirDatos(actualizado);
+      if (supera10Km) {
+        onNotificar?.(
+          `⚠️ Alerta logística: esta entrega (${c.distanciaVialKm.toFixed(1)} km) supera los ${UMBRAL_ALERTA_DISTANCIA_HUMANA_KM} km y requiere revisión humana.`
+        );
+      }
     } finally {
       setCotizandoGps(false);
     }
@@ -344,6 +412,129 @@ export function PanelCamposVentaChat({
               <span>Link Pago</span>
             </button>
           )}
+        </div>
+      </div>
+
+      {/* Barra de progreso de datos recolectados (4 datos clave para cierre + progreso total) */}
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "6px",
+          padding: "8px 9px",
+          borderRadius: "9px",
+          background: progreso.listoParaCobro
+            ? "var(--cf-f0fdf4, #F0FDF4)"
+            : "var(--cf-faf8f5, #FAF8F5)",
+          border: `1px solid ${
+            progreso.listoParaCobro
+              ? "var(--cb-bbf7d0, #BBF7D0)"
+              : "var(--cb-e6e2da, #E6E2DA)"
+          }`,
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "6px",
+          }}
+        >
+          <span
+            style={{
+              fontSize: "0.7rem",
+              fontWeight: 700,
+              color: progreso.listoParaCobro
+                ? "var(--ct-166534, #166534)"
+                : "var(--ct-3a3530, #3A3530)",
+            }}
+          >
+            {progreso.listoParaCobro
+              ? `Listo para cobro · ${progreso.cierreCompletados}/${progreso.cierreTotal}`
+              : `Datos recolectados · ${progreso.cierreCompletados}/${progreso.cierreTotal}`}
+          </span>
+          <span
+            style={{
+              fontSize: "0.68rem",
+              fontWeight: 700,
+              color: progreso.listoParaCobro
+                ? "var(--ct-15803d, #15803D)"
+                : progreso.porcentajeCierre >= 50
+                  ? "#B45309"
+                  : "var(--ct-847d74, #847D74)",
+            }}
+          >
+            {progreso.porcentajeCierre}% · {progreso.totalCompletados}/{progreso.totalCampos} campos
+          </span>
+        </div>
+
+        <div
+          role="progressbar"
+          aria-label="Progreso de datos recolectados para cierre"
+          aria-valuenow={progreso.porcentajeCierre}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          style={{
+            width: "100%",
+            height: "7px",
+            borderRadius: "999px",
+            background: "var(--cb-e6e2da, #E6E2DA)",
+            overflow: "hidden",
+          }}
+        >
+          <div
+            style={{
+              width: `${progreso.porcentajeCierre}%`,
+              height: "100%",
+              borderRadius: "999px",
+              background: progreso.listoParaCobro
+                ? "#16A34A"
+                : progreso.porcentajeCierre >= 50
+                  ? "#D97706"
+                  : "#2F4737",
+              transition: "width 200ms ease",
+            }}
+          />
+        </div>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+          {progreso.itemsCierre.map((item) => (
+            <button
+              key={item.clave}
+              type="button"
+              onClick={() => setSeccion(item.seccion)}
+              title={
+                item.completo
+                  ? `${item.etiqueta} completado`
+                  : `Falta completar ${item.etiqueta} (clic para ir)`
+              }
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "3px",
+                padding: "2px 6px",
+                borderRadius: "999px",
+                border: `1px solid ${
+                  item.completo
+                    ? "var(--cb-bbf7d0, #BBF7D0)"
+                    : "var(--cb-e2dcd2, #E2DCD2)"
+                }`,
+                background: item.completo
+                  ? "var(--cf-dcfce7, #DCFCE7)"
+                  : "var(--cf-ffffff, #FFFFFF)",
+                color: item.completo
+                  ? "var(--ct-166534, #166534)"
+                  : "var(--ct-6e6861, #6E6861)",
+                fontSize: "0.64rem",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              <span>{item.completo ? "✓" : "○"}</span>
+              <span>{item.etiqueta}</span>
+            </button>
+          ))}
         </div>
       </div>
 
@@ -790,6 +981,31 @@ export function PanelCamposVentaChat({
                     {cotizandoGps ? "…" : "Cotizar"}
                   </button>
                 </div>
+                {form.alertaRevisionHumanaKm && (
+                  <div
+                    style={{
+                      marginTop: "4px",
+                      padding: "6px 8px",
+                      borderRadius: "7px",
+                      background: "#FEF3C7",
+                      border: "1px solid #F59E0B",
+                      color: "#92400E",
+                      fontSize: "0.7rem",
+                      fontWeight: 600,
+                      display: "flex",
+                      alignItems: "flex-start",
+                      gap: "5px",
+                    }}
+                  >
+                    <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: "1px" }} />
+                    <span>
+                      {form.alertaRevisionHumanaMotivo ||
+                        `Entrega supera los ${UMBRAL_ALERTA_DISTANCIA_HUMANA_KM} km (${
+                          form.distanciaVialKm != null ? `${form.distanciaVialKm.toFixed(1)} km` : ">10 km"
+                        }) — requiere revisión humana.`}
+                    </span>
+                  </div>
+                )}
               </div>
             </>
           )}

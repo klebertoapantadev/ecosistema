@@ -87,6 +87,7 @@ import {
   eliminarConversacionOmnicanalAction,
   eliminarRespuestaRapidaOmnicanalAction,
   enviarMensajeAsesorOmnicanalAction,
+  guardarDatosVentaOmnicanalAction,
   guardarRespuestaRapidaOmnicanalAction,
   marcarChatPrivacidadOmnicanalAction,
   obtenerMensajesConversacionAction,
@@ -1776,6 +1777,14 @@ export function ConsolaVentasOmnicanal({
                   origenMsg === "BOT_ARIA"
                     ? (existente.mensajesIaConteo || 0) + 1
                     : existente.mensajesIaConteo,
+                ...(payload.datosVentaParcial
+                  ? {
+                      datosVenta: {
+                        ...(existente.datosVenta ?? {}),
+                        ...payload.datosVentaParcial,
+                      },
+                    }
+                  : {}),
               };
               return {
                 ...prev,
@@ -1807,6 +1816,7 @@ export function ConsolaVentasOmnicanal({
               mensajesClienteConteo: origenMsg === "CLIENTE" ? 1 : 0,
               mensajesIaConteo: origenMsg === "BOT_ARIA" ? 1 : 0,
               mensajesHumanoConteo: 0,
+              ...(payload.datosVentaParcial ? { datosVenta: { ...payload.datosVentaParcial } } : {}),
               creadoEn: nuevoMsg.creadoEn,
               etiquetasIds: [],
             };
@@ -2274,6 +2284,44 @@ export function ConsolaVentasOmnicanal({
     }
     return null;
   }, [conversacionActiva, mensajesActivos, solicitudTarjetaDescartadaMsgId]);
+
+  const alertaEntregaLejanaActiva = useMemo(() => {
+    if (!conversacionActiva) return null;
+    const dv = conversacionActiva.datosVenta;
+    if (dv?.alertaRevisionHumanaKm && !dv.alertaRevisionHumanaRevisada) {
+      return {
+        motivo:
+          dv.alertaRevisionHumanaMotivo ||
+          `Entrega supera 10 km (${
+            dv.distanciaVialKm != null ? `${Number(dv.distanciaVialKm).toFixed(1)} km` : ">10 km"
+          }) — revisar manualmente`,
+        distanciaKm: dv.distanciaVialKm ?? null,
+      };
+    }
+    return null;
+  }, [conversacionActiva]);
+
+  const marcarAlertaEntregaLejanaRevisada = async () => {
+    if (!conversacionActiva) return;
+    const convId = conversacionActiva.id;
+    const nuevosDatos = {
+      ...(conversacionActiva.datosVenta ?? {}),
+      alertaRevisionHumanaRevisada: true,
+    };
+    setTablero((prev) => ({
+      ...prev,
+      conversaciones: prev.conversaciones.map((c) =>
+        c.id === convId ? { ...c, datosVenta: nuevosDatos } : c
+      ),
+    }));
+    if (!convId.startsWith("rt-")) {
+      await guardarDatosVentaOmnicanalAction({
+        negocio: negNorm,
+        conversacionId: convId,
+        datosVenta: nuevosDatos,
+      }).catch(() => {});
+    }
+  };
 
   const abrirModalLinkPago = (montoOverride?: number | null) => {
     setMostrarMenuRespuestas(false);
@@ -5547,6 +5595,27 @@ export function ConsolaVentasOmnicanal({
                                 </span>
                               )}
 
+                              {conv.datosVenta?.alertaRevisionHumanaKm &&
+                                !conv.datosVenta?.alertaRevisionHumanaRevisada && (
+                                  <span
+                                    title={
+                                      conv.datosVenta.alertaRevisionHumanaMotivo ||
+                                      "Dirección supera 10 km — requiere revisión humana"
+                                    }
+                                    style={{
+                                      fontSize: "0.64rem",
+                                      fontWeight: 700,
+                                      padding: "1px 6px",
+                                      borderRadius: "999px",
+                                      background: "#FEF3C7",
+                                      color: "#92400E",
+                                      border: "1px solid #F59E0B",
+                                    }}
+                                  >
+                                    ⚠️ &gt;10 km
+                                  </span>
+                                )}
+
                               {conv.estadoAtencion === "ESCALADO_HUMANO" && (
                                 <span
                                   style={{
@@ -8757,6 +8826,79 @@ export function ConsolaVentasOmnicanal({
                           </span>
                         </button>
                       ))}
+                    </div>
+                  )}
+
+                  {alertaEntregaLejanaActiva && (
+                    <div
+                      role="alert"
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "8px",
+                        padding: "8px 10px",
+                        borderRadius: "9px",
+                        background: "#FEF3C7",
+                        border: "1px solid #F59E0B",
+                        color: "#92400E",
+                        fontSize: "0.75rem",
+                        fontWeight: 600,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", flex: 1 }}>
+                        <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+                        <span>
+                          <strong>Revisión humana (&gt;10 km):</strong> {alertaEntregaLejanaActiva.motivo}
+                        </span>
+                      </span>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                        {conversacionActiva?.estadoAtencion !== "EN_ATENCION_ASESORA" && (
+                          <button
+                            type="button"
+                            onClick={() => void handleCambiarEstado("EN_ATENCION_ASESORA")}
+                            title="Pausar IA y tomar este chat manualmente"
+                            aria-label="Tomar Chat"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                              padding: "5px 9px",
+                              borderRadius: "7px",
+                              border: "none",
+                              background: "#B45309",
+                              color: "#FFFFFF",
+                              fontSize: "0.72rem",
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                          >
+                            <span>Tomar Chat</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void marcarAlertaEntregaLejanaRevisada()}
+                          title="Marcar alerta de entrega >10 km como revisada"
+                          aria-label="Revisado"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "4px",
+                            padding: "5px 9px",
+                            borderRadius: "7px",
+                            border: "1px solid #D97706",
+                            background: "#FFFFFF",
+                            color: "#92400E",
+                            fontSize: "0.72rem",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <span>Revisado</span>
+                        </button>
+                      </div>
                     </div>
                   )}
 

@@ -170,6 +170,13 @@ describe("consultar_catalogo por MCP", () => {
     const resultado = await consultar({});
     expect(resultado.productos.map((p: { slug: string }) => p.slug)).toEqual(slugs(PRODUCTOS));
   });
+
+  it("no incluye URL individual por producto y entrega url_tienda_filtro_sugerido con ?buscar=", async () => {
+    const resultado = await consultar({ termino: "notaria poder" });
+    expect(resultado.url_tienda_filtro_sugerido).toContain("/?buscar=notaria+poder");
+    expect(resultado.productos[0].url_tienda_producto).toBeUndefined();
+    expect(resultado.productos[0].variantes[0].url_tienda_variante).toBeUndefined();
+  });
 });
 
 describe("crearServidorMcpCatalogo con herramientas adicionales", () => {

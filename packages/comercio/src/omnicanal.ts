@@ -76,6 +76,10 @@ export interface DatosVentaConversacion {
   sector?: string; // Ej. Centro-Norte, Cumbayá, Sur (antes `.📍Sector`)
   direccionReferencia?: string; // Dirección escrita / sala funeraria (antes `-❓ Donde`)
   ubicacionUrl?: string; // Link Google Maps / Waze / GPS (antes `.📍Ubicacion`)
+  distanciaVialKm?: number | null; // Última distancia vial cotizada (km)
+  alertaRevisionHumanaKm?: boolean; // true cuando la dirección supera 10 km o está fuera de cobertura
+  alertaRevisionHumanaMotivo?: string | null; // Detalle legible de la alerta >10 km
+  alertaRevisionHumanaRevisada?: boolean; // true cuando un humano ya revisó/descartó la alerta >10 km
 
   // ✍🏼 3. Cliente, Destinatario y Tarjeta
   nombreCliente?: string; // Quién compra (antes `🤵🏻NombreCliente`)
@@ -363,7 +367,7 @@ export function construirReglasHorariosYBotonesParaAria(
           : hora < 20
             ? "CORTE 17:00 ALCANZADO: NO recibir regulares HOY (agendar mañana). EXCEPCIÓN CONDOLENCIAS: solo stock listo HOY hasta 20:00."
             : "ENTREGAS HOY CERRADAS (límite 20:00). Agendar mañana desde 09:00.";
-    return `[HORARIO TINKAY Quito ${horaTexto} | Tienda 09:00-18:00 | Corte 17:00 | ${estadoCorto} Para cobrar pedir solo producto, fecha, hora y dirección; no ofrecer extras antes ni pedir tarjeta antes del pago.]`;
+    return `[HORARIO TINKAY Quito ${horaTexto} | Tienda 09:00-18:00 | Corte 17:00 | ${estadoCorto} Sin URL por producto; link tienda ?buscar= solo 1 vez. Para cobrar: producto, fecha, hora y dirección.]`;
   }
 
   return (
@@ -541,9 +545,106 @@ export function calcularTotalDatosVenta(datos?: DatosVentaConversacion | null): 
   return Math.round((prod + ext + env) * 100) / 100;
 }
 
+export const UMBRAL_ALERTA_DISTANCIA_HUMANA_KM = 10;
+
 /**
- * Sugiere valores iniciales no destructivos en los Campos de Venta a partir de lo ya conversado
- * en el hilo (ej. enlaces de Google Maps/Waze enviados por el cliente, orden web o nombre real).
+ * Regla operativa: toda entrega cuya distancia vial/lineal supere los 10 km
+ * (o caiga fuera de cobertura automática) genera alerta en Chat de Ventas para revisión humana.
+ */
+export function evaluarAlertaDistanciaEntregaKm(params: {
+  distanciaVialKm?: number | null;
+  distanciaLinealKm?: number | null;
+  dentroCobertura?: boolean;
+}): boolean {
+  if (params.dentroCobertura === false) return true;
+  const vial = Number(params.distanciaVialKm);
+  if (Number.isFinite(vial) && vial > UMBRAL_ALERTA_DISTANCIA_HUMANA_KM) return true;
+  const lineal = Number(params.distanciaLinealKm);
+  if (Number.isFinite(lineal) && lineal > UMBRAL_ALERTA_DISTANCIA_HUMANA_KM) return true;
+  return false;
+}
+
+export interface ItemProgresoDatoVenta {
+  clave: "producto" | "fecha" | "horario" | "ubicacion";
+  etiqueta: string;
+  completo: boolean;
+  seccion: "pedido" | "entrega";
+}
+
+export interface ResumenProgresoDatosVenta {
+  cierreCompletados: number;
+  cierreTotal: number;
+  porcentajeCierre: number;
+  totalCompletados: number;
+  totalCampos: number;
+  porcentajeTotal: number;
+  listoParaCobro: boolean;
+  itemsCierre: ItemProgresoDatoVenta[];
+}
+
+/**
+ * Calcula el avance de recolección de datos del pedido en Campos de Venta:
+ * - 4 datos obligatorios de cierre y cobro: Producto, Fecha, Horario y Ubicación.
+ * - 4 datos complementarios: Valor/Total, Nombre cliente, Quien recibe y Dedicatoria tarjeta.
+ */
+export function calcularProgresoDatosVenta(
+  datos: DatosVentaConversacion | undefined | null
+): ResumenProgresoDatosVenta {
+  const d = datos ?? {};
+  const tieneProducto = Boolean(d.producto?.trim());
+  const tieneFecha = Boolean(d.fechaEntrega?.trim());
+  const tieneHorario = Boolean(
+    d.franjaHora?.trim() &&
+      (d.franjaHora !== "HORA_EXACTA" || Boolean(d.horaExacta?.trim()))
+  );
+  const tieneUbicacion = Boolean(
+    d.ubicacionUrl?.trim() ||
+      d.direccionReferencia?.trim() ||
+      d.sector?.trim() ||
+      d.salaServicio?.trim()
+  );
+
+  const itemsCierre: ItemProgresoDatoVenta[] = [
+    { clave: "producto", etiqueta: "Producto", completo: tieneProducto, seccion: "pedido" },
+    { clave: "fecha", etiqueta: "Fecha", completo: tieneFecha, seccion: "entrega" },
+    { clave: "horario", etiqueta: "Horario", completo: tieneHorario, seccion: "entrega" },
+    { clave: "ubicacion", etiqueta: "Ubicación", completo: tieneUbicacion, seccion: "entrega" },
+  ];
+
+  const cierreCompletados = itemsCierre.filter((it) => it.completo).length;
+  const cierreTotal = itemsCierre.length;
+  const porcentajeCierre = Math.round((cierreCompletados / cierreTotal) * 100);
+
+  const tienePrecio = calcularTotalDatosVenta(d) > 0;
+  const tieneCliente = Boolean(d.nombreCliente?.trim());
+  const tieneRecibe = Boolean(d.quienRecibe?.trim());
+  const tieneTarjeta = Boolean(d.dedicatoriaTarjeta?.trim());
+
+  const totalCompletados =
+    cierreCompletados +
+    (tienePrecio ? 1 : 0) +
+    (tieneCliente ? 1 : 0) +
+    (tieneRecibe ? 1 : 0) +
+    (tieneTarjeta ? 1 : 0);
+  const totalCampos = 8;
+  const porcentajeTotal = Math.round((totalCompletados / totalCampos) * 100);
+
+  return {
+    cierreCompletados,
+    cierreTotal,
+    porcentajeCierre,
+    totalCompletados,
+    totalCampos,
+    porcentajeTotal,
+    listoParaCobro: cierreCompletados === cierreTotal,
+    itemsCierre,
+  };
+}
+
+/**
+ * Sugiere y mantiene actualizados los Campos de Venta a partir de lo conversado en el hilo:
+ * - Para ubicación GPS, fecha y rango horario enviados por el CLIENTE siempre prevalece el
+ *   ÚLTIMO valor entregado por el cliente (si envía una ubicación corregida, reemplaza la anterior).
  */
 export function autoCompletarDatosVentaDesdeMensajes(
   actual: DatosVentaConversacion | undefined | null,
@@ -565,64 +666,86 @@ export function autoCompletarDatosVentaDesdeMensajes(
     base.nombreCliente = conversacion.remitenteNombre;
   }
 
+  const patronUrlMapa =
+    /https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+|(?:www\.)?waze\.com)[^\s)]*/i;
+
+  let ultimaUrlMapaCliente: string | null = null;
+  let ultimaUrlMapaCualquiera: string | null = null;
+  let ultimaFranjaCliente: string | null = null;
+  let ultimaFechaCliente: string | null = null;
+  let ultimoCodigoPedido: string | null = null;
+
   for (const m of mensajes) {
     const txt = String(m.contenido || "");
-    if (!base.ubicacionUrl) {
-      const matchMapa = txt.match(
-        /https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+|(?:www\.)?waze\.com)[^\s)]*/i
-      );
-      if (matchMapa?.[0]) {
-        base.ubicacionUrl = matchMapa[0];
-      }
-    }
-    if (!base.codigoPedido) {
-      const matchOrd = txt.match(/\b(TNK-(?:ORD|PRF|OT)-\d+|OT-[A-Z0-9-]+)\b/i);
-      if (matchOrd?.[1]) {
-        base.codigoPedido = matchOrd[1].toUpperCase();
+    const matchMapa = txt.match(patronUrlMapa);
+    if (matchMapa?.[0]) {
+      const urlLimpia = matchMapa[0].replace(/[.,;!?]+$/, "");
+      ultimaUrlMapaCualquiera = urlLimpia;
+      if (m.origen === "CLIENTE") {
+        ultimaUrlMapaCliente = urlLimpia;
       }
     }
 
-    // Autocompletar rango horario y fecha desde mensajes del cliente (ej. botones "Rango A / B / C" o "para mañana")
+    const matchOrd = txt.match(/\b(TNK-(?:ORD|PRF|OT)-\d+|OT-[A-Z0-9-]+)\b/i);
+    if (matchOrd?.[1]) {
+      ultimoCodigoPedido = matchOrd[1].toUpperCase();
+    }
+
     if (m.origen === "CLIENTE") {
       const limpio = txt.trim();
-      if (!base.franjaHora) {
-        if (
-          /^(?:rango\s*a|a\)?|opci[oó]n\s*a)\b/i.test(limpio) ||
-          /\b0?9\s*[:h]?\s*00\s*[-–a]\s*13\s*[:h]?\s*00\b/i.test(limpio) ||
-          /\b(?:rango\s+a|en\s+la\s+ma[ñn]ana)\b/i.test(limpio)
-        ) {
-          base.franjaHora = "A) 09:00 - 13:00";
-        } else if (
-          /^(?:rango\s*b|b\)?|opci[oó]n\s*b)\b/i.test(limpio) ||
-          /\b13\s*[:h]?\s*00\s*[-–a]\s*17\s*[:h]?\s*00\b/i.test(limpio) ||
-          /\b(?:rango\s+b|en\s+la\s+tarde)\b/i.test(limpio)
-        ) {
-          base.franjaHora = "B) 13:00 - 17:00";
-        } else if (
-          /^(?:rango\s*c|c\)?|opci[oó]n\s*c)\b/i.test(limpio) ||
-          /\b17\s*[:h]?\s*00\s*[-–a]\s*20\s*[:h]?\s*00\b/i.test(limpio) ||
-          /\b(?:rango\s+c|en\s+la\s+noche)\b/i.test(limpio)
-        ) {
-          base.franjaHora = "C) 17:00 - 20:00";
-        }
+      if (
+        /^(?:rango\s*a|a\)?|opci[oó]n\s*a)\b/i.test(limpio) ||
+        /\b0?9\s*[:h]?\s*00\s*[-–a]\s*13\s*[:h]?\s*00\b/i.test(limpio) ||
+        /\b(?:rango\s+a|en\s+la\s+ma[ñn]ana)\b/i.test(limpio)
+      ) {
+        ultimaFranjaCliente = "A) 09:00 - 13:00";
+      } else if (
+        /^(?:rango\s*b|b\)?|opci[oó]n\s*b)\b/i.test(limpio) ||
+        /\b13\s*[:h]?\s*00\s*[-–a]\s*17\s*[:h]?\s*00\b/i.test(limpio) ||
+        /\b(?:rango\s+b|en\s+la\s+tarde)\b/i.test(limpio)
+      ) {
+        ultimaFranjaCliente = "B) 13:00 - 17:00";
+      } else if (
+        /^(?:rango\s*c|c\)?|opci[oó]n\s*c)\b/i.test(limpio) ||
+        /\b17\s*[:h]?\s*00\s*[-–a]\s*20\s*[:h]?\s*00\b/i.test(limpio) ||
+        /\b(?:rango\s+c|en\s+la\s+noche)\b/i.test(limpio)
+      ) {
+        ultimaFranjaCliente = "C) 17:00 - 20:00";
       }
 
-      if (!base.fechaEntrega) {
-        const refFecha = m.creadoEn ? new Date(m.creadoEn) : new Date();
-        if (!Number.isNaN(refFecha.getTime())) {
-          if (/\bpara\s+ma[ñn]ana\b|\bma[ñn]ana\b/i.test(limpio)) {
-            const d = new Date(refFecha.getTime() + 86_400_000);
-            base.fechaEntrega = d.toLocaleDateString("sv-SE", {
-              timeZone: "America/Guayaquil",
-            });
-          } else if (/\bpara\s+hoy\b|\bhoy\s+mismo\b/i.test(limpio)) {
-            base.fechaEntrega = refFecha.toLocaleDateString("sv-SE", {
-              timeZone: "America/Guayaquil",
-            });
-          }
+      const refFecha = m.creadoEn ? new Date(m.creadoEn) : new Date();
+      if (!Number.isNaN(refFecha.getTime())) {
+        if (/\bpara\s+ma[ñn]ana\b|\bma[ñn]ana\b/i.test(limpio)) {
+          const d = new Date(refFecha.getTime() + 86_400_000);
+          ultimaFechaCliente = d.toLocaleDateString("sv-SE", {
+            timeZone: "America/Guayaquil",
+          });
+        } else if (/\bpara\s+hoy\b|\bhoy\s+mismo\b|^hoy$/i.test(limpio)) {
+          ultimaFechaCliente = refFecha.toLocaleDateString("sv-SE", {
+            timeZone: "America/Guayaquil",
+          });
         }
       }
     }
+  }
+
+  // Si el cliente envió una ubicación GPS en el chat, siempre reflejar la ÚLTIMA entregada por él
+  if (ultimaUrlMapaCliente) {
+    base.ubicacionUrl = ultimaUrlMapaCliente;
+  } else if (!base.ubicacionUrl && ultimaUrlMapaCualquiera) {
+    base.ubicacionUrl = ultimaUrlMapaCualquiera;
+  }
+
+  if (!base.codigoPedido && ultimoCodigoPedido) {
+    base.codigoPedido = ultimoCodigoPedido;
+  }
+
+  if (ultimaFranjaCliente) {
+    base.franjaHora = ultimaFranjaCliente;
+  }
+
+  if (ultimaFechaCliente) {
+    base.fechaEntrega = ultimaFechaCliente;
   }
 
   return base;
@@ -807,6 +930,7 @@ export interface EventoBroadcastChatWeb {
   lineaWhatsappNombre?: string | null;
   lineaWhatsappCodigo?: string | null;
   lineaWhatsappColor?: string | null;
+  datosVentaParcial?: Partial<DatosVentaConversacion>;
   creadoEn: string;
 }
 

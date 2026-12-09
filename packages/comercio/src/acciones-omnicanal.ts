@@ -6,7 +6,9 @@ import {
   anexarParametroRefUrl,
   construirReglasHorariosYBotonesParaAria,
   esPedidoUsuarioRegistrado,
+  evaluarAlertaDistanciaEntregaKm,
   extraerCodigoRefWebDeTexto,
+  UMBRAL_ALERTA_DISTANCIA_HUMANA_KM,
   formatearTelefonoEstandarOmnicanal,
   generarCodigoRefVisitanteWeb,
   generarCodigoRefWhatsapp,
@@ -2029,6 +2031,31 @@ export async function eliminarConversacionOmnicanalAction(entrada: {
       });
 
       if (!error && data?.ok) {
+        // Garantizar limpieza de datos_venta obsoletos incluso antes de ejecutar la migración SQL más reciente
+        try {
+          const { data: filaDel } = await adminDb
+            .schema("comun_agentes")
+            .from("agc_conversacion")
+            .select("cnv_detalle_conversacion")
+            .eq("cnv_id", convId)
+            .maybeSingle();
+          const detActual =
+            filaDel?.cnv_detalle_conversacion &&
+            typeof filaDel.cnv_detalle_conversacion === "object"
+              ? { ...(filaDel.cnv_detalle_conversacion as Record<string, unknown>) }
+              : {};
+          if ("datos_venta" in detActual) {
+            delete detActual.datos_venta;
+            await adminDb
+              .schema("comun_agentes")
+              .from("agc_conversacion")
+              .update({ cnv_detalle_conversacion: detActual })
+              .eq("cnv_id", convId);
+          }
+        } catch {
+          // Continuar sin bloquear eliminación
+        }
+
         await emitirBroadcastServidorOmnicanal(supabase, neg, "intervencion_asesor", {
           eventoId: `del-${Date.now()}`,
           claveHilo: entrada.claveHilo || "",
@@ -3261,16 +3288,17 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                 i.imagenUrl && /^https?:\/\//i.test(i.imagenUrl)
                   ? `, foto markdown para adjuntar: ![${i.nombre}](${i.imagenUrl})`
                   : ""
-              }, link tienda: ${origenTienda}/producto/${i.slug}${sufijoWref})`
+              })`
           )
           .join("; ");
-        bloqueInmediata = `\n[ARREGLOS LISTOS EN TIENDA PARA ENTREGA INMEDIATA 1-2h: ${lista}. Cuando recomiendes uno en WhatsApp incluye su foto markdown ![Nombre](url) para que el cliente vea la fotografía real. Catálogo inmediato: ${origenTienda}/categoria/entrega-inmediata${sufijoWref}]`;
+        bloqueInmediata = `\n[ARREGLOS LISTOS EN TIENDA PARA ENTREGA INMEDIATA 1-2h: ${lista}. Cuando recomiendes uno en WhatsApp incluye su foto markdown ![Nombre](url) y NO agregues URL individual por producto.]`;
       }
     } catch {
       // Ignorar
     }
 
     let bloqueCotizacionGps = "";
+    let datosUbicacionParcialWa: Partial<DatosVentaConversacion> | undefined;
     try {
       const { cotizarEnvioDesdeEntradaAction } = await import("./acciones-logistica");
       const { extraerCoordenadasDeTextoOUrl, extraerPrimeraUrlDeTexto } = await import(
@@ -3307,12 +3335,33 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             : "";
           bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO CALCULADA POR SISTEMA: ${c.etiquetaResumen}. Costo final de envío: $${c.costoTotalEnvio.toFixed(2)} USD. Dirección referencial: ${dirRef}.${notaAltEcon} Usa exactamente estos valores al responder al cliente.]`;
 
-          // Auto-poblar los Campos de Venta de la conversación con la ubicación y envío detectados
+          // Auto-poblar y actualizar SIEMPRE con los últimos valores de ubicación/envío entregados por el cliente
           const linkGuardar =
             urlMapa ||
             (latPin != null && lngPin != null
               ? `https://www.google.com/maps?q=${latPin},${lngPin}`
-              : null);
+              : c.urlGoogleMapsDestino);
+          const supera10Km = evaluarAlertaDistanciaEntregaKm({
+            distanciaVialKm: c.distanciaVialKm,
+            distanciaLinealKm: c.distanciaLinealKm,
+            dentroCobertura: c.dentroCobertura,
+          });
+          const motivoAlertaKm = supera10Km
+            ? c.dentroCobertura
+              ? `Entrega a ${c.distanciaVialKm.toFixed(1)} km (> ${UMBRAL_ALERTA_DISTANCIA_HUMANA_KM} km) — ${dirRef}`
+              : `Dirección fuera de cobertura automática (${c.distanciaVialKm.toFixed(1)} km) — ${dirRef}`
+            : null;
+          datosUbicacionParcialWa = {
+            ubicacionUrl: linkGuardar || undefined,
+            costoEnvio: c.costoTotalEnvio,
+            sector: c.zonaDetectada?.nombre || c.detalleDireccion?.parroquia || c.etiquetaResumen,
+            direccionReferencia: dirRef,
+            distanciaVialKm: c.distanciaVialKm,
+            alertaRevisionHumanaKm: supera10Km,
+            alertaRevisionHumanaMotivo: motivoAlertaKm,
+            alertaRevisionHumanaRevisada: false,
+          };
+
           await esquemaComercio
             .rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
               p_token: entrada.token,
@@ -3320,11 +3369,87 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               p_parcial: {
                 ubicacionUrl: linkGuardar,
                 costoEnvio: c.costoTotalEnvio,
-                sector: c.zonaDetectada?.nombre || c.detalleDireccion?.parroquia || c.etiquetaResumen,
+                sector: datosUbicacionParcialWa.sector,
                 direccionReferencia: dirRef,
+                distanciaVialKm: c.distanciaVialKm,
+                alertaRevisionHumanaKm: supera10Km,
+                alertaRevisionHumanaMotivo: motivoAlertaKm ?? "",
+                alertaRevisionHumanaRevisada: false,
               },
             })
             .catch(() => {});
+
+          if (supera10Km && rec.conversacionId) {
+            const textoAlertaKm = `⚠️ Alerta logística (>10 km): dirección del cliente a ${c.distanciaVialKm.toFixed(1)} km (${dirRef}). Requiere revisión de un asesor humano.`;
+            try {
+              const { crearClienteAdmin } = await import("@eco/supabase/servidor");
+              const adminKm: any = crearClienteAdmin();
+              if (adminKm) {
+                await adminKm
+                  .schema("comun_agentes")
+                  .from("agc_mensaje")
+                  .insert({
+                    msg_negocio: negocio,
+                    msg_conversacion_id: rec.conversacionId,
+                    msg_origen: "NOTA_INTERNA",
+                    msg_autor_nombre: "Alerta Logística (>10 km)",
+                    msg_contenido: textoAlertaKm,
+                    msg_tipo_contenido: "TEXTO",
+                    msg_estado_entrega: "ENTREGADO",
+                    msg_detalle_mensaje: {
+                      tipo_nota: "ALERTA_ENTREGA_LEJANA_10KM",
+                      distancia_vial_km: c.distanciaVialKm,
+                      direccion: dirRef,
+                      enlace_mapa: linkGuardar,
+                    },
+                  })
+                  .catch(() => {});
+              }
+            } catch {
+              // Continuar sin bloquear webhook
+            }
+
+            await emitirBroadcastServidorOmnicanal(
+              supabase,
+              negocio,
+              "actividad_chat_web",
+              {
+                eventoId: `alerta-10km-${Date.now()}`,
+                claveHilo: String(rec.claveHilo || ""),
+                conversacionId: String(rec.conversacionId),
+                canal: "whatsapp",
+                fase: "NOTA_INTERNA",
+                contenido: textoAlertaKm,
+                autorNombre: "Alerta Logística (>10 km)",
+                remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
+                remitenteTelefono: tel || null,
+                estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+                datosVentaParcial: datosUbicacionParcialWa,
+                creadoEn: new Date().toISOString(),
+              },
+              esChatPrivado
+            );
+
+            await despacharPushYCampanaStaffOmnicanal({
+              supabase,
+              negocio,
+              tokenWebhook: entrada.token,
+              soloVentas: !esChatPrivado,
+              soloAdmins: visibilidadChat === "SOLO_ADMIN",
+              soloUsuarioId: visibilidadChat === "SOLO_TITULAR" ? titularPrivadoId : null,
+              titulo: `⚠️ Entrega >10 km · ${String(rec.remitenteNombre || "Cliente WhatsApp")}`,
+              cuerpoPlano: `${c.distanciaVialKm.toFixed(1)} km (${dirRef}). Revisar chat.`,
+              contenidoHtml: `<p><strong>Alerta logística (&gt;10 km):</strong> ${String(
+                rec.remitenteNombre || "Cliente WhatsApp"
+              )} envió una dirección a <strong>${c.distanciaVialKm.toFixed(
+                1
+              )} km</strong> (${dirRef}). Requiere revisión humana.</p>`,
+              tag: `wa-10km-${String(rec.conversacionId)}`,
+              claveRefBase: `alerta-10km-${String(rec.mensajeId || Date.now())}`,
+              resolverUrlPorRol: () =>
+                `/panel/conversaciones?chat=${encodeURIComponent(String(rec.conversacionId))}`,
+            });
+          }
         }
       }
     } catch {
@@ -3355,21 +3480,29 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       }, esChatPrivado);
     }
 
-    // Detectar si es el primer mensaje de una conversación nueva (cliente nuevo o tras eliminar/archivar un chat anterior)
+    // Detectar si aún no existe ninguna respuesta (IA/humana) en este chat activo y si ya se compartió el link de la tienda
     let bloqueSaludoInicial = "";
+    let yaCompartioLinkTiendaWa = false;
     if (rec.conversacionId) {
       try {
         const { crearClienteAdmin } = await import("@eco/supabase/servidor");
         const adminCnt: any = crearClienteAdmin();
         if (adminCnt) {
-          const { count: totalMsgsConv } = await adminCnt
+          const { data: respuestasActivas } = await adminCnt
             .schema("comun_agentes")
             .from("agc_mensaje")
-            .select("msg_id", { count: "exact", head: true })
+            .select("msg_origen, msg_contenido")
             .eq("msg_conversacion_id", rec.conversacionId)
             .is("msg_eliminado_en", null)
-            .in("msg_origen", ["CLIENTE", "BOT_ARIA", "ASESORA_HUMANA"]);
-          if (typeof totalMsgsConv === "number" && totalMsgsConv <= 1) {
+            .in("msg_origen", ["BOT_ARIA", "ASESORA_HUMANA"])
+            .limit(40);
+          const listaResp = Array.isArray(respuestasActivas) ? respuestasActivas : [];
+          yaCompartioLinkTiendaWa = listaResp.some((r: any) =>
+            /(?:tinkay\.net|tinkay-web\.vercel\.app)\/(?:\?buscar=|categoria\/|#catalogo)/i.test(
+              String(r?.msg_contenido || "")
+            )
+          );
+          if (listaResp.length === 0) {
             const ahoraEc = new Date();
             const horaEcNum = Number(
               new Intl.DateTimeFormat("en-US", {
@@ -3392,7 +3525,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                   : "buenas noches";
 
             bloqueSaludoInicial =
-              `\n[INICIO DE CONVERSACIÓN NUEVA — HORA ACTUAL EN QUITO/ECUADOR: ${horaTextoEc} (${saludoSegunHora}): Este es el PRIMER mensaje de esta conversación (cliente nuevo o chat reiniciado tras borrar el anterior). OBLIGATORIO: inicia tu respuesta saludando cordialmente con "¡Hola, ${saludoSegunHora}!" y presentándote brevemente ("soy Carolina de Tinkay Floristería en Quito") ANTES de responder su consulta, e invita de forma breve y natural a conocer el catálogo en nuestra web: "También puede visitar nuestra web www.tinkay.net".]`;
+              `\n[INICIO DE CONVERSACIÓN NUEVA — HORA ACTUAL EN QUITO/ECUADOR: ${horaTextoEc} (${saludoSegunHora}): Esta es la PRIMERA respuesta de esta conversación (cliente nuevo o chat reiniciado tras borrar el anterior). OBLIGATORIO: inicia tu respuesta saludando cordialmente con "¡Hola, ${saludoSegunHora}!" y presentándote brevemente ("soy Carolina de Tinkay Floristería en Quito") ANTES de responder su consulta.]`;
           }
         }
       } catch {
@@ -3403,11 +3536,13 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     const dominioWebPublico =
       negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda;
     const reglasHorarioBotonesWa = construirReglasHorariosYBotonesParaAria(new Date(), "whatsapp");
+    const reglaLinkTiendaUnicoWa = yaCompartioLinkTiendaWa
+      ? `3) YA SE COMPARTIÓ EL LINK DE LA TIENDA ANTES EN ESTE CHAT: NO vuelvas a incluir ningún enlace de tienda (${dominioWebPublico}) ni enlaces individuales por producto.`
+      : `3) SOLO POR ÚNICA VEZ EN ESTE CHAT (después de mostrar opciones), cierra en un párrafo separado compartiendo el link de la tienda con filtros de búsqueda relevantes separados por "+" (ej. "${dominioWebPublico}/?buscar=girasoles+aniversario", "${dominioWebPublico}/?buscar=rosas+rojas", "${dominioWebPublico}/?buscar=condolencias"${sufijoWref ? `, anexando &wref=${encodeURIComponent(wrefActual || "")}` : ""}).`;
     const promptCompleto =
       `${encabezadoUsuario}${bloqueSaludoInicial}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
       `${reglasHorarioBotonesWa}\n` +
-      `[ENLACES DIRECTOS E-COMMERCE TINKAY: Búsqueda filtrada ${dominioWebPublico}/?buscar={palabras_clave_con_mas}${sufijoWref ? `&wref=${encodeURIComponent(wrefActual || "")}` : ""} (el buscador usa lógica OR: prioriza arreglos que coincidan con todas las palabras clave y luego muestra los de cualquiera), Categorías ${dominioWebPublico}/categoria/{slug}${sufijoWref}, Entrega Inmediata ${dominioWebPublico}/categoria/entrega-inmediata${sufijoWref}, Producto ${dominioWebPublico}/producto/{slug}${sufijoWref}]\n` +
-      `[FORMATO OBLIGATORIO AL MOSTRAR OPCIONES DE PRODUCTOS EN WHATSAPP: 1) Escribe primero una breve línea introductoria (ej. "Le muestro algunas opciones con girasoles que tenemos disponibles:"). 2) Muestra NUNCA MÁS DE 3 PRODUCTOS, SIN numerar ("1.", "2.", "3."). Para cada producto escribe exactamente ![Nombre](url_foto) seguido en la siguiente línea de su texto descriptivo breve y precio únicamente (ej. "Bouquet de Girasoles con flores blancas y follaje natural, $25.00."). NO menciones "con entrega incluida" ni "entrega a domicilio" en las opciones de productos (solo indica "entrega en 1 a 2 horas" si es un Arreglo Listo de entrega inmediata). 3) Cierra SIEMPRE con un párrafo final separado invitando a ver más opciones en la web combinando TODAS las palabras clave relevantes que mencionó el cliente separadas con "+" (flor + ocasión/estilo). Por ejemplo, si pidió "girasoles para aniversario", usa: "Puede ver más opciones aquí: ${dominioWebPublico}/?buscar=girasoles+aniversario".]` +
+      `[FORMATO OBLIGATORIO AL MOSTRAR OPCIONES DE PRODUCTOS EN WHATSAPP: 1) Escribe primero una breve línea introductoria (ej. "Le muestro algunas opciones con girasoles que tenemos disponibles:"). 2) Muestra NUNCA MÁS DE 3 PRODUCTOS, SIN numerar ("1.", "2.", "3.") y SIN incluir URL individual por cada producto (PROHIBIDO poner links /producto/... en cada opción). Para cada producto escribe exactamente ![Nombre](url_foto) seguido en la siguiente línea de su texto descriptivo breve y precio únicamente (ej. "Bouquet de Girasoles con flores blancas y follaje natural, $25.00."). NO menciones "con entrega incluida" ni "entrega a domicilio" en las opciones de productos (solo indica "entrega en 1 a 2 horas" si es un Arreglo Listo de entrega inmediata). ${reglaLinkTiendaUnicoWa}]` +
       bloqueInmediata +
       bloqueCotizacionGps;
 
@@ -3453,6 +3588,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
         remitenteTelefono: tel || null,
         estadoAtencion: (resAria.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+        ...(datosUbicacionParcialWa ? { datosVentaParcial: datosUbicacionParcialWa } : {}),
         creadoEn: new Date().toISOString(),
       };
       await emitirBroadcastServidorOmnicanal(
@@ -3939,16 +4075,17 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
                   i.imagenUrl && /^https?:\/\//i.test(i.imagenUrl)
                     ? `, foto markdown para adjuntar: ![${i.nombre}](${i.imagenUrl})`
                     : ""
-                }, link tienda: ${origenTienda}/producto/${i.slug})`
+                })`
             )
             .join("; ");
-          bloqueInmediata = `\n[ARREGLOS LISTOS EN TIENDA PARA ENTREGA INMEDIATA 1-2h: ${lista}. Cuando recomiendes uno incluye su foto markdown ![Nombre](url) para enviarle la fotografía real. Catálogo inmediato: ${origenTienda}/categoria/entrega-inmediata]`;
+          bloqueInmediata = `\n[ARREGLOS LISTOS EN TIENDA PARA ENTREGA INMEDIATA 1-2h: ${lista}. Cuando recomiendes uno incluye su foto markdown ![Nombre](url) y NO agregues URL individual por producto.]`;
         }
       } catch {
         // Ignorar
       }
 
       let bloqueCotizacionGps = "";
+      let datosUbicacionParcialMeta: Partial<DatosVentaConversacion> | undefined;
       try {
         const { cotizarEnvioDesdeEntradaAction } = await import("./acciones-logistica");
         const { extraerCoordenadasDeTextoOUrl, extraerPrimeraUrlDeTexto } = await import(
@@ -3990,7 +4127,28 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
               urlMapa ||
               (latPin != null && lngPin != null
                 ? `https://www.google.com/maps?q=${latPin},${lngPin}`
-                : null);
+                : c.urlGoogleMapsDestino);
+            const supera10Km = evaluarAlertaDistanciaEntregaKm({
+              distanciaVialKm: c.distanciaVialKm,
+              distanciaLinealKm: c.distanciaLinealKm,
+              dentroCobertura: c.dentroCobertura,
+            });
+            const motivoAlertaKm = supera10Km
+              ? c.dentroCobertura
+                ? `Entrega a ${c.distanciaVialKm.toFixed(1)} km (> ${UMBRAL_ALERTA_DISTANCIA_HUMANA_KM} km) — ${dirRef}`
+                : `Dirección fuera de cobertura automática (${c.distanciaVialKm.toFixed(1)} km) — ${dirRef}`
+              : null;
+            datosUbicacionParcialMeta = {
+              ubicacionUrl: linkGuardar || undefined,
+              costoEnvio: c.costoTotalEnvio,
+              sector:
+                c.zonaDetectada?.nombre || c.detalleDireccion?.parroquia || c.etiquetaResumen,
+              direccionReferencia: dirRef,
+              distanciaVialKm: c.distanciaVialKm,
+              alertaRevisionHumanaKm: supera10Km,
+              alertaRevisionHumanaMotivo: motivoAlertaKm,
+              alertaRevisionHumanaRevisada: false,
+            };
             await esquemaComercio
               .rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
                 p_token: tokenWebhook,
@@ -3998,12 +4156,59 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
                 p_parcial: {
                   ubicacionUrl: linkGuardar,
                   costoEnvio: c.costoTotalEnvio,
-                  sector:
-                    c.zonaDetectada?.nombre || c.detalleDireccion?.parroquia || c.etiquetaResumen,
+                  sector: datosUbicacionParcialMeta.sector,
                   direccionReferencia: dirRef,
+                  distanciaVialKm: c.distanciaVialKm,
+                  alertaRevisionHumanaKm: supera10Km,
+                  alertaRevisionHumanaMotivo: motivoAlertaKm ?? "",
+                  alertaRevisionHumanaRevisada: false,
                 },
               })
               .catch(() => {});
+
+            if (supera10Km && conversacionId) {
+              const textoAlertaKm = `⚠️ Alerta logística (>10 km): dirección del cliente a ${c.distanciaVialKm.toFixed(1)} km (${dirRef}). Requiere revisión de un asesor humano.`;
+              try {
+                const { crearClienteAdmin } = await import("@eco/supabase/servidor");
+                const adminKm: any = crearClienteAdmin();
+                if (adminKm) {
+                  await adminKm
+                    .schema("comun_agentes")
+                    .from("agc_mensaje")
+                    .insert({
+                      msg_negocio: negocio,
+                      msg_conversacion_id: conversacionId,
+                      msg_origen: "NOTA_INTERNA",
+                      msg_autor_nombre: "Alerta Logística (>10 km)",
+                      msg_contenido: textoAlertaKm,
+                      msg_tipo_contenido: "TEXTO",
+                      msg_estado_entrega: "ENTREGADO",
+                      msg_detalle_mensaje: {
+                        tipo_nota: "ALERTA_ENTREGA_LEJANA_10KM",
+                        distancia_vial_km: c.distanciaVialKm,
+                        direccion: dirRef,
+                        enlace_mapa: linkGuardar,
+                      },
+                    })
+                    .catch(() => {});
+                }
+              } catch {
+                // Ignorar
+              }
+              await emitirBroadcastServidorOmnicanal(supabase, negocio, "actividad_chat_web", {
+                eventoId: `alerta-meta-10km-${Date.now()}`,
+                claveHilo,
+                conversacionId,
+                canal: canalEv,
+                fase: "NOTA_INTERNA",
+                contenido: textoAlertaKm,
+                autorNombre: "Alerta Logística (>10 km)",
+                remitenteNombre,
+                remitenteTelefono: null,
+                datosVentaParcial: datosUbicacionParcialMeta,
+                creadoEn: new Date().toISOString(),
+              });
+            }
           }
         }
       } catch {
@@ -4011,20 +4216,29 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
       }
 
       let bloqueSaludoMeta = "";
+      let yaCompartioLinkTiendaMeta = false;
       if (conversacionId) {
         try {
           const { crearClienteAdmin } = await import("@eco/supabase/servidor");
           const adminMetaCnt: any = crearClienteAdmin();
           if (adminMetaCnt) {
-            const { count: totalMsgsMeta } = await adminMetaCnt
+            const { data: respMeta } = await adminMetaCnt
               .schema("comun_agentes")
               .from("agc_mensaje")
-              .select("msg_id", { count: "exact", head: true })
+              .select("msg_origen, msg_contenido")
               .eq("msg_conversacion_id", conversacionId)
-              .in("msg_origen", ["CLIENTE", "BOT_ARIA", "ASESORA_HUMANA"]);
-            if (typeof totalMsgsMeta === "number" && totalMsgsMeta <= 1) {
+              .is("msg_eliminado_en", null)
+              .in("msg_origen", ["BOT_ARIA", "ASESORA_HUMANA"])
+              .limit(40);
+            const listaRespMeta = Array.isArray(respMeta) ? respMeta : [];
+            yaCompartioLinkTiendaMeta = listaRespMeta.some((r: any) =>
+              /(?:tinkay\.net|tinkay-web\.vercel\.app)\/(?:\?buscar=|categoria\/|#catalogo)/i.test(
+                String(r?.msg_contenido || "")
+              )
+            );
+            if (listaRespMeta.length === 0) {
               bloqueSaludoMeta =
-                `\n[INICIO DE CONVERSACIÓN NUEVA: Este es el PRIMER mensaje de esta conversación en ${canalEv}. Saluda brevemente presentándote ("Hola, buenos días/tardes/noches, soy Carolina de Tinkay Floristería en Quito") ANTES de responder su consulta, e invita de forma breve y natural a conocer nuestra web: "También puede visitar nuestra web www.tinkay.net".]`;
+                `\n[INICIO DE CONVERSACIÓN NUEVA: Esta es la PRIMERA respuesta de esta conversación en ${canalEv}. Saluda brevemente presentándote ("Hola, buenos días/tardes/noches, soy Carolina de Tinkay Floristería en Quito") ANTES de responder su consulta.]`;
             }
           }
         } catch {
@@ -4032,10 +4246,14 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
         }
       }
 
+      const dominioMetaPublico = negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda;
       const bloqueReferralMeta = construirBloqueReferralWhatsappParaAria(referralMeta, canalEv);
+      const reglaLinksMeta = yaCompartioLinkTiendaMeta
+        ? `[REGLA DE ENLACES: NO incluyas URLs individuales por producto y NO repitas el link de la tienda (ya fue compartido una vez en este chat).]`
+        : `[REGLA DE ENLACES: NO incluyas URL individual por cada producto. Luego de mostrar opciones (solo por ÚNICA VEZ en este chat), comparte al final el link de la tienda con filtros de búsqueda útiles: ${dominioMetaPublico}/?buscar={palabras_clave_con_mas} (ej. ?buscar=girasoles+aniversario, ?buscar=rosas+rojas, ?buscar=condolencias).]`;
       const promptCompleto =
         `${encabezadoUsuario}${bloqueSaludoMeta}${bloqueReferralMeta}\n${textoCliente}\n\n` +
-        `[ENLACES DIRECTOS E-COMMERCE: Categorías ${origenTienda}/categoria/{slug}, Entrega Inmediata ${origenTienda}/categoria/entrega-inmediata, Producto ${origenTienda}/producto/{slug}]` +
+        `${reglaLinksMeta}` +
         bloqueInmediata +
         bloqueCotizacionGps;
 
@@ -4063,6 +4281,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
           autorNombre: String(resAria.autorNombre || "Mía · ARIA"),
           remitenteNombre,
           remitenteTelefono: null,
+          ...(datosUbicacionParcialMeta ? { datosVentaParcial: datosUbicacionParcialMeta } : {}),
           estadoAtencion: (resAria.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
           creadoEn: new Date().toISOString(),
         };
@@ -4176,10 +4395,10 @@ export async function simularTurnoChatAriaAction(entrada: {
                 i.imagenUrl && /^https?:\/\//i.test(i.imagenUrl)
                   ? `, foto markdown para adjuntar: ![${i.nombre}](${i.imagenUrl})`
                   : ""
-              }, link tienda: ${origenTienda}/producto/${i.slug})`
+              })`
           )
           .join("; ");
-        bloqueInmediata = `\n[ARREGLOS LISTOS EN TIENDA PARA ENTREGA INMEDIATA 1-2h: ${lista}. Cuando recomiendes uno incluye su foto markdown ![Nombre](url). Catálogo inmediato: ${origenTienda}/categoria/entrega-inmediata]`;
+        bloqueInmediata = `\n[ARREGLOS LISTOS EN TIENDA PARA ENTREGA INMEDIATA 1-2h: ${lista}. Cuando recomiendes uno incluye su foto markdown ![Nombre](url) y NO agregues URL individual por producto.]`;
         contextosInyectados.push(`Entrega Inmediata (${resInm.items.length})`);
       }
     } catch {
@@ -4229,7 +4448,7 @@ export async function simularTurnoChatAriaAction(entrada: {
     const encabezadoUsuario = `[USUARIO ACTUAL: chat_id=sim-${sesion} | canal=${canal} | nombre_corto=${nombreCorto}]`;
     const promptCompleto =
       `${encabezadoUsuario}${bloqueAnuncio}\n${texto}\n\n` +
-      `[ENLACES DIRECTOS E-COMMERCE: Categorías ${origenTienda}/categoria/{slug}, Entrega Inmediata ${origenTienda}/categoria/entrega-inmediata, Producto ${origenTienda}/producto/{slug}]` +
+      `[REGLA DE ENLACES: NO incluyas URL individual por producto. Comparte el link de tienda con filtros de búsqueda (${origenTienda}/?buscar=girasoles+aniversario, ?buscar=rosas+rojas, ?buscar=condolencias) SOLO UNA VEZ en la conversación tras mostrar opciones.]` +
       bloqueInmediata +
       bloqueCotizacionGps;
 

@@ -4,12 +4,14 @@ import {
   construirBloqueAtribucionParaAria,
   construirReglasHorariosYBotonesParaAria,
   cotizarEnvioDesdeEntradaAction,
+  evaluarAlertaDistanciaEntregaKm,
   extraerCoordenadasDeTextoOUrl,
   extraerPrimeraUrlDeTexto,
   listarEntregaInmediataAction,
   obtenerConfiguracionLogisticaAction,
   registrarInteraccionChatWebAction,
   sincronizarHiloPublicoChatWebAction,
+  UMBRAL_ALERTA_DISTANCIA_HUMANA_KM,
   type AtribucionPublicitariaVisitante,
 } from "@eco/comercio";
 
@@ -259,19 +261,16 @@ export async function POST(req: NextRequest) {
       if (resInm.ok && resInm.items.length > 0) {
         const resumenInm = resInm.items
           .slice(0, 3)
-          .map(
-            (i) =>
-              `"${i.nombre}" $${Number(i.precio).toFixed(2)} (${origenTienda}/producto/${i.slug})`
-          )
+          .map((i) => `"${i.nombre}" $${Number(i.precio).toFixed(2)}`)
           .join("; ");
-        bloqueEntregaInmediata = `[ENTREGA INMEDIATA 1-2H: ${resumenInm}. Catálogo: ${origenTienda}/categoria/entrega-inmediata]`;
+        bloqueEntregaInmediata = `[ENTREGA INMEDIATA 1-2H: ${resumenInm}. Sin URL por producto.]`;
       }
     } catch {
       // Continuar sin bloquear chat
     }
   }
 
-  const guiaEnlacesTienda = `[ENLACES TINKAY: ${origenTienda}/categoria/{slug} (entrega-inmediata, eventos-y-ceremonias, box-florales, cat-coreanos, condolencias) · producto: ${origenTienda}/producto/{slug}]`;
+  const guiaEnlacesTienda = `[ENLACES TINKAY: NO incluyas URL por producto. Comparte el link filtrado ${origenTienda}/?buscar={palabras_con_mas} (ej. girasoles+aniversario, rosas+rojas, condolencias) SOLO 1 VEZ tras mostrar opciones.]`;
 
   const atribucionVisitante =
     atribucion && typeof atribucion === "object"
@@ -368,6 +367,81 @@ export async function POST(req: NextRequest) {
     silenciarAriaPorHumano = trazaEntrada.silenciarAria;
     asesoraNombreActiva = trazaEntrada.asesoraNombre ?? null;
     conversacionOmnicanalId = trazaEntrada.conversacionId ?? null;
+
+    // Sincronizar últimos datos de ubicación en Campos de Venta y generar alerta >10 km si aplica
+    if (cotizacionEnvio && conversacionOmnicanalId) {
+      const supera10KmWeb = evaluarAlertaDistanciaEntregaKm({
+        distanciaVialKm: cotizacionEnvio.distanciaVialKm,
+        dentroCobertura: cotizacionEnvio.dentroCobertura,
+      });
+      const dirRefWeb = cotizacionEnvio.direccionReferencial || cotizacionEnvio.etiquetaResumen;
+      const distTxt =
+        cotizacionEnvio.distanciaVialKm != null
+          ? `${cotizacionEnvio.distanciaVialKm.toFixed(1)} km`
+          : ">10 km";
+      const motivoWeb = supera10KmWeb
+        ? `Entrega a ${distTxt} (> ${UMBRAL_ALERTA_DISTANCIA_HUMANA_KM} km) — ${dirRefWeb}`
+        : null;
+      try {
+        const { crearClienteAdmin } = await import("@eco/supabase/servidor");
+        const adminWeb: any = crearClienteAdmin();
+        if (adminWeb) {
+          const { data: cnvRow } = await adminWeb
+            .schema("comun_agentes")
+            .from("agc_conversacion")
+            .select("cnv_detalle_conversacion")
+            .eq("cnv_id", conversacionOmnicanalId)
+            .maybeSingle();
+          const detAct =
+            cnvRow?.cnv_detalle_conversacion && typeof cnvRow.cnv_detalle_conversacion === "object"
+              ? { ...(cnvRow.cnv_detalle_conversacion as Record<string, unknown>) }
+              : {};
+          const dvAct =
+            detAct.datos_venta && typeof detAct.datos_venta === "object"
+              ? { ...(detAct.datos_venta as Record<string, unknown>) }
+              : {};
+          detAct.datos_venta = {
+            ...dvAct,
+            ubicacionUrl: cotizacionEnvio.enlaceMapa,
+            costoEnvio: cotizacionEnvio.costoTotalEnvio,
+            sector: cotizacionEnvio.zonaDetectadaNombre || cotizacionEnvio.parroquia || cotizacionEnvio.etiquetaResumen,
+            direccionReferencia: dirRefWeb,
+            distanciaVialKm: cotizacionEnvio.distanciaVialKm ?? null,
+            alertaRevisionHumanaKm: supera10KmWeb,
+            alertaRevisionHumanaMotivo: motivoWeb,
+            alertaRevisionHumanaRevisada: false,
+          };
+          await adminWeb
+            .schema("comun_agentes")
+            .from("agc_conversacion")
+            .update({ cnv_detalle_conversacion: detAct, cnv_actualizado_en: new Date().toISOString() })
+            .eq("cnv_id", conversacionOmnicanalId);
+          if (supera10KmWeb) {
+            await adminWeb
+              .schema("comun_agentes")
+              .from("agc_mensaje")
+              .insert({
+                msg_negocio: NEGOCIO,
+                msg_conversacion_id: conversacionOmnicanalId,
+                msg_origen: "NOTA_INTERNA",
+                msg_autor_nombre: "Alerta Logística (>10 km)",
+                msg_contenido: `⚠️ Alerta logística (>10 km): dirección del cliente web a ${distTxt} (${dirRefWeb}). Requiere revisión de un asesor humano.`,
+                msg_tipo_contenido: "TEXTO",
+                msg_estado_entrega: "ENTREGADO",
+                msg_detalle_mensaje: {
+                  tipo_nota: "ALERTA_ENTREGA_LEJANA_10KM",
+                  distancia_vial_km: cotizacionEnvio.distanciaVialKm ?? null,
+                  direccion: dirRefWeb,
+                  enlace_mapa: cotizacionEnvio.enlaceMapa,
+                },
+              })
+              .catch(() => {});
+          }
+        }
+      } catch {
+        // No bloquear el chat web si falla la actualización auxiliar
+      }
+    }
   } catch {
     // No interrumpir la venta en vivo si la bitácora omnicanal tarda
   }
