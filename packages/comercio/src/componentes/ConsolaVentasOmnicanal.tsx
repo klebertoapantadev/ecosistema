@@ -84,6 +84,7 @@ import {
   abrirSeguimientoContactoOmnicanalAction,
   actualizarConversacionOmnicanalAction,
   alternarEtiquetaOmnicanalAction,
+  confirmarReanudacionIaOmnicanalAction,
   eliminarConversacionOmnicanalAction,
   eliminarRespuestaRapidaOmnicanalAction,
   enviarMensajeAsesorOmnicanalAction,
@@ -92,6 +93,7 @@ import {
   marcarChatPrivacidadOmnicanalAction,
   obtenerMensajesConversacionAction,
   obtenerTableroOmnicanalAction,
+  prepararReanudacionIaOmnicanalAction,
   sincronizarHistorialAriaOmnicanalAction,
   transcribirYResponderNotaVozOmnicanalAction,
   type DatosTableroOmnicanal,
@@ -99,6 +101,7 @@ import {
 } from "../acciones-omnicanal";
 import { obtenerConfiguracionTiendaCheckoutAction } from "../acciones-tienda-checkout";
 import {
+  construirMensajeComoPagarConBotonesChat,
   construirMensajeConfianzaChat,
   construirMensajeDatosPagoChat,
   construirMensajeTarjetaCondolenciasChat,
@@ -144,6 +147,7 @@ import {
   type EventoBroadcastIntervencionAsesor,
   type MensajeOmnicanal,
   type RespuestaRapidaOmnicanal,
+  type ResumenReanudacionIaChat,
 } from "../omnicanal";
 import { ChatEquipoInterno } from "./ChatEquipoInterno";
 import {
@@ -1262,6 +1266,15 @@ export function ConsolaVentasOmnicanal({
   const canalLiveRef = useRef<any>(null);
   const liveConectadoRef = useRef<boolean>(false);
   const [realtimeConectado, setRealtimeConectado] = useState<boolean>(false);
+  const [modalReanudarIa, setModalReanudarIa] = useState<{
+    conversacionId: string;
+    remitenteNombre: string;
+    cargando: boolean;
+    confirmando: boolean;
+    error: string | null;
+    resumen: ResumenReanudacionIaChat | null;
+    responderPendiente: boolean;
+  } | null>(null);
   const [disponiblesHoy, setDisponiblesHoy] = useState<ArregloEntregaInmediata[]>([]);
   const [ultimoInvRosas, setUltimoInvRosas] = useState<CorteInventarioRosas | null>(null);
 
@@ -1721,16 +1734,18 @@ export function ConsolaVentasOmnicanal({
                       ? "IMAGEN"
                       : "TEXTO",
             estadoEntrega: "ENVIADO",
-            detalle: tieneMediaPayload
-              ? {
-                  imagen_url: payload.imagenUrl ?? undefined,
-                  imagenes_urls: payload.imagenesUrls ?? undefined,
-                  audio_url: payload.audioUrl ?? undefined,
-                  audio_mime: payload.audioMime ?? undefined,
-                  documento_url: payload.documentoUrl ?? undefined,
-                  documento_nombre: payload.documentoNombre ?? undefined,
-                }
-              : undefined,
+            detalle:
+              tieneMediaPayload || Boolean(payload.respuestaA)
+                ? {
+                    imagen_url: payload.imagenUrl ?? undefined,
+                    imagenes_urls: payload.imagenesUrls ?? undefined,
+                    audio_url: payload.audioUrl ?? undefined,
+                    audio_mime: payload.audioMime ?? undefined,
+                    documento_url: payload.documentoUrl ?? undefined,
+                    documento_nombre: payload.documentoNombre ?? undefined,
+                    respuesta_a: payload.respuestaA ?? undefined,
+                  }
+                : undefined,
             creadoEn: payload.creadoEn || new Date().toISOString(),
           };
 
@@ -2224,6 +2239,14 @@ export function ConsolaVentasOmnicanal({
         aliases: ["/linkpago", "/link", "/pago", "/tarjeta", "/plux", "/cobro"],
       },
       {
+        clave: "COMO_PAGAR" as const,
+        atajo: "/ComoPagar",
+        titulo: "Opciones de Pago (Botones Transferencia / Tarjeta)",
+        descripcion:
+          "Envía la respuesta rápida con 2 botones: Vía Transferencia y Tarjeta Crédito.",
+        aliases: ["/comopagar", "/formaspago", "/formapago", "/como"],
+      },
+      {
         clave: "DATOS_PAGO" as const,
         atajo: "/DatosPago",
         titulo: "Datos de Pago (DeUna + Bancos + Tarjeta)",
@@ -2444,9 +2467,32 @@ export function ConsolaVentasOmnicanal({
     setTimeout(() => textareaCompositorRef.current?.focus(), 60);
   };
 
+  const aplicarComandoComoPagar = () => {
+    if (!conversacionActiva) return;
+    setMostrarMenuRespuestas(false);
+    setMostrarMenuAdjuntar(false);
+    setModoNotaInterna(false);
+    setErrorMsg(null);
+    const datosAuto = autoCompletarDatosVentaDesdeMensajes(
+      conversacionActiva.datosVenta,
+      mensajesActivos,
+      conversacionActiva
+    );
+    const totalChat = calcularTotalDatosVenta(datosAuto);
+    const msgBotones = construirMensajeComoPagarConBotonesChat({
+      producto: datosAuto.producto?.trim() || null,
+      montoTotal: totalChat > 0 ? totalChat : null,
+    });
+    setTextoRespuesta(msgBotones);
+    setRespuestaSeleccionadaId(null);
+    setQrDeunaSugeridoUrl(null);
+    setTimeout(() => textareaCompositorRef.current?.focus(), 60);
+  };
+
   const handleSeleccionarHerramientaCobro = (
     clave:
       | "LINK_PAGO"
+      | "COMO_PAGAR"
       | "DATOS_PAGO"
       | "CONFIANZA"
       | "TARJETA_DEDICATORIA"
@@ -2456,6 +2502,10 @@ export function ConsolaVentasOmnicanal({
     if (clave === "LINK_PAGO") {
       const parsed = parsearComandoChatPago(textoRespuesta.trim());
       abrirModalLinkPago(parsed?.tipo === "LINK_PAGO" ? parsed.montoExplicito : null);
+      return;
+    }
+    if (clave === "COMO_PAGAR") {
+      aplicarComandoComoPagar();
       return;
     }
     if (clave === "CONFIANZA") {
@@ -2604,6 +2654,10 @@ export function ConsolaVentasOmnicanal({
       const cmdPago = parsearComandoChatPago(textoLimpio);
       if (cmdPago?.tipo === "LINK_PAGO") {
         abrirModalLinkPago(cmdPago.montoExplicito);
+        return;
+      }
+      if (cmdPago?.tipo === "COMO_PAGAR") {
+        aplicarComandoComoPagar();
         return;
       }
       if (cmdPago?.tipo === "DATOS_PAGO") {
@@ -3024,6 +3078,48 @@ export function ConsolaVentasOmnicanal({
     const cierrePrevio = conversacionActiva.cierre;
 
     setMenuCabeceraAbierto(null);
+
+    // Al reanudar IA tras una pausa humana o escalamiento, re-leer el chat completo,
+    // generar resumen ejecutivo y pedir confirmación al vendedor antes de reactivar.
+    if (
+      nuevoEstado === "BOT_ACTIVO" &&
+      (estadoPrevio === "EN_ATENCION_ASESORA" || estadoPrevio === "ESCALADO_HUMANO") &&
+      !convId.startsWith("rt-")
+    ) {
+      setModalReanudarIa({
+        conversacionId: convId,
+        remitenteNombre: conversacionActiva.remitenteNombre || "Cliente",
+        cargando: true,
+        confirmando: false,
+        error: null,
+        resumen: null,
+        responderPendiente: false,
+      });
+      const resPrep = await prepararReanudacionIaOmnicanalAction({
+        negocio: negNorm,
+        conversacionId: convId,
+      });
+      if (!resPrep.ok) {
+        setModalReanudarIa((prev) =>
+          prev && prev.conversacionId === convId
+            ? { ...prev, cargando: false, error: resPrep.error }
+            : prev
+        );
+        return;
+      }
+      setModalReanudarIa((prev) =>
+        prev && prev.conversacionId === convId
+          ? {
+              ...prev,
+              cargando: false,
+              resumen: resPrep.resumen,
+              responderPendiente: resPrep.resumen.hayMensajePendienteCliente,
+            }
+          : prev
+      );
+      return;
+    }
+
     setTablero((prev) => ({
       ...prev,
       conversaciones: prev.conversaciones.map((c) =>
@@ -3076,6 +3172,56 @@ export function ConsolaVentasOmnicanal({
       void recargarTablero(true);
       void cargarMensajesConversacion(convId, true);
     }
+  };
+
+  const handleConfirmarReanudarIa = async () => {
+    if (
+      !modalReanudarIa ||
+      modalReanudarIa.confirmando ||
+      !modalReanudarIa.resumen ||
+      !conversacionActiva
+    ) {
+      return;
+    }
+    const convId = modalReanudarIa.conversacionId;
+    const resumenActual = modalReanudarIa.resumen;
+    setModalReanudarIa((prev) => (prev ? { ...prev, confirmando: true, error: null } : prev));
+    const res = await confirmarReanudacionIaOmnicanalAction({
+      negocio: negNorm,
+      conversacionId: convId,
+      contextoParaAria: resumenActual.contextoParaAria,
+      resumenEjecutivo: resumenActual.resumenEjecutivo,
+      responderPendiente: modalReanudarIa.responderPendiente,
+      ultimoMensajeCliente: resumenActual.ultimoMensajeCliente,
+    });
+    if (!res.ok) {
+      setModalReanudarIa((prev) =>
+        prev ? { ...prev, confirmando: false, error: res.error } : prev
+      );
+      return;
+    }
+    setModalReanudarIa(null);
+    setTablero((prev) => ({
+      ...prev,
+      conversaciones: prev.conversaciones.map((c) =>
+        c.id === convId ? { ...c, estadoAtencion: "BOT_ACTIVO", cierre: null } : c
+      ),
+    }));
+    emitirBroadcastAsesor({
+      eventoId: `est-ia-${Date.now()}`,
+      claveHilo: conversacionActiva.claveHilo,
+      conversacionId: convId,
+      estadoAtencion: "BOT_ACTIVO",
+      asesoraAsignadaId: conversacionActiva.asesoraAsignadaId ?? tablero.usuarioActualId,
+      asesoraNombre: conversacionActiva.asesoraNombre ?? tablero.usuarioActualNombre,
+    });
+    setMensajeInfo(
+      res.respondioPendiente
+        ? "▶ IA ARIA reanudada con resumen y respondió el mensaje pendiente."
+        : "▶ IA ARIA reanudada con contexto actualizado del chat."
+    );
+    void recargarTablero(true);
+    void cargarMensajesConversacion(convId, true);
   };
 
   const handleAsignarVendedor = async (valor: string) => {
@@ -8539,6 +8685,87 @@ export function ConsolaVentasOmnicanal({
                               transition: "box-shadow 0.25s ease, border-color 0.25s ease",
                             }}
                           >
+                            {(() => {
+                              const citaWa = (m.detalle as Record<string, any> | undefined)
+                                ?.respuesta_a as
+                                | {
+                                    texto?: string | null;
+                                    imagen_url?: string | null;
+                                    autor?: string | null;
+                                  }
+                                | undefined;
+                              if (!citaWa || (!citaWa.texto && !citaWa.imagen_url)) return null;
+                              const imgCita = citaWa.imagen_url
+                                ? construirUrlProxyMediaOmnicanal(citaWa.imagen_url)
+                                : null;
+                              return (
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: "8px",
+                                    padding: "6px 9px",
+                                    borderRadius: "8px",
+                                    borderLeft: "3px solid #2E6F56",
+                                    background: esCliente
+                                      ? "var(--cf-f5f3ee, #F5F3EE)"
+                                      : "rgba(46, 111, 86, 0.08)",
+                                    fontSize: "0.74rem",
+                                    lineHeight: 1.35,
+                                  }}
+                                >
+                                  {imgCita && (
+                                    <img
+                                      src={imgCita}
+                                      alt="Imagen citada"
+                                      onClick={() =>
+                                        setVisorImagenDatos({
+                                          url: imgCita,
+                                          titulo: citaWa.texto || "Imagen citada por el cliente",
+                                          autorNombre: citaWa.autor || "Catálogo",
+                                          creadoEn: m.creadoEn,
+                                        })
+                                      }
+                                      style={{
+                                        width: "40px",
+                                        height: "40px",
+                                        borderRadius: "6px",
+                                        objectFit: "cover",
+                                        flexShrink: 0,
+                                        cursor: "pointer",
+                                        border: "1px solid var(--cb-dcd8d0, #DCD8D0)",
+                                      }}
+                                    />
+                                  )}
+                                  <div style={{ minWidth: 0, flex: 1 }}>
+                                    <div
+                                      style={{
+                                        fontWeight: 700,
+                                        color: "#2E6F56",
+                                        fontSize: "0.7rem",
+                                        marginBottom: "2px",
+                                      }}
+                                    >
+                                      ↩ {citaWa.autor || "Mensaje citado"}
+                                    </div>
+                                    {citaWa.texto && (
+                                      <div
+                                        style={{
+                                          color: "var(--ct-57524c, #57524C)",
+                                          overflow: "hidden",
+                                          textOverflow: "ellipsis",
+                                          display: "-webkit-box",
+                                          WebkitLineClamp: 2,
+                                          WebkitBoxOrient: "vertical",
+                                        }}
+                                      >
+                                        {citaWa.texto}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })()}
                             {renderContenidoMensajeOmnicanal(
                               m,
                               false,
@@ -11212,6 +11439,322 @@ export function ConsolaVentasOmnicanal({
               >
                 {eliminandoConversacion ? <Loader2 size={15} /> : <Trash2 size={15} />}
                 <span>{eliminandoConversacion ? "Eliminando…" : "Eliminar"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {modalReanudarIa && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Reanudar IA con resumen del chat"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1300,
+            background: "rgba(24, 24, 27, 0.56)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            style={{
+              width: "100%",
+              maxWidth: "520px",
+              borderRadius: "16px",
+              background: "var(--cf-ffffff, #FFFFFF)",
+              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+              boxShadow: "0 20px 44px rgba(0,0,0,0.22)",
+              padding: "18px 20px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "14px",
+              maxHeight: "88vh",
+              overflowY: "auto",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "9px" }}>
+                <span
+                  style={{
+                    width: "34px",
+                    height: "34px",
+                    borderRadius: "10px",
+                    background: "#E8F3EE",
+                    color: "#2E6F56",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Bot size={18} />
+                </span>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: "0.95rem", color: "var(--ct-221e1b, #221E1B)" }}>
+                    Reanudar IA · Resumen del Chat
+                  </div>
+                  <div style={{ fontSize: "0.75rem", color: "var(--ct-716c66, #716C66)" }}>
+                    {modalReanudarIa.remitenteNombre}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={modalReanudarIa.confirmando}
+                onClick={() => setModalReanudarIa(null)}
+                title="Cerrar ventana"
+                aria-label="Cerrar"
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: "var(--ct-716c66, #716C66)",
+                  cursor: "pointer",
+                  padding: "4px",
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {modalReanudarIa.cargando ? (
+              <div
+                style={{
+                  padding: "24px 12px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "10px",
+                  color: "var(--ct-57524c, #57524C)",
+                  fontSize: "0.84rem",
+                }}
+              >
+                <Loader2 size={18} />
+                <span>Re-leyendo historial completo del chat…</span>
+              </div>
+            ) : modalReanudarIa.error ? (
+              <div
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "10px",
+                  background: "#FEF2F2",
+                  border: "1px solid #FECACA",
+                  color: "#991B1B",
+                  fontSize: "0.81rem",
+                }}
+              >
+                {modalReanudarIa.error}
+              </div>
+            ) : modalReanudarIa.resumen ? (
+              <>
+                <div
+                  style={{
+                    padding: "11px 13px",
+                    borderRadius: "10px",
+                    background: "var(--cf-f7f5f0, #F7F5F0)",
+                    border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                    fontSize: "0.82rem",
+                    lineHeight: 1.5,
+                    color: "var(--ct-221e1b, #221E1B)",
+                    whiteSpace: "pre-line",
+                  }}
+                >
+                  {modalReanudarIa.resumen.resumenEjecutivo}
+                </div>
+
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                  {modalReanudarIa.resumen.productoDetectado && (
+                    <span
+                      style={{
+                        padding: "4px 9px",
+                        borderRadius: "999px",
+                        background: "#E8F3EE",
+                        color: "#1F513F",
+                        fontSize: "0.73rem",
+                        fontWeight: 600,
+                      }}
+                    >
+                      🌸 {modalReanudarIa.resumen.productoDetectado}
+                    </span>
+                  )}
+                  {modalReanudarIa.resumen.totalEstimadoUsd > 0 && (
+                    <span
+                      style={{
+                        padding: "4px 9px",
+                        borderRadius: "999px",
+                        background: "#EEF2FF",
+                        color: "#3730A3",
+                        fontSize: "0.73rem",
+                        fontWeight: 700,
+                      }}
+                    >
+                      💵 ${modalReanudarIa.resumen.totalEstimadoUsd.toFixed(2)}
+                    </span>
+                  )}
+                  {modalReanudarIa.resumen.fechaEntrega && (
+                    <span
+                      style={{
+                        padding: "4px 9px",
+                        borderRadius: "999px",
+                        background: "#F5F3EE",
+                        color: "#3A3530",
+                        fontSize: "0.73rem",
+                      }}
+                    >
+                      📅 {modalReanudarIa.resumen.fechaEntrega}
+                    </span>
+                  )}
+                  {modalReanudarIa.resumen.franjaHora && (
+                    <span
+                      style={{
+                        padding: "4px 9px",
+                        borderRadius: "999px",
+                        background: "#F5F3EE",
+                        color: "#3A3530",
+                        fontSize: "0.73rem",
+                      }}
+                    >
+                      ⏰ {modalReanudarIa.resumen.franjaHora}
+                    </span>
+                  )}
+                  {modalReanudarIa.resumen.ubicacion && (
+                    <span
+                      style={{
+                        padding: "4px 9px",
+                        borderRadius: "999px",
+                        background: "#F5F3EE",
+                        color: "#3A3530",
+                        fontSize: "0.73rem",
+                      }}
+                    >
+                      📍 {modalReanudarIa.resumen.ubicacion}
+                    </span>
+                  )}
+                </div>
+
+                {modalReanudarIa.resumen.faltantesCierre.length > 0 && (
+                  <div style={{ fontSize: "0.76rem", color: "#92400E" }}>
+                    <strong>Pendiente para cierre:</strong>{" "}
+                    {modalReanudarIa.resumen.faltantesCierre.join(", ")}.
+                  </div>
+                )}
+
+                {modalReanudarIa.resumen.hayMensajePendienteCliente && (
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: "10px",
+                      background: "#FFFBEB",
+                      border: "1px solid #FDE68A",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "8px",
+                    }}
+                  >
+                    <div style={{ fontSize: "0.77rem", fontWeight: 700, color: "#92400E" }}>
+                      ⏳ Hay un mensaje del cliente sin responder:
+                    </div>
+                    <div
+                      style={{
+                        fontSize: "0.8rem",
+                        color: "#451A03",
+                        fontStyle: "italic",
+                      }}
+                    >
+                      “{modalReanudarIa.resumen.ultimoMensajeCliente}”
+                    </div>
+                    <label
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "8px",
+                        fontSize: "0.79rem",
+                        color: "#221E1B",
+                        cursor: "pointer",
+                        fontWeight: 600,
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={modalReanudarIa.responderPendiente}
+                        onChange={(e) =>
+                          setModalReanudarIa((prev) =>
+                            prev ? { ...prev, responderPendiente: e.target.checked } : prev
+                          )
+                        }
+                      />
+                      <span>Responder ahora al mensaje pendiente al retomar</span>
+                    </label>
+                  </div>
+                )}
+
+                <div style={{ fontSize: "0.73rem", color: "var(--ct-716c66, #716C66)" }}>
+                  Se leyeron {modalReanudarIa.resumen.totalMensajesLeidos} mensajes del historial. Al
+                  confirmar, ARIA recibirá este resumen para continuar sin repetir pasos.
+                </div>
+              </>
+            ) : null}
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "2px" }}>
+              <button
+                type="button"
+                disabled={modalReanudarIa.confirmando}
+                onClick={() => setModalReanudarIa(null)}
+                title="Cancelar y mantener atención humana"
+                aria-label="Cancelar"
+                style={{
+                  minHeight: "38px",
+                  padding: "8px 14px",
+                  borderRadius: "10px",
+                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  background: "var(--cf-ffffff, #FFFFFF)",
+                  color: "var(--ct-57524c, #57524C)",
+                  fontSize: "0.82rem",
+                  fontWeight: 700,
+                  cursor: modalReanudarIa.confirmando ? "not-allowed" : "pointer",
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={modalReanudarIa.cargando || modalReanudarIa.confirmando || !modalReanudarIa.resumen}
+                onClick={() => void handleConfirmarReanudarIa()}
+                title="Confirmar resumen y reactivar IA ARIA"
+                aria-label={
+                  modalReanudarIa.responderPendiente ? "Activar y Responder" : "Confirmar y Activar"
+                }
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "6px",
+                  minHeight: "38px",
+                  padding: "8px 16px",
+                  borderRadius: "10px",
+                  border: "none",
+                  background: "#2E6F56",
+                  color: "#FFFFFF",
+                  fontSize: "0.82rem",
+                  fontWeight: 700,
+                  cursor:
+                    modalReanudarIa.cargando || modalReanudarIa.confirmando
+                      ? "wait"
+                      : "pointer",
+                  opacity: modalReanudarIa.cargando || !modalReanudarIa.resumen ? 0.55 : 1,
+                }}
+              >
+                {modalReanudarIa.confirmando ? <Loader2 size={15} /> : <Play size={14} />}
+                <span>
+                  {modalReanudarIa.confirmando
+                    ? "Activando…"
+                    : modalReanudarIa.responderPendiente
+                      ? "Activar y Responder"
+                      : "Confirmar y Activar"}
+                </span>
               </button>
             </div>
           </div>

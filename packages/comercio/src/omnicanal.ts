@@ -541,6 +541,330 @@ export function detectarPreguntaRepetidaCliente(
 }
 
 /**
+ * Extrae nombre de producto y precio desde un caption o cita de foto enviada
+ * (ej. "Corona (L), $70.00.", "Detalle Floral en base de cerámica, $25.00.").
+ */
+export function extraerProductoYPrecioDeTexto(
+  texto: string | null | undefined
+): { producto: string; precioProducto: number | null } | null {
+  const bruto = String(texto ?? "")
+    .replace(/!\s*\[[^\]]*\]\s*\([^)]+\)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!bruto || bruto.length < 3) return null;
+
+  const matchPrecio = bruto.match(/\$\s*(\d+(?:[.,]\d{1,2})?)/);
+  const precio = matchPrecio?.[1]
+    ? Math.round(Number(matchPrecio[1].replace(",", ".")) * 100) / 100
+    : null;
+
+  // Caso 1: formato "Nombre Producto, $70.00" o "Nombre Producto - $70.00"
+  const matchAntesPrecio = bruto.match(
+    /^([^$\n.!?]{3,90}?)(?:\s*[,–\-:]\s*|\s+(?:a|por|en|desde)\s+)\$\s*\d+/i
+  );
+  if (matchAntesPrecio?.[1]) {
+    const prod = matchAntesPrecio[1]
+      .replace(/^(?:le confirmo que el|el arreglo|el modelo|el producto)\s+/i, "")
+      .replace(/\s+(?:que mostr[oó]|est[aá] en nuestro cat[aá]logo.*)$/i, "")
+      .replace(/[,:\-–\s]+$/, "")
+      .trim();
+    if (prod.length >= 3) {
+      return {
+        producto: prod.slice(0, 90),
+        precioProducto: precio && Number.isFinite(precio) && precio > 0 ? precio : null,
+      };
+    }
+  }
+
+  // Caso 2: texto corto de caption sin precio (ej. alt/nombre de foto citada)
+  if (bruto.length <= 75 && !/[¿?]/.test(bruto)) {
+    return {
+      producto: bruto.replace(/[.,;:\s]+$/, "").trim(),
+      precioProducto: precio && Number.isFinite(precio) && precio > 0 ? precio : null,
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Detecta si el cliente pregunta cómo realizar el pago o cómo comprar
+ * (dispara respuesta rápida con 2 botones: Vía Transferencia | Tarjeta Crédito).
+ */
+export function detectarPreguntaComoPagar(texto: string | null | undefined): boolean {
+  const norm = String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!norm || norm.length > 260) return false;
+  return /\b(?:como\s+(?:pago|realizo\s+el\s+pago|hago\s+(?:el\s+pago|la\s+compra|para\s+pagar)|puedo\s+pagar|se\s+paga|cancelo|compro)|cuales?\s+son\s+(?:las\s+formas|los\s+metodos|los\s+medios)\s+de\s+pago|formas?\s+de\s+pago|metodos?\s+de\s+pago|medios?\s+de\s+pago|donde\s+pago|como\s+es\s+el\s+pago)\b/.test(
+    norm
+  );
+}
+
+/**
+ * Detecta la selección directa del cliente sobre los 2 botones de pago:
+ * "Vía Transferencia" o "Tarjeta Crédito".
+ */
+export function detectarSeleccionMetodoPagoBoton(
+  texto: string | null | undefined
+): "TRANSFERENCIA" | "TARJETA" | null {
+  const norm = String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!norm || norm.length > 140) return null;
+
+  // Descartar menciones a tarjeta de dedicatoria
+  const esTarjetaDedicatoria =
+    /\b(?:dedicatoria|mensaje\s+(?:de|en|para)\s+la\s+tarjeta|firma\s+de\s+la\s+tarjeta|tarjeta\s+de\s+(?:saludo|condolencia|regalo))\b/.test(
+      norm
+    );
+
+  if (
+    /^(?:via\s+transferencia|transferencia(?:\s+bancaria)?|por\s+transferencia|con\s+transferencia|deuna|pago\s+por\s+transferencia|quiero\s+(?:pagar\s+(?:por|con|via)\s+)?transferencia|opcion\s*1|1)$/.test(
+      norm
+    ) ||
+    /\b(?:pagar|pago|prefiero|quiero|hagamos|enviame|pasame)\b.*\b(?:transferencia|deuna|cuenta\s+bancaria|datos\s+bancarios)\b/.test(
+      norm
+    )
+  ) {
+    return "TRANSFERENCIA";
+  }
+
+  if (
+    !esTarjetaDedicatoria &&
+    (/^(?:tarjeta\s+credito|tarjeta\s+de\s+credito|tarjeta\s+debito|tarjeta|con\s+tarjeta|por\s+tarjeta|pago\s+con\s+tarjeta|quiero\s+(?:pagar\s+con\s+)?tarjeta(?:\s+de\s+credito)?|link\s+de\s+pago|opcion\s*2|2)$/.test(
+      norm
+    ) ||
+      /\b(?:pagar|pago|prefiero|quiero|enviame|pasame|mandame)\b.*\b(?:tarjeta(?:\s+de\s+(?:credito|debito))?|link\s+de\s+pago|plux)\b/.test(
+        norm
+      ))
+  ) {
+    return "TARJETA";
+  }
+
+  return null;
+}
+
+/**
+ * Construye una memoria visual y de citas compacta del chat activo (fotos subidas por el cliente,
+ * identificaciones hechas por ARIA y fotos/productos citados por swipe-reply en WhatsApp)
+ * para que ARIA mantenga contexto fiel entre turnos.
+ */
+export function construirMemoriaVisualChat(
+  mensajes: Array<{
+    origen: string;
+    contenido: string;
+    detalle?: Record<string, unknown> | null;
+  }>
+): string {
+  const hechos: string[] = [];
+
+  for (let i = 0; i < mensajes.length; i += 1) {
+    const m = mensajes[i];
+    if (!m) continue;
+    const det = (m.detalle ?? {}) as Record<string, unknown>;
+    const respA =
+      det.respuesta_a && typeof det.respuesta_a === "object"
+        ? (det.respuesta_a as Record<string, unknown>)
+        : null;
+
+    if (m.origen === "CLIENTE" && respA) {
+      const txtCitado = String(respA.texto || "").trim().slice(0, 110);
+      if (txtCitado) {
+        hechos.push(
+          `Cliente respondió citando nuestra foto/mensaje "${txtCitado}" diciendo: "${String(
+            m.contenido || ""
+          )
+            .trim()
+            .slice(0, 90)}"`
+        );
+      }
+    }
+
+    if (m.origen === "CLIENTE" && (det.imagen_url || det.imagenUrl)) {
+      const sigBot = mensajes
+        .slice(i + 1, i + 3)
+        .find((x) => x.origen === "BOT_ARIA" || x.origen === "ASESORA_HUMANA");
+      const prodSig = sigBot ? extraerProductoYPrecioDeTexto(sigBot.contenido) : null;
+      hechos.push(
+        `Cliente envió una foto propia${
+          m.contenido ? ` ("${String(m.contenido).trim().slice(0, 60)}")` : ""
+        }${
+          prodSig
+            ? ` → identificado como "${prodSig.producto}"${
+                prodSig.precioProducto ? ` ($${prodSig.precioProducto.toFixed(2)})` : ""
+              }`
+            : ""
+        }`
+      );
+    }
+  }
+
+  if (hechos.length === 0) return "";
+  return `\n[MEMORIA VISUAL Y CITAS DEL CHAT: ${hechos.slice(-4).join(" | ")}. Usa esta memoria exacta para saber a qué arreglo se refiere el cliente cuando dice "este", "ese" o "el de la foto".]`;
+}
+
+export interface ResumenReanudacionIaChat {
+  resumenEjecutivo: string;
+  productoDetectado: string | null;
+  totalEstimadoUsd: number;
+  fechaEntrega: string | null;
+  franjaHora: string | null;
+  ubicacion: string | null;
+  estadoCobro: string;
+  faltantesCierre: string[];
+  hayMensajePendienteCliente: boolean;
+  ultimoMensajeCliente: string | null;
+  ultimoMensajeHumano: string | null;
+  totalMensajesLeidos: number;
+  contextoParaAria: string;
+}
+
+/**
+ * Re-lee el historial completo del chat activo y genera un resumen estructurado
+ * para presentar al vendedor antes de confirmar la reanudación de ARIA tras una pausa.
+ */
+export function construirResumenEstadoChatParaReanudacion(params: {
+  mensajes: Array<Pick<MensajeOmnicanal, "origen" | "contenido" | "autorNombre" | "creadoEn" | "detalle">>;
+  datosVenta?: DatosVentaConversacion | null;
+  remitenteNombre?: string | null;
+}): ResumenReanudacionIaChat {
+  const relevantes = (params.mensajes || []).filter(
+    (m) => m.origen === "CLIENTE" || m.origen === "BOT_ARIA" || m.origen === "ASESORA_HUMANA"
+  );
+  const autoDatos = autoCompletarDatosVentaDesdeMensajes(
+    params.datosVenta,
+    relevantes.map((m, idx) => ({
+      id: `res-${idx}`,
+      origen: m.origen,
+      contenido: m.contenido,
+      autorNombre: m.autorNombre,
+      tipoContenido: "TEXTO",
+      estadoEntrega: "ENTREGADO",
+      detalle: m.detalle,
+      creadoEn: m.creadoEn,
+    })),
+    params.remitenteNombre ? { remitenteNombre: params.remitenteNombre } : null
+  );
+
+  const progreso = calcularProgresoDatosVenta(autoDatos);
+  const faltantesCierre = progreso.itemsCierre
+    .filter((it) => !it.completo)
+    .map((it) => it.etiqueta);
+
+  const ultimoRelevante = relevantes[relevantes.length - 1] ?? null;
+  const hayMensajePendienteCliente = ultimoRelevante?.origen === "CLIENTE";
+
+  const ultClienteObj = [...relevantes].reverse().find((m) => m.origen === "CLIENTE") ?? null;
+  const ultHumanoObj = [...relevantes].reverse().find((m) => m.origen === "ASESORA_HUMANA") ?? null;
+
+  const ultClienteTxt = ultClienteObj
+    ? String(ultClienteObj.contenido || "").replace(/\s+/g, " ").trim().slice(0, 180)
+    : null;
+  const ultHumanoTxt = ultHumanoObj
+    ? String(ultHumanoObj.contenido || "").replace(/\s+/g, " ").trim().slice(0, 180)
+    : null;
+
+  const memoriaVisual = construirMemoriaVisualChat(relevantes).trim();
+  const totalEstimadoUsd = calcularTotalDatosVenta(autoDatos);
+  const ubicacionResumen =
+    [autoDatos.sector, autoDatos.direccionReferencia].filter(Boolean).join(" · ") ||
+    autoDatos.ubicacionUrl ||
+    null;
+
+  const partesResumen: string[] = [];
+  if (autoDatos.producto) {
+    partesResumen.push(
+      `Producto: ${autoDatos.producto}${
+        autoDatos.precioProducto ? ` ($${Number(autoDatos.precioProducto).toFixed(2)})` : ""
+      }`
+    );
+  }
+  if (autoDatos.fechaEntrega || autoDatos.franjaHora) {
+    partesResumen.push(
+      `Entrega: ${[autoDatos.fechaEntrega, autoDatos.franjaHora].filter(Boolean).join(" · ")}`
+    );
+  }
+  if (ubicacionResumen) {
+    partesResumen.push(`Ubicación: ${ubicacionResumen.slice(0, 90)}`);
+  }
+  if (totalEstimadoUsd > 0) {
+    partesResumen.push(`Total actual: $${totalEstimadoUsd.toFixed(2)} USD (${autoDatos.estadoCobro || "COTIZANDO"})`);
+  }
+  if (ultHumanoTxt) {
+    partesResumen.push(`Última respuesta humana durante la pausa: "${ultHumanoTxt}"`);
+  }
+  if (ultClienteTxt) {
+    partesResumen.push(
+      `${hayMensajePendienteCliente ? "Pendiente por responder del cliente" : "Último mensaje del cliente"}: "${ultClienteTxt}"`
+    );
+  }
+  if (faltantesCierre.length > 0) {
+    partesResumen.push(`Falta confirmar para cerrar: ${faltantesCierre.join(", ")}`);
+  } else {
+    partesResumen.push("Los 4 datos clave de cierre están completos (listo para cobro).");
+  }
+
+  const resumenEjecutivo = partesResumen.join("\n• ");
+
+  // Construir extracto cronológico compacto de los últimos mensajes (especialmente intervenciones humanas)
+  const ultimosTurnos = relevantes
+    .slice(-10)
+    .map((m) => {
+      const rol =
+        m.origen === "CLIENTE"
+          ? "Cliente"
+          : m.origen === "ASESORA_HUMANA"
+            ? `Vendedor(${m.autorNombre || "Humano"})`
+            : "ARIA";
+      const det = (m.detalle ?? {}) as Record<string, unknown>;
+      const respA =
+        det.respuesta_a && typeof det.respuesta_a === "object"
+          ? (det.respuesta_a as Record<string, unknown>)
+          : null;
+      const prefCita = respA?.texto
+        ? `[citando "${String(respA.texto).slice(0, 60)}"] `
+        : "";
+      const txtLimpio = String(m.contenido || "")
+        .replace(/!\s*\[[^\]]*\]\s*\([^)]+\)/g, "[Foto]")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 140);
+      return `${rol}: ${prefCita}${txtLimpio}`;
+    })
+    .join(" | ");
+
+  const contextoParaAria =
+    `[CONTEXTO DE REANUDACIÓN TRAS PAUSA HUMANA: Una asesora humana atendió parte del chat y ahora retomas la conversación. NO repitas preguntas ya respondidas ni reenvíes el catálogo ya mostrado. ` +
+    `Estado actual: ${partesResumen.join(" ; ")}. ` +
+    `${memoriaVisual ? `${memoriaVisual} ` : ""}` +
+    `Historial reciente: ${ultimosTurnos}.]`;
+
+  return {
+    resumenEjecutivo: resumenEjecutivo ? `• ${resumenEjecutivo}` : "Sin mensajes relevantes aún.",
+    productoDetectado: autoDatos.producto?.trim() || null,
+    totalEstimadoUsd,
+    fechaEntrega: autoDatos.fechaEntrega?.trim() || null,
+    franjaHora: autoDatos.franjaHora?.trim() || null,
+    ubicacion: ubicacionResumen,
+    estadoCobro: autoDatos.estadoCobro || "COTIZANDO",
+    faltantesCierre,
+    hayMensajePendienteCliente,
+    ultimoMensajeCliente: ultClienteTxt,
+    ultimoMensajeHumano: ultHumanoTxt,
+    totalMensajesLeidos: relevantes.length,
+    contextoParaAria,
+  };
+}
+
+/**
  * Extrae todas las URLs de imágenes Markdown (`![alt](url)`) presentes en un mensaje.
  */
 export function extraerUrlsImagenesMarkdown(texto: string | null | undefined): string[] {
@@ -1096,9 +1420,21 @@ export function autoCompletarDatosVentaDesdeMensajes(
   let ultimaFranjaCliente: string | null = null;
   let ultimaFechaCliente: string | null = null;
   let ultimoCodigoPedido: string | null = null;
+  let ultimoProductoCitado: { producto: string; precioProducto: number | null } | null = null;
 
   for (const m of mensajes) {
     const txt = String(m.contenido || "");
+    const det = (m.detalle ?? {}) as Record<string, unknown>;
+    const respA =
+      det.respuesta_a && typeof det.respuesta_a === "object"
+        ? (det.respuesta_a as Record<string, unknown>)
+        : null;
+    if (m.origen === "CLIENTE" && respA?.texto) {
+      const prodCitado = extraerProductoYPrecioDeTexto(String(respA.texto));
+      if (prodCitado) {
+        ultimoProductoCitado = prodCitado;
+      }
+    }
     const matchMapa = txt.match(patronUrlMapa);
     if (matchMapa?.[0]) {
       const urlLimpia = matchMapa[0].replace(/[.,;!?]+$/, "");
@@ -1168,6 +1504,15 @@ export function autoCompletarDatosVentaDesdeMensajes(
 
   if (ultimaFechaCliente) {
     base.fechaEntrega = ultimaFechaCliente;
+  }
+
+  if (ultimoProductoCitado) {
+    if (!base.producto) {
+      base.producto = ultimoProductoCitado.producto;
+    }
+    if (!base.precioProducto && ultimoProductoCitado.precioProducto) {
+      base.precioProducto = ultimoProductoCitado.precioProducto;
+    }
   }
 
   return base;
@@ -1353,6 +1698,12 @@ export interface EventoBroadcastChatWeb {
   lineaWhatsappCodigo?: string | null;
   lineaWhatsappColor?: string | null;
   datosVentaParcial?: Partial<DatosVentaConversacion>;
+  respuestaA?: {
+    wamid?: string | null;
+    texto?: string | null;
+    imagen_url?: string | null;
+    autor?: string | null;
+  } | null;
   creadoEn: string;
 }
 

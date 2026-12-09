@@ -12,11 +12,15 @@ import {
   calcularTotalDatosVenta,
   clienteSolicitaMasOpcionesCatalogo,
   construirHrefRetornoChatCliente,
+  construirMemoriaVisualChat,
   construirMensajeProductoCatalogoOmnicanal,
   construirReglasHorariosYBotonesParaAria,
   construirRespuestaEnvioClienteSinKm,
+  construirResumenEstadoChatParaReanudacion,
   describirCalificacionCliente,
+  detectarPreguntaComoPagar,
   detectarPreguntaRepetidaCliente,
+  detectarSeleccionMetodoPagoBoton,
   detectarSolicitudHorarioEspecifico,
   emparejarComprasConConversacion,
   esRespuestaBotDuplicada,
@@ -26,6 +30,7 @@ import {
   evaluarRequiereAtencionHumanaConversacion,
   extraerCodigoRefWebDeTexto,
   extraerCodigoRefWhatsappDeUrl,
+  extraerProductoYPrecioDeTexto,
   extraerSegmentosMultimediaMensaje,
   extraerTodasLasImagenesMensaje,
   formatearEtiquetaEnlaceVisible,
@@ -873,5 +878,112 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     expect(evaluarAlertaDistanciaEntregaKm({ distanciaVialKm: 10.0, dentroCobertura: true })).toBe(false);
     expect(evaluarAlertaDistanciaEntregaKm({ distanciaVialKm: 10.1, dentroCobertura: true })).toBe(true);
     expect(evaluarAlertaDistanciaEntregaKm({ distanciaVialKm: 5.0, dentroCobertura: false })).toBe(true);
+  });
+
+  it("resuelve citas a fotos de WhatsApp, construye memoria visual, detecta pago por botones y genera resumen de reanudación IA", () => {
+    // 1) Extracción de producto y precio desde caption citado
+    expect(extraerProductoYPrecioDeTexto("Corona (L), $70.00.")).toEqual({
+      producto: "Corona (L)",
+      precioProducto: 70,
+    });
+    expect(
+      extraerProductoYPrecioDeTexto("Detalle Floral en base de cerámica con rosas crema, $25.00.")
+    ).toEqual({
+      producto: "Detalle Floral en base de cerámica con rosas crema",
+      precioProducto: 25,
+    });
+
+    // 2) Auto-completado de Campos de Venta desde cita a foto (`detalle.respuesta_a`)
+    const datosDesdeCita = autoCompletarDatosVentaDesdeMensajes(
+      {},
+      [
+        {
+          id: "m-cita-1",
+          origen: "CLIENTE",
+          contenido: "Quiero este . Cómo pago ?",
+          tipoContenido: "TEXTO",
+          estadoEntrega: "ENTREGADO",
+          creadoEn: "2026-12-09T18:41:00.000Z",
+          detalle: {
+            respuesta_a: {
+              wamid: "wamid.test123",
+              texto: "Corona (L), $70.00.",
+              imagen_url: "https://cdn.test/corona-l.jpg",
+              autor: "Mía — Asesora Floral",
+            },
+          },
+        },
+      ]
+    );
+    expect(datosDesdeCita.producto).toBe("Corona (L)");
+    expect(datosDesdeCita.precioProducto).toBe(70);
+
+    // 3) Memoria visual y de citas del chat
+    const memVisual = construirMemoriaVisualChat([
+      {
+        origen: "CLIENTE",
+        contenido: "vi este",
+        detalle: { imagen_url: "https://cdn.test/foto-cliente.jpg" },
+      },
+      {
+        origen: "BOT_ARIA",
+        contenido: "Le confirmo que el Pedestal Floral XXL está en $80.00.",
+      },
+      {
+        origen: "CLIENTE",
+        contenido: "Quiero este . Cómo pago ?",
+        detalle: {
+          respuesta_a: {
+            texto: "Corona (L), $70.00.",
+            imagen_url: "https://cdn.test/corona-l.jpg",
+          },
+        },
+      },
+    ]);
+    expect(memVisual).toContain("MEMORIA VISUAL Y CITAS DEL CHAT");
+    expect(memVisual).toContain("Corona (L), $70.00.");
+    expect(memVisual).toContain("Pedestal Floral XXL");
+
+    // 4) Detección de pregunta "¿Cómo pago?" y botones de pago (sin falsos positivos con tarjeta dedicatoria)
+    expect(detectarPreguntaComoPagar("Quiero este . Cómo pago ?")).toBe(true);
+    expect(detectarPreguntaComoPagar("¿Cómo realizo el pago?")).toBe(true);
+    expect(detectarPreguntaComoPagar("como hago la compra")).toBe(true);
+    expect(detectarPreguntaComoPagar("Hola, qué arreglos tienen?")).toBe(false);
+
+    expect(detectarSeleccionMetodoPagoBoton("Vía Transferencia")).toBe("TRANSFERENCIA");
+    expect(detectarSeleccionMetodoPagoBoton("Tarjeta Crédito")).toBe("TARJETA");
+    expect(
+      detectarSeleccionMetodoPagoBoton("En la tarjeta escribe Feliz cumpleaños mamá")
+    ).toBeNull();
+
+    // 5) Resumen ejecutivo al reanudar IA tras pausa humana (incluye mensaje pendiente del cliente)
+    const resumen = construirResumenEstadoChatParaReanudacion({
+      remitenteNombre: "Familia TG",
+      datosVenta: {
+        producto: "Corona (L)",
+        precioProducto: 70,
+        fechaEntrega: "2026-12-09",
+        franjaHora: "B) 13:00 - 17:00",
+      },
+      mensajes: [
+        {
+          origen: "ASESORA_HUMANA",
+          contenido: "Con gusto le ayudo con la Corona (L) para hoy.",
+          creadoEn: "2026-12-09T18:42:00.000Z",
+        },
+        {
+          origen: "CLIENTE",
+          contenido: "Perfecto, ¿me pasa el link de tarjeta?",
+          creadoEn: "2026-12-09T18:45:00.000Z",
+        },
+      ],
+    });
+    expect(resumen.productoDetectado).toBe("Corona (L)");
+    expect(resumen.totalEstimadoUsd).toBe(70);
+    expect(resumen.hayMensajePendienteCliente).toBe(true);
+    expect(resumen.ultimoMensajeCliente).toContain("link de tarjeta");
+    expect(resumen.faltantesCierre).toContain("Ubicación");
+    expect(resumen.resumenEjecutivo).toContain("Corona (L)");
+    expect(resumen.contextoParaAria).toContain("CONTEXTO DE REANUDACIÓN TRAS PAUSA HUMANA");
   });
 });

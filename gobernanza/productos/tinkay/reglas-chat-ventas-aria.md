@@ -21,7 +21,8 @@
 
 | Regla | Comportamiento implementado |
 | :--- | :--- |
-| **Despacho estructurado multi-producto (WhatsApp)** | **M1:** breve introducción en mensaje aparte → **M2..M4:** máximo **3 productos** (foto + descripción breve y precio, sin numeración huérfana `1./2./3.`) → **M_final:** mensaje separado de cierre/invitación web o botones interactivos. |
+| **Despacho estructurado multi-producto (WhatsApp)** | **M1:** breve introducción en mensaje aparte → **M2..M4:** máximo **3 productos**, cada foto enviada como **tarjeta interactiva de WhatsApp con botón directo `Comprar $XX`** (codificado con `sel_prod::Producto::Precio` y fallback automático a imagen estándar) → **M_final:** mensaje separado de cierre/invitación web o botones interactivos. |
+| **Selección inmediata por botón `Comprar $XX`** | Cuando el cliente toca `Comprar $XX` sobre una foto de producto, el sistema guarda automáticamente el producto y su precio en **Campos de Venta** (sin volver a enviar catálogo). Si ya tiene fecha, horario y ubicación completos, pasa directo a los 2 botones de pago (`Vía Transferencia` / `Tarjeta Crédito`); si faltan datos de entrega, ARIA pide solo lo faltante. |
 | **Sin mención repetitiva de envío en opciones** | En las opciones de productos **NO** se incluye *"con entrega incluida"* ni *"entrega a domicilio"* (solo se indica *"entrega en 1 a 2 horas"* si corresponde a un Arreglo Listo de entrega inmediata). |
 | **Prohibido URL individual por cada producto** | Nunca se envían enlaces `/producto/{slug}` por cada producto recomendado (ni desde MCP `consultar_catalogo`, ni desde prompts ni desde SQL de despacho). |
 | **Link de la tienda con filtros SOLO UNA VEZ por chat** | Luego de compartir opciones de productos, **solo por una única ocasión** en toda la conversación activa, se comparte el link de la tienda con filtros de búsqueda útiles con lógica OR (ej. `https://www.tinkay.net/?buscar=girasoles+aniversario`, `/?buscar=rosas+rojas`, `/?buscar=condolencias`). Si ya se compartió una vez en el chat, no se vuelve a enviar. |
@@ -78,6 +79,16 @@ Acompañado directamente de los **botones interactivos vigentes** (sin duplicar 
 | **Datos de tarjeta posteriores al pago** | El texto de dedicatoria, cinta o nombre del fallecido se recolecta **después del pago**. Si el cliente pregunta antes, se informa que la tarjeta va impresa con su mensaje y se comparte el enlace interactivo correspondiente: `/tarjeta-ejemplo/dedicatoria` o `/tarjeta-ejemplo/condolencias` (también disponibles como comandos `/TarjetaDedicatoria` y `/TarjetaCondolencias`). |
 | **Barra de progreso en Campos de Venta** | Indicador visual en el panel derecho con avance de los 4 datos clave de cierre (`0%–100%`), conteo total de campos (`X/8`) y accesos directos a los campos faltantes. |
 | **Checkout simplificado por Link de Pago** | Cuando el cliente llega desde un link de pago con tarjeta, no se exige identificación, se usa el teléfono existente, el correo es opcional y se muestra directamente la opción de pago con Plux sin emisión inmediata de factura. |
+| **Respuesta rápida de formas de pago con 2 botones (`/ComoPagar`)** | Ante consultas como *"¿Cómo pago?"*, *"¿Cómo realizo el pago?"*, *"¿Cómo hago la compra?"* o al usar `/ComoPagar`, se envía automáticamente un menú con **2 botones interactivos**: **`Vía Transferencia`** y **`Tarjeta Crédito`**. Al presionar **`Vía Transferencia`**, se envían de inmediato los datos bancarios y QR DeUna; al presionar **`Tarjeta Crédito`**, si ya existe un valor definido del producto/pedido, se genera y envía automáticamente el enlace de pago seguro con Plux. |
+
+---
+
+## 5.1. Memoria visual, citas de fotos en WhatsApp y reanudación inteligente de IA
+
+| Regla | Comportamiento implementado |
+| :--- | :--- |
+| **Memoria de fotos enviadas y citas (swipe-to-reply)** | Cada foto/tarjeta despachada por WhatsApp guarda su `wamid`, texto/caption, URL y botón (`mensajes_enviados`). Cuando el cliente responde citando una foto (ej. desliza sobre `Corona (L), $70.00.` y escribe *"Quiero este. ¿Cómo pago?"*), el sistema resuelve `context.id`, muestra la vista previa citada con miniatura en la burbuja de la Consola, auto-completa producto y precio en **Campos de Venta** e inyecta el contexto visual exacto a ARIA. También se conserva memoria de fotos enviadas por el cliente junto con la identificación realizada. |
+| **Reanudación de IA con resumen y confirmación tras pausa humana** | Al reactivar la IA (`Activar IA`) luego de una pausa humana o escalamiento, la Consola **re-lee todo el historial del chat**, genera un **resumen ejecutivo** (producto, monto estimado, fecha, horario, ubicación, faltantes y si existe un mensaje pendiente del cliente sin responder) y lo presenta al vendedor en un modal de confirmación. El vendedor puede elegir **Confirmar y Activar** o **Activar y Responder** (para contestar automáticamente el mensaje pendiente con el contexto actualizado). |
 
 ---
 

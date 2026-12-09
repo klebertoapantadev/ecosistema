@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  construirMensajeComoPagarConBotonesChat,
   construirMensajeConfianzaChat,
   construirMensajeDatosPagoChat,
   construirMensajeTarjetaCondolenciasChat,
@@ -162,6 +163,15 @@ describe("configuracion-tienda-checkout", () => {
     });
     expect(parsearComandoChatPago("/DatosPago")).toEqual({ tipo: "DATOS_PAGO" });
     expect(parsearComandoChatPago("/datospago")).toEqual({ tipo: "DATOS_PAGO" });
+    expect(parsearComandoChatPago("/ComoPagar")).toEqual({ tipo: "COMO_PAGAR" });
+    expect(parsearComandoChatPago("/formaspago")).toEqual({ tipo: "COMO_PAGAR" });
+    const msgBotonesPago = construirMensajeComoPagarConBotonesChat({
+      producto: "Corona (L)",
+      montoTotal: 70,
+    });
+    expect(msgBotonesPago).toContain("Corona (L)");
+    expect(msgBotonesPago).toContain("$70.00");
+    expect(msgBotonesPago).toContain("[BOTONES: Vía Transferencia | Tarjeta Crédito]");
     expect(parsearComandoChatPago("/Confianza")).toEqual({ tipo: "CONFIANZA" });
     expect(parsearComandoChatPago("/confianza")).toEqual({ tipo: "CONFIANZA" });
     expect(parsearComandoChatPago("Hola, buenos días")).toBeNull();

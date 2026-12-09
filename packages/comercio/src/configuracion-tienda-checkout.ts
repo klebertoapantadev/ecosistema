@@ -363,6 +363,7 @@ export function construirMensajeDatosPagoChat(
 export type ComandoChatPagoDetectado =
   | { tipo: "LINK_PAGO"; montoExplicito: number | null }
   | { tipo: "DATOS_PAGO" }
+  | { tipo: "COMO_PAGAR" }
   | { tipo: "CONFIANZA" }
   | { tipo: "TARJETA_DEDICATORIA" }
   | { tipo: "TARJETA_VIRTUAL" }
@@ -448,6 +449,10 @@ export function parsearComandoChatPago(texto: string): ComandoChatPagoDetectado 
     return { tipo: "DATOS_PAGO" };
   }
 
+  if (/^\/(?:comopagar|formaspago|formapago)$/i.test(limpio)) {
+    return { tipo: "COMO_PAGAR" };
+  }
+
   if (/^\/confianza$/i.test(limpio)) {
     return { tipo: "CONFIANZA" };
   }
@@ -465,6 +470,25 @@ export function parsearComandoChatPago(texto: string): ComandoChatPagoDetectado 
   }
 
   return null;
+}
+
+/**
+ * Construye la respuesta rápida `/ComoPagar` con 2 botones interactivos para WhatsApp:
+ * 1) Vía Transferencia  2) Tarjeta Crédito.
+ */
+export function construirMensajeComoPagarConBotonesChat(opciones?: {
+  producto?: string | null;
+  montoTotal?: number | null;
+}): string {
+  const prod = String(opciones?.producto || "").trim();
+  const monto = Number(opciones?.montoTotal);
+  const detalleMonto =
+    Number.isFinite(monto) && monto > 0
+      ? ` ($${monto.toFixed(2)} USD${prod ? ` · ${prod}` : ""})`
+      : prod
+        ? ` (${prod})`
+        : "";
+  return `Con gusto 😊 ¿Cómo prefiere realizar el pago${detalleMonto}?\n[BOTONES: Vía Transferencia | Tarjeta Crédito]`;
 }
 
 /**

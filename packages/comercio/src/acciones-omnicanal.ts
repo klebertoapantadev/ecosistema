@@ -6,14 +6,20 @@ import {
   analizarContextoCatalogoEnChat,
   anexarParametroRefUrl,
   aplicarTarifaMinimaAdicionalEnvio,
+  calcularTotalDatosVenta,
   clienteSolicitaMasOpcionesCatalogo,
+  construirMemoriaVisualChat,
   construirReglasHorariosYBotonesParaAria,
   construirRespuestaEnvioClienteSinKm,
+  construirResumenEstadoChatParaReanudacion,
+  detectarPreguntaComoPagar,
   detectarPreguntaRepetidaCliente,
+  detectarSeleccionMetodoPagoBoton,
   detectarSolicitudHorarioEspecifico,
   esPedidoUsuarioRegistrado,
   evaluarAlertaDistanciaEntregaKm,
   extraerCodigoRefWebDeTexto,
+  extraerProductoYPrecioDeTexto,
   UMBRAL_ALERTA_DISTANCIA_HUMANA_KM,
   formatearTelefonoEstandarOmnicanal,
   generarCodigoRefVisitanteWeb,
@@ -43,6 +49,7 @@ import {
   type PuenteOmnicanalCliente,
   type RegistroVisitaWebOmnicanal,
   type RespuestaRapidaOmnicanal,
+  type ResumenReanudacionIaChat,
 } from "./omnicanal";
 import { obtenerPedidosTiendaAction, type PedidoTiendaRegistrado } from "./acciones-logistica";
 import {
@@ -3028,6 +3035,150 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       }
     }
 
+    // 3.5. Resolver cita de WhatsApp (swipe-to-reply sobre una foto o mensaje enviado antes, `context.id`)
+    let respuestaACitaWa: {
+      wamid?: string | null;
+      texto?: string | null;
+      imagen_url?: string | null;
+      autor?: string | null;
+    } | null = null;
+    let datosProductoCitadoWa: Partial<DatosVentaConversacion> | undefined;
+    const replyWamidEntrante = String(
+      rec.replyToWamid || inboundWa?.context?.id || ""
+    ).trim();
+
+    if (rec.replyToTexto || rec.replyToImagenUrl) {
+      respuestaACitaWa = {
+        wamid: replyWamidEntrante || null,
+        texto: rec.replyToTexto ? String(rec.replyToTexto) : null,
+        imagen_url: rec.replyToImagenUrl ? String(rec.replyToImagenUrl) : null,
+        autor: rec.replyToAutor ? String(rec.replyToAutor) : null,
+      };
+    } else if (replyWamidEntrante && rec.conversacionId && adminClient) {
+      try {
+        const { data: candMsgs } = await adminClient
+          .schema("comun_agentes")
+          .from("agc_mensaje")
+          .select("msg_id, msg_id_externo, msg_contenido, msg_autor_nombre, msg_detalle_mensaje")
+          .eq("msg_conversacion_id", rec.conversacionId)
+          .is("msg_eliminado_en", null)
+          .order("msg_creado_en", { ascending: false })
+          .limit(30);
+        const listaCand = Array.isArray(candMsgs) ? candMsgs : [];
+        for (const cm of listaCand) {
+          const detCm = (cm?.msg_detalle_mensaje ?? {}) as Record<string, any>;
+          const envArr = Array.isArray(detCm.mensajes_enviados) ? detCm.mensajes_enviados : [];
+          const matchSub = envArr.find(
+            (e: any) => String(e?.wamid || e?.id || "").trim() === replyWamidEntrante
+          );
+          if (matchSub) {
+            respuestaACitaWa = {
+              wamid: replyWamidEntrante,
+              texto: String(matchSub.caption || matchSub.texto || "").trim() || null,
+              imagen_url: String(matchSub.imagenUrl || matchSub.imagen_url || "").trim() || null,
+              autor: String(cm?.msg_autor_nombre || "Tinkay"),
+            };
+            break;
+          }
+          if (String(cm?.msg_id_externo || "").trim() === replyWamidEntrante) {
+            const imgCm =
+              String(detCm.imagen_url || "").trim() ||
+              (Array.isArray(detCm.imagenes_urls) && detCm.imagenes_urls[0]
+                ? String(detCm.imagenes_urls[0])
+                : null);
+            respuestaACitaWa = {
+              wamid: replyWamidEntrante,
+              texto:
+                String(cm?.msg_contenido || "")
+                  .replace(/!\s*\[[^\]]*\]\s*\([^)]+\)/g, "")
+                  .trim()
+                  .slice(0, 220) || null,
+              imagen_url: imgCm,
+              autor: String(cm?.msg_autor_nombre || "Tinkay"),
+            };
+            break;
+          }
+        }
+        if (respuestaACitaWa && rec.mensajeId) {
+          const { data: msgAct } = await adminClient
+            .schema("comun_agentes")
+            .from("agc_mensaje")
+            .select("msg_detalle_mensaje")
+            .eq("msg_id", rec.mensajeId)
+            .maybeSingle();
+          const detAct =
+            msgAct?.msg_detalle_mensaje && typeof msgAct.msg_detalle_mensaje === "object"
+              ? { ...(msgAct.msg_detalle_mensaje as Record<string, unknown>) }
+              : {};
+          await adminClient
+            .schema("comun_agentes")
+            .from("agc_mensaje")
+            .update({ msg_detalle_mensaje: { ...detAct, respuesta_a: respuestaACitaWa } })
+            .eq("msg_id", rec.mensajeId)
+            .catch(() => {});
+        }
+      } catch {
+        // Continuar sin bloquear webhook
+      }
+    }
+
+    let productoSeleccionadoBotonWa: { producto: string; precioProducto: number } | null = null;
+    const btnReplyIdEntrante = String(
+      rec.buttonReplyId || inboundWa?.interactive?.button_reply?.id || ""
+    ).trim();
+    if (btnReplyIdEntrante.startsWith("sel_prod::")) {
+      const partesBtn = btnReplyIdEntrante.split("::");
+      const nombreBtn = String(partesBtn[1] || "").trim();
+      const precioBtn = Number(String(partesBtn[2] || "").replace(",", "."));
+      if (nombreBtn) {
+        productoSeleccionadoBotonWa = {
+          producto: nombreBtn.slice(0, 140),
+          precioProducto: Number.isFinite(precioBtn) && precioBtn > 0 ? precioBtn : 0,
+        };
+        datosProductoCitadoWa = {
+          producto: productoSeleccionadoBotonWa.producto,
+          ...(productoSeleccionadoBotonWa.precioProducto > 0
+            ? { precioProducto: productoSeleccionadoBotonWa.precioProducto }
+            : {}),
+        };
+        if (!respuestaACitaWa) {
+          respuestaACitaWa = {
+            wamid: replyWamidEntrante || null,
+            texto:
+              productoSeleccionadoBotonWa.precioProducto > 0
+                ? `${productoSeleccionadoBotonWa.producto}, $${productoSeleccionadoBotonWa.precioProducto.toFixed(2)}`
+                : productoSeleccionadoBotonWa.producto,
+            imagen_url: null,
+            autor: "Catálogo",
+          };
+        }
+        if (rec.conversacionId) {
+          await esquemaComercio
+            .rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+              p_token: entrada.token,
+              p_conversacion_id: rec.conversacionId,
+              p_parcial: datosProductoCitadoWa,
+            })
+            .catch(() => {});
+        }
+      }
+    } else if (respuestaACitaWa?.texto && rec.conversacionId) {
+      const prodCitado = extraerProductoYPrecioDeTexto(respuestaACitaWa.texto);
+      if (prodCitado) {
+        datosProductoCitadoWa = {
+          producto: prodCitado.producto,
+          ...(prodCitado.precioProducto ? { precioProducto: prodCitado.precioProducto } : {}),
+        };
+        await esquemaComercio
+          .rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+            p_token: entrada.token,
+            p_conversacion_id: rec.conversacionId,
+            p_parcial: datosProductoCitadoWa,
+          })
+          .catch(() => {});
+      }
+    }
+
     // 4. Emitir actualización instantánea (<50ms) a la Consola de Ventas (o canal privado Admin/Titular sin fuga a Ventas)
     if (
       rec.conversacionId &&
@@ -3053,6 +3204,8 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         audioMime: audioMimeCliente,
         documentoUrl: documentoUrlCliente,
         documentoNombre: documentoNombreCliente,
+        ...(respuestaACitaWa ? { respuestaA: respuestaACitaWa } : {}),
+        ...(datosProductoCitadoWa ? { datosVentaParcial: datosProductoCitadoWa } : {}),
         autorNombre:
           accion === "ECO_MOVIL_REGISTRADO"
             ? lineaWhatsappNombre || "WhatsApp Móvil Tienda"
@@ -3496,28 +3649,117 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     // 1) Si aún no existe respuesta (saludo inicial obligatorio),
     // 2) Si ya se compartió el link de la tienda una vez,
     // 3) Si el cliente repitió una pregunta ya respondida (NO responder 2 veces -> alertar humano),
-    // 4) Si el cliente solicitó un horario específico/fijo (-> alertar humano).
+    // 4) Si el cliente solicitó un horario específico/fijo (-> alertar humano),
+    // 5) Memoria visual/citas de fotos + contexto de reanudación tras pausa humana,
+    // 6) Flujo rápido de pago con 2 botones (Vía Transferencia | Tarjeta Crédito).
     let bloqueSaludoInicial = "";
     let bloqueHorarioEspecificoWa = "";
+    let bloqueMemoriaVisualWa = "";
+    let bloqueReanudacionIaWa = "";
     let yaCompartioLinkTiendaWa = false;
     let yaMostroCatalogoOpcionesWa = false;
-    let productoYaIdentificadoWa: string | null = null;
+    let productoYaIdentificadoWa: string | null = datosProductoCitadoWa?.producto ?? null;
     let alertaHumanaParcialWa: Partial<DatosVentaConversacion> | undefined;
+    let datosVentaActualesWa: DatosVentaConversacion = {
+      ...(datosProductoCitadoWa ?? {}),
+      ...(datosUbicacionParcialWa ?? {}),
+    };
+
+    const despacharRespuestaRapidaSistemaWa = async (
+      textoRespuesta: string,
+      imagenUrlResp?: string | null
+    ): Promise<boolean> => {
+      if (!rec.conversacionId) return false;
+      const { data: resSys, error: errSys } = await esquemaComercio.rpc(
+        "com_fn_omnicanal_enviar_respuesta_sistema_whatsapp",
+        {
+          p_token: entrada.token,
+          p_conversacion_id: rec.conversacionId,
+          p_texto: textoRespuesta,
+          p_imagen_url: imagenUrlResp ?? null,
+          p_inbound_message_id: String(inboundWa?.id || inboundWa?.wamid || "").trim() || null,
+        }
+      );
+      if (errSys || !resSys?.ok) return false;
+      const parcialFusion =
+        datosProductoCitadoWa || datosUbicacionParcialWa
+          ? { ...(datosProductoCitadoWa ?? {}), ...(datosUbicacionParcialWa ?? {}) }
+          : undefined;
+      await emitirBroadcastServidorOmnicanal(
+        supabase,
+        negocio,
+        "actividad_chat_web",
+        {
+          eventoId: String(resSys.mensajeId || `wa-sys-${Date.now()}`),
+          claveHilo: String(resSys.claveHilo || rec.claveHilo || ""),
+          conversacionId: String(resSys.conversacionId || rec.conversacionId),
+          canal: "whatsapp",
+          fase: "RESPUESTA_ARIA",
+          contenido: textoRespuesta,
+          ...(imagenUrlResp ? { imagenUrl: imagenUrlResp } : {}),
+          autorNombre: String(resSys.autorNombre || "Mía · ARIA"),
+          remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
+          remitenteTelefono: tel || null,
+          estadoAtencion: (resSys.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+          ...(parcialFusion ? { datosVentaParcial: parcialFusion } : {}),
+          creadoEn: new Date().toISOString(),
+        },
+        esChatPrivado
+      );
+      return true;
+    };
 
     if (rec.conversacionId) {
       try {
         const { crearClienteAdmin } = await import("@eco/supabase/servidor");
         const adminCnt: any = crearClienteAdmin();
         if (adminCnt) {
-          const { data: historialActivo } = await adminCnt
-            .schema("comun_agentes")
-            .from("agc_mensaje")
-            .select("msg_id, msg_origen, msg_contenido")
-            .eq("msg_conversacion_id", rec.conversacionId)
-            .is("msg_eliminado_en", null)
-            .in("msg_origen", ["CLIENTE", "BOT_ARIA", "ASESORA_HUMANA"])
-            .order("msg_creado_en", { ascending: true })
-            .limit(60);
+          const [{ data: historialActivo }, { data: filaConvAct }] = await Promise.all([
+            adminCnt
+              .schema("comun_agentes")
+              .from("agc_mensaje")
+              .select("msg_id, msg_origen, msg_contenido, msg_detalle_mensaje")
+              .eq("msg_conversacion_id", rec.conversacionId)
+              .is("msg_eliminado_en", null)
+              .in("msg_origen", ["CLIENTE", "BOT_ARIA", "ASESORA_HUMANA"])
+              .order("msg_creado_en", { ascending: true })
+              .limit(60),
+            adminCnt
+              .schema("comun_agentes")
+              .from("agc_conversacion")
+              .select("cnv_detalle_conversacion")
+              .eq("cnv_id", rec.conversacionId)
+              .maybeSingle(),
+          ]);
+
+          const detConvAct =
+            filaConvAct?.cnv_detalle_conversacion &&
+            typeof filaConvAct.cnv_detalle_conversacion === "object"
+              ? (filaConvAct.cnv_detalle_conversacion as Record<string, any>)
+              : {};
+          if (detConvAct.datos_venta && typeof detConvAct.datos_venta === "object") {
+            datosVentaActualesWa = {
+              ...(detConvAct.datos_venta as DatosVentaConversacion),
+              ...datosVentaActualesWa,
+            };
+          }
+          const ctxRean = detConvAct.contexto_reanudacion_ia;
+          if (ctxRean && typeof ctxRean === "object" && ctxRean.contexto && !ctxRean.consumido) {
+            bloqueReanudacionIaWa = `\n${String(ctxRean.contexto)}`;
+            // Marcar como consumido tras inyectarlo en la primera respuesta post-reanudación
+            await adminCnt
+              .schema("comun_agentes")
+              .from("agc_conversacion")
+              .update({
+                cnv_detalle_conversacion: {
+                  ...detConvAct,
+                  contexto_reanudacion_ia: { ...ctxRean, consumido: true },
+                },
+              })
+              .eq("cnv_id", rec.conversacionId)
+              .catch(() => {});
+          }
+
           const listaHist = Array.isArray(historialActivo) ? historialActivo : [];
           const listaResp = listaHist.filter(
             (r: any) => r?.msg_origen === "BOT_ARIA" || r?.msg_origen === "ASESORA_HUMANA"
@@ -3530,6 +3772,138 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             )
             .map((r: any) => String(r?.msg_contenido || ""));
           const respBotPrevias = listaResp.map((r: any) => String(r?.msg_contenido || ""));
+
+          bloqueMemoriaVisualWa = construirMemoriaVisualChat(
+            listaHist.map((r: any) => ({
+              origen: String(r?.msg_origen || ""),
+              contenido: String(r?.msg_contenido || ""),
+              detalle:
+                r?.msg_detalle_mensaje && typeof r.msg_detalle_mensaje === "object"
+                  ? (r.msg_detalle_mensaje as Record<string, unknown>)
+                  : null,
+            }))
+          );
+
+          // Si el cliente presionó el botón "Comprar $XX" de una tarjeta de producto:
+          // - Si ya tenemos fecha + horario + dirección/ubicación y monto > 0, vamos directo a los 2 botones de pago.
+          // - Si faltan datos de entrega, ARIA los pedirá sin volver a enviar catálogo.
+          if (productoSeleccionadoBotonWa) {
+            const totalConBoton = calcularTotalDatosVenta(datosVentaActualesWa);
+            const tieneFechaBtn = Boolean(datosVentaActualesWa.fechaEntrega?.trim());
+            const tieneHoraBtn = Boolean(datosVentaActualesWa.franjaHora?.trim());
+            const tieneUbicBtn = Boolean(
+              datosVentaActualesWa.sector?.trim() ||
+                datosVentaActualesWa.direccionReferencia?.trim() ||
+                datosVentaActualesWa.ubicacionUrl?.trim()
+            );
+            if (tieneFechaBtn && tieneHoraBtn && tieneUbicBtn && totalConBoton > 0) {
+              const msgDirectoPago = `¡Excelente elección! 🌸 Confirmamos *${productoSeleccionadoBotonWa.producto}* ($${totalConBoton.toFixed(
+                2
+              )} USD).\n\n¿Cómo prefiere realizar el pago?\n[BOTONES: Vía Transferencia | Tarjeta Crédito]`;
+              const enviadoDirecto = await despacharRespuestaRapidaSistemaWa(msgDirectoPago);
+              if (enviadoDirecto) {
+                return { ok: true, status: 200, accion: "SELECCION_PRODUCTO_A_PAGO" };
+              }
+            }
+          }
+
+          // Flujo automático de pago con 2 botones:
+          // A) "¿Cómo pago / cómo realizo el pago?" -> 2 botones: Vía Transferencia | Tarjeta Crédito
+          const preguntaComoPagar = detectarPreguntaComoPagar(textoCliente);
+          const seleccionPago = preguntaComoPagar
+            ? null
+            : detectarSeleccionMetodoPagoBoton(textoCliente);
+
+          if (preguntaComoPagar) {
+            const { construirMensajeComoPagarConBotonesChat } = await import(
+              "./configuracion-tienda-checkout"
+            );
+            const totalAct = calcularTotalDatosVenta(datosVentaActualesWa);
+            const msgBotonesPago = construirMensajeComoPagarConBotonesChat({
+              producto: datosVentaActualesWa.producto || productoYaIdentificadoWa,
+              montoTotal: totalAct > 0 ? totalAct : null,
+            });
+            const enviado = await despacharRespuestaRapidaSistemaWa(msgBotonesPago);
+            if (enviado) {
+              return { ok: true, status: 200, accion: "RESPUESTA_RAPIDA_COMO_PAGAR" };
+            }
+          } else if (seleccionPago === "TRANSFERENCIA") {
+            const {
+              construirMensajeDatosPagoChat,
+              crearConfiguracionTiendaCheckoutPorDefecto,
+            } = await import("./configuracion-tienda-checkout");
+            const { obtenerConfiguracionTiendaCheckoutAction } = await import(
+              "./acciones-tienda-checkout"
+            );
+            const cfgCheckout =
+              (await obtenerConfiguracionTiendaCheckoutAction(negocio).catch(() => null)) ??
+              crearConfiguracionTiendaCheckoutPorDefecto(negocio);
+            const totalAct = calcularTotalDatosVenta(datosVentaActualesWa);
+            const msgTransfer = construirMensajeDatosPagoChat(cfgCheckout, {
+              montoTotal: totalAct > 0 ? totalAct : null,
+              concepto: datosVentaActualesWa.producto || productoYaIdentificadoWa || null,
+              incluirOpcionTarjeta: false,
+            });
+            const qrUrl =
+              cfgCheckout.transferencia.qrDeunaUrl &&
+              /^https?:\/\//i.test(cfgCheckout.transferencia.qrDeunaUrl)
+                ? cfgCheckout.transferencia.qrDeunaUrl
+                : null;
+            const enviado = await despacharRespuestaRapidaSistemaWa(msgTransfer, qrUrl);
+            if (enviado) {
+              return { ok: true, status: 200, accion: "RESPUESTA_RAPIDA_TRANSFERENCIA" };
+            }
+          } else if (seleccionPago === "TARJETA") {
+            const totalAct = calcularTotalDatosVenta(datosVentaActualesWa);
+            if (totalAct > 0) {
+              try {
+                const { crearPedidoPendienteChatMcpAction } = await import("./acciones-plux");
+                const dominioPago =
+                  negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda;
+                const conceptoPago =
+                  datosVentaActualesWa.producto ||
+                  productoYaIdentificadoWa ||
+                  "Pedido Floral Tinkay";
+                const resLink = await crearPedidoPendienteChatMcpAction({
+                  negocio,
+                  chatId: String(rec.conversacionId),
+                  concepto: conceptoPago,
+                  montoTotalUsd: totalAct,
+                  costoEnvioUsd:
+                    datosVentaActualesWa.costoEnvio != null
+                      ? Number(datosVentaActualesWa.costoEnvio)
+                      : undefined,
+                  metodoPago: "tarjeta",
+                  clienteNombre:
+                    datosVentaActualesWa.nombreCliente || nombreCorto || undefined,
+                  clienteTelefono: tel || undefined,
+                  fechaEntrega: datosVentaActualesWa.fechaEntrega || undefined,
+                  franjaHora: datosVentaActualesWa.franjaHora || undefined,
+                  direccionEntrega:
+                    [
+                      datosVentaActualesWa.sector,
+                      datosVentaActualesWa.direccionReferencia,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || undefined,
+                  originUrl: dominioPago,
+                });
+                if (resLink.ok && resLink.urlPedidoYPago) {
+                  const msgLinkTarjeta = `💳 ¡Con gusto! Aquí tiene su enlace seguro para pagar con tarjeta de crédito/débito por *$${totalAct.toFixed(
+                    2
+                  )} USD* (${conceptoPago}):\n\n${
+                    resLink.urlPedidoYPago
+                  }\n\nApenas se confirme el pago avanzamos con los detalles de su dedicatoria y preparación. 🌿`;
+                  const enviado = await despacharRespuestaRapidaSistemaWa(msgLinkTarjeta);
+                  if (enviado) {
+                    return { ok: true, status: 200, accion: "RESPUESTA_RAPIDA_LINK_TARJETA" };
+                  }
+                }
+              } catch {
+                // Continuar hacia ARIA si falla generación automática
+              }
+            }
+          }
 
           // Control estricto anti-repetición: nunca responder 2 veces la misma pregunta del cliente
           const chequeoRepeticion = detectarPreguntaRepetidaCliente(
@@ -3691,9 +4065,13 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               String(r?.msg_contenido || "")
             )
           );
-          const ctxCatalogoWa = analizarContextoCatalogoEnChat(respBotPrevias);
+          const ctxCatalogoWa = analizarContextoCatalogoEnChat(
+            respBotPrevias,
+            datosVentaActualesWa.producto || productoYaIdentificadoWa
+          );
           yaMostroCatalogoOpcionesWa = ctxCatalogoWa.yaMostroCatalogoOpciones;
-          productoYaIdentificadoWa = ctxCatalogoWa.productoYaIdentificado;
+          productoYaIdentificadoWa =
+            productoYaIdentificadoWa || ctxCatalogoWa.productoYaIdentificado;
           if (listaResp.length === 0) {
             const ahoraEc = new Date();
             const horaEcNum = Number(
@@ -3744,12 +4122,19 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             : ""
         }. El cliente NO pidió más opciones de catálogo. QUEDA ESTRICTAMENTE PROHIBIDO volver a enviar fotos ![...](...) de productos o volver a preguntar qué arreglo le interesa. Responde ÚNICAMENTE la consulta actual del cliente (ej. confirmar que sí tenemos envío a domicilio, pedir la ubicación GPS o el rango horario) avanzando con el producto ya elegido. Si NO tienes certeza de cómo continuar o necesitas criterio humano, responde ÚNICAMENTE [ESCALAR_HUMANO] para alertar a una asesora humana.]`;
 
+    const bloqueCitaActualWa = productoSeleccionadoBotonWa
+      ? `\n[SELECCIÓN CONFIRMADA POR BOTÓN DEL CLIENTE: El cliente presionó "${textoCliente}" en la tarjeta del producto "${productoSeleccionadoBotonWa.producto}" ($${productoSeleccionadoBotonWa.precioProducto.toFixed(2)} USD). El producto YA está elegido y guardado. PROHIBIDO volver a mostrar catálogo o fotos. Confirma brevemente el arreglo elegido y pide ÚNICAMENTE el dato faltante para coordinar entrega y pago (fecha, rango horario o ubicación GPS).]`
+      : respuestaACitaWa?.texto
+        ? `\n[REFERENCIA EXACTA DEL CLIENTE (RESPONDIÓ CITANDO ESTA FOTO/MENSAJE EN WHATSAPP): "${respuestaACitaWa.texto}". Cuando el cliente dice "este", "ese" o "el de la foto", se refiere EXACTAMENTE a este producto.]`
+        : "";
+
     const promptCompleto =
-      `${encabezadoUsuario}${bloqueSaludoInicial}${bloqueHorarioEspecificoWa}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
+      `${encabezadoUsuario}${bloqueSaludoInicial}${bloqueReanudacionIaWa}${bloqueCitaActualWa}${bloqueMemoriaVisualWa}${bloqueHorarioEspecificoWa}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
       `${reglasHorarioBotonesWa}\n` +
       bloqueProductosCatalogoWa +
       bloqueCotizacionGps;
 
+    const imagenParaAriaWa = imagenUrlCliente || respuestaACitaWa?.imagen_url || null;
     const inboundMessageIdWa =
       String(inboundWa?.id || inboundWa?.wamid || "").trim() || null;
 
@@ -3759,7 +4144,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         p_token: entrada.token,
         p_conversacion_id: rec.conversacionId,
         p_prompt: promptCompleto,
-        p_imagen_url: imagenUrlCliente,
+        p_imagen_url: imagenParaAriaWa,
         p_inbound_message_id: inboundMessageIdWa,
       }
     );
@@ -3771,15 +4156,19 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           p_token: entrada.token,
           p_conversacion_id: rec.conversacionId,
           p_prompt: promptCompleto,
-          p_imagen_url: imagenUrlCliente,
+          p_imagen_url: imagenParaAriaWa,
         }
       );
       resAria = fallback4.data;
     }
 
     const datosParcialesBroadcastWa: Partial<DatosVentaConversacion> | undefined =
-      datosUbicacionParcialWa || alertaHumanaParcialWa
-        ? { ...(datosUbicacionParcialWa ?? {}), ...(alertaHumanaParcialWa ?? {}) }
+      datosProductoCitadoWa || datosUbicacionParcialWa || alertaHumanaParcialWa
+        ? {
+            ...(datosProductoCitadoWa ?? {}),
+            ...(datosUbicacionParcialWa ?? {}),
+            ...(alertaHumanaParcialWa ?? {}),
+          }
         : undefined;
 
     if (resAria?.ok && resAria?.alertaAtencionHumana) {
@@ -7126,6 +7515,300 @@ export async function actualizarCamposVentaChatMcpAction(entrada: {
     return {
       ok: false,
       error: err instanceof Error ? err.message : "No se pudieron actualizar los campos de venta.",
+    };
+  }
+}
+
+/**
+ * Re-lee el chat completo activo (incluyendo lo conversado por el vendedor durante la pausa)
+ * y genera un resumen estructurado para presentar al vendedor antes de confirmar la reanudación de IA.
+ */
+export async function prepararReanudacionIaOmnicanalAction(entrada: {
+  negocio: string;
+  conversacionId: string;
+}): Promise<
+  | { ok: true; resumen: ResumenReanudacionIaChat; canal: string }
+  | { ok: false; error: string }
+> {
+  try {
+    const neg = normalizarNegocioComercio(entrada.negocio);
+    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user?.id) {
+      return { ok: false, error: "Debes iniciar sesión para reanudar la IA." };
+    }
+
+    const db: any = crearClienteAdmin() ?? supabase;
+    const [{ data: convRow, error: errConv }, { data: msgsRows }] = await Promise.all([
+      db
+        .schema("comun_agentes")
+        .from("agc_conversacion")
+        .select("cnv_id, cnv_canal, cnv_remitente_nombre, cnv_detalle_conversacion")
+        .eq("cnv_id", entrada.conversacionId)
+        .eq("cnv_negocio", neg)
+        .is("cnv_eliminado_en", null)
+        .maybeSingle(),
+      db
+        .schema("comun_agentes")
+        .from("agc_mensaje")
+        .select("msg_id, msg_origen, msg_autor_nombre, msg_contenido, msg_detalle_mensaje, msg_creado_en")
+        .eq("msg_conversacion_id", entrada.conversacionId)
+        .is("msg_eliminado_en", null)
+        .order("msg_creado_en", { ascending: true })
+        .limit(120),
+    ]);
+
+    if (errConv || !convRow) {
+      return { ok: false, error: errConv?.message || "Conversación no encontrada." };
+    }
+
+    const detConv = (convRow.cnv_detalle_conversacion ?? {}) as Record<string, any>;
+    const datosVenta = (detConv.datos_venta ?? null) as DatosVentaConversacion | null;
+    const mensajes = (Array.isArray(msgsRows) ? msgsRows : []).map((r: any) => ({
+      origen: String(r.msg_origen || "CLIENTE") as MensajeOmnicanal["origen"],
+      autorNombre: r.msg_autor_nombre ? String(r.msg_autor_nombre) : null,
+      contenido: String(r.msg_contenido || ""),
+      detalle:
+        r.msg_detalle_mensaje && typeof r.msg_detalle_mensaje === "object"
+          ? (r.msg_detalle_mensaje as Record<string, unknown>)
+          : undefined,
+      creadoEn: String(r.msg_creado_en || new Date().toISOString()),
+    }));
+
+    const resumen = construirResumenEstadoChatParaReanudacion({
+      mensajes,
+      datosVenta,
+      remitenteNombre: convRow.cnv_remitente_nombre ? String(convRow.cnv_remitente_nombre) : null,
+    });
+
+    return {
+      ok: true,
+      resumen,
+      canal: String(convRow.cnv_canal || "whatsapp"),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "No se pudo analizar el historial del chat.",
+    };
+  }
+}
+
+/**
+ * Confirma la reanudación de la IA tras una pausa humana:
+ * 1) Guarda el resumen completo del estado en `contexto_reanudacion_ia` y reactiva `BOT_ACTIVO`.
+ * 2) Registra nota interna de traspaso con el resumen aprobado por el vendedor.
+ * 3) Si `responderPendiente` es true y hay un mensaje pendiente del cliente en WhatsApp,
+ *    invoca a ARIA inmediatamente con todo el contexto para responder al cliente.
+ */
+export async function confirmarReanudacionIaOmnicanalAction(entrada: {
+  negocio: string;
+  conversacionId: string;
+  contextoParaAria: string;
+  resumenEjecutivo: string;
+  responderPendiente?: boolean;
+  ultimoMensajeCliente?: string | null;
+}): Promise<
+  | { ok: true; respondioPendiente: boolean; respuestaAria?: string | null }
+  | { ok: false; error: string }
+> {
+  try {
+    const neg = normalizarNegocioComercio(entrada.negocio);
+    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user?.id) {
+      return { ok: false, error: "Debes iniciar sesión para confirmar la reanudación de IA." };
+    }
+
+    const adminDb: any = crearClienteAdmin() ?? supabase;
+    const { data: convRow, error: errConv } = await adminDb
+      .schema("comun_agentes")
+      .from("agc_conversacion")
+      .select(
+        "cnv_id, cnv_canal, cnv_clave_hilo, cnv_remitente_nombre, cnv_remitente_telefono, cnv_visibilidad, cnv_detalle_conversacion"
+      )
+      .eq("cnv_id", entrada.conversacionId)
+      .eq("cnv_negocio", neg)
+      .is("cnv_eliminado_en", null)
+      .maybeSingle();
+
+    if (errConv || !convRow) {
+      return { ok: false, error: errConv?.message || "Conversación no encontrada." };
+    }
+
+    const detPrev = (convRow.cnv_detalle_conversacion ?? {}) as Record<string, any>;
+    const dvPrev = (detPrev.datos_venta ?? {}) as Record<string, any>;
+    const ahoraIso = new Date().toISOString();
+    const nuevoDetalle = {
+      ...detPrev,
+      datos_venta: {
+        ...dvPrev,
+        alertaAtencionHumanaRevisada: true,
+        alertaRevisionHumanaRevisada: true,
+      },
+      contexto_reanudacion_ia: {
+        contexto: entrada.contextoParaAria,
+        resumen: entrada.resumenEjecutivo,
+        reanudadoEn: ahoraIso,
+        reanudadoPorId: user.id,
+        consumido: false,
+      },
+    };
+
+    const { error: errUpd } = await adminDb
+      .schema("comun_agentes")
+      .from("agc_conversacion")
+      .update({
+        cnv_estado_atencion: "BOT_ACTIVO",
+        cnv_ia_bloqueada_permanente: false,
+        cnv_detalle_conversacion: nuevoDetalle,
+        cnv_actualizado_en: ahoraIso,
+      })
+      .eq("cnv_id", entrada.conversacionId);
+
+    if (errUpd) {
+      return { ok: false, error: errUpd.message };
+    }
+
+    const esPrivado =
+      convRow.cnv_visibilidad === "SOLO_ADMIN" || convRow.cnv_visibilidad === "SOLO_TITULAR";
+    const textoNota = `▶ IA reanudada tras revisión humana.\n${entrada.resumenEjecutivo}`;
+    await adminDb
+      .schema("comun_agentes")
+      .from("agc_mensaje")
+      .insert({
+        msg_negocio: neg,
+        msg_conversacion_id: entrada.conversacionId,
+        msg_origen: "NOTA_INTERNA",
+        msg_autor_nombre: "Traspaso a IA · Resumen",
+        msg_contenido: textoNota,
+        msg_tipo_contenido: "TEXTO",
+        msg_estado_entrega: "ENTREGADO",
+        msg_detalle_mensaje: { tipo_nota: "REANUDACION_IA_RESUMEN" },
+      })
+      .catch(() => {});
+
+    await emitirBroadcastServidorOmnicanal(
+      supabase,
+      neg,
+      "actividad_chat_web",
+      {
+        eventoId: `rean-nota-${Date.now()}`,
+        claveHilo: String(convRow.cnv_clave_hilo || ""),
+        conversacionId: String(convRow.cnv_id),
+        canal: String(convRow.cnv_canal || "whatsapp"),
+        fase: "NOTA_INTERNA",
+        contenido: textoNota,
+        autorNombre: "Traspaso a IA · Resumen",
+        remitenteNombre: String(convRow.cnv_remitente_nombre || "Cliente"),
+        remitenteTelefono: convRow.cnv_remitente_telefono
+          ? String(convRow.cnv_remitente_telefono)
+          : null,
+        estadoAtencion: "BOT_ACTIVO",
+        datosVentaParcial: {
+          alertaAtencionHumanaRevisada: true,
+          alertaRevisionHumanaRevisada: true,
+        },
+        creadoEn: ahoraIso,
+      },
+      esPrivado
+    );
+
+    let respondioPendiente = false;
+    let respuestaAria: string | null = null;
+
+    if (
+      entrada.responderPendiente &&
+      String(convRow.cnv_canal || "").toLowerCase() === "whatsapp"
+    ) {
+      try {
+        const { data: cfgAria } = await adminDb
+          .schema("comun_configuracion")
+          .from("cfg_aria")
+          .select("ari_detalle_aria")
+          .eq("ari_negocio", neg)
+          .is("ari_eliminado_en", null)
+          .limit(1)
+          .maybeSingle();
+        const tokenWa = String(cfgAria?.ari_detalle_aria?.ycloud_webhook_token || "").trim();
+        if (tokenWa) {
+          const reglasWa = construirReglasHorariosYBotonesParaAria(new Date(), "whatsapp");
+          const promptRean =
+            `${entrada.contextoParaAria}\n\n` +
+            `[INSTRUCCIÓN DE REANUDACIÓN: Un vendedor acaba de confirmar que retomes este chat y respondas el mensaje pendiente del cliente: "${String(
+              entrada.ultimoMensajeCliente || "continuar con el pedido"
+            ).slice(0, 300)}". Responde con naturalidad continuando exactamente desde el punto actual (sin saludar desde cero ni reenviar catálogo ya mostrado).]\n\n` +
+            reglasWa;
+
+          const esquemaComercio = adminDb.schema("comun_comercio") as any;
+          const { data: resAria } = await esquemaComercio.rpc(
+            "com_fn_omnicanal_responder_whatsapp_con_aria",
+            {
+              p_token: tokenWa,
+              p_conversacion_id: entrada.conversacionId,
+              p_prompt: promptRean,
+              p_imagen_url: null,
+              p_inbound_message_id: null,
+            }
+          );
+
+          if (resAria?.ok && !resAria?.silenciado && resAria?.respuestaAria) {
+            respondioPendiente = true;
+            respuestaAria = String(resAria.respuestaAria);
+            await emitirBroadcastServidorOmnicanal(
+              supabase,
+              neg,
+              "actividad_chat_web",
+              {
+                eventoId: String(resAria.mensajeId || `wa-rean-${Date.now()}`),
+                claveHilo: String(resAria.claveHilo || convRow.cnv_clave_hilo || ""),
+                conversacionId: String(convRow.cnv_id),
+                canal: "whatsapp",
+                fase: "RESPUESTA_ARIA",
+                contenido: respuestaAria,
+                autorNombre: String(resAria.autorNombre || "Mía · ARIA"),
+                remitenteNombre: String(convRow.cnv_remitente_nombre || "Cliente WhatsApp"),
+                remitenteTelefono: convRow.cnv_remitente_telefono
+                  ? String(convRow.cnv_remitente_telefono)
+                  : null,
+                estadoAtencion: (resAria.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+                creadoEn: new Date().toISOString(),
+              },
+              esPrivado
+            );
+            // Marcar contexto como consumido
+            await adminDb
+              .schema("comun_agentes")
+              .from("agc_conversacion")
+              .update({
+                cnv_detalle_conversacion: {
+                  ...nuevoDetalle,
+                  contexto_reanudacion_ia: {
+                    ...nuevoDetalle.contexto_reanudacion_ia,
+                    consumido: true,
+                  },
+                },
+              })
+              .eq("cnv_id", entrada.conversacionId)
+              .catch(() => {});
+          }
+        }
+      } catch {
+        // No bloquear la reactivación si falla la respuesta inmediata
+      }
+    }
+
+    return { ok: true, respondioPendiente, respuestaAria };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "No se pudo confirmar la reanudación de IA.",
     };
   }
 }
