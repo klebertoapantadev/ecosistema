@@ -687,6 +687,23 @@ export function PanelCamposVentaChat({
               <span>Pedir Pago</span>
             </button>
           )}
+          {estadoPagoChat === "SOLICITADO" && onInvocarRespuestaRapida && (
+            <button
+              type="button"
+              onClick={() => invocarAtajo("/RecordarPago")}
+              title="Volver a pedir confirmación del pago con /RecordarPago"
+              aria-label="Recordar Pago"
+              style={{
+                ...estiloBtnPedirDato,
+                border: "1px solid #BBF7D0",
+                background: "#F0FDF4",
+                color: "#166534",
+              }}
+            >
+              <Send size={10} />
+              <span>Recordar Pago</span>
+            </button>
+          )}
         </div>
       </div>
 

@@ -1628,6 +1628,15 @@ export const RESPUESTAS_RAPIDAS_POR_DEFECTO: RespuestaRapidaOmnicanal[] = [
     usoConteo: 0,
   },
   {
+    id: "rrp-recordar-pago",
+    atajo: "/RecordarPago",
+    titulo: "Recordar Confirmación de Pago",
+    categoria: "Pagos",
+    contenido:
+      "Quedo pendiente de la confirmación del pago para agendar su pedido 😊",
+    usoConteo: 0,
+  },
+  {
     id: "rrp-fecha-entrega",
     atajo: "/FechaEntrega",
     titulo: "Consultar Fecha de Entrega (Hoy / Reservar)",

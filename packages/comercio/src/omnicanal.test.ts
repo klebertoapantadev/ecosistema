@@ -1039,6 +1039,9 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     expect(interpolarRespuestaRapida(rPago!.contenido, { total: 30 })).toBe(
       "Para agendar su pedido se requiere la confirmación de pago ( $30 ) y los datos de entrega 🙏😇"
     );
+    expect(resolverRespuestaRapidaPorAtajo("/RecordarPago", [])?.contenido).toBe(
+      "Quedo pendiente de la confirmación del pago para agendar su pedido 😊"
+    );
     expect(resolverRespuestaRapidaPorAtajo("/FechaEntrega", [])?.contenido).toContain(
       "[BOTONES: Hoy | Deseo Reservar]"
     );
