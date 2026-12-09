@@ -3125,10 +3125,21 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     }
 
     let productoSeleccionadoBotonWa: { producto: string; precioProducto: number } | null = null;
+    let infoProductoSolicitadaBotonWa: { producto: string; precioHint: number | null } | null = null;
     const btnReplyIdEntrante = String(
       rec.buttonReplyId || inboundWa?.interactive?.button_reply?.id || ""
     ).trim();
-    if (btnReplyIdEntrante.startsWith("sel_prod::")) {
+    if (btnReplyIdEntrante.startsWith("info_prod::")) {
+      const partesInfo = btnReplyIdEntrante.split("::");
+      const nombreInfo = String(partesInfo[1] || "").trim();
+      const precioInfo = Number(String(partesInfo[2] || "").replace(",", "."));
+      if (nombreInfo) {
+        infoProductoSolicitadaBotonWa = {
+          producto: nombreInfo.slice(0, 140),
+          precioHint: Number.isFinite(precioInfo) && precioInfo > 0 ? precioInfo : null,
+        };
+      }
+    } else if (btnReplyIdEntrante.startsWith("sel_prod::")) {
       const partesBtn = btnReplyIdEntrante.split("::");
       const nombreBtn = String(partesBtn[1] || "").trim();
       const precioBtn = Number(String(partesBtn[2] || "").replace(",", "."));
@@ -3744,6 +3755,85 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             }))
           );
 
+          // 0) Botón "Más información" en tarjeta de producto -> enviar detalle de la web + "Ejemplos Reales 📸" (Google Photos)
+          if (infoProductoSolicitadaBotonWa) {
+            const dominioInfo =
+              negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda;
+            const { data: infoProd } = await esquemaComercio
+              .rpc("com_fn_omnicanal_obtener_info_producto_whatsapp", {
+                p_token: entrada.token,
+                p_nombre_busqueda: infoProductoSolicitadaBotonWa.producto,
+                p_precio_hint: infoProductoSolicitadaBotonWa.precioHint,
+              })
+              .catch(() => ({ data: null }));
+
+            const nombreMostrar = infoProd?.ok
+              ? infoProd.varianteNombre &&
+                !String(infoProd.nombre || "")
+                  .toLowerCase()
+                  .includes(String(infoProd.varianteNombre || "").toLowerCase())
+                ? `${String(infoProd.nombre)} (${String(infoProd.varianteNombre)})`
+                : String(infoProd.nombre)
+              : infoProductoSolicitadaBotonWa.producto;
+            const precioMostrar =
+              infoProd?.ok && Number(infoProd.precio) > 0
+                ? Number(infoProd.precio)
+                : infoProductoSolicitadaBotonWa.precioHint;
+            const precioTxt =
+              precioMostrar && precioMostrar > 0
+                ? Number.isInteger(precioMostrar)
+                  ? String(precioMostrar)
+                  : precioMostrar.toFixed(2)
+                : null;
+
+            const lineasInfo: string[] = [
+              `🌸 *${nombreMostrar}*${precioTxt ? ` — *$${precioTxt}*` : ""}`,
+            ];
+
+            const descWeb =
+              infoProd?.detalleVariante ||
+              infoProd?.descripcionLarga ||
+              infoProd?.descripcionCorta ||
+              "";
+            if (descWeb) {
+              lineasInfo.push(String(descWeb).trim().slice(0, 460));
+            }
+
+            if (Array.isArray(infoProd?.variantes) && infoProd.variantes.length > 1) {
+              const listaVars = infoProd.variantes
+                .slice(0, 5)
+                .map((v: any) => {
+                  const pVal = Number(v?.precio || 0);
+                  return `${String(v?.nombre || "")}${pVal > 0 ? ` ($${Number.isInteger(pVal) ? pVal : pVal.toFixed(2)})` : ""}`;
+                })
+                .filter(Boolean)
+                .join(" · ");
+              if (listaVars) {
+                lineasInfo.push(`📏 Tamaños disponibles: ${listaVars}`);
+              }
+            }
+
+            if (infoProd?.slug) {
+              const qsVar = infoProd.sku ? `?variante=${encodeURIComponent(String(infoProd.sku))}` : "";
+              lineasInfo.push(`🌐 Ver en la web:\n${dominioInfo}/producto/${String(infoProd.slug)}${qsVar}`);
+            }
+
+            const albumReal =
+              infoProd?.albumFotosUrl && /^https?:\/\//i.test(String(infoProd.albumFotosUrl))
+                ? String(infoProd.albumFotosUrl).trim()
+                : "https://photos.app.goo.gl/pARRDFJCASyUW4vRA";
+            lineasInfo.push(`Ejemplos Reales 📸:\n${albumReal}`);
+
+            if (precioTxt) {
+              lineasInfo.push(`[BOTONES: 👆Comprar $${precioTxt}]`);
+            }
+
+            const envInfo = await despacharRespuestaRapidaSistemaWa(lineasInfo.join("\n\n"));
+            if (envInfo) {
+              return { ok: true, status: 200, accion: "INFO_PRODUCTO_BOTON" };
+            }
+          }
+
           // 1) Comprobante de pago por transferencia enviado por el cliente -> alerta a Administrador para validar
           const estadoPagoPrevioWa = detectarPagoYaSolicitadoEnChat(
             datosVentaActualesWa,
@@ -3929,9 +4019,10 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           const esCambioProductoCitadoWa = Boolean(
             datosProductoCitadoWa &&
               !productoSeleccionadoBotonWa &&
-              /\b(?:quiero\s+este|mejor\s+(?:quiero\s+)?este|me\s+llevo\s+este|ese|este\s+por\s+favor|elijo\s+este|prefiero\s+este)\b/i.test(
-                txtLimpioPaso
-              )
+              (/^(?:👆\s*)?comprar\s+\$\s*\d+/i.test(txtLimpioPaso) ||
+                /\b(?:quiero\s+este|mejor\s+(?:quiero\s+)?este|me\s+llevo\s+este|ese|este\s+por\s+favor|elijo\s+este|prefiero\s+este)\b/i.test(
+                  txtLimpioPaso
+                ))
           );
 
           if (

@@ -457,6 +457,13 @@ begin
                       'id', v_btn_prod_id,
                       'title', v_btn_prod_titulo
                     )
+                  ),
+                  jsonb_build_object(
+                    'type', 'reply',
+                    'reply', jsonb_build_object(
+                      'id', left('info_prod::' || v_prod_nombre || '::' || v_precio_num, 200),
+                      'title', 'Más información'
+                    )
                   )
                 )
               )
@@ -706,6 +713,13 @@ begin
                 'reply', jsonb_build_object(
                   'id', v_btn_prod_id,
                   'title', v_btn_prod_titulo
+                )
+              ),
+              jsonb_build_object(
+                'type', 'reply',
+                'reply', jsonb_build_object(
+                  'id', left('info_prod::' || v_prod_nombre || '::' || v_precio_num, 200),
+                  'title', 'Más información'
                 )
               )
             )
@@ -2934,3 +2948,112 @@ $$;
 
 revoke all on function comun_comercio.com_fn_omnicanal_confirmar_pago_chat_y_postpago(text, uuid, uuid, text, text, boolean) from public;
 grant execute on function comun_comercio.com_fn_omnicanal_confirmar_pago_chat_y_postpago(text, uuid, uuid, text, text, boolean) to anon, authenticated, service_role;
+
+-- ============================================================================
+-- 9. Información detallada de producto + enlace web + "Ejemplos Reales 📸" (Google Photos)
+--    al pulsar el botón "Más información" en tarjetas de producto de WhatsApp
+-- ============================================================================
+
+create or replace function comun_comercio.com_fn_omnicanal_obtener_info_producto_whatsapp(
+  p_token text,
+  p_nombre_busqueda text,
+  p_precio_hint numeric default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_token text := btrim(coalesce(p_token, ''));
+  v_aria comun_configuracion.cfg_aria;
+  v_negocio text;
+  v_q text := lower(btrim(coalesce(p_nombre_busqueda, '')));
+  v_q_base text := lower(btrim(regexp_replace(coalesce(p_nombre_busqueda, ''), '\s*[\(,—–\-].*$', '')));
+  v_rec record;
+  v_album text;
+  v_otras jsonb := '[]'::jsonb;
+begin
+  select * into v_aria
+  from comun_configuracion.cfg_aria a
+  where a.ari_eliminado_en is null
+    and btrim(coalesce(a.ari_detalle_aria->>'ycloud_webhook_token', '')) = v_token
+  limit 1;
+
+  if v_aria.ari_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Token inválido.');
+  end if;
+
+  v_negocio := comun_comercio.com_fn_omnicanal_negocio_canonico(v_aria.ari_negocio);
+
+  select
+    p.pro_id,
+    p.pro_nombre,
+    p.pro_slug,
+    p.pro_descripcion,
+    p.pro_detalle_producto,
+    v.var_id,
+    v.var_nombre,
+    v.var_sku,
+    v.var_precio,
+    v.var_detalle_variante,
+    (
+      (case when lower(p.pro_nombre) = v_q then 200 else 0 end) +
+      (case when lower(p.pro_nombre || ' (' || coalesce(v.var_nombre, '') || ')') = v_q then 260 else 0 end) +
+      (case when v_q <> '' and lower(p.pro_nombre || ' ' || coalesce(v.var_nombre, '')) like '%' || v_q || '%' then 140 else 0 end) +
+      (case when v_q_base <> '' and length(v_q_base) >= 3 and lower(p.pro_nombre) like '%' || v_q_base || '%' then 100 else 0 end) +
+      (case when v_q <> '' and length(p.pro_nombre) >= 3 and v_q like '%' || lower(p.pro_nombre) || '%' then 95 else 0 end) +
+      (case when v_q <> '' and v.var_nombre is not null and v.var_nombre <> '' and v_q like '%' || lower(v.var_nombre) || '%' then 45 else 0 end) +
+      (case when p_precio_hint is not null and p_precio_hint > 0 and abs(coalesce(v.var_precio, 0) - p_precio_hint) <= 1.0 then 80 else 0 end)
+    ) as score
+  into v_rec
+  from comun_comercio.com_producto p
+  left join comun_comercio.com_variante v
+    on v.var_producto_id = p.pro_id
+   and v.var_eliminado_en is null
+   and coalesce(v.var_activo, true) = true
+  where p.pro_negocio = v_negocio
+    and p.pro_eliminado_en is null
+    and coalesce(p.pro_activo, true) = true
+  order by score desc, p.pro_destacado desc nulls last, v.var_precio asc nulls last
+  limit 1;
+
+  if v_rec.pro_id is null or coalesce(v_rec.score, 0) < 40 then
+    return jsonb_build_object('ok', false, 'error', 'Producto no encontrado.');
+  end if;
+
+  v_album := coalesce(
+    nullif(btrim(coalesce(v_rec.var_detalle_variante->>'album_url', '')), ''),
+    nullif(btrim(coalesce(v_rec.var_detalle_variante->>'album_fotos_url', '')), ''),
+    nullif(btrim(coalesce(v_rec.pro_detalle_producto->>'album_fotos_url', '')), ''),
+    nullif(btrim(coalesce(v_rec.pro_detalle_producto->>'album_url', '')), '')
+  );
+
+  select coalesce(jsonb_agg(
+    jsonb_build_object('nombre', v2.var_nombre, 'precio', v2.var_precio)
+    order by v2.var_precio asc nulls last
+  ), '[]'::jsonb)
+  into v_otras
+  from comun_comercio.com_variante v2
+  where v2.var_producto_id = v_rec.pro_id
+    and v2.var_eliminado_en is null
+    and coalesce(v2.var_activo, true) = true;
+
+  return jsonb_build_object(
+    'ok', true,
+    'nombre', v_rec.pro_nombre,
+    'varianteNombre', v_rec.var_nombre,
+    'sku', v_rec.var_sku,
+    'slug', v_rec.pro_slug,
+    'precio', coalesce(v_rec.var_precio, p_precio_hint),
+    'descripcionCorta', nullif(btrim(coalesce(v_rec.pro_detalle_producto->>'descripcion_corta', '')), ''),
+    'descripcionLarga', nullif(btrim(coalesce(v_rec.pro_descripcion, '')), ''),
+    'detalleVariante', nullif(btrim(coalesce(v_rec.var_detalle_variante->>'detalle', '')), ''),
+    'albumFotosUrl', v_album,
+    'variantes', v_otras
+  );
+end;
+$$;
+
+revoke all on function comun_comercio.com_fn_omnicanal_obtener_info_producto_whatsapp(text, text, numeric) from public;
+grant execute on function comun_comercio.com_fn_omnicanal_obtener_info_producto_whatsapp(text, text, numeric) to anon, authenticated, service_role;
