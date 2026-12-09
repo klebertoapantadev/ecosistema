@@ -367,10 +367,10 @@ export function construirRespuestaEnvioClienteSinKm(params: {
   }
   const costoFinal = aplicarTarifaMinimaAdicionalEnvio(params.costoEnvioUsd);
   if (costoFinal <= 0) {
-    return `A la dirección indicada "${dir}", el servicio de entrega es gratuito.`;
+    return `A la dirección indicada "${dir}", el servicio de entrega es *gratuito*.`;
   }
   const costoTxt = Number.isInteger(costoFinal) ? String(costoFinal) : costoFinal.toFixed(2);
-  return `A la dirección indicada "${dir}", el costo de envío es de $${costoTxt}.`;
+  return `A la dirección indicada "${dir}", el costo de envío es de *$${costoTxt}*.`;
 }
 
 /**

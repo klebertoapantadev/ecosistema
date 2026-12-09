@@ -417,7 +417,7 @@ begin
           v_prod_nombre := btrim(regexp_replace(v_prod_nombre, '\*', '', 'g'));
           v_prod_nombre := left(coalesce(nullif(v_prod_nombre, ''), 'Arreglo Floral'), 110);
           v_btn_prod_id := left('sel_prod::' || v_prod_nombre || '::' || v_precio_num, 200);
-          v_btn_prod_titulo := left('Comprar $' || v_precio_etq, 20);
+          v_btn_prod_titulo := left('👆Comprar $' || v_precio_etq, 20);
 
           v_cuerpo := jsonb_build_object(
             'from', v_emisor,
@@ -430,7 +430,24 @@ begin
                 'image', jsonb_build_object('link', v_imgs_encontradas[v_idx])
               ),
               'body', jsonb_build_object(
-                'text', left(v_caption_parte, 1020)
+                'text', left(
+                  coalesce(
+                    nullif(
+                      btrim(regexp_replace(
+                        regexp_replace(
+                          v_caption_parte,
+                          '(?:,\s*|\s*[-—–:]\s*|\s+(?:a|por|en)\s+|\s+)?\$\s*\d+(?:[.,]\d{1,2})?(?:\s*USD)?\.?',
+                          '',
+                          'gi'
+                        ),
+                        '[,;:\-—–\.\s]+$', '', 'g'
+                      )),
+                      ''
+                    ),
+                    v_prod_nombre
+                  ),
+                  1020
+                )
               ),
               'action', jsonb_build_object(
                 'buttons', jsonb_build_array(
@@ -650,7 +667,7 @@ begin
       v_prod_nombre := btrim(regexp_replace(v_prod_nombre, '\*', '', 'g'));
       v_prod_nombre := left(coalesce(nullif(v_prod_nombre, ''), 'Arreglo Floral'), 110);
       v_btn_prod_id := left('sel_prod::' || v_prod_nombre || '::' || v_precio_num, 200);
-      v_btn_prod_titulo := left('Comprar $' || v_precio_etq, 20);
+      v_btn_prod_titulo := left('👆Comprar $' || v_precio_etq, 20);
 
       v_cuerpo := jsonb_build_object(
         'from', v_emisor,
@@ -663,7 +680,24 @@ begin
             'image', jsonb_build_object('link', v_img_url)
           ),
           'body', jsonb_build_object(
-            'text', left(v_texto_limpio, 1020)
+            'text', left(
+              coalesce(
+                nullif(
+                  btrim(regexp_replace(
+                    regexp_replace(
+                      v_texto_limpio,
+                      '(?:,\s*|\s*[-—–:]\s*|\s+(?:a|por|en)\s+|\s+)?\$\s*\d+(?:[.,]\d{1,2})?(?:\s*USD)?\.?',
+                      '',
+                      'gi'
+                    ),
+                    '[,;:\-—–\.\s]+$', '', 'g'
+                  )),
+                  ''
+                ),
+                v_prod_nombre
+              ),
+              1020
+            )
           ),
           'action', jsonb_build_object(
             'buttons', jsonb_build_array(

@@ -25,11 +25,17 @@ export async function generateMetadata({
   const productoSlug = primerParam(sp.producto) || primerParam(sp.prod) || primerParam(sp.arreglo);
   const categoriaSlug = primerParam(sp.categoria) || primerParam(sp.cat) || primerParam(sp.coleccion);
   const varianteSku = primerParam(sp.variante) || primerParam(sp.sku);
+  const busqueda =
+    primerParam(sp.buscar) ||
+    primerParam(sp.q) ||
+    primerParam(sp.busqueda) ||
+    primerParam(sp.filtro);
 
   return generarMetadataEcommerceTinkay({
     categoriaSlug,
     productoSlug,
     varianteSku,
+    busqueda,
   });
 }
 

@@ -721,7 +721,7 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
       dentroCobertura: true,
     });
     expect(msgGratis).toBe(
-      'A la dirección indicada "Funeraria Memorial, Av. América, Iñaquito, Quito", el servicio de entrega es gratuito.'
+      'A la dirección indicada "Funeraria Memorial, Av. América, Iñaquito, Quito", el servicio de entrega es *gratuito*.'
     );
     expect(msgGratis.toLowerCase()).not.toContain("km");
 
@@ -731,7 +731,7 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
       dentroCobertura: true,
     });
     expect(msgPagadoMin).toBe(
-      'A la dirección indicada "Av. Naciones Unidas, Iñaquito, Quito", el costo de envío es de $1.'
+      'A la dirección indicada "Av. Naciones Unidas, Iñaquito, Quito", el costo de envío es de *$1*.'
     );
     expect(msgPagadoMin.toLowerCase()).not.toContain("km");
 

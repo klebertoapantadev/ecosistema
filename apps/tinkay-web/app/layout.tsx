@@ -41,6 +41,9 @@ export const viewport: Viewport = {
 export async function generateMetadata(): Promise<Metadata> {
   const mkm = await obtenerConfiguracionMarketingPublicaAction("tinkay").catch(() => null);
   return {
+    metadataBase: new URL(
+      (process.env.NEXT_PUBLIC_SITE_URL || "https://www.tinkay.net").replace(/\/+$/, "")
+    ),
     title: "tinkay — Flores y Eventos",
     manifest: "/manifest.webmanifest",
     appleWebApp: {
