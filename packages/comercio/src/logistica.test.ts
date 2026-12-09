@@ -1,9 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   construirDetalleDireccionDesdeNominatim,
   cotizarEnvioDomicilio,
   crearConfiguracionLogisticaPorDefecto,
+  decodificarPlusCode,
+  extraerNombreLugarDeUrlMapa,
   obtenerPrimeraFechaEntregaDisponible,
+  resolverEnlaceMapaACoordenadas,
   resolverHorariosRepartoParaFecha,
   validarFechaYHorarioEntrega,
   ZONA_ECONOMICA_SUR_VALLE_TINKAY,
@@ -476,6 +479,92 @@ describe("Zona Económica Sur / Valle (solo chat, $5 en Rango C, corte 11:59)", 
     expect(res.alternativaEconomicaChat?.aplicaHoy).toBe(false);
     expect(res.alternativaEconomicaChat?.disponibilidadTexto).toContain("mañana");
     expect(res.alternativaEconomicaChat?.disponibilidadTexto).toContain("Rango C");
+  });
+});
+
+describe("Resolución de enlaces móviles Google Maps con Plus Code y protección contra IP de servidor (Vercel Virginia)", () => {
+  const config = crearConfiguracionLogisticaPorDefecto("tinkay");
+
+  it("decodifica Plus Code corto RGH5+5PW (Funeraria Memorial, Quito) con precisión sub-métrica offline", () => {
+    const coord = decodificarPlusCode("RGH5+5PW", {
+      lat: config.origenLat,
+      lng: config.origenLng,
+    });
+    expect(coord).not.toBeNull();
+    // Coordenadas reales de Google Maps para Funeraria Memorial: -0.1720129, -78.4906737
+    expect(Math.abs(coord!.lat - -0.1720129)).toBeLessThan(0.0002);
+    expect(Math.abs(coord!.lng - -78.4906737)).toBeLessThan(0.0002);
+
+    // También soporta Plus Code completo global
+    const coordFull = decodificarPlusCode("67F3RGH5+5PW");
+    expect(coordFull).toEqual(coord);
+  });
+
+  it("extrae coordenadas exactas de Quito desde URL móvil /maps/place/RGH5%2B5PW+Funeraria+Memorial... sin @lat,lng ni !3d!4d", () => {
+    const urlExpandida =
+      "https://www.google.com/maps/place/RGH5%2B5PW+Funeraria+Memorial,+Avenida+America+y+Villalengua+Quito+Pichincha,+Av.+Am%C3%A9rica,+Quito/data=!4m2!3m1!1s0x91d59a919af420e3:0xdf53cf2c0fabecd6!18m1!1e1?utm_source=mstt_1&entry=gps";
+    const coords = extraerCoordenadasDeTextoOUrl(urlExpandida);
+    expect(coords).not.toBeNull();
+    expect(Math.abs(coords!.lat - -0.1720129)).toBeLessThan(0.0002);
+    expect(Math.abs(coords!.lng - -78.4906737)).toBeLessThan(0.0002);
+
+    // El nombre del lugar debe quedar limpio sin el prefijo críptico RGH5+5PW
+    expect(extraerNombreLugarDeUrlMapa(urlExpandida)).toBe(
+      "Funeraria Memorial, Avenida America y Villalengua Quito Pichincha, Av. América, Quito"
+    );
+
+    // Y cotiza dentro de cobertura en Quito (nunca fuera de cobertura en Virginia, EE. UU.)
+    const cot = cotizarEnvioDomicilio({
+      config,
+      destino: coords!,
+      distanciaVialKm: 3.4,
+    });
+    expect(cot.dentroCobertura).toBe(true);
+    expect(cot.distanciaLinealKm).toBeLessThan(4);
+  });
+
+  it("no fuerza un Plus Code corto de otra ciudad (ej. Guayaquil) hacia Quito", () => {
+    const urlGuayaquil =
+      "https://www.google.com/maps/place/R38H%2B2M+Malecon+2000,+Guayaquil/data=!4m2!3m1!1s0x0:0x0";
+    expect(extraerCoordenadasDeTextoOUrl(urlGuayaquil)).toBeNull();
+  });
+
+  it("nunca toma las coordenadas IP del servidor Vercel (Virginia, EE. UU.) del shell genérico de Google Maps", async () => {
+    const htmlShellVirginia = `<!doctype html><html><head>
+      <meta content="Google Maps" property="og:title">
+      <meta content="Find local businesses, view maps and get driving directions in Google Maps." property="og:description">
+      <meta content="https://maps.google.com/maps/api/staticmap?center=39.0438%2C-77.4874&amp;zoom=15&amp;size=900x900" property="og:image">
+    </head><body></body></html>`;
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    // Caso 1: link corto con Plus Code en Location -> resuelve Quito sin caer en Virginia
+    fetchSpy.mockResolvedValueOnce({
+      url: "https://www.google.com/maps/place/RGH5%2B5PW+Funeraria+Memorial,+Avenida+America+y+Villalengua+Quito+Pichincha,+Av.+Am%C3%A9rica,+Quito/data=!4m2!3m1!1s0x91d59a919af420e3:0xdf53cf2c0fabecd6!18m1!1e1",
+      text: async () => htmlShellVirginia,
+    } as unknown as Response);
+
+    const resConPlus = await resolverEnlaceMapaACoordenadas(
+      "https://maps.app.goo.gl/aU1ihN8GrRSbDD9YA"
+    );
+    expect(resConPlus.coordenadas).not.toBeNull();
+    expect(resConPlus.coordenadas!.lat).toBeCloseTo(-0.172, 3);
+    expect(resConPlus.coordenadas!.lng).toBeCloseTo(-78.4907, 3);
+    expect(resConPlus.nombreLugar).toContain("Funeraria Memorial");
+
+    // Caso 2: link corto SIN Plus Code y SIN @lat,lng -> descarta el staticmap de Virginia y devuelve nombreLugar para geocodificación en Pichincha
+    fetchSpy.mockResolvedValueOnce({
+      url: "https://www.google.com/maps/place/Funeraria+Memorial,+Av.+Am%C3%A9rica,+Quito/data=!4m2!3m1!1s0x91d59a919af420e3:0xdf53cf2c0fabecd6",
+      text: async () => htmlShellVirginia,
+    } as unknown as Response);
+
+    const resSinPlus = await resolverEnlaceMapaACoordenadas(
+      "https://maps.app.goo.gl/sinPlusCodeTest"
+    );
+    expect(resSinPlus.coordenadas).toBeNull();
+    expect(resSinPlus.nombreLugar).toBe("Funeraria Memorial, Av. América, Quito");
+
+    fetchSpy.mockRestore();
   });
 });
 

@@ -2319,12 +2319,255 @@ export function extraerPrimeraUrlDeTexto(texto: string): string | null {
   return match[0].replace(/[.,;!?]+$/, "");
 }
 
+const OLC_ALFABETO = "23456789CFGHJMPQRVWX";
+const OLC_RESOLUCIONES_PAR = [20, 1, 0.05, 0.0025, 0.000125] as const;
+
+function normalizarTextoGeo(texto: string): string {
+  return (texto || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function textoIndicaContextoPichinchaOQuito(texto: string): boolean {
+  const norm = normalizarTextoGeo(texto);
+  return /\b(quito|pichincha|ecuador|cumbaya|tumbaco|sangolqui|conocoto|calderon|pomasqui|nayon|tanda|puembo|pifo|tababela|machachi|cayambe|mejia|ruminahui|amaguana|alangasi|san rafael|llano chico|zambiza|carapungo|carcelen|cotocollao|inaquito|mariscal|chillogallo|quitumbe|guamani|solanda|villaflora)\b/.test(
+    norm
+  );
+}
+
+function textoIndicaCiudadFueraDePichincha(texto: string): boolean {
+  const norm = normalizarTextoGeo(texto);
+  if (textoIndicaContextoPichinchaOQuito(norm)) return false;
+  return /\b(guayaquil|cuenca|ambato|manta|machala|loja|riobamba|esmeraldas|portoviejo|ibarra|santo domingo|salinas|galapagos|latacunga|babahoyo|quevedo|milagro|daule|samborondon|tulcan|otavalo|colombia|bogota|medellin|cali|peru|lima|estados unidos|united states|usa|miami|virginia|new york|texas|california|espana|madrid|barcelona|mexico|chile|santiago|argentina|buenos aires)\b/.test(
+    norm
+  );
+}
+
+function codificarPrefijoOlc(lat: number, lng: number, longitudPrefijo: number): string {
+  let latAjust = Math.min(90, Math.max(-90, lat)) + 90;
+  let lngAjust = (((lng + 180) % 360) + 360) % 360;
+  if (latAjust >= 180) latAjust = 179.999999;
+
+  let salida = "";
+  const pares = Math.min(4, Math.floor(longitudPrefijo / 2));
+  for (let i = 0; i < pares; i++) {
+    const res = OLC_RESOLUCIONES_PAR[i]!;
+    const dLat = Math.min(19, Math.max(0, Math.floor(latAjust / res)));
+    const dLng = Math.min(19, Math.max(0, Math.floor(lngAjust / res)));
+    salida += OLC_ALFABETO[dLat]! + OLC_ALFABETO[dLng]!;
+    latAjust -= dLat * res;
+    lngAjust -= dLng * res;
+  }
+  return salida;
+}
+
+function decodificarPlusCodeCompleto(codigoCompleto: string): CoordenadaGeo | null {
+  const limpio = codigoCompleto.replace(/\+/g, "").toUpperCase();
+  if (limpio.length < 8) return null;
+
+  let lat = 0;
+  let lng = 0;
+  let latRes = 20;
+  let lngRes = 20;
+
+  const limitePares = Math.min(10, limpio.length);
+  for (let i = 0; i + 1 < limitePares; i += 2) {
+    const chLat = limpio[i]!;
+    const chLng = limpio[i + 1]!;
+    if (chLat === "0" && chLng === "0") {
+      break;
+    }
+    const idxLat = OLC_ALFABETO.indexOf(chLat);
+    const idxLng = OLC_ALFABETO.indexOf(chLng);
+    if (idxLat < 0 || idxLng < 0) return null;
+    const res = OLC_RESOLUCIONES_PAR[i / 2]!;
+    lat += idxLat * res;
+    lng += idxLng * res;
+    latRes = res;
+    lngRes = res;
+  }
+
+  for (let i = 10; i < Math.min(15, limpio.length); i++) {
+    const idx = OLC_ALFABETO.indexOf(limpio[i]!);
+    if (idx < 0) return null;
+    latRes /= 5;
+    lngRes /= 4;
+    const fila = Math.floor(idx / 4);
+    const col = idx % 4;
+    lat += fila * latRes;
+    lng += col * lngRes;
+  }
+
+  const latFinal = Math.round((lat + latRes / 2 - 90) * 1e7) / 1e7;
+  const lngFinal = Math.round((lng + lngRes / 2 - 180) * 1e7) / 1e7;
+  if (!esCoordenadaValida(latFinal, lngFinal)) return null;
+  return { lat: latFinal, lng: lngFinal };
+}
+
+/**
+ * Decodifica un Google Plus Code (Open Location Code) completo (ej. "67F3RGH5+5PW")
+ * o corto con referencia geográfica (ej. "RGH5+5PW" usando Taller Tinkay en Quito).
+ * Precisión aproximada: ~14m × 14m (100% determinista y sin depender de la IP del servidor).
+ */
+export function decodificarPlusCode(
+  codigo: string,
+  referencia: CoordenadaGeo = COORDENADAS_TALLER_TINKAY_DEFECTO
+): CoordenadaGeo | null {
+  const limpio = (codigo || "").trim().toUpperCase();
+  const idxMas = limpio.indexOf("+");
+  if (idxMas < 4 || idxMas > 8 || idxMas % 2 !== 0 || limpio.indexOf("+", idxMas + 1) !== -1) {
+    return null;
+  }
+
+  const antes = limpio.slice(0, idxMas);
+  const despues = limpio.slice(idxMas + 1);
+  if (despues.length > 5) return null;
+  if (!/^[23456789CFGHJMPQRVWX0]+$/.test(antes)) return null;
+  if (despues && !/^[23456789CFGHJMPQRVWX]+$/.test(despues)) return null;
+
+  if (idxMas === 8) {
+    return decodificarPlusCodeCompleto(limpio);
+  }
+
+  if (antes.includes("0") || !esCoordenadaValida(referencia.lat, referencia.lng)) {
+    return null;
+  }
+
+  const longitudPrefijo = 8 - idxMas;
+  const resolucion = Math.pow(20, 2 - longitudPrefijo / 2);
+  const mediaResolucion = resolucion / 2;
+  const prefijo = codificarPrefijoOlc(referencia.lat, referencia.lng, longitudPrefijo);
+  const base = decodificarPlusCodeCompleto(`${prefijo}${limpio}`);
+  if (!base) return null;
+
+  let { lat, lng } = base;
+  if (referencia.lat + mediaResolucion < lat && lat - resolucion >= -90) {
+    lat -= resolucion;
+  } else if (referencia.lat - mediaResolucion > lat && lat + resolucion <= 90) {
+    lat += resolucion;
+  }
+
+  if (referencia.lng + mediaResolucion < lng) {
+    lng -= resolucion;
+  } else if (referencia.lng - mediaResolucion > lng) {
+    lng += resolucion;
+  }
+
+  lat = Math.round(lat * 1e7) / 1e7;
+  lng = Math.round(lng * 1e7) / 1e7;
+  return esCoordenadaValida(lat, lng) ? { lat, lng } : null;
+}
+
+/**
+ * Extrae un Google Plus Code (ej. "RGH5+5PW" o "67F3RGH5+5PW") desde una URL de Google Maps
+ * (`/maps/place/RGH5%2B5PW+...`) o texto libre.
+ */
+export function extraerPlusCodeDeTextoOUrl(
+  entrada: string
+): { codigo: string; esCompleto: boolean; contexto: string } | null {
+  if (!entrada || typeof entrada !== "string") return null;
+
+  const evaluarTexto = (
+    textoEvaluado: string,
+    contexto: string
+  ): { codigo: string; esCompleto: boolean; contexto: string } | null => {
+    const match = textoEvaluado.match(
+      /(?:^|[\s,(])([23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,4})(?=$|[\s,.)!?;])/
+    );
+    if (!match?.[1]) return null;
+    const codigo = match[1].toUpperCase();
+    const idxMas = codigo.indexOf("+");
+    if (idxMas !== 4 && idxMas !== 6 && idxMas !== 8) return null;
+    return { codigo, esCompleto: idxMas === 8, contexto };
+  };
+
+  // 1. Segmento /maps/place/... (maneja %2B como "+" del Plus Code y "+" como espacio)
+  const matchPlace = entrada.match(/\/maps\/place\/([^/?#]+)/i);
+  if (matchPlace?.[1]) {
+    const segmentoCrudo = matchPlace[1];
+    let decodificadoConEspacios = segmentoCrudo.replace(/\+/g, " ");
+    try {
+      decodificadoConEspacios = decodeURIComponent(decodificadoConEspacios);
+    } catch {
+      // Conservar valor
+    }
+    const enPlace = evaluarTexto(decodificadoConEspacios, decodificadoConEspacios);
+    if (enPlace) return enPlace;
+
+    // Respaldo cuando el cliente ya decodificó %2B a "+" (ej. /maps/place/RGH5+5PW+Funeraria...)
+    const matchPlaceMasLiteral = segmentoCrudo.match(
+      /^([23456789CFGHJMPQRVWX]{4,8})\+([23456789CFGHJMPQRVWX]{2,4})(?:\+|%20|\s|,|$)/
+    );
+    if (matchPlaceMasLiteral?.[1] && matchPlaceMasLiteral?.[2]) {
+      const codigo = `${matchPlaceMasLiteral[1]}+${matchPlaceMasLiteral[2]}`.toUpperCase();
+      const idxMas = codigo.indexOf("+");
+      if (idxMas === 4 || idxMas === 6 || idxMas === 8) {
+        return { codigo, esCompleto: idxMas === 8, contexto: decodificadoConEspacios };
+      }
+    }
+  }
+
+  // 2. Parámetros de búsqueda (?q=RGH5%2B5PW+Quito)
+  const matchQuery = entrada.match(/[?&](?:q|query)=([^&#]+)/i);
+  if (matchQuery?.[1]) {
+    let qDec = matchQuery[1].replace(/\+/g, " ");
+    try {
+      qDec = decodeURIComponent(qDec);
+    } catch {
+      // Conservar valor
+    }
+    const enQuery = evaluarTexto(qDec, qDec);
+    if (enQuery) return enQuery;
+  }
+
+  // 3. Texto plano (fuera de URLs crudas sin Plus Code)
+  if (!/^https?:\/\//i.test(entrada.trim())) {
+    return evaluarTexto(entrada.trim(), entrada.trim());
+  }
+
+  return null;
+}
+
+export function limpiarPlusCodeDeNombreLugar(texto?: string): string | undefined {
+  if (!texto) return undefined;
+  const limpio = texto
+    .replace(
+      /^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,4}(?:\s*[,·-]\s*|\s+)/i,
+      ""
+    )
+    .trim();
+  return limpio.length >= 3 ? limpio : texto.trim() || undefined;
+}
+
+function extraerMetaTagHtml(html: string, propiedad: string): string | undefined {
+  const esc = propiedad.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const patron1 = new RegExp(
+    `<meta[^>]+(?:property|name)=["']${esc}["'][^>]+content=["']([^"']+)["']`,
+    "i"
+  );
+  const patron2 = new RegExp(
+    `<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${esc}["']`,
+    "i"
+  );
+  const valor = html.match(patron1)?.[1] ?? html.match(patron2)?.[1];
+  if (!valor) return undefined;
+  return valor
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .trim();
+}
+
 /**
  * Extrae coordenadas (lat, lng) directamente de enlaces de Google Maps, Apple Maps, Waze,
- * OpenStreetMap o texto con coordenadas decimales.
+ * OpenStreetMap, Plus Codes (ej. RGH5+5PW) o texto con coordenadas decimales.
  * Prioriza el pin exacto (!3d...!4d...) sobre el centro de cámara (@lat,lng).
  */
-export function extraerCoordenadasDeTextoOUrl(entrada: string): CoordenadaGeo | null {
+export function extraerCoordenadasDeTextoOUrl(
+  entrada: string,
+  referencia: CoordenadaGeo = COORDENADAS_TALLER_TINKAY_DEFECTO
+): CoordenadaGeo | null {
   if (!entrada || typeof entrada !== "string") return null;
   let texto = entrada.trim();
   try {
@@ -2409,6 +2652,18 @@ export function extraerCoordenadasDeTextoOUrl(entrada: string): CoordenadaGeo | 
     if (esCoordenadaValida(lat, lng)) return { lat, lng };
   }
 
+  // 8. Google Plus Code en URL (/maps/place/RGH5%2B5PW+...) o texto ("RGH5+5PW Quito")
+  const plusCode = extraerPlusCodeDeTextoOUrl(entrada);
+  if (plusCode) {
+    if (plusCode.esCompleto) {
+      const dec = decodificarPlusCode(plusCode.codigo);
+      if (dec) return dec;
+    } else if (!textoIndicaCiudadFueraDePichincha(plusCode.contexto)) {
+      const dec = decodificarPlusCode(plusCode.codigo, referencia);
+      if (dec) return dec;
+    }
+  }
+
   return null;
 }
 
@@ -2425,7 +2680,7 @@ export function extraerNombreLugarDeUrlMapa(urlOTexto: string): string | undefin
   } catch {
     // Conservar valor
   }
-  const limpio = decodificado.trim();
+  const limpio = limpiarPlusCodeDeNombreLugar(decodificado.trim()) || "";
   if (!limpio || limpio.length < 3) return undefined;
   // Descartar si son únicamente coordenadas DMS o decimales (ej. "-0.245,-78.518" o "0°14'42.0\"S")
   if (/^[-+\d.,\s°'"NSEW]+$/i.test(limpio)) return undefined;
@@ -2435,11 +2690,15 @@ export function extraerNombreLugarDeUrlMapa(urlOTexto: string): string | undefin
 
 /**
  * Resuelve en servidor enlaces acortados de Google Maps / Waze / Apple Maps siguiendo redirecciones HTTP.
+ * Evita tomar las coordenadas de geolocalización por IP del servidor (ej. Vercel `iad1` en Virginia, EE. UU.)
+ * cuando Google Maps devuelve su shell genérico SPA sin resolver el lugar en SSR.
  */
 export async function resolverEnlaceMapaACoordenadas(
-  entrada: string
+  entrada: string,
+  opciones?: { referencia?: CoordenadaGeo }
 ): Promise<{ coordenadas: CoordenadaGeo | null; urlExpandida?: string; nombreLugar?: string }> {
-  const directo = extraerCoordenadasDeTextoOUrl(entrada);
+  const referencia = opciones?.referencia ?? COORDENADAS_TALLER_TINKAY_DEFECTO;
+  const directo = extraerCoordenadasDeTextoOUrl(entrada, referencia);
   if (directo) {
     return {
       coordenadas: directo,
@@ -2466,7 +2725,7 @@ export async function resolverEnlaceMapaACoordenadas(
 
     const urlFinal = respuesta.url || urlDetectada;
     const pistaUrl = extraerNombreLugarDeUrlMapa(urlFinal);
-    const desdeUrlFinal = extraerCoordenadasDeTextoOUrl(urlFinal);
+    const desdeUrlFinal = extraerCoordenadasDeTextoOUrl(urlFinal, referencia);
     if (desdeUrlFinal) {
       return {
         coordenadas: desdeUrlFinal,
@@ -2476,34 +2735,20 @@ export async function resolverEnlaceMapaACoordenadas(
     }
 
     const html = await respuesta.text();
-    const matchOgTitle = html.match(
-      /<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i
-    );
-    const tituloOg = matchOgTitle?.[1]?.trim();
+    const tituloOg = extraerMetaTagHtml(html, "og:title");
+    const descOg = extraerMetaTagHtml(html, "og:description");
+    const imagenOg = extraerMetaTagHtml(html, "og:image") || "";
     const pistaLugar =
       pistaUrl ||
       (tituloOg &&
       !/^google\s*maps$/i.test(tituloOg) &&
       !/^[-+\d.,\s°'"NSEW]+$/i.test(tituloOg)
-        ? tituloOg.replace(/\s*[-·|]\s*Google Maps.*$/i, "").trim()
+        ? limpiarPlusCodeDeNombreLugar(
+            tituloOg.replace(/\s*[-·|]\s*Google Maps.*$/i, "").trim()
+          )
         : undefined);
 
-    // 1. Prioridad máxima en HTML: meta og:image / staticmap de Google Maps (center=lat%2Clng)
-    const matchCenter = html.match(/center=(-?\d{1,2}\.\d{4,})(?:%2C|,)(-?\d{1,3}\.\d{4,})/i);
-    if (matchCenter) {
-      const lat = Number(matchCenter[1]);
-      const lng = Number(matchCenter[2]);
-      if (esCoordenadaValida(lat, lng)) {
-        return {
-          coordenadas: { lat, lng },
-          urlExpandida: urlFinal,
-          nombreLugar: pistaLugar,
-        };
-      }
-    }
-
-    // 2. Patrones explícitos de Google Maps en HTML (!3dLAT!4dLNG o @LAT,LNG) — evitar regex genérico
-    //    que en el JS interno de Google Maps captura [escala, lng, lat] como [73.2452,-78.4957] (Ártico).
+    // 1. Patrón explícito de pin exacto en HTML (!3dLAT!4dLNG) — nunca es geolocalización por IP
     const match3d4d = html.match(/!3d(-?\d{1,2}\.\d{4,})!4d(-?\d{1,3}\.\d{4,})/);
     if (match3d4d) {
       const lat = Number(match3d4d[1]);
@@ -2517,11 +2762,63 @@ export async function resolverEnlaceMapaACoordenadas(
       }
     }
 
+    // 2. Plus Code presente en los metadatos del lugar (og:title / og:description)
+    const metaTexto = [tituloOg, descOg].filter(Boolean).join(" ");
+    if (metaTexto) {
+      const desdeMeta = extraerCoordenadasDeTextoOUrl(metaTexto, referencia);
+      if (desdeMeta) {
+        return {
+          coordenadas: desdeMeta,
+          urlExpandida: urlFinal,
+          nombreLugar: pistaLugar,
+        };
+      }
+    }
+
+    // Detectar shell genérico SPA de Google Maps (cuando no resuelve el lugar en SSR,
+    // `staticmap?center=` contiene la geolocalización IP del servidor Vercel en Virginia, EE. UU.)
+    const esShellGenericoGoogleMaps =
+      (!tituloOg || /^google\s*maps$/i.test(tituloOg)) &&
+      (!descOg ||
+        /find local businesses|encuentra negocios locales|view maps and get driving/i.test(
+          descOg
+        ));
+    const staticMapTieneMarcador = /[?&]markers=/i.test(imagenOg);
+    const pistaIndicaPichincha = Boolean(
+      pistaLugar && textoIndicaContextoPichinchaOQuito(pistaLugar)
+    );
+
+    const esCoordenadaSospechosaDeIpServidor = (coord: CoordenadaGeo): boolean => {
+      if (esShellGenericoGoogleMaps && !staticMapTieneMarcador) {
+        return true;
+      }
+      if (pistaIndicaPichincha && distanciaHaversineKm(referencia, coord) > 300) {
+        return true;
+      }
+      return false;
+    };
+
+    // 3. Meta og:image / staticmap de Google Maps (center=lat%2Clng) — solo si NO es shell IP genérico
+    const matchCenter = (imagenOg || html).match(
+      /center=(-?\d{1,2}\.\d{4,})(?:%2C|,)(-?\d{1,3}\.\d{4,})/i
+    );
+    if (matchCenter) {
+      const lat = Number(matchCenter[1]);
+      const lng = Number(matchCenter[2]);
+      if (esCoordenadaValida(lat, lng) && !esCoordenadaSospechosaDeIpServidor({ lat, lng })) {
+        return {
+          coordenadas: { lat, lng },
+          urlExpandida: urlFinal,
+          nombreLugar: pistaLugar,
+        };
+      }
+    }
+
     const matchArroba = html.match(/@(-?\d{1,2}\.\d{4,}),(-?\d{1,3}\.\d{4,})/);
     if (matchArroba) {
       const lat = Number(matchArroba[1]);
       const lng = Number(matchArroba[2]);
-      if (esCoordenadaValida(lat, lng)) {
+      if (esCoordenadaValida(lat, lng) && !esCoordenadaSospechosaDeIpServidor({ lat, lng })) {
         return {
           coordenadas: { lat, lng },
           urlExpandida: urlFinal,
@@ -2605,8 +2902,9 @@ export async function calcularRutaVialOsrm(
 export async function buscarDireccionesPichincha(
   consulta: string
 ): Promise<SugerenciaDireccionMapa[]> {
-  const q = (consulta || "").trim();
-  if (q.length < 3) return [];
+  const qLimpia = limpiarPlusCodeDeNombreLugar((consulta || "").trim()) || (consulta || "").trim();
+  const q = qLimpia.trim();
+  if (q.length < 3 || /^https?:\/\//i.test(q)) return [];
 
   const terminoConContexto = /quito|pichincha|ecuador|cumbay|tumbaco|sangolqu|conocoto|calder/i.test(
     q
@@ -2658,6 +2956,41 @@ export async function buscarDireccionesPichincha(
   } catch {
     return [];
   }
+}
+
+/**
+ * Geocodifica progresivamente un texto de lugar o dirección (útil cuando Google Maps
+ * devuelve una cadena larga en `/maps/place/...` sin coordenadas explícitas ni Plus Code).
+ */
+export async function buscarMejorDireccionPichinchaConRespaldo(
+  consulta: string
+): Promise<SugerenciaDireccionMapa | null> {
+  const base = limpiarPlusCodeDeNombreLugar((consulta || "").trim()) || (consulta || "").trim();
+  if (!base || base.length < 3 || /^https?:\/\//i.test(base)) return null;
+
+  const segmentos = base
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 3);
+
+  const candidatos: string[] = [base];
+  if (segmentos.length >= 2) {
+    candidatos.push(`${segmentos[0]}, Quito, Ecuador`);
+    candidatos.push(`${segmentos[1]}, Quito, Ecuador`);
+    if (segmentos.length >= 3) {
+      candidatos.push(`${segmentos[0]}, ${segmentos[2]}, Quito, Ecuador`);
+    }
+  }
+
+  const vistos = new Set<string>();
+  for (const candidato of candidatos) {
+    const clave = candidato.toLowerCase();
+    if (vistos.has(clave)) continue;
+    vistos.add(clave);
+    const res = await buscarDireccionesPichincha(candidato);
+    if (res[0]) return res[0];
+  }
+  return null;
 }
 
 /**

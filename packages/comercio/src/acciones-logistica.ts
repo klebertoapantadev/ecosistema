@@ -13,6 +13,7 @@ import type { ComprobanteTransferenciaSubido } from "./configuracion-tienda-chec
 import type { SeleccionPersonalizacionFloral } from "./utils/personalizacionFloral";
 import {
   buscarDireccionesPichincha,
+  buscarMejorDireccionPichinchaConRespaldo,
   calcularRutaVialOsrm,
   cotizarEnvioDomicilio,
   crearConfiguracionLogisticaPorDefecto,
@@ -591,20 +592,32 @@ export async function resolverEnlaceMapaAction(enlace: string): Promise<{
     return { ok: false, error: "Ingresa un enlace de Google Maps, Apple Maps o Waze" };
   }
 
-  const { coordenadas, urlExpandida } = await resolverEnlaceMapaACoordenadas(limpio);
-  if (!coordenadas) {
+  const { coordenadas, urlExpandida, nombreLugar } = await resolverEnlaceMapaACoordenadas(limpio);
+  if (coordenadas) {
     return {
-      ok: false,
-      error:
-        "No se pudieron extraer coordenadas exactas del enlace. Prueba compartiendo el pin desde Google Maps/Waze o selecciona el punto en el mapa.",
+      ok: true,
+      lat: coordenadas.lat,
+      lng: coordenadas.lng,
+      urlExpandida,
     };
   }
 
+  if (nombreLugar) {
+    const sugerencia = await buscarMejorDireccionPichinchaConRespaldo(nombreLugar);
+    if (sugerencia) {
+      return {
+        ok: true,
+        lat: sugerencia.lat,
+        lng: sugerencia.lng,
+        urlExpandida,
+      };
+    }
+  }
+
   return {
-    ok: true,
-    lat: coordenadas.lat,
-    lng: coordenadas.lng,
-    urlExpandida,
+    ok: false,
+    error:
+      "No se pudieron extraer coordenadas exactas del enlace. Prueba compartiendo el pin desde Google Maps/Waze o selecciona el punto en el mapa.",
   };
 }
 
@@ -744,19 +757,21 @@ export async function cotizarEnvioDesdeEntradaAction(
       };
     }
 
-    const resuelto = await resolverEnlaceMapaACoordenadas(texto);
+    const resuelto = await resolverEnlaceMapaACoordenadas(texto, {
+      referencia: { lat: config.origenLat, lng: config.origenLng },
+    });
     if (resuelto.coordenadas) {
       lat = resuelto.coordenadas.lat;
       lng = resuelto.coordenadas.lng;
       nombreLugarPista = resuelto.nombreLugar;
     } else {
-      const sugerencias = await buscarDireccionesPichincha(texto);
-      const primera = sugerencias[0];
+      const consultaGeo = resuelto.nombreLugar || texto;
+      const primera = await buscarMejorDireccionPichinchaConRespaldo(consultaGeo);
       if (primera) {
         lat = primera.lat;
         lng = primera.lng;
         direccionDetectada = primera.direccionCompleta;
-        nombreLugarPista = primera.nombreCorto;
+        nombreLugarPista = resuelto.nombreLugar || primera.nombreCorto;
       }
     }
   }
