@@ -564,7 +564,11 @@ export function extraerProductoYPrecioDeTexto(
   );
   if (matchAntesPrecio?.[1]) {
     const prod = matchAntesPrecio[1]
-      .replace(/^(?:le confirmo que el|el arreglo|el modelo|el producto)\s+/i, "")
+      .replace(
+        /^(?:muy\s+bien[,!.\s]+|excelente[,!.\s]+|perfecto[,!.\s]+|genial[,!.\s]+)?(?:ha\s+seleccionado|has\s+seleccionado|seleccion[oó]|eligi[oó]|confirmamos|le\s+confirmo\s+que)\s+(?:el|la|un|una)?\s*/i,
+        ""
+      )
+      .replace(/^(?:el arreglo|el modelo|el producto)\s+/i, "")
       .replace(/\s+(?:que mostr[oó]|est[aá] en nuestro cat[aá]logo.*)$/i, "")
       .replace(/[,:\-–\s]+$/, "")
       .trim();

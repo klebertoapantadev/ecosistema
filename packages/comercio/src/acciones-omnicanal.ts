@@ -3818,43 +3818,79 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             const totalAct = calcularTotalDatosVenta(datosVentaActualesWa);
             if (totalAct > 0) {
               try {
-                const { crearPedidoPendienteChatMcpAction } = await import("./acciones-plux");
                 const dominioPago =
                   negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda;
                 const conceptoPago =
                   datosVentaActualesWa.producto ||
                   productoYaIdentificadoWa ||
                   "Pedido Floral Tinkay";
-                const resLink = await crearPedidoPendienteChatMcpAction({
-                  negocio,
-                  chatId: String(rec.conversacionId),
-                  concepto: conceptoPago,
-                  montoTotalUsd: totalAct,
-                  costoEnvioUsd:
-                    datosVentaActualesWa.costoEnvio != null
-                      ? Number(datosVentaActualesWa.costoEnvio)
-                      : undefined,
-                  metodoPago: "tarjeta",
-                  clienteNombre:
-                    datosVentaActualesWa.nombreCliente || nombreCorto || undefined,
-                  clienteTelefono: tel || undefined,
-                  fechaEntrega: datosVentaActualesWa.fechaEntrega || undefined,
-                  franjaHora: datosVentaActualesWa.franjaHora || undefined,
-                  direccionEntrega:
-                    [
-                      datosVentaActualesWa.sector,
-                      datosVentaActualesWa.direccionReferencia,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ") || undefined,
-                  originUrl: dominioPago,
-                });
-                if (resLink.ok && resLink.urlPedidoYPago) {
+                const direccionEntregaPago =
+                  [
+                    datosVentaActualesWa.sector,
+                    datosVentaActualesWa.direccionReferencia,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ") || null;
+
+                let urlPagoGenerada: string | null = null;
+                let codigoLinkGenerado: string | null = null;
+
+                // Vía principal: RPC transaccional SECURITY DEFINER en `comun_comercio` (no requiere service_role)
+                const { data: resLinkRpc } = await esquemaComercio.rpc(
+                  "com_fn_omnicanal_crear_link_pago_webhook",
+                  {
+                    p_token: entrada.token,
+                    p_conversacion_id: rec.conversacionId,
+                    p_monto_total: totalAct,
+                    p_concepto: conceptoPago,
+                    p_costo_envio:
+                      datosVentaActualesWa.costoEnvio != null
+                        ? Number(datosVentaActualesWa.costoEnvio)
+                        : 0,
+                    p_cliente_nombre:
+                      datosVentaActualesWa.nombreCliente || nombreCorto || "Cliente WhatsApp",
+                    p_cliente_telefono: tel || "",
+                    p_fecha_entrega: datosVentaActualesWa.fechaEntrega || null,
+                    p_franja_hora: datosVentaActualesWa.franjaHora || null,
+                    p_direccion_entrega: direccionEntregaPago,
+                  }
+                );
+
+                if (resLinkRpc?.ok && resLinkRpc?.tokenAprobacion) {
+                  urlPagoGenerada = `${dominioPago}/pagar/${String(resLinkRpc.tokenAprobacion)}`;
+                  codigoLinkGenerado = resLinkRpc.codigo ? String(resLinkRpc.codigo) : null;
+                } else {
+                  // Respaldo secundario si hubiera service_role configurado
+                  const { crearPedidoPendienteChatMcpAction } = await import("./acciones-plux");
+                  const resLink = await crearPedidoPendienteChatMcpAction({
+                    negocio,
+                    chatId: String(rec.conversacionId),
+                    concepto: conceptoPago,
+                    montoTotalUsd: totalAct,
+                    costoEnvioUsd:
+                      datosVentaActualesWa.costoEnvio != null
+                        ? Number(datosVentaActualesWa.costoEnvio)
+                        : undefined,
+                    metodoPago: "tarjeta",
+                    clienteNombre:
+                      datosVentaActualesWa.nombreCliente || nombreCorto || undefined,
+                    clienteTelefono: tel || undefined,
+                    fechaEntrega: datosVentaActualesWa.fechaEntrega || undefined,
+                    franjaHora: datosVentaActualesWa.franjaHora || undefined,
+                    direccionEntrega: direccionEntregaPago || undefined,
+                    originUrl: dominioPago,
+                  });
+                  if (resLink.ok && resLink.urlPedidoYPago) {
+                    urlPagoGenerada = resLink.urlPedidoYPago;
+                    codigoLinkGenerado = resLink.codigoPedido;
+                  }
+                }
+
+                if (urlPagoGenerada) {
+                  const refCodigo = codigoLinkGenerado ? ` · Ref. ${codigoLinkGenerado}` : "";
                   const msgLinkTarjeta = `💳 ¡Con gusto! Aquí tiene su enlace seguro para pagar con tarjeta de crédito/débito por *$${totalAct.toFixed(
                     2
-                  )} USD* (${conceptoPago}):\n\n${
-                    resLink.urlPedidoYPago
-                  }\n\nApenas se confirme el pago avanzamos con los detalles de su dedicatoria y preparación. 🌿`;
+                  )} USD* (${conceptoPago}${refCodigo}):\n\n${urlPagoGenerada}\n\nApenas se confirme el pago avanzamos con los detalles de su dedicatoria y preparación. 🌿`;
                   const enviado = await despacharRespuestaRapidaSistemaWa(msgLinkTarjeta);
                   if (enviado) {
                     return { ok: true, status: 200, accion: "RESPUESTA_RAPIDA_LINK_TARJETA" };

@@ -2560,3 +2560,211 @@ $$;
 
 revoke execute on function comun_comercio.com_fn_omnicanal_reanudar_ia_con_resumen(text, uuid, text, text, boolean, text) from public;
 grant execute on function comun_comercio.com_fn_omnicanal_reanudar_ia_con_resumen(text, uuid, text, text, boolean, text) to authenticated, service_role;
+
+-- ============================================================================
+-- 7. RPC segura para generar link de pago (`/pagar/{token}`) desde webhook WA
+--    cuando el cliente presiona "Tarjeta Crédito" y ya existe valor del producto
+-- ============================================================================
+
+create or replace function comun_comercio.com_fn_omnicanal_crear_link_pago_webhook(
+  p_token text,
+  p_conversacion_id uuid,
+  p_monto_total numeric,
+  p_concepto text default 'Pedido floral Tinkay',
+  p_costo_envio numeric default 0,
+  p_cliente_nombre text default 'Cliente WhatsApp',
+  p_cliente_telefono text default '',
+  p_fecha_entrega text default null,
+  p_franja_hora text default null,
+  p_direccion_entrega text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_token_wh text := btrim(coalesce(p_token, ''));
+  v_aria comun_configuracion.cfg_aria;
+  v_negocio text;
+  v_total numeric(12,2);
+  v_flete numeric(12,2);
+  v_base0_centavos integer;
+  v_concepto text;
+  v_cliente_nombre text;
+  v_cliente_tel text;
+  v_prefijo text;
+  v_token_pago text;
+  v_prf_id uuid;
+  v_prf_secuencial bigint;
+  v_codigo text;
+  v_comprador jsonb;
+  v_detalle jsonb;
+begin
+  select * into v_aria
+  from comun_configuracion.cfg_aria a
+  where a.ari_eliminado_en is null
+    and btrim(coalesce(a.ari_detalle_aria->>'ycloud_webhook_token', '')) = v_token_wh
+  limit 1;
+
+  if v_aria.ari_id is null then
+    return jsonb_build_object('ok', false, 'error', 'Token de webhook inválido.');
+  end if;
+
+  v_negocio := comun_comercio.com_fn_omnicanal_negocio_canonico(v_aria.ari_negocio);
+  v_total := round(coalesce(p_monto_total, 0)::numeric, 2);
+  v_flete := greatest(0, round(coalesce(p_costo_envio, 0)::numeric, 2));
+  if v_total < 0.50 or v_total > 50000 then
+    return jsonb_build_object('ok', false, 'error', 'El monto debe estar entre $0.50 y $50,000.00 USD.');
+  end if;
+
+  v_base0_centavos := round(v_total * 100)::integer;
+  v_concepto := left(coalesce(nullif(btrim(p_concepto), ''), 'Pedido floral personalizado'), 240);
+  v_cliente_nombre := left(coalesce(nullif(btrim(p_cliente_nombre), ''), 'Cliente WhatsApp'), 160);
+  v_cliente_tel := left(coalesce(nullif(btrim(p_cliente_telefono), ''), ''), 40);
+
+  v_prefijo := case v_negocio
+    when 'tinkay' then 'TNK'
+    when 'margaritas' then 'MRG'
+    when 'fastfix' then 'FFH'
+    else 'TRQ'
+  end;
+
+  v_token_pago := replace(gen_random_uuid()::text, '-', '');
+
+  v_comprador := jsonb_build_object(
+    'nombreCompleto', v_cliente_nombre,
+    'nombre', v_cliente_nombre,
+    'identificacion', '9999999999999',
+    'correo', '',
+    'whatsapp', v_cliente_tel,
+    'telefono', v_cliente_tel,
+    'autorizaWhatsapp', true
+  );
+
+  v_detalle := jsonb_build_object(
+    'tipo_origen', 'LINK_PAGO_CHAT',
+    'estado', 'PENDIENTE_PAGO',
+    'concepto', v_concepto,
+    'conversacion_id', p_conversacion_id,
+    'generado_desde', 'BOTON_TARJETA_WHATSAPP',
+    'metodo_pago_preferido', 'tarjeta',
+    'comprador', v_comprador,
+    'entrega', jsonb_strip_nulls(jsonb_build_object(
+      'fecha', nullif(btrim(coalesce(p_fecha_entrega, '')), ''),
+      'franja', nullif(btrim(coalesce(p_franja_hora, '')), ''),
+      'direccion', nullif(btrim(coalesce(p_direccion_entrega, '')), '')
+    )),
+    'subtotal_base_imponible', v_total,
+    'total_iva', 0,
+    'total_flete', v_flete,
+    'total_pagar', v_total,
+    'base_iva_0_centavos', v_base0_centavos,
+    'base_iva_gravada_centavos', 0,
+    'monto_abonado_usd', 0,
+    'saldo_pendiente_usd', v_total,
+    'items', jsonb_build_array(
+      jsonb_build_object(
+        'descripcion', v_concepto,
+        'producto_nombre', v_concepto,
+        'cantidad', 1,
+        'precio_unitario', v_total,
+        'impuesto', 'IVA_0',
+        'total_linea', v_total
+      )
+    )
+  );
+
+  insert into comun_comercio.com_proforma (
+    prf_negocio,
+    prf_cliente_nombre,
+    prf_cliente_contacto,
+    prf_estado,
+    prf_subtotal,
+    prf_descuento,
+    prf_iva,
+    prf_total,
+    prf_token_aprobacion,
+    prf_vigencia_dias,
+    prf_observaciones,
+    prf_detalle_proforma
+  ) values (
+    v_negocio,
+    v_cliente_nombre,
+    v_comprador,
+    'PENDIENTE_PAGO',
+    v_total,
+    0,
+    0,
+    v_total,
+    v_token_pago,
+    7,
+    v_concepto,
+    v_detalle
+  )
+  returning prf_id, prf_secuencial, prf_token_aprobacion
+  into v_prf_id, v_prf_secuencial, v_token_pago;
+
+  v_codigo := v_prefijo || '-LNK-' || lpad(v_prf_secuencial::text, 4, '0');
+
+  update comun_comercio.com_proforma
+     set prf_detalle_proforma = prf_detalle_proforma || jsonb_build_object(
+       'codigo_proforma', v_codigo,
+       'codigo_orden', v_codigo,
+       'grupo_proforma_id', v_prf_id::text
+     ),
+         prf_actualizado_en = now()
+   where prf_id = v_prf_id;
+
+  insert into comun_comercio.com_proforma_item (
+    pfi_negocio,
+    pfi_proforma_id,
+    pfi_es_item_libre,
+    pfi_descripcion,
+    pfi_cantidad,
+    pfi_precio_unitario,
+    pfi_descuento,
+    pfi_impuesto,
+    pfi_total_linea,
+    pfi_detalle_item
+  ) values (
+    v_negocio,
+    v_prf_id,
+    true,
+    v_concepto,
+    1,
+    v_total,
+    0,
+    'IVA_0',
+    v_total,
+    jsonb_build_object('origen', 'LINK_PAGO_CHAT', 'iva_porcentaje', 0)
+  );
+
+  if p_conversacion_id is not null then
+    update comun_agentes.agc_conversacion
+       set cnv_detalle_conversacion = jsonb_set(
+             coalesce(cnv_detalle_conversacion, '{}'::jsonb),
+             '{datos_venta}',
+             coalesce(cnv_detalle_conversacion->'datos_venta', '{}'::jsonb) || jsonb_build_object(
+               'codigoPedido', v_codigo,
+               'estadoCobro', 'PENDIENTE_PAGO'
+             ),
+             true
+           ),
+           cnv_actualizado_en = now()
+     where cnv_id = p_conversacion_id
+       and cnv_negocio = v_negocio;
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'id', v_prf_id,
+    'codigo', v_codigo,
+    'tokenAprobacion', v_token_pago,
+    'total', v_total
+  );
+end;
+$$;
+
+revoke all on function comun_comercio.com_fn_omnicanal_crear_link_pago_webhook(text, uuid, numeric, text, numeric, text, text, text, text, text) from public;
+grant execute on function comun_comercio.com_fn_omnicanal_crear_link_pago_webhook(text, uuid, numeric, text, numeric, text, text, text, text, text) to anon, authenticated, service_role;
