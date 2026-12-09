@@ -9,6 +9,7 @@ import {
   calcularTotalDatosVenta,
   construirHrefRetornoChatCliente,
   construirMensajeProductoCatalogoOmnicanal,
+  construirReglasHorariosYBotonesParaAria,
   describirCalificacionCliente,
   emparejarComprasConConversacion,
   etiquetaCanalMensajeria,
@@ -634,5 +635,47 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     expect(coincideBusquedaOmnicanal("999727844", textos, tels)).toBe(true);
     expect(coincideBusquedaOmnicanal("(099) 972 7844", textos, tels)).toBe(true);
     expect(coincideBusquedaOmnicanal("099 111 2222", textos, tels)).toBe(false);
+  });
+
+  it("genera reglas dinámicas de horario (apertura 09-18h, corte 17:00, excepción condolencias hasta 20:00) y botones sin duplicación", () => {
+    // Ecuador es UTC-5: 10:00 EC = 15:00 UTC
+    const rManana = construirReglasHorariosYBotonesParaAria(
+      new Date("2026-12-09T15:00:00.000Z"),
+      "whatsapp"
+    );
+    expect(rManana).toContain("Hora Ecuador 10:00");
+    expect(rManana).toContain("09:00 - 13:00, 13:00 - 17:00, 17:00 - 20:00");
+    expect(rManana).toContain("BOTONES SIN DUPLICAR TEXTO");
+
+    // 14:30 EC = 19:30 UTC -> NO ofrecer 09:00 - 13:00 para hoy
+    const rTarde = construirReglasHorariosYBotonesParaAria(
+      new Date("2026-12-09T19:30:00.000Z"),
+      "whatsapp"
+    );
+    expect(rTarde).toContain("NO ofrecer 09:00 - 13:00 para hoy");
+    expect(rTarde).toContain("13:00 - 17:00 y 17:00 - 20:00");
+
+    // 18:15 EC = 23:15 UTC -> Corte 17:00 alcanzado, excepción condolencias hasta 20:00
+    const rDespues17 = construirReglasHorariosYBotonesParaAria(
+      new Date("2026-12-09T23:15:00.000Z"),
+      "whatsapp"
+    );
+    expect(rDespues17).toContain("CORTE 17:00 ALCANZADO");
+    expect(rDespues17).toContain("EXCEPCIÓN CONDOLENCIAS");
+
+    // 21:00 EC = 02:00 UTC del día siguiente -> Entregas hoy cerradas
+    const rNoche = construirReglasHorariosYBotonesParaAria(
+      new Date("2026-12-10T02:00:00.000Z"),
+      "whatsapp"
+    );
+    expect(rNoche).toContain("ENTREGAS DE HOY CERRADAS");
+
+    // Modo web compacto dentro de presupuesto seguro
+    const rWeb = construirReglasHorariosYBotonesParaAria(
+      new Date("2026-12-09T23:15:00.000Z"),
+      "web"
+    );
+    expect(rWeb).toContain("CORTE 17:00 ALCANZADO");
+    expect(rWeb.length).toBeLessThan(380);
   });
 });

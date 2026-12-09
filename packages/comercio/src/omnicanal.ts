@@ -317,6 +317,61 @@ export function extraerBotonesInteractivosMensaje(texto: string | null | undefin
   return { textoLimpio, botones };
 }
 
+/**
+ * Construye en tiempo real (zona horaria Ecuador) las reglas de horario de tienda,
+ * corte de pedidos para el mismo día (17:00), excepción de condolencias (hasta 20:00
+ * solo con stock disponible) y formato de botones sin texto duplicado.
+ */
+export function construirReglasHorariosYBotonesParaAria(
+  ahora: Date = new Date(),
+  modo: "whatsapp" | "web" = "whatsapp"
+): string {
+  const partes = new Intl.DateTimeFormat("en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "America/Guayaquil",
+  }).formatToParts(ahora);
+
+  const hRaw = Number(partes.find((p) => p.type === "hour")?.value ?? "0");
+  const mRaw = Number(partes.find((p) => p.type === "minute")?.value ?? "0");
+  const hora = Number.isFinite(hRaw) ? hRaw % 24 : 0;
+  const minuto = Number.isFinite(mRaw) ? mRaw : 0;
+  const horaTexto = `${String(hora).padStart(2, "0")}:${String(minuto).padStart(2, "0")}`;
+
+  let estadoHoy = "";
+  if (hora < 13) {
+    estadoHoy =
+      "Pedidos regulares para HOY disponibles (corte 17:00). Rangos HOY: 09:00 - 13:00, 13:00 - 17:00, 17:00 - 20:00. Condolencias: siempre con stock listo hasta 20:00.";
+  } else if (hora < 17) {
+    estadoHoy =
+      "Pedidos regulares para HOY disponibles hasta las 17:00. Rangos HOY vigentes: 13:00 - 17:00 y 17:00 - 20:00 (NO ofrecer 09:00 - 13:00 para hoy). Condolencias: siempre con stock listo hasta 20:00.";
+  } else if (hora < 20) {
+    estadoHoy =
+      "CORTE 17:00 ALCANZADO: NO recibir pedidos regulares para HOY; ofrecer agendar para mañana (09:00 - 13:00, 13:00 - 17:00, 17:00 - 20:00). EXCEPCIÓN CONDOLENCIAS: sí hay arreglos listos disponibles para entrega HOY hasta las 20:00 (ofrecer solo lo disponible).";
+  } else {
+    estadoHoy =
+      "ENTREGAS DE HOY CERRADAS (incluidas condolencias, límite 20:00). Tienda abre mañana 09:00; agendar para mañana (09:00 - 13:00, 13:00 - 17:00, 17:00 - 20:00).";
+  }
+
+  if (modo === "web") {
+    const estadoCorto =
+      hora < 13
+        ? "HOY normal hasta 17:00 (09:00-13:00, 13:00-17:00, 17:00-20:00). Condolencias hasta 20:00."
+        : hora < 17
+          ? "HOY normal hasta 17:00 (solo 13:00-17:00 y 17:00-20:00; NO 09:00-13:00). Condolencias hasta 20:00."
+          : hora < 20
+            ? "CORTE 17:00 ALCANZADO: NO recibir regulares HOY (agendar mañana). EXCEPCIÓN CONDOLENCIAS: solo stock disponible HOY hasta 20:00."
+            : "ENTREGAS HOY CERRADAS (límite 20:00). Agendar mañana desde 09:00.";
+    return `[HORARIO TINKAY Quito ${horaTexto} | Tienda 09:00-18:00 | Corte mismo día 17:00 | ${estadoCorto}]`;
+  }
+
+  return (
+    `[HORARIO Y CORTE TINKAY (Hora Ecuador ${horaTexto}): La tienda abre de 09:00 a 18:00. Recibimos pedidos regulares para el mismo día solo hasta las 17:00. Excepción: arreglos de condolencias siempre tienen stock listo y se pueden ofrecer solo los disponibles para entrega hasta las 20:00. ${estadoHoy}]\n` +
+    `[BOTONES SIN DUPLICAR TEXTO: Cuando uses [BOTONES: ...], pon el texto exacto de cada opción directamente en el botón (máx. 20 caracteres, ej. "[BOTONES: 09:00 - 13:00 | 13:00 - 17:00 | 17:00 - 20:00]") y NO repitas la lista ("Puede elegir: A)... B)... C)...") en el texto del mensaje.]`
+  );
+}
+
 /** Extrae solo dígitos de un número/texto eliminando +, espacios, guiones y paréntesis. */
 export function normalizarDigitosTelefonoBusqueda(valor: string | null | undefined): string {
   return String(valor ?? "").replace(/\D/g, "");

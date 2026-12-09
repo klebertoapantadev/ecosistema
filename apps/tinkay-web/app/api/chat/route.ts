@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ErrorSinConfiguracionAria, invocarAgentePorNegocio } from "@eco/agentes-ia";
 import {
   construirBloqueAtribucionParaAria,
+  construirReglasHorariosYBotonesParaAria,
   cotizarEnvioDesdeEntradaAction,
   extraerCoordenadasDeTextoOUrl,
   extraerPrimeraUrlDeTexto,
@@ -40,6 +41,7 @@ const PATRON_ENTREGA_INMEDIATA =
 function construirPromptAcotadoParaAria(params: {
   textoCliente: string;
   bloqueEnvio?: string;
+  bloqueHorarios?: string;
   bloqueEntregaInmediata?: string;
   guiaEnlaces?: string;
   bloqueAtribucion?: string;
@@ -60,8 +62,9 @@ function construirPromptAcotadoParaAria(params: {
     resultado = `${resultado.slice(0, limite - 1)}…`;
   }
 
-  // Prioridad 2..4: Adjuntar bloques de contexto solo mientras quepan dentro del límite
+  // Prioridad 2..5: Adjuntar bloques de contexto solo mientras quepan dentro del límite
   const bloquesOpcionales = [
+    params.bloqueHorarios,
     params.bloqueEntregaInmediata,
     params.guiaEnlaces,
     params.bloqueAtribucion,
@@ -327,6 +330,7 @@ export async function POST(req: NextRequest) {
   const promptParaAria = construirPromptAcotadoParaAria({
     textoCliente: textoLimpio,
     bloqueEnvio: bloqueEnvioAria,
+    bloqueHorarios: construirReglasHorariosYBotonesParaAria(new Date(), "web"),
     bloqueEntregaInmediata,
     guiaEnlaces: guiaEnlacesTienda,
     bloqueAtribucion,

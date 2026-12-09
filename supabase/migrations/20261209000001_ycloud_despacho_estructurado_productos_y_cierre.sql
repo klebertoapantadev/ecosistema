@@ -38,10 +38,14 @@ declare
   v_doc_url text := nullif(btrim(coalesce(p_documento_url, '')), '');
   v_doc_nombre text := coalesce(nullif(btrim(coalesce(p_documento_nombre, '')), ''), 'documento.pdf');
   v_texto_limpio text := btrim(coalesce(p_texto, ''));
+  v_texto_sin_botones text;
   v_botones_raw text;
   v_botones_arr jsonb := '[]'::jsonb;
   v_btn_txt text;
   v_btn_idx integer := 0;
+  v_letra_btn text;
+  v_match_label text[];
+  v_label_resuelto text;
   v_imgs_encontradas text[];
   v_partes text[];
   v_total_imgs integer := 0;
@@ -110,25 +114,63 @@ begin
   v_emisor := comun_agentes.agc_fn_normalizar_telefono_e164(v_emisor);
 
   -- 1. Extraer botones interactivos `[BOTONES: Opción 1 | Opción 2 | Opción 3]`
+  --    Si los botones son genéricos ("Rango A", "Opción B") y el texto repite "A) 09:00 - 13:00",
+  --    mueve el texto real al botón y limpia la lista duplicada del mensaje.
   v_botones_raw := substring(v_texto_limpio from '\[\s*BOTONES\s*:\s*([^\]]+)\]');
   if v_botones_raw is not null and btrim(v_botones_raw) <> '' then
+    v_texto_sin_botones := btrim(regexp_replace(v_texto_limpio, '\[\s*BOTONES\s*:\s*[^\]]+\]', '', 'gi'));
+
     for v_btn_txt in
       select btrim(x) from unnest(string_to_array(v_botones_raw, '|')) as x
     loop
       if v_btn_txt <> '' and v_btn_idx < 3 then
         v_btn_idx := v_btn_idx + 1;
+        v_label_resuelto := v_btn_txt;
+
+        v_letra_btn := upper(substring(v_btn_txt from '^(?:[Rr]ango|[Oo]pci[oó]n)\s*([ABCabc])$'));
+        if v_letra_btn is not null and v_letra_btn <> '' then
+          v_match_label := regexp_match(v_texto_sin_botones, '^\s*' || v_letra_btn || '\)\s*([^\r\n]+)', 'ni');
+          if v_match_label is not null and btrim(coalesce(v_match_label[1], '')) <> '' then
+            v_label_resuelto := btrim(v_match_label[1]);
+          elsif v_btn_txt ~* '^rango\s*[abc]$' then
+            v_label_resuelto := case v_letra_btn
+              when 'A' then '09:00 - 13:00'
+              when 'B' then '13:00 - 17:00'
+              when 'C' then '17:00 - 20:00'
+              else v_btn_txt
+            end;
+          end if;
+        end if;
+
         v_botones_arr := v_botones_arr || jsonb_build_array(
           jsonb_build_object(
             'type', 'reply',
             'reply', jsonb_build_object(
               'id', 'btn_' || v_btn_idx::text,
-              'title', left(v_btn_txt, 20)
+              'title', left(v_label_resuelto, 20)
             )
           )
         );
       end if;
     end loop;
-    v_texto_limpio := btrim(regexp_replace(v_texto_limpio, '\[\s*BOTONES\s*:\s*[^\]]+\]', '', 'gi'));
+
+    if jsonb_array_length(v_botones_arr) > 0 and v_texto_sin_botones ~* '(^|\n)\s*[A-C]\)\s*[^\r\n]+' then
+      v_texto_sin_botones := regexp_replace(
+        v_texto_sin_botones,
+        '^\s*(?:puede\s+elegir|opciones(?:\s+disponibles)?|elija\s+una\s+opci[oó]n)\s*:?\s*\r?\n?',
+        '',
+        'gni'
+      );
+      v_texto_sin_botones := regexp_replace(
+        v_texto_sin_botones,
+        '^\s*[A-C]\)\s*[^\r\n]*\r?\n?',
+        '',
+        'gni'
+      );
+      v_texto_sin_botones := btrim(regexp_replace(v_texto_sin_botones, '(\r?\n){3,}', E'\n\n', 'g'));
+    end if;
+
+    v_texto_limpio := v_texto_sin_botones;
   end if;
 
   perform pg_catalog.set_config('statement_timeout', '55000', true);

@@ -3,6 +3,8 @@
 import {
   ETIQUETAS_OMNICANAL_POR_DEFECTO,
   RESPUESTAS_RAPIDAS_POR_DEFECTO,
+  anexarParametroRefUrl,
+  construirReglasHorariosYBotonesParaAria,
   esPedidoUsuarioRegistrado,
   extraerCodigoRefWebDeTexto,
   formatearTelefonoEstandarOmnicanal,
@@ -3399,8 +3401,10 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
 
     const dominioWebPublico =
       negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda;
+    const reglasHorarioBotonesWa = construirReglasHorariosYBotonesParaAria(new Date(), "whatsapp");
     const promptCompleto =
       `${encabezadoUsuario}${bloqueSaludoInicial}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
+      `${reglasHorarioBotonesWa}\n` +
       `[ENLACES DIRECTOS E-COMMERCE TINKAY: Búsqueda filtrada ${dominioWebPublico}/?buscar={palabras_clave_con_mas}${sufijoWref ? `&wref=${encodeURIComponent(wrefActual || "")}` : ""} (el buscador usa lógica OR: prioriza arreglos que coincidan con todas las palabras clave y luego muestra los de cualquiera), Categorías ${dominioWebPublico}/categoria/{slug}${sufijoWref}, Entrega Inmediata ${dominioWebPublico}/categoria/entrega-inmediata${sufijoWref}, Producto ${dominioWebPublico}/producto/{slug}${sufijoWref}]\n` +
       `[FORMATO OBLIGATORIO AL MOSTRAR OPCIONES DE PRODUCTOS EN WHATSAPP: 1) Escribe primero una breve línea introductoria (ej. "Le muestro algunas opciones con girasoles que tenemos disponibles:"). 2) Muestra NUNCA MÁS DE 3 PRODUCTOS, SIN numerar ("1.", "2.", "3."). Para cada producto escribe exactamente ![Nombre](url_foto) seguido en la siguiente línea de su texto descriptivo breve y precio únicamente (ej. "Bouquet de Girasoles con flores blancas y follaje natural, $25.00."). NO menciones "con entrega incluida" ni "entrega a domicilio" en las opciones de productos (solo indica "entrega en 1 a 2 horas" si es un Arreglo Listo de entrega inmediata). 3) Cierra SIEMPRE con un párrafo final separado invitando a ver más opciones en la web combinando TODAS las palabras clave relevantes que mencionó el cliente separadas con "+" (flor + ocasión/estilo). Por ejemplo, si pidió "girasoles para aniversario", usa: "Puede ver más opciones aquí: ${dominioWebPublico}/?buscar=girasoles+aniversario".]` +
       bloqueInmediata +
