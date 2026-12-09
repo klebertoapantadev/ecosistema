@@ -6846,14 +6846,65 @@ export function ConsolaConfirmacionEntregas({
                         ? UBICACION_FIJA_EXEQUIALES
                         : entregaEditando.ubicacionNombre || UBICACION_FIJA_EXEQUIALES}
                     </div>
-                    <div>
-                      <strong style={{ color: "#1F1C19" }}>Fecha y Hora de Entrega:</strong>{" "}
-                      {obtenerFechaHoraLocalEcuadorInput(entregaEditando.fechaServicio).replace(
-                        "T",
-                        " "
-                      )}{" "}
-                      (GMT -05:00)
-                    </div>
+                    {(() => {
+                      const fechaHoraLocalEc = obtenerFechaHoraLocalEcuadorInput(
+                        entregaEditando.fechaServicio
+                      );
+                      const fechaEntregaYmd = fechaHoraLocalEc.slice(0, 10);
+                      const horaEntregaHm = fechaHoraLocalEc.slice(11, 16) || "09:00";
+                      return (
+                        <div
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            alignItems: "center",
+                            gap: "8px",
+                            marginTop: "2px",
+                          }}
+                        >
+                          <span>
+                            <strong style={{ color: "#1F1C19" }}>Fecha de Entrega:</strong>{" "}
+                            {fechaEntregaYmd} (GMT -05:00)
+                          </span>
+                          <label
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "6px",
+                              color: "#1F1C19",
+                              fontWeight: 700,
+                            }}
+                          >
+                            <span>Hora de Entrega:</span>
+                            <input
+                              type="time"
+                              value={horaEntregaHm}
+                              aria-label="Hora de entrega"
+                              onChange={(ev) => {
+                                const nuevaHora = ev.target.value;
+                                if (!/^\d{2}:\d{2}$/.test(nuevaHora)) return;
+                                const nuevaIso = construirIsoFechaEcuador(
+                                  fechaEntregaYmd,
+                                  nuevaHora
+                                );
+                                setEntregaEditando((prev) =>
+                                  prev ? { ...prev, fechaServicio: nuevaIso } : null
+                                );
+                              }}
+                              style={{
+                                padding: "4px 8px",
+                                borderRadius: "7px",
+                                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                background: "var(--cf-ffffff, #FFFFFF)",
+                                color: "#1F1C19",
+                                fontSize: "0.82rem",
+                                fontWeight: 700,
+                              }}
+                            />
+                          </label>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </>
               );
