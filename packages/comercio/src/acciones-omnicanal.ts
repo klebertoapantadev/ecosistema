@@ -3546,33 +3546,20 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
 
           if (supera10Km && rec.conversacionId) {
             const textoAlertaKm = `⚠️ Alerta logística (>10 km): dirección del cliente a ${c.distanciaVialKm.toFixed(1)} km (${dirRef}). Requiere revisión de un asesor humano.`;
-            try {
-              const { crearClienteAdmin } = await import("@eco/supabase/servidor");
-              const adminKm: any = crearClienteAdmin();
-              if (adminKm) {
-                await adminKm
-                  .schema("comun_agentes")
-                  .from("agc_mensaje")
-                  .insert({
-                    msg_negocio: negocio,
-                    msg_conversacion_id: rec.conversacionId,
-                    msg_origen: "NOTA_INTERNA",
-                    msg_autor_nombre: "Alerta Logística (>10 km)",
-                    msg_contenido: textoAlertaKm,
-                    msg_tipo_contenido: "TEXTO",
-                    msg_estado_entrega: "ENTREGADO",
-                    msg_detalle_mensaje: {
-                      tipo_nota: "ALERTA_ENTREGA_LEJANA_10KM",
-                      distancia_vial_km: c.distanciaVialKm,
-                      direccion: dirRef,
-                      enlace_mapa: linkGuardar,
-                    },
-                  })
-                  .catch(() => {});
-              }
-            } catch {
-              // Continuar sin bloquear webhook
-            }
+            await esquemaComercio
+              .rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+                p_token: entrada.token,
+                p_conversacion_id: rec.conversacionId,
+                p_autor: "Alerta Logística (>10 km)",
+                p_contenido: textoAlertaKm,
+                p_detalle: {
+                  tipo_nota: "ALERTA_ENTREGA_LEJANA_10KM",
+                  distancia_vial_km: c.distanciaVialKm,
+                  direccion: dirRef,
+                  enlace_mapa: linkGuardar,
+                },
+              })
+              .catch(() => {});
 
             await emitirBroadcastServidorOmnicanal(
               supabase,
@@ -3711,56 +3698,27 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
 
     if (rec.conversacionId) {
       try {
-        const { crearClienteAdmin } = await import("@eco/supabase/servidor");
-        const adminCnt: any = crearClienteAdmin();
-        if (adminCnt) {
-          const [{ data: historialActivo }, { data: filaConvAct }] = await Promise.all([
-            adminCnt
-              .schema("comun_agentes")
-              .from("agc_mensaje")
-              .select("msg_id, msg_origen, msg_contenido, msg_detalle_mensaje")
-              .eq("msg_conversacion_id", rec.conversacionId)
-              .is("msg_eliminado_en", null)
-              .in("msg_origen", ["CLIENTE", "BOT_ARIA", "ASESORA_HUMANA"])
-              .order("msg_creado_en", { ascending: true })
-              .limit(60),
-            adminCnt
-              .schema("comun_agentes")
-              .from("agc_conversacion")
-              .select("cnv_detalle_conversacion")
-              .eq("cnv_id", rec.conversacionId)
-              .maybeSingle(),
-          ]);
+        const { data: ctxRpc } = await esquemaComercio.rpc(
+          "com_fn_omnicanal_obtener_contexto_webhook_whatsapp",
+          {
+            p_token: entrada.token,
+            p_conversacion_id: rec.conversacionId,
+          }
+        );
 
-          const detConvAct =
-            filaConvAct?.cnv_detalle_conversacion &&
-            typeof filaConvAct.cnv_detalle_conversacion === "object"
-              ? (filaConvAct.cnv_detalle_conversacion as Record<string, any>)
-              : {};
-          if (detConvAct.datos_venta && typeof detConvAct.datos_venta === "object") {
+        if (ctxRpc?.ok) {
+          if (ctxRpc.datosVenta && typeof ctxRpc.datosVenta === "object") {
             datosVentaActualesWa = {
-              ...(detConvAct.datos_venta as DatosVentaConversacion),
+              ...(ctxRpc.datosVenta as DatosVentaConversacion),
               ...datosVentaActualesWa,
             };
           }
-          const ctxRean = detConvAct.contexto_reanudacion_ia;
+          const ctxRean = ctxRpc.contextoReanudacionIa;
           if (ctxRean && typeof ctxRean === "object" && ctxRean.contexto && !ctxRean.consumido) {
             bloqueReanudacionIaWa = `\n${String(ctxRean.contexto)}`;
-            // Marcar como consumido tras inyectarlo en la primera respuesta post-reanudación
-            await adminCnt
-              .schema("comun_agentes")
-              .from("agc_conversacion")
-              .update({
-                cnv_detalle_conversacion: {
-                  ...detConvAct,
-                  contexto_reanudacion_ia: { ...ctxRean, consumido: true },
-                },
-              })
-              .eq("cnv_id", rec.conversacionId)
-              .catch(() => {});
           }
 
-          const listaHist = Array.isArray(historialActivo) ? historialActivo : [];
+          const listaHist = Array.isArray(ctxRpc.mensajes) ? ctxRpc.mensajes : [];
           const listaResp = listaHist.filter(
             (r: any) => r?.msg_origen === "BOT_ARIA" || r?.msg_origen === "ASESORA_HUMANA"
           );
@@ -3930,18 +3888,13 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                 p_parcial: parcialRep,
               })
               .catch(() => {});
-            await adminCnt
-              .schema("comun_agentes")
-              .from("agc_mensaje")
-              .insert({
-                msg_negocio: negocio,
-                msg_conversacion_id: rec.conversacionId,
-                msg_origen: "NOTA_INTERNA",
-                msg_autor_nombre: "Alerta Atención Humana",
-                msg_contenido: `🔁 ${motivoRep} (IA silenciada para no responder 2 veces la misma pregunta).`,
-                msg_tipo_contenido: "TEXTO",
-                msg_estado_entrega: "ENTREGADO",
-                msg_detalle_mensaje: {
+            await esquemaComercio
+              .rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+                p_token: entrada.token,
+                p_conversacion_id: rec.conversacionId,
+                p_autor: "Alerta Atención Humana",
+                p_contenido: `🔁 ${motivoRep} (IA silenciada para no responder 2 veces la misma pregunta).`,
+                p_detalle: {
                   tipo_nota: "ALERTA_PREGUNTA_REPETIDA",
                   similitud: chequeoRepeticion.similitud,
                 },
@@ -4004,18 +3957,13 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                 p_parcial: alertaHumanaParcialWa,
               })
               .catch(() => {});
-            await adminCnt
-              .schema("comun_agentes")
-              .from("agc_mensaje")
-              .insert({
-                msg_negocio: negocio,
-                msg_conversacion_id: rec.conversacionId,
-                msg_origen: "NOTA_INTERNA",
-                msg_autor_nombre: "Alerta Horario Específico",
-                msg_contenido: `⏰ ${motivoHora}`,
-                msg_tipo_contenido: "TEXTO",
-                msg_estado_entrega: "ENTREGADO",
-                msg_detalle_mensaje: { tipo_nota: "ALERTA_HORARIO_ESPECIFICO" },
+            await esquemaComercio
+              .rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+                p_token: entrada.token,
+                p_conversacion_id: rec.conversacionId,
+                p_autor: "Alerta Horario Específico",
+                p_contenido: `⏰ ${motivoHora}`,
+                p_detalle: { tipo_nota: "ALERTA_HORARIO_ESPECIFICO" },
               })
               .catch(() => {});
             await emitirBroadcastServidorOmnicanal(
@@ -7526,13 +7474,16 @@ export async function actualizarCamposVentaChatMcpAction(entrada: {
 export async function prepararReanudacionIaOmnicanalAction(entrada: {
   negocio: string;
   conversacionId: string;
+  remitenteNombre?: string | null;
+  canal?: string | null;
+  datosVenta?: DatosVentaConversacion | null;
 }): Promise<
   | { ok: true; resumen: ResumenReanudacionIaChat; canal: string }
   | { ok: false; error: string }
 > {
   try {
     const neg = normalizarNegocioComercio(entrada.negocio);
-    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
+    const { crearClienteServidor } = await import("@eco/supabase/servidor");
     const supabase = await crearClienteServidor();
     const {
       data: { user },
@@ -7541,53 +7492,44 @@ export async function prepararReanudacionIaOmnicanalAction(entrada: {
       return { ok: false, error: "Debes iniciar sesión para reanudar la IA." };
     }
 
-    const db: any = crearClienteAdmin() ?? supabase;
-    const [{ data: convRow, error: errConv }, { data: msgsRows }] = await Promise.all([
-      db
-        .schema("comun_agentes")
-        .from("agc_conversacion")
-        .select("cnv_id, cnv_canal, cnv_remitente_nombre, cnv_detalle_conversacion")
-        .eq("cnv_id", entrada.conversacionId)
-        .eq("cnv_negocio", neg)
-        .is("cnv_eliminado_en", null)
-        .maybeSingle(),
-      db
-        .schema("comun_agentes")
-        .from("agc_mensaje")
-        .select("msg_id, msg_origen, msg_autor_nombre, msg_contenido, msg_detalle_mensaje, msg_creado_en")
-        .eq("msg_conversacion_id", entrada.conversacionId)
-        .is("msg_eliminado_en", null)
-        .order("msg_creado_en", { ascending: true })
-        .limit(120),
-    ]);
+    const esquemaComercio = supabase.schema("comun_comercio") as any;
+    const { data: rpcMsgs, error: errMsgs } = await esquemaComercio.rpc(
+      "com_fn_omnicanal_obtener_mensajes",
+      {
+        p_negocio: neg,
+        p_conversacion_id: entrada.conversacionId,
+      }
+    );
 
-    if (errConv || !convRow) {
-      return { ok: false, error: errConv?.message || "Conversación no encontrada." };
+    if (errMsgs || !rpcMsgs?.ok) {
+      return {
+        ok: false,
+        error: errMsgs?.message || rpcMsgs?.error || "No se pudo leer el historial del chat.",
+      };
     }
 
-    const detConv = (convRow.cnv_detalle_conversacion ?? {}) as Record<string, any>;
-    const datosVenta = (detConv.datos_venta ?? null) as DatosVentaConversacion | null;
-    const mensajes = (Array.isArray(msgsRows) ? msgsRows : []).map((r: any) => ({
-      origen: String(r.msg_origen || "CLIENTE") as MensajeOmnicanal["origen"],
-      autorNombre: r.msg_autor_nombre ? String(r.msg_autor_nombre) : null,
-      contenido: String(r.msg_contenido || ""),
+    const listaRaw = Array.isArray(rpcMsgs.mensajes) ? rpcMsgs.mensajes : [];
+    const mensajes = listaRaw.map((r: any) => ({
+      origen: String(r.origen || "CLIENTE") as MensajeOmnicanal["origen"],
+      autorNombre: r.autorNombre ? String(r.autorNombre) : null,
+      contenido: String(r.contenido || ""),
       detalle:
-        r.msg_detalle_mensaje && typeof r.msg_detalle_mensaje === "object"
-          ? (r.msg_detalle_mensaje as Record<string, unknown>)
+        r.detalle && typeof r.detalle === "object"
+          ? (r.detalle as Record<string, unknown>)
           : undefined,
-      creadoEn: String(r.msg_creado_en || new Date().toISOString()),
+      creadoEn: String(r.creadoEn || new Date().toISOString()),
     }));
 
     const resumen = construirResumenEstadoChatParaReanudacion({
       mensajes,
-      datosVenta,
-      remitenteNombre: convRow.cnv_remitente_nombre ? String(convRow.cnv_remitente_nombre) : null,
+      datosVenta: entrada.datosVenta ?? null,
+      remitenteNombre: entrada.remitenteNombre ?? null,
     });
 
     return {
       ok: true,
       resumen,
-      canal: String(convRow.cnv_canal || "whatsapp"),
+      canal: String(entrada.canal || "whatsapp"),
     };
   } catch (err) {
     return {
@@ -7617,7 +7559,7 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
 > {
   try {
     const neg = normalizarNegocioComercio(entrada.negocio);
-    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
+    const { crearClienteServidor } = await import("@eco/supabase/servidor");
     const supabase = await crearClienteServidor();
     const {
       data: { user },
@@ -7626,73 +7568,58 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
       return { ok: false, error: "Debes iniciar sesión para confirmar la reanudación de IA." };
     }
 
-    const adminDb: any = crearClienteAdmin() ?? supabase;
-    const { data: convRow, error: errConv } = await adminDb
-      .schema("comun_agentes")
-      .from("agc_conversacion")
-      .select(
-        "cnv_id, cnv_canal, cnv_clave_hilo, cnv_remitente_nombre, cnv_remitente_telefono, cnv_visibilidad, cnv_detalle_conversacion"
-      )
-      .eq("cnv_id", entrada.conversacionId)
-      .eq("cnv_negocio", neg)
-      .is("cnv_eliminado_en", null)
-      .maybeSingle();
+    const esquemaComercio = supabase.schema("comun_comercio") as any;
+    const reglasWa = construirReglasHorariosYBotonesParaAria(new Date(), "whatsapp");
+    const promptRean = entrada.responderPendiente
+      ? `${entrada.contextoParaAria}\n\n` +
+        `[INSTRUCCIÓN DE REANUDACIÓN: Un vendedor acaba de confirmar que retomes este chat y respondas el mensaje pendiente del cliente: "${String(
+          entrada.ultimoMensajeCliente || "continuar con el pedido"
+        ).slice(0, 300)}". Responde con naturalidad continuando exactamente desde el punto actual (sin saludar desde cero ni reenviar catálogo ya mostrado).]\n\n` +
+        reglasWa
+      : null;
 
-    if (errConv || !convRow) {
-      return { ok: false, error: errConv?.message || "Conversación no encontrada." };
+    const { data: rpcRean, error: errRean } = await esquemaComercio.rpc(
+      "com_fn_omnicanal_reanudar_ia_con_resumen",
+      {
+        p_negocio: neg,
+        p_conversacion_id: entrada.conversacionId,
+        p_contexto_para_aria: entrada.contextoParaAria,
+        p_resumen_ejecutivo: entrada.resumenEjecutivo,
+        p_responder_pendiente: Boolean(entrada.responderPendiente),
+        p_prompt_pendiente: promptRean,
+      }
+    );
+
+    // Fallback seguro si la migración 000005 todavía no fue aplicada en Supabase
+    if (errRean && /PGRST202|Could not find the function/i.test(errRean.message || "")) {
+      const { data: rpcUpd, error: errUpd } = await esquemaComercio.rpc(
+        "com_fn_omnicanal_actualizar_conversacion",
+        {
+          p_negocio: neg,
+          p_conversacion_id: entrada.conversacionId,
+          p_nuevo_estado: "BOT_ACTIVO",
+        }
+      );
+      if (errUpd || !rpcUpd?.ok) {
+        return {
+          ok: false,
+          error: errUpd?.message || rpcUpd?.error || "No se pudo reactivar IA.",
+        };
+      }
+      return { ok: true, respondioPendiente: false, respuestaAria: null };
     }
 
-    const detPrev = (convRow.cnv_detalle_conversacion ?? {}) as Record<string, any>;
-    const dvPrev = (detPrev.datos_venta ?? {}) as Record<string, any>;
+    if (errRean || !rpcRean?.ok) {
+      return {
+        ok: false,
+        error: errRean?.message || rpcRean?.error || "No se pudo confirmar la reanudación de IA.",
+      };
+    }
+
     const ahoraIso = new Date().toISOString();
-    const nuevoDetalle = {
-      ...detPrev,
-      datos_venta: {
-        ...dvPrev,
-        alertaAtencionHumanaRevisada: true,
-        alertaRevisionHumanaRevisada: true,
-      },
-      contexto_reanudacion_ia: {
-        contexto: entrada.contextoParaAria,
-        resumen: entrada.resumenEjecutivo,
-        reanudadoEn: ahoraIso,
-        reanudadoPorId: user.id,
-        consumido: false,
-      },
-    };
-
-    const { error: errUpd } = await adminDb
-      .schema("comun_agentes")
-      .from("agc_conversacion")
-      .update({
-        cnv_estado_atencion: "BOT_ACTIVO",
-        cnv_ia_bloqueada_permanente: false,
-        cnv_detalle_conversacion: nuevoDetalle,
-        cnv_actualizado_en: ahoraIso,
-      })
-      .eq("cnv_id", entrada.conversacionId);
-
-    if (errUpd) {
-      return { ok: false, error: errUpd.message };
-    }
-
     const esPrivado =
-      convRow.cnv_visibilidad === "SOLO_ADMIN" || convRow.cnv_visibilidad === "SOLO_TITULAR";
+      rpcRean.visibilidad === "SOLO_ADMIN" || rpcRean.visibilidad === "SOLO_TITULAR";
     const textoNota = `▶ IA reanudada tras revisión humana.\n${entrada.resumenEjecutivo}`;
-    await adminDb
-      .schema("comun_agentes")
-      .from("agc_mensaje")
-      .insert({
-        msg_negocio: neg,
-        msg_conversacion_id: entrada.conversacionId,
-        msg_origen: "NOTA_INTERNA",
-        msg_autor_nombre: "Traspaso a IA · Resumen",
-        msg_contenido: textoNota,
-        msg_tipo_contenido: "TEXTO",
-        msg_estado_entrega: "ENTREGADO",
-        msg_detalle_mensaje: { tipo_nota: "REANUDACION_IA_RESUMEN" },
-      })
-      .catch(() => {});
 
     await emitirBroadcastServidorOmnicanal(
       supabase,
@@ -7700,16 +7627,14 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
       "actividad_chat_web",
       {
         eventoId: `rean-nota-${Date.now()}`,
-        claveHilo: String(convRow.cnv_clave_hilo || ""),
-        conversacionId: String(convRow.cnv_id),
-        canal: String(convRow.cnv_canal || "whatsapp"),
+        claveHilo: String(rpcRean.claveHilo || ""),
+        conversacionId: String(rpcRean.conversacionId || entrada.conversacionId),
+        canal: String(rpcRean.canal || "whatsapp"),
         fase: "NOTA_INTERNA",
         contenido: textoNota,
         autorNombre: "Traspaso a IA · Resumen",
-        remitenteNombre: String(convRow.cnv_remitente_nombre || "Cliente"),
-        remitenteTelefono: convRow.cnv_remitente_telefono
-          ? String(convRow.cnv_remitente_telefono)
-          : null,
+        remitenteNombre: String(rpcRean.remitenteNombre || "Cliente"),
+        remitenteTelefono: rpcRean.remitenteTelefono ? String(rpcRean.remitenteTelefono) : null,
         estadoAtencion: "BOT_ACTIVO",
         datosVentaParcial: {
           alertaAtencionHumanaRevisada: true,
@@ -7720,88 +7645,29 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
       esPrivado
     );
 
-    let respondioPendiente = false;
-    let respuestaAria: string | null = null;
+    const respondioPendiente = Boolean(rpcRean.respondioPendiente);
+    const respuestaAria = rpcRean.respuestaAria ? String(rpcRean.respuestaAria) : null;
 
-    if (
-      entrada.responderPendiente &&
-      String(convRow.cnv_canal || "").toLowerCase() === "whatsapp"
-    ) {
-      try {
-        const { data: cfgAria } = await adminDb
-          .schema("comun_configuracion")
-          .from("cfg_aria")
-          .select("ari_detalle_aria")
-          .eq("ari_negocio", neg)
-          .is("ari_eliminado_en", null)
-          .limit(1)
-          .maybeSingle();
-        const tokenWa = String(cfgAria?.ari_detalle_aria?.ycloud_webhook_token || "").trim();
-        if (tokenWa) {
-          const reglasWa = construirReglasHorariosYBotonesParaAria(new Date(), "whatsapp");
-          const promptRean =
-            `${entrada.contextoParaAria}\n\n` +
-            `[INSTRUCCIÓN DE REANUDACIÓN: Un vendedor acaba de confirmar que retomes este chat y respondas el mensaje pendiente del cliente: "${String(
-              entrada.ultimoMensajeCliente || "continuar con el pedido"
-            ).slice(0, 300)}". Responde con naturalidad continuando exactamente desde el punto actual (sin saludar desde cero ni reenviar catálogo ya mostrado).]\n\n` +
-            reglasWa;
-
-          const esquemaComercio = adminDb.schema("comun_comercio") as any;
-          const { data: resAria } = await esquemaComercio.rpc(
-            "com_fn_omnicanal_responder_whatsapp_con_aria",
-            {
-              p_token: tokenWa,
-              p_conversacion_id: entrada.conversacionId,
-              p_prompt: promptRean,
-              p_imagen_url: null,
-              p_inbound_message_id: null,
-            }
-          );
-
-          if (resAria?.ok && !resAria?.silenciado && resAria?.respuestaAria) {
-            respondioPendiente = true;
-            respuestaAria = String(resAria.respuestaAria);
-            await emitirBroadcastServidorOmnicanal(
-              supabase,
-              neg,
-              "actividad_chat_web",
-              {
-                eventoId: String(resAria.mensajeId || `wa-rean-${Date.now()}`),
-                claveHilo: String(resAria.claveHilo || convRow.cnv_clave_hilo || ""),
-                conversacionId: String(convRow.cnv_id),
-                canal: "whatsapp",
-                fase: "RESPUESTA_ARIA",
-                contenido: respuestaAria,
-                autorNombre: String(resAria.autorNombre || "Mía · ARIA"),
-                remitenteNombre: String(convRow.cnv_remitente_nombre || "Cliente WhatsApp"),
-                remitenteTelefono: convRow.cnv_remitente_telefono
-                  ? String(convRow.cnv_remitente_telefono)
-                  : null,
-                estadoAtencion: (resAria.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
-                creadoEn: new Date().toISOString(),
-              },
-              esPrivado
-            );
-            // Marcar contexto como consumido
-            await adminDb
-              .schema("comun_agentes")
-              .from("agc_conversacion")
-              .update({
-                cnv_detalle_conversacion: {
-                  ...nuevoDetalle,
-                  contexto_reanudacion_ia: {
-                    ...nuevoDetalle.contexto_reanudacion_ia,
-                    consumido: true,
-                  },
-                },
-              })
-              .eq("cnv_id", entrada.conversacionId)
-              .catch(() => {});
-          }
-        }
-      } catch {
-        // No bloquear la reactivación si falla la respuesta inmediata
-      }
+    if (respondioPendiente && respuestaAria) {
+      await emitirBroadcastServidorOmnicanal(
+        supabase,
+        neg,
+        "actividad_chat_web",
+        {
+          eventoId: String(rpcRean.mensajeAriaId || `wa-rean-${Date.now()}`),
+          claveHilo: String(rpcRean.claveHilo || ""),
+          conversacionId: String(rpcRean.conversacionId || entrada.conversacionId),
+          canal: "whatsapp",
+          fase: "RESPUESTA_ARIA",
+          contenido: respuestaAria,
+          autorNombre: String(rpcRean.autorAria || "Mía · ARIA"),
+          remitenteNombre: String(rpcRean.remitenteNombre || "Cliente WhatsApp"),
+          remitenteTelefono: rpcRean.remitenteTelefono ? String(rpcRean.remitenteTelefono) : null,
+          estadoAtencion: "BOT_ACTIVO",
+          creadoEn: new Date().toISOString(),
+        },
+        esPrivado
+      );
     }
 
     return { ok: true, respondioPendiente, respuestaAria };

@@ -3098,6 +3098,9 @@ export function ConsolaVentasOmnicanal({
       const resPrep = await prepararReanudacionIaOmnicanalAction({
         negocio: negNorm,
         conversacionId: convId,
+        remitenteNombre: conversacionActiva.remitenteNombre,
+        canal: conversacionActiva.canal,
+        datosVenta: conversacionActiva.datosVenta ?? null,
       });
       if (!resPrep.ok) {
         setModalReanudarIa((prev) =>
