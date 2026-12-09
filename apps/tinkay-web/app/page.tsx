@@ -48,12 +48,18 @@ export default async function PaginaEcommerceTinkay({
   const categoriaInicialUrl =
     primerParam(sp.categoria) || primerParam(sp.cat) || primerParam(sp.coleccion);
   const varianteInicialUrl = primerParam(sp.variante) || primerParam(sp.sku);
+  const busquedaInicialUrl =
+    primerParam(sp.buscar) ||
+    primerParam(sp.q) ||
+    primerParam(sp.busqueda) ||
+    primerParam(sp.filtro);
 
   return (
     <LandingEcommerceTinkay
       categoriaInicialUrl={categoriaInicialUrl}
       productoInicialUrl={productoInicialUrl}
       varianteInicialUrl={varianteInicialUrl}
+      busquedaInicialUrl={busquedaInicialUrl}
       productosIniciales={catalogoInicial.productos}
       categoriasIniciales={catalogoInicial.categorias}
       inventarioColoresInicial={inventarioColoresInicial}

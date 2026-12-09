@@ -76,6 +76,16 @@ describe("enlacesTienda (Deep Links para WhatsApp y Chat Web)", () => {
     });
 
     expect(
+      interpretarEnlaceTienda(
+        "https://www.tinkay.net/?buscar=girasoles",
+        "https://www.tinkay.net"
+      )
+    ).toEqual({
+      tipo: "busqueda",
+      busqueda: "girasoles",
+    });
+
+    expect(
       interpretarEnlaceTienda("https://maps.app.goo.gl/D56gQohzuwha4sLf8")
     ).toEqual({
       tipo: "externo",

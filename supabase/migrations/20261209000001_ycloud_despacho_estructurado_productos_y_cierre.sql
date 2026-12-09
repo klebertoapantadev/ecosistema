@@ -211,16 +211,22 @@ begin
         v_caption_parte := btrim(regexp_replace(v_caption_parte, '(\r?\n|\s)+(\*{0,2}\d+[\.\)\-:]?\*{0,2}|[•\-])\s*$', '', 'g'));
         v_caption_parte := btrim(regexp_replace(v_caption_parte, '^\s*(\*{0,2}\d+[\.\)\-:]?\*{0,2})\s*\r?\n+', '', 'g'));
 
-        -- En el último producto (tope 3), extraer párrafo final de cierre / invitación a la web si existe
+        -- En el último producto (tope 3), extraer TODOS los párrafos finales de cierre / invitación web / pregunta
         if v_idx = v_total_imgs then
           v_parrafos := regexp_split_to_array(v_caption_parte, '\r?\n\s*\r?\n');
-          if coalesce(array_length(v_parrafos, 1), 0) >= 2 then
+          while coalesce(array_length(v_parrafos, 1), 0) >= 2 loop
             v_ultimo_parrafo := btrim(v_parrafos[array_length(v_parrafos, 1)]);
-            if v_ultimo_parrafo ~* '(tinkay\.net|tinkay-web\.vercel\.app|ver m[aá]s|m[aá]s opciones|cat[aá]logo|visitar nuestra web|¿cu[aá]l|¿le gustar[ií]a|¿te gustar[ií]a)' then
-              v_texto_cierre := v_ultimo_parrafo;
-              v_caption_parte := btrim(array_to_string(v_parrafos[1:(array_length(v_parrafos, 1) - 1)], E'\n\n'));
+            if v_ultimo_parrafo ~* '(tinkay\.net|tinkay-web\.vercel\.app|ver m[aá]s|m[aá]s opciones|cat[aá]logo|visitar nuestra web|¿cu[aá]l|¿le gustar[ií]a|¿te gustar[ií]a|¿le interesa|¿te interesa|¿desea)' then
+              v_texto_cierre := case
+                when v_texto_cierre = '' then v_ultimo_parrafo
+                else v_ultimo_parrafo || E'\n\n' || v_texto_cierre
+              end;
+              v_parrafos := v_parrafos[1:(array_length(v_parrafos, 1) - 1)];
+            else
+              exit;
             end if;
-          end if;
+          end loop;
+          v_caption_parte := btrim(array_to_string(v_parrafos, E'\n\n'));
         end if;
 
         v_cuerpo := jsonb_build_object(

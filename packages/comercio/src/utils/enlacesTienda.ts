@@ -153,7 +153,9 @@ export function interpretarEnlaceTienda(
       undefined;
     const paramBusqueda =
       parsed.searchParams.get("q") ||
+      parsed.searchParams.get("buscar") ||
       parsed.searchParams.get("busqueda") ||
+      parsed.searchParams.get("filtro") ||
       undefined;
 
     // 1. Ruta limpia /producto/{slug} o /p/{slug}

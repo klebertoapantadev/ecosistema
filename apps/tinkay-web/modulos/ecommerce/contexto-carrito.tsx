@@ -227,6 +227,7 @@ export interface ProveedorCarritoProps {
   categoriaInicialUrl?: string;
   productoInicialUrl?: string;
   varianteInicialUrl?: string;
+  busquedaInicialUrl?: string;
   usuarioRegistradoInicial?: boolean;
   productosIniciales?: ProductoEcommerce[];
   categoriasIniciales?: CategoriaEcommerce[];
@@ -238,6 +239,7 @@ export function ProveedorCarrito({
   categoriaInicialUrl,
   productoInicialUrl,
   varianteInicialUrl,
+  busquedaInicialUrl,
   usuarioRegistradoInicial,
   productosIniciales,
   categoriasIniciales,
@@ -295,7 +297,7 @@ export function ProveedorCarrito({
   );
   const [categoriaActiva, setCategoriaActivaInterna] = useState<string>('cat-todos');
   const [focoPersonalizacionModal, setFocoPersonalizacionModal] = useState<boolean>(false);
-  const [terminoBusqueda, setTerminoBusqueda] = useState<string>('');
+  const [terminoBusqueda, setTerminoBusqueda] = useState<string>(busquedaInicialUrl || '');
   const [filtroPresupuesto, setFiltroPresupuesto] = useState<string>('todos');
   const [criterioOrden, setCriterioOrden] = useState<CriterioOrdenCatalogo>('recomendados');
   const [etiquetasActivas, setEtiquetasActivas] = useState<string[]>([]);
@@ -508,7 +510,8 @@ export function ProveedorCarrito({
         categoriaInicialUrl ||
         (destinoUrl.tipo === 'categoria' ? destinoUrl.categoria : undefined);
       const busqObjetivo =
-        destinoUrl.tipo === 'busqueda' ? destinoUrl.busqueda : undefined;
+        busquedaInicialUrl ||
+        (destinoUrl.tipo === 'busqueda' ? destinoUrl.busqueda : undefined);
 
       if (busqObjetivo) {
         setTerminoBusqueda(busqObjetivo);
@@ -607,7 +610,7 @@ export function ProveedorCarrito({
         document.removeEventListener('visibilitychange', alRecuperarFoco);
       }
     };
-  }, [categoriaInicialUrl, productoInicialUrl, varianteInicialUrl]);
+  }, [categoriaInicialUrl, productoInicialUrl, varianteInicialUrl, busquedaInicialUrl]);
 
   // Verificar estado de cuenta registrada y obsequio de bienvenida
   useEffect(() => {

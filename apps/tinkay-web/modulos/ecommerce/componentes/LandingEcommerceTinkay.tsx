@@ -343,6 +343,7 @@ export interface LandingEcommerceTinkayProps {
   categoriaInicialUrl?: string;
   productoInicialUrl?: string;
   varianteInicialUrl?: string;
+  busquedaInicialUrl?: string;
   productosIniciales?: ProductoEcommerce[];
   categoriasIniciales?: CategoriaEcommerce[];
   inventarioColoresInicial?: InventarioColoresTienda | null;
@@ -352,6 +353,7 @@ export function LandingEcommerceTinkay({
   categoriaInicialUrl,
   productoInicialUrl,
   varianteInicialUrl,
+  busquedaInicialUrl,
   productosIniciales,
   categoriasIniciales,
   inventarioColoresInicial,
@@ -361,6 +363,7 @@ export function LandingEcommerceTinkay({
       categoriaInicialUrl={categoriaInicialUrl}
       productoInicialUrl={productoInicialUrl}
       varianteInicialUrl={varianteInicialUrl}
+      busquedaInicialUrl={busquedaInicialUrl}
       productosIniciales={productosIniciales}
       categoriasIniciales={categoriasIniciales}
       inventarioColoresInicial={inventarioColoresInicial}
