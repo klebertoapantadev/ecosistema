@@ -18,7 +18,9 @@ import {
   detectarPreguntaRepetidaCliente,
   detectarSeleccionMetodoPagoBoton,
   detectarSolicitudHorarioEspecifico,
+  evaluarSaludoRetornoPorInactividad,
   resolverSiguientePasoFlujoGuiadoChat,
+  ultimoMensajeBotYaPidioPaso,
   esPedidoUsuarioRegistrado,
   evaluarAlertaDistanciaEntregaKm,
   extraerCodigoRefWebDeTexto,
@@ -3889,6 +3891,15 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             )
             .map((r: any) => String(r?.msg_contenido || ""));
           const respBotPrevias = listaResp.map((r: any) => String(r?.msg_contenido || ""));
+          const ultimoBotCreadoEn =
+            listaResp.length > 0
+              ? String(listaResp[listaResp.length - 1]?.msg_creado_en || "") || null
+              : null;
+          const saludoRetornoWa = evaluarSaludoRetornoPorInactividad({
+            ultimoMensajeBotEn: ultimoBotCreadoEn,
+            ahora: new Date(),
+            umbralHoras: 3,
+          });
 
           bloqueMemoriaVisualWa = construirMemoriaVisualChat(
             listaHist.map((r: any) => ({
@@ -4233,8 +4244,10 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           }
 
           if (esBotonDeseoReservar) {
-            const msgReservar =
-              "¡Con gusto! 📅 ¿Para qué fecha exacta desea reservar su entrega?";
+            const prefSaludoRes = saludoRetornoWa.debeSaludarRetorno
+              ? `${saludoRetornoWa.saludoCorto}\n\n`
+              : "";
+            const msgReservar = `${prefSaludoRes}¡Con gusto! 📅 ¿Para qué fecha exacta desea reservar su entrega?`;
             const envRes = await despacharRespuestaRapidaSistemaWa(msgReservar);
             if (envRes) {
               return { ok: true, status: 200, accion: "FLUJO_GUIADO_PEDIR_FECHA_RESERVA" };
@@ -4263,19 +4276,36 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             esCambioProductoCitadoWa ||
             esUbicacionConProductoActivoWa
           ) {
-            const prefijoPaso = productoSeleccionadoBotonWa
+            const prefijoBase = productoSeleccionadoBotonWa
               ? `¡Excelente elección! 🌸 Seleccionó *${productoSeleccionadoBotonWa.producto}*.`
               : esCambioProductoCitadoWa && datosProductoCitadoWa?.producto
                 ? `¡Con gusto! 🌸 Actualizamos su pedido a *${datosProductoCitadoWa.producto}*.`
                 : esUbicacionConProductoActivoWa && fraseEnvioReconocidoWa
                   ? fraseEnvioReconocidoWa
                   : null;
+            const prefijoPaso = saludoRetornoWa.debeSaludarRetorno
+              ? [saludoRetornoWa.saludoCorto, prefijoBase].filter(Boolean).join("\n\n")
+              : prefijoBase;
             const siguientePaso = resolverSiguientePasoFlujoGuiadoChat({
               datosVenta: datosVentaActualesWa,
               ahora: ahoraEcPaso,
               prefijoConfirmacion: prefijoPaso,
             });
             if (siguientePaso) {
+              // Si el cliente presionó "Comprar $XX" y el bot YA había preguntado exactamente el siguiente paso
+              // (ej. ya había enviado [Hoy | Deseo Reservar]), solo registramos el producto/precio y confirmamos "Listo 👍🏼"
+              if (
+                (productoSeleccionadoBotonWa || esCambioProductoCitadoWa) &&
+                ultimoMensajeBotYaPidioPaso(respBotPrevias, siguientePaso.paso)
+              ) {
+                const msgListo = saludoRetornoWa.debeSaludarRetorno
+                  ? `${saludoRetornoWa.saludoCorto}\n\nListo 👍🏼`
+                  : "Listo 👍🏼";
+                const envListo = await despacharRespuestaRapidaSistemaWa(msgListo);
+                if (envListo) {
+                  return { ok: true, status: 200, accion: "PRODUCTO_REGISTRADO_SIN_REPETIR_PASO" };
+                }
+              }
               if (siguientePaso.marcarPagoSolicitado) {
                 const parcialPagoSol: Partial<DatosVentaConversacion> = {
                   estadoCobro: "PAGO_SOLICITADO",
@@ -4608,7 +4638,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               timeZone: "America/Guayaquil",
             }).format(ahoraEc);
             const saludoSegunHora =
-              horaEcNum >= 5 && horaEcNum < 12
+              horaEcNum >= 4 && horaEcNum < 12
                 ? "buenos días"
                 : horaEcNum >= 12 && horaEcNum < 19
                   ? "buenas tardes"
@@ -4616,6 +4646,11 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
 
             bloqueSaludoInicial =
               `\n[INICIO DE CONVERSACIÓN NUEVA — HORA ACTUAL EN QUITO/ECUADOR: ${horaTextoEc} (${saludoSegunHora}): Esta es la PRIMERA respuesta de esta conversación (cliente nuevo o chat reiniciado tras borrar el anterior). OBLIGATORIO: inicia tu respuesta saludando cordialmente con "¡Hola, ${saludoSegunHora}!" y presentándote brevemente ("soy Carolina de Tinkay Floristería en Quito") ANTES de responder su consulta.]`;
+          } else if (saludoRetornoWa.debeSaludarRetorno) {
+            bloqueSaludoInicial =
+              `\n[RETORNO TRAS PAUSA / CAMBIO DE DÍA (${Math.round(
+                saludoRetornoWa.horasInactivo
+              )}h sin actividad): El cliente acaba de retomar la conversación tras una desconexión prolongada o cambio de fecha. OBLIGATORIO: inicia tu respuesta con el saludo corto "${saludoRetornoWa.saludoCorto}" ANTES de continuar con la consulta o el siguiente paso del pedido (sin presentarte de nuevo desde cero).]`;
           }
         }
       } catch {
@@ -8247,6 +8282,7 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
   resumenEjecutivo: string;
   responderPendiente?: boolean;
   ultimoMensajeCliente?: string | null;
+  ultimoMensajeBotEn?: string | null;
 }): Promise<
   | { ok: true; respondioPendiente: boolean; respuestaAria?: string | null }
   | { ok: false; error: string }
@@ -8263,12 +8299,26 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
     }
 
     const esquemaComercio = supabase.schema("comun_comercio") as any;
-    const reglasWa = construirReglasHorariosYBotonesParaAria(new Date(), "whatsapp");
+    const ahoraRean = new Date();
+    const reglasWa = construirReglasHorariosYBotonesParaAria(ahoraRean, "whatsapp");
+    const saludoRetornoRean = evaluarSaludoRetornoPorInactividad({
+      ultimoMensajeBotEn: entrada.ultimoMensajeBotEn,
+      ahora: ahoraRean,
+      umbralHoras: 3,
+    });
+    const instruccionSaludoRean = saludoRetornoRean.debeSaludarRetorno
+      ? `OBLIGATORIO: pasaron ${Math.round(
+          saludoRetornoRean.horasInactivo
+        )} horas o cambió el día desde nuestra última respuesta — inicia SIEMPRE tu mensaje con "${
+          saludoRetornoRean.saludoCorto
+        }" en la primera línea antes de continuar (sin presentarte de nuevo desde cero ni reenviar catálogo).`
+      : `Responde con naturalidad continuando exactamente desde el punto actual (sin saludar desde cero ni reenviar catálogo ya mostrado).`;
+
     const promptRean = entrada.responderPendiente
       ? `${entrada.contextoParaAria}\n\n` +
         `[INSTRUCCIÓN DE REANUDACIÓN: Un vendedor acaba de confirmar que retomes este chat y respondas el mensaje pendiente del cliente: "${String(
           entrada.ultimoMensajeCliente || "continuar con el pedido"
-        ).slice(0, 300)}". Responde con naturalidad continuando exactamente desde el punto actual (sin saludar desde cero ni reenviar catálogo ya mostrado).]\n\n` +
+        ).slice(0, 300)}". ${instruccionSaludoRean} Si incluyes [BOTONES: ...], NO agregues texto ni preguntas debajo de la línea de botones.]\n\n` +
         reglasWa
       : null;
 

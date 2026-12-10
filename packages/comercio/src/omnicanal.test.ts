@@ -29,6 +29,7 @@ import {
   evaluarAlertaDistanciaEntregaKm,
   evaluarAutoRespuestaComentarioMeta,
   evaluarRequiereAtencionHumanaConversacion,
+  evaluarSaludoRetornoPorInactividad,
   extraerCodigoRefWebDeTexto,
   extraerCodigoRefWhatsappDeUrl,
   extraerProductoYPrecioDeTexto,
@@ -48,6 +49,7 @@ import {
   resolverEstadoAtencionMetaEntrante,
   resolverRespuestaRapidaPorAtajo,
   resolverSiguientePasoFlujoGuiadoChat,
+  ultimoMensajeBotYaPidioPaso,
   type ContactoUnificadoOmnicanal,
   type ConversacionOmnicanal,
 } from "./omnicanal";
@@ -1148,6 +1150,41 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
       producto: "Bouquet de Girasoles",
       precioProducto: 25,
     });
+
+    // Si el bot ya preguntó la fecha ([Hoy | Deseo Reservar]), detectar que no debe repetirla ("Listo 👍🏼")
+    expect(
+      ultimoMensajeBotYaPidioPaso(
+        [
+          "La tarjeta de dedicatoria no tiene costo adicional. ¿Para cuándo desea realizar su pedido? [BOTONES: Hoy | Deseo Reservar]",
+        ],
+        "PEDIR_FECHA"
+      )
+    ).toBe(true);
+    expect(
+      ultimoMensajeBotYaPidioPaso(["Le muestro algunas opciones disponibles."], "PEDIR_FECHA")
+    ).toBe(false);
+
+    // Saludo de retorno tras >= 3 horas de desconexión o cambio de fecha (ej. 9:10 PM -> 4:16 AM en Ecuador)
+    const retornoMadrugada = evaluarSaludoRetornoPorInactividad({
+      ultimoMensajeBotEn: "2026-12-10T02:10:04.022Z", // 21:10 del 9 dic Ecuador
+      ahora: new Date("2026-12-10T09:16:21.000Z"), // 04:16 del 10 dic Ecuador
+    });
+    expect(retornoMadrugada.debeSaludarRetorno).toBe(true);
+    expect(retornoMadrugada.cambioFecha).toBe(true);
+    expect(retornoMadrugada.saludoCorto).toBe("Muy buenos días 😊");
+
+    const mismoDiaReciente = evaluarSaludoRetornoPorInactividad({
+      ultimoMensajeBotEn: "2026-12-10T15:00:00.000Z", // 10:00 Ecuador
+      ahora: new Date("2026-12-10T15:45:00.000Z"), // 10:45 Ecuador (45 min)
+    });
+    expect(mismoDiaReciente.debeSaludarRetorno).toBe(false);
+
+    const mismoDia4Horas = evaluarSaludoRetornoPorInactividad({
+      ultimoMensajeBotEn: "2026-12-10T15:00:00.000Z", // 10:00 Ecuador
+      ahora: new Date("2026-12-10T19:30:00.000Z"), // 14:30 Ecuador (4.5 h)
+    });
+    expect(mismoDia4Horas.debeSaludarRetorno).toBe(true);
+    expect(mismoDia4Horas.saludoCorto).toBe("Muy buenas tardes 😊");
 
     const pasoPostPagoFalta = resolverSiguientePasoFlujoGuiadoChat({
       datosVenta: { producto: "Corona (L)", estadoCobro: "PAGADO" },

@@ -3337,6 +3337,9 @@ export function ConsolaVentasOmnicanal({
     const convId = modalReanudarIa.conversacionId;
     const resumenActual = modalReanudarIa.resumen;
     setModalReanudarIa((prev) => (prev ? { ...prev, confirmando: true, error: null } : prev));
+    const ultimoBotMsg = [...mensajesActivos]
+      .reverse()
+      .find((m) => m.origen === "BOT_ARIA" || m.origen === "ASESORA_HUMANA");
     const res = await confirmarReanudacionIaOmnicanalAction({
       negocio: negNorm,
       conversacionId: convId,
@@ -3344,6 +3347,7 @@ export function ConsolaVentasOmnicanal({
       resumenEjecutivo: resumenActual.resumenEjecutivo,
       responderPendiente: modalReanudarIa.responderPendiente,
       ultimoMensajeCliente: resumenActual.ultimoMensajeCliente,
+      ultimoMensajeBotEn: ultimoBotMsg?.creadoEn ?? null,
     });
     if (!res.ok) {
       setModalReanudarIa((prev) =>

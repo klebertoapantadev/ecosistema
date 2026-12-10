@@ -1368,6 +1368,110 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
   };
 }
 
+/**
+ * Evalúa si debemos volver a saludar cordialmente al cliente cuando retoma el chat
+ * tras una desconexión prolongada (>= 3 horas) o un cambio de día en hora de Ecuador.
+ */
+export function evaluarSaludoRetornoPorInactividad(params: {
+  ultimoMensajeBotEn?: string | Date | null;
+  ahora?: Date;
+  umbralHoras?: number;
+}): {
+  debeSaludarRetorno: boolean;
+  saludoCorto: string;
+  saludoBase: string;
+  horasInactivo: number;
+  cambioFecha: boolean;
+} {
+  const ahora = params.ahora ?? new Date();
+  const umbralHoras =
+    typeof params.umbralHoras === "number" && params.umbralHoras > 0 ? params.umbralHoras : 3;
+
+  const horaEc = Number(
+    new Intl.DateTimeFormat("en-US", {
+      hour: "numeric",
+      hour12: false,
+      timeZone: "America/Guayaquil",
+    }).format(ahora)
+  );
+  const saludoBase =
+    horaEc >= 4 && horaEc < 12
+      ? "buenos días"
+      : horaEc >= 12 && horaEc < 19
+        ? "buenas tardes"
+        : "buenas noches";
+  const saludoCorto =
+    saludoBase === "buenos días"
+      ? "Muy buenos días 😊"
+      : saludoBase === "buenas tardes"
+        ? "Muy buenas tardes 😊"
+        : "Muy buenas noches 😊";
+
+  if (!params.ultimoMensajeBotEn) {
+    return {
+      debeSaludarRetorno: false,
+      saludoCorto,
+      saludoBase,
+      horasInactivo: 0,
+      cambioFecha: false,
+    };
+  }
+
+  const ultimo =
+    params.ultimoMensajeBotEn instanceof Date
+      ? params.ultimoMensajeBotEn
+      : new Date(params.ultimoMensajeBotEn);
+  if (Number.isNaN(ultimo.getTime())) {
+    return {
+      debeSaludarRetorno: false,
+      saludoCorto,
+      saludoBase,
+      horasInactivo: 0,
+      cambioFecha: false,
+    };
+  }
+
+  const horasInactivo = Math.max(0, (ahora.getTime() - ultimo.getTime()) / 3_600_000);
+  const fechaAnterior = ultimo.toLocaleDateString("sv-SE", { timeZone: "America/Guayaquil" });
+  const fechaActual = ahora.toLocaleDateString("sv-SE", { timeZone: "America/Guayaquil" });
+  const cambioFecha = fechaActual !== fechaAnterior;
+  const debeSaludarRetorno = horasInactivo >= umbralHoras || (cambioFecha && horasInactivo >= 1);
+
+  return {
+    debeSaludarRetorno,
+    saludoCorto,
+    saludoBase,
+    horasInactivo,
+    cambioFecha,
+  };
+}
+
+/**
+ * Verifica si las últimas 1–2 respuestas del bot YA solicitaron el siguiente paso del flujo
+ * (ej. ya enviaron `[BOTONES: Hoy | Deseo Reservar]`), para responder solo `"Listo 👍🏼"` al
+ * pulsar `Comprar $XX` sin repetir preguntas ni disparar alertas de repetición.
+ */
+export function ultimoMensajeBotYaPidioPaso(
+  respuestasBotPrevias: string[],
+  paso: PasoFlujoGuiadoChat["paso"]
+): boolean {
+  const recientes = respuestasBotPrevias.slice(-2);
+  if (recientes.length === 0) return false;
+  const ultimo = recientes[recientes.length - 1] || "";
+  if (paso === "PEDIR_FECHA") {
+    return /para\s+cu[aá]ndo\s+desea|hoy\s*\|\s*deseo\s+reservar|qu[eé]\s+fecha\s+desea/i.test(ultimo);
+  }
+  if (paso === "PEDIR_HORARIO") {
+    return /rangos?\s+de\s+horarios|9:00\s*am\s*a\s*1:00\s*pm|1:00\s*pm\s*a\s*5/i.test(ultimo);
+  }
+  if (paso === "PEDIR_UBICACION") {
+    return /ubicaci[oó]n\s+de\s+entrega|enlace\s+de\s+google\s+maps|direcci[oó]n\s+(?:exacta\s+)?de\s+entrega/i.test(
+      ultimo
+    );
+  }
+  return false;
+}
+
 /** Extrae solo dígitos de un número/texto eliminando +, espacios, guiones y paréntesis. */
 export function normalizarDigitosTelefonoBusqueda(valor: string | null | undefined): string {
   return String(valor ?? "").replace(/\D/g, "");
