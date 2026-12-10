@@ -2589,6 +2589,26 @@ export function ConsolaVentasOmnicanal({
     void aplicarComandoDatosPago();
   };
 
+  const resolverLinkDatosPedidoChat = (datosActuales?: DatosVentaConversacion | null): string | null => {
+    const cod = (datosActuales?.codigoPedido || "").trim();
+    const pedidoMatch =
+      (cod
+        ? tablero.pedidosWeb.find(
+            (p) => (p.codigoOrden || "").trim().toLowerCase() === cod.toLowerCase()
+          )
+        : null) ?? comprasDeConversacionActiva[0];
+    const tokEd =
+      pedidoMatch?.tarjeta?.tokenEdicion || pedidoMatch?.tarjeta?.metadata?.token_edicion || "";
+    if (!tokEd) return null;
+    const base =
+      negNorm === "tinkay"
+        ? "https://www.tinkay.net"
+        : typeof window !== "undefined"
+          ? window.location.origin
+          : `https://${negNorm}-web.vercel.app`;
+    return `${base}/tarjeta-editar/${encodeURIComponent(tokEd)}`;
+  };
+
   const handleSeleccionarRespuestaRapida = (r: RespuestaRapidaOmnicanal) => {
     const datosAuto = conversacionActiva
       ? autoCompletarDatosVentaDesdeMensajes(
@@ -2602,10 +2622,13 @@ export function ConsolaVentasOmnicanal({
       nombre: conversacionActiva?.remitenteNombre,
       asesor: tablero.usuarioActualNombre,
       negocio: negNorm.toUpperCase(),
-      orden: comprasDeConversacionActiva[0]?.codigoOrden,
+      orden: datosAuto?.codigoPedido || comprasDeConversacionActiva[0]?.codigoOrden,
       total: totalActual > 0 ? totalActual : null,
       producto: datosAuto?.producto ?? null,
       sector: datosAuto?.sector ?? null,
+      direccion: datosAuto?.direccionReferencia ?? null,
+      ubicacionUrl: datosAuto?.ubicacionUrl ?? null,
+      linkDatos: resolverLinkDatosPedidoChat(datosAuto),
     });
     setTextoRespuesta(interpolado);
     setRespuestaSeleccionadaId(r.id.startsWith("rrp-") ? null : r.id);
@@ -2627,6 +2650,9 @@ export function ConsolaVentasOmnicanal({
       total: totalCalculado > 0 ? totalCalculado : null,
       producto: datosActuales.producto ?? null,
       sector: datosActuales.sector ?? null,
+      direccion: datosActuales.direccionReferencia ?? null,
+      ubicacionUrl: datosActuales.ubicacionUrl ?? null,
+      linkDatos: resolverLinkDatosPedidoChat(datosActuales),
     });
     setModoNotaInterna(false);
     setTextoRespuesta(interpolado);
@@ -11333,8 +11359,8 @@ export function ConsolaVentasOmnicanal({
                 ⚡ Mensajes Predeterminados (Snippets &apos;/&apos; · {respuestasRapidasCombinadas.length})
               </h3>
               <p style={{ margin: "3px 0 0", fontSize: "0.79rem", color: "var(--ct-847d74, #847D74)" }}>
-                Invócalos escribiendo <code>/</code> en el chat. Haz clic en <strong>Editar</strong> en cualquier tarjeta para modificar su texto. Soporta variables{" "}
-                <code>{"{{nombre}}"}</code>, <code>{"{{asesor}}"}</code>, <code>{"{{monto}}"}</code> y <code>[BOTONES: Opción 1 | Opción 2]</code>.
+                Invócalos escribiendo <code>/</code> en el chat. Haz clic en <strong>Editar</strong> en cualquier tarjeta para modificar su texto. Variables:{" "}
+                <code>{"{{nombre}}"}</code>, <code>{"{{total}}"}</code>, <code>{"{{sector}}"}</code>, <code>{"{{direccion}}"}</code>, <code>{"{{ubicacion_url}}"}</code>, <code>{"{{link_datos}}"}</code> y <code>[BOTONES: Opción 1 | Opción 2]</code>.
               </p>
             </div>
 
@@ -12336,8 +12362,9 @@ export function ConsolaVentasOmnicanal({
 
                 <div style={{ fontSize: "0.7rem", color: "var(--ct-716c66, #716C66)" }}>
                   Variables disponibles: <code>{"{{total}}"}</code>, <code>{"{{producto}}"}</code>,{" "}
-                  <code>{"{{sector}}"}</code>, <code>{"{{nombre}}"}</code> y{" "}
-                  <code>[BOTONES: Opción 1 | Opción 2]</code>.
+                  <code>{"{{sector}}"}</code>, <code>{"{{direccion}}"}</code>,{" "}
+                  <code>{"{{ubicacion_url}}"}</code>, <code>{"{{link_datos}}"}</code>,{" "}
+                  <code>{"{{nombre}}"}</code> y <code>[BOTONES: Opción 1 | Opción 2]</code>.
                 </div>
 
                 <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>

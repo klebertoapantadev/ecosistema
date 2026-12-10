@@ -1277,11 +1277,11 @@ export function PanelCamposVentaChat({
                     <PuntoEstadoDato completo={tieneSector} />
                     <span>Sector</span>
                   </span>
-                  {tieneUbicacionMin && (!tieneSector || !tieneDireccion) && onInvocarRespuestaRapida && (
+                  {tieneUbicacionMin && onInvocarRespuestaRapida && (
                     <button
                       type="button"
                       onClick={() => invocarAtajo("/ConfirmarDireccion")}
-                      title="Pedir confirmación de dirección y referencia con /ConfirmarDireccion"
+                      title="Presentar los datos de entrega (sector, calles y enlace) y pedir confirmación bajo demanda"
                       aria-label="Confirmar Dir."
                       style={estiloBtnPedirDato}
                     >

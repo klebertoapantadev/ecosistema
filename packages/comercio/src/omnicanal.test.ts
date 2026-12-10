@@ -1051,6 +1051,39 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     );
     expect(resolverRespuestaRapidaPorAtajo("/QuienRecibe", [])?.contenido).toContain("quién recibe");
 
+    // /ConfirmarDireccion bajo demanda presenta Sector, Calles y URL de ubicación
+    const confDir = resolverRespuestaRapidaPorAtajo("/ConfirmarDireccion", []);
+    expect(
+      interpolarRespuestaRapida(confDir!.contenido, {
+        sector: "Monteserrín / Iñaquito",
+        direccion: "Camposanto Monteolivo, Av. Simón Bolívar",
+        ubicacionUrl: "https://maps.app.goo.gl/LoTFSCP7ecWjNJsS6",
+      })
+    ).toBe(
+      "Entonces el lugar de entrega es Monteserrín / Iñaquito: Camposanto Monteolivo, Av. Simón Bolívar y https://maps.app.goo.gl/LoTFSCP7ecWjNJsS6, ¿me confirma por favor? 📍"
+    );
+
+    // /QuienRecibe y /DatosTarjeta incluyen link de llenado online si existe pedido vinculado y lo omiten limpiamente si no
+    const rRec = resolverRespuestaRapidaPorAtajo("/QuienRecibe", [])!;
+    expect(
+      interpolarRespuestaRapida(rRec.contenido, {
+        linkDatos: "https://www.tinkay.net/tarjeta-editar/abc123",
+      })
+    ).toContain("https://www.tinkay.net/tarjeta-editar/abc123");
+    expect(interpolarRespuestaRapida(rRec.contenido, { linkDatos: null })).not.toContain(
+      "directamente aquí"
+    );
+
+    const rTarj = resolverRespuestaRapidaPorAtajo("/DatosTarjeta", [])!;
+    expect(
+      interpolarRespuestaRapida(rTarj.contenido, {
+        linkDatos: "https://www.tinkay.net/tarjeta-editar/abc123",
+      })
+    ).toContain("https://www.tinkay.net/tarjeta-editar/abc123");
+    expect(interpolarRespuestaRapida(rTarj.contenido, { linkDatos: null })).not.toContain(
+      "directamente aquí"
+    );
+
     // 7) Máquina de estados guiada (Fecha -> Hora -> Ubicación -> Confirmar y Pedir Pago -> Post-pago) + urgencia + alerta 5 min
     expect(detectarSolicitudHorarioEspecifico("Lo necesito urgente para ya mismo")).toBe(true);
     expect(detectarSolicitudHorarioEspecifico("Lo antes posible por favor")).toBe(true);

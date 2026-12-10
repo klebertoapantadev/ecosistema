@@ -1919,10 +1919,10 @@ export const RESPUESTAS_RAPIDAS_POR_DEFECTO: RespuestaRapidaOmnicanal[] = [
   {
     id: "rrp-confirmar-direccion",
     atajo: "/ConfirmarDireccion",
-    titulo: "Confirmar Dirección y Referencia",
+    titulo: "Confirmar Dirección de Entrega (Bajo demanda)",
     categoria: "Logística",
     contenido:
-      "Para asegurar una entrega puntual en {{sector}}, ¿nos podría confirmar la dirección exacta y alguna referencia (edificio, casa, piso o fachada)? 📍😊",
+      "Entonces el lugar de entrega es {{sector}}: {{direccion}} y {{ubicacion_url}}, ¿me confirma por favor? 📍",
     usoConteo: 0,
   },
   {
@@ -1931,7 +1931,7 @@ export const RESPUESTAS_RAPIDAS_POR_DEFECTO: RespuestaRapidaOmnicanal[] = [
     titulo: "Solicitar Datos de Quién Recibe",
     categoria: "Tarjeta y Entrega",
     contenido:
-      "Para coordinar la entrega, ¿nos ayuda por favor con el nombre y número celular de quién recibe el arreglo? 💐📱",
+      "Para coordinar la entrega, ¿nos ayuda por favor con el nombre y número celular de quién recibe el arreglo? 💐📱\n\nSi prefiere, también puede completar estos datos directamente aquí:\n{{link_datos}}",
     usoConteo: 0,
   },
   {
@@ -1940,7 +1940,7 @@ export const RESPUESTAS_RAPIDAS_POR_DEFECTO: RespuestaRapidaOmnicanal[] = [
     titulo: "Solicitar Mensaje y Firma de Tarjeta",
     categoria: "Tarjeta y Entrega",
     contenido:
-      "¿Qué mensaje desea incluir en la tarjeta de dedicatoria y cómo desea firmarla? 💌✨",
+      "¿Qué mensaje desea incluir en la tarjeta de dedicatoria y cómo desea firmarla? 💌✨\n\nSi prefiere, también puede redactar y personalizar su tarjeta directamente aquí:\n{{link_datos}}",
     usoConteo: 0,
   },
 ];
@@ -1999,6 +1999,9 @@ export function interpolarRespuestaRapida(
     total?: number | string | null;
     producto?: string | null;
     sector?: string | null;
+    direccion?: string | null;
+    ubicacionUrl?: string | null;
+    linkDatos?: string | null;
   }
 ): string {
   const primerNombre =
@@ -2011,6 +2014,9 @@ export function interpolarRespuestaRapida(
   const orden = (variables.orden || "").trim();
   const producto = (variables.producto || "").trim();
   const sector = (variables.sector || "").trim();
+  const direccion = (variables.direccion || "").trim();
+  const ubicacionUrl = (variables.ubicacionUrl || "").trim();
+  const linkDatos = (variables.linkDatos || "").trim();
   let totalTxt = "";
   if (typeof variables.total === "number" && Number.isFinite(variables.total) && variables.total > 0) {
     totalTxt = Number.isInteger(variables.total)
@@ -2031,6 +2037,30 @@ export function interpolarRespuestaRapida(
       sector ? ` en ${sector}` : ""
     )
     .replace(/\{\{\s*sector\s*\}\}/gi, sector || "el sector indicado");
+
+  if (direccion) {
+    resultado = resultado.replace(/\{\{\s*(?:direccion|calles)\s*\}\}/gi, direccion);
+  } else {
+    resultado = resultado
+      .replace(/:\s*\{\{\s*(?:direccion|calles)\s*\}\}/gi, "")
+      .replace(/\{\{\s*(?:direccion|calles)\s*\}\}/gi, "");
+  }
+
+  if (ubicacionUrl) {
+    resultado = resultado.replace(/\{\{\s*(?:ubicacion_url|url|mapa)\s*\}\}/gi, ubicacionUrl);
+  } else {
+    resultado = resultado
+      .replace(/\s+y\s+\{\{\s*(?:ubicacion_url|url|mapa)\s*\}\}/gi, "")
+      .replace(/\{\{\s*(?:ubicacion_url|url|mapa)\s*\}\}/gi, "");
+  }
+
+  if (linkDatos) {
+    resultado = resultado.replace(/\{\{\s*(?:link_datos|link_tarjeta|enlace_datos)\s*\}\}/gi, linkDatos);
+  } else {
+    resultado = resultado
+      .replace(/\n{1,2}[^\n]*\n?\{\{\s*(?:link_datos|link_tarjeta|enlace_datos)\s*\}\}/gi, "")
+      .replace(/\{\{\s*(?:link_datos|link_tarjeta|enlace_datos)\s*\}\}/gi, "");
+  }
 
   if (totalTxt) {
     resultado = resultado.replace(/\{\{\s*total\s*\}\}/gi, totalTxt);
