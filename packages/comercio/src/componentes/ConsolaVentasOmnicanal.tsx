@@ -135,6 +135,7 @@ import {
   normalizarTelefonoOmnicanal,
   OPCIONES_RECORDATORIO_RAPIDO_OMNICANAL,
   RESPUESTAS_RAPIDAS_POR_DEFECTO,
+  obtenerUsoSistemaRespuestaRapida,
   resolverConversacionPorContextoReenvio,
   resolverRespuestaRapidaPorAtajo,
   type CanalOmnicanal,
@@ -11358,13 +11359,22 @@ export function ConsolaVentasOmnicanal({
               <input
                 type="text"
                 value={formRespuesta.atajo}
+                readOnly={Boolean(obtenerUsoSistemaRespuestaRapida(formRespuesta.atajo))}
                 onChange={(e) => setFormRespuesta((p) => ({ ...p, atajo: e.target.value }))}
                 placeholder="/atajo"
+                title={
+                  obtenerUsoSistemaRespuestaRapida(formRespuesta.atajo)
+                    ? `Atajo del sistema (${obtenerUsoSistemaRespuestaRapida(formRespuesta.atajo)}) — puedes editar el texto, no el atajo`
+                    : "Atajo de la respuesta rápida (ej. /saludo)"
+                }
                 style={{
                   padding: "8px 10px",
                   borderRadius: "8px",
                   border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
                   fontSize: "0.8rem",
+                  background: obtenerUsoSistemaRespuestaRapida(formRespuesta.atajo)
+                    ? "#F3F4F6"
+                    : "#FFFFFF",
                 }}
               />
               <input
@@ -11458,6 +11468,8 @@ export function ConsolaVentasOmnicanal({
             >
               {respuestasRapidasCombinadas.map((r) => {
                 const esPorDefecto = r.id.startsWith("rrp-");
+                const usoSistema = obtenerUsoSistemaRespuestaRapida(r.atajo);
+                const esSistema = Boolean(usoSistema);
                 const editandoEsta =
                   formRespuesta.atajo.trim().toLowerCase() === r.atajo.trim().toLowerCase();
                 return (
@@ -11468,7 +11480,9 @@ export function ConsolaVentasOmnicanal({
                       borderRadius: "10px",
                       border: editandoEsta
                         ? "1.5px solid #2F4737"
-                        : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                        : esSistema
+                          ? "1px solid #FDE68A"
+                          : "1px solid var(--cb-e6e2da, #E6E2DA)",
                       background: editandoEsta ? "#F4FAF6" : "#FFFFFF",
                       display: "flex",
                       flexDirection: "column",
@@ -11489,19 +11503,50 @@ export function ConsolaVentasOmnicanal({
                           <strong style={{ fontSize: "0.82rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
                             <code style={{ color: "#2F4737" }}>{r.atajo}</code> · {r.titulo}
                           </strong>
-                          <div style={{ marginTop: "3px", display: "flex", gap: "5px", flexWrap: "wrap" }}>
-                            <span
-                              style={{
-                                fontSize: "0.64rem",
-                                fontWeight: 700,
-                                padding: "1px 6px",
-                                borderRadius: "999px",
-                                background: esPorDefecto ? "#F3F4F6" : "#DCFCE7",
-                                color: esPorDefecto ? "#57524C" : "#166534",
-                              }}
-                            >
-                              {esPorDefecto ? "Por defecto" : "Personalizada"}
-                            </span>
+                          <div style={{ marginTop: "4px", display: "flex", gap: "5px", flexWrap: "wrap" }}>
+                            {esSistema ? (
+                              <span
+                                title={`Usada por el sistema (${usoSistema}). Puedes editar su texto libremente, pero no se puede eliminar.`}
+                                style={{
+                                  fontSize: "0.64rem",
+                                  fontWeight: 700,
+                                  padding: "1px 7px",
+                                  borderRadius: "999px",
+                                  background: "#FEF3C7",
+                                  border: "1px solid #FDE68A",
+                                  color: "#92400E",
+                                }}
+                              >
+                                🔒 Sistema ({usoSistema})
+                              </span>
+                            ) : (
+                              <span
+                                style={{
+                                  fontSize: "0.64rem",
+                                  fontWeight: 700,
+                                  padding: "1px 6px",
+                                  borderRadius: "999px",
+                                  background: "#DCFCE7",
+                                  color: "#166534",
+                                }}
+                              >
+                                Libre · Eliminable
+                              </span>
+                            )}
+                            {esSistema && !esPorDefecto && (
+                              <span
+                                style={{
+                                  fontSize: "0.64rem",
+                                  fontWeight: 700,
+                                  padding: "1px 6px",
+                                  borderRadius: "999px",
+                                  background: "#DCFCE7",
+                                  color: "#166534",
+                                }}
+                              >
+                                Texto personalizado
+                              </span>
+                            )}
                             <span
                               style={{
                                 fontSize: "0.64rem",
@@ -11547,7 +11592,7 @@ export function ConsolaVentasOmnicanal({
                             <Pencil size={12} />
                             <span>Editar</span>
                           </button>
-                          {!esPorDefecto && (
+                          {!esSistema && !esPorDefecto && (
                             <button
                               type="button"
                               onClick={() =>
@@ -11557,8 +11602,8 @@ export function ConsolaVentasOmnicanal({
                                   titulo: r.titulo,
                                 })
                               }
-                              title="Eliminar plantilla personalizada"
-                              aria-label="Eliminar"
+                              title={`Eliminar ${r.atajo}`}
+                              aria-label={`Eliminar ${r.atajo}`}
                               style={{
                                 display: "inline-flex",
                                 alignItems: "center",
@@ -12112,38 +12157,92 @@ export function ConsolaVentasOmnicanal({
                 {respuestasRapidasCombinadas.map((r) => {
                   const sel =
                     formRespuesta.atajo.trim().toLowerCase() === r.atajo.trim().toLowerCase();
+                  const usoSis = obtenerUsoSistemaRespuestaRapida(r.atajo);
+                  const esPorDef = r.id.startsWith("rrp-");
                   return (
-                    <button
+                    <div
                       key={r.atajo}
-                      type="button"
-                      onClick={() =>
-                        setFormRespuesta({
-                          id: r.id.startsWith("rrp-") ? undefined : r.id,
-                          atajo: r.atajo,
-                          titulo: r.titulo,
-                          categoria: r.categoria,
-                          contenido: r.contenido,
-                        })
-                      }
                       style={{
-                        padding: "8px 10px",
+                        display: "flex",
+                        alignItems: "stretch",
                         borderRadius: "8px",
                         border: sel ? "1.5px solid #221E1B" : "1px solid var(--cb-e6e2da, #E6E2DA)",
                         background: sel ? "#F5F3EE" : "var(--cf-ffffff, #FFFFFF)",
-                        cursor: "pointer",
-                        textAlign: "left",
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: "2px",
+                        overflow: "hidden",
                       }}
                     >
-                      <span style={{ fontSize: "0.76rem", fontWeight: 700, color: "#1F513F" }}>
-                        {r.atajo}
-                      </span>
-                      <span style={{ fontSize: "0.7rem", color: "var(--ct-57524c, #57524C)" }}>
-                        {r.titulo}
-                      </span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormRespuesta({
+                            id: esPorDef ? undefined : r.id,
+                            atajo: r.atajo,
+                            titulo: r.titulo,
+                            categoria: r.categoria,
+                            contenido: r.contenido,
+                          })
+                        }
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          padding: "8px 10px",
+                          border: "none",
+                          background: "transparent",
+                          cursor: "pointer",
+                          textAlign: "left",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "2px",
+                        }}
+                      >
+                        <span style={{ fontSize: "0.76rem", fontWeight: 700, color: "#1F513F", display: "inline-flex", alignItems: "center", gap: "5px", flexWrap: "wrap" }}>
+                          <span>{r.atajo}</span>
+                          {usoSis && (
+                            <span
+                              title={`Usada por el sistema (${usoSis}) — editable, no eliminable`}
+                              style={{
+                                fontSize: "0.6rem",
+                                padding: "0 5px",
+                                borderRadius: "999px",
+                                background: "#FEF3C7",
+                                color: "#92400E",
+                              }}
+                            >
+                              🔒 Sistema
+                            </span>
+                          )}
+                        </span>
+                        <span style={{ fontSize: "0.7rem", color: "var(--ct-57524c, #57524C)" }}>
+                          {r.titulo}
+                        </span>
+                      </button>
+                      {!usoSis && !esPorDef && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRespuestaPendienteEliminar({
+                              id: r.id,
+                              atajo: r.atajo,
+                              titulo: r.titulo,
+                            })
+                          }
+                          title={`Eliminar ${r.atajo}`}
+                          aria-label={`Eliminar ${r.atajo}`}
+                          style={{
+                            padding: "0 8px",
+                            border: "none",
+                            borderLeft: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                            background: "#FAF2F2",
+                            color: "#8A2E2E",
+                            cursor: "pointer",
+                            display: "inline-flex",
+                            alignItems: "center",
+                          }}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      )}
+                    </div>
                   );
                 })}
               </div>
@@ -12159,6 +12258,7 @@ export function ConsolaVentasOmnicanal({
                     <input
                       type="text"
                       required
+                      readOnly={Boolean(obtenerUsoSistemaRespuestaRapida(formRespuesta.atajo))}
                       value={formRespuesta.atajo}
                       onChange={(e) =>
                         setFormRespuesta((prev) => ({ ...prev, atajo: e.target.value }))
@@ -12169,6 +12269,9 @@ export function ConsolaVentasOmnicanal({
                         borderRadius: "8px",
                         border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
                         fontSize: "0.8rem",
+                        background: obtenerUsoSistemaRespuestaRapida(formRespuesta.atajo)
+                          ? "#F3F4F6"
+                          : "#FFFFFF",
                       }}
                     />
                   </label>

@@ -1839,52 +1839,38 @@ export function autoCompletarDatosVentaDesdeMensajes(
   return base;
 }
 
+/**
+ * Atajos de respuestas rápidas vinculados directamente a botones del sistema
+ * (Campos de Venta / flujo guiado). Su contenido es 100% editable por el equipo,
+ * pero no se pueden eliminar para evitar romper los botones de la Consola.
+ */
+export const USO_SISTEMA_RESPUESTAS_RAPIDAS: Record<string, string> = {
+  solicitarpago: 'Botón "Pedir Pago"',
+  recordarpago: 'Botón "Recordar Pago"',
+  fechaentrega: 'Botón "Pedir Fecha"',
+  horarioentrega: 'Botón "Pedir Horario"',
+  ubicacionentrega: 'Botón "Pedir GPS"',
+  confirmardireccion: 'Botón "Confirmar Dir."',
+  quienrecibe: 'Botón "Pedir Receptor"',
+  datostarjeta: 'Botón "Pedir Tarjeta"',
+};
+
+export function obtenerUsoSistemaRespuestaRapida(
+  atajo: string | null | undefined
+): string | null {
+  const clave = String(atajo ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/^\/+/, "");
+  return USO_SISTEMA_RESPUESTAS_RAPIDAS[clave] ?? null;
+}
+
+/**
+ * Plantillas base requeridas por los botones del sistema.
+ * No se incluyen plantillas libres (/saludo, /ubicacion, /transferencia, etc.) para
+ * que las respuestas personalizadas que el usuario elimine no vuelvan a reaparecer.
+ */
 export const RESPUESTAS_RAPIDAS_POR_DEFECTO: RespuestaRapidaOmnicanal[] = [
-  {
-    id: "rrp-saludo",
-    atajo: "/saludo",
-    titulo: "Saludo de Asesor Humano",
-    categoria: "Bienvenida",
-    contenido:
-      "¡Hola {{nombre}}! Te saluda {{asesor}} del equipo de ventas. Tomo tu conversación personalmente para ayudarte con cada detalle. ¿Cómo te gustaría personalizar tu pedido?",
-    usoConteo: 0,
-  },
-  {
-    id: "rrp-transferencia",
-    atajo: "/transferencia",
-    titulo: "Datos de Pago y Transferencia",
-    categoria: "Pagos",
-    contenido:
-      "Puedes completar tu pedido en línea con tarjeta de crédito/débito o mediante transferencia bancaria / Deuna. En cuanto nos compartas el comprobante pasamos tu orden a preparación inmediata.",
-    usoConteo: 0,
-  },
-  {
-    id: "rrp-ubicacion",
-    atajo: "/ubicacion",
-    titulo: "Solicitar Pin GPS de Entrega",
-    categoria: "Logística",
-    contenido:
-      "Por favor compártenos el enlace de ubicación exacta de Google Maps o Waze de quien recibe, junto con su nombre y teléfono celular para programar la ruta.",
-    usoConteo: 0,
-  },
-  {
-    id: "rrp-confirmado",
-    atajo: "/confirmado",
-    titulo: "Confirmación de Pago",
-    categoria: "Postventa",
-    contenido:
-      "¡Muchas gracias {{nombre}}! Hemos verificado tu pago correctamente. Tu pedido ya ingresó a preparación y te avisaremos apenas salga a ruta de entrega.",
-    usoConteo: 0,
-  },
-  {
-    id: "rrp-seguimiento",
-    atajo: "/seguimiento",
-    titulo: "Seguimiento de Cotización",
-    categoria: "Cierre",
-    contenido:
-      "Hola {{nombre}}, quedamos atentos por si tienes alguna consulta sobre las opciones que revisamos. Todavía contamos con disponibilidad para programar tu entrega.",
-    usoConteo: 0,
-  },
   {
     id: "rrp-solicitar-pago",
     atajo: "/SolicitarPago",
