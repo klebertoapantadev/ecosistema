@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { procesarWebhookYcloudOmnicanalAction } from "@eco/comercio";
 
 export const runtime = "nodejs";
@@ -39,6 +39,9 @@ export async function POST(req: NextRequest) {
     cuerpoRaw,
     payload,
     origenTiendaUrl,
+    ejecutarEnSegundoPlano: (tarea) => {
+      after(tarea);
+    },
   });
 
   return NextResponse.json(

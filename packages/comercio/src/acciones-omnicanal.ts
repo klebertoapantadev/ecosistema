@@ -2851,6 +2851,13 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
   cuerpoRaw: string;
   payload: Record<string, unknown>;
   origenTiendaUrl?: string;
+  /**
+   * Callback opcional para despachar el post-procesamiento pesado (descarga de media,
+   * transcripción de audio, broadcast, push, ARIA + retardo humano) en segundo plano
+   * usando `after()` de Next.js 15, devolviendo HTTP 200 a YCloud en < 1s y evitando
+   * `Client.Timeout exceeded` (~5-6s de YCloud).
+   */
+  ejecutarEnSegundoPlano?: (tarea: () => Promise<void>) => void;
 }): Promise<{ ok: boolean; status: number; accion?: string; error?: string }> {
   try {
     const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
@@ -2881,14 +2888,24 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     const accion = String(rec.accion || "OK");
     const negocio = String(rec.negocio || "tinkay");
 
-    // Decisión 3.1 y anti-bucle: contactos personales IGNORAR_TOTAL o líneas internas se descartan sin almacenar ni emitir broadcast/push
+    // Acciones terminales rápidas (sin media, broadcast ni ARIA): responder de inmediato
     if (
       accion === "IGNORADO_CONTACTO_PERSONAL" ||
       accion === "IGNORADO_LINEA_INTERNA" ||
-      accion === "LINEA_DESHABILITADA"
+      accion === "LINEA_DESHABILITADA" ||
+      accion === "DUPLICADO" ||
+      accion === "ESTADO_ACTUALIZADO" ||
+      accion === "EVENTO_IGNORADO"
     ) {
       return { ok: true, status: 200, accion };
     }
+
+    const ejecutarPostProcesoWebhook = async (): Promise<{
+      ok: boolean;
+      status: number;
+      accion?: string;
+      error?: string;
+    }> => {
 
     const visibilidadChat: VisibilidadConversacion =
       rec.visibilidad === "SOLO_ADMIN" || rec.visibilidad === "SOLO_TITULAR"
@@ -4879,7 +4896,25 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       }
     }
 
-    return { ok: true, status: 200, accion: "RESPONDIDO_ARIA" };
+      return { ok: true, status: 200, accion: "RESPONDIDO_ARIA" };
+    };
+
+    if (entrada.ejecutarEnSegundoPlano) {
+      entrada.ejecutarEnSegundoPlano(async () => {
+        try {
+          await ejecutarPostProcesoWebhook();
+        } catch (errBg) {
+          console.error("[webhook-ycloud-after] Error en post-procesamiento:", errBg);
+        }
+      });
+      return {
+        ok: true,
+        status: 200,
+        accion: accion === "INVOCAR_ARIA" ? "ENCOLADO_ARIA" : accion,
+      };
+    }
+
+    return await ejecutarPostProcesoWebhook();
   } catch (err) {
     return {
       ok: false,
