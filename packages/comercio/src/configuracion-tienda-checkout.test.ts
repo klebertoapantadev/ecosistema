@@ -136,27 +136,18 @@ describe("configuracion-tienda-checkout", () => {
     expect(parsearComandoChatPago("/tarjetavirtual")).toEqual({
       tipo: "TARJETA_VIRTUAL",
     });
-    expect(construirMensajeTarjetaDedicatoriaChat("tinkay")).toContain(
-      "https://www.tinkay.net/tarjeta-ejemplo/dedicatoria"
+    expect(construirMensajeTarjetaDedicatoriaChat("tinkay")).toBe(
+      "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo:\nhttps://www.tinkay.net/tarjeta-ejemplo/dedicatoria"
     );
     expect(construirMensajeTarjetaVirtualChat("tinkay")).toContain(
       "https://www.tinkay.net/tarjeta-ejemplo/virtual"
     );
     expect(construirMensajeTarjetaVirtualChat("tinkay")).toContain("letra sincronizada");
-    expect(construirMensajeTarjetaCondolenciasChat("tinkay")).toContain(
-      "https://www.tinkay.net/tarjeta-ejemplo/condolencias"
-    );
-    expect(construirMensajeTarjetaCondolenciasChat("tinkay")).toContain(
-      "Nuestras sentidas condolencias"
-    );
-    expect(construirMensajeTarjetaCondolenciasChat("tinkay")).toContain(
-      "editable en línea hasta momentos antes de coordinar la entrega"
+    expect(construirMensajeTarjetaCondolenciasChat("tinkay")).toBe(
+      "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo:\nhttps://www.tinkay.net/tarjeta-ejemplo/condolencias"
     );
     expect(construirMensajeTarjetaCondolenciasChat("tinkay").toLowerCase()).not.toContain(
       "después de confirmar el pago"
-    );
-    expect(construirMensajeTarjetaDedicatoriaChat("tinkay")).toContain(
-      "editable en línea hasta momentos antes de coordinar la entrega"
     );
     expect(parsearComandoChatPago("/linkpago 45")).toEqual({
       tipo: "LINK_PAGO",

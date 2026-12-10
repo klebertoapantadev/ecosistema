@@ -1211,47 +1211,139 @@ export async function confirmarPagoPluxAction(entrada: {
       const detPrfV = (prfVinc?.prf_detalle_proforma ?? {}) as Record<string, any>;
       const convIdVinc = String(detPrfV?.conversacion_id || "").trim();
       if (convIdVinc) {
+        const { data: cnvVinc } = await supabase
+          .schema("comun_agentes")
+          .from("agc_conversacion")
+          .select("cnv_remitente_nombre, cnv_remitente_telefono, cnv_detalle_conversacion")
+          .eq("cnv_id", convIdVinc)
+          .maybeSingle();
+        const detCnvV =
+          cnvVinc?.cnv_detalle_conversacion && typeof cnvVinc.cnv_detalle_conversacion === "object"
+            ? (cnvVinc.cnv_detalle_conversacion as Record<string, any>)
+            : {};
+        const dvCnvV =
+          detCnvV.datos_venta && typeof detCnvV.datos_venta === "object"
+            ? (detCnvV.datos_venta as Record<string, any>)
+            : {};
+
+        const { data: msgsVinc } = await supabase
+          .schema("comun_agentes")
+          .from("agc_mensaje")
+          .select("msg_origen, msg_contenido")
+          .eq("msg_conversacion_id", convIdVinc)
+          .is("msg_eliminado_en", null)
+          .order("msg_creado_en", { ascending: false })
+          .limit(18);
+        const { clasificarTipoVentaOmnicanal, calcularTotalDatosVenta } = await import("./omnicanal");
+        const tipoVentaVinc = clasificarTipoVentaOmnicanal({
+          datosVenta: dvCnvV,
+          mensajes: Array.isArray(msgsVinc)
+            ? msgsVinc.map((m: any) => ({
+                origen: String(m?.msg_origen || "CLIENTE") as any,
+                contenido: String(m?.msg_contenido || ""),
+              }))
+            : [],
+        });
+
+        let tokVistaVinc = "";
+        let codigoOrdenVinc = String(dvCnvV.codigoPedido || "").trim();
+
         const { data: otaVinc } = await supabase
           .schema("comun_comercio")
           .from("com_orden_taller")
-          .select("ota_tarjeta_token")
+          .select("ota_id, ota_codigo, ota_tarjeta_token")
           .eq("ota_proforma_id", proformaIdChatVinc)
           .is("ota_eliminado_en", null)
           .maybeSingle();
-        const tokVistaVinc = String(
-          otaVinc?.ota_tarjeta_token ||
-            prfVinc?.prf_token_aprobacion ||
-            detPrevio.token_aprobacion ||
-            ""
-        ).trim();
-        if (tokVistaVinc) {
+        if (otaVinc?.ota_tarjeta_token) {
+          tokVistaVinc = String(otaVinc.ota_tarjeta_token).trim();
+          codigoOrdenVinc = String(otaVinc.ota_codigo || codigoOrdenVinc).trim();
+        }
+
+        // Si aún no existe orden en com_orden_taller y no es EVENTOS, crearla para garantizar
+        // que /tarjeta-editar/<token> funcione inmediatamente (Condolencias o Dedicatoria).
+        if (!tokVistaVinc && tipoVentaVinc !== "EVENTOS") {
+          const { crearOActualizarPedidoOperadorAction } = await import(
+            "./acciones-operaciones-taller"
+          );
+          const hoyEcV = new Date().toLocaleDateString("sv-SE", {
+            timeZone: "America/Guayaquil",
+          });
+          const dedicatoriaCompV = [
+            String(dvCnvV.dedicatoriaTarjeta || "").trim(),
+            String(dvCnvV.firmaTarjeta || "").trim()
+              ? `— ${String(dvCnvV.firmaTarjeta).trim()}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join("\n");
+          const totalCalcV = calcularTotalDatosVenta(dvCnvV);
+          const resOrdV = await crearOActualizarPedidoOperadorAction({
+            negocio,
+            origenTipo: "MANUAL_ADMIN",
+            clasificacionPedido: tipoVentaVinc,
+            enviarATaller: true,
+            fechaEntrega: String(dvCnvV.fechaEntrega || "").trim() || hoyEcV,
+            franjaHoraria: String(dvCnvV.franjaHora || "").trim() || undefined,
+            horaEspecifica: String(dvCnvV.horaExacta || "").trim() || undefined,
+            productoResumen: String(dvCnvV.producto || "").trim() || "Arreglo Floral",
+            clienteSolicita:
+              String(dvCnvV.nombreCliente || "").trim() ||
+              String(cnvVinc?.cnv_remitente_nombre || "Cliente WhatsApp"),
+            clienteTelefono: cnvVinc?.cnv_remitente_telefono
+              ? String(cnvVinc.cnv_remitente_telefono)
+              : undefined,
+            destinatarioFallecido: String(dvCnvV.quienRecibe || "").trim() || undefined,
+            salaServicio:
+              tipoVentaVinc === "CONDOLENCIAS"
+                ? String(dvCnvV.salaServicio || "").trim() || undefined
+                : undefined,
+            ubicacionEntrega:
+              [String(dvCnvV.sector || "").trim(), String(dvCnvV.direccionReferencia || "").trim()]
+                .filter(Boolean)
+                .join(" · ") || undefined,
+            enlaceMapa: String(dvCnvV.ubicacionUrl || "").trim() || undefined,
+            dedicatoria: dedicatoriaCompV || undefined,
+            tarjetaTipo: tipoVentaVinc === "CONDOLENCIAS" ? "CONDOLENCIAS_PLANA" : "DIPTICO",
+            observaciones: String(dvCnvV.preferenciasDetalle || "").trim() || undefined,
+            totalUsd: totalCalcV > 0 ? totalCalcV : undefined,
+            estadoPago: "PAGADO",
+          });
+          if (resOrdV.ok && resOrdV.ordenId) {
+            codigoOrdenVinc = resOrdV.codigo || codigoOrdenVinc;
+            const { data: otaCreadaV } = await supabase
+              .schema("comun_comercio")
+              .from("com_orden_taller")
+              .select("ota_tarjeta_token")
+              .eq("ota_id", resOrdV.ordenId)
+              .maybeSingle();
+            if (otaCreadaV?.ota_tarjeta_token) {
+              tokVistaVinc = String(otaCreadaV.ota_tarjeta_token).trim();
+            }
+          }
+        }
+
+        if (tokVistaVinc && tipoVentaVinc !== "EVENTOS") {
           const tokEdVinc = generarTokenEdicionTarjetaServidor(tokVistaVinc);
           const dominioVinc =
             String(negocio || "").toLowerCase() === "margaritas"
               ? "https://margaritas-web.vercel.app"
               : "https://www.tinkay.net";
           const urlEdVinc = `${dominioVinc}/tarjeta-editar/${encodeURIComponent(tokEdVinc)}`;
-          const { data: cnvVinc } = await supabase
-            .schema("comun_agentes")
-            .from("agc_conversacion")
-            .select("cnv_detalle_conversacion")
-            .eq("cnv_id", convIdVinc)
-            .maybeSingle();
-          const detCnvV =
-            cnvVinc?.cnv_detalle_conversacion && typeof cnvVinc.cnv_detalle_conversacion === "object"
-              ? (cnvVinc.cnv_detalle_conversacion as Record<string, any>)
-              : {};
-          const dvCnvV =
-            detCnvV.datos_venta && typeof detCnvV.datos_venta === "object"
-              ? (detCnvV.datos_venta as Record<string, any>)
-              : {};
           await supabase
             .schema("comun_agentes")
             .from("agc_conversacion")
             .update({
               cnv_detalle_conversacion: {
                 ...detCnvV,
-                datos_venta: { ...dvCnvV, urlTarjetaVirtual: urlEdVinc },
+                datos_venta: {
+                  ...dvCnvV,
+                  clasificacionPedido: dvCnvV.clasificacionPedido || tipoVentaVinc,
+                  urlTarjetaVirtual: urlEdVinc,
+                  ...(codigoOrdenVinc && !dvCnvV.codigoPedido
+                    ? { codigoPedido: codigoOrdenVinc }
+                    : {}),
+                },
               },
             })
             .eq("cnv_id", convIdVinc);

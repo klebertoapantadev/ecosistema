@@ -14,13 +14,16 @@ import {
   construirMemoriaVisualChat,
   construirReglasHorariosYBotonesParaAria,
   construirRespuestaEnvioClienteSinKm,
+  construirRespuestaIncluirTarjetaChat,
   construirResumenEstadoChatParaReanudacion,
   detectarPagoYaSolicitadoEnChat,
   detectarPreguntaComoPagar,
+  detectarPreguntaIncluirTarjeta,
   detectarPreguntaRepetidaCliente,
   detectarSeleccionMetodoPagoBoton,
   detectarSolicitudHorarioEspecifico,
   evaluarSaludoRetornoPorInactividad,
+  extraerDatosEntregaYTarjetaEspontaneos,
   resolverSiguientePasoFlujoGuiadoChat,
   ultimoMensajeBotYaPidioPaso,
   esPedidoUsuarioRegistrado,
@@ -3807,6 +3810,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     let yaMostroCatalogoOpcionesWa = false;
     let productoYaIdentificadoWa: string | null = datosProductoCitadoWa?.producto ?? null;
     let alertaHumanaParcialWa: Partial<DatosVentaConversacion> | undefined;
+    let datosEspontaneosParcialWa: Partial<DatosVentaConversacion> | undefined;
     let datosVentaActualesWa: DatosVentaConversacion = {
       ...(datosProductoCitadoWa ?? {}),
       ...(datosUbicacionParcialWa ?? {}),
@@ -3829,8 +3833,12 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       );
       if (errSys || !resSys?.ok) return false;
       const parcialFusion =
-        datosProductoCitadoWa || datosUbicacionParcialWa
-          ? { ...(datosProductoCitadoWa ?? {}), ...(datosUbicacionParcialWa ?? {}) }
+        datosProductoCitadoWa || datosUbicacionParcialWa || datosEspontaneosParcialWa
+          ? {
+              ...(datosProductoCitadoWa ?? {}),
+              ...(datosUbicacionParcialWa ?? {}),
+              ...(datosEspontaneosParcialWa ?? {}),
+            }
           : undefined;
       await emitirBroadcastServidorOmnicanal(
         supabase,
@@ -4282,6 +4290,52 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             );
           }
 
+          // 3b) Capturar datos de entrega/tarjeta enviados espontáneamente (antes o después del pago)
+          // o al responder una pregunta individual post-pago (fallecido / sala / quién recibe).
+          const datosEspontaneosDetectados = extraerDatosEntregaYTarjetaEspontaneos(textoCliente, {
+            tipoVenta: tipoVentaActualWa,
+            ultimoMensajeBot: respBotPrevias[respBotPrevias.length - 1] ?? null,
+            yaPagado: datosVentaActualesWa.estadoCobro === "PAGADO",
+            datosExistentes: datosVentaActualesWa,
+          });
+          if (Object.keys(datosEspontaneosDetectados).length > 0) {
+            datosEspontaneosParcialWa = datosEspontaneosDetectados;
+            datosVentaActualesWa = { ...datosVentaActualesWa, ...datosEspontaneosDetectados };
+            await ejecutarRpcSeguro(
+              esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+                p_token: entrada.token,
+                p_conversacion_id: rec.conversacionId,
+                p_parcial: datosEspontaneosDetectados,
+              })
+            );
+            // Si el pago ya está confirmado y se acaba de registrar un dato individual de entrega,
+            // avanzar al siguiente dato faltante individual (ej. fallecido -> sala -> confirmado + link editable)
+            if (
+              datosVentaActualesWa.estadoCobro === "PAGADO" &&
+              (datosEspontaneosDetectados.quienRecibe || datosEspontaneosDetectados.salaServicio)
+            ) {
+              const pasoPostPagoSig = resolverSiguientePasoFlujoGuiadoChat({
+                datosVenta: datosVentaActualesWa,
+                ahora: ahoraEcPaso,
+                prefijoConfirmacion: saludoRetornoWa.debeSaludarRetorno
+                  ? saludoRetornoWa.saludoCorto
+                  : null,
+                tipoVenta: tipoVentaActualWa,
+                urlTarjetaVirtual: datosVentaActualesWa.urlTarjetaVirtual || null,
+              });
+              if (pasoPostPagoSig) {
+                const envPost = await despacharRespuestaRapidaSistemaWa(pasoPostPagoSig.mensaje);
+                if (envPost) {
+                  return {
+                    ok: true,
+                    status: 200,
+                    accion: `FLUJO_POSTPAGO_INDIVIDUAL_${pasoPostPagoSig.paso}`,
+                  };
+                }
+              }
+            }
+          }
+
           if (funerariaAmbiguaWa && funerariaAmbiguaWa.opciones.length >= 2) {
             const botonesSede = funerariaAmbiguaWa.opciones.map((o) => o.etiqueta).join(" | ");
             const msgSede = `¿En cuál sede de *${funerariaAmbiguaWa.marca}* sería la entrega? 📍\n[BOTONES: ${botonesSede}]`;
@@ -4377,6 +4431,26 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               if (enviadoPaso) {
                 return { ok: true, status: 200, accion: `FLUJO_GUIADO_${siguientePaso.paso}` };
               }
+            }
+          }
+
+          // 4) Pregunta sobre incluir tarjeta o mensaje: respuesta exacta y concisa con enlace de ejemplo
+          // (sin pedir todavía datos de entrega ni texto de tarjeta antes de confirmar el pago)
+          if (detectarPreguntaIncluirTarjeta(textoCliente)) {
+            const dominioTarjWa =
+              negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda;
+            const msgTarjBase = construirRespuestaIncluirTarjetaChat({
+              tipoVenta: tipoVentaActualWa,
+              estadoCobro: datosVentaActualesWa.estadoCobro,
+              urlTarjetaVirtual: datosVentaActualesWa.urlTarjetaVirtual,
+              dominioWeb: dominioTarjWa,
+            });
+            const msgTarjFinal = saludoRetornoWa.debeSaludarRetorno
+              ? `${saludoRetornoWa.saludoCorto}\n\n${msgTarjBase}`
+              : msgTarjBase;
+            const envTarj = await despacharRespuestaRapidaSistemaWa(msgTarjFinal);
+            if (envTarj) {
+              return { ok: true, status: 200, accion: "RESPUESTA_RAPIDA_INCLUIR_TARJETA" };
             }
           }
 
@@ -4778,6 +4852,22 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         );
       }
     }
+    if (datosVentaActualesWa.quienRecibe) {
+      lineasDatosConfirmadosWa.push(
+        `- ${tipoVentaActualWa === "CONDOLENCIAS" ? "Persona fallecida" : "Quién recibe"} YA GUARDADO: ${datosVentaActualesWa.quienRecibe}`
+      );
+    }
+    if (datosVentaActualesWa.salaServicio) {
+      lineasDatosConfirmadosWa.push(`- Sala de velación YA GUARDADA: ${datosVentaActualesWa.salaServicio}`);
+    }
+    if (datosVentaActualesWa.dedicatoriaTarjeta) {
+      lineasDatosConfirmadosWa.push(
+        `- Mensaje de tarjeta YA GUARDADO: "${datosVentaActualesWa.dedicatoriaTarjeta}"`
+      );
+    }
+    if (datosVentaActualesWa.firmaTarjeta) {
+      lineasDatosConfirmadosWa.push(`- Firma de tarjeta YA GUARDADA: ${datosVentaActualesWa.firmaTarjeta}`);
+    }
     const bloqueDatosConfirmadosWa =
       lineasDatosConfirmadosWa.length > 0
         ? `\n[DATOS YA CONFIRMADOS EN ESTE CHAT — PROHIBIDO VOLVER A PEDIR CUALQUIER DATO QUE YA FIGURE AQUÍ:\n${lineasDatosConfirmadosWa.join(
@@ -4827,10 +4917,14 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     }
 
     const datosParcialesBroadcastWa: Partial<DatosVentaConversacion> | undefined =
-      datosProductoCitadoWa || datosUbicacionParcialWa || alertaHumanaParcialWa
+      datosProductoCitadoWa ||
+      datosUbicacionParcialWa ||
+      datosEspontaneosParcialWa ||
+      alertaHumanaParcialWa
         ? {
             ...(datosProductoCitadoWa ?? {}),
             ...(datosUbicacionParcialWa ?? {}),
+            ...(datosEspontaneosParcialWa ?? {}),
             ...(alertaHumanaParcialWa ?? {}),
           }
         : undefined;

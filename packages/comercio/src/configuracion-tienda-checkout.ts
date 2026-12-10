@@ -511,11 +511,7 @@ export function construirMensajeTarjetaDedicatoriaChat(
     /\/+$/,
     ""
   );
-  return [
-    "💌 La tarjeta va impresa en el interior con el mensaje de su preferencia (medida real 11,3 × 16,8 cm abierta).",
-    `✨ Puede ver el ejemplo animado aquí: ${base}/tarjeta-ejemplo/dedicatoria`,
-    "✏️ Nota: su tarjeta es editable en línea hasta momentos antes de coordinar la entrega.",
-  ].join("\n\n");
+  return `Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo:\n${base}/tarjeta-ejemplo/dedicatoria`;
 }
 
 /**
@@ -563,11 +559,7 @@ export function construirMensajeTarjetaCondolenciasChat(
     /\/+$/,
     ""
   );
-  return [
-    '🕊️ La tarjeta va impresa con el encabezado "Nuestras sentidas condolencias" y su mensaje de pesar (medida real 16,8 × 11,3 cm).',
-    `Puede ver el ejemplo aquí: ${base}/tarjeta-ejemplo/condolencias`,
-    "✏️ Nota: su tarjeta de condolencias es editable en línea hasta momentos antes de coordinar la entrega.",
-  ].join("\n\n");
+  return `Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo:\n${base}/tarjeta-ejemplo/condolencias`;
 }
 
 /**

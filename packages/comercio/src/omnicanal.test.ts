@@ -18,10 +18,12 @@ import {
   construirMensajeProductoCatalogoOmnicanal,
   construirReglasHorariosYBotonesParaAria,
   construirRespuestaEnvioClienteSinKm,
+  construirRespuestaIncluirTarjetaChat,
   construirResumenEstadoChatParaReanudacion,
   describirCalificacionCliente,
   detectarPagoYaSolicitadoEnChat,
   detectarPreguntaComoPagar,
+  detectarPreguntaIncluirTarjeta,
   detectarPreguntaRepetidaCliente,
   detectarSeleccionMetodoPagoBoton,
   detectarSolicitudHorarioEspecifico,
@@ -34,6 +36,7 @@ import {
   evaluarSaludoRetornoPorInactividad,
   extraerCodigoRefWebDeTexto,
   extraerCodigoRefWhatsappDeUrl,
+  extraerDatosEntregaYTarjetaEspontaneos,
   extraerProductoYPrecioDeTexto,
   extraerSegmentosMultimediaMensaje,
   extraerTodasLasImagenesMensaje,
@@ -1207,15 +1210,29 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
       })
     ).toBe("EVENTOS");
 
-    // 1) Condolencias: post-pago pide número de sala, nombre de persona fallecida y mensaje de pesar (NUNCA tarjeta de dedicatoria)
-    const pasoPostPagoCondolencias = resolverSiguientePasoFlujoGuiadoChat({
-      datosVenta: { producto: "Corona (L)", estadoCobro: "PAGADO" },
+    // 1) Condolencias: post-pago pide datos de entrega DE FORMA INDIVIDUAL (1° persona fallecida -> 2° sala -> confirmado + link editable)
+    const pasoPostPagoCond1 = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        producto: "Corona (L)",
+        estadoCobro: "PAGADO",
+        urlTarjetaVirtual: "https://www.tinkay.net/tarjeta-editar/tok-cond-1",
+      },
     });
-    expect(pasoPostPagoCondolencias?.paso).toBe("PEDIR_DATOS_POSTPAGO");
-    expect(pasoPostPagoCondolencias?.mensaje).toContain("Número de sala");
-    expect(pasoPostPagoCondolencias?.mensaje).toContain("Nombre de la persona fallecida");
-    expect(pasoPostPagoCondolencias?.mensaje).toContain("Mensaje de pesar");
-    expect(pasoPostPagoCondolencias?.mensaje.toLowerCase()).not.toContain("tarjeta de dedicatoria");
+    expect(pasoPostPagoCond1?.paso).toBe("PEDIR_RECEPTOR");
+    expect(pasoPostPagoCond1?.mensaje).toContain("nombre de la persona fallecida");
+    expect(pasoPostPagoCond1?.mensaje).not.toContain("sala");
+    expect(pasoPostPagoCond1?.mensaje.toLowerCase()).not.toContain("tarjeta de dedicatoria");
+
+    const pasoPostPagoCond2 = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        producto: "Corona (L)",
+        estadoCobro: "PAGADO",
+        quienRecibe: "Juan Carlos Pérez",
+        urlTarjetaVirtual: "https://www.tinkay.net/tarjeta-editar/tok-cond-1",
+      },
+    });
+    expect(pasoPostPagoCond2?.paso).toBe("PEDIR_RECEPTOR");
+    expect(pasoPostPagoCond2?.mensaje).toContain("número o nombre de la sala");
 
     const pasoPostPagoCondolenciasOk = resolverSiguientePasoFlujoGuiadoChat({
       datosVenta: {
@@ -1223,31 +1240,33 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
         estadoCobro: "PAGADO",
         salaServicio: "Sala 2",
         quienRecibe: "Juan Carlos Pérez",
-        dedicatoriaTarjeta: "Nuestras sentidas condolencias",
+        urlTarjetaVirtual: "https://www.tinkay.net/tarjeta-editar/tok-cond-1",
       },
     });
     expect(pasoPostPagoCondolenciasOk?.paso).toBe("CONFIRMAR_COORDINACION");
+    expect(pasoPostPagoCondolenciasOk?.mensaje).toContain("/tarjeta-editar/tok-cond-1");
 
-    // 2) Pedidos en general: post-pago pide quién recibe el presente, mensaje de dedicatoria, quién firma + link tarjeta virtual
+    // 2) Pedidos en general: post-pago pide de forma individual quién recibe -> confirmado + link editable
     const pasoPostPagoGeneral = resolverSiguientePasoFlujoGuiadoChat({
-      datosVenta: { producto: "Bouquet de Girasoles", estadoCobro: "PAGADO" },
+      datosVenta: {
+        producto: "Bouquet de Girasoles",
+        estadoCobro: "PAGADO",
+        urlTarjetaVirtual: "https://www.tinkay.net/tarjeta-editar/tok-ded-1",
+      },
     });
-    expect(pasoPostPagoGeneral?.paso).toBe("PEDIR_DATOS_POSTPAGO");
-    expect(pasoPostPagoGeneral?.mensaje).toContain("quién recibe el presente");
-    expect(pasoPostPagoGeneral?.mensaje).toContain("Mensaje de dedicatoria");
-    expect(pasoPostPagoGeneral?.mensaje).toContain("quién firma la tarjeta");
-    expect(pasoPostPagoGeneral?.mensaje).toContain("/tarjeta-ejemplo/virtual");
+    expect(pasoPostPagoGeneral?.paso).toBe("PEDIR_RECEPTOR");
+    expect(pasoPostPagoGeneral?.mensaje).toContain("persona que recibe");
 
     const pasoPostPagoGeneralOk = resolverSiguientePasoFlujoGuiadoChat({
       datosVenta: {
         producto: "Bouquet de Girasoles",
         estadoCobro: "PAGADO",
         quienRecibe: "María Pérez 0991112222",
-        dedicatoriaTarjeta: "Feliz cumpleaños, te quiero mucho",
-        firmaTarjeta: "Carlos",
+        urlTarjetaVirtual: "https://www.tinkay.net/tarjeta-editar/tok-ded-1",
       },
     });
     expect(pasoPostPagoGeneralOk?.paso).toBe("CONFIRMAR_COORDINACION");
+    expect(pasoPostPagoGeneralOk?.mensaje).toContain("/tarjeta-editar/tok-ded-1");
 
     // 3) Eventos: post-pago pide únicamente contacto para coordinar decoración (sin tarjeta de dedicatoria ni sala)
     const pasoPostPagoEvento = resolverSiguientePasoFlujoGuiadoChat({
@@ -1271,13 +1290,65 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     });
     expect(pasoPostPagoEventoOk?.paso).toBe("CONFIRMAR_COORDINACION");
 
+    // 4) Respuesta exacta para preguntas de tarjeta/mensaje + captura espontánea de datos de entrega y tarjeta
+    expect(detectarPreguntaIncluirTarjeta("Listo.. y pide.os incluir una tarjeta")).toBe(true);
+    expect(detectarPreguntaIncluirTarjeta("Me puede incluir una tarjeta con el mensaje de condolencias??")).toBe(true);
+    expect(detectarPreguntaIncluirTarjeta("La tarjeta de dedicatoria tiene algún costo adicional?")).toBe(true);
+    expect(detectarPreguntaIncluirTarjeta("Quiero pagar con tarjeta de crédito")).toBe(false);
+    expect(detectarPreguntaIncluirTarjeta("En la tarjeta pon: Feliz aniversario mi amor")).toBe(false);
+
+    expect(
+      construirRespuestaIncluirTarjetaChat({ tipoVenta: "CONDOLENCIAS", estadoCobro: "COTIZANDO" })
+    ).toBe(
+      "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo:\nhttps://www.tinkay.net/tarjeta-ejemplo/condolencias"
+    );
+    expect(
+      construirRespuestaIncluirTarjetaChat({ tipoVenta: "FLORISTERIA_OCASIONES", estadoCobro: "COTIZANDO" })
+    ).toBe(
+      "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo:\nhttps://www.tinkay.net/tarjeta-ejemplo/dedicatoria"
+    );
+    expect(
+      construirRespuestaIncluirTarjetaChat({
+        tipoVenta: "CONDOLENCIAS",
+        estadoCobro: "PAGADO",
+        urlTarjetaVirtual: "https://www.tinkay.net/tarjeta-editar/tok-real-99",
+      })
+    ).toContain("/tarjeta-editar/tok-real-99");
+
+    // Captura espontánea (pre-pago o post-pago) sin haberlo solicitado
+    expect(
+      extraerDatosEntregaYTarjetaEspontaneos(
+        "Es para el fallecido: Carlos Andrade en la sala 4. Mensaje de pesar: Que descanse en paz. Atte: Familia López"
+      )
+    ).toEqual({
+      salaServicio: "Sala 4",
+      quienRecibe: "Carlos Andrade",
+      dedicatoriaTarjeta: "Que descanse en paz",
+      firmaTarjeta: "Familia López",
+    });
+
+    // Respuesta directa a pregunta individual post-pago
+    expect(
+      extraerDatosEntregaYTarjetaEspontaneos("3", {
+        yaPagado: true,
+        ultimoMensajeBot:
+          "¡Gracias! 🤍 Por favor indícanos el *número o nombre de la sala* donde se realiza la velación.",
+      })
+    ).toEqual({ salaServicio: "Sala 3" });
+
     // Bloque ARIA por tipo de venta
     expect(
       construirBloqueReglasTipoVentaParaAria({
         tipoVenta: "CONDOLENCIAS",
         estadoCobro: "PAGADO",
       })
-    ).toContain("Número de sala");
+    ).toContain("DE FORMA INDIVIDUAL");
+    expect(
+      construirBloqueReglasTipoVentaParaAria({
+        tipoVenta: "CONDOLENCIAS",
+        estadoCobro: "COTIZANDO",
+      })
+    ).toContain("PROHIBIDO pedir nombre de la persona fallecida");
 
     // Alerta 5 min sin pago
     const hace6Min = new Date(Date.now() - 6 * 60_000).toISOString();

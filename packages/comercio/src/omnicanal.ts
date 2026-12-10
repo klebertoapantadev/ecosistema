@@ -1223,7 +1223,7 @@ export function construirReglasHorariosYBotonesParaAria(
     `[HORARIO Y CORTES TINKAY (Hora Ecuador ${horaTexto}): Tienda 09:00-18:00. Cortes para HOY: Rango A (9:00am a 1:00pm) hasta las 12:00; Rango B (1:00pm a 5:00pm) hasta las 16:00; Rango C (5:00pm a 8:00pm) solo hasta las 17:30. Después de las 17:30 NO recibimos pedidos regulares para HOY (excepción: arreglos de condolencias disponibles para entrega inmediata hasta las 20:00). Requerimos mínimo 2 horas para elaboración y coordinación de entrega (arreglos de entrega inmediata: 1 a 2 horas). ${estadoHoy}]\n` +
     `[MENSAJE SIMPLE DE HORARIOS Y BOTONES: Cuando debas pedir el rango horario, NO des explicaciones largas ni repitas la lista en texto. Responde EXACTAMENTE así de simple:\n*😊💐No manejamos horarios fijos, sino rangos de horarios:⏳*\nseguido únicamente de los botones vigentes (ej. ${botonesHoy}). Si el cliente insiste en un horario específico/fijo, NO confirmes hora fija; indícale brevemente que una asesora revisará si se puede coordinar. NUNCA repitas una pregunta ni envíes el menú de horarios dos veces en el mismo chat.]\n` +
     `[ENVÍO SIN KILÓMETROS: NUNCA menciones kilómetros ni distancias al cliente (es dato estrictamente interno). Al confirmar envío responde solo: 'A la dirección indicada "<Parroquia/calles/sector>", el servicio de entrega es *gratuito*.' o 'A la dirección indicada "<Parroquia/calles/sector>", el costo de envío es de *$<valor>*.' (tarifa mínima adicional $1).]\n` +
-    `[FLUJO DE CIERRE Y PAGO: 1) Para concretar la venta y pedir el pago SOLO necesitas 4 datos: producto elegido, fecha (cuándo), hora/rango y dirección de entrega. En cuanto tengas esos 4 datos, SOLICITA EL PAGO DE INMEDIATO (transferencia o tarjeta) sin pedir nada más antes de cobrar. 2) HASTA tener seleccionado el producto y coordinado el lugar, fecha y hora de entrega, NO ofrezcas ningún extra (ni cinta membretada, globos ni chocolates). 3) Si el cliente pregunta por la tarjeta (de condolencias o de dedicatoria), NO digas "tomamos el texto después de confirmar el pago"; indícale simplemente que la tarjeta va impresa con su mensaje, comparte el ejemplo correspondiente (https://www.tinkay.net/tarjeta-ejemplo/dedicatoria o https://www.tinkay.net/tarjeta-ejemplo/condolencias) y añade la nota de que es editable en línea hasta momentos antes de coordinar la entrega.]`
+    `[FLUJO DE CIERRE Y PAGO: 1) Para concretar la venta y pedir el pago SOLO necesitas 4 datos: producto elegido, fecha (cuándo), hora/rango y dirección de entrega. En cuanto tengas esos 4 datos, SOLICITA EL PAGO DE INMEDIATO (transferencia o tarjeta) sin pedir nada más antes de cobrar. PROHIBIDO pedir nombre de la persona fallecida, número de sala, quién recibe ni texto de tarjeta ANTES de confirmar el pago. 2) HASTA tener seleccionado el producto y coordinado el lugar, fecha y hora de entrega, NO ofrezcas ningún extra (ni cinta membretada, globos ni chocolates). 3) Si el cliente pregunta si puede incluir una tarjeta o un mensaje, responde EXACTAMENTE así: "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo: https://www.tinkay.net/tarjeta-ejemplo/dedicatoria" (o https://www.tinkay.net/tarjeta-ejemplo/condolencias si es condolencias), SIN pedir todavía datos de entrega ni texto de tarjeta. 4) Si el cliente envía espontáneamente datos de entrega o mensaje de tarjeta sin haberlos pedido, agradécelo brevemente (ya quedan guardados) y continúa hacia el pago.]`
   );
 }
 
@@ -1335,45 +1335,51 @@ export function construirBloqueReglasTipoVentaParaAria(params: {
   dominioWeb?: string;
 }): string {
   const dominio = (params.dominioWeb || "https://www.tinkay.net").replace(/\/+$/, "");
-  const urlVirtual =
-    params.urlTarjetaVirtual?.trim() || `${dominio}/tarjeta-ejemplo/virtual`;
+  const urlEditableReal = params.urlTarjetaVirtual?.trim() || "";
   const yaPagado = params.estadoCobro === "PAGADO";
 
   if (params.tipoVenta === "CONDOLENCIAS") {
-    const urlCond =
-      params.urlTarjetaVirtual?.trim() || `${dominio}/tarjeta-ejemplo/condolencias`;
+    const urlEjemploCond = `${dominio}/tarjeta-ejemplo/condolencias`;
+    const urlEditableCond = urlEditableReal || urlEjemploCond;
     return (
-      `[TIPO DE VENTA CLASIFICADO: CONDOLENCIAS / SERVICIOS EXEQUIALES${yaPagado ? " (PAGO YA CONFIRMADO)" : ""}: ` +
+      `[TIPO DE VENTA CLASIFICADO: CONDOLENCIAS / SERVICIOS EXEQUIALES${yaPagado ? " (PAGO YA CONFIRMADO)" : " (PAGO AÚN PENDIENTE)"}: ` +
       `1) Lugar de entrega: corresponde al lugar donde se realizarán los servicios exequiales (funeraria, camposanto o dirección). ` +
-      `2) Si el cliente pregunta por la tarjeta, responde que va impresa con su mensaje de condolencias, comparte el enlace (${urlCond}) e indica que es editable en línea hasta momentos antes de coordinar la entrega (NO digas "tomamos el texto después de confirmar el pago"). ` +
-      `3) Una vez confirmado el pago, solicita ÚNICAMENTE: (a) Número de sala, (b) Nombre de la persona fallecida, y (c) Mensaje de pesar y firma/familia para la tarjeta de condolencias (incluyendo su enlace editable ${urlCond}). ` +
+      `2) Si el cliente pregunta si puede incluir una tarjeta o un mensaje, responde EXACTAMENTE: "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo: ${urlEjemploCond}" (SIN pedir todavía fallecido, sala ni texto de tarjeta). ` +
+      (yaPagado
+        ? `3) PAGO CONFIRMADO: solicita los datos de entrega DE FORMA INDIVIDUAL (UNO A LA VEZ), omitiendo cualquier dato que ya esté guardado: primero el nombre de la persona fallecida y luego el número/nombre de la sala. Comparte su enlace para ver/editar la tarjeta de condolencias (${urlEditableCond}, editable hasta momentos antes de coordinar la entrega). `
+        : `3) PAGO AÚN NO CONFIRMADO: PROHIBIDO pedir nombre de la persona fallecida, número de sala ni mensaje de pesar antes de que el pago esté confirmado. Si el cliente los envía espontáneamente, agradécelo brevemente (quedan guardados) y continúa hacia el pago. `) +
       `4) ESTRICTAMENTE PROHIBIDO hablar de "tarjeta de dedicatoria" o pedir "celular de quién recibe el presente" en un chat de condolencias — siempre refiere a "tarjeta de condolencias" y "mensaje de pesar".]`
     );
   }
 
   if (params.tipoVenta === "EVENTOS") {
     return (
-      `[TIPO DE VENTA CLASIFICADO: EVENTOS Y DECORACIÓN${yaPagado ? " (PAGO YA CONFIRMADO)" : ""}: ` +
-      `Los datos requeridos para la entrega/montaje son ÚNICAMENTE: lugar del evento, fecha, hora y nombre/número de contacto de la persona encargada para coordinar la decoración. ` +
+      `[TIPO DE VENTA CLASIFICADO: EVENTOS Y DECORACIÓN${yaPagado ? " (PAGO YA CONFIRMADO)" : " (PAGO AÚN PENDIENTE)"}: ` +
+      `Los datos requeridos para la entrega/montaje son ÚNICAMENTE: lugar del evento, fecha, hora y (una vez confirmado el pago) nombre/número de contacto de la persona encargada para coordinar la decoración. ` +
       `NO solicites tarjeta de dedicatoria, firma de tarjeta ni datos de sala o persona fallecida.]`
     );
   }
 
+  const urlEjemploDed = `${dominio}/tarjeta-ejemplo/dedicatoria`;
+  const urlEditableDed = urlEditableReal || `${dominio}/tarjeta-ejemplo/virtual`;
   return (
-    `[TIPO DE VENTA CLASIFICADO: PEDIDO GENERAL${yaPagado ? " (PAGO YA CONFIRMADO)" : ""}: ` +
-    `Si el cliente pregunta por la tarjeta, indícale que va impresa con su mensaje, comparte el ejemplo (${dominio}/tarjeta-ejemplo/dedicatoria) e indica que es editable en línea hasta momentos antes de coordinar la entrega (NO digas "tomamos el texto después de confirmar el pago"). ` +
-    `Una vez confirmado el pago, solicita: (1) Nombre y número de contacto de la persona que recibe el presente, (2) Mensaje de dedicatoria para la tarjeta, y (3) Confirmación de quién firma la tarjeta, compartiendo además su enlace editable para revisar cómo quedará impresa y generar su tarjeta virtual para compartir (${urlVirtual}, editable hasta momentos antes de coordinar la entrega).]`
+    `[TIPO DE VENTA CLASIFICADO: PEDIDO GENERAL${yaPagado ? " (PAGO YA CONFIRMADO)" : " (PAGO AÚN PENDIENTE)"}: ` +
+    `1) Si el cliente pregunta si puede incluir una tarjeta o un mensaje, responde EXACTAMENTE: "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo: ${urlEjemploDed}" (SIN pedir todavía quién recibe ni dedicatoria). ` +
+    (yaPagado
+      ? `2) PAGO CONFIRMADO: solicita los datos de entrega DE FORMA INDIVIDUAL (UNO A LA VEZ), omitiendo lo que ya esté guardado: primero el nombre y número de contacto de la persona que recibe el presente, y comparte su enlace para ver/editar la tarjeta (${urlEditableDed}, editable hasta momentos antes de coordinar la entrega).]`
+      : `2) PAGO AÚN NO CONFIRMADO: PROHIBIDO pedir quién recibe, mensaje de dedicatoria ni firma antes de confirmar el pago. Si el cliente envía esos datos espontáneamente, agradécelo brevemente (quedan guardados) y continúa hacia el pago.]`)
   );
 }
 
 /**
  * Máquina de estados determinista para avanzar al siguiente dato faltante cuando el cliente
- * presiona un botón de opción (fecha, horario, Comprar $XX) o cambia de producto sobre una foto citada:
+ * presiona un botón de opción (fecha, horario, Comprar $XX), cambia de producto sobre una foto citada
+ * o responde datos de entrega post-pago:
  *   Producto -> Fecha -> Horario -> Ubicación -> Confirmar Pedido + Solicitar Pago (2 botones)
- *   Post-pago (PAGADO) según tipo de venta:
- *     - CONDOLENCIAS: Número de sala + Persona fallecida + Mensaje de pesar (tarjeta de condolencias)
- *     - PEDIDO GENERAL: Quién recibe + Mensaje de dedicatoria + Firma + link tarjeta virtual
- *     - EVENTOS: Contacto para coordinar decoración (lugar, fecha y hora ya definidos)
+ *   Post-pago (PAGADO) solicitando datos de entrega DE FORMA INDIVIDUAL (uno a la vez) + link editable:
+ *     - CONDOLENCIAS: 1) Nombre de la persona fallecida -> 2) Número de sala -> Confirmado (+ link /tarjeta-editar/)
+ *     - PEDIDO GENERAL: 1) Nombre y contacto de quién recibe -> Confirmado (+ link /tarjeta-editar/)
+ *     - EVENTOS: 1) Contacto de coordinación -> Confirmado
  */
 export function resolverSiguientePasoFlujoGuiadoChat(params: {
   datosVenta: DatosVentaConversacion;
@@ -1386,10 +1392,8 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
   const ahora = params.ahora ?? new Date();
   const prefijo = params.prefijoConfirmacion ? `${params.prefijoConfirmacion.trim()}\n\n` : "";
   const tipoVenta = params.tipoVenta ?? clasificarTipoVentaOmnicanal({ datosVenta: d });
-  const urlVirtual =
-    params.urlTarjetaVirtual?.trim() ||
-    d.urlTarjetaVirtual?.trim() ||
-    "https://www.tinkay.net/tarjeta-ejemplo/virtual";
+  const urlEditableReal = (params.urlTarjetaVirtual?.trim() || d.urlTarjetaVirtual?.trim() || "").trim();
+  const tieneLinkEditableReal = /\/tarjeta-editar\//i.test(urlEditableReal);
 
   const producto = (d.producto || "").trim();
   const fecha = (d.fechaEntrega || "").trim();
@@ -1397,42 +1401,30 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
   const ubicacion = (d.sector || d.direccionReferencia || d.ubicacionUrl || "").trim();
   const total = calcularTotalDatosVenta(d);
 
-  // Flujo post-pago diferenciado por tipo de venta
+  // Flujo post-pago diferenciado por tipo de venta (datos de entrega solicitados DE FORMA INDIVIDUAL)
   if (d.estadoCobro === "PAGADO") {
     const tieneSala = Boolean(d.salaServicio?.trim());
     const tieneRecibe = Boolean(d.quienRecibe?.trim());
-    const tieneTarjeta = Boolean(d.dedicatoriaTarjeta?.trim());
-    const tieneFirma = Boolean(d.firmaTarjeta?.trim());
 
     if (tipoVenta === "CONDOLENCIAS") {
-      const urlCondolenciasEdit =
-        params.urlTarjetaVirtual?.trim() ||
-        d.urlTarjetaVirtual?.trim() ||
-        "https://www.tinkay.net/tarjeta-ejemplo/condolencias";
-      const notaEditableCond = `\n\n✏️ También puede editar su tarjeta de condolencias en línea hasta momentos antes de coordinar la entrega:\n${urlCondolenciasEdit}`;
-      const faltantes: string[] = [];
-      if (!tieneSala) faltantes.push("Número de sala");
-      if (!tieneRecibe) faltantes.push("Nombre de la persona fallecida");
-      if (!tieneTarjeta) {
-        faltantes.push("Mensaje de pesar y firma/familia para la tarjeta de condolencias 🕊️");
-      }
-      if (faltantes.length === 0) {
+      const notaEditableCond = tieneLinkEditableReal
+        ? `\n\n✏️ Puede revisar y editar su tarjeta de condolencias aquí (editable hasta momentos antes de coordinar la entrega):\n${urlEditableReal}`
+        : "";
+      if (!tieneRecibe) {
         return {
-          paso: "CONFIRMAR_COORDINACION",
-          mensaje: `${prefijo}¡Excelente! 🤍 Ya contamos con todos los datos (sala, persona fallecida y mensaje de pesar) para coordinar la elaboración y entrega en los servicios exequiales. Le avisaremos apenas salga a ruta. 🙏${notaEditableCond}`,
+          paso: "PEDIR_RECEPTOR",
+          mensaje: `${prefijo}Para coordinar la entrega en los servicios exequiales, por favor compártenos el *nombre de la persona fallecida*. 🤍`,
         };
       }
-      if (faltantes.length === 1) {
+      if (!tieneSala) {
         return {
-          paso: !tieneTarjeta ? "PEDIR_TARJETA" : "PEDIR_RECEPTOR",
-          mensaje: `${prefijo}¡Gracias! 🤍 Para coordinar la entrega en los servicios exequiales, solo nos falta: ${faltantes[0]}${notaEditableCond}`,
+          paso: "PEDIR_RECEPTOR",
+          mensaje: `${prefijo}¡Gracias! 🤍 Por favor indícanos el *número o nombre de la sala* donde se realiza la velación.`,
         };
       }
       return {
-        paso: "PEDIR_DATOS_POSTPAGO",
-        mensaje: `${prefijo}¡Pago confirmado! 🤍 Para coordinar la entrega en los servicios exequiales, por favor compártenos:\n${faltantes
-          .map((item, idx) => `${idx + 1}) ${item}`)
-          .join("\n")}${notaEditableCond}`,
+        paso: "CONFIRMAR_COORDINACION",
+        mensaje: `${prefijo}¡Excelente! 🤍 Ya contamos con todos los datos de entrega (persona fallecida y sala) para coordinar la elaboración y entrega en los servicios exequiales. Le avisaremos apenas salga a ruta. 🙏${notaEditableCond}`,
       };
     }
 
@@ -1440,7 +1432,7 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
       if (!tieneRecibe) {
         return {
           paso: "PEDIR_RECEPTOR",
-          mensaje: `${prefijo}¡Pago confirmado! ✨ Para coordinar la decoración de su evento (lugar, fecha y hora confirmados), por favor compártenos el nombre y número de contacto de la persona encargada en el lugar del evento. 💐`,
+          mensaje: `${prefijo}Para coordinar la decoración de su evento (lugar, fecha y hora confirmados), por favor compártenos el *nombre y número de contacto de la persona encargada* en el lugar del evento. 💐`,
         };
       }
       return {
@@ -1450,33 +1442,18 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
     }
 
     // PEDIDO GENERAL (FLORISTERIA_OCASIONES)
-    const faltantes: string[] = [];
+    const notaEditableDed = tieneLinkEditableReal
+      ? `\n\n✨ Puede revisar y editar su tarjeta de dedicatoria aquí (editable hasta momentos antes de coordinar la entrega):\n${urlEditableReal}`
+      : "";
     if (!tieneRecibe) {
-      faltantes.push("Nombre y número de contacto de quién recibe el presente");
-    }
-    if (!tieneTarjeta) {
-      faltantes.push("Mensaje de dedicatoria para la tarjeta");
-    }
-    if (!tieneFirma) {
-      faltantes.push("Confirmación de quién firma la tarjeta 💌");
-    }
-    if (faltantes.length === 0) {
       return {
-        paso: "CONFIRMAR_COORDINACION",
-        mensaje: `${prefijo}¡Excelente! 🌸 Ya contamos con toda la información confirmada para coordinar la elaboración y entrega de su pedido. Le avisaremos apenas salga a ruta. 🙏💐\n\n✨ Revise cómo quedará su tarjeta impresa, edítela hasta momentos antes de coordinar la entrega o genere su tarjeta virtual aquí:\n${urlVirtual}`,
-      };
-    }
-    if (faltantes.length === 1) {
-      return {
-        paso: !tieneRecibe ? "PEDIR_RECEPTOR" : "PEDIR_TARJETA",
-        mensaje: `${prefijo}¡Gracias! 🌸 Solo nos falta: ${faltantes[0]}\n\n✨ También puede editar su tarjeta (hasta momentos antes de coordinar la entrega) y generar su tarjeta virtual para compartir aquí:\n${urlVirtual}`,
+        paso: "PEDIR_RECEPTOR",
+        mensaje: `${prefijo}Para coordinar la entrega de su pedido, por favor compártenos el *nombre y número de contacto de la persona que recibe* el presente. 🌸`,
       };
     }
     return {
-      paso: "PEDIR_DATOS_POSTPAGO",
-      mensaje: `${prefijo}¡Pago confirmado! 🌸 Para coordinar la entrega de su pedido, por favor compártenos:\n${faltantes
-        .map((item, idx) => `${idx + 1}) ${item}`)
-        .join("\n")}\n\n✨ También puede editar su tarjeta (hasta momentos antes de coordinar la entrega), revisar cómo quedará impresa y generar su tarjeta virtual aquí:\n${urlVirtual}`,
+      paso: "CONFIRMAR_COORDINACION",
+      mensaje: `${prefijo}¡Excelente! 🌸 Ya contamos con los datos de entrega confirmados para coordinar la elaboración y envío de su pedido. Le avisaremos apenas salga a ruta. 🙏💐${notaEditableDed}`,
     };
   }
 
@@ -1529,6 +1506,236 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
       `${prefijo}Para agendar su pedido${detalleCobro} se requiere la confirmación de pago 🙏😇 ¿Cómo prefiere realizar el pago?\n` +
       `[BOTONES: Vía Transferencia | Tarjeta Crédito]`,
   };
+}
+
+/**
+ * Detecta cuando el cliente pregunta si puede incluir una tarjeta o mensaje
+ * (ej. "podemos incluir una tarjeta", "pide.os incluir una tarjeta", "la tarjeta tiene costo?",
+ * "se puede poner un mensaje?"), descartando consultas de pago con tarjeta de crédito/débito
+ * o mensajes donde el cliente ya está dictando explícitamente la dedicatoria.
+ */
+export function detectarPreguntaIncluirTarjeta(texto: string | null | undefined): boolean {
+  const raw = String(texto || "").trim();
+  if (!raw || raw.length > 260) return false;
+  if (/^https?:\/\//i.test(raw)) return false;
+
+  const norm = raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+
+  // Descartar solicitudes de pago con tarjeta de crédito/débito
+  if (
+    /\b(?:pagar|pago|cobro|credito|debito|visa|mastercard|diners|plux|payphone|link\s+de\s+pago|enlace\s+de\s+pago|transferencia)\b/.test(
+      norm
+    )
+  ) {
+    return false;
+  }
+
+  // Si el cliente ya está dictando el texto de la tarjeta ("en la tarjeta pon: ...", "dedicatoria: ..."),
+  // no es una pregunta de "¿se puede incluir?", sino un dato espontáneo que debe almacenarse.
+  if (
+    /\b(?:dedicatoria|mensaje\s+(?:de\s+(?:pesar|la\s+tarjeta)|para\s+la\s+tarjeta|en\s+la\s+tarjeta)|en\s+la\s+tarjeta\s+(?:pon|ponga|poner|escrib[ae]|que\s+diga)|que\s+diga)\s*[:\-]\s*\S{3,}/.test(
+      norm
+    )
+  ) {
+    return false;
+  }
+
+  return (
+    /\b(?:incluir|agregar|poner|anadir|enviar|llevar|viene\s+con|incluye|tienen?|hay|trae)\s+(?:una?\s+|un\s+|el\s+|la\s+)?(?:tarjeta|mensaje|dedicatoria|nota|tarjetita)\b/.test(
+      norm
+    ) ||
+    /\b(?:la\s+)?tarjeta(?:\s+de\s+(?:dedicatoria|condolencias?|pesar|saludo))?\s+(?:tiene\s+(?:algun\s+)?costo|cuesta|es\s+gratis|va\s+incluida|viene\s+incluida|esta\s+incluida)\b/.test(
+      norm
+    ) ||
+    /\b(?:como\s+es\s+la\s+tarjeta|tienen?\s+(?:ejemplo|modelo|foto)\s+de\s+(?:la\s+)?tarjeta|ver\s+(?:un\s+)?ejemplo\s+de\s+(?:la\s+)?tarjeta)\b/.test(
+      norm
+    )
+  );
+}
+
+/**
+ * Construye la respuesta estándar exacta cuando el cliente pregunta si puede incluir
+ * un mensaje o tarjeta. Si el pago ya está confirmado y existe enlace editable real,
+ * comparte ese enlace para que pueda revisarla y editarla.
+ */
+export function construirRespuestaIncluirTarjetaChat(params: {
+  tipoVenta: TipoVentaOmnicanal;
+  estadoCobro?: EstadoCobroChatVenta | string | null;
+  urlTarjetaVirtual?: string | null;
+  dominioWeb?: string;
+}): string {
+  const dominio = (params.dominioWeb || "https://www.tinkay.net").replace(/\/+$/, "");
+  const urlEditableReal = (params.urlTarjetaVirtual || "").trim();
+  if (params.estadoCobro === "PAGADO" && /\/tarjeta-editar\//i.test(urlEditableReal)) {
+    return (
+      "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. " +
+      "Puede revisar y editar la tarjeta de su pedido aquí (editable hasta momentos antes de coordinar la entrega):\n" +
+      urlEditableReal
+    );
+  }
+  const rutaEjemplo =
+    params.tipoVenta === "CONDOLENCIAS"
+      ? `${dominio}/tarjeta-ejemplo/condolencias`
+      : `${dominio}/tarjeta-ejemplo/dedicatoria`;
+  return `Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo:\n${rutaEjemplo}`;
+}
+
+/**
+ * Extrae datos de entrega (sala, persona fallecida / quien recibe) y de tarjeta
+ * (dedicatoria / mensaje de pesar, firma) enviados por el cliente ya sea de forma
+ * espontánea (antes o después del pago) o al responder una pregunta individual post-pago.
+ */
+export function extraerDatosEntregaYTarjetaEspontaneos(
+  texto: string | null | undefined,
+  opciones?: {
+    tipoVenta?: TipoVentaOmnicanal;
+    ultimoMensajeBot?: string | null;
+    yaPagado?: boolean;
+    datosExistentes?: Pick<
+      DatosVentaConversacion,
+      "salaServicio" | "quienRecibe" | "dedicatoriaTarjeta" | "firmaTarjeta"
+    > | null;
+  }
+): Partial<DatosVentaConversacion> {
+  const raw = String(texto || "").trim();
+  if (!raw || raw.length > 600) return {};
+  if (/^https?:\/\//i.test(raw)) return {};
+
+  const salida: Partial<DatosVentaConversacion> = {};
+  const existentes = opciones?.datosExistentes ?? {};
+  const limpiarValor = (v: string, maxLen = 120): string =>
+    v
+      .replace(/^[\s:\-–—•"'«“]+|[\s.,;:"'»”]+$/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, maxLen);
+
+  // 1) Sala de velación / Capilla (ej. "sala 3", "sala #4", "capilla 2", "sala Virgen del Cisne")
+  const matchSala = raw.match(
+    /\b(sala(?:\s+de\s+velaci[oó]n)?|capilla)\s*(?:#|n[°ºo.]?\s*)?([a-z0-9áéíóúñ][a-z0-9áéíóúñ\s-]{0,26})/i
+  );
+  if (matchSala?.[1] && matchSala?.[2]) {
+    const tipoSala = /^capilla/i.test(matchSala[1]) ? "Capilla" : "Sala";
+    const valorSalaRaw = matchSala[2]
+      .split(/(?:,|\.|;|\n|\b(?:fallecid[oa]|en\s+memoria|para\s+|mensaje|tarjeta|firma|atte|atentamente|de\s+parte)\b)/i)[0]
+      ?.trim();
+    const valorSala = valorSalaRaw ? limpiarValor(valorSalaRaw, 36) : "";
+    if (
+      valorSala &&
+      !/^(?:de|del|en|es|por|para|donde|que|se|la|el|no|si|sí|aun|aún|todavia|todavía)$/i.test(
+        valorSala
+      )
+    ) {
+      salida.salaServicio = `${tipoSala} ${valorSala}`.slice(0, 48);
+    }
+  }
+
+  // 2) Persona fallecida / Quién recibe (patrones explícitos)
+  const patronesPersona: RegExp[] = [
+    /(?:nombre\s+de(?:l|la)\s+)?(?:persona\s+)?fallecid[oa]\s*(?:es\s+|:\s*|-\s*)([^\n.;,]{3,80})/i,
+    /\ben\s+memoria\s+de\s*[:\-]?\s*([^\n.;,]{3,80})/i,
+    /\b(?:velaci[oó]n|sepelio)\s+de\s*[:\-]?\s*([^\n.;,]{3,80})/i,
+    /\b(?:qui[eé]n\s+recibe|persona\s+que\s+recibe|destinatari[oa]|entregar\s+a)\s*(?:es\s+|:\s*|-\s*)([^\n;]{3,100})/i,
+    /\brecibe\s*[:\-]\s*([^\n;]{3,100})/i,
+    /\brecibe\s+(?:el\s+sr\.?|la\s+sra\.?|el\s+se[ñn]or|la\s+se[ñn]ora|don|do[ñn]a)?\s*([A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+){0,4}(?:\s*(?:cel\.?|tel\.?|telf\.?|#|-|:)?\s*\+?\d[\d\s-]{7,13})?)/,
+  ];
+  for (const pat of patronesPersona) {
+    const m = raw.match(pat);
+    if (m?.[1]) {
+      const candidato = limpiarValor(
+        m[1].split(
+          /(?:(?:\s+en\s+(?:la|el))?\s*\b(?:sala\s|capilla\s)|\b(?:mensaje\s|dedicatoria\s*:|tarjeta\s*:|firma\s*:|atte\.?|atentamente)\b)/i
+        )[0] || "",
+        100
+      );
+      if (
+        candidato.length >= 3 &&
+        !/^(?:no\s+se|no\s+sé|aun\s+no|aún\s+no|pendiente|luego|despues|después)$/i.test(candidato)
+      ) {
+        salida.quienRecibe = candidato;
+        break;
+      }
+    }
+  }
+
+  // 3) Mensaje de tarjeta / Dedicatoria explícita (descartando preguntas tipo "¿puedo incluir...?")
+  if (!detectarPreguntaIncluirTarjeta(raw)) {
+    const patronesMensaje: RegExp[] = [
+      /(?:mensaje\s+(?:de\s+(?:pesar|condolencias|dedicatoria)|para\s+la\s+tarjeta|en\s+la\s+tarjeta|de\s+la\s+tarjeta)|dedicatoria|texto\s+(?:de\s+|para\s+)?la\s+tarjeta|en\s+la\s+tarjeta\s+(?:pon(?:ga|er)?|escrib[ae]|que\s+diga)|que\s+diga\s+la\s+tarjeta)\s*[:\-]\s*["«“]?([^\n"»”]{4,280})["»”]?/i,
+      /(?:en\s+la\s+tarjeta\s+(?:pon(?:ga|er)?|escrib[ae]|que\s+diga))\s+["«“]([^"»”]{4,280})["»”]/i,
+    ];
+    for (const pat of patronesMensaje) {
+      const m = raw.match(pat);
+      if (m?.[1]) {
+        const msg = limpiarValor(
+          m[1].split(/(?:[.;]?\s*\b(?:firma\s*:|atte\.?\s*[:\-]|atentamente\s*[:\-]?|de\s+parte\s+de\s*:?))/i)[0] || "",
+          280
+        );
+        if (msg.length >= 4 && !/\?\s*$/.test(msg)) {
+          salida.dedicatoriaTarjeta = msg;
+          break;
+        }
+      }
+    }
+  }
+
+  // 4) Firma / Familia explícita
+  const matchFirma = raw.match(
+    /\b(?:firma(?:\s+de\s+la\s+tarjeta)?|atte\.?|atentamente|de\s+parte\s+de)\s*[:\-]?\s*([^\n.;]{2,90})/i
+  );
+  if (matchFirma?.[1]) {
+    const firma = limpiarValor(matchFirma[1], 90);
+    if (firma.length >= 2 && !/\?\s*$/.test(firma)) {
+      salida.firmaTarjeta = firma;
+    }
+  }
+
+  // 5) Respuesta directa a una pregunta individual post-pago (solo cuando el pago ya está confirmado)
+  if (opciones?.yaPagado && opciones.ultimoMensajeBot) {
+    const botPrev = opciones.ultimoMensajeBot
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+    const parecePreguntaOConsulta =
+      /\?/.test(raw) ||
+      /^(?:gracias|ok|okay|listo|perfecto|si|sí|claro|bueno|ya|hola)\b[.!]*$/i.test(raw) ||
+      detectarPreguntaIncluirTarjeta(raw);
+
+    if (!parecePreguntaOConsulta) {
+      const pidioFallecido = /nombre\s+de\s+la\s+persona\s+fallecida/.test(botPrev);
+      const pidioSala = /numero\s+(?:o\s+nombre\s+)?de\s+la\s+sala|numero\s+de\s+sala/.test(botPrev);
+      const pidioReceptor =
+        /persona\s+que\s+recibe|quien\s+recibe|persona\s+encargada/.test(botPrev);
+
+      if (pidioFallecido && !salida.quienRecibe && !existentes.quienRecibe) {
+        const limpio = limpiarValor(
+          raw.split(/(?:\b(?:sala|capilla)\b)/i)[0] || raw,
+          90
+        );
+        if (limpio.length >= 3 && limpio.length <= 90) {
+          salida.quienRecibe = limpio;
+        }
+      } else if (pidioSala && !salida.salaServicio && !existentes.salaServicio) {
+        const limpio = limpiarValor(raw, 40);
+        if (limpio.length >= 1 && limpio.length <= 40) {
+          salida.salaServicio = /^(?:sala|capilla|oficina|salon|salón)\b/i.test(limpio)
+            ? limpio
+            : `Sala ${limpio}`;
+        }
+      } else if (pidioReceptor && !salida.quienRecibe && !existentes.quienRecibe) {
+        const limpio = limpiarValor(raw, 110);
+        if (limpio.length >= 3 && limpio.length <= 110) {
+          salida.quienRecibe = limpio;
+        }
+      }
+    }
+  }
+
+  return salida;
 }
 
 /**
