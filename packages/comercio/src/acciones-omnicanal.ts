@@ -4031,12 +4031,14 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                 .slice(0, 5)
                 .map((v: any) => {
                   const pVal = Number(v?.precio || 0);
-                  return `${String(v?.nombre || "")}${pVal > 0 ? ` ($${Number.isInteger(pVal) ? pVal : pVal.toFixed(2)})` : ""}`;
+                  const nombreVar = String(v?.nombre || "").trim();
+                  if (!nombreVar) return "";
+                  return `  · ${nombreVar}${pVal > 0 ? ` ($${Number.isInteger(pVal) ? pVal : pVal.toFixed(2)})` : ""}`;
                 })
                 .filter(Boolean)
-                .join(" · ");
+                .join("\n");
               if (listaVars) {
-                lineasInfo.push(`📏 Tamaños disponibles: ${listaVars}`);
+                lineasInfo.push(`📏 Tamaños disponibles:\n${listaVars}`);
               }
             }
 

@@ -2,7 +2,7 @@
 
 > **Documento vivo de gobernanza operativa** — Consolida todas las reglas de negocio, atención omnicanal, logística y control de calidad implementadas para **Tinkay Floristería** (`WhatsApp / YCloud`, `Chat Web`, `Meta Facebook/Instagram` y `Consola de Ventas Omnicanal`).
 >
-> **Última actualización:** 2026-12-09
+> **Última actualización:** 2026-12-10
 
 ---
 
@@ -23,8 +23,8 @@
 
 | Regla | Comportamiento implementado |
 | :--- | :--- |
-| **Despacho estructurado multi-producto (WhatsApp)** | **M1:** breve introducción en mensaje aparte → **M2..M4:** máximo **3 productos**, cada foto enviada como **tarjeta interactiva de WhatsApp** con texto limpio sin precio duplicado (ej. `Corona (L)`) y **2 botones directos**: **`👆Comprar $XX`** (`sel_prod::Producto::Precio`) y **`Más información`** (`info_prod::Producto::Precio`) con fallback automático a imagen estándar → **M_final:** mensaje separado de cierre/invitación web o botones interactivos. |
-| **Botón `Más información` en tarjetas de producto** | Al pulsar **`Más información`**, el sistema consulta el catálogo en vivo (`com_fn_omnicanal_obtener_info_producto_whatsapp`) y responde con la descripción y tamaños disponibles en la web, el enlace de ficha, el álbum de Google Photos etiquetado como **`Ejemplos Reales 📸`** y el botón **`👆Comprar $XX`** para continuar de inmediato. |
+| **Despacho estructurado multi-producto (WhatsApp)** | **M1:** breve introducción en mensaje aparte → **M2..M4:** máximo **3 productos**, cada foto enviada como **tarjeta interactiva de WhatsApp** con texto limpio del producto (sin precio duplicado ni texto de cierre pegado, ej. `Corona (L)`) y **solo 2 botones directos**: **`👆Comprar $XX`** (`sel_prod::Producto::Precio`) y **`Más información`** (`info_prod::Producto::Precio`) con fallback automático a imagen estándar → **M5 (independiente):** mensaje separado con el enlace del catálogo web (`Le comparto nuestro catálogo web en el enlace 🔗👉🏼 ...`) y `Quedo pendiente a cualquier consulta`. |
+| **Botón `Más información` en tarjetas de producto** | Al pulsar **`Más información`**, el sistema consulta el catálogo en vivo (`com_fn_omnicanal_obtener_info_producto_whatsapp`) y responde con la descripción, los **tamaños disponibles listados en líneas independientes** (`📏 Tamaños disponibles:\n  · Opción 1 ($XX)\n  · Opción 2 ($YY)`), el enlace de ficha web, el álbum de Google Photos etiquetado como **`Ejemplos Reales 📸`** y el botón **`👆Comprar $XX`** para continuar de inmediato. |
 | **Selección inmediata por botón `Comprar $XX`** | Cuando el cliente toca `Comprar $XX` sobre una foto de producto, el sistema guarda automáticamente el producto y su precio en **Campos de Venta** (sin volver a enviar catálogo). Si ya tiene fecha, horario y ubicación completos, pasa directo a los 2 botones de pago (`Vía Transferencia` / `Tarjeta Crédito`); si faltan datos de entrega, ARIA pide solo lo faltante. |
 | **Sin mención repetitiva de envío en opciones** | En las opciones de productos **NO** se incluye *"con entrega incluida"* ni *"entrega a domicilio"* (solo se indica *"entrega en 1 a 2 horas"* si corresponde a un Arreglo Listo de entrega inmediata). |
 | **Prohibido URL individual por cada producto** | Nunca se envían enlaces `/producto/{slug}` por cada producto recomendado (ni desde MCP `consultar_catalogo`, ni desde prompts ni desde SQL de despacho). |
