@@ -10,6 +10,11 @@ import {
 } from '@eco/comercio';
 import { ProductoEcommerce, VarianteEcommerce } from '../tipos';
 import { useCarrito } from '../contexto-carrito';
+import {
+  IconoWhatsappVector,
+  comprarProductoRegresandoAWhatsapp,
+  useModoCompraWhatsapp,
+} from '../puente-omnicanal-cliente';
 import { ChevronLeft, ChevronRight, Eye, ShoppingBag, FileText, Heart, CreditCard, Palette } from 'lucide-react';
 
 interface Props {
@@ -28,7 +33,10 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
     esFavorito,
     obtenerMeGustaProducto,
     toggleFavorito,
+    configTiendaCheckout,
+    obtenerEnlaceProducto,
   } = useCarrito();
+  const modoWhatsapp = useModoCompraWhatsapp();
   const [fotoActualIndex, setFotoActualIndex] = useState(0);
   const obtenerVarianteBase = () =>
     (producto.varianteInicialSku
@@ -161,6 +169,18 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
     varianteSeleccionada.composicionDescripcion ||
     producto.composicionDescripcion ||
     '';
+
+  const handleComprarWhatsapp = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    comprarProductoRegresandoAWhatsapp({
+      whatsappTiendaFallback: configTiendaCheckout?.whatsappTienda,
+      productoNombre: producto.nombre,
+      productoSlug: producto.slug || producto.id,
+      varianteNombre: varianteSeleccionada.nombre,
+      precioUsd: varianteSeleccionada.pvp,
+      urlProducto: obtenerEnlaceProducto(producto, varianteSeleccionada.sku),
+    });
+  };
 
   const handleAgregar = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -543,7 +563,27 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
             className="acciones-tarjeta"
             style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}
           >
-            {esProductoEvento ? (
+            {modoWhatsapp.activo ? (
+              <button
+                type="button"
+                className="btn-agregar-rapido"
+                onClick={handleComprarWhatsapp}
+                title={`Comprar ${producto.nombre} regresando a WhatsApp`}
+                aria-label="Comprar por WhatsApp"
+                style={{
+                  padding: '8px 14px',
+                  background: '#16A34A',
+                  borderColor: '#16A34A',
+                  color: '#FFFFFF',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                }}
+              >
+                <span>Comprar</span>
+                <IconoWhatsappVector size={16} color="#FFFFFF" />
+              </button>
+            ) : esProductoEvento ? (
               <button
                 type="button"
                 className="btn-agregar-rapido btn-agregar-rapido-sobrio"

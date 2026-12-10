@@ -33,7 +33,9 @@ import { obtenerNombreProductoIndividual } from './VitrinaCatalogoTinkay';
 import {
   IconoWhatsappVector,
   abrirWhatsappTiendaConPuenteOmnicanal,
+  comprarProductoRegresandoAWhatsapp,
   notificarVisitaProductoDesdeWhatsapp,
+  useModoCompraWhatsapp,
 } from '../puente-omnicanal-cliente';
 import {
   X,
@@ -81,6 +83,7 @@ export function ModalDetalleProducto() {
     toggleFavorito,
   } = useCarrito();
 
+  const modoWhatsapp = useModoCompraWhatsapp();
   const producto = productoSeleccionadoModal;
   const personalizacionRef = useRef<HTMLDivElement | null>(null);
   const dedicatoriaRef = useRef<HTMLDivElement | null>(null);
@@ -4409,6 +4412,151 @@ export function ModalDetalleProducto() {
                     urlProducto: urlProd,
                   });
                 };
+
+                const handleComprarWhatsappModal = () => {
+                  const detalles: string[] = [];
+
+                  if (esComboActivo) {
+                    const piezasTxt = usarSetCerradoBtn
+                      ? componentesComboResueltos
+                          .map((it) => {
+                            const suf =
+                              it.prodHijo.variantes.length > 1 ? ` (${it.varBaseSet.nombre})` : '';
+                            return `${it.comp.cantidad_base}× ${it.prodHijo.nombre}${suf}`;
+                          })
+                          .join(' + ')
+                      : componentesComboResueltos
+                          .filter((it) => it.cantidadElegida > 0)
+                          .map((it) => {
+                            const suf =
+                              it.prodHijo.variantes.length > 1
+                                ? ` (${it.varElegida.nombre})`
+                                : '';
+                            return `${it.cantidadElegida}× ${it.prodHijo.nombre}${suf}`;
+                          })
+                          .join(' + ');
+                    if (piezasTxt) detalles.push(piezasTxt);
+                  }
+
+                  if (personalizacionFloralActiva && configPersonalizacionFloral) {
+                    const { fotos: listaFotosVis, indiceFotoSeguro: idxFotoVis, fotoActivaUrl } =
+                      obtenerGaleriaVisualizacionActual();
+                    const resumenPers = formatearResumenPersonalizacionFloral({
+                      mismosColoresFoto,
+                      fotoReferenciaUrl: fotoActivaUrl,
+                      fotoReferenciaIndice: idxFotoVis + 1,
+                      fotoReferenciaTotal: listaFotosVis.length,
+                      modoFlores: modoFloresSel,
+                      coloresRosas: coloresRosasSel,
+                      coloresBajoConfirmacion: coloresElegidosBajoConfirmacion,
+                      coloresEnOferta: descuentoColorOferta.aplicaDescuento
+                        ? descuentoColorOferta.coloresOfertaElegidos
+                        : [],
+                      descuentoColorOfertaPct: descuentoColorOferta.aplicaDescuento
+                        ? descuentoColorOferta.porcentajeDescuento
+                        : undefined,
+                      cantidadOrquideas: cantidadOrquideasSel,
+                      colorOrquidea: colorOrquideaSel,
+                      tipoEnvoltorio:
+                        configPersonalizacionFloral.mostrarColorBase &&
+                        configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica'
+                          ? configPersonalizacionFloral.tipoEnvoltorio
+                          : null,
+                      colorBasePapel:
+                        configPersonalizacionFloral.mostrarColorBase &&
+                        configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica'
+                          ? colorBasePapelSel
+                          : null,
+                      indicacionesAdicionales: indicacionesAdicionales.trim() || undefined,
+                    });
+                    if (resumenPers && resumenPers.trim()) {
+                      detalles.push(resumenPers.trim());
+                    }
+                  } else if (indicacionesAdicionales.trim()) {
+                    detalles.push(indicacionesAdicionales.trim());
+                  }
+
+                  if (incluirDedicatoria && dedicatoria.mensaje.trim()) {
+                    const paraTxt = dedicatoria.para.trim()
+                      ? `Para: ${dedicatoria.para.trim()} · `
+                      : '';
+                    const firmaTxt = dedicatoria.de.trim()
+                      ? ` — ${dedicatoria.de.trim()}`
+                      : '';
+                    detalles.push(`Tarjeta: ${paraTxt}"${dedicatoria.mensaje.trim()}"${firmaTxt}`);
+                  }
+
+                  const extrasTxt: string[] = [];
+                  for (const cId of complementosSeleccionados) {
+                    const comp = productosComplementos.find((p) => p.id === cId);
+                    if (!comp) continue;
+                    const varC = variantesExtrasElegidas[cId] || obtenerVarianteComplemento(comp);
+                    const pExtra = varC?.pvp ?? 0;
+                    const sufVar =
+                      varC?.nombre &&
+                      !/^(?:est[aá]ndar|única|unica)$/i.test(varC.nombre) &&
+                      !comp.nombre.toLowerCase().includes(varC.nombre.toLowerCase())
+                        ? ` (${varC.nombre})`
+                        : '';
+                    extrasTxt.push(
+                      `${comp.nombre}${sufVar}${pExtra > 0 ? ` ($${pExtra.toFixed(2)})` : ''}`
+                    );
+                  }
+
+                  comprarProductoRegresandoAWhatsapp({
+                    whatsappTiendaFallback: configTiendaCheckout?.whatsappTienda,
+                    productoNombre: producto.nombre,
+                    productoSlug: producto.slug || producto.id,
+                    varianteNombre: varianteSeleccionada.nombre,
+                    cantidad: esComboActivo ? 1 : cantidadModal,
+                    precioUsd: totalBoton,
+                    detallesSeleccionados: detalles,
+                    extrasSeleccionados: extrasTxt,
+                    urlProducto: obtenerEnlaceProducto(producto, varianteSeleccionada.sku),
+                  });
+                };
+
+                if (modoWhatsapp.activo) {
+                  const etiquetaWa = sinPiezasCombo
+                    ? 'Elige 1 pieza'
+                    : `Comprar · $${totalBoton.toFixed(2)}`;
+                  return (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                        width: '100%',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="btn btn-primario btn-agregar-modal-grande"
+                        onClick={handleComprarWhatsappModal}
+                        disabled={sinPiezasCombo}
+                        title={`Comprar ${producto.nombre} regresando a WhatsApp ($${totalBoton.toFixed(2)} USD)`}
+                        aria-label="Comprar por WhatsApp"
+                        style={{
+                          width: '100%',
+                          minHeight: '50px',
+                          fontSize: '0.96rem',
+                          fontWeight: 700,
+                          justifyContent: 'center',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '9px',
+                          background: '#16A34A',
+                          borderColor: '#16A34A',
+                          color: '#FFFFFF',
+                          ...(sinPiezasCombo ? { opacity: 0.55, cursor: 'not-allowed' } : {}),
+                        }}
+                      >
+                        <span>{etiquetaWa}</span>
+                        <IconoWhatsappVector size={20} color="#FFFFFF" />
+                      </button>
+                    </div>
+                  );
+                }
 
                 if (esProductoEvento) {
                   const etiquetaProforma = sinPiezasCombo

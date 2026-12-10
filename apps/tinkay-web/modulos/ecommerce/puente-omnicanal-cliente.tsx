@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   anexarParametroRefUrl,
   construirUrlWhatsappTienda,
@@ -12,11 +12,165 @@ import {
 const CLAVE_CONVERSACION_STORAGE = 'eco_chat_conv_tinkay';
 const CLAVE_VISITANTE_STORAGE = 'eco_chat_visitante_tinkay';
 const CLAVE_WREF_ACTIVO_STORAGE = 'tnk_wref_activo';
+const CLAVE_WA_ORIGEN_SESION = 'tnk_wa_origen_sesion_v1';
+const EVENTO_WA_ORIGEN_ACTUALIZADO = 'tnk:wa-origen-actualizado';
 
 interface VisitanteGuardadoStorage {
   nombre?: string;
   correo?: string;
   telefono?: string;
+}
+
+export interface EstadoOrigenWhatsappSesion {
+  activo: boolean;
+  wref: string | null;
+  lineaTelefono: string | null;
+  lineaNombre: string | null;
+  lineaCodigo: string | null;
+}
+
+const ESTADO_WA_INACTIVO: EstadoOrigenWhatsappSesion = {
+  activo: false,
+  wref: null,
+  lineaTelefono: null,
+  lineaNombre: null,
+  lineaCodigo: null,
+};
+
+let promesaResolucionLineaEnCurso: Promise<void> | null = null;
+
+function leerEstadoOrigenWhatsappStorage(): EstadoOrigenWhatsappSesion {
+  if (typeof window === 'undefined') return ESTADO_WA_INACTIVO;
+  const wrefUrl = extraerCodigoRefWhatsappDeUrl(window.location.href);
+  let guardado: Partial<EstadoOrigenWhatsappSesion> | null = null;
+  try {
+    const raw = window.sessionStorage.getItem(CLAVE_WA_ORIGEN_SESION);
+    if (raw) {
+      guardado = JSON.parse(raw) as Partial<EstadoOrigenWhatsappSesion>;
+    }
+  } catch {
+    guardado = null;
+  }
+
+  const wrefFinal = wrefUrl || (guardado?.wref ? String(guardado.wref).trim().toUpperCase() : null);
+  if (!wrefFinal) return ESTADO_WA_INACTIVO;
+
+  // Si llegó un wref distinto en la URL, limpiar la línea previa para resolver la nueva
+  const mismoWref = guardado?.wref && String(guardado.wref).toUpperCase() === wrefFinal;
+  return {
+    activo: true,
+    wref: wrefFinal,
+    lineaTelefono: mismoWref && guardado?.lineaTelefono ? String(guardado.lineaTelefono) : null,
+    lineaNombre: mismoWref && guardado?.lineaNombre ? String(guardado.lineaNombre) : null,
+    lineaCodigo: mismoWref && guardado?.lineaCodigo ? String(guardado.lineaCodigo) : null,
+  };
+}
+
+function guardarEstadoOrigenWhatsappStorage(estado: EstadoOrigenWhatsappSesion): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(CLAVE_WA_ORIGEN_SESION, JSON.stringify(estado));
+    if (estado.wref) {
+      window.localStorage.setItem(CLAVE_WREF_ACTIVO_STORAGE, estado.wref);
+    }
+  } catch {
+    // Ignorar modo privado sin storage
+  }
+  try {
+    window.dispatchEvent(new CustomEvent(EVENTO_WA_ORIGEN_ACTUALIZADO, { detail: estado }));
+  } catch {
+    // Ignorar
+  }
+}
+
+async function resolverYGuardarLineaWhatsappPorWref(
+  wref: string,
+  payloadAdicional?: Record<string, unknown>
+): Promise<void> {
+  if (typeof window === 'undefined' || !wref) return;
+  const actual = leerEstadoOrigenWhatsappStorage();
+  if (actual.wref === wref && actual.lineaTelefono && !payloadAdicional) return;
+
+  const ejecutar = async () => {
+    try {
+      const resp = payloadAdicional
+        ? await fetch('/api/omnicanal/puente-web', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ negocio: 'tinkay', ...payloadAdicional }),
+            keepalive: true,
+          })
+        : await fetch(
+            `/api/omnicanal/puente-web?negocio=tinkay&wref=${encodeURIComponent(wref)}`,
+            { method: 'GET', cache: 'no-store' }
+          );
+      if (!resp.ok) return;
+      const data = (await resp.json()) as {
+        ok?: boolean;
+        lineaTelefono?: string | null;
+        lineaNombre?: string | null;
+        lineaCodigo?: string | null;
+      };
+      if (data?.lineaTelefono) {
+        guardarEstadoOrigenWhatsappStorage({
+          activo: true,
+          wref,
+          lineaTelefono: String(data.lineaTelefono),
+          lineaNombre: data.lineaNombre ? String(data.lineaNombre) : null,
+          lineaCodigo: data.lineaCodigo ? String(data.lineaCodigo) : null,
+        });
+      }
+    } catch {
+      // No bloquear la navegación si falla la consulta de línea
+    }
+  };
+
+  if (!payloadAdicional && promesaResolucionLineaEnCurso) {
+    return promesaResolucionLineaEnCurso;
+  }
+  const p = ejecutar().finally(() => {
+    if (promesaResolucionLineaEnCurso === p) {
+      promesaResolucionLineaEnCurso = null;
+    }
+  });
+  if (!payloadAdicional) {
+    promesaResolucionLineaEnCurso = p;
+  }
+  return p;
+}
+
+/**
+ * Hook reactivo que indica si el visitante actual llegó desde una conversación de WhatsApp
+ * (`?wref=WA-XXXXXX`) y expone el número exacto de la línea comercial con la que está chateando.
+ */
+export function useModoCompraWhatsapp(): EstadoOrigenWhatsappSesion {
+  const [estado, setEstado] = useState<EstadoOrigenWhatsappSesion>(ESTADO_WA_INACTIVO);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const inicial = leerEstadoOrigenWhatsappStorage();
+    setEstado(inicial);
+
+    if (inicial.activo && inicial.wref && !inicial.lineaTelefono) {
+      void resolverYGuardarLineaWhatsappPorWref(inicial.wref);
+    }
+
+    const onActualizado = (ev: Event) => {
+      const custom = ev as CustomEvent<EstadoOrigenWhatsappSesion>;
+      if (custom.detail && typeof custom.detail === 'object') {
+        setEstado(custom.detail);
+      } else {
+        setEstado(leerEstadoOrigenWhatsappStorage());
+      }
+    };
+
+    window.addEventListener(EVENTO_WA_ORIGEN_ACTUALIZADO, onActualizado);
+    return () => {
+      window.removeEventListener(EVENTO_WA_ORIGEN_ACTUALIZADO, onActualizado);
+    };
+  }, []);
+
+  return estado;
 }
 
 export function IconoWhatsappVector({
@@ -47,6 +201,7 @@ export function obtenerContextoVisitanteOmnicanal(): {
   claveHiloWeb: string;
   refWeb: string;
   wrefActivo: string | null;
+  lineaWhatsappOrigen: string | null;
   visitante: VisitanteGuardadoStorage;
 } {
   if (typeof window === 'undefined') {
@@ -54,6 +209,7 @@ export function obtenerContextoVisitanteOmnicanal(): {
       claveHiloWeb: 'web-ssr',
       refWeb: 'TNK-WEB000',
       wrefActivo: null,
+      lineaWhatsappOrigen: null,
       visitante: {},
     };
   }
@@ -81,20 +237,24 @@ export function obtenerContextoVisitanteOmnicanal(): {
     // Ignorar JSON inválido
   }
 
-  let wrefActivo: string | null = null;
-  try {
-    wrefActivo =
-      extraerCodigoRefWhatsappDeUrl(window.location.href) ||
-      window.localStorage.getItem(CLAVE_WREF_ACTIVO_STORAGE) ||
-      null;
-  } catch {
-    wrefActivo = null;
+  const sesionWa = leerEstadoOrigenWhatsappStorage();
+  let wrefActivo: string | null = sesionWa.wref;
+  if (!wrefActivo) {
+    try {
+      wrefActivo =
+        extraerCodigoRefWhatsappDeUrl(window.location.href) ||
+        window.localStorage.getItem(CLAVE_WREF_ACTIVO_STORAGE) ||
+        null;
+    } catch {
+      wrefActivo = null;
+    }
   }
 
   return {
     claveHiloWeb,
     refWeb: generarCodigoRefVisitanteWeb(claveHiloWeb, 'tinkay'),
     wrefActivo,
+    lineaWhatsappOrigen: sesionWa.lineaTelefono,
     visitante,
   };
 }
@@ -120,24 +280,30 @@ function despacharBeaconPuente(payload: Record<string, unknown>): void {
 }
 
 /**
- * Detecta si el cliente llegó a la web desde un enlace enviado en WhatsApp (`?wref=WA-XXXXXX`)
- * y registra la correlación bidireccional con su sesión del navegador.
+ * Detecta si el cliente llegó a la web desde un enlace enviado en WhatsApp (`?wref=WA-XXXXXX`),
+ * activa el modo de compra hacia WhatsApp para esta sesión y resuelve la línea comercial exacta.
  */
 export function capturarWrefEntranteNavegador(): string | null {
   if (typeof window === 'undefined') return null;
   const wrefUrl = extraerCodigoRefWhatsappDeUrl(window.location.href);
-  if (!wrefUrl) return null;
+  const sesionPrev = leerEstadoOrigenWhatsappStorage();
+  const wref = wrefUrl || sesionPrev.wref;
+  if (!wref) return null;
 
-  try {
-    window.localStorage.setItem(CLAVE_WREF_ACTIVO_STORAGE, wrefUrl);
-  } catch {
-    // Ignorar cuota
+  if (wrefUrl) {
+    guardarEstadoOrigenWhatsappStorage({
+      activo: true,
+      wref: wrefUrl,
+      lineaTelefono: sesionPrev.wref === wrefUrl ? sesionPrev.lineaTelefono : null,
+      lineaNombre: sesionPrev.wref === wrefUrl ? sesionPrev.lineaNombre : null,
+      lineaCodigo: sesionPrev.wref === wrefUrl ? sesionPrev.lineaCodigo : null,
+    });
   }
 
   const ctx = obtenerContextoVisitanteOmnicanal();
-  despacharBeaconPuente({
+  void resolverYGuardarLineaWhatsappPorWref(wref, {
     direccion: 'WHATSAPP_A_WEB',
-    wref: wrefUrl,
+    wref,
     refWeb: ctx.refWeb,
     claveHiloWeb: ctx.claveHiloWeb,
     urlPagina: window.location.href,
@@ -146,7 +312,7 @@ export function capturarWrefEntranteNavegador(): string | null {
     visitanteTelefono: ctx.visitante.telefono || null,
   });
 
-  return wrefUrl;
+  return wref;
 }
 
 /**
@@ -180,6 +346,111 @@ export function notificarVisitaProductoDesdeWhatsapp(params: {
   });
 }
 
+function abrirEnlaceWhatsappNavegador(hrefWa: string): void {
+  if (typeof window === 'undefined') return;
+  const ventana = window.open(hrefWa, '_blank', 'noopener,noreferrer');
+  if (!ventana) {
+    window.location.href = hrefWa;
+  }
+}
+
+/**
+ * Regresa al cliente exactamente a la línea de WhatsApp desde la que vino (`wref`),
+ * llevando el producto elegido, variante/tamaño, cantidad, personalización y extras seleccionados.
+ */
+export function comprarProductoRegresandoAWhatsapp(params: {
+  whatsappTiendaFallback?: string | null;
+  productoNombre: string;
+  productoSlug?: string | null;
+  varianteNombre?: string | null;
+  cantidad?: number | null;
+  precioUsd?: number | null;
+  detallesSeleccionados?: string[] | null;
+  extrasSeleccionados?: string[] | null;
+  urlProducto?: string | null;
+}): void {
+  const ctx = obtenerContextoVisitanteOmnicanal();
+  const sesionWa = leerEstadoOrigenWhatsappStorage();
+  const numeroDestino =
+    sesionWa.lineaTelefono || params.whatsappTiendaFallback || '+593 99 292 2343';
+
+  const urlBase =
+    params.urlProducto ||
+    (typeof window !== 'undefined' ? window.location.href : 'https://www.tinkay.net');
+  const urlConRef = anexarParametroRefUrl(urlBase, 'ref', ctx.refWeb);
+
+  despacharBeaconPuente({
+    direccion: 'WEB_A_WHATSAPP',
+    refWeb: ctx.refWeb,
+    wref: ctx.wrefActivo,
+    claveHiloWeb: ctx.claveHiloWeb,
+    productoNombre: params.productoNombre,
+    productoSlug: params.productoSlug || null,
+    varianteNombre: params.varianteNombre || null,
+    pvp: params.precioUsd ?? null,
+    urlPagina: urlConRef,
+    visitanteNombre: ctx.visitante.nombre || null,
+    visitanteCorreo: ctx.visitante.correo || null,
+    visitanteTelefono: ctx.visitante.telefono || null,
+  });
+
+  registrarRedireccionWhatsappNavegador({
+    negocio: 'tinkay',
+    refWeb: ctx.refWeb,
+    wref: ctx.wrefActivo,
+    productoNombre: params.productoNombre,
+    productoSlug: params.productoSlug || null,
+    varianteNombre: params.varianteNombre || null,
+    pvp: params.precioUsd ?? null,
+    ubicacion: `Comprar WA: ${params.productoNombre}`,
+    urlDestino: urlConRef,
+  });
+
+  const nombreProd = String(params.productoNombre || '').trim();
+  const varLimpia = String(params.varianteNombre || '')
+    .replace(/\s*\(\s*tarifa\s+est[aá]ndar\s*\)/gi, '')
+    .replace(/\s*\(\s*est[aá]ndar\s*\)/gi, '')
+    .trim();
+  const incluirVariante =
+    Boolean(varLimpia) &&
+    !/^(?:est[aá]ndar|única|unica|default)$/i.test(varLimpia) &&
+    !nombreProd.toLowerCase().includes(varLimpia.toLowerCase());
+
+  const tituloProducto = incluirVariante ? `${nombreProd} (${varLimpia})` : nombreProd;
+  const cantNum = Number(params.cantidad ?? 1);
+  const prefijoCant = Number.isFinite(cantNum) && cantNum > 1 ? `${Math.round(cantNum)}× ` : '';
+  const precioNum = Number(params.precioUsd ?? 0);
+  const sufijoPrecio =
+    Number.isFinite(precioNum) && precioNum > 0
+      ? ` — $${Number.isInteger(precioNum) ? precioNum : precioNum.toFixed(2)}`
+      : '';
+
+  const lineas: string[] = [
+    `Hola, deseo comprar: *${prefijoCant}${tituloProducto}*${sufijoPrecio} 💐`,
+  ];
+
+  const detallesLimpios = (params.detallesSeleccionados ?? [])
+    .map((d) => String(d || '').trim())
+    .filter(Boolean);
+  if (detallesLimpios.length > 0) {
+    lineas.push(`• Detalle: ${detallesLimpios.join(' · ')}`);
+  }
+
+  const extrasLimpios = (params.extrasSeleccionados ?? [])
+    .map((e) => String(e || '').trim())
+    .filter(Boolean);
+  if (extrasLimpios.length > 0) {
+    lineas.push(`• Extras: ${extrasLimpios.join(', ')}`);
+  }
+
+  if (urlConRef) {
+    lineas.push(`🔗 ${urlConRef}`);
+  }
+
+  const hrefWa = construirUrlWhatsappTienda(numeroDestino, lineas.join('\n'));
+  abrirEnlaceWhatsappNavegador(hrefWa);
+}
+
 /**
  * Construye el enlace oficial `https://wa.me/...` con código `TNK-XXXXXX`, registra
  * el contexto del visitante/producto en el puente omnicanal y abre WhatsApp.
@@ -194,7 +465,9 @@ export function abrirWhatsappTiendaConPuenteOmnicanal(params: {
   consultaInicial?: string | null;
 }): void {
   const ctx = obtenerContextoVisitanteOmnicanal();
-  const numeroTienda = params.whatsappTienda || '+593 99 292 2343';
+  const sesionWa = leerEstadoOrigenWhatsappStorage();
+  const numeroTienda =
+    sesionWa.lineaTelefono || params.whatsappTienda || '+593 99 292 2343';
   const urlActual =
     params.urlProducto ||
     (typeof window !== 'undefined' ? window.location.href : 'https://tinkay-web.vercel.app');
@@ -245,7 +518,5 @@ export function abrirWhatsappTiendaConPuenteOmnicanal(params: {
   }
 
   const hrefWa = construirUrlWhatsappTienda(numeroTienda, mensaje);
-  if (typeof window !== 'undefined') {
-    window.open(hrefWa, '_blank', 'noopener,noreferrer');
-  }
+  abrirEnlaceWhatsappNavegador(hrefWa);
 }

@@ -3574,6 +3574,69 @@ export function generarCodigoRefWhatsapp(conversacionId: string): string {
 }
 
 /**
+ * Parsea el mensaje estructurado que envía el cliente al regresar desde la Tienda Web
+ * mediante el botón `Comprar [WhatsApp]`:
+ *   `Hola, deseo comprar: *Corona XXL (Solo Rosas)* — $150 💐`
+ *   `• Detalle: Rosas blancas · Base madera`
+ *   `• Extras: Cinta condolencias ($5.00)`
+ *   `🔗 https://www.tinkay.net/producto/corona?variante=TIN-CORONA-XXL&ref=TNK-XXXXXX`
+ */
+export function parsearRetornoCompraWebWhatsapp(
+  texto: string | null | undefined
+): Partial<DatosVentaConversacion> | null {
+  const raw = String(texto || "").trim();
+  if (!raw) return null;
+
+  const matchPrincipal = raw.match(
+    /(?:hola,?\s*)?deseo\s+comprar\s*:\s*\*?([^*\n—–$]{2,140}?)\*?(?:\s*[—–-]\s*\$\s*([0-9]+(?:[.,][0-9]{1,2})?)(?:\s*usd)?)?(?:\s*💐|\s*🌸|\s*🌿)?(?:\r?\n|$)/i
+  );
+  if (!matchPrincipal?.[1]) return null;
+
+  const producto = matchPrincipal[1].replace(/\*/g, "").trim().slice(0, 140);
+  if (!producto || esTextoOperativoNoProducto(producto)) return null;
+
+  const totalDeclarado = matchPrincipal[2]
+    ? Number(matchPrincipal[2].replace(",", "."))
+    : null;
+
+  const matchDetalle = raw.match(/(?:^|\n)\s*[•\-*]\s*Detalle\s*:\s*([^\n]{2,320})/i);
+  const matchExtras = raw.match(/(?:^|\n)\s*[•\-*]\s*Extras\s*:\s*([^\n]{2,240})/i);
+
+  const preferenciasDetalle = matchDetalle?.[1]?.trim() || undefined;
+  const extras = matchExtras?.[1]?.trim() || undefined;
+
+  // Calcular suma de extras si vienen con precio entre paréntesis (ej. "Cinta ($5.00), Globo ($4.00)")
+  let precioExtras = 0;
+  if (extras) {
+    const preciosExtras = [...extras.matchAll(/\(\s*\$\s*([0-9]+(?:[.,][0-9]{1,2})?)\s*\)/g)];
+    for (const m of preciosExtras) {
+      const val = Number(String(m[1] || "0").replace(",", "."));
+      if (Number.isFinite(val) && val > 0) {
+        precioExtras = Number((precioExtras + val).toFixed(2));
+      }
+    }
+  }
+
+  let precioProducto: number | undefined;
+  if (totalDeclarado != null && Number.isFinite(totalDeclarado) && totalDeclarado > 0) {
+    if (precioExtras > 0 && totalDeclarado > precioExtras) {
+      precioProducto = Number((totalDeclarado - precioExtras).toFixed(2));
+    } else {
+      precioProducto = Number(totalDeclarado.toFixed(2));
+      precioExtras = 0;
+    }
+  }
+
+  return {
+    producto,
+    ...(precioProducto != null ? { precioProducto } : {}),
+    ...(preferenciasDetalle ? { preferenciasDetalle } : {}),
+    ...(extras ? { extras } : {}),
+    ...(precioExtras > 0 ? { precioExtras } : {}),
+  };
+}
+
+/**
  * Extrae el código de correlación Web (`TNK-XXXXXX`) de un mensaje entrante de WhatsApp o URL.
  */
 export function extraerCodigoRefWebDeTexto(texto?: string | null): string | null {

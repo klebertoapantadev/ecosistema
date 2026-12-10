@@ -50,6 +50,7 @@ import {
   normalizarTelefonoOmnicanal,
   obtenerDefinicionMotivoCierre,
   PALABRAS_CLAVE_COMENTARIOS_META_DEFECTO,
+  parsearRetornoCompraWebWhatsapp,
   resolverConversacionPorContextoReenvio,
   resolverEstadoAtencionMetaEntrante,
   resolverRespuestaRapidaPorAtajo,
@@ -444,6 +445,28 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     });
     expect(fichaConWref.urlWebProducto).toContain(`wref=${wref}`);
     expect(extraerCodigoRefWhatsappDeUrl(fichaConWref.urlWebProducto)).toBe(wref);
+
+    // Regreso desde Tienda Web mediante botón "Comprar [WhatsApp]" con detalle y extras seleccionados
+    expect(
+      parsearRetornoCompraWebWhatsapp(
+        "Hola, deseo comprar: *Corona XXL (Solo Rosas)* — $155.00 💐\n• Detalle: Rosas blancas · Mismos colores de la foto\n• Extras: Cinta condolencias personalizada ($5.00)\n🔗 https://www.tinkay.net/producto/corona?variante=TIN-CORONA-XXL&ref=TNK-123456"
+      )
+    ).toEqual({
+      producto: "Corona XXL (Solo Rosas)",
+      precioProducto: 150,
+      preferenciasDetalle: "Rosas blancas · Mismos colores de la foto",
+      extras: "Cinta condolencias personalizada ($5.00)",
+      precioExtras: 5,
+    });
+    expect(
+      parsearRetornoCompraWebWhatsapp(
+        "Hola, deseo comprar: *Bouquet de Girasoles* — $25 💐\n🔗 https://www.tinkay.net/producto/bouquet-de-girasoles"
+      )
+    ).toEqual({
+      producto: "Bouquet de Girasoles",
+      precioProducto: 25,
+    });
+    expect(parsearRetornoCompraWebWhatsapp("Hola, quiero ver precios")).toBeNull();
 
     expect(describirCalificacionCliente(5)).toContain("VIP");
     expect(describirCalificacionCliente(1)).toContain("alerta");

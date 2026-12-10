@@ -16,6 +16,8 @@ import { useCarrito } from '../contexto-carrito';
 import {
   IconoWhatsappVector,
   abrirWhatsappTiendaConPuenteOmnicanal,
+  comprarProductoRegresandoAWhatsapp,
+  useModoCompraWhatsapp,
 } from '../puente-omnicanal-cliente';
 import { PRODUCTOS_TINKAY, FRASES_DEDICATORIAS } from '../datos-catalogo';
 import { ProductoEcommerce, VarianteEcommerce, MensajeChat } from '../tipos';
@@ -174,6 +176,7 @@ export function ChatAriaFlotante() {
     actualizarEntregaUnificada,
     usuarioRegistrado,
   } = useCarrito();
+  const modoWhatsapp = useModoCompraWhatsapp();
 
   const catalogo = productos && productos.length > 0 ? productos : PRODUCTOS_TINKAY;
 
@@ -1794,29 +1797,61 @@ export function ChatAriaFlotante() {
                                 )}
                                 <span>Link</span>
                               </button>
-                              <button
-                                type="button"
-                                className="btn-chat-agregar"
-                                onClick={() =>
-                                  handleAgregarDesdeChat(
-                                    producto,
-                                    variantePorDefecto,
-                                    m.sugerenciaDedicatoria
-                                  )
-                                }
-                              >
-                                {itemRecienAgregado === producto.id ? (
-                                  <>
-                                    <Check size={13} />
-                                    <span>¡Agregado!</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <ShoppingBag size={13} />
-                                    <span>Agregar</span>
-                                  </>
-                                )}
-                              </button>
+                              {modoWhatsapp.activo ? (
+                                <button
+                                  type="button"
+                                  className="btn-chat-agregar"
+                                  onClick={() =>
+                                    comprarProductoRegresandoAWhatsapp({
+                                      whatsappTiendaFallback:
+                                        configTiendaCheckout?.whatsappTienda,
+                                      productoNombre: producto.nombre,
+                                      productoSlug: producto.slug || producto.id,
+                                      varianteNombre: variantePorDefecto.nombre,
+                                      precioUsd: variantePorDefecto.pvp,
+                                      urlProducto: obtenerEnlaceProducto(
+                                        producto,
+                                        variantePorDefecto.sku
+                                      ),
+                                    })
+                                  }
+                                  style={{
+                                    background: '#16A34A',
+                                    borderColor: '#16A34A',
+                                    color: '#FFFFFF',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '5px',
+                                  }}
+                                >
+                                  <span>Comprar</span>
+                                  <IconoWhatsappVector size={13} color="#FFFFFF" />
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="btn-chat-agregar"
+                                  onClick={() =>
+                                    handleAgregarDesdeChat(
+                                      producto,
+                                      variantePorDefecto,
+                                      m.sugerenciaDedicatoria
+                                    )
+                                  }
+                                >
+                                  {itemRecienAgregado === producto.id ? (
+                                    <>
+                                      <Check size={13} />
+                                      <span>¡Agregado!</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <ShoppingBag size={13} />
+                                      <span>Agregar</span>
+                                    </>
+                                  )}
+                                </button>
+                              )}
                             </div>
                           </div>
                         </div>

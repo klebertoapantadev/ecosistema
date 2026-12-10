@@ -39,6 +39,7 @@ import {
   nombreCanalRealtimeOmnicanalPrivado,
   normalizarTelefonoOmnicanal,
   obtenerDefinicionMotivoCierre,
+  parsearRetornoCompraWebWhatsapp,
   type CitaRespuestaChatEquipo,
   type ContactoUnificadoOmnicanal,
   type ContextoReenvioChatEquipo,
@@ -4356,8 +4357,34 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             }
           }
 
+          // 3c) Regreso desde la Tienda Web mediante el botón `Comprar [WhatsApp]`:
+          // `Hola, deseo comprar: *Corona XXL (Solo Rosas)* — $150 💐 ...`
+          const retornoCompraWebWa = parsearRetornoCompraWebWhatsapp(textoCliente);
+          if (retornoCompraWebWa?.producto) {
+            datosProductoCitadoWa = retornoCompraWebWa;
+            datosVentaActualesWa = { ...datosVentaActualesWa, ...retornoCompraWebWa };
+            productoYaIdentificadoWa = retornoCompraWebWa.producto;
+            tipoVentaActualWa = clasificarTipoVentaOmnicanal({
+              datosVenta: datosVentaActualesWa,
+              mensajes: mensajesHistTipados,
+              textoAdicional: textoCliente,
+            });
+            await ejecutarRpcSeguro(
+              esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+                p_token: entrada.token,
+                p_conversacion_id: rec.conversacionId,
+                p_parcial: {
+                  ...retornoCompraWebWa,
+                  clasificacionPedido:
+                    datosVentaActualesWa.clasificacionPedido || tipoVentaActualWa,
+                },
+              })
+            );
+          }
+
           const esCambioProductoCitadoWa = Boolean(
-            datosProductoCitadoWa &&
+            !retornoCompraWebWa &&
+              datosProductoCitadoWa &&
               !productoSeleccionadoBotonWa &&
               (/^(?:👆\s*)?comprar\s+\$\s*\d+/i.test(txtLimpioPaso) ||
                 /\b(?:quiero\s+este|mejor\s+(?:quiero\s+)?este|me\s+llevo\s+este|ese|este\s+por\s+favor|elijo\s+este|prefiero\s+este)\b/i.test(
@@ -4371,6 +4398,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
 
           if (
             productoSeleccionadoBotonWa ||
+            retornoCompraWebWa?.producto ||
             esBotonFechaHoyOManana ||
             esBotonHorarioPaso ||
             esCambioProductoCitadoWa ||
@@ -4378,11 +4406,13 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           ) {
             const prefijoBase = productoSeleccionadoBotonWa
               ? `¡Excelente elección! 🌸 Seleccionó *${productoSeleccionadoBotonWa.producto}*.`
-              : esCambioProductoCitadoWa && datosProductoCitadoWa?.producto
-                ? `¡Con gusto! 🌸 Actualizamos su pedido a *${datosProductoCitadoWa.producto}*.`
-                : esUbicacionReconocidaFlujoWa && fraseEnvioReconocidoWa
-                  ? fraseEnvioReconocidoWa
-                  : null;
+              : retornoCompraWebWa?.producto
+                ? `¡Excelente elección! ${tipoVentaActualWa === "CONDOLENCIAS" ? "🤍" : "🌸"} Recibimos su selección desde la web: *${retornoCompraWebWa.producto}*.`
+                : esCambioProductoCitadoWa && datosProductoCitadoWa?.producto
+                  ? `¡Con gusto! 🌸 Actualizamos su pedido a *${datosProductoCitadoWa.producto}*.`
+                  : esUbicacionReconocidaFlujoWa && fraseEnvioReconocidoWa
+                    ? fraseEnvioReconocidoWa
+                    : null;
             const prefijoPaso = saludoRetornoWa.debeSaludarRetorno
               ? [saludoRetornoWa.saludoCorto, prefijoBase].filter(Boolean).join("\n\n")
               : prefijoBase;
@@ -7379,6 +7409,61 @@ export async function guardarFichaClienteOmnicanalAction(
  * - `WEB_A_WHATSAPP`: visitante en la web pulsa un botón hacia WhatsApp (`TNK-XXXXXX`).
  * - `WHATSAPP_A_WEB`: cliente de WhatsApp abre un link enviado desde el chat (`?wref=WA-XXXXXX`).
  */
+export interface ResultadoResolverLineaWref {
+  ok: boolean;
+  encontrado?: boolean;
+  wref?: string | null;
+  lineaTelefono?: string | null;
+  lineaNombre?: string | null;
+  lineaCodigo?: string | null;
+}
+
+/**
+ * Resuelve de forma pública (SECURITY DEFINER, sin exponer datos personales del cliente)
+ * a qué línea comercial de WhatsApp pertenece un código `wref` (`WA-XXXXXX`) para que la
+ * Tienda Web pueda mostrar "Comprar [WhatsApp]" apuntando al mismo chat del cliente.
+ */
+export async function resolverLineaWhatsappPorWrefPublicoAction(entrada: {
+  negocio?: string;
+  wref: string;
+  visita?: Record<string, unknown> | null;
+}): Promise<ResultadoResolverLineaWref> {
+  try {
+    const neg = normalizarNegocioComercio(entrada.negocio || "tinkay");
+    const wrefLimpio = String(entrada.wref || "")
+      .trim()
+      .toUpperCase()
+      .slice(0, 24);
+    if (!/^WA-[A-Z0-9]{4,10}$/.test(wrefLimpio)) {
+      return { ok: false };
+    }
+    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase: any = crearClienteAdmin() ?? (await crearClienteServidor());
+    const { data, error } = await supabase
+      .schema("comun_comercio")
+      .rpc("com_fn_omnicanal_resolver_linea_por_wref", {
+        p_negocio: neg,
+        p_wref: wrefLimpio,
+        p_visita: entrada.visita ?? null,
+      });
+
+    if (error || !data?.ok) {
+      return { ok: false };
+    }
+
+    return {
+      ok: true,
+      encontrado: Boolean(data.encontrado),
+      wref: data.wref ? String(data.wref) : wrefLimpio,
+      lineaTelefono: data.lineaTelefono ? String(data.lineaTelefono) : null,
+      lineaNombre: data.lineaNombre ? String(data.lineaNombre) : null,
+      lineaCodigo: data.lineaCodigo ? String(data.lineaCodigo) : null,
+    };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export async function registrarEventoPuenteOmnicanalPublicoAction(entrada: {
   negocio?: string;
   direccion: "WEB_A_WHATSAPP" | "WHATSAPP_A_WEB";
@@ -7393,7 +7478,12 @@ export async function registrarEventoPuenteOmnicanalPublicoAction(entrada: {
   visitanteNombre?: string | null;
   visitanteCorreo?: string | null;
   visitanteTelefono?: string | null;
-}): Promise<{ ok: boolean }> {
+}): Promise<{
+  ok: boolean;
+  lineaTelefono?: string | null;
+  lineaNombre?: string | null;
+  lineaCodigo?: string | null;
+}> {
   try {
     const neg = normalizarNegocioComercio(entrada.negocio || "tinkay");
     const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
