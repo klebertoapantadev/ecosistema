@@ -9245,11 +9245,55 @@ export function ConsolaVentasOmnicanal({
                         border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
                         borderRadius: "12px",
                         boxShadow: "0 12px 28px rgba(24, 24, 27, 0.12)",
-                        maxHeight: "260px",
+                        maxHeight: "280px",
                         overflowY: "auto",
                         zIndex: 25,
                       }}
                     >
+                      <div
+                        style={{
+                          position: "sticky",
+                          top: 0,
+                          zIndex: 2,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "8px",
+                          padding: "7px 12px",
+                          background: "var(--cf-f8f7f4, #F8F7F4)",
+                          borderBottom: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                        }}
+                      >
+                        <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)" }}>
+                          ⚡ Respuestas Rápidas (&apos;/&apos;)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMostrarMenuRespuestas(false);
+                            handleAbrirEditorRespuestasRapidas();
+                          }}
+                          title="Editar o crear respuestas rápidas"
+                          aria-label="Editar Plantillas"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "4px",
+                            padding: "3px 8px",
+                            borderRadius: "6px",
+                            border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                            background: "var(--cf-ffffff, #FFFFFF)",
+                            color: "var(--ct-221e1b, #221E1B)",
+                            fontSize: "0.7rem",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <Pencil size={11} />
+                          <span>Editar</span>
+                        </button>
+                      </div>
+
                       {herramientasCobroPorAtajo.map((h) => (
                         <button
                           key={h.clave}
@@ -9324,44 +9368,77 @@ export function ConsolaVentasOmnicanal({
                       ))}
 
                       {respuestasSugeridasPorAtajo.map((r) => (
-                        <button
+                        <div
                           key={r.id}
-                          type="button"
-                          onClick={() => handleSeleccionarRespuestaRapida(r)}
                           style={{
-                            width: "100%",
-                            minHeight: "46px",
-                            padding: "9px 12px",
-                            border: "none",
+                            display: "flex",
+                            alignItems: "stretch",
                             borderBottom: "1px solid var(--cb-f4f2ee, #F4F2EE)",
                             background: "var(--cf-ffffff, #FFFFFF)",
-                            textAlign: "left",
-                            cursor: "pointer",
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: "2px",
                           }}
                         >
-                          <div style={{ display: "flex", justifyContent: "space-between", gap: "6px" }}>
-                            <strong style={{ fontSize: "0.79rem", color: "var(--ct-221e1b, #221E1B)" }}>
-                              <code style={{ color: "var(--ct-2f4737, #2F4737)" }}>{r.atajo}</code> · {r.titulo}
-                            </strong>
-                            <span style={{ fontSize: "0.68rem", color: "var(--ct-847d74, #847D74)", flexShrink: 0 }}>
-                              {r.categoria}
-                            </span>
-                          </div>
-                          <span
+                          <button
+                            type="button"
+                            onClick={() => handleSeleccionarRespuestaRapida(r)}
                             style={{
-                              fontSize: "0.74rem",
-                              color: "var(--ct-6e6861, #6E6861)",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
+                              flex: 1,
+                              minWidth: 0,
+                              minHeight: "46px",
+                              padding: "9px 12px",
+                              border: "none",
+                              background: "transparent",
+                              textAlign: "left",
+                              cursor: "pointer",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: "2px",
                             }}
                           >
-                            {r.contenido}
-                          </span>
-                        </button>
+                            <div style={{ display: "flex", justifyContent: "space-between", gap: "6px" }}>
+                              <strong style={{ fontSize: "0.79rem", color: "var(--ct-221e1b, #221E1B)" }}>
+                                <code style={{ color: "var(--ct-2f4737, #2F4737)" }}>{r.atajo}</code> · {r.titulo}
+                              </strong>
+                              <span style={{ fontSize: "0.68rem", color: "var(--ct-847d74, #847D74)", flexShrink: 0 }}>
+                                {r.categoria}
+                              </span>
+                            </div>
+                            <span
+                              style={{
+                                fontSize: "0.74rem",
+                                color: "var(--ct-6e6861, #6E6861)",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {r.contenido}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              setMostrarMenuRespuestas(false);
+                              handleAbrirEditorRespuestasRapidas(r.atajo);
+                            }}
+                            title={`Editar ${r.atajo}`}
+                            aria-label={`Editar ${r.atajo}`}
+                            style={{
+                              padding: "0 10px",
+                              border: "none",
+                              borderLeft: "1px solid var(--cb-f4f2ee, #F4F2EE)",
+                              background: "transparent",
+                              color: "var(--ct-57524c, #57524C)",
+                              cursor: "pointer",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              flexShrink: 0,
+                            }}
+                          >
+                            <Pencil size={13} />
+                          </button>
+                        </div>
                       ))}
                     </div>
                   )}
@@ -11252,11 +11329,11 @@ export function ConsolaVentasOmnicanal({
           >
             <div>
               <h3 style={{ margin: 0, fontSize: "1rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
-                ⚡ Mensajes Predeterminados (Snippets para Vendedores)
+                ⚡ Mensajes Predeterminados (Snippets &apos;/&apos; · {respuestasRapidasCombinadas.length})
               </h3>
               <p style={{ margin: "3px 0 0", fontSize: "0.79rem", color: "var(--ct-847d74, #847D74)" }}>
-                Invócalos escribiendo <code>/</code> en el chat. Soporta variables dinámicas{" "}
-                <code>{"{{nombre}}"}</code> y <code>{"{{asesor}}"}</code>.
+                Invócalos escribiendo <code>/</code> en el chat. Haz clic en <strong>Editar</strong> en cualquier tarjeta para modificar su texto. Soporta variables{" "}
+                <code>{"{{nombre}}"}</code>, <code>{"{{asesor}}"}</code>, <code>{"{{monto}}"}</code> y <code>[BOTONES: Opción 1 | Opción 2]</code>.
               </p>
             </div>
 
@@ -11265,13 +11342,17 @@ export function ConsolaVentasOmnicanal({
               style={{
                 display: "grid",
                 gridTemplateColumns:
-                  modoLayoutInbox === "desktop" ? "140px 1fr 150px auto" : "minmax(0, 1fr)",
+                  modoLayoutInbox === "desktop" ? "160px 1fr 140px auto" : "minmax(0, 1fr)",
                 gap: "8px",
                 alignItems: "start",
-                background: "var(--cf-f8f7f4, #F8F7F4)",
+                background: formRespuesta.atajo
+                  ? "var(--cf-f4faf6, #F4FAF6)"
+                  : "var(--cf-f8f7f4, #F8F7F4)",
                 padding: "12px",
                 borderRadius: "12px",
-                border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                border: formRespuesta.atajo
+                  ? "1px solid var(--cb-bbf7d0, #BBF7D0)"
+                  : "1px solid var(--cb-e6e2da, #E6E2DA)",
               }}
             >
               <input
@@ -11310,28 +11391,52 @@ export function ConsolaVentasOmnicanal({
                   fontSize: "0.8rem",
                 }}
               />
-              <button
-                type="submit"
-                disabled={guardandoRespuesta}
-                title="Guardar mensaje predeterminado"
-                aria-label="Guardar plantilla"
-                style={{
-                  padding: "8px 14px",
-                  borderRadius: "8px",
-                  border: "none",
-                  background: "#1F1C19",
-                  color: "#FFFFFF",
-                  fontSize: "0.8rem",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
-              >
-                Guardar
-              </button>
+              <div style={{ display: "inline-flex", gap: "6px" }}>
+                <button
+                  type="submit"
+                  disabled={guardandoRespuesta}
+                  title="Guardar mensaje predeterminado"
+                  aria-label="Guardar plantilla"
+                  style={{
+                    padding: "8px 14px",
+                    borderRadius: "8px",
+                    border: "none",
+                    background: "#1F1C19",
+                    color: "#FFFFFF",
+                    fontSize: "0.8rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  {formRespuesta.id ? "Actualizar" : "Guardar"}
+                </button>
+                {(formRespuesta.atajo || formRespuesta.contenido) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFormRespuesta({ atajo: "", titulo: "", categoria: "Ventas", contenido: "" })
+                    }
+                    title="Limpiar formulario"
+                    aria-label="Cancelar"
+                    style={{
+                      padding: "8px 10px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      background: "#FFFFFF",
+                      color: "#57524C",
+                      fontSize: "0.78rem",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Cancelar
+                  </button>
+                )}
+              </div>
               <textarea
                 value={formRespuesta.contenido}
                 onChange={(e) => setFormRespuesta((p) => ({ ...p, contenido: e.target.value }))}
-                rows={2}
+                rows={3}
                 placeholder="Hola {{nombre}}, te saluda {{asesor}}…"
                 style={{
                   gridColumn: "1 / -1",
@@ -11347,55 +11452,144 @@ export function ConsolaVentasOmnicanal({
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(min(260px, 100%), 1fr))",
+                gridTemplateColumns: "repeat(auto-fill, minmax(min(270px, 100%), 1fr))",
                 gap: "10px",
               }}
             >
-              {tablero.respuestasRapidas.map((r) => (
-                <div
-                  key={r.id}
-                  style={{
-                    padding: "12px",
-                    borderRadius: "10px",
-                    border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-                    display: "flex",
-                    flexDirection: "column",
-                    justifyContent: "space-between",
-                    gap: "8px",
-                  }}
-                >
-                  <div>
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: "6px" }}>
-                      <strong style={{ fontSize: "0.82rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
-                        <code style={{ color: "var(--ct-221e1b, #221E1B)" }}>{r.atajo}</code> · {r.titulo}
-                      </strong>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setRespuestaPendienteEliminar({
-                            id: r.id,
-                            atajo: r.atajo,
-                            titulo: r.titulo,
-                          })
-                        }
-                        title="Eliminar mensaje predeterminado"
-                        aria-label="Eliminar"
+              {respuestasRapidasCombinadas.map((r) => {
+                const esPorDefecto = r.id.startsWith("rrp-");
+                const editandoEsta =
+                  formRespuesta.atajo.trim().toLowerCase() === r.atajo.trim().toLowerCase();
+                return (
+                  <div
+                    key={r.id}
+                    style={{
+                      padding: "12px",
+                      borderRadius: "10px",
+                      border: editandoEsta
+                        ? "1.5px solid #2F4737"
+                        : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                      background: editandoEsta ? "#F4FAF6" : "#FFFFFF",
+                      display: "flex",
+                      flexDirection: "column",
+                      justifyContent: "space-between",
+                      gap: "8px",
+                    }}
+                  >
+                    <div>
+                      <div
                         style={{
-                          border: "none",
-                          background: "transparent",
-                          color: "var(--ct-8a2e2e, #8A2E2E)",
-                          cursor: "pointer",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "flex-start",
+                          gap: "6px",
                         }}
                       >
-                        <Trash2 size={14} />
-                      </button>
+                        <div style={{ minWidth: 0 }}>
+                          <strong style={{ fontSize: "0.82rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
+                            <code style={{ color: "#2F4737" }}>{r.atajo}</code> · {r.titulo}
+                          </strong>
+                          <div style={{ marginTop: "3px", display: "flex", gap: "5px", flexWrap: "wrap" }}>
+                            <span
+                              style={{
+                                fontSize: "0.64rem",
+                                fontWeight: 700,
+                                padding: "1px 6px",
+                                borderRadius: "999px",
+                                background: esPorDefecto ? "#F3F4F6" : "#DCFCE7",
+                                color: esPorDefecto ? "#57524C" : "#166534",
+                              }}
+                            >
+                              {esPorDefecto ? "Por defecto" : "Personalizada"}
+                            </span>
+                            <span
+                              style={{
+                                fontSize: "0.64rem",
+                                padding: "1px 6px",
+                                borderRadius: "999px",
+                                background: "#FAF9F6",
+                                border: "1px solid #E6E2DA",
+                                color: "#6E6861",
+                              }}
+                            >
+                              {r.categoria}
+                            </span>
+                          </div>
+                        </div>
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: "4px", flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFormRespuesta({
+                                id: esPorDefecto ? undefined : r.id,
+                                atajo: r.atajo,
+                                titulo: r.titulo,
+                                categoria: r.categoria,
+                                contenido: r.contenido,
+                              });
+                            }}
+                            title={`Editar ${r.atajo}`}
+                            aria-label={`Editar ${r.atajo}`}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "3px",
+                              padding: "4px 8px",
+                              borderRadius: "6px",
+                              border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                              background: "#FFFFFF",
+                              color: "#221E1B",
+                              fontSize: "0.7rem",
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                          >
+                            <Pencil size={12} />
+                            <span>Editar</span>
+                          </button>
+                          {!esPorDefecto && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRespuestaPendienteEliminar({
+                                  id: r.id,
+                                  atajo: r.atajo,
+                                  titulo: r.titulo,
+                                })
+                              }
+                              title="Eliminar plantilla personalizada"
+                              aria-label="Eliminar"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                padding: "4px 6px",
+                                borderRadius: "6px",
+                                border: "1px solid #E5CACA",
+                                background: "#FAF2F2",
+                                color: "var(--ct-8a2e2e, #8A2E2E)",
+                                cursor: "pointer",
+                              }}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <p
+                        style={{
+                          margin: "6px 0 0",
+                          fontSize: "0.76rem",
+                          color: "var(--ct-57524c, #57524C)",
+                          lineHeight: 1.45,
+                          whiteSpace: "pre-line",
+                        }}
+                      >
+                        {r.contenido}
+                      </p>
                     </div>
-                    <p style={{ margin: "6px 0 0", fontSize: "0.76rem", color: "var(--ct-57524c, #57524C)", lineHeight: 1.45 }}>
-                      {r.contenido}
-                    </p>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
