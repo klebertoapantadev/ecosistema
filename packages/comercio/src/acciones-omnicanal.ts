@@ -8530,6 +8530,164 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
     }
 
     const esquemaComercio = supabase.schema("comun_comercio") as any;
+
+    // Antes de confirmar pago, asegurar orden vinculada con tarjeta editable (/tarjeta-editar/<token>)
+    // tanto para Condolencias (CONDOLENCIAS_PLANA) como para Pedidos en general (DIPTICO),
+    // de modo que el cliente pueda editar su tarjeta hasta momentos antes de coordinar la entrega.
+    let urlTarjetaEditableGenerada: string | null = null;
+    let codigoPedidoGenerado: string | null = null;
+    try {
+      const { crearClienteAdmin } = await import("@eco/supabase/servidor");
+      const adminSb: any = crearClienteAdmin() ?? supabase;
+      const { data: cnvPrev } = await adminSb
+        .schema("comun_agentes")
+        .from("agc_conversacion")
+        .select("cnv_id, cnv_remitente_nombre, cnv_remitente_telefono, cnv_detalle_conversacion")
+        .eq("cnv_id", entrada.conversacionId)
+        .maybeSingle();
+
+      if (cnvPrev?.cnv_id) {
+        const detPrev =
+          cnvPrev.cnv_detalle_conversacion && typeof cnvPrev.cnv_detalle_conversacion === "object"
+            ? (cnvPrev.cnv_detalle_conversacion as Record<string, any>)
+            : {};
+        const dvPrev =
+          detPrev.datos_venta && typeof detPrev.datos_venta === "object"
+            ? (detPrev.datos_venta as DatosVentaConversacion)
+            : {};
+
+        const { data: msgsPrev } = await adminSb
+          .schema("comun_agentes")
+          .from("agc_mensaje")
+          .select("msg_origen, msg_contenido")
+          .eq("msg_conversacion_id", entrada.conversacionId)
+          .is("msg_eliminado_en", null)
+          .order("msg_creado_en", { ascending: false })
+          .limit(18);
+        const histPrev = Array.isArray(msgsPrev)
+          ? msgsPrev.map((r: any) => ({
+              origen: String(r?.msg_origen || "CLIENTE") as MensajeOmnicanal["origen"],
+              contenido: String(r?.msg_contenido || ""),
+            }))
+          : [];
+
+        const tipoVentaPrev = clasificarTipoVentaOmnicanal({
+          datosVenta: dvPrev,
+          mensajes: histPrev,
+        });
+
+        if (tipoVentaPrev !== "EVENTOS" && !dvPrev.urlTarjetaVirtual?.trim()) {
+          let tokenVistaTarjeta: string | null = null;
+          const codExist = (dvPrev.codigoPedido || "").trim();
+
+          if (codExist) {
+            const { data: otaExist } = await adminSb
+              .schema("comun_comercio")
+              .from("com_orden_taller")
+              .select("ota_codigo, ota_tarjeta_token")
+              .eq("ota_negocio", neg)
+              .eq("ota_codigo", codExist)
+              .is("ota_eliminado_en", null)
+              .maybeSingle();
+            if (otaExist?.ota_tarjeta_token) {
+              tokenVistaTarjeta = String(otaExist.ota_tarjeta_token);
+              codigoPedidoGenerado = String(otaExist.ota_codigo || codExist);
+            }
+          }
+
+          if (!tokenVistaTarjeta) {
+            const { crearOActualizarPedidoOperadorAction } = await import(
+              "./acciones-operaciones-taller"
+            );
+            const hoyEc = new Date().toLocaleDateString("sv-SE", {
+              timeZone: "America/Guayaquil",
+            });
+            const resumenProd = (dvPrev.producto || "").trim() || "Arreglo Floral";
+            const totalCalc = calcularTotalDatosVenta(dvPrev);
+            const dedicatoriaComp = [
+              dvPrev.dedicatoriaTarjeta?.trim(),
+              dvPrev.firmaTarjeta?.trim() ? `— ${dvPrev.firmaTarjeta.trim()}` : null,
+            ]
+              .filter(Boolean)
+              .join("\n");
+
+            const resOrd = await crearOActualizarPedidoOperadorAction({
+              negocio: neg,
+              origenTipo: "MANUAL_ADMIN",
+              clasificacionPedido: tipoVentaPrev,
+              enviarATaller: true,
+              fechaEntrega: dvPrev.fechaEntrega?.trim() || hoyEc,
+              franjaHoraria: dvPrev.franjaHora?.trim() || undefined,
+              horaEspecifica: dvPrev.horaExacta?.trim() || undefined,
+              productoResumen: resumenProd,
+              clienteSolicita:
+                dvPrev.nombreCliente?.trim() ||
+                String(cnvPrev.cnv_remitente_nombre || "Cliente WhatsApp"),
+              clienteTelefono: cnvPrev.cnv_remitente_telefono
+                ? String(cnvPrev.cnv_remitente_telefono)
+                : undefined,
+              destinatarioFallecido: dvPrev.quienRecibe?.trim() || undefined,
+              salaServicio:
+                tipoVentaPrev === "CONDOLENCIAS" ? dvPrev.salaServicio?.trim() || undefined : undefined,
+              ubicacionEntrega:
+                [dvPrev.sector?.trim(), dvPrev.direccionReferencia?.trim()]
+                  .filter(Boolean)
+                  .join(" · ") || undefined,
+              enlaceMapa: dvPrev.ubicacionUrl?.trim() || undefined,
+              dedicatoria: dedicatoriaComp || undefined,
+              tarjetaTipo: tipoVentaPrev === "CONDOLENCIAS" ? "CONDOLENCIAS_PLANA" : "DIPTICO",
+              observaciones: dvPrev.preferenciasDetalle?.trim() || undefined,
+              totalUsd: totalCalc > 0 ? totalCalc : undefined,
+              estadoPago: "PAGADO",
+            });
+
+            if (resOrd.ok && resOrd.ordenId) {
+              codigoPedidoGenerado = resOrd.codigo;
+              const { data: otaNueva } = await adminSb
+                .schema("comun_comercio")
+                .from("com_orden_taller")
+                .select("ota_tarjeta_token")
+                .eq("ota_id", resOrd.ordenId)
+                .maybeSingle();
+              if (otaNueva?.ota_tarjeta_token) {
+                tokenVistaTarjeta = String(otaNueva.ota_tarjeta_token);
+              }
+            }
+          }
+
+          if (tokenVistaTarjeta) {
+            const { generarTokenEdicionTarjetaServidor } = await import("./token-orden-firmada");
+            const tokEd = generarTokenEdicionTarjetaServidor(tokenVistaTarjeta);
+            const dominioTarj =
+              neg === "margaritas" ? "https://margaritas-web.vercel.app" : "https://www.tinkay.net";
+            urlTarjetaEditableGenerada = `${dominioTarj}/tarjeta-editar/${encodeURIComponent(tokEd)}`;
+            const dvActualizado = {
+              ...dvPrev,
+              clasificacionPedido: dvPrev.clasificacionPedido || tipoVentaPrev,
+              urlTarjetaVirtual: urlTarjetaEditableGenerada,
+              ...(codigoPedidoGenerado && !dvPrev.codigoPedido
+                ? { codigoPedido: codigoPedidoGenerado }
+                : {}),
+            };
+            await ejecutarRpcSeguro(
+              adminSb
+                .schema("comun_agentes")
+                .from("agc_conversacion")
+                .update({
+                  cnv_detalle_conversacion: {
+                    ...detPrev,
+                    datos_venta: dvActualizado,
+                  },
+                })
+                .eq("cnv_id", entrada.conversacionId)
+            );
+          }
+        }
+      }
+    } catch {
+      // No bloquear validación de pago si falla la generación opcional del enlace editable
+    }
+
     const { data, error } = await esquemaComercio.rpc(
       "com_fn_omnicanal_confirmar_pago_chat_y_postpago",
       {

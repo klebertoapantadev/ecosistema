@@ -1197,11 +1197,67 @@ export async function confirmarPagoPluxAction(entrada: {
   }
 
   // 3.3b. Sincronizar automáticamente el pago Plux confirmado con el Chat Omnicanal vinculado
-  // (marca PAGADO y dispara solicitud de quién recibe + tarjeta o confirmación final de coordinación)
+  // (incluye el enlace editable /tarjeta-editar/<token> para Condolencias o Pedidos generales)
   const proformaIdChatVinc =
     detPrevio.proforma_id || (ordenFirmada?.ori === "LINK_PAGO_CHAT" ? ordenFirmada.id : null);
   if (proformaIdChatVinc) {
     try {
+      const { data: prfVinc } = await supabase
+        .schema("comun_comercio")
+        .from("com_proforma")
+        .select("prf_detalle_proforma, prf_token_aprobacion")
+        .eq("prf_id", proformaIdChatVinc)
+        .maybeSingle();
+      const detPrfV = (prfVinc?.prf_detalle_proforma ?? {}) as Record<string, any>;
+      const convIdVinc = String(detPrfV?.conversacion_id || "").trim();
+      if (convIdVinc) {
+        const { data: otaVinc } = await supabase
+          .schema("comun_comercio")
+          .from("com_orden_taller")
+          .select("ota_tarjeta_token")
+          .eq("ota_proforma_id", proformaIdChatVinc)
+          .is("ota_eliminado_en", null)
+          .maybeSingle();
+        const tokVistaVinc = String(
+          otaVinc?.ota_tarjeta_token ||
+            prfVinc?.prf_token_aprobacion ||
+            detPrevio.token_aprobacion ||
+            ""
+        ).trim();
+        if (tokVistaVinc) {
+          const tokEdVinc = generarTokenEdicionTarjetaServidor(tokVistaVinc);
+          const dominioVinc =
+            String(negocio || "").toLowerCase() === "margaritas"
+              ? "https://margaritas-web.vercel.app"
+              : "https://www.tinkay.net";
+          const urlEdVinc = `${dominioVinc}/tarjeta-editar/${encodeURIComponent(tokEdVinc)}`;
+          const { data: cnvVinc } = await supabase
+            .schema("comun_agentes")
+            .from("agc_conversacion")
+            .select("cnv_detalle_conversacion")
+            .eq("cnv_id", convIdVinc)
+            .maybeSingle();
+          const detCnvV =
+            cnvVinc?.cnv_detalle_conversacion && typeof cnvVinc.cnv_detalle_conversacion === "object"
+              ? (cnvVinc.cnv_detalle_conversacion as Record<string, any>)
+              : {};
+          const dvCnvV =
+            detCnvV.datos_venta && typeof detCnvV.datos_venta === "object"
+              ? (detCnvV.datos_venta as Record<string, any>)
+              : {};
+          await supabase
+            .schema("comun_agentes")
+            .from("agc_conversacion")
+            .update({
+              cnv_detalle_conversacion: {
+                ...detCnvV,
+                datos_venta: { ...dvCnvV, urlTarjetaVirtual: urlEdVinc },
+              },
+            })
+            .eq("cnv_id", convIdVinc);
+        }
+      }
+
       await supabase
         .schema("comun_comercio")
         .rpc("com_fn_omnicanal_confirmar_pago_chat_y_postpago", {

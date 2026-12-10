@@ -219,7 +219,10 @@ export function EditorTarjetaPublicoCliente({
 
   const pasos: DefinicionPaso[] = useMemo(() => {
     if (esCondolencias) {
-      return [{ id: "mensaje", etiqueta: "Mensaje" }];
+      return [
+        { id: "mensaje", etiqueta: "Mensaje de pesar" },
+        { id: "firma", etiqueta: "Firma / Familia" },
+      ];
     }
     if (!modoDigitalAvanzado) {
       return [
@@ -1379,8 +1382,20 @@ export function EditorTarjetaPublicoCliente({
                 Interior de tu tarjeta impresa
               </h1>
               <p style={{ margin: "4px 0 0 0", fontSize: "0.82rem", color: "var(--ct-57524c, #57524C)" }}>
-                En la tarjeta física imprimimos únicamente la parte interior del díptico.
+                En la tarjeta física (11,3 × 16,8 cm abierta) imprimimos la parte interior del díptico.
               </p>
+              {!datosIniciales.bloqueadoEdicion && (
+                <p
+                  style={{
+                    margin: "6px 0 0 0",
+                    fontSize: "0.75rem",
+                    fontWeight: 600,
+                    color: "#2F4737",
+                  }}
+                >
+                  ✏️ Esta tarjeta es editable hasta momentos antes de coordinar la entrega.
+                </p>
+              )}
             </div>
 
             <div style={{ width: "100%" }}>
@@ -1688,6 +1703,22 @@ export function EditorTarjetaPublicoCliente({
                     <Check size={15} />
                     <span>{exitoMsg}</span>
                   </div>
+                )}
+
+                {!datosIniciales.bloqueadoEdicion && (
+                  <p
+                    style={{
+                      margin: 0,
+                      fontSize: "0.74rem",
+                      fontWeight: 600,
+                      color: esCondolencias ? "rgba(228, 228, 231, 0.8)" : "rgba(226, 232, 240, 0.82)",
+                      textAlign: "center",
+                      maxWidth: "360px",
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    ✏️ Tu tarjeta se guarda en tu pedido y es editable hasta momentos antes de coordinar la entrega.
+                  </p>
                 )}
 
                 {datosIniciales.bloqueadoEdicion ? (

@@ -52,7 +52,7 @@ export default function TarjetaEjemploDedicatoriaPage() {
               color: "rgba(226, 232, 240, 0.82)",
             }}
           >
-            Tu arreglo incluye esta tarjeta impresa en el interior con el mensaje de tu preferencia (los datos se coordinan tras el pago).
+            Tu arreglo incluye esta tarjeta impresa en el interior (11,3 × 16,8 cm abierta) con el mensaje de tu preferencia. Podrás editarla en línea hasta momentos antes de coordinar la entrega.
           </p>
           <Link
             href="/"

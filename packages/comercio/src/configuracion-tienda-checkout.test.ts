@@ -149,6 +149,15 @@ describe("configuracion-tienda-checkout", () => {
     expect(construirMensajeTarjetaCondolenciasChat("tinkay")).toContain(
       "Nuestras sentidas condolencias"
     );
+    expect(construirMensajeTarjetaCondolenciasChat("tinkay")).toContain(
+      "editable en línea hasta momentos antes de coordinar la entrega"
+    );
+    expect(construirMensajeTarjetaCondolenciasChat("tinkay").toLowerCase()).not.toContain(
+      "después de confirmar el pago"
+    );
+    expect(construirMensajeTarjetaDedicatoriaChat("tinkay")).toContain(
+      "editable en línea hasta momentos antes de coordinar la entrega"
+    );
     expect(parsearComandoChatPago("/linkpago 45")).toEqual({
       tipo: "LINK_PAGO",
       montoExplicito: 45,

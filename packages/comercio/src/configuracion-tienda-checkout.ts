@@ -512,8 +512,9 @@ export function construirMensajeTarjetaDedicatoriaChat(
     ""
   );
   return [
-    "💌 Tu arreglo incluye nuestra tarjeta impresa en el interior con el mensaje de tu preferencia (los datos de la dedicatoria los recolectamos con calma luego del pago).",
-    `✨ Mira aquí cómo luce el diseño animado de nuestra tarjeta: ${base}/tarjeta-ejemplo/dedicatoria`,
+    "💌 La tarjeta va impresa en el interior con el mensaje de su preferencia (medida real 11,3 × 16,8 cm abierta).",
+    `✨ Puede ver el ejemplo animado aquí: ${base}/tarjeta-ejemplo/dedicatoria`,
+    "✏️ Nota: su tarjeta es editable en línea hasta momentos antes de coordinar la entrega.",
   ].join("\n\n");
 }
 
@@ -537,8 +538,9 @@ export function construirMensajeTarjetaVirtualChat(
     ""
   );
   return [
-    "✨ Nuestra *Tarjeta Virtual Interactiva* permite incluir portada con destinatario («Para:»), dedicatoria personalizada, canción de fondo y letra sincronizada (los datos los coordinamos tras el pago).",
+    "✨ Nuestra *Tarjeta Virtual Interactiva* permite incluir portada con destinatario («Para:»), dedicatoria personalizada, canción de fondo y letra sincronizada.",
     `🎶 Mira aquí el ejemplo animado con audio y letra: ${base}/tarjeta-ejemplo/virtual`,
+    "✏️ Nota: su tarjeta es editable en línea hasta momentos antes de coordinar la entrega.",
   ].join("\n\n");
 }
 
@@ -562,8 +564,9 @@ export function construirMensajeTarjetaCondolenciasChat(
     ""
   );
   return [
-    '🕊️ Nuestros arreglos incluyen nuestra tarjeta preimpresa con el encabezado "Nuestras sentidas condolencias" y el mensaje de su preferencia (recolectamos el texto y firma luego del pago).',
-    `Puede ver cómo luce nuestra tarjeta de condolencias aquí: ${base}/tarjeta-ejemplo/condolencias`,
+    '🕊️ La tarjeta va impresa con el encabezado "Nuestras sentidas condolencias" y su mensaje de pesar (medida real 16,8 × 11,3 cm).',
+    `Puede ver el ejemplo aquí: ${base}/tarjeta-ejemplo/condolencias`,
+    "✏️ Nota: su tarjeta de condolencias es editable en línea hasta momentos antes de coordinar la entrega.",
   ].join("\n\n");
 }
 

@@ -49,10 +49,10 @@ export default function TarjetaEjemploCondolenciasPage() {
               margin: 0,
               fontSize: "0.78rem",
               lineHeight: 1.45,
-              color: "rgba(228, 228, 231, 0.8)",
+              color: "rgba(228, 228, 231, 0.82)",
             }}
           >
-            Nuestros arreglos de condolencias incluyen esta tarjeta preimpresa con «Nuestras sentidas condolencias» y tu mensaje personalizado (recolectamos los datos tras el pago).
+            Nuestros arreglos de condolencias incluyen esta tarjeta preimpresa (16,8 × 11,3 cm) con «Nuestras sentidas condolencias» y tu mensaje personalizado. Podrás editarla en línea hasta momentos antes de coordinar la entrega.
           </p>
           <Link
             href="/?buscar=condolencias"

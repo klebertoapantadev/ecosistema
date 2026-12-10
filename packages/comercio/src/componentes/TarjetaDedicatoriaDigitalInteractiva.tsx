@@ -173,13 +173,15 @@ function ContenidoInteriorTarjeta({
             <div
               style={{
                 position: "absolute",
-                top: "12%",
-                left: "12%",
-                right: "12%",
+                top: "11%",
+                left: "8%",
+                right: "8%",
                 textAlign: "center",
                 fontFamily: "'Playfair Display', Georgia, 'Times New Roman', serif",
                 fontStyle: "italic",
-                fontSize: `${Math.max(15, 16.5 * escalaFuente)}px`,
+                fontSize: `${Math.max(11, Math.min(18, 14.5 * escalaFuente))}px`,
+                lineHeight: 1.15,
+                whiteSpace: "nowrap",
                 fontWeight: 600,
                 letterSpacing: "0.02em",
                 color: "#4B4742",
@@ -259,21 +261,33 @@ function ContenidoInteriorTarjeta({
             : contenidoBase;
         if (!contenido) return null;
 
+        const topAjustadoPct =
+          esCondolencias && !yaIncluyeSentidasCondolencias && blk.rol === "mensaje"
+            ? Math.max(blk.yPct, 54)
+            : esCondolencias && blk.rol === "firma"
+              ? Math.max(blk.yPct, 84)
+              : blk.yPct;
+        const factorTamanoCondolencias = esCondolencias ? 0.88 : 1;
+        const fontSizePx = Math.max(
+          9.5,
+          (blk.tamanoPt || 18) * escalaFuente * factorTamanoCondolencias
+        );
+
         return (
           <div
             key={blk.id}
             style={{
               position: "absolute",
               left: `${blk.xPct}%`,
-              top: `${blk.yPct}%`,
+              top: `${topAjustadoPct}%`,
               transform: "translate(-50%, -50%)",
-              width: `${blk.anchoPct}%`,
+              width: `${esCondolencias ? Math.min(blk.anchoPct, 82) : blk.anchoPct}%`,
               fontFamily: resolverFontFamilyCss(blk.fuente, esCondolencias),
-              fontSize: `${Math.max(10, (blk.tamanoPt || 18) * escalaFuente)}px`,
+              fontSize: `${fontSizePx.toFixed(1)}px`,
               fontWeight: blk.negrita ? 700 : 400,
               fontStyle: blk.italica ? "italic" : "normal",
               textAlign: blk.alineacion || "center",
-              lineHeight: 1.36,
+              lineHeight: esCondolencias ? 1.3 : 1.36,
               color: blk.colorHex || "var(--ct-18181b, #18181B)",
               whiteSpace: "pre-wrap",
               wordBreak: "break-word",
@@ -326,6 +340,25 @@ export function TarjetaDedicatoriaDigitalInteractiva({
   const rawYtId = useId();
   const ytContainerId = `yt-tarjeta-${rawYtId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const contenedorLyricsRef = useRef<HTMLDivElement>(null);
+  const escenarioTarjetaRef = useRef<HTMLDivElement | null>(null);
+  const [anchoTarjetaPx, setAnchoTarjetaPx] = useState<number>(esCondolencias ? 340 : 320);
+
+  useEffect(() => {
+    const el = escenarioTarjetaRef.current;
+    if (!el) return;
+    const actualizarAncho = () => {
+      const w = el.getBoundingClientRect().width;
+      if (w > 0) setAnchoTarjetaPx(w);
+    };
+    actualizarAncho();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(actualizarAncho);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [esCondolencias]);
+
+  const escalaCondolencias = Math.min(1.06, Math.max(0.55, anchoTarjetaPx / 485));
+  const escalaDiptico = Math.min(1.06, Math.max(0.62, anchoTarjetaPx / 350));
   const playerRef = useRef<any>(null);
   const playerListoRef = useRef<boolean>(false);
   const pendienteReproducirRef = useRef<boolean>(false);
@@ -659,7 +692,7 @@ export function TarjetaDedicatoriaDigitalInteractiva({
       )}
 
       {esCondolencias ? (
-        /* TARJETA PLANA DE CONDOLENCIAS CON ANIMACIÓN 3D (FRENTE + REVERSO TINKAY) */
+        /* TARJETA PLANA DE CONDOLENCIAS CON ANIMACIÓN 3D (FRENTE + REVERSO TINKAY) + COTAS DE MEDIDA REAL */
         <div
           style={{
             maxWidth: "560px",
@@ -667,76 +700,118 @@ export function TarjetaDedicatoriaDigitalInteractiva({
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
-            gap: "16px",
+            gap: "14px",
           }}
         >
+          {/* Cota horizontal superior animada: 16,8 cm */}
+          <div
+            aria-label="Ancho físico de la tarjeta: 16,8 centímetros"
+            style={{
+              width: "calc(100% - 28px)",
+              alignSelf: "flex-start",
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              color: "rgba(228, 228, 231, 0.72)",
+              fontSize: "0.7rem",
+              fontWeight: 600,
+              letterSpacing: "0.08em",
+              opacity: entradaCompleta ? 1 : 0.75,
+              transition: "opacity 0.6s ease",
+            }}
+          >
+            <span style={{ flex: 1, height: "1px", background: "rgba(228, 228, 231, 0.28)", position: "relative" }} />
+            <span
+              style={{
+                padding: "2px 8px",
+                borderRadius: "999px",
+                background: "rgba(255, 255, 255, 0.06)",
+                border: "1px solid rgba(255, 255, 255, 0.14)",
+                whiteSpace: "nowrap",
+              }}
+            >
+              16,8 cm
+            </span>
+            <span style={{ flex: 1, height: "1px", background: "rgba(228, 228, 231, 0.28)" }} />
+          </div>
+
           <div
             style={{
               width: "100%",
-              perspective: "1600px",
               display: "flex",
-              justifyContent: "center",
+              alignItems: "stretch",
+              gap: "8px",
             }}
           >
             <div
-              onClick={() => {
-                if (arrastroRecienteRef.current) return;
-                setEntradaGirando(false);
-                setEntradaCompleta(true);
-                setAnguloY((prev) => (Math.round(prev / 180) % 2 === 0 ? 180 : 0));
-              }}
-              onPointerDown={handlePointerDownTarjeta}
-              onPointerMove={handlePointerMoveTarjeta}
-              onPointerUp={handlePointerEndTarjeta}
-              onPointerCancel={handlePointerEndTarjeta}
-              onPointerLeave={handlePointerEndTarjeta}
-              role="button"
-              tabIndex={0}
-              aria-label={mostrandoReverso ? "Ver frente de la tarjeta" : "Girar tarjeta para ver reverso"}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  setEntradaGirando(false);
-                  setAnguloY((prev) => (Math.round(prev / 180) % 2 === 0 ? 180 : 0));
-                }
-              }}
+              ref={escenarioTarjetaRef}
               style={{
-                width: "100%",
-                aspectRatio: "168 / 113",
-                position: "relative",
-                transformStyle: "preserve-3d",
-                transform: `rotateY(${anguloY}deg)`,
-                transition: arrastrando360
-                  ? "none"
-                  : entradaGirando
-                    ? "transform 1.25s cubic-bezier(0.22, 0.85, 0.3, 1)"
-                    : "transform 1.1s cubic-bezier(0.25, 0.9, 0.3, 1)",
-                cursor: arrastrando360 ? "grabbing" : "pointer",
-                touchAction: "pan-y",
-                userSelect: "none",
+                flex: 1,
+                minWidth: 0,
+                perspective: "1600px",
+                display: "flex",
+                justifyContent: "center",
               }}
             >
-              {/* Cara frontal (Hojas botánicas + "Nuestras sentidas condolencias" + dedicatoria) */}
               <div
+                onClick={() => {
+                  if (arrastroRecienteRef.current) return;
+                  setEntradaGirando(false);
+                  setEntradaCompleta(true);
+                  setAnguloY((prev) => (Math.round(prev / 180) % 2 === 0 ? 180 : 0));
+                }}
+                onPointerDown={handlePointerDownTarjeta}
+                onPointerMove={handlePointerMoveTarjeta}
+                onPointerUp={handlePointerEndTarjeta}
+                onPointerCancel={handlePointerEndTarjeta}
+                onPointerLeave={handlePointerEndTarjeta}
+                role="button"
+                tabIndex={0}
+                aria-label={mostrandoReverso ? "Ver frente de la tarjeta" : "Girar tarjeta para ver reverso"}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setEntradaGirando(false);
+                    setAnguloY((prev) => (Math.round(prev / 180) % 2 === 0 ? 180 : 0));
+                  }
+                }}
                 style={{
-                  position: "absolute",
-                  inset: 0,
-                  borderRadius: "8px",
-                  overflow: "hidden",
-                  backfaceVisibility: "hidden",
-                  WebkitBackfaceVisibility: "hidden",
-                  boxShadow: "0 24px 52px -14px rgba(0, 0, 0, 0.78)",
-                  border: "1px solid rgba(255, 255, 255, 0.14)",
+                  width: "100%",
+                  aspectRatio: "168 / 113",
+                  position: "relative",
+                  transformStyle: "preserve-3d",
+                  transform: `rotateY(${anguloY}deg)`,
+                  transition: arrastrando360
+                    ? "none"
+                    : entradaGirando
+                      ? "transform 1.25s cubic-bezier(0.22, 0.85, 0.3, 1)"
+                      : "transform 1.1s cubic-bezier(0.25, 0.9, 0.3, 1)",
+                  cursor: arrastrando360 ? "grabbing" : "pointer",
+                  touchAction: "pan-y",
+                  userSelect: "none",
                 }}
               >
-                <ContenidoInteriorTarjeta
-                  esCondolencias={true}
-                  disenoNorm={disenoNorm}
-                  dedicatoria={datosIniciales.dedicatoria}
-                  remitente={datosIniciales.remitente}
-                  escalaFuente={1.15}
-                />
-              </div>
+                {/* Cara frontal (Hojas botánicas + "Nuestras sentidas condolencias" + dedicatoria) */}
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    borderRadius: "8px",
+                    overflow: "hidden",
+                    backfaceVisibility: "hidden",
+                    WebkitBackfaceVisibility: "hidden",
+                    boxShadow: "0 24px 52px -14px rgba(0, 0, 0, 0.78)",
+                    border: "1px solid rgba(255, 255, 255, 0.14)",
+                  }}
+                >
+                  <ContenidoInteriorTarjeta
+                    esCondolencias={true}
+                    disenoNorm={disenoNorm}
+                    dedicatoria={datosIniciales.dedicatoria}
+                    remitente={datosIniciales.remitente}
+                    escalaFuente={escalaCondolencias}
+                  />
+                </div>
 
               {/* Cara posterior (Reverso real preimpreso: logo Tinkay + WhatsApp) */}
               <div
@@ -810,6 +885,62 @@ export function TarjetaDedicatoriaDigitalInteractiva({
                 </div>
               </div>
             </div>
+            </div>
+
+            {/* Cota vertical lateral: 11,3 cm */}
+            <div
+              aria-label="Alto físico de la tarjeta: 11,3 centímetros"
+              style={{
+                width: "20px",
+                flexShrink: 0,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "6px",
+                color: "rgba(228, 228, 231, 0.72)",
+                fontSize: "0.66rem",
+                fontWeight: 600,
+                letterSpacing: "0.06em",
+              }}
+            >
+              <span style={{ flex: 1, width: "1px", background: "rgba(228, 228, 231, 0.28)" }} />
+              <span
+                style={{
+                  writingMode: "vertical-rl",
+                  transform: "rotate(180deg)",
+                  whiteSpace: "nowrap",
+                  padding: "4px 2px",
+                }}
+              >
+                11,3 cm
+              </span>
+              <span style={{ flex: 1, width: "1px", background: "rgba(228, 228, 231, 0.28)" }} />
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              flexWrap: "wrap",
+              justifyContent: "center",
+            }}
+          >
+            <span
+              style={{
+                padding: "4px 10px",
+                borderRadius: "999px",
+                background: "rgba(255, 255, 255, 0.05)",
+                border: "1px solid rgba(255, 255, 255, 0.12)",
+                color: "rgba(228, 228, 231, 0.78)",
+                fontSize: "0.7rem",
+                fontWeight: 600,
+              }}
+            >
+              📏 Medida real: 16,8 × 11,3 cm
+            </span>
           </div>
 
           <div
@@ -874,8 +1005,31 @@ export function TarjetaDedicatoriaDigitalInteractiva({
             gap: "16px",
           }}
         >
+          {/* Cota de dimensiones reales del díptico */}
+          <div
+            aria-label="Medidas reales de la tarjeta: 11,3 por 16,8 centímetros abierta"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "3px 10px",
+              borderRadius: "999px",
+              background: "rgba(255, 255, 255, 0.06)",
+              border: "1px solid rgba(255, 255, 255, 0.14)",
+              color: "rgba(226, 232, 240, 0.78)",
+              fontSize: "0.68rem",
+              fontWeight: 600,
+              letterSpacing: "0.03em",
+            }}
+          >
+            <span>
+              📏 {abierta ? "Abierta: 11,3 × 16,8 cm" : "Doblada: 11,3 × 8,4 cm · Abierta: 11,3 × 16,8 cm"}
+            </span>
+          </div>
+
           {/* Escenario con perspectiva 3D real */}
           <div
+            ref={escenarioTarjetaRef}
             style={{
               width: "100%",
               maxWidth: "366px",
@@ -970,7 +1124,7 @@ export function TarjetaDedicatoriaDigitalInteractiva({
                       disenoNorm={disenoNorm}
                       dedicatoria={datosIniciales.dedicatoria}
                       remitente={datosIniciales.remitente}
-                      escalaFuente={1.08}
+                      escalaFuente={escalaDiptico}
                     />
                   </div>
 
@@ -1150,7 +1304,7 @@ export function TarjetaDedicatoriaDigitalInteractiva({
                       disenoNorm={disenoNorm}
                       dedicatoria={datosIniciales.dedicatoria}
                       remitente={datosIniciales.remitente}
-                      escalaFuente={1.08}
+                      escalaFuente={escalaDiptico}
                     />
                   </div>
 

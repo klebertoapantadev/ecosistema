@@ -447,7 +447,10 @@ export function PanelCamposVentaChat({
         clienteSolicita: form.nombreCliente?.trim() || conversacion.remitenteNombre,
         clienteTelefono: esExeq ? undefined : conversacion.remitenteTelefono || undefined,
         destinatarioFallecido: form.quienRecibe?.trim() || undefined,
-        salaServicio: esExeq ? form.salaServicio?.trim() || undefined : undefined,
+        salaServicio:
+          esExeq || clasifResuelta === "CONDOLENCIAS"
+            ? form.salaServicio?.trim() || undefined
+            : undefined,
         ubicacionEntrega: esExeq
           ? "Exequiales"
           : [form.sector?.trim(), form.direccionReferencia?.trim()].filter(Boolean).join(" · ") ||

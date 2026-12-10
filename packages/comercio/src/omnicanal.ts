@@ -1223,7 +1223,7 @@ export function construirReglasHorariosYBotonesParaAria(
     `[HORARIO Y CORTES TINKAY (Hora Ecuador ${horaTexto}): Tienda 09:00-18:00. Cortes para HOY: Rango A (9:00am a 1:00pm) hasta las 12:00; Rango B (1:00pm a 5:00pm) hasta las 16:00; Rango C (5:00pm a 8:00pm) solo hasta las 17:30. Después de las 17:30 NO recibimos pedidos regulares para HOY (excepción: arreglos de condolencias disponibles para entrega inmediata hasta las 20:00). Requerimos mínimo 2 horas para elaboración y coordinación de entrega (arreglos de entrega inmediata: 1 a 2 horas). ${estadoHoy}]\n` +
     `[MENSAJE SIMPLE DE HORARIOS Y BOTONES: Cuando debas pedir el rango horario, NO des explicaciones largas ni repitas la lista en texto. Responde EXACTAMENTE así de simple:\n*😊💐No manejamos horarios fijos, sino rangos de horarios:⏳*\nseguido únicamente de los botones vigentes (ej. ${botonesHoy}). Si el cliente insiste en un horario específico/fijo, NO confirmes hora fija; indícale brevemente que una asesora revisará si se puede coordinar. NUNCA repitas una pregunta ni envíes el menú de horarios dos veces en el mismo chat.]\n` +
     `[ENVÍO SIN KILÓMETROS: NUNCA menciones kilómetros ni distancias al cliente (es dato estrictamente interno). Al confirmar envío responde solo: 'A la dirección indicada "<Parroquia/calles/sector>", el servicio de entrega es *gratuito*.' o 'A la dirección indicada "<Parroquia/calles/sector>", el costo de envío es de *$<valor>*.' (tarifa mínima adicional $1).]\n` +
-    `[FLUJO DE CIERRE Y PAGO: 1) Para concretar la venta y pedir el pago SOLO necesitas 4 datos: producto elegido, fecha (cuándo), hora/rango y dirección de entrega. En cuanto tengas esos 4 datos, SOLICITA EL PAGO DE INMEDIATO (transferencia o tarjeta) sin pedir nada más antes de cobrar. 2) HASTA tener seleccionado el producto y coordinado el lugar, fecha y hora de entrega, NO ofrezcas ningún extra (ni cinta membretada, globos ni chocolates). 3) Los datos de la tarjeta de dedicatoria, cinta o nombre del fallecido se recolectan POSTERIOR al pago. Si el cliente pregunta antes por la tarjeta, dile que va impresa con el mensaje de su preferencia (y recolectamos el texto luego del pago) y compártele el link animado de ejemplo según corresponda: https://www.tinkay.net/tarjeta-ejemplo/dedicatoria o https://www.tinkay.net/tarjeta-ejemplo/condolencias.]`
+    `[FLUJO DE CIERRE Y PAGO: 1) Para concretar la venta y pedir el pago SOLO necesitas 4 datos: producto elegido, fecha (cuándo), hora/rango y dirección de entrega. En cuanto tengas esos 4 datos, SOLICITA EL PAGO DE INMEDIATO (transferencia o tarjeta) sin pedir nada más antes de cobrar. 2) HASTA tener seleccionado el producto y coordinado el lugar, fecha y hora de entrega, NO ofrezcas ningún extra (ni cinta membretada, globos ni chocolates). 3) Si el cliente pregunta por la tarjeta (de condolencias o de dedicatoria), NO digas "tomamos el texto después de confirmar el pago"; indícale simplemente que la tarjeta va impresa con su mensaje, comparte el ejemplo correspondiente (https://www.tinkay.net/tarjeta-ejemplo/dedicatoria o https://www.tinkay.net/tarjeta-ejemplo/condolencias) y añade la nota de que es editable en línea hasta momentos antes de coordinar la entrega.]`
   );
 }
 
@@ -1340,11 +1340,14 @@ export function construirBloqueReglasTipoVentaParaAria(params: {
   const yaPagado = params.estadoCobro === "PAGADO";
 
   if (params.tipoVenta === "CONDOLENCIAS") {
+    const urlCond =
+      params.urlTarjetaVirtual?.trim() || `${dominio}/tarjeta-ejemplo/condolencias`;
     return (
       `[TIPO DE VENTA CLASIFICADO: CONDOLENCIAS / SERVICIOS EXEQUIALES${yaPagado ? " (PAGO YA CONFIRMADO)" : ""}: ` +
       `1) Lugar de entrega: corresponde al lugar donde se realizarán los servicios exequiales (funeraria, camposanto o dirección). ` +
-      `2) Una vez confirmado el pago, solicita ÚNICAMENTE: (a) Número de sala, (b) Nombre de la persona fallecida, y (c) Mensaje de pesar y firma/familia para la tarjeta de condolencias. ` +
-      `3) ESTRICTAMENTE PROHIBIDO hablar de "tarjeta de dedicatoria" o pedir "celular de quién recibe el presente" en un chat de condolencias — siempre refiere a "tarjeta de condolencias" y "mensaje de pesar".]`
+      `2) Si el cliente pregunta por la tarjeta, responde que va impresa con su mensaje de condolencias, comparte el enlace (${urlCond}) e indica que es editable en línea hasta momentos antes de coordinar la entrega (NO digas "tomamos el texto después de confirmar el pago"). ` +
+      `3) Una vez confirmado el pago, solicita ÚNICAMENTE: (a) Número de sala, (b) Nombre de la persona fallecida, y (c) Mensaje de pesar y firma/familia para la tarjeta de condolencias (incluyendo su enlace editable ${urlCond}). ` +
+      `4) ESTRICTAMENTE PROHIBIDO hablar de "tarjeta de dedicatoria" o pedir "celular de quién recibe el presente" en un chat de condolencias — siempre refiere a "tarjeta de condolencias" y "mensaje de pesar".]`
     );
   }
 
@@ -1358,8 +1361,8 @@ export function construirBloqueReglasTipoVentaParaAria(params: {
 
   return (
     `[TIPO DE VENTA CLASIFICADO: PEDIDO GENERAL${yaPagado ? " (PAGO YA CONFIRMADO)" : ""}: ` +
-    `Una vez confirmado el pago, solicita: (1) Nombre y número de contacto de la persona que recibe el presente, (2) Mensaje de dedicatoria para la tarjeta, y (3) Confirmación de quién firma la tarjeta. ` +
-    `Comparte además el enlace para que revise cómo quedará su tarjeta impresa y pueda generar su tarjeta virtual para compartir: ${urlVirtual}]`
+    `Si el cliente pregunta por la tarjeta, indícale que va impresa con su mensaje, comparte el ejemplo (${dominio}/tarjeta-ejemplo/dedicatoria) e indica que es editable en línea hasta momentos antes de coordinar la entrega (NO digas "tomamos el texto después de confirmar el pago"). ` +
+    `Una vez confirmado el pago, solicita: (1) Nombre y número de contacto de la persona que recibe el presente, (2) Mensaje de dedicatoria para la tarjeta, y (3) Confirmación de quién firma la tarjeta, compartiendo además su enlace editable para revisar cómo quedará impresa y generar su tarjeta virtual para compartir (${urlVirtual}, editable hasta momentos antes de coordinar la entrega).]`
   );
 }
 
@@ -1402,6 +1405,11 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
     const tieneFirma = Boolean(d.firmaTarjeta?.trim());
 
     if (tipoVenta === "CONDOLENCIAS") {
+      const urlCondolenciasEdit =
+        params.urlTarjetaVirtual?.trim() ||
+        d.urlTarjetaVirtual?.trim() ||
+        "https://www.tinkay.net/tarjeta-ejemplo/condolencias";
+      const notaEditableCond = `\n\n✏️ También puede editar su tarjeta de condolencias en línea hasta momentos antes de coordinar la entrega:\n${urlCondolenciasEdit}`;
       const faltantes: string[] = [];
       if (!tieneSala) faltantes.push("Número de sala");
       if (!tieneRecibe) faltantes.push("Nombre de la persona fallecida");
@@ -1411,20 +1419,20 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
       if (faltantes.length === 0) {
         return {
           paso: "CONFIRMAR_COORDINACION",
-          mensaje: `${prefijo}¡Excelente! 🤍 Ya contamos con todos los datos (sala, persona fallecida y mensaje de pesar) para coordinar la elaboración y entrega en los servicios exequiales. Le avisaremos apenas salga a ruta. 🙏`,
+          mensaje: `${prefijo}¡Excelente! 🤍 Ya contamos con todos los datos (sala, persona fallecida y mensaje de pesar) para coordinar la elaboración y entrega en los servicios exequiales. Le avisaremos apenas salga a ruta. 🙏${notaEditableCond}`,
         };
       }
       if (faltantes.length === 1) {
         return {
           paso: !tieneTarjeta ? "PEDIR_TARJETA" : "PEDIR_RECEPTOR",
-          mensaje: `${prefijo}¡Gracias! 🤍 Para coordinar la entrega en los servicios exequiales, solo nos falta: ${faltantes[0]}`,
+          mensaje: `${prefijo}¡Gracias! 🤍 Para coordinar la entrega en los servicios exequiales, solo nos falta: ${faltantes[0]}${notaEditableCond}`,
         };
       }
       return {
         paso: "PEDIR_DATOS_POSTPAGO",
         mensaje: `${prefijo}¡Pago confirmado! 🤍 Para coordinar la entrega en los servicios exequiales, por favor compártenos:\n${faltantes
           .map((item, idx) => `${idx + 1}) ${item}`)
-          .join("\n")}`,
+          .join("\n")}${notaEditableCond}`,
       };
     }
 
@@ -1455,20 +1463,20 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
     if (faltantes.length === 0) {
       return {
         paso: "CONFIRMAR_COORDINACION",
-        mensaje: `${prefijo}¡Excelente! 🌸 Ya contamos con toda la información confirmada para coordinar la elaboración y entrega de su pedido. Le avisaremos apenas salga a ruta. 🙏💐\n\n✨ Revise cómo quedará su tarjeta impresa o genere su tarjeta virtual para compartir aquí:\n${urlVirtual}`,
+        mensaje: `${prefijo}¡Excelente! 🌸 Ya contamos con toda la información confirmada para coordinar la elaboración y entrega de su pedido. Le avisaremos apenas salga a ruta. 🙏💐\n\n✨ Revise cómo quedará su tarjeta impresa, edítela hasta momentos antes de coordinar la entrega o genere su tarjeta virtual aquí:\n${urlVirtual}`,
       };
     }
     if (faltantes.length === 1) {
       return {
         paso: !tieneRecibe ? "PEDIR_RECEPTOR" : "PEDIR_TARJETA",
-        mensaje: `${prefijo}¡Gracias! 🌸 Solo nos falta: ${faltantes[0]}\n\n✨ También puede revisar cómo quedará su tarjeta impresa y generar su tarjeta virtual para compartir aquí:\n${urlVirtual}`,
+        mensaje: `${prefijo}¡Gracias! 🌸 Solo nos falta: ${faltantes[0]}\n\n✨ También puede editar su tarjeta (hasta momentos antes de coordinar la entrega) y generar su tarjeta virtual para compartir aquí:\n${urlVirtual}`,
       };
     }
     return {
       paso: "PEDIR_DATOS_POSTPAGO",
       mensaje: `${prefijo}¡Pago confirmado! 🌸 Para coordinar la entrega de su pedido, por favor compártenos:\n${faltantes
         .map((item, idx) => `${idx + 1}) ${item}`)
-        .join("\n")}\n\n✨ También puede revisar cómo quedará su tarjeta impresa y generar su tarjeta virtual para compartir aquí:\n${urlVirtual}`,
+        .join("\n")}\n\n✨ También puede editar su tarjeta (hasta momentos antes de coordinar la entrega), revisar cómo quedará impresa y generar su tarjeta virtual aquí:\n${urlVirtual}`,
     };
   }
 

@@ -1197,6 +1197,23 @@ export function ConsolaVentasOmnicanal({
   const vistaMovilInboxRef = useRef<"lista" | "chat" | "ficha">("lista");
   vistaMovilInboxRef.current = vistaMovilInbox;
 
+  // Auto-expandir el input de respuesta cuando el texto (escrito o cargado desde '/') ocupa 2 o más líneas
+  useEffect(() => {
+    const el = textareaCompositorRef.current;
+    if (!el) return;
+    const minH = modoLayoutInbox === "movil" ? 42 : 44;
+    const maxH = modoLayoutInbox === "movil" ? 180 : 220;
+    if (!textoRespuesta) {
+      el.style.height = `${minH}px`;
+      el.style.overflowY = "hidden";
+      return;
+    }
+    el.style.height = "auto";
+    const nextH = Math.min(maxH, Math.max(minH, el.scrollHeight));
+    el.style.height = `${nextH}px`;
+    el.style.overflowY = el.scrollHeight > maxH ? "auto" : "hidden";
+  }, [textoRespuesta, modoLayoutInbox, vistaMovilInbox, conversacionActivaId]);
+
   // Sincroniza el botón "Atrás" físico/sistema del celular para que regrese a la lista de chats
   // en lugar de salir hacia el menú principal del panel.
   useEffect(() => {
@@ -9474,295 +9491,6 @@ export function ConsolaVentasOmnicanal({
                     </div>
                   )}
 
-                  {alertaAtencionHumanaActiva && (
-                    <div
-                      role="alert"
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: "8px",
-                        padding: "8px 10px",
-                        borderRadius: "9px",
-                        background: "#FFF7ED",
-                        border: "1px solid #FB923C",
-                        borderLeft: "4px solid #EA580C",
-                        color: "#9A3412",
-                        fontSize: "0.75rem",
-                        fontWeight: 600,
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", flex: 1 }}>
-                        <AlertTriangle size={15} style={{ flexShrink: 0, color: "#EA580C" }} />
-                        <span>
-                          <strong>Requiere Atención Humana ({alertaAtencionHumanaActiva.etiquetaCorta}):</strong>{" "}
-                          {alertaAtencionHumanaActiva.motivo}
-                        </span>
-                      </span>
-                      <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                        {alertaAtencionHumanaActiva.tipo === "PAGO_SIN_RESPUESTA_5MIN" &&
-                          conversacionActiva && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const dAuto = autoCompletarDatosVentaDesdeMensajes(
-                                  conversacionActiva.datosVenta,
-                                  mensajesActivos,
-                                  conversacionActiva
-                                );
-                                handleInvocarRespuestaRapidaDesdeCampos(
-                                  "/RecordarPago",
-                                  dAuto,
-                                  calcularTotalDatosVenta(dAuto)
-                                );
-                              }}
-                              title="Enviar recordatorio manual de confirmación de pago (/RecordarPago)"
-                              aria-label="Recordar Pago"
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "4px",
-                                padding: "5px 9px",
-                                borderRadius: "7px",
-                                border: "none",
-                                background: "#2E6F56",
-                                color: "#FFFFFF",
-                                fontSize: "0.72rem",
-                                fontWeight: 700,
-                                cursor: "pointer",
-                              }}
-                            >
-                              <Send size={12} />
-                              <span>Recordar Pago</span>
-                            </button>
-                          )}
-                        {alertaAtencionHumanaActiva.tipo === "VALIDAR_COMPROBANTE_PAGO" &&
-                          (esAdminAplicacion ? (
-                            <button
-                              type="button"
-                              disabled={validandoPagoAdmin}
-                              onClick={() => void handleValidarPagoTransferenciaAdmin()}
-                              title="Validar pago por transferencia y solicitar datos de tarjeta/receptor automáticamente"
-                              aria-label="Validar Pago"
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "4px",
-                                padding: "5px 10px",
-                                borderRadius: "7px",
-                                border: "none",
-                                background: "#15803D",
-                                color: "#FFFFFF",
-                                fontSize: "0.72rem",
-                                fontWeight: 700,
-                                cursor: validandoPagoAdmin ? "wait" : "pointer",
-                              }}
-                            >
-                              {validandoPagoAdmin ? <Loader2 size={12} /> : <Check size={12} />}
-                              <span>{validandoPagoAdmin ? "Validando…" : "Validar Pago"}</span>
-                            </button>
-                          ) : (
-                            <span
-                              style={{
-                                padding: "4px 8px",
-                                borderRadius: "7px",
-                                background: "#FEF3C7",
-                                color: "#92400E",
-                                fontSize: "0.69rem",
-                                fontWeight: 700,
-                              }}
-                            >
-                              Solo Admin valida
-                            </span>
-                          ))}
-                        {conversacionActiva?.estadoAtencion !== "EN_ATENCION_ASESORA" && (
-                          <button
-                            type="button"
-                            onClick={() => void handleCambiarEstado("EN_ATENCION_ASESORA")}
-                            title="Pausar IA y tomar este chat manualmente"
-                            aria-label="Tomar Chat"
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "4px",
-                              padding: "5px 9px",
-                              borderRadius: "7px",
-                              border: "none",
-                              background: "#EA580C",
-                              color: "#FFFFFF",
-                              fontSize: "0.72rem",
-                              fontWeight: 700,
-                              cursor: "pointer",
-                            }}
-                          >
-                            <span>Tomar Chat</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => void marcarAlertaAtencionHumanaRevisada()}
-                          title="Marcar alerta de atención humana como revisada"
-                          aria-label="Revisado"
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "4px",
-                            padding: "5px 9px",
-                            borderRadius: "7px",
-                            border: "1px solid #FB923C",
-                            background: "#FFFFFF",
-                            color: "#9A3412",
-                            fontSize: "0.72rem",
-                            fontWeight: 700,
-                            cursor: "pointer",
-                          }}
-                        >
-                          <span>Revisado</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {preguntarReanudarIaConvId &&
-                    conversacionActiva &&
-                    preguntarReanudarIaConvId === conversacionActiva.id &&
-                    !conversacionActiva.iaBloqueadaPermanente && (
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: "8px",
-                          padding: "7px 10px",
-                          borderRadius: "9px",
-                          background: "#ECFDF5",
-                          border: "1px solid #A7F3D0",
-                          color: "#065F46",
-                          fontSize: "0.75rem",
-                          fontWeight: 600,
-                          flexWrap: "wrap",
-                        }}
-                      >
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                          <Bot size={15} style={{ flexShrink: 0, color: "#059669" }} />
-                          <span>Respuesta manual enviada. ¿Deseas reanudar el modo automático (IA)?</span>
-                        </span>
-                        <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPreguntarReanudarIaConvId(null);
-                              void handleCambiarEstado("BOT_ACTIVO");
-                            }}
-                            title="Re-leer chat, revisar resumen y reactivar IA"
-                            aria-label="Reanudar IA"
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "4px",
-                              padding: "5px 10px",
-                              borderRadius: "7px",
-                              border: "none",
-                              background: "#059669",
-                              color: "#FFFFFF",
-                              fontSize: "0.72rem",
-                              fontWeight: 700,
-                              cursor: "pointer",
-                            }}
-                          >
-                            <Play size={11} />
-                            <span>Reanudar IA</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPreguntarReanudarIaConvId(null)}
-                            title="Continuar atendiendo manualmente"
-                            aria-label="Seguir Manual"
-                            style={{
-                              padding: "5px 9px",
-                              borderRadius: "7px",
-                              border: "1px solid #A7F3D0",
-                              background: "#FFFFFF",
-                              color: "#065F46",
-                              fontSize: "0.72rem",
-                              fontWeight: 700,
-                              cursor: "pointer",
-                            }}
-                          >
-                            Seguir Manual
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                  {solicitudTarjetaDetectada && (
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: "8px",
-                        padding: "7px 10px",
-                        borderRadius: "9px",
-                        background: "var(--cf-f0fdf4, #F0FDF4)",
-                        border: "1px solid var(--cb-bbf7d0, #BBF7D0)",
-                        color: "var(--ct-166534, #166534)",
-                        fontSize: "0.75rem",
-                        fontWeight: 600,
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                        <CreditCard size={15} />
-                        <span>El cliente solicitó pago con tarjeta</span>
-                      </span>
-                      <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                        <button
-                          type="button"
-                          onClick={() => abrirModalLinkPago()}
-                          title="Generar y enviar link de pago con tarjeta (/LinkPago)"
-                          aria-label="Generar Link"
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "5px",
-                            padding: "5px 10px",
-                            borderRadius: "7px",
-                            border: "none",
-                            background: "#2F4737",
-                            color: "#FFFFFF",
-                            fontSize: "0.73rem",
-                            fontWeight: 700,
-                            cursor: "pointer",
-                          }}
-                        >
-                          <Link2 size={13} />
-                          <span>Generar Link</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSolicitudTarjetaDescartadaMsgId(solicitudTarjetaDetectada.id)
-                          }
-                          title="Descartar sugerencia"
-                          aria-label="Descartar"
-                          style={{
-                            border: "none",
-                            background: "transparent",
-                            color: "var(--ct-166534, #166534)",
-                            cursor: "pointer",
-                            padding: "2px 4px",
-                            display: "inline-flex",
-                            alignItems: "center",
-                          }}
-                        >
-                          <X size={14} />
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
                   {qrDeunaSugeridoUrl && !imagenAdjuntaAsesorUrl && !documentoAdjuntoAsesor && (
                     <div
                       style={{
@@ -10538,9 +10266,9 @@ export function ConsolaVentasOmnicanal({
                               flex: 1,
                               minWidth: 0,
                               minHeight: modoLayoutInbox === "movil" ? "42px" : "44px",
-                              maxHeight: "110px",
+                              maxHeight: modoLayoutInbox === "movil" ? "180px" : "220px",
                               padding: modoLayoutInbox === "movil" ? "9px 11px" : "8px 11px",
-                              lineHeight: 1.35,
+                              lineHeight: 1.38,
                               borderRadius: "10px",
                               border: modoNotaInterna ? "1px solid var(--cb-d6c7a9, #D6C7A9)" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
                               background: modoNotaInterna ? "var(--cf-faf6ec, #FAF6EC)" : "var(--cf-ffffff, #FFFFFF)",
@@ -10548,6 +10276,8 @@ export function ConsolaVentasOmnicanal({
                               fontSize: modoLayoutInbox === "movil" ? "16px" : "0.83rem",
                               fontFamily: "inherit",
                               resize: "none",
+                              boxSizing: "border-box",
+                              transition: "height 120ms ease",
                             }}
                           />
 
@@ -10592,6 +10322,296 @@ export function ConsolaVentasOmnicanal({
                             </span>
                           </button>
                         </div>
+
+                        {/* Alertas y avisos reubicados DEBAJO del input de mensajes */}
+                        {alertaAtencionHumanaActiva && (
+                          <div
+                            role="alert"
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: "8px",
+                              padding: "8px 10px",
+                              borderRadius: "9px",
+                              background: "#FFF7ED",
+                              border: "1px solid #FB923C",
+                              borderLeft: "4px solid #EA580C",
+                              color: "#9A3412",
+                              fontSize: "0.75rem",
+                              fontWeight: 600,
+                              flexWrap: "wrap",
+                            }}
+                          >
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", flex: 1 }}>
+                              <AlertTriangle size={15} style={{ flexShrink: 0, color: "#EA580C" }} />
+                              <span>
+                                <strong>Requiere Atención Humana ({alertaAtencionHumanaActiva.etiquetaCorta}):</strong>{" "}
+                                {alertaAtencionHumanaActiva.motivo}
+                              </span>
+                            </span>
+                            <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                              {alertaAtencionHumanaActiva.tipo === "PAGO_SIN_RESPUESTA_5MIN" &&
+                                conversacionActiva && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const dAuto = autoCompletarDatosVentaDesdeMensajes(
+                                        conversacionActiva.datosVenta,
+                                        mensajesActivos,
+                                        conversacionActiva
+                                      );
+                                      handleInvocarRespuestaRapidaDesdeCampos(
+                                        "/RecordarPago",
+                                        dAuto,
+                                        calcularTotalDatosVenta(dAuto)
+                                      );
+                                    }}
+                                    title="Enviar recordatorio manual de confirmación de pago (/RecordarPago)"
+                                    aria-label="Recordar Pago"
+                                    style={{
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: "4px",
+                                      padding: "5px 9px",
+                                      borderRadius: "7px",
+                                      border: "none",
+                                      background: "#2E6F56",
+                                      color: "#FFFFFF",
+                                      fontSize: "0.72rem",
+                                      fontWeight: 700,
+                                      cursor: "pointer",
+                                    }}
+                                  >
+                                    <Send size={12} />
+                                    <span>Recordar Pago</span>
+                                  </button>
+                                )}
+                              {alertaAtencionHumanaActiva.tipo === "VALIDAR_COMPROBANTE_PAGO" &&
+                                (esAdminAplicacion ? (
+                                  <button
+                                    type="button"
+                                    disabled={validandoPagoAdmin}
+                                    onClick={() => void handleValidarPagoTransferenciaAdmin()}
+                                    title="Validar pago por transferencia y solicitar datos de tarjeta/receptor automáticamente"
+                                    aria-label="Validar Pago"
+                                    style={{
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: "4px",
+                                      padding: "5px 10px",
+                                      borderRadius: "7px",
+                                      border: "none",
+                                      background: "#15803D",
+                                      color: "#FFFFFF",
+                                      fontSize: "0.72rem",
+                                      fontWeight: 700,
+                                      cursor: validandoPagoAdmin ? "wait" : "pointer",
+                                    }}
+                                  >
+                                    {validandoPagoAdmin ? <Loader2 size={12} /> : <Check size={12} />}
+                                    <span>{validandoPagoAdmin ? "Validando…" : "Validar Pago"}</span>
+                                  </button>
+                                ) : (
+                                  <span
+                                    style={{
+                                      padding: "4px 8px",
+                                      borderRadius: "7px",
+                                      background: "#FEF3C7",
+                                      color: "#92400E",
+                                      fontSize: "0.69rem",
+                                      fontWeight: 700,
+                                    }}
+                                  >
+                                    Solo Admin valida
+                                  </span>
+                                ))}
+                              {conversacionActiva?.estadoAtencion !== "EN_ATENCION_ASESORA" && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleCambiarEstado("EN_ATENCION_ASESORA")}
+                                  title="Pausar IA y tomar este chat manualmente"
+                                  aria-label="Tomar Chat"
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "4px",
+                                    padding: "5px 9px",
+                                    borderRadius: "7px",
+                                    border: "none",
+                                    background: "#EA580C",
+                                    color: "#FFFFFF",
+                                    fontSize: "0.72rem",
+                                    fontWeight: 700,
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  <span>Tomar Chat</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => void marcarAlertaAtencionHumanaRevisada()}
+                                title="Marcar alerta de atención humana como revisada"
+                                aria-label="Revisado"
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "4px",
+                                  padding: "5px 9px",
+                                  borderRadius: "7px",
+                                  border: "1px solid #FB923C",
+                                  background: "#FFFFFF",
+                                  color: "#9A3412",
+                                  fontSize: "0.72rem",
+                                  fontWeight: 700,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                <span>Revisado</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {preguntarReanudarIaConvId &&
+                          conversacionActiva &&
+                          preguntarReanudarIaConvId === conversacionActiva.id &&
+                          !conversacionActiva.iaBloqueadaPermanente && (
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: "8px",
+                                padding: "7px 10px",
+                                borderRadius: "9px",
+                                background: "#ECFDF5",
+                                border: "1px solid #A7F3D0",
+                                color: "#065F46",
+                                fontSize: "0.75rem",
+                                fontWeight: 600,
+                                flexWrap: "wrap",
+                              }}
+                            >
+                              <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                                <Bot size={15} style={{ flexShrink: 0, color: "#059669" }} />
+                                <span>Respuesta manual enviada. ¿Deseas reanudar el modo automático (IA)?</span>
+                              </span>
+                              <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPreguntarReanudarIaConvId(null);
+                                    void handleCambiarEstado("BOT_ACTIVO");
+                                  }}
+                                  title="Re-leer chat, revisar resumen y reactivar IA"
+                                  aria-label="Reanudar IA"
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "4px",
+                                    padding: "5px 10px",
+                                    borderRadius: "7px",
+                                    border: "none",
+                                    background: "#059669",
+                                    color: "#FFFFFF",
+                                    fontSize: "0.72rem",
+                                    fontWeight: 700,
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  <Play size={11} />
+                                  <span>Reanudar IA</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPreguntarReanudarIaConvId(null)}
+                                  title="Continuar atendiendo manualmente"
+                                  aria-label="Seguir Manual"
+                                  style={{
+                                    padding: "5px 9px",
+                                    borderRadius: "7px",
+                                    border: "1px solid #A7F3D0",
+                                    background: "#FFFFFF",
+                                    color: "#065F46",
+                                    fontSize: "0.72rem",
+                                    fontWeight: 700,
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  Seguir Manual
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                        {solicitudTarjetaDetectada && (
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: "8px",
+                              padding: "7px 10px",
+                              borderRadius: "9px",
+                              background: "var(--cf-f0fdf4, #F0FDF4)",
+                              border: "1px solid var(--cb-bbf7d0, #BBF7D0)",
+                              color: "var(--ct-166534, #166534)",
+                              fontSize: "0.75rem",
+                              fontWeight: 600,
+                              flexWrap: "wrap",
+                            }}
+                          >
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                              <CreditCard size={15} />
+                              <span>El cliente solicitó pago con tarjeta</span>
+                            </span>
+                            <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                              <button
+                                type="button"
+                                onClick={() => abrirModalLinkPago()}
+                                title="Generar y enviar link de pago con tarjeta (/LinkPago)"
+                                aria-label="Generar Link"
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "5px",
+                                  padding: "5px 10px",
+                                  borderRadius: "7px",
+                                  border: "none",
+                                  background: "#2F4737",
+                                  color: "#FFFFFF",
+                                  fontSize: "0.73rem",
+                                  fontWeight: 700,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                <Link2 size={13} />
+                                <span>Generar Link</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSolicitudTarjetaDescartadaMsgId(solicitudTarjetaDetectada.id)
+                                }
+                                title="Descartar sugerencia"
+                                aria-label="Descartar"
+                                style={{
+                                  border: "none",
+                                  background: "transparent",
+                                  color: "var(--ct-166534, #166534)",
+                                  cursor: "pointer",
+                                  padding: "2px 4px",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                }}
+                              >
+                                <X size={14} />
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </>
                     );
                   })()}
