@@ -10,7 +10,9 @@ import {
   calcularMetricasOmnicanal,
   calcularProgresoDatosVenta,
   calcularTotalDatosVenta,
+  clasificarTipoVentaOmnicanal,
   clienteSolicitaMasOpcionesCatalogo,
+  construirBloqueReglasTipoVentaParaAria,
   construirHrefRetornoChatCliente,
   construirMemoriaVisualChat,
   construirMensajeProductoCatalogoOmnicanal,
@@ -1186,20 +1188,96 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     expect(mismoDia4Horas.debeSaludarRetorno).toBe(true);
     expect(mismoDia4Horas.saludoCorto).toBe("Muy buenas tardes 😊");
 
-    const pasoPostPagoFalta = resolverSiguientePasoFlujoGuiadoChat({
+    // Clasificación automática de los 3 tipos de venta (Condolencias, Pedidos generales, Eventos) y flujo post-pago diferenciado
+    expect(
+      clasificarTipoVentaOmnicanal({
+        datosVenta: { producto: "Corona (L)" },
+      })
+    ).toBe("CONDOLENCIAS");
+    expect(
+      clasificarTipoVentaOmnicanal({
+        datosVenta: { producto: "Bouquet de Girasoles" },
+        mensajes: [{ origen: "CLIENTE", contenido: "Hola, busco algo para cumpleaños" }],
+      })
+    ).toBe("FLORISTERIA_OCASIONES");
+    expect(
+      clasificarTipoVentaOmnicanal({
+        datosVenta: { producto: "Arco floral y centros de mesa" },
+        mensajes: [{ origen: "CLIENTE", contenido: "Necesito decoración para una boda en iglesia" }],
+      })
+    ).toBe("EVENTOS");
+
+    // 1) Condolencias: post-pago pide número de sala, nombre de persona fallecida y mensaje de pesar (NUNCA tarjeta de dedicatoria)
+    const pasoPostPagoCondolencias = resolverSiguientePasoFlujoGuiadoChat({
       datosVenta: { producto: "Corona (L)", estadoCobro: "PAGADO" },
     });
-    expect(pasoPostPagoFalta?.paso).toBe("PEDIR_DATOS_POSTPAGO");
+    expect(pasoPostPagoCondolencias?.paso).toBe("PEDIR_DATOS_POSTPAGO");
+    expect(pasoPostPagoCondolencias?.mensaje).toContain("Número de sala");
+    expect(pasoPostPagoCondolencias?.mensaje).toContain("Nombre de la persona fallecida");
+    expect(pasoPostPagoCondolencias?.mensaje).toContain("Mensaje de pesar");
+    expect(pasoPostPagoCondolencias?.mensaje.toLowerCase()).not.toContain("tarjeta de dedicatoria");
 
-    const pasoPostPagoOk = resolverSiguientePasoFlujoGuiadoChat({
+    const pasoPostPagoCondolenciasOk = resolverSiguientePasoFlujoGuiadoChat({
       datosVenta: {
         producto: "Corona (L)",
         estadoCobro: "PAGADO",
-        quienRecibe: "María Pérez 0991112222",
+        salaServicio: "Sala 2",
+        quienRecibe: "Juan Carlos Pérez",
         dedicatoriaTarjeta: "Nuestras sentidas condolencias",
       },
     });
-    expect(pasoPostPagoOk?.paso).toBe("CONFIRMAR_COORDINACION");
+    expect(pasoPostPagoCondolenciasOk?.paso).toBe("CONFIRMAR_COORDINACION");
+
+    // 2) Pedidos en general: post-pago pide quién recibe el presente, mensaje de dedicatoria, quién firma + link tarjeta virtual
+    const pasoPostPagoGeneral = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: { producto: "Bouquet de Girasoles", estadoCobro: "PAGADO" },
+    });
+    expect(pasoPostPagoGeneral?.paso).toBe("PEDIR_DATOS_POSTPAGO");
+    expect(pasoPostPagoGeneral?.mensaje).toContain("quién recibe el presente");
+    expect(pasoPostPagoGeneral?.mensaje).toContain("Mensaje de dedicatoria");
+    expect(pasoPostPagoGeneral?.mensaje).toContain("quién firma la tarjeta");
+    expect(pasoPostPagoGeneral?.mensaje).toContain("/tarjeta-ejemplo/virtual");
+
+    const pasoPostPagoGeneralOk = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        producto: "Bouquet de Girasoles",
+        estadoCobro: "PAGADO",
+        quienRecibe: "María Pérez 0991112222",
+        dedicatoriaTarjeta: "Feliz cumpleaños, te quiero mucho",
+        firmaTarjeta: "Carlos",
+      },
+    });
+    expect(pasoPostPagoGeneralOk?.paso).toBe("CONFIRMAR_COORDINACION");
+
+    // 3) Eventos: post-pago pide únicamente contacto para coordinar decoración (sin tarjeta de dedicatoria ni sala)
+    const pasoPostPagoEvento = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        clasificacionPedido: "EVENTOS",
+        producto: "Decoración floral de boda",
+        estadoCobro: "PAGADO",
+      },
+    });
+    expect(pasoPostPagoEvento?.paso).toBe("PEDIR_RECEPTOR");
+    expect(pasoPostPagoEvento?.mensaje.toLowerCase()).toContain("coordinar la decoración");
+    expect(pasoPostPagoEvento?.mensaje.toLowerCase()).not.toContain("tarjeta de dedicatoria");
+
+    const pasoPostPagoEventoOk = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        clasificacionPedido: "EVENTOS",
+        producto: "Decoración floral de boda",
+        estadoCobro: "PAGADO",
+        quienRecibe: "Ana López 0993334444",
+      },
+    });
+    expect(pasoPostPagoEventoOk?.paso).toBe("CONFIRMAR_COORDINACION");
+
+    // Bloque ARIA por tipo de venta
+    expect(
+      construirBloqueReglasTipoVentaParaAria({
+        tipoVenta: "CONDOLENCIAS",
+        estadoCobro: "PAGADO",
+      })
+    ).toContain("Número de sala");
 
     // Alerta 5 min sin pago
     const hace6Min = new Date(Date.now() - 6 * 60_000).toISOString();

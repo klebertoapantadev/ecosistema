@@ -148,6 +148,8 @@ export function PanelCamposVentaChat({
 
   // Huella de datosVenta persistidos en servidor (cuando webhook/MCP actualiza ubicación, sector, envío o alerta >10 km)
   const firmaDatosServidor = JSON.stringify({
+    clasificacionPedido: conversacion.datosVenta?.clasificacionPedido ?? null,
+    salaServicio: conversacion.datosVenta?.salaServicio ?? null,
     ubicacionUrl: conversacion.datosVenta?.ubicacionUrl ?? null,
     sector: conversacion.datosVenta?.sector ?? null,
     direccionReferencia: conversacion.datosVenta?.direccionReferencia ?? null,
@@ -161,6 +163,7 @@ export function PanelCamposVentaChat({
     producto: conversacion.datosVenta?.producto ?? null,
     precioProducto: conversacion.datosVenta?.precioProducto ?? null,
     codigoPedido: conversacion.datosVenta?.codigoPedido ?? null,
+    estadoCobro: conversacion.datosVenta?.estadoCobro ?? null,
   });
 
   // Actualizar en vivo los últimos valores de ubicación/entrega cuando el servidor o el cliente envían nuevos datos
@@ -169,6 +172,11 @@ export function PanelCamposVentaChat({
       const srv = conversacion.datosVenta ?? {};
       const combinado: DatosVentaConversacion = {
         ...prev,
+        ...(!prev.clasificacionPedido && srv.clasificacionPedido
+          ? { clasificacionPedido: srv.clasificacionPedido }
+          : {}),
+        ...(!prev.salaServicio && srv.salaServicio ? { salaServicio: srv.salaServicio } : {}),
+        ...(srv.estadoCobro ? { estadoCobro: srv.estadoCobro } : {}),
         ...(srv.ubicacionUrl ? { ubicacionUrl: srv.ubicacionUrl } : {}),
         ...(srv.sector ? { sector: srv.sector } : {}),
         ...(srv.direccionReferencia ? { direccionReferencia: srv.direccionReferencia } : {}),
@@ -191,6 +199,9 @@ export function PanelCamposVentaChat({
       };
       const sugerido = autoCompletarDatosVentaDesdeMensajes(combinado, mensajes, conversacion);
       if (
+        sugerido.clasificacionPedido !== prev.clasificacionPedido ||
+        sugerido.salaServicio !== prev.salaServicio ||
+        sugerido.estadoCobro !== prev.estadoCobro ||
         sugerido.ubicacionUrl !== prev.ubicacionUrl ||
         sugerido.sector !== prev.sector ||
         sugerido.direccionReferencia !== prev.direccionReferencia ||
@@ -513,15 +524,20 @@ export function PanelCamposVentaChat({
   const tieneUbicacionGps = Boolean(form.ubicacionUrl?.trim());
   const tieneUbicacionMin = tieneSector || tieneDireccion || tieneUbicacionGps;
   const tieneQuienRecibe = Boolean(form.quienRecibe?.trim());
+  const tieneSala = Boolean(form.salaServicio?.trim());
   const tieneDedicatoria = Boolean(form.dedicatoriaTarjeta?.trim());
   const tieneFirma = Boolean(form.firmaTarjeta?.trim());
   const esExequialesForm = form.clasificacionPedido === "EXEQUIALES";
+  const esCondolenciasForm = form.clasificacionPedido === "CONDOLENCIAS";
+  const esEventosForm = form.clasificacionPedido === "EVENTOS";
 
   const pedidoCompleto = tieneProducto && tienePrecioProd && estadoPagoChat !== "PENDIENTE";
   const entregaCompleta = tieneFecha && tieneHorario && tieneUbicacionMin && tieneSector;
-  const tarjetaCompleta = esExequialesForm
+  const tarjetaCompleta = esExequialesForm || esEventosForm
     ? tieneQuienRecibe
-    : tieneQuienRecibe && tieneDedicatoria && tieneFirma;
+    : esCondolenciasForm
+      ? tieneSala && tieneQuienRecibe && tieneDedicatoria
+      : tieneQuienRecibe && tieneDedicatoria && tieneFirma;
 
   const invocarAtajo = (atajo: string) => {
     onInvocarRespuestaRapida?.(atajo, form, totalCalculado);
@@ -821,7 +837,12 @@ export function PanelCamposVentaChat({
           [
             { id: "pedido" as const, texto: "Pedido", icono: ShoppingBag, ok: pedidoCompleto },
             { id: "entrega" as const, texto: "Entrega", icono: MapPin, ok: entregaCompleta },
-            { id: "tarjeta" as const, texto: "Tarjeta", icono: User, ok: tarjetaCompleta },
+            {
+              id: "tarjeta" as const,
+              texto: esEventosForm ? "Contacto" : esCondolenciasForm ? "Velación" : "Tarjeta",
+              icono: User,
+              ok: tarjetaCompleta,
+            },
           ] as const
         ).map((tab) => {
           const act = seccion === tab.id;
@@ -1302,16 +1323,44 @@ export function PanelCamposVentaChat({
               <label style={estiloLabel}>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
                   <PuntoEstadoDato completo={tieneDireccion} />
-                  <span>Dirección / Referencia</span>
+                  <span>
+                    {esCondolenciasForm
+                      ? "Lugar de Servicios Exequiales / Dirección"
+                      : esEventosForm
+                        ? "Lugar del Evento / Dirección"
+                        : "Dirección / Referencia"}
+                  </span>
                 </span>
                 <textarea
                   rows={2}
                   value={form.direccionReferencia ?? ""}
                   onChange={(e) => actualizarCampo("direccionReferencia", e.target.value)}
-                  placeholder="Calle, edificio/casa o funeraria…"
+                  placeholder={
+                    esCondolenciasForm
+                      ? "Funeraria, camposanto o dirección de los servicios exequiales…"
+                      : esEventosForm
+                        ? "Salón, iglesia, hotel o dirección del evento…"
+                        : "Calle, edificio/casa o referencia…"
+                  }
                   style={{ ...estiloInput, resize: "vertical" }}
                 />
               </label>
+
+              {esCondolenciasForm && (
+                <label style={estiloLabel}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                    <PuntoEstadoDato completo={tieneSala} />
+                    <span>Número de Sala (Servicios Exequiales)</span>
+                  </span>
+                  <input
+                    type="text"
+                    value={form.salaServicio ?? ""}
+                    onChange={(e) => actualizarCampo("salaServicio", e.target.value)}
+                    placeholder="Ej: Sala 2 / Capilla / Por confirmar"
+                    style={estiloInput}
+                  />
+                </label>
+              )}
 
               <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "4px" }}>
@@ -1426,15 +1475,27 @@ export function PanelCamposVentaChat({
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              {esCondolenciasForm && (
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "0.66rem", fontWeight: 700, color: tieneSala ? "#166534" : "#9A3412" }}>
+                  <PuntoEstadoDato completo={tieneSala} />
+                  <span>Sala</span>
+                </span>
+              )}
               <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "0.66rem", fontWeight: 700, color: tieneQuienRecibe ? "#166534" : "#9A3412" }}>
                 <PuntoEstadoDato completo={tieneQuienRecibe} />
-                <span>Receptor</span>
+                <span>
+                  {esCondolenciasForm || esExequialesForm
+                    ? "Fallecido"
+                    : esEventosForm
+                      ? "Contacto evento"
+                      : "Receptor"}
+                </span>
               </span>
-              {!esExequialesForm && (
+              {!esExequialesForm && !esEventosForm && (
                 <>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "0.66rem", fontWeight: 700, color: tieneDedicatoria ? "#166534" : "#9A3412" }}>
                     <PuntoEstadoDato completo={tieneDedicatoria} />
-                    <span>Mensaje</span>
+                    <span>{esCondolenciasForm ? "Pesar" : "Mensaje"}</span>
                   </span>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "0.66rem", fontWeight: 700, color: tieneFirma ? "#166534" : "#9A3412" }}>
                     <PuntoEstadoDato completo={tieneFirma} />
@@ -1479,6 +1540,22 @@ export function PanelCamposVentaChat({
             />
           </label>
 
+          {esCondolenciasForm && (
+            <label style={estiloLabel}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                <PuntoEstadoDato completo={tieneSala} />
+                <span>Número de Sala (Velación)</span>
+              </span>
+              <input
+                type="text"
+                value={form.salaServicio ?? ""}
+                onChange={(e) => actualizarCampo("salaServicio", e.target.value)}
+                placeholder="Ej: Sala 2 / Capilla / Por confirmar"
+                style={estiloInput}
+              />
+            </label>
+          )}
+
           <label
             style={
               form.clasificacionPedido === "EXEQUIALES"
@@ -1492,9 +1569,11 @@ export function PanelCamposVentaChat({
                 <span>
                   {form.clasificacionPedido === "EXEQUIALES"
                     ? "Persona Fallecida (Destinatario) *"
-                    : form.clasificacionPedido === "CONDOLENCIAS"
-                      ? "Destinatario / Persona Fallecida"
-                      : "Quién Recibe (Nombre y Celular)"}
+                    : esCondolenciasForm
+                      ? "Nombre de la Persona Fallecida"
+                      : esEventosForm
+                        ? "Contacto para Coordinar Decoración (Nombre y Celular)"
+                        : "Quién Recibe el Presente (Nombre y Celular)"}
                 </span>
               </span>
               {!tieneQuienRecibe && onInvocarRespuestaRapida && (
@@ -1506,7 +1585,7 @@ export function PanelCamposVentaChat({
                   style={estiloBtnPedirDato}
                 >
                   <Send size={10} />
-                  <span>Pedir Receptor</span>
+                  <span>{esEventosForm ? "Pedir Contacto" : esCondolenciasForm ? "Pedir Datos" : "Pedir Receptor"}</span>
                 </button>
               )}
             </span>
@@ -1515,9 +1594,11 @@ export function PanelCamposVentaChat({
               value={form.quienRecibe ?? ""}
               onChange={(e) => actualizarCampo("quienRecibe", e.target.value)}
               placeholder={
-                form.clasificacionPedido === "EXEQUIALES"
-                  ? "Nombre completo de la persona fallecida (requerido)"
-                  : "Ej: María Pérez · 099..."
+                form.clasificacionPedido === "EXEQUIALES" || esCondolenciasForm
+                  ? "Nombre completo de la persona fallecida"
+                  : esEventosForm
+                    ? "Ej: Ana López · 099... (coordinadora del evento)"
+                    : "Ej: María Pérez · 099..."
               }
               style={
                 form.clasificacionPedido === "EXEQUIALES"
@@ -1527,28 +1608,28 @@ export function PanelCamposVentaChat({
             />
           </label>
 
-          {form.clasificacionPedido !== "EXEQUIALES" && (
+          {!esExequialesForm && !esEventosForm && (
             <>
               <label style={estiloLabel}>
                 <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "space-between", gap: "4px" }}>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
                     <PuntoEstadoDato completo={tieneDedicatoria} />
                     <span>
-                      {form.clasificacionPedido === "CONDOLENCIAS"
-                        ? "Mensaje de Tarjeta de Condolencias"
-                        : "Mensaje de Tarjeta / Cinta"}
+                      {esCondolenciasForm
+                        ? "Mensaje de Pesar (Tarjeta de Condolencias)"
+                        : "Mensaje de Dedicatoria (Tarjeta)"}
                     </span>
                   </span>
                   {(!tieneDedicatoria || !tieneFirma) && onInvocarRespuestaRapida && (
                     <button
                       type="button"
                       onClick={() => invocarAtajo("/DatosTarjeta")}
-                      title="Solicitar dedicatoria y firma con /DatosTarjeta"
+                      title="Solicitar mensaje y firma con /DatosTarjeta"
                       aria-label="Pedir Tarjeta"
                       style={estiloBtnPedirDato}
                     >
                       <Send size={10} />
-                      <span>Pedir Tarjeta</span>
+                      <span>{esCondolenciasForm ? "Pedir Pesar" : "Pedir Tarjeta"}</span>
                     </button>
                   )}
                 </span>
@@ -1556,7 +1637,11 @@ export function PanelCamposVentaChat({
                   rows={3}
                   value={form.dedicatoriaTarjeta ?? ""}
                   onChange={(e) => actualizarCampo("dedicatoriaTarjeta", e.target.value)}
-                  placeholder="Texto exacto para imprimir en la tarjeta…"
+                  placeholder={
+                    esCondolenciasForm
+                      ? "Mensaje de pesar exacto para la tarjeta de condolencias…"
+                      : "Texto exacto para imprimir en la tarjeta…"
+                  }
                   style={{ ...estiloInput, resize: "vertical" }}
                 />
               </label>
@@ -1564,13 +1649,17 @@ export function PanelCamposVentaChat({
               <label style={estiloLabel}>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
                   <PuntoEstadoDato completo={tieneFirma} />
-                  <span>Firma de la Tarjeta</span>
+                  <span>{esCondolenciasForm ? "Firma / Familia" : "Quién Firma la Tarjeta"}</span>
                 </span>
                 <input
                   type="text"
                   value={form.firmaTarjeta ?? ""}
                   onChange={(e) => actualizarCampo("firmaTarjeta", e.target.value)}
-                  placeholder="Ej: Con amor, Carlos / Anónimo"
+                  placeholder={
+                    esCondolenciasForm
+                      ? "Ej: Familia Pérez / Amigos de la oficina"
+                      : "Ej: Con amor, Carlos / Anónimo"
+                  }
                   style={estiloInput}
                 />
               </label>

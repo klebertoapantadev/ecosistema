@@ -105,9 +105,10 @@ export interface DatosVentaConversacion {
 
   // ✍🏼 3. Cliente, Destinatario y Tarjeta
   nombreCliente?: string; // Quién compra (antes `🤵🏻NombreCliente`)
-  quienRecibe?: string; // Nombre + celular de quien recibe (antes `✍🏼QuienRecibe`)
-  dedicatoriaTarjeta?: string; // Mensaje para la tarjeta (antes `✍🏼Tarjeta`)
+  quienRecibe?: string; // Nombre + celular de quien recibe, persona fallecida o contacto de evento
+  dedicatoriaTarjeta?: string; // Mensaje para la tarjeta de dedicatoria o de pesar (condolencias)
   firmaTarjeta?: string; // Firma al pie de la tarjeta (antes `✍🏼FirmaTarjeta`)
+  urlTarjetaVirtual?: string | null; // Link personalizado (/tarjeta-editar/<token>) o ejemplo virtual
 }
 
 export type CodigoMotivoCierreOmnicanal =
@@ -1274,20 +1275,118 @@ export function obtenerBotonesHorarioVigentesEcuador(
   return ["9:00am a 1:00pm", "1:00pm a 5:00pm", "5:00pm a 8:00pm"];
 }
 
+export type TipoVentaOmnicanal = "CONDOLENCIAS" | "FLORISTERIA_OCASIONES" | "EVENTOS";
+
+const PATRON_VENTA_CONDOLENCIAS =
+  /(?:condolencia|funeral|f[uú]nebre|velorio|velaci[oó]n|fallecid[oa]|falleci[oó]|p[eé]same|sepelio|entierro|cementerio|camposanto|funeraria|exequial|servicios?\s+exequiales|sala\s+de\s+velaci[oó]n|monteolivo|casa\s+gir[oó]n|funeraria\s+memorial|\bsfn\b|parque\s+de\s+la\s+paz|vidanova|los\s+lirios|corona\s*\(?[lmxs]|pedestal\s+floral|abanico\s*\/?\s*canasta|cruz\s+floral|cinta\s+condolencia)/i;
+
+const PATRON_VENTA_EVENTOS =
+  /(?:decoraci[oó]n\s+de\s+evento|decoraci[oó]n\s+(?:de\s+)?(?:boda|iglesia|recepci[oó]n|sal[oó]n|fiesta|matrimonio|quincea[ñn]era|bautizo|graduaci[oó]n)|para\s+(?:un\s+)?evento\b|para\s+(?:una\s+)?boda\b|matrimonio|quincea[ñn]era|15\s+a[ñn]os|primera\s+comuni[oó]n|arco\s+floral|centros?\s+de\s+mesa|montaje\s+(?:floral|de\s+evento)|mobiliario|cotizaci[oó]n\s+de\s+evento)/i;
+
+/**
+ * Clasifica una conversación omnicanal en uno de los 3 tipos de venta:
+ * 1) CONDOLENCIAS (incl. EXEQUIALES)
+ * 2) FLORISTERIA_OCASIONES (Pedidos en general)
+ * 3) EVENTOS (Decoración / Montaje)
+ */
+export function clasificarTipoVentaOmnicanal(params: {
+  datosVenta?: DatosVentaConversacion | null;
+  mensajes?: Array<Pick<MensajeOmnicanal, "origen" | "contenido">> | null;
+  textoAdicional?: string | null;
+}): TipoVentaOmnicanal {
+  const dv = params.datosVenta ?? {};
+  const exp = String(dv.clasificacionPedido || "")
+    .trim()
+    .toUpperCase();
+
+  if (exp === "CONDOLENCIAS" || exp === "EXEQUIALES") return "CONDOLENCIAS";
+  if (exp === "EVENTOS") return "EVENTOS";
+  if (exp === "FLORISTERIA_OCASIONES") return "FLORISTERIA_OCASIONES";
+
+  const mensajesTxt = (params.mensajes ?? [])
+    .filter((m) => m.origen === "CLIENTE" || m.origen === "BOT_ARIA")
+    .slice(-18)
+    .map((m) => String(m.contenido || ""))
+    .join("\n");
+
+  const bolsa = [
+    dv.producto || "",
+    dv.direccionReferencia || "",
+    dv.sector || "",
+    dv.salaServicio || "",
+    params.textoAdicional || "",
+    mensajesTxt,
+  ].join(" ");
+
+  if (PATRON_VENTA_CONDOLENCIAS.test(bolsa)) return "CONDOLENCIAS";
+  if (PATRON_VENTA_EVENTOS.test(bolsa)) return "EVENTOS";
+  return "FLORISTERIA_OCASIONES";
+}
+
+/**
+ * Construye las instrucciones estrictas para ARIA según el tipo de venta clasificado
+ * (Condolencias, Pedidos en general o Eventos), especialmente para los datos a solicitar
+ * pre-pago y post-pago.
+ */
+export function construirBloqueReglasTipoVentaParaAria(params: {
+  tipoVenta: TipoVentaOmnicanal;
+  estadoCobro?: EstadoCobroChatVenta | string | null;
+  urlTarjetaVirtual?: string | null;
+  dominioWeb?: string;
+}): string {
+  const dominio = (params.dominioWeb || "https://www.tinkay.net").replace(/\/+$/, "");
+  const urlVirtual =
+    params.urlTarjetaVirtual?.trim() || `${dominio}/tarjeta-ejemplo/virtual`;
+  const yaPagado = params.estadoCobro === "PAGADO";
+
+  if (params.tipoVenta === "CONDOLENCIAS") {
+    return (
+      `[TIPO DE VENTA CLASIFICADO: CONDOLENCIAS / SERVICIOS EXEQUIALES${yaPagado ? " (PAGO YA CONFIRMADO)" : ""}: ` +
+      `1) Lugar de entrega: corresponde al lugar donde se realizarán los servicios exequiales (funeraria, camposanto o dirección). ` +
+      `2) Una vez confirmado el pago, solicita ÚNICAMENTE: (a) Número de sala, (b) Nombre de la persona fallecida, y (c) Mensaje de pesar y firma/familia para la tarjeta de condolencias. ` +
+      `3) ESTRICTAMENTE PROHIBIDO hablar de "tarjeta de dedicatoria" o pedir "celular de quién recibe el presente" en un chat de condolencias — siempre refiere a "tarjeta de condolencias" y "mensaje de pesar".]`
+    );
+  }
+
+  if (params.tipoVenta === "EVENTOS") {
+    return (
+      `[TIPO DE VENTA CLASIFICADO: EVENTOS Y DECORACIÓN${yaPagado ? " (PAGO YA CONFIRMADO)" : ""}: ` +
+      `Los datos requeridos para la entrega/montaje son ÚNICAMENTE: lugar del evento, fecha, hora y nombre/número de contacto de la persona encargada para coordinar la decoración. ` +
+      `NO solicites tarjeta de dedicatoria, firma de tarjeta ni datos de sala o persona fallecida.]`
+    );
+  }
+
+  return (
+    `[TIPO DE VENTA CLASIFICADO: PEDIDO GENERAL${yaPagado ? " (PAGO YA CONFIRMADO)" : ""}: ` +
+    `Una vez confirmado el pago, solicita: (1) Nombre y número de contacto de la persona que recibe el presente, (2) Mensaje de dedicatoria para la tarjeta, y (3) Confirmación de quién firma la tarjeta. ` +
+    `Comparte además el enlace para que revise cómo quedará su tarjeta impresa y pueda generar su tarjeta virtual para compartir: ${urlVirtual}]`
+  );
+}
+
 /**
  * Máquina de estados determinista para avanzar al siguiente dato faltante cuando el cliente
  * presiona un botón de opción (fecha, horario, Comprar $XX) o cambia de producto sobre una foto citada:
  *   Producto -> Fecha -> Horario -> Ubicación -> Confirmar Pedido + Solicitar Pago (2 botones)
- *   Post-pago (PAGADO) -> Quién recibe + Tarjeta -> Confirmación final de coordinación.
+ *   Post-pago (PAGADO) según tipo de venta:
+ *     - CONDOLENCIAS: Número de sala + Persona fallecida + Mensaje de pesar (tarjeta de condolencias)
+ *     - PEDIDO GENERAL: Quién recibe + Mensaje de dedicatoria + Firma + link tarjeta virtual
+ *     - EVENTOS: Contacto para coordinar decoración (lugar, fecha y hora ya definidos)
  */
 export function resolverSiguientePasoFlujoGuiadoChat(params: {
   datosVenta: DatosVentaConversacion;
   ahora?: Date;
   prefijoConfirmacion?: string | null;
+  tipoVenta?: TipoVentaOmnicanal;
+  urlTarjetaVirtual?: string | null;
 }): PasoFlujoGuiadoChat | null {
   const d = params.datosVenta ?? {};
   const ahora = params.ahora ?? new Date();
   const prefijo = params.prefijoConfirmacion ? `${params.prefijoConfirmacion.trim()}\n\n` : "";
+  const tipoVenta = params.tipoVenta ?? clasificarTipoVentaOmnicanal({ datosVenta: d });
+  const urlVirtual =
+    params.urlTarjetaVirtual?.trim() ||
+    d.urlTarjetaVirtual?.trim() ||
+    "https://www.tinkay.net/tarjeta-ejemplo/virtual";
 
   const producto = (d.producto || "").trim();
   const fecha = (d.fechaEntrega || "").trim();
@@ -1295,31 +1394,81 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
   const ubicacion = (d.sector || d.direccionReferencia || d.ubicacionUrl || "").trim();
   const total = calcularTotalDatosVenta(d);
 
-  // Flujo post-pago: validar quién recibe y mensaje de tarjeta
+  // Flujo post-pago diferenciado por tipo de venta
   if (d.estadoCobro === "PAGADO") {
+    const tieneSala = Boolean(d.salaServicio?.trim());
     const tieneRecibe = Boolean(d.quienRecibe?.trim());
     const tieneTarjeta = Boolean(d.dedicatoriaTarjeta?.trim());
-    if (!tieneRecibe && !tieneTarjeta) {
+    const tieneFirma = Boolean(d.firmaTarjeta?.trim());
+
+    if (tipoVenta === "CONDOLENCIAS") {
+      const faltantes: string[] = [];
+      if (!tieneSala) faltantes.push("Número de sala");
+      if (!tieneRecibe) faltantes.push("Nombre de la persona fallecida");
+      if (!tieneTarjeta) {
+        faltantes.push("Mensaje de pesar y firma/familia para la tarjeta de condolencias 🕊️");
+      }
+      if (faltantes.length === 0) {
+        return {
+          paso: "CONFIRMAR_COORDINACION",
+          mensaje: `${prefijo}¡Excelente! 🤍 Ya contamos con todos los datos (sala, persona fallecida y mensaje de pesar) para coordinar la elaboración y entrega en los servicios exequiales. Le avisaremos apenas salga a ruta. 🙏`,
+        };
+      }
+      if (faltantes.length === 1) {
+        return {
+          paso: !tieneTarjeta ? "PEDIR_TARJETA" : "PEDIR_RECEPTOR",
+          mensaje: `${prefijo}¡Gracias! 🤍 Para coordinar la entrega en los servicios exequiales, solo nos falta: ${faltantes[0]}`,
+        };
+      }
       return {
         paso: "PEDIR_DATOS_POSTPAGO",
-        mensaje: `${prefijo}¡Pago confirmado! 🌸 Para coordinar su entrega, por favor compártenos:\n1) Nombre y celular de quién recibe el arreglo\n2) Mensaje y firma para la tarjeta de dedicatoria 💌`,
+        mensaje: `${prefijo}¡Pago confirmado! 🤍 Para coordinar la entrega en los servicios exequiales, por favor compártenos:\n${faltantes
+          .map((item, idx) => `${idx + 1}) ${item}`)
+          .join("\n")}`,
       };
     }
-    if (!tieneRecibe) {
+
+    if (tipoVenta === "EVENTOS") {
+      if (!tieneRecibe) {
+        return {
+          paso: "PEDIR_RECEPTOR",
+          mensaje: `${prefijo}¡Pago confirmado! ✨ Para coordinar la decoración de su evento (lugar, fecha y hora confirmados), por favor compártenos el nombre y número de contacto de la persona encargada en el lugar del evento. 💐`,
+        };
+      }
       return {
-        paso: "PEDIR_RECEPTOR",
-        mensaje: `${prefijo}¡Gracias! 💐 Solo nos falta el nombre y número celular de quién recibe el arreglo para coordinar la entrega.`,
+        paso: "CONFIRMAR_COORDINACION",
+        mensaje: `${prefijo}¡Excelente! ✨ Ya contamos con el lugar, fecha, hora y número de contacto para coordinar la decoración de su evento. Nuestro equipo estará en contacto para el montaje. 💐`,
       };
+    }
+
+    // PEDIDO GENERAL (FLORISTERIA_OCASIONES)
+    const faltantes: string[] = [];
+    if (!tieneRecibe) {
+      faltantes.push("Nombre y número de contacto de quién recibe el presente");
     }
     if (!tieneTarjeta) {
+      faltantes.push("Mensaje de dedicatoria para la tarjeta");
+    }
+    if (!tieneFirma) {
+      faltantes.push("Confirmación de quién firma la tarjeta 💌");
+    }
+    if (faltantes.length === 0) {
       return {
-        paso: "PEDIR_TARJETA",
-        mensaje: `${prefijo}¡Gracias! 💌 ¿Qué mensaje y firma desea que imprimamos en la tarjeta de dedicatoria?`,
+        paso: "CONFIRMAR_COORDINACION",
+        mensaje: `${prefijo}¡Excelente! 🌸 Ya contamos con toda la información confirmada para coordinar la elaboración y entrega de su pedido. Le avisaremos apenas salga a ruta. 🙏💐\n\n✨ Revise cómo quedará su tarjeta impresa o genere su tarjeta virtual para compartir aquí:\n${urlVirtual}`,
+      };
+    }
+    if (faltantes.length === 1) {
+      return {
+        paso: !tieneRecibe ? "PEDIR_RECEPTOR" : "PEDIR_TARJETA",
+        mensaje: `${prefijo}¡Gracias! 🌸 Solo nos falta: ${faltantes[0]}\n\n✨ También puede revisar cómo quedará su tarjeta impresa y generar su tarjeta virtual para compartir aquí:\n${urlVirtual}`,
       };
     }
     return {
-      paso: "CONFIRMAR_COORDINACION",
-      mensaje: `${prefijo}¡Excelente! 🌸 Ya contamos con toda la información confirmada para coordinar la elaboración y entrega de su pedido. Le avisaremos apenas salga a ruta. 🙏💐`,
+      paso: "PEDIR_DATOS_POSTPAGO",
+      mensaje: `${prefijo}¡Pago confirmado! 🌸 Para coordinar la entrega de su pedido, por favor compártenos:\n${faltantes
+        .map((item, idx) => `${idx + 1}) ${item}`)
+        .join("\n")}\n\n✨ También puede revisar cómo quedará su tarjeta impresa y generar su tarjeta virtual para compartir aquí:\n${urlVirtual}`,
     };
   }
 
@@ -1342,9 +1491,15 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
   }
 
   if (!ubicacion) {
+    const msgUbicacion =
+      tipoVenta === "CONDOLENCIAS"
+        ? "¡Perfecto! 📍 Por favor compártenos el lugar donde se realizarán los servicios exequiales (nombre de la funeraria o enlace de Google Maps) para confirmar el envío y agendar su pedido."
+        : tipoVenta === "EVENTOS"
+          ? "¡Perfecto! 📍 Por favor compártenos el lugar donde se realizará el evento (enlace de Google Maps o sector) para confirmar la logística y agendar."
+          : "¡Perfecto! 📍 Por favor compártenos la ubicación de entrega (enlace de Google Maps o sector) para confirmar el envío y agendar su pedido.";
     return {
       paso: "PEDIR_UBICACION",
-      mensaje: `${prefijo}¡Perfecto! 📍 Por favor compártenos la ubicación de entrega (enlace de Google Maps o sector) para confirmar el envío y agendar su pedido.`,
+      mensaje: `${prefijo}${msgUbicacion}`,
     };
   }
 
@@ -1962,6 +2117,13 @@ export function autoCompletarDatosVentaDesdeMensajes(
 
   if ((base.costoEnvio === undefined || base.costoEnvio === null) && ultimoCostoEnvioBot !== null) {
     base.costoEnvio = ultimoCostoEnvioBot;
+  }
+
+  if (!base.clasificacionPedido) {
+    const tipoDetectado = clasificarTipoVentaOmnicanal({ datosVenta: base, mensajes });
+    if (tipoDetectado === "CONDOLENCIAS" || tipoDetectado === "EVENTOS") {
+      base.clasificacionPedido = tipoDetectado;
+    }
   }
 
   return base;

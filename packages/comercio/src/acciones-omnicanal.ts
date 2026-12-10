@@ -8,7 +8,9 @@ import {
   aplicarTarifaMinimaAdicionalEnvio,
   autoCompletarDatosVentaDesdeMensajes,
   calcularTotalDatosVenta,
+  clasificarTipoVentaOmnicanal,
   clienteSolicitaMasOpcionesCatalogo,
+  construirBloqueReglasTipoVentaParaAria,
   construirMemoriaVisualChat,
   construirReglasHorariosYBotonesParaAria,
   construirRespuestaEnvioClienteSinKm,
@@ -55,6 +57,7 @@ import {
   type RegistroVisitaWebOmnicanal,
   type RespuestaRapidaOmnicanal,
   type ResumenReanudacionIaChat,
+  type TipoVentaOmnicanal,
 } from "./omnicanal";
 import { obtenerPedidosTiendaAction, type PedidoTiendaRegistrado } from "./acciones-logistica";
 import {
@@ -3853,6 +3856,11 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       return true;
     };
 
+    let tipoVentaActualWa: TipoVentaOmnicanal = clasificarTipoVentaOmnicanal({
+      datosVenta: datosVentaActualesWa,
+      textoAdicional: textoCliente,
+    });
+
     if (rec.conversacionId) {
       try {
         const { data: ctxRpc } = await esquemaComercio.rpc(
@@ -3892,6 +3900,27 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             ...datosDesdeDb,
             ...datosVentaActualesWa,
           };
+          tipoVentaActualWa = clasificarTipoVentaOmnicanal({
+            datosVenta: datosVentaActualesWa,
+            mensajes: mensajesHistTipados,
+            textoAdicional: textoCliente,
+          });
+          if (
+            !datosDesdeDb.clasificacionPedido &&
+            (tipoVentaActualWa === "CONDOLENCIAS" || tipoVentaActualWa === "EVENTOS")
+          ) {
+            datosVentaActualesWa = {
+              ...datosVentaActualesWa,
+              clasificacionPedido: tipoVentaActualWa,
+            };
+            await ejecutarRpcSeguro(
+              esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+                p_token: entrada.token,
+                p_conversacion_id: rec.conversacionId,
+                p_parcial: { clasificacionPedido: tipoVentaActualWa },
+              })
+            );
+          }
           const ctxRean = ctxRpc.contextoReanudacionIa;
           if (ctxRean && typeof ctxRean === "object" && ctxRean.contexto && !ctxRean.consumido) {
             bloqueReanudacionIaWa = `\n${String(ctxRean.contexto)}`;
@@ -4309,6 +4338,10 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               datosVenta: datosVentaActualesWa,
               ahora: ahoraEcPaso,
               prefijoConfirmacion: prefijoPaso,
+              tipoVenta: tipoVentaActualWa,
+              urlTarjetaVirtual:
+                datosVentaActualesWa.urlTarjetaVirtual ||
+                `${negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda}/tarjeta-ejemplo/virtual`,
             });
             if (siguientePaso) {
               // Si el cliente presionó "Comprar $XX" y el bot YA había preguntado exactamente el siguiente paso
@@ -4752,8 +4785,15 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           )}\nINSTRUCCIÓN ESTRICTA: Si la Ubicación/Funeraria y el costo de envío ya figuran arriba, NUNCA vuelvas a pedir la dirección ni el enlace de ubicación ni vuelvas a cotizar envío. Solicita ÚNICAMENTE los datos que todavía falten.]`
         : "";
 
+    const bloqueTipoVentaWa = `\n${construirBloqueReglasTipoVentaParaAria({
+      tipoVenta: tipoVentaActualWa,
+      estadoCobro: datosVentaActualesWa.estadoCobro,
+      urlTarjetaVirtual: datosVentaActualesWa.urlTarjetaVirtual,
+      dominioWeb: dominioWebPublico,
+    })}`;
+
     const promptCompleto =
-      `${encabezadoUsuario}${bloqueSaludoInicial}${bloqueReanudacionIaWa}${bloqueCitaActualWa}${bloqueDatosConfirmadosWa}${bloqueMemoriaVisualWa}${bloqueHorarioEspecificoWa}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
+      `${encabezadoUsuario}${bloqueSaludoInicial}${bloqueTipoVentaWa}${bloqueReanudacionIaWa}${bloqueCitaActualWa}${bloqueDatosConfirmadosWa}${bloqueMemoriaVisualWa}${bloqueHorarioEspecificoWa}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
       `${reglasHorarioBotonesWa}\n` +
       bloqueProductosCatalogoWa +
       bloqueCotizacionGps;
@@ -8524,6 +8564,7 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
         remitenteNombre: "Cliente",
         estadoAtencion: "BOT_ACTIVO",
         datosVentaParcial: {
+          ...(data.tipoVenta ? { clasificacionPedido: String(data.tipoVenta) } : {}),
           estadoCobro: "PAGADO",
           comprobantePendienteValidacion: false,
           alertaAtencionHumanaRevisada: true,
