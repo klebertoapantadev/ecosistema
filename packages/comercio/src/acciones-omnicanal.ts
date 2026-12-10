@@ -4585,7 +4585,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
 
     const reglaLinkTiendaUnicoWa = yaCompartioLinkTiendaWa
       ? `3) YA SE COMPARTIÓ EL LINK DE LA TIENDA ANTES EN ESTE CHAT: NO vuelvas a incluir ningún enlace de tienda (${dominioWebPublico}) ni frases vacías como "Le comparto más opciones:".`
-      : `3) SOLO POR ÚNICA VEZ EN ESTE CHAT (después de mostrar opciones), cierra en un párrafo separado compartiendo el link de la tienda con filtros de búsqueda relevantes separados por "+" (ej. "${dominioWebPublico}/?buscar=girasoles+aniversario", "${dominioWebPublico}/?buscar=rosas+rojas", "${dominioWebPublico}/?buscar=condolencias"${sufijoWref ? `, anexando &wref=${encodeURIComponent(wrefActual || "")}` : ""}).`;
+      : `3) SOLO POR ÚNICA VEZ EN ESTE CHAT (después de mostrar opciones), cierra en un párrafo separado ÚNICAMENTE con este texto exacto: "Le comparto nuestro catálogo web en el enlace 🔗👉🏼 ${dominioWebPublico}/?buscar=<filtros_separados_por_+>${sufijoWref ? `&wref=${encodeURIComponent(wrefActual || "")}` : ""}" (ej. ?buscar=girasoles+aniversario, ?buscar=rosas+rojas, ?buscar=condolencias). NO agregues ninguna pregunta ni texto adicional debajo del enlace porque el cierre "Quedo pendiente a cualquier consulta." se envía en un mensaje separado.`;
 
     const bloqueProductosCatalogoWa = permitirCatalogoOpcionesWa
       ? `[FORMATO OBLIGATORIO AL MOSTRAR OPCIONES DE PRODUCTOS EN WHATSAPP: 1) Escribe primero una breve línea introductoria (ej. "Le muestro algunas opciones con girasoles que tenemos disponibles:"). 2) Muestra NUNCA MÁS DE 3 PRODUCTOS, SIN numerar ("1.", "2.", "3.") y SIN incluir URL individual por cada producto (PROHIBIDO poner links /producto/... en cada opción). Para cada producto escribe exactamente ![Nombre](url_foto) seguido en la siguiente línea de su texto descriptivo breve y precio únicamente (ej. "Bouquet de Girasoles con flores blancas y follaje natural, $25.00."). NO menciones "con entrega incluida" ni "entrega a domicilio" en las opciones de productos (solo indica "entrega en 1 a 2 horas" si es un Arreglo Listo de entrega inmediata). ${reglaLinkTiendaUnicoWa}]` +
@@ -4782,6 +4782,18 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         eventoBot as unknown as Record<string, unknown>,
         esChatPrivado
       );
+
+      // Si ARIA acaba de compartir el enlace de catálogo filtrado tras mostrar productos,
+      // enviar en un mensaje separado el cierre amable "Quedo pendiente a cualquier consulta."
+      const txtRespAriaFinal = String(resAria.respuestaAria || "");
+      if (
+        /(?:tinkay\.net|tinkay-web\.vercel\.app)\/\?buscar=/i.test(txtRespAriaFinal) &&
+        !/quedo\s+pendiente\s+a\s+cualquier\s+consulta/i.test(txtRespAriaFinal) &&
+        !/\[\s*BOTONES\s*:/i.test(txtRespAriaFinal)
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        await despacharRespuestaRapidaSistemaWa("Quedo pendiente a cualquier consulta.");
+      }
     }
 
     return { ok: true, status: 200, accion: "RESPONDIDO_ARIA" };
