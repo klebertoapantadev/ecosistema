@@ -1450,6 +1450,97 @@ export async function eliminarDefinitivoEntregaInmediataAction(entrada: {
   }
 }
 
+export async function reactivarEntregaInmediataAction(entrada: {
+  negocio: string;
+  productoId: string;
+  stock?: number;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const neg = normalizarNegocio(entrada.negocio);
+    const { crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const esquema = supabase.schema("comun_comercio") as any;
+
+    const { data, error } = await esquema.rpc("com_fn_reactivar_entrega_inmediata", {
+      p_negocio: neg,
+      p_producto_id: entrada.productoId,
+      p_stock: Math.max(1, Math.round(Number(entrada.stock || 1))),
+    });
+
+    if (error) {
+      return {
+        ok: false,
+        error: /com_fn_reactivar_entrega_inmediata|Could not find the function/i.test(error.message)
+          ? "Ejecuta primero la migración 20261210000001_rpc_reactivar_entrega_inmediata.sql en Supabase."
+          : error.message,
+      };
+    }
+
+    if (!data?.ok) {
+      return {
+        ok: false,
+        error: String(data?.error || "No se pudo reactivar el arreglo de entrega inmediata."),
+      };
+    }
+
+    revalidarRutasTienda(neg);
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Error inesperado al reactivar el arreglo de entrega inmediata",
+    };
+  }
+}
+
+export async function marcarVendidoEntregaInmediataAction(entrada: {
+  negocio: string;
+  productoId: string;
+  accion: "OCULTAR" | "BORRAR";
+}): Promise<
+  | { ok: true; accion: "OCULTAR" | "BORRAR"; modo?: "fisico" | "logico" }
+  | { ok: false; error: string }
+> {
+  try {
+    const neg = normalizarNegocio(entrada.negocio);
+    const resBaja = await descartarEntregaInmediataAction({
+      negocio: neg,
+      productoId: entrada.productoId,
+      motivo: "VENDIDO_TIENDA",
+    });
+    if (!resBaja.ok) {
+      return { ok: false, error: resBaja.error };
+    }
+
+    if (entrada.accion === "OCULTAR") {
+      revalidarRutasTienda(neg);
+      return { ok: true, accion: "OCULTAR" };
+    }
+
+    const resElim = await eliminarDefinitivoEntregaInmediataAction({
+      negocio: neg,
+      productoId: entrada.productoId,
+    });
+    if (!resElim.ok) {
+      return { ok: false, error: resElim.error };
+    }
+
+    revalidarRutasTienda(neg);
+    return { ok: true, accion: "BORRAR", modo: resElim.modo };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Error inesperado al procesar la venta del arreglo",
+    };
+  }
+}
+
 // =============================================================================
 // 3. ÓRDENES DE TRABAJO (EXEQUIALES IESS), CONFIRMACIÓN DE ENTREGAS & INFORMES
 // =============================================================================

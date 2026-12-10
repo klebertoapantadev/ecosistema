@@ -15,6 +15,7 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  RotateCcw,
   ShoppingBag,
   Sparkles,
   Star,
@@ -28,6 +29,7 @@ import {
   eliminarDefinitivoEntregaInmediataAction,
   listarEntregaInmediataAction,
   publicarEntregaInmediataAction,
+  reactivarEntregaInmediataAction,
 } from "../acciones-operaciones-taller";
 import {
   CLAVE_PRESET_ENTREGA_OTROS,
@@ -555,6 +557,27 @@ export function ConsolaEntregaInmediata({
     setItemPendienteEliminar(item);
   }, []);
 
+  const handleReactivarArreglo = useCallback(
+    async (item: ArregloEntregaInmediata) => {
+      setProcesandoId(item.productoId);
+      setErrorMsg(null);
+      setMensajeExito(null);
+      const res = await reactivarEntregaInmediataAction({
+        negocio: negNorm,
+        productoId: item.productoId,
+        stock: 1,
+      });
+      setProcesandoId(null);
+      if (!res.ok) {
+        setErrorMsg(res.error);
+        return;
+      }
+      setMensajeExito(`"${item.nombre}" reactivado y disponible en Entrega Inmediata.`);
+      await recargar();
+    },
+    [negNorm, recargar]
+  );
+
   const ejecutarEliminarDefinitivo = useCallback(async () => {
     if (!itemPendienteEliminar) return;
     const item = itemPendienteEliminar;
@@ -677,6 +700,31 @@ export function ConsolaEntregaInmediata({
                 type="button"
                 className="btn-responsive-accion"
                 disabled={enProceso}
+                onClick={() => void handleReactivarArreglo(x)}
+                title={`Reactivar "${x.nombre}" nuevamente para Entrega Inmediata`}
+                aria-label="Reactivar"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "5px",
+                  padding: "6px 10px",
+                  borderRadius: "8px",
+                  border: "1px solid #CEDDD3",
+                  background: "#F2F6F3",
+                  color: "#2F4737",
+                  fontSize: "0.75rem",
+                  fontWeight: 700,
+                  cursor: enProceso ? "wait" : "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <RotateCcw size={13} />
+                <span className="btn-texto-responsive">Reactivar</span>
+              </button>
+              <button
+                type="button"
+                className="btn-responsive-accion"
+                disabled={enProceso}
                 onClick={() => handleEliminarDefinitivo(x)}
                 title={`Eliminar definitivamente "${x.nombre}" del catálogo`}
                 aria-label="Eliminar definitivo"
@@ -709,7 +757,7 @@ export function ConsolaEntregaInmediata({
         },
       },
     ],
-    [procesandoId, handleEliminarDefinitivo]
+    [procesandoId, handleReactivarArreglo, handleEliminarDefinitivo]
   );
 
   return (

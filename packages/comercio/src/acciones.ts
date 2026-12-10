@@ -2240,10 +2240,23 @@ export async function alternarActivoProductoAction(params: {
 
     const estadoActual = prodActual.pro_activo !== false;
     const nuevoEstado = params.activo !== undefined ? params.activo : !estadoActual;
+    const esEntregaInmediata =
+      Boolean(prodActual.pro_detalle_producto?.es_entrega_inmediata) ||
+      (prodActual.categoria?.ctg_slug || "").toLowerCase().includes("entrega-inmediata") ||
+      (prodActual.categoria?.ctg_nombre || "").toLowerCase().includes("entrega inmediata");
+
+    const detalleBase = { ...(prodActual.pro_detalle_producto || {}) };
+    if (nuevoEstado) {
+      delete detalleBase.motivo_baja_inmediata;
+      delete detalleBase.baja_inmediata_en;
+    }
 
     const detalleActualizado = {
-      ...(prodActual.pro_detalle_producto || {}),
+      ...detalleBase,
       pro_activo: nuevoEstado,
+      ...(esEntregaInmediata && !nuevoEstado
+        ? { motivo_baja_inmediata: "VENDIDO_TIENDA", baja_inmediata_en: new Date().toISOString() }
+        : {}),
       editado_en: new Date().toISOString(),
     };
 
@@ -2251,16 +2264,42 @@ export async function alternarActivoProductoAction(params: {
       ...prodActual,
       pro_activo: nuevoEstado,
       pro_detalle_producto: detalleActualizado,
+      variantes: esEntregaInmediata
+        ? (prodActual.variantes || []).map((v) => ({
+            ...v,
+            var_activo: nuevoEstado,
+          }))
+        : prodActual.variantes,
     };
 
-    // 1. Actualizar en Supabase
+    // 1. Actualizar en Supabase (usando RPC dedicado para Entrega Inmediata si existe)
     let admin: any = null;
     let supabase: any = null;
     try { admin = crearClienteAdmin(); } catch {}
     try { supabase = await crearClienteServidor(); } catch {}
     const clienteActivo = admin || supabase;
 
-    if (clienteActivo) {
+    let actualizadoViaRpc = false;
+    if (esEntregaInmediata && supabase) {
+      try {
+        const rpcNombre = nuevoEstado
+          ? "com_fn_reactivar_entrega_inmediata"
+          : "com_fn_descartar_entrega_inmediata";
+        const rpcArgs = nuevoEstado
+          ? { p_negocio: negocio, p_producto_id: params.pro_id, p_stock: 1 }
+          : { p_negocio: negocio, p_producto_id: params.pro_id, p_motivo: "VENDIDO_TIENDA" };
+        const { data: rpcData, error: rpcErr } = await supabase
+          .schema("comun_comercio")
+          .rpc(rpcNombre, rpcArgs);
+        if (!rpcErr && rpcData?.ok) {
+          actualizadoViaRpc = true;
+        }
+      } catch {
+        actualizadoViaRpc = false;
+      }
+    }
+
+    if (!actualizadoViaRpc && clienteActivo) {
       const { error: errUpdSchema } = await clienteActivo
         .schema("comun_comercio")
         .from("com_producto")
@@ -2286,6 +2325,14 @@ export async function alternarActivoProductoAction(params: {
           };
         }
       }
+
+      if (esEntregaInmediata) {
+        await clienteActivo
+          .schema("comun_comercio")
+          .from("com_variante")
+          .update({ var_activo: nuevoEstado })
+          .eq("var_producto_id", params.pro_id);
+      }
     }
 
     // 2. Actualizar en memoria
@@ -2299,7 +2346,9 @@ export async function alternarActivoProductoAction(params: {
     storeCustomProductos.set(negocio, customs);
 
     revalidatePath("/");
+    revalidatePath("/categoria/entrega-inmediata");
     revalidatePath("/panel/catalogo-productos");
+    revalidatePath("/panel/entrega-inmediata");
     revalidatePath("/panel");
 
     return { ok: true, activo: nuevoEstado, producto: prodActualizado };

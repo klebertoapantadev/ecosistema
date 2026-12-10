@@ -27,6 +27,8 @@ import {
   Play,
   Video,
   Eye,
+  EyeOff,
+  RotateCcw,
   X,
   ExternalLink,
   Truck,
@@ -56,6 +58,10 @@ import {
   alternarActivoProductoAction,
   alternarDestacadoProductoAction,
 } from "../acciones";
+import {
+  marcarVendidoEntregaInmediataAction,
+  reactivarEntregaInmediataAction,
+} from "../acciones-operaciones-taller";
 import {
   CANALES_CATALOGO_OFICIALES,
   CANALES_POR_DEFECTO,
@@ -131,7 +137,14 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
   const [guardandoActivoKey, setGuardandoActivoKey] = useState<string | null>(null);
   const [guardandoDestacadoKey, setGuardandoDestacadoKey] = useState<string | null>(null);
   const [productoPendienteEliminar, setProductoPendienteEliminar] = useState<ProductoCatalogo | null>(null);
+  const [productoPendienteVendido, setProductoPendienteVendido] = useState<ProductoCatalogo | null>(null);
+  const [procesandoVendidoId, setProcesandoVendidoId] = useState<string | null>(null);
   const [eliminandoProdId, setEliminandoProdId] = useState<string | null>(null);
+
+  const esProductoEntregaInmediata = (p: ProductoCatalogo): boolean =>
+    Boolean(p.pro_detalle_producto?.es_entrega_inmediata) ||
+    (p.categoria?.ctg_slug || "").toLowerCase().includes("entrega-inmediata") ||
+    (p.categoria?.ctg_nombre || "").toLowerCase().includes("entrega inmediata");
   const [mensajeErrorCanal, setMensajeErrorCanal] = useState<string | null>(null);
 
   // Estado de modales
@@ -298,6 +311,84 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
       alert(err.message || "Error al actualizar estado del producto.");
     } finally {
       setGuardandoActivoKey(null);
+    }
+  };
+
+  const handleOcultarVendidoEntregaInmediata = async (prod: ProductoCatalogo) => {
+    setProcesandoVendidoId(prod.pro_id);
+    setMensajeErrorCanal(null);
+    try {
+      const res = await marcarVendidoEntregaInmediataAction({
+        negocio,
+        productoId: prod.pro_id,
+        accion: "OCULTAR",
+      });
+      if (!res.ok) {
+        setMensajeErrorCanal(res.error || "No se pudo ocultar el arreglo vendido.");
+        return;
+      }
+      setProductos((prev) =>
+        prev.map((item) =>
+          item.pro_id === prod.pro_id
+            ? {
+                ...item,
+                pro_activo: false,
+                pro_detalle_producto: {
+                  ...(item.pro_detalle_producto || {}),
+                  pro_activo: false,
+                  motivo_baja_inmediata: "VENDIDO_TIENDA",
+                  baja_inmediata_en: new Date().toISOString(),
+                },
+                variantes: (item.variantes || []).map((v) => ({
+                  ...v,
+                  var_activo: false,
+                })),
+              }
+            : item
+        )
+      );
+      setProductoPendienteVendido(null);
+    } catch (err: any) {
+      setMensajeErrorCanal(err?.message || "Error al ocultar el arreglo vendido.");
+    } finally {
+      setProcesandoVendidoId(null);
+    }
+  };
+
+  const handleReactivarEntregaInmediata = async (prod: ProductoCatalogo) => {
+    setProcesandoVendidoId(prod.pro_id);
+    setMensajeErrorCanal(null);
+    try {
+      const res = await reactivarEntregaInmediataAction({
+        negocio,
+        productoId: prod.pro_id,
+        stock: 1,
+      });
+      if (!res.ok) {
+        setMensajeErrorCanal(res.error || "No se pudo reactivar el arreglo.");
+        return;
+      }
+      setProductos((prev) =>
+        prev.map((item) => {
+          if (item.pro_id !== prod.pro_id) return item;
+          const detalleLimpio = { ...(item.pro_detalle_producto || {}), pro_activo: true };
+          delete detalleLimpio.motivo_baja_inmediata;
+          delete detalleLimpio.baja_inmediata_en;
+          return {
+            ...item,
+            pro_activo: true,
+            pro_detalle_producto: detalleLimpio,
+            variantes: (item.variantes || []).map((v) => ({
+              ...v,
+              var_activo: true,
+            })),
+          };
+        })
+      );
+    } catch (err: any) {
+      setMensajeErrorCanal(err?.message || "Error al reactivar el arreglo.");
+    } finally {
+      setProcesandoVendidoId(null);
     }
   };
 
@@ -2320,6 +2411,36 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                         </span>
                       </button>
 
+                      {esProductoEntregaInmediata(p) && estaActivoGeneral && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setProductoPendienteVendido(p);
+                          }}
+                          disabled={procesandoVendidoId === p.pro_id}
+                          className="btn-responsive-accion"
+                          title="Marcar este arreglo de entrega inmediata como vendido (Ocultar o Borrar)"
+                          aria-label="Marcar vendido"
+                          style={{
+                            background: "#FFFFFF",
+                            border: "1px solid #C8B48A",
+                            color: "#745622",
+                            padding: "4px 8px",
+                            borderRadius: "7px",
+                            fontSize: "0.7rem",
+                            fontWeight: 800,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "4px",
+                            cursor: procesandoVendidoId === p.pro_id ? "wait" : "pointer",
+                          }}
+                        >
+                          <CheckCircle2 size={11} color="#8F6A2E" />
+                          <span className="btn-texto-responsive">Vendido</span>
+                        </button>
+                      )}
+
                       {canalSeleccionado !== "todos" && (() => {
                         const infoCanalFiltro = CANALES_CATALOGO_OFICIALES.find((c) => c.clave === canalSeleccionado);
                         const canalesProd = p.canales_visibilidad || p.pro_detalle_producto?.canales_visibilidad || CANALES_POR_DEFECTO;
@@ -3029,13 +3150,46 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                         }}
                       >
                         <AlertCircle size={12} color="#8A2E2E" />
-                        <span>⚪ INACTIVO — Oculto al público</span>
+                        <span>
+                          {esProductoEntregaInmediata(p) &&
+                          String(p.pro_detalle_producto?.motivo_baja_inmediata || "").startsWith("VENDIDO")
+                            ? "✅ VENDIDO — Oculto"
+                            : "⚪ INACTIVO — Oculto al público"}
+                        </span>
                       </div>
 
-                      {modoVista === "admin" &&
-                        (Boolean(p.pro_detalle_producto?.es_entrega_inmediata) ||
-                          (p.categoria?.ctg_slug || "").toLowerCase().includes("entrega-inmediata") ||
-                          (p.categoria?.ctg_nombre || "").toLowerCase().includes("entrega inmediata")) && (
+                      {modoVista === "admin" && esProductoEntregaInmediata(p) && (
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                          <button
+                            type="button"
+                            disabled={procesandoVendidoId === p.pro_id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleReactivarEntregaInmediata(p);
+                            }}
+                            title="Volver a activar este arreglo con stock disponible"
+                            aria-label="Reactivar arreglo"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                              padding: "3px 8px",
+                              borderRadius: "6px",
+                              border: "1px solid #CEDDD3",
+                              background: "#F2F6F3",
+                              color: "#2F4737",
+                              fontSize: "0.7rem",
+                              fontWeight: 800,
+                              cursor: procesandoVendidoId === p.pro_id ? "wait" : "pointer",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            <RotateCcw size={11} />
+                            <span>
+                              {procesandoVendidoId === p.pro_id ? "Activando..." : "Reactivar"}
+                            </span>
+                          </button>
+
                           <button
                             type="button"
                             disabled={eliminandoProdId === p.pro_id}
@@ -3043,8 +3197,8 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                               e.stopPropagation();
                               setProductoPendienteEliminar(p);
                             }}
-                            title="Eliminar definitivamente este arreglo de entrega inmediata vendido"
-                            aria-label="Eliminar definitivo"
+                            title="Borrar definitivamente este arreglo vendido del catálogo"
+                            aria-label="Borrar definitivo"
                             style={{
                               display: "inline-flex",
                               alignItems: "center",
@@ -3062,10 +3216,11 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                           >
                             <Trash2 size={11} />
                             <span>
-                              {eliminandoProdId === p.pro_id ? "Eliminando..." : "Eliminar"}
+                              {eliminandoProdId === p.pro_id ? "Borrando..." : "Borrar"}
                             </span>
                           </button>
-                        )}
+                        </div>
+                      )}
                     </div>
                   ) : vigenciaInfo.vigenciaTipo !== "SIEMPRE" ? (
                     <div
@@ -4388,9 +4543,164 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
         onCatalogoActualizado={cargarDatos}
       />
 
+      {productoPendienteVendido && (
+        <div
+          onClick={() => setProductoPendienteVendido(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.58)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+            zIndex: 9998,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: "var(--cf-ffffff, #FFFFFF)",
+              borderRadius: "16px",
+              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+              padding: "20px",
+              maxWidth: "430px",
+              width: "100%",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+              boxShadow: "0 20px 44px rgba(0,0,0,0.22)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+              <strong style={{ fontSize: "0.98rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
+                Marcar como vendido
+              </strong>
+              <button
+                type="button"
+                onClick={() => setProductoPendienteVendido(null)}
+                aria-label="Cerrar"
+                title="Cerrar"
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: "#57524C",
+                  cursor: "pointer",
+                  padding: "4px",
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                padding: "9px 11px",
+                borderRadius: "9px",
+                background: "#F8F7F4",
+                border: "1px solid #E6E2DA",
+                fontSize: "0.82rem",
+                fontWeight: 700,
+                color: "#1F1C19",
+              }}
+            >
+              {productoPendienteVendido.pro_nombre}
+            </div>
+
+            <p style={{ margin: 0, fontSize: "0.8rem", color: "#57524C", lineHeight: 1.45 }}>
+              Elige si deseas <strong>ocultar</strong> este arreglo para volver a activarlo cuando
+              se rehaga idéntico, o <strong>borrarlo</strong> definitivamente del catálogo.
+            </p>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              <button
+                type="button"
+                disabled={procesandoVendidoId === productoPendienteVendido.pro_id}
+                onClick={() => void handleOcultarVendidoEntregaInmediata(productoPendienteVendido)}
+                title="Ocultar del catálogo público conservándolo para reactivarlo después"
+                aria-label="Ocultar"
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: "10px 13px",
+                  borderRadius: "10px",
+                  border: "1px solid #2F4737",
+                  background: "#F2F6F3",
+                  color: "#2F4737",
+                  fontSize: "0.84rem",
+                  fontWeight: 800,
+                  cursor: procesandoVendidoId === productoPendienteVendido.pro_id ? "wait" : "pointer",
+                }}
+              >
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "7px" }}>
+                  <EyeOff size={15} />
+                  <span>
+                    {procesandoVendidoId === productoPendienteVendido.pro_id
+                      ? "Ocultando..."
+                      : "Ocultar"}
+                  </span>
+                </span>
+                <span style={{ fontSize: "0.72rem", fontWeight: 600 }}>Permite reactivar</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={procesandoVendidoId === productoPendienteVendido.pro_id}
+                onClick={() => {
+                  const targetProd = productoPendienteVendido;
+                  setProductoPendienteVendido(null);
+                  setProductoPendienteEliminar(targetProd);
+                }}
+                title="Borrar definitivamente este arreglo del catálogo"
+                aria-label="Borrar"
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: "10px 13px",
+                  borderRadius: "10px",
+                  border: "1px solid #E5CACA",
+                  background: "#FAF2F2",
+                  color: "#8A2E2E",
+                  fontSize: "0.84rem",
+                  fontWeight: 800,
+                  cursor: "pointer",
+                }}
+              >
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "7px" }}>
+                  <Trash2 size={15} />
+                  <span>Borrar</span>
+                </span>
+                <span style={{ fontSize: "0.72rem", fontWeight: 600 }}>Eliminación definitiva</span>
+              </button>
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                onClick={() => setProductoPendienteVendido(null)}
+                style={{
+                  padding: "7px 12px",
+                  borderRadius: "8px",
+                  border: "1px solid #D5CFC4",
+                  background: "#FFFFFF",
+                  color: "#57524C",
+                  fontSize: "0.79rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <ModalConfirmarEliminacion
         abierto={Boolean(productoPendienteEliminar)}
-        titulo="Eliminar arreglo definitivamente"
+        titulo="Borrar arreglo definitivamente"
         descripcion="Se eliminará permanentemente este arreglo vendido del catálogo."
         codigoRegistro={productoPendienteEliminar?.pro_id}
         etiquetaRegistro={productoPendienteEliminar?.pro_nombre}
@@ -4402,15 +4712,21 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
           setEliminandoProdId(p.pro_id);
           setMensajeErrorCanal(null);
           try {
-            const res = await eliminarProductoAction(p.pro_id, negocio);
+            const res = esProductoEntregaInmediata(p)
+              ? await marcarVendidoEntregaInmediataAction({
+                  negocio,
+                  productoId: p.pro_id,
+                  accion: "BORRAR",
+                })
+              : await eliminarProductoAction(p.pro_id, negocio);
             if (res.ok) {
               setProductos((prev) => prev.filter((item) => item.pro_id !== p.pro_id));
               setProductoPendienteEliminar(null);
             } else {
-              setMensajeErrorCanal(res.error || "No se pudo eliminar definitivamente el producto.");
+              setMensajeErrorCanal(res.error || "No se pudo borrar definitivamente el producto.");
             }
           } catch (err) {
-            setMensajeErrorCanal(err instanceof Error ? err.message : "Error al eliminar el producto.");
+            setMensajeErrorCanal(err instanceof Error ? err.message : "Error al borrar el producto.");
           } finally {
             setEliminandoProdId(null);
           }
