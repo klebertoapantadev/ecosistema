@@ -562,16 +562,32 @@ export function detectarPreguntaRepetidaCliente(
 
 /**
  * Extrae nombre de producto y precio desde un caption o cita de foto enviada
+/**
+ * Detecta si un texto corresponde a un mensaje operativo/sistema del chat
+ * (horarios, cobro, confirmación de envío, preguntas) y NUNCA a un nombre de producto.
+ */
+export function esTextoOperativoNoProducto(texto: string | null | undefined): boolean {
+  const s = String(texto ?? "").trim();
+  if (!s) return true;
+  return /no\s+manejamos\s+horarios|rangos?\s+de\s+horarios|a\s+la\s+direcci[oó]n\s+indicada|para\s+agendar\s+su\s+pedido|confirmaci[oó]n\s+de\s+pago|c[oó]mo\s+prefiere\s+realizar|para\s+cu[aá]ndo\s+desea|comp[aá]rtenos\s+la\s+ubicaci[oó]n|pago\s+confirmado|enlace\s+seguro|comprobante\s+de\s+pago|confirmamos\s+su\s+pedido|excelente\s+elecci[oó]n|desea\s+reservar|en\s+cu[aá]l\s+sede|qu[eé]\s+fecha\s+exacta|servicio\s+de\s+entrega\s+es/i.test(
+    s
+  );
+}
+
+/**
+ * Extrae el nombre y precio de un producto desde una caption o mensaje citado
  * (ej. "Corona (L), $70.00.", "Detalle Floral en base de cerámica, $25.00.").
  */
 export function extraerProductoYPrecioDeTexto(
-  texto: string | null | undefined
+  texto: string | null | undefined,
+  opciones?: { permitirSinPrecio?: boolean }
 ): { producto: string; precioProducto: number | null } | null {
   const bruto = String(texto ?? "")
     .replace(/!\s*\[[^\]]*\]\s*\([^)]+\)/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   if (!bruto || bruto.length < 3) return null;
+  if (esTextoOperativoNoProducto(bruto)) return null;
 
   const matchPrecio = bruto.match(/\$\s*(\d+(?:[.,]\d{1,2})?)/);
   const precio = matchPrecio?.[1]
@@ -590,9 +606,9 @@ export function extraerProductoYPrecioDeTexto(
       )
       .replace(/^(?:el arreglo|el modelo|el producto)\s+/i, "")
       .replace(/\s+(?:que mostr[oó]|est[aá] en nuestro cat[aá]logo.*)$/i, "")
-      .replace(/[,:\-–\s]+$/, "")
+      .replace(/^[*_\s]+|[*_,:\-–\s]+$/g, "")
       .trim();
-    if (prod.length >= 3) {
+    if (prod.length >= 3 && !esTextoOperativoNoProducto(prod)) {
       return {
         producto: prod.slice(0, 90),
         precioProducto: precio && Number.isFinite(precio) && precio > 0 ? precio : null,
@@ -600,12 +616,20 @@ export function extraerProductoYPrecioDeTexto(
     }
   }
 
-  // Caso 2: texto corto de caption sin precio (ej. alt/nombre de foto citada)
-  if (bruto.length <= 75 && !/[¿?]/.test(bruto)) {
-    return {
-      producto: bruto.replace(/[.,;:\s]+$/, "").trim(),
-      precioProducto: precio && Number.isFinite(precio) && precio > 0 ? precio : null,
-    };
+  // Caso 2: texto corto de caption de FOTO sin precio (solo si viene explícitamente con imagen)
+  if (
+    opciones?.permitirSinPrecio === true &&
+    bruto.length <= 75 &&
+    !/[¿?¡!]/.test(bruto) &&
+    !/^\*/.test(bruto)
+  ) {
+    const limpioCap = bruto.replace(/^[*_\s]+|[.,;:*_\s]+$/g, "").trim();
+    if (limpioCap.length >= 3 && !esTextoOperativoNoProducto(limpioCap)) {
+      return {
+        producto: limpioCap,
+        precioProducto: precio && Number.isFinite(precio) && precio > 0 ? precio : null,
+      };
+    }
   }
 
   return null;
@@ -1317,37 +1341,22 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
     };
   }
 
-  // Todos los 4 datos clave listos -> confirmar pedido + lugar/fecha/hora y solicitar pago
-  const hoyEc = ahora.toLocaleDateString("sv-SE", { timeZone: "America/Guayaquil" });
-  const fechaEtiqueta = fecha === hoyEc ? "Hoy" : fecha;
-  const horarioEtiqueta = horario.replace(/^[ABC]\)\s*/i, "");
-  const precioProdTxt =
-    typeof d.precioProducto === "number" && d.precioProducto > 0
-      ? ` ($${d.precioProducto.toFixed(2)})`
-      : "";
-  const envioTxt =
-    d.costoEnvio === 0
-      ? "*gratuito*"
-      : typeof d.costoEnvio === "number" && d.costoEnvio > 0
-        ? `*$${Number.isInteger(d.costoEnvio) ? d.costoEnvio : d.costoEnvio.toFixed(2)}*`
-        : "por confirmar";
-  const lugarResumen = (d.sector || d.direccionReferencia || "Ubicación GPS registrada").slice(
-    0,
-    90
-  );
+  // Todos los 4 datos clave listos -> solicitar pago de forma directa sin repetir bloques redundantes
   const totalTxt =
     total > 0 ? `$${Number.isInteger(total) ? total : total.toFixed(2)}` : "el valor acordado";
+  const productoLimpio = esTextoOperativoNoProducto(producto) ? "" : producto;
+  const detalleCobro =
+    productoLimpio && total > 0
+      ? ` (*${productoLimpio}* · *${totalTxt} USD*)`
+      : total > 0
+        ? ` (*${totalTxt} USD*)`
+        : "";
 
   return {
     paso: "CONFIRMAR_Y_PEDIR_PAGO",
     marcarPagoSolicitado: true,
     mensaje:
-      `${prefijo}¡Perfecto! 🌸 Confirmamos su pedido:\n` +
-      `• Producto: *${producto}*${precioProdTxt}\n` +
-      `• Entrega: ${fechaEtiqueta} · ${horarioEtiqueta}\n` +
-      `• Lugar: ${lugarResumen} (envío ${envioTxt})\n` +
-      (total > 0 ? `• Total: *${totalTxt} USD*\n\n` : "\n") +
-      `Para agendar su pedido se requiere la confirmación de pago ( *${totalTxt}* ) 🙏😇 ¿Cómo prefiere realizar el pago?\n` +
+      `${prefijo}Para agendar su pedido${detalleCobro} se requiere la confirmación de pago 🙏😇 ¿Cómo prefiere realizar el pago?\n` +
       `[BOTONES: Vía Transferencia | Tarjeta Crédito]`,
   };
 }
@@ -1677,8 +1686,15 @@ export function autoCompletarDatosVentaDesdeMensajes(
       /^(?:v[ií]a\s+transferencia|tarjeta\s+cr[eé]dito|hoy|deseo\s+reservar|\d{1,2}:\d{2}\s*(?:am|pm)?\s*(?:a|-)\s*\d{1,2}:\d{2}\s*(?:am|pm)?)$/i.test(
         txt.trim()
       );
-    if (m.origen === "CLIENTE" && respA?.texto && !esRespuestaBotonNoProducto) {
-      const prodCitado = extraerProductoYPrecioDeTexto(String(respA.texto));
+    if (
+      m.origen === "CLIENTE" &&
+      respA?.texto &&
+      !esRespuestaBotonNoProducto &&
+      !/^btn_\d+$/i.test(btnReplyId)
+    ) {
+      const prodCitado = extraerProductoYPrecioDeTexto(String(respA.texto), {
+        permitirSinPrecio: Boolean(respA.imagen_url),
+      });
       if (prodCitado) {
         ultimoProductoCitado = prodCitado;
       }
@@ -1793,6 +1809,9 @@ export function autoCompletarDatosVentaDesdeMensajes(
     base.fechaEntrega = ultimaFechaCliente;
   }
 
+  if (base.producto && esTextoOperativoNoProducto(base.producto)) {
+    base.producto = "";
+  }
   if (base.producto) {
     base.producto = base.producto
       .replace(

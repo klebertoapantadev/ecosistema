@@ -1093,7 +1093,18 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     expect(pasoPago?.paso).toBe("CONFIRMAR_Y_PEDIR_PAGO");
     expect(pasoPago?.marcarPagoSolicitado).toBe(true);
     expect(pasoPago?.mensaje).toContain("*$71 USD*");
+    expect(pasoPago?.mensaje).toContain("*Corona (L)*");
+    expect(pasoPago?.mensaje).not.toContain("Confirmamos su pedido:");
+    expect(pasoPago?.mensaje).not.toContain("• Entrega:");
     expect(pasoPago?.mensaje).toContain("[BOTONES: Vía Transferencia | Tarjeta Crédito]");
+
+    // Nunca sobrescribir el nombre del producto con mensajes operativos de horarios o envío
+    expect(
+      extraerProductoYPrecioDeTexto("*😊💐No manejamos horarios fijos, sino rangos de horarios:⏳*")
+    ).toBeNull();
+    expect(
+      extraerProductoYPrecioDeTexto("A la dirección indicada \"Monteolivo\", el costo de envío es de *$1*.")
+    ).toBeNull();
 
     const pasoPostPagoFalta = resolverSiguientePasoFlujoGuiadoChat({
       datosVenta: { producto: "Corona (L)", estadoCobro: "PAGADO" },

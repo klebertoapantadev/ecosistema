@@ -3192,8 +3192,15 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           );
         }
       }
-    } else if (respuestaACitaWa?.texto && rec.conversacionId) {
-      const prodCitado = extraerProductoYPrecioDeTexto(respuestaACitaWa.texto);
+    } else if (
+      respuestaACitaWa?.texto &&
+      rec.conversacionId &&
+      !/^btn_\d+$/i.test(btnReplyIdEntrante) &&
+      (Boolean(respuestaACitaWa.imagen_url) || /\$\s*\d+/.test(respuestaACitaWa.texto))
+    ) {
+      const prodCitado = extraerProductoYPrecioDeTexto(respuestaACitaWa.texto, {
+        permitirSinPrecio: Boolean(respuestaACitaWa.imagen_url),
+      });
       if (prodCitado) {
         datosProductoCitadoWa = {
           producto: prodCitado.producto,
