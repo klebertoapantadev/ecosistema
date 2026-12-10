@@ -1119,6 +1119,43 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     });
     expect(pasoUbic?.paso).toBe("PEDIR_UBICACION");
 
+    // Si el cliente elige Fecha y Horario ANTES de elegir producto, debe pedir Ubicación (NUNCA inventar envío gratuito ni pedir pago)
+    const pasoSinProdTrasFecha = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        clasificacionPedido: "CONDOLENCIAS",
+        fechaEntrega: "2026-12-10",
+      },
+      ahora: new Date("2026-12-10T19:16:00.000Z"), // 14:16 Ecuador
+    });
+    expect(pasoSinProdTrasFecha?.paso).toBe("PEDIR_HORARIO");
+    expect(pasoSinProdTrasFecha?.mensaje).toContain("1:00pm a 5:00pm");
+
+    const pasoSinProdTrasHora = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        clasificacionPedido: "CONDOLENCIAS",
+        fechaEntrega: "2026-12-10",
+        franjaHora: "B) 13:00 - 17:00",
+      },
+      ahora: new Date("2026-12-10T19:18:00.000Z"),
+    });
+    expect(pasoSinProdTrasHora?.paso).toBe("PEDIR_UBICACION");
+    expect(pasoSinProdTrasHora?.mensaje).toContain("servicios exequiales");
+    expect(pasoSinProdTrasHora?.mensaje.toLowerCase()).not.toContain("gratuito");
+    expect(pasoSinProdTrasHora?.mensaje.toLowerCase()).not.toContain("transferencia");
+
+    // Si ya tiene fecha, horario y ubicación pero todavía NO eligió producto -> pide el producto (NO cobrar todavía)
+    const pasoSinProdConUbic = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        clasificacionPedido: "CONDOLENCIAS",
+        fechaEntrega: "2026-12-10",
+        franjaHora: "B) 13:00 - 17:00",
+        sector: "Monteolivo",
+        costoEnvio: 1,
+      },
+    });
+    expect(pasoSinProdConUbic?.paso).toBe("PEDIR_PRODUCTO");
+    expect(pasoSinProdConUbic?.marcarPagoSolicitado).toBeUndefined();
+
     const pasoPago = resolverSiguientePasoFlujoGuiadoChat({
       datosVenta: {
         producto: "Corona (L)",

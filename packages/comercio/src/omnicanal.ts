@@ -1222,13 +1222,14 @@ export function construirReglasHorariosYBotonesParaAria(
   return (
     `[HORARIO Y CORTES TINKAY (Hora Ecuador ${horaTexto}): Tienda 09:00-18:00. Cortes para HOY: Rango A (9:00am a 1:00pm) hasta las 12:00; Rango B (1:00pm a 5:00pm) hasta las 16:00; Rango C (5:00pm a 8:00pm) solo hasta las 17:30. Después de las 17:30 NO recibimos pedidos regulares para HOY (excepción: arreglos de condolencias disponibles para entrega inmediata hasta las 20:00). Requerimos mínimo 2 horas para elaboración y coordinación de entrega (arreglos de entrega inmediata: 1 a 2 horas). ${estadoHoy}]\n` +
     `[MENSAJE SIMPLE DE HORARIOS Y BOTONES: Cuando debas pedir el rango horario, NO des explicaciones largas ni repitas la lista en texto. Responde EXACTAMENTE así de simple:\n*😊💐No manejamos horarios fijos, sino rangos de horarios:⏳*\nseguido únicamente de los botones vigentes (ej. ${botonesHoy}). Si el cliente insiste en un horario específico/fijo, NO confirmes hora fija; indícale brevemente que una asesora revisará si se puede coordinar. NUNCA repitas una pregunta ni envíes el menú de horarios dos veces en el mismo chat.]\n` +
-    `[ENVÍO SIN KILÓMETROS: NUNCA menciones kilómetros ni distancias al cliente (es dato estrictamente interno). Al confirmar envío responde solo: 'A la dirección indicada "<Parroquia/calles/sector>", el servicio de entrega es *gratuito*.' o 'A la dirección indicada "<Parroquia/calles/sector>", el costo de envío es de *$<valor>*.' (tarifa mínima adicional $1).]\n` +
+    `[ENVÍO SIN KILÓMETROS: NUNCA menciones kilómetros ni distancias al cliente (es dato estrictamente interno). PROHIBIDO afirmar que el envío es gratuito o indicar cualquier costo de envío si el cliente AÚN NO ha indicado una dirección, sector o funeraria concreta. Solo cuando ya exista ubicación real confirmada responde: 'A la dirección indicada "<Parroquia/calles/sector>", el servicio de entrega es *gratuito*.' o 'A la dirección indicada "<Parroquia/calles/sector>", el costo de envío es de *$<valor>*.' (tarifa mínima adicional $1).]\n` +
     `[FLUJO DE CIERRE Y PAGO: 1) Para concretar la venta y pedir el pago SOLO necesitas 4 datos: producto elegido, fecha (cuándo), hora/rango y dirección de entrega. En cuanto tengas esos 4 datos, SOLICITA EL PAGO DE INMEDIATO (transferencia o tarjeta) sin pedir nada más antes de cobrar. PROHIBIDO pedir nombre de la persona fallecida, número de sala, quién recibe ni texto de tarjeta ANTES de confirmar el pago. 2) HASTA tener seleccionado el producto y coordinado el lugar, fecha y hora de entrega, NO ofrezcas ningún extra (ni cinta membretada, globos ni chocolates). 3) Si el cliente pregunta si puede incluir una tarjeta o un mensaje, responde EXACTAMENTE así: "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo: https://www.tinkay.net/tarjeta-ejemplo/dedicatoria" (o https://www.tinkay.net/tarjeta-ejemplo/condolencias si es condolencias), SIN pedir todavía datos de entrega ni texto de tarjeta. 4) Si el cliente envía espontáneamente datos de entrega o mensaje de tarjeta sin haberlos pedido, agradécelo brevemente (ya quedan guardados) y continúa hacia el pago.]`
   );
 }
 
 export interface PasoFlujoGuiadoChat {
   paso:
+    | "PEDIR_PRODUCTO"
     | "PEDIR_FECHA"
     | "PEDIR_HORARIO"
     | "PEDIR_UBICACION"
@@ -1457,8 +1458,11 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
     };
   }
 
-  // Flujo pre-pago: requiere producto para avanzar por botones
-  if (!producto) return null;
+  // Flujo pre-pago: avanza deterministamente si existe al menos uno de los 4 datos clave
+  // (incluyendo cuando el cliente elige Fecha u Horario antes de seleccionar un producto)
+  const productoLimpio =
+    producto && !esTextoOperativoNoProducto(producto) ? producto : "";
+  if (!productoLimpio && !fecha && !horario && !ubicacion) return null;
 
   if (!fecha) {
     return {
@@ -1488,10 +1492,17 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
     };
   }
 
+  if (!productoLimpio) {
+    const iconoProd = tipoVenta === "CONDOLENCIAS" ? "🤍" : "🌸";
+    return {
+      paso: "PEDIR_PRODUCTO",
+      mensaje: `${prefijo}¿Cuál de los arreglos desea elegir para agendar su pedido? ${iconoProd}`,
+    };
+  }
+
   // Todos los 4 datos clave listos -> solicitar pago de forma directa sin repetir bloques redundantes
   const totalTxt =
     total > 0 ? `$${Number.isInteger(total) ? total : total.toFixed(2)}` : "el valor acordado";
-  const productoLimpio = esTextoOperativoNoProducto(producto) ? "" : producto;
   const detalleCobro =
     productoLimpio && total > 0
       ? ` (*${productoLimpio}* · *${totalTxt} USD*)`

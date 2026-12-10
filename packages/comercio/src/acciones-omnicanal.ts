@@ -4365,10 +4365,8 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                 ))
           );
 
-          const esUbicacionConProductoActivoWa = Boolean(
-            fraseEnvioReconocidoWa &&
-              datosUbicacionParcialWa &&
-              (datosVentaActualesWa.producto || productoYaIdentificadoWa)
+          const esUbicacionReconocidaFlujoWa = Boolean(
+            fraseEnvioReconocidoWa && datosUbicacionParcialWa
           );
 
           if (
@@ -4376,13 +4374,13 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             esBotonFechaHoyOManana ||
             esBotonHorarioPaso ||
             esCambioProductoCitadoWa ||
-            esUbicacionConProductoActivoWa
+            esUbicacionReconocidaFlujoWa
           ) {
             const prefijoBase = productoSeleccionadoBotonWa
               ? `¡Excelente elección! 🌸 Seleccionó *${productoSeleccionadoBotonWa.producto}*.`
               : esCambioProductoCitadoWa && datosProductoCitadoWa?.producto
                 ? `¡Con gusto! 🌸 Actualizamos su pedido a *${datosProductoCitadoWa.producto}*.`
-                : esUbicacionConProductoActivoWa && fraseEnvioReconocidoWa
+                : esUbicacionReconocidaFlujoWa && fraseEnvioReconocidoWa
                   ? fraseEnvioReconocidoWa
                   : null;
             const prefijoPaso = saludoRetornoWa.debeSaludarRetorno
@@ -4792,7 +4790,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
 
     const reglaLinkTiendaUnicoWa = yaCompartioLinkTiendaWa
       ? `3) YA SE COMPARTIÓ EL LINK DE LA TIENDA ANTES EN ESTE CHAT: NO vuelvas a incluir ningún enlace de tienda (${dominioWebPublico}) ni frases vacías como "Le comparto más opciones:".`
-      : `3) SOLO POR ÚNICA VEZ EN ESTE CHAT (después de mostrar opciones), cierra en un párrafo separado ÚNICAMENTE con este texto exacto: "Le comparto nuestro catálogo web en el enlace 🔗👉🏼 ${dominioWebPublico}/?buscar=<filtros_separados_por_+>${sufijoWref ? `&wref=${encodeURIComponent(wrefActual || "")}` : ""}" (ej. ?buscar=girasoles+aniversario, ?buscar=rosas+rojas, ?buscar=condolencias). NO agregues ninguna pregunta ni texto adicional debajo del enlace porque el cierre "Quedo pendiente a cualquier consulta." se envía en un mensaje separado.`;
+      : `3) SOLO POR ÚNICA VEZ EN ESTE CHAT (después de mostrar opciones), cierra en un párrafo separado ÚNICAMENTE con este texto exacto: "Le comparto nuestro catálogo web en el enlace 🔗👉🏼 ${dominioWebPublico}/?buscar=<filtros_separados_por_+>${sufijoWref ? `&wref=${encodeURIComponent(wrefActual || "")}` : ""}" (ej. ?buscar=girasoles+aniversario, ?buscar=rosas+rojas, ?buscar=condolencias). NO agregues ninguna pregunta, NO agregues "¿Para cuándo desea realizar su pedido?" ni botones [Hoy | Deseo Reservar] debajo del enlace porque el cierre "Quedo pendiente a cualquier consulta." se envía en un mensaje separado.`;
 
     const bloqueProductosCatalogoWa = permitirCatalogoOpcionesWa
       ? `[FORMATO OBLIGATORIO AL MOSTRAR OPCIONES DE PRODUCTOS EN WHATSAPP: 1) Escribe primero una breve línea introductoria (ej. "Le muestro algunas opciones con girasoles que tenemos disponibles:"). 2) Muestra NUNCA MÁS DE 3 PRODUCTOS, SIN numerar ("1.", "2.", "3.") y SIN incluir URL individual por cada producto (PROHIBIDO poner links /producto/... en cada opción). Para cada producto escribe exactamente ![Nombre](url_foto) seguido en la siguiente línea de su texto descriptivo breve y precio únicamente (ej. "Bouquet de Girasoles con flores blancas y follaje natural, $25.00."). NO menciones "con entrega incluida" ni "entrega a domicilio" en las opciones de productos (solo indica "entrega en 1 a 2 horas" si es un Arreglo Listo de entrega inmediata). ${reglaLinkTiendaUnicoWa}]` +
@@ -4875,6 +4873,41 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           )}\nINSTRUCCIÓN ESTRICTA: Si la Ubicación/Funeraria y el costo de envío ya figuran arriba, NUNCA vuelvas a pedir la dirección ni el enlace de ubicación ni vuelvas a cotizar envío. Solicita ÚNICAMENTE los datos que todavía falten.]`
         : "";
 
+    const tieneProductoConfWa = Boolean(
+      (datosVentaActualesWa.producto || productoYaIdentificadoWa || "").trim()
+    );
+    const tieneUbicacionConfWa = Boolean(
+      (
+        datosVentaActualesWa.direccionReferencia ||
+        datosVentaActualesWa.sector ||
+        datosVentaActualesWa.ubicacionUrl ||
+        ""
+      ).trim()
+    );
+    const lineasDatosFaltantesWa: string[] = [];
+    if (!tieneProductoConfWa) {
+      lineasDatosFaltantesWa.push(
+        "- Producto / arreglo: AÚN NO SELECCIONADO (PROHIBIDO pedir pago o confirmar pedido sin producto elegido)."
+      );
+    }
+    if (!datosVentaActualesWa.fechaEntrega) {
+      lineasDatosFaltantesWa.push("- Fecha de entrega: AÚN NO DEFINIDA.");
+    }
+    if (!datosVentaActualesWa.franjaHora) {
+      lineasDatosFaltantesWa.push("- Rango horario: AÚN NO DEFINIDO.");
+    }
+    if (!tieneUbicacionConfWa) {
+      lineasDatosFaltantesWa.push(
+        "- Ubicación / funeraria de entrega: AÚN NO ENTREGADA POR EL CLIENTE (PROHIBIDO decir que el envío es gratuito o indicar tarifa de envío; PROHIBIDO pedir pago hasta recibir la dirección, sector o funeraria real)."
+      );
+    }
+    const bloqueDatosFaltantesWa =
+      lineasDatosFaltantesWa.length > 0
+        ? `\n[DATOS FALTANTES OBLIGATORIOS ANTES DE COTIZAR ENVÍO O COBRAR:\n${lineasDatosFaltantesWa.join(
+            "\n"
+          )}]`
+        : "";
+
     const bloqueTipoVentaWa = `\n${construirBloqueReglasTipoVentaParaAria({
       tipoVenta: tipoVentaActualWa,
       estadoCobro: datosVentaActualesWa.estadoCobro,
@@ -4883,7 +4916,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     })}`;
 
     const promptCompleto =
-      `${encabezadoUsuario}${bloqueSaludoInicial}${bloqueTipoVentaWa}${bloqueReanudacionIaWa}${bloqueCitaActualWa}${bloqueDatosConfirmadosWa}${bloqueMemoriaVisualWa}${bloqueHorarioEspecificoWa}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
+      `${encabezadoUsuario}${bloqueSaludoInicial}${bloqueTipoVentaWa}${bloqueReanudacionIaWa}${bloqueCitaActualWa}${bloqueDatosConfirmadosWa}${bloqueDatosFaltantesWa}${bloqueMemoriaVisualWa}${bloqueHorarioEspecificoWa}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
       `${reglasHorarioBotonesWa}\n` +
       bloqueProductosCatalogoWa +
       bloqueCotizacionGps;

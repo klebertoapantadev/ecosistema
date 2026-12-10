@@ -118,7 +118,9 @@ import {
   autoCompletarDatosVentaDesdeMensajes,
   calcularFechaRecordatorioRapido,
   calcularMetricasOmnicanal,
+  calcularProgresoDatosVenta,
   calcularTotalDatosVenta,
+  clasificarTipoVentaOmnicanal,
   construirResumenEstadoChatParaReanudacion,
   emparejarComprasConConversacion,
   evaluarRequiereAtencionHumanaConversacion,
@@ -3850,9 +3852,19 @@ export function ConsolaVentasOmnicanal({
   const handleCopiarChatJson = useCallback(async () => {
     if (!conversacionActiva || typeof window === "undefined") return;
     const fechaIso = new Date().toISOString();
+    const datosPedidoCompletos = autoCompletarDatosVentaDesdeMensajes(
+      conversacionActiva.datosVenta,
+      mensajesActivos
+    );
+    const progresoPedido = calcularProgresoDatosVenta(datosPedidoCompletos);
+    const tipoPedidoClasificado = clasificarTipoVentaOmnicanal({
+      datosVenta: datosPedidoCompletos,
+      mensajes: mensajesActivos,
+    });
+    const totalPedidoUsd = calcularTotalDatosVenta(datosPedidoCompletos);
 
     const payload = {
-      version: "1.0",
+      version: "1.1",
       exportadoEn: fechaIso,
       negocio: negNorm,
       conversacion: {
@@ -3869,8 +3881,65 @@ export function ConsolaVentasOmnicanal({
         ultimoMensajeEn: conversacionActiva.ultimoMensajeEn,
         etiquetasIds: conversacionActiva.etiquetasIds ?? [],
         fichaCliente: conversacionActiva.fichaCliente ?? null,
-        datosVenta: conversacionActiva.datosVenta ?? null,
+        datosVenta: datosPedidoCompletos,
         cierre: conversacionActiva.cierre ?? null,
+      },
+      datosPedido: {
+        tipoPedido: tipoPedidoClasificado,
+        progreso: progresoPedido,
+        pedido: {
+          codigoPedido: datosPedidoCompletos.codigoPedido ?? null,
+          nombreCliente: datosPedidoCompletos.nombreCliente ?? null,
+          producto: datosPedidoCompletos.producto ?? null,
+          preferenciasDetalle: datosPedidoCompletos.preferenciasDetalle ?? null,
+          precioProducto: datosPedidoCompletos.precioProducto ?? null,
+          costoEnvio: datosPedidoCompletos.costoEnvio ?? null,
+          extras: datosPedidoCompletos.extras ?? null,
+          precioExtras: datosPedidoCompletos.precioExtras ?? null,
+          totalManual: datosPedidoCompletos.totalManual ?? null,
+          totalUsd: totalPedidoUsd,
+          estadoCobro: datosPedidoCompletos.estadoCobro ?? "COTIZANDO",
+          pagoSolicitadoEn: datosPedidoCompletos.pagoSolicitadoEn ?? null,
+          pagoConfirmadoEn: datosPedidoCompletos.pagoConfirmadoEn ?? null,
+          pagoMetodoConfirmado: datosPedidoCompletos.pagoMetodoConfirmado ?? null,
+        },
+        entrega: {
+          fechaEntrega: datosPedidoCompletos.fechaEntrega ?? null,
+          franjaHora: datosPedidoCompletos.franjaHora ?? null,
+          horaExacta: datosPedidoCompletos.horaExacta ?? null,
+          sector: datosPedidoCompletos.sector ?? null,
+          direccionReferencia: datosPedidoCompletos.direccionReferencia ?? null,
+          ubicacionUrl: datosPedidoCompletos.ubicacionUrl ?? null,
+          distanciaVialKm: datosPedidoCompletos.distanciaVialKm ?? null,
+          salaServicio: datosPedidoCompletos.salaServicio ?? null,
+          quienRecibe: datosPedidoCompletos.quienRecibe ?? null,
+        },
+        tarjeta: {
+          dedicatoriaTarjeta: datosPedidoCompletos.dedicatoriaTarjeta ?? null,
+          firmaTarjeta: datosPedidoCompletos.firmaTarjeta ?? null,
+          urlTarjetaVirtual: datosPedidoCompletos.urlTarjetaVirtual ?? null,
+        },
+        alertas: {
+          alertaAtencionHumana: Boolean(datosPedidoCompletos.alertaAtencionHumana),
+          alertaAtencionHumanaTipo: datosPedidoCompletos.alertaAtencionHumanaTipo ?? null,
+          alertaAtencionHumanaMotivo: datosPedidoCompletos.alertaAtencionHumanaMotivo ?? null,
+          alertaRevisionHumanaKm: Boolean(datosPedidoCompletos.alertaRevisionHumanaKm),
+          alertaRevisionHumanaMotivo: datosPedidoCompletos.alertaRevisionHumanaMotivo ?? null,
+        },
+        pedidosWebVinculados: comprasDeConversacionActiva.map((p) => ({
+          id: p.id,
+          codigoOrden: p.codigoOrden,
+          estado: p.estado,
+          metodoPago: p.metodoPago,
+          clasificacionPedido: p.clasificacionPedido ?? null,
+          subtotal: p.subtotal,
+          costoEnvio: p.costoEnvio,
+          total: p.total,
+          creadoEn: p.creadoEn,
+          destinatario: p.logistica?.destinatarioNombre || null,
+          direccion: p.logistica?.direccion || null,
+          exequiales: p.exequiales ?? null,
+        })),
       },
       participacion: participacionChatActiva,
       totalMensajes: mensajesActivos.length,
@@ -3917,12 +3986,18 @@ export function ConsolaVentasOmnicanal({
       setJsonCopiadoReciente(true);
       window.setTimeout(() => setJsonCopiadoReciente(false), 2000);
       setMensajeInfo(
-        `📋 Chat copiado en formato JSON al portapapeles (${mensajesActivos.length} mensajes).`
+        `📋 Chat y datos del pedido copiados en JSON (${mensajesActivos.length} mensajes).`
       );
     } else {
       setErrorMsg("No se pudo copiar el JSON al portapapeles en este navegador.");
     }
-  }, [conversacionActiva, mensajesActivos, negNorm, participacionChatActiva]);
+  }, [
+    comprasDeConversacionActiva,
+    conversacionActiva,
+    mensajesActivos,
+    negNorm,
+    participacionChatActiva,
+  ]);
 
   const handleIniciarSeguimiento = async (entrada: {
     nombre: string;
