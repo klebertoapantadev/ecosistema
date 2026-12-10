@@ -3195,6 +3195,45 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     } else if (
       respuestaACitaWa?.texto &&
       rec.conversacionId &&
+      /^(?:👆\s*)?comprar\s+\$\s*(\d+(?:[.,]\d{1,2})?)/i.test(
+        String(rec.caption || contenidoCliente || "").trim()
+      )
+    ) {
+      // Botón "👆Comprar $XX" enviado desde la ficha de "Más información" (llega como btn_1 citando la ficha)
+      const txtBtnComprar = String(rec.caption || contenidoCliente || "").trim();
+      const matchPrecioBtn = txtBtnComprar.match(/\$\s*(\d+(?:[.,]\d{1,2})?)/);
+      const precioFallbackBtn = matchPrecioBtn?.[1]
+        ? Number(matchPrecioBtn[1].replace(",", "."))
+        : 0;
+      const prodDesdeFicha = extraerProductoYPrecioDeTexto(respuestaACitaWa.texto, {
+        permitirSinPrecio: true,
+      });
+      if (prodDesdeFicha?.producto) {
+        const precioFinalBtn =
+          prodDesdeFicha.precioProducto && prodDesdeFicha.precioProducto > 0
+            ? prodDesdeFicha.precioProducto
+            : Number.isFinite(precioFallbackBtn) && precioFallbackBtn > 0
+              ? precioFallbackBtn
+              : 0;
+        productoSeleccionadoBotonWa = {
+          producto: prodDesdeFicha.producto.slice(0, 140),
+          precioProducto: precioFinalBtn,
+        };
+        datosProductoCitadoWa = {
+          producto: productoSeleccionadoBotonWa.producto,
+          ...(precioFinalBtn > 0 ? { precioProducto: precioFinalBtn } : {}),
+        };
+        await ejecutarRpcSeguro(
+          esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+            p_token: entrada.token,
+            p_conversacion_id: rec.conversacionId,
+            p_parcial: datosProductoCitadoWa,
+          })
+        );
+      }
+    } else if (
+      respuestaACitaWa?.texto &&
+      rec.conversacionId &&
       !/^btn_\d+$/i.test(btnReplyIdEntrante) &&
       (Boolean(respuestaACitaWa.imagen_url) || /\$\s*\d+/.test(respuestaACitaWa.texto))
     ) {
@@ -3937,14 +3976,21 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               }
             }
 
-            const nombreMostrar = infoProd?.ok
-              ? infoProd.varianteNombre &&
-                !String(infoProd.nombre || "")
-                  .toLowerCase()
-                  .includes(String(infoProd.varianteNombre || "").toLowerCase())
-                ? `${String(infoProd.nombre)} (${String(infoProd.varianteNombre)})`
-                : String(infoProd.nombre)
+            const nombreBaseInfo = infoProd?.ok
+              ? String(infoProd.nombre || "").trim()
               : infoProductoSolicitadaBotonWa.producto;
+            const varianteLimpiaInfo = infoProd?.ok
+              ? String(infoProd.varianteNombre || "")
+                  .replace(/\s*\(\s*tarifa\s+est[aá]ndar\s*\)/gi, "")
+                  .replace(/\s*\(\s*est[aá]ndar\s*\)/gi, "")
+                  .trim()
+              : "";
+            const nombreMostrar =
+              varianteLimpiaInfo &&
+              !nombreBaseInfo.toLowerCase().includes(varianteLimpiaInfo.toLowerCase()) &&
+              !varianteLimpiaInfo.toLowerCase().includes(nombreBaseInfo.toLowerCase())
+                ? `${nombreBaseInfo} (${varianteLimpiaInfo})`
+                : nombreBaseInfo;
             const precioMostrar =
               infoProd?.ok && Number(infoProd.precio) > 0
                 ? Number(infoProd.precio)

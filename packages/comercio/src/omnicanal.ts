@@ -594,20 +594,27 @@ export function extraerProductoYPrecioDeTexto(
     ? Math.round(Number(matchPrecio[1].replace(",", ".")) * 100) / 100
     : null;
 
-  // Caso 1: formato "Nombre Producto, $70.00" o "Nombre Producto - $70.00"
+  // Caso 1: formato "Nombre Producto, $70.00", "Nombre Producto - $70.00" o "🌸 *Nombre Producto* — *$25* ..."
   const matchAntesPrecio = bruto.match(
-    /^([^$\n.!?]{3,90}?)(?:\s*[,–\-:]\s*|\s+(?:a|por|en|desde)\s+)\$\s*\d+/i
+    /^([^$\n.!?]{3,140}?)(?:\s*[,–—\-:]\s*|\s+(?:a|por|en|desde)\s+)[*_]*\$\s*\d+/i
   );
   if (matchAntesPrecio?.[1]) {
-    const prod = matchAntesPrecio[1]
+    let prod = matchAntesPrecio[1]
+      .replace(/^[\p{Extended_Pictographic}\uFE0F\u200D•\-*_\s]+/gu, "")
       .replace(
         /^(?:muy\s+bien[,!.\s]+|excelente[,!.\s]+|perfecto[,!.\s]+|genial[,!.\s]+)?(?:ha\s+seleccionado|has\s+seleccionado|seleccion[oó]|eligi[oó]|confirmamos|le\s+confirmo\s+que)\s+(?:el|la|un|una)?\s*/i,
         ""
       )
       .replace(/^(?:el arreglo|el modelo|el producto)\s+/i, "")
+      .replace(/\s*\(\s*tarifa\s+est[aá]ndar\s*\)/gi, "")
       .replace(/\s+(?:que mostr[oó]|est[aá] en nuestro cat[aá]logo.*)$/i, "")
-      .replace(/^[*_\s]+|[*_,:\-–\s]+$/g, "")
+      .replace(/^[*_\s]+|[*_,:\-–—\s]+$/g, "")
       .trim();
+    // Si quedó duplicado tipo "Bouquet de Girasoles (Bouquet de Girasoles)" -> simplificar
+    const dupMatch = prod.match(/^(.+?)\s*\(\s*\1\s*\)$/i);
+    if (dupMatch?.[1]) {
+      prod = dupMatch[1].trim();
+    }
     if (prod.length >= 3 && !esTextoOperativoNoProducto(prod)) {
       return {
         producto: prod.slice(0, 90),
@@ -1686,7 +1693,24 @@ export function autoCompletarDatosVentaDesdeMensajes(
       /^(?:v[ií]a\s+transferencia|tarjeta\s+cr[eé]dito|hoy|deseo\s+reservar|\d{1,2}:\d{2}\s*(?:am|pm)?\s*(?:a|-)\s*\d{1,2}:\d{2}\s*(?:am|pm)?)$/i.test(
         txt.trim()
       );
-    if (
+    const matchBtnComprarTxt =
+      m.origen === "CLIENTE"
+        ? txt.trim().match(/^(?:👆\s*)?comprar\s+\$\s*(\d+(?:[.,]\d{1,2})?)/i)
+        : null;
+    if (matchBtnComprarTxt && respA?.texto) {
+      const prodDesdeInfo = extraerProductoYPrecioDeTexto(String(respA.texto), {
+        permitirSinPrecio: true,
+      });
+      const precioBtnTxt = Number(String(matchBtnComprarTxt[1] || "").replace(",", "."));
+      if (prodDesdeInfo?.producto) {
+        ultimoProductoBoton = {
+          producto: prodDesdeInfo.producto,
+          precioProducto:
+            prodDesdeInfo.precioProducto ??
+            (Number.isFinite(precioBtnTxt) && precioBtnTxt > 0 ? precioBtnTxt : null),
+        };
+      }
+    } else if (
       m.origen === "CLIENTE" &&
       respA?.texto &&
       !esRespuestaBotonNoProducto &&

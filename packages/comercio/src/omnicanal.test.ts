@@ -1139,6 +1139,16 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
       extraerProductoYPrecioDeTexto("A la dirección indicada \"Monteolivo\", el costo de envío es de *$1*.")
     ).toBeNull();
 
+    // Extraer producto y precio al pulsar "👆Comprar $25" sobre ficha de "Más información"
+    expect(
+      extraerProductoYPrecioDeTexto(
+        "🌸 *Bouquet de Girasoles (Bouquet de Girasoles (Tarifa Estándar))* — *$25* Regala luz, alegría y distinción..."
+      )
+    ).toEqual({
+      producto: "Bouquet de Girasoles",
+      precioProducto: 25,
+    });
+
     const pasoPostPagoFalta = resolverSiguientePasoFlujoGuiadoChat({
       datosVenta: { producto: "Corona (L)", estadoCobro: "PAGADO" },
     });
