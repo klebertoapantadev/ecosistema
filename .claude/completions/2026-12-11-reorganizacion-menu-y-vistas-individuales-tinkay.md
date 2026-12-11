@@ -25,3 +25,6 @@
    - `apps/tinkay-web/app/panel/usuarios/PanelUsuariosTinkay.tsx`: `Equipo` | `Invitar`.
 5. **Reorganización del menú lateral e inicio (`apps/tinkay-web/app/panel/layout.tsx`, `page.tsx`, páginas de config y operación):**
    - Barra lateral agrupada en: `Operación Diaria`, `Ventas y Clientes`, `Exequiales IESS`, `Catálogo y Finanzas`, y `Configuración` (con acceso directo por sub-vista).
+6. **Buscador en menú lateral y gestión individual de aliases en ubicaciones frecuentes:**
+   - `NavegacionPanelLateral.tsx`: barra de búsqueda en vivo (con limpieza rápida, `Escape`, `Enter` directo al primer resultado y filtrado de secciones y sub-vistas).
+   - `EditorUbicacionesFrecuentes.tsx`: reemplazo del campo separado por comas por gestor individual de aliases en chips (`Agregar`, quitar `×` uno a uno, y `+ Alias` directo sobre cada tarjeta).

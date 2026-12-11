@@ -64,7 +64,7 @@ interface BorradorUbicacion {
   tipo: TipoUbicacionFrecuente;
   etiquetaBoton: string;
   grupoMarca: string;
-  aliasesTexto: string;
+  aliases: string[];
   direccion: string;
   sector: string;
   urlMaps: string;
@@ -74,6 +74,32 @@ interface BorradorUbicacion {
   activo: boolean;
 }
 
+function normalizarClaveAlias(texto: string): string {
+  return texto
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+function agregarAliasesUnicos(actuales: string[], entrada: string): string[] {
+  const nuevosRaw = entrada
+    .split(/[,;\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (nuevosRaw.length === 0) return actuales;
+
+  const resultado = [...actuales];
+  const existentesNorm = new Set(actuales.map(normalizarClaveAlias));
+  for (const al of nuevosRaw) {
+    const clave = normalizarClaveAlias(al);
+    if (!clave || existentesNorm.has(clave)) continue;
+    existentesNorm.add(clave);
+    resultado.push(al);
+  }
+  return resultado;
+}
+
 function crearBorradorVacio(): BorradorUbicacion {
   return {
     id: `ubi-${Date.now()}`,
@@ -81,7 +107,7 @@ function crearBorradorVacio(): BorradorUbicacion {
     tipo: "FUNERARIA",
     etiquetaBoton: "",
     grupoMarca: "",
-    aliasesTexto: "",
+    aliases: [],
     direccion: "",
     sector: "",
     urlMaps: "",
@@ -99,7 +125,7 @@ function ubicacionABorrador(u: UbicacionFrecuenteLogistica): BorradorUbicacion {
     tipo: u.tipo,
     etiquetaBoton: u.etiquetaBoton ?? "",
     grupoMarca: u.grupoMarca ?? "",
-    aliasesTexto: u.aliases.join(", "),
+    aliases: [...u.aliases],
     direccion: u.direccion,
     sector: u.sector,
     urlMaps: u.urlMaps,
@@ -124,6 +150,9 @@ export function EditorUbicacionesFrecuentes({
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [mostrarForm, setMostrarForm] = useState(false);
   const [borrador, setBorrador] = useState<BorradorUbicacion>(crearBorradorVacio);
+  const [nuevoAliasBorrador, setNuevoAliasBorrador] = useState("");
+  const [aliasInlineId, setAliasInlineId] = useState<string | null>(null);
+  const [aliasInlineTexto, setAliasInlineTexto] = useState("");
   const [resolviendoLink, setResolviendoLink] = useState(false);
   const [errorForm, setErrorForm] = useState<string | null>(null);
 
@@ -147,6 +176,7 @@ export function EditorUbicacionesFrecuentes({
   function abrirNuevo() {
     setEditandoId(null);
     setBorrador(crearBorradorVacio());
+    setNuevoAliasBorrador("");
     setErrorForm(null);
     setMostrarForm(true);
   }
@@ -154,8 +184,44 @@ export function EditorUbicacionesFrecuentes({
   function abrirEdicion(u: UbicacionFrecuenteLogistica) {
     setEditandoId(u.id);
     setBorrador(ubicacionABorrador(u));
+    setNuevoAliasBorrador("");
     setErrorForm(null);
     setMostrarForm(true);
+  }
+
+  function agregarAliasABorrador() {
+    if (!nuevoAliasBorrador.trim()) return;
+    setBorrador((prev) => ({
+      ...prev,
+      aliases: agregarAliasesUnicos(prev.aliases, nuevoAliasBorrador),
+    }));
+    setNuevoAliasBorrador("");
+  }
+
+  function quitarAliasDeBorrador(idx: number) {
+    setBorrador((prev) => ({
+      ...prev,
+      aliases: prev.aliases.filter((_, i) => i !== idx),
+    }));
+  }
+
+  function agregarAliasAUbicacion(id: string, texto: string) {
+    if (!texto.trim()) return;
+    onChange(
+      ubicaciones.map((u) =>
+        u.id === id ? { ...u, aliases: agregarAliasesUnicos(u.aliases, texto) } : u
+      )
+    );
+    setAliasInlineTexto("");
+    setAliasInlineId(null);
+  }
+
+  function quitarAliasDeUbicacion(id: string, idx: number) {
+    onChange(
+      ubicaciones.map((u) =>
+        u.id === id ? { ...u, aliases: u.aliases.filter((_, i) => i !== idx) } : u
+      )
+    );
   }
 
   async function resolverLinkBorrador() {
@@ -202,10 +268,7 @@ export function EditorUbicacionesFrecuentes({
       return;
     }
 
-    const aliases = borrador.aliasesTexto
-      .split(/[,;\n]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const aliases = agregarAliasesUnicos(borrador.aliases, nuevoAliasBorrador);
 
     const tarifaLimpia = borrador.tarifaEnvioUsd.trim();
     const tarifaNum =
@@ -238,6 +301,7 @@ export function EditorUbicacionesFrecuentes({
     }
     setMostrarForm(false);
     setEditandoId(null);
+    setNuevoAliasBorrador("");
     setErrorForm(null);
   }
 
@@ -530,24 +594,108 @@ export function EditorUbicacionesFrecuentes({
 
           <div
             style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
-              gap: "8px",
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "10px",
+              alignItems: "flex-start",
             }}
           >
-            <div style={{ gridColumn: "span 2" }}>
+            <div style={{ flex: "2 1 280px", minWidth: 0, display: "flex", flexDirection: "column", gap: "6px" }}>
               <label style={estiloLabel}>
-                Aliases / Abreviaturas separadas por coma (como lo escriben los clientes)
+                Aliases / Abreviaturas ({borrador.aliases.length}) — agrega o quita uno por uno
               </label>
-              <input
-                type="text"
-                value={borrador.aliasesTexto}
-                onChange={(e) => setBorrador((p) => ({ ...p, aliasesTexto: e.target.value }))}
-                placeholder="Ej: SFN 18 de septiembre, Funeraria Nacional 18 de septiembre, SFN Matriz"
-                style={estiloInput}
-              />
+
+              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                <input
+                  type="text"
+                  value={nuevoAliasBorrador}
+                  onChange={(e) => setNuevoAliasBorrador(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      agregarAliasABorrador();
+                    }
+                  }}
+                  placeholder="Ej: Casa Girón Norte (pulsa Enter o Agregar)"
+                  aria-label="Nuevo alias"
+                  style={{ ...estiloInput, flex: "1 1 200px" }}
+                />
+                <button
+                  type="button"
+                  onClick={agregarAliasABorrador}
+                  disabled={!nuevoAliasBorrador.trim()}
+                  title="Agregar alias a esta ubicación"
+                  aria-label="Agregar alias"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    padding: "7px 12px",
+                    borderRadius: "8px",
+                    border: "1px solid #2F4737",
+                    background: "#2F4737",
+                    color: "#FFFFFF",
+                    fontSize: "0.76rem",
+                    fontWeight: 700,
+                    cursor: nuevoAliasBorrador.trim() ? "pointer" : "not-allowed",
+                    opacity: nuevoAliasBorrador.trim() ? 1 : 0.5,
+                  }}
+                >
+                  <Plus size={13} />
+                  <span>Agregar</span>
+                </button>
+              </div>
+
+              {borrador.aliases.length === 0 ? (
+                <span style={{ fontSize: "0.72rem", color: "#847D74" }}>
+                  Sin aliases aún. Agrega cómo suelen escribir este lugar (ej. SFN 18 de septiembre).
+                </span>
+              ) : (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "5px", paddingTop: "2px" }}>
+                  {borrador.aliases.map((al, idx) => (
+                    <span
+                      key={`${al}-${idx}`}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        padding: "3px 6px 3px 9px",
+                        borderRadius: "999px",
+                        background: "#FFFFFF",
+                        border: "1px solid #D5CFC4",
+                        color: "#1F1C19",
+                        fontSize: "0.73rem",
+                        fontWeight: 600,
+                      }}
+                    >
+                      <span>{al}</span>
+                      <button
+                        type="button"
+                        onClick={() => quitarAliasDeBorrador(idx)}
+                        title={`Quitar alias ${al}`}
+                        aria-label={`Quitar alias ${al}`}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          width: "16px",
+                          height: "16px",
+                          borderRadius: "999px",
+                          border: "none",
+                          background: "#FAF2F2",
+                          color: "#8A2E2E",
+                          cursor: "pointer",
+                          padding: 0,
+                        }}
+                      >
+                        <X size={11} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
-            <div>
+            <div style={{ flex: "1 1 180px", minWidth: 0 }}>
               <label style={estiloLabel}>Etiqueta botón WA (máx 20 car.)</label>
               <input
                 type="text"
@@ -681,11 +829,8 @@ export function EditorUbicacionesFrecuentes({
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))",
-          gap: "8px",
-          maxHeight: "380px",
-          overflowY: "auto",
-          paddingRight: "2px",
+          gridTemplateColumns: "repeat(auto-fill, minmax(310px, 1fr))",
+          gap: "10px",
         }}
       >
         {filtradas.map((u) => (
@@ -724,30 +869,121 @@ export function EditorUbicacionesFrecuentes({
               </span>
             </div>
 
-            {u.aliases.length > 0 && (
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
-                {u.aliases.slice(0, 5).map((al) => (
+            <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", alignItems: "center" }}>
+                {u.aliases.map((al, idx) => (
                   <span
-                    key={al}
+                    key={`${al}-${idx}`}
                     style={{
-                      fontSize: "0.64rem",
-                      padding: "1px 6px",
-                      borderRadius: "6px",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "4px",
+                      fontSize: "0.66rem",
+                      padding: "2px 5px 2px 7px",
+                      borderRadius: "999px",
                       background: "#FFFFFF",
                       border: "1px solid #E2DDD4",
                       color: "#3A3530",
                     }}
                   >
-                    {al}
+                    <span>{al}</span>
+                    <button
+                      type="button"
+                      onClick={() => quitarAliasDeUbicacion(u.id, idx)}
+                      title={`Quitar alias ${al}`}
+                      aria-label={`Quitar alias ${al}`}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        width: "14px",
+                        height: "14px",
+                        borderRadius: "999px",
+                        border: "none",
+                        background: "#F4F2EE",
+                        color: "#8A2E2E",
+                        cursor: "pointer",
+                        padding: 0,
+                      }}
+                    >
+                      <X size={9} />
+                    </button>
                   </span>
                 ))}
-                {u.aliases.length > 5 && (
-                  <span style={{ fontSize: "0.64rem", color: "#6E6861" }}>
-                    +{u.aliases.length - 5} más
-                  </span>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (aliasInlineId === u.id) {
+                      setAliasInlineId(null);
+                      setAliasInlineTexto("");
+                    } else {
+                      setAliasInlineId(u.id);
+                      setAliasInlineTexto("");
+                    }
+                  }}
+                  title="Agregar un alias nuevo a este lugar"
+                  aria-label="Agregar alias"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "3px",
+                    padding: "2px 7px",
+                    borderRadius: "999px",
+                    border: "1px dashed #9CB8A6",
+                    background: "#F2F6F3",
+                    color: "#2F4737",
+                    fontSize: "0.66rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  <Plus size={10} />
+                  <span>Alias</span>
+                </button>
               </div>
-            )}
+
+              {aliasInlineId === u.id && (
+                <div style={{ display: "flex", gap: "5px", alignItems: "center" }}>
+                  <input
+                    type="text"
+                    value={aliasInlineTexto}
+                    onChange={(e) => setAliasInlineTexto(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        agregarAliasAUbicacion(u.id, aliasInlineTexto);
+                      } else if (e.key === "Escape") {
+                        setAliasInlineId(null);
+                        setAliasInlineTexto("");
+                      }
+                    }}
+                    placeholder="Nuevo alias…"
+                    aria-label={`Nuevo alias para ${u.nombre}`}
+                    style={{ ...estiloInput, padding: "4px 8px", fontSize: "0.73rem", flex: 1 }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => agregarAliasAUbicacion(u.id, aliasInlineTexto)}
+                    disabled={!aliasInlineTexto.trim()}
+                    title="Agregar alias"
+                    aria-label="Agregar"
+                    style={{
+                      padding: "4px 9px",
+                      borderRadius: "6px",
+                      border: "none",
+                      background: "#2F4737",
+                      color: "#FFFFFF",
+                      fontSize: "0.7rem",
+                      fontWeight: 700,
+                      cursor: aliasInlineTexto.trim() ? "pointer" : "not-allowed",
+                      opacity: aliasInlineTexto.trim() ? 1 : 0.5,
+                    }}
+                  >
+                    Añadir
+                  </button>
+                </div>
+              )}
+            </div>
 
             {/* Valor de envío editable directamente en la tarjeta */}
             <div

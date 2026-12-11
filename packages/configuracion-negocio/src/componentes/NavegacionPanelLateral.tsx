@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   BarChart3,
   Bot,
@@ -23,6 +23,7 @@ import {
   MessageSquare,
   MessagesSquare,
   Receipt,
+  Search,
   Send,
   Settings,
   ShoppingBag,
@@ -30,6 +31,7 @@ import {
   UserCircle,
   Users,
   MessageSquareHeart,
+  X,
   Zap,
   type LucideIcon,
 } from "lucide-react";
@@ -104,10 +106,20 @@ const MAPA_ICONOS: Record<IconoNavegacionPanel, LucideIcon> = {
   cuenta: UserCircle,
 };
 
+function normalizarBusquedaMenu(texto: string): string {
+  return texto
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
 export function NavegacionPanelLateral({ items }: { items: ItemNavegacionPanel[] }) {
   const pathname = usePathname() || "/panel";
+  const router = useRouter();
   const { plegada } = useBarraLateralPanel();
   const [searchActual, setSearchActual] = useState<string>("");
+  const [busquedaMenu, setBusquedaMenu] = useState<string>("");
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -133,11 +145,58 @@ export function NavegacionPanelLateral({ items }: { items: ItemNavegacionPanel[]
 
   const [configAbierta, setConfigAbierta] = useState(enRutaConfiguracion);
 
-  const itemsOperacion = items.filter((i) => i.grupo === "operacion");
-  const itemsConfiguracion = items.filter((i) => i.grupo === "configuracion");
-  const itemsCuenta = items.filter((i) => i.grupo === "cuenta");
+  const terminoBusqueda = normalizarBusquedaMenu(busquedaMenu);
+  const filtrarPorBusqueda = (lista: ItemNavegacionPanel[]): ItemNavegacionPanel[] => {
+    if (!terminoBusqueda) return lista;
+    const filtrados: ItemNavegacionPanel[] = [];
+    for (const item of lista) {
+      const textoPadre = normalizarBusquedaMenu(
+        `${item.nombre} ${item.seccion || ""} ${item.clave.replace(/_/g, " ")}`
+      );
+      const subMatches = (item.subitems ?? []).filter((sub) =>
+        normalizarBusquedaMenu(sub.nombre).includes(terminoBusqueda)
+      );
+      if (textoPadre.includes(terminoBusqueda)) {
+        filtrados.push(item);
+      } else if (subMatches.length > 0) {
+        filtrados.push({ ...item, subitems: subMatches });
+      }
+    }
+    return filtrados;
+  };
 
-  const usaSeccionesOperacion = itemsOperacion.some((i) => Boolean(i.seccion));
+  const itemsOperacion = filtrarPorBusqueda(items.filter((i) => i.grupo === "operacion"));
+  const itemsConfiguracion = filtrarPorBusqueda(items.filter((i) => i.grupo === "configuracion"));
+  const itemsCuenta = filtrarPorBusqueda(items.filter((i) => i.grupo === "cuenta"));
+  const totalResultadosBusqueda =
+    itemsOperacion.length + itemsConfiguracion.length + itemsCuenta.length;
+
+  const primerDestinoBusqueda = (() => {
+    const primero = itemsOperacion[0] ?? itemsConfiguracion[0] ?? itemsCuenta[0];
+    if (!primero) return null;
+    if (terminoBusqueda && primero.subitems && primero.subitems.length > 0) {
+      const subDirecto = primero.subitems.find((s) =>
+        normalizarBusquedaMenu(s.nombre).includes(terminoBusqueda)
+      );
+      if (subDirecto) return subDirecto.ruta;
+    }
+    return primero.ruta;
+  })();
+
+  const navegarDesdeBusqueda = (rutaDestino: string) => {
+    const [rutaBase] = rutaDestino.split("?");
+    if (rutaBase === pathname && typeof window !== "undefined") {
+      if (window.location.pathname + window.location.search !== rutaDestino) {
+        window.history.replaceState(null, "", rutaDestino);
+      }
+      window.dispatchEvent(new CustomEvent("eco:cambiar-vista-panel"));
+    } else {
+      router.push(rutaDestino);
+    }
+    setBusquedaMenu("");
+  };
+
+  const usaSeccionesOperacion = items.some((i) => i.grupo === "operacion" && Boolean(i.seccion));
   const seccionesOperacion: Array<{ seccion: string; items: ItemNavegacionPanel[] }> = [];
   if (usaSeccionesOperacion) {
     for (const item of itemsOperacion) {
@@ -199,6 +258,115 @@ export function NavegacionPanelLateral({ items }: { items: ItemNavegacionPanel[]
         flex: 1,
       }}
     >
+      {!plegada && (
+        <div
+          style={{
+            position: "relative",
+            display: "flex",
+            alignItems: "center",
+          }}
+        >
+          <Search
+            size={14}
+            style={{
+              position: "absolute",
+              left: "10px",
+              color: "rgba(235, 229, 220, 0.56)",
+              pointerEvents: "none",
+            }}
+          />
+          <input
+            type="search"
+            value={busquedaMenu}
+            onChange={(ev) => setBusquedaMenu(ev.target.value)}
+            onKeyDown={(ev) => {
+              if (ev.key === "Escape") {
+                setBusquedaMenu("");
+              } else if (ev.key === "Enter" && terminoBusqueda && primerDestinoBusqueda) {
+                ev.preventDefault();
+                navegarDesdeBusqueda(primerDestinoBusqueda);
+              }
+            }}
+            placeholder="Buscar en el menú…"
+            aria-label="Buscar opción en el menú"
+            style={{
+              width: "100%",
+              padding: "7.5px 28px 7.5px 30px",
+              borderRadius: "8px",
+              border: terminoBusqueda
+                ? "1px solid var(--cb-c8a25a-a360, rgba(200, 162, 90, 0.55))"
+                : "1px solid rgba(255, 255, 255, 0.12)",
+              background: "rgba(255, 255, 255, 0.06)",
+              color: "#F6F1E8",
+              fontFamily: "inherit",
+              fontSize: "0.79rem",
+              outline: "none",
+              boxSizing: "border-box",
+            }}
+          />
+          {busquedaMenu && (
+            <button
+              type="button"
+              onClick={() => setBusquedaMenu("")}
+              title="Limpiar búsqueda"
+              aria-label="Limpiar búsqueda"
+              style={{
+                position: "absolute",
+                right: "6px",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "3px",
+                borderRadius: "999px",
+                border: "none",
+                background: "rgba(255, 255, 255, 0.12)",
+                color: "#F6F1E8",
+                cursor: "pointer",
+              }}
+            >
+              <X size={12} />
+            </button>
+          )}
+        </div>
+      )}
+
+      {!plegada && terminoBusqueda && totalResultadosBusqueda === 0 && (
+        <div
+          style={{
+            padding: "10px",
+            borderRadius: "8px",
+            background: "rgba(255, 255, 255, 0.04)",
+            border: "1px solid rgba(255, 255, 255, 0.08)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
+            fontSize: "0.75rem",
+            color: "rgba(235, 229, 220, 0.72)",
+          }}
+        >
+          <span>Sin opciones para &ldquo;{busquedaMenu.trim()}&rdquo;</span>
+          <button
+            type="button"
+            onClick={() => setBusquedaMenu("")}
+            title="Mostrar todo el menú"
+            aria-label="Limpiar"
+            style={{
+              padding: "3px 8px",
+              borderRadius: "6px",
+              border: "1px solid rgba(255, 255, 255, 0.2)",
+              background: "transparent",
+              color: "#E8D5AE",
+              fontSize: "0.71rem",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Limpiar
+          </button>
+        </div>
+      )}
+
       {/* Bloque 1: Operación */}
       {itemsOperacion.length > 0 && !usaSeccionesOperacion && (
         <div
@@ -231,6 +399,8 @@ export function NavegacionPanelLateral({ items }: { items: ItemNavegacionPanel[]
               plegada={plegada}
               esSubRutaActiva={esSubRutaActiva}
               pathnameActual={pathname}
+              forzarSubitemsAbiertos={Boolean(terminoBusqueda)}
+              onSeleccionarNavegacion={() => setBusquedaMenu("")}
             />
           ))}
         </div>
@@ -280,13 +450,17 @@ export function NavegacionPanelLateral({ items }: { items: ItemNavegacionPanel[]
                     plegada={false}
                     esSubRutaActiva={esSubRutaActiva}
                     pathnameActual={pathname}
+                    forzarSubitemsAbiertos={Boolean(terminoBusqueda)}
+                    onSeleccionarNavegacion={() => setBusquedaMenu("")}
                   />
                 ))}
               </div>
             );
           }
 
-          const abierta = estaSeccionAbierta(grupoSec.seccion, grupoSec.items);
+          const abierta =
+            Boolean(terminoBusqueda) ||
+            estaSeccionAbierta(grupoSec.seccion, grupoSec.items);
           return (
             <div
               key={grupoSec.seccion}
@@ -334,6 +508,8 @@ export function NavegacionPanelLateral({ items }: { items: ItemNavegacionPanel[]
                     plegada={false}
                     esSubRutaActiva={esSubRutaActiva}
                     pathnameActual={pathname}
+                    forzarSubitemsAbiertos={Boolean(terminoBusqueda)}
+                    onSeleccionarNavegacion={() => setBusquedaMenu("")}
                   />
                 ))}
             </div>
@@ -409,7 +585,7 @@ export function NavegacionPanelLateral({ items }: { items: ItemNavegacionPanel[]
               {configAbierta ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
             </button>
 
-            {configAbierta && (
+            {(configAbierta || Boolean(terminoBusqueda)) && (
               <div style={{ display: "flex", flexDirection: "column", gap: "2px", marginTop: "2px" }}>
                 {itemsConfiguracion.map((item) => (
                   <EnlaceMenuLateral
@@ -419,6 +595,8 @@ export function NavegacionPanelLateral({ items }: { items: ItemNavegacionPanel[]
                     compacto
                     esSubRutaActiva={esSubRutaActiva}
                     pathnameActual={pathname}
+                    forzarSubitemsAbiertos={Boolean(terminoBusqueda)}
+                    onSeleccionarNavegacion={() => setBusquedaMenu("")}
                   />
                 ))}
               </div>
@@ -445,6 +623,7 @@ export function NavegacionPanelLateral({ items }: { items: ItemNavegacionPanel[]
               item={item}
               activo={esRutaActiva(item.ruta)}
               plegada={plegada}
+              onSeleccionarNavegacion={() => setBusquedaMenu("")}
             />
           ))}
         </div>
@@ -460,6 +639,8 @@ function EnlaceMenuLateral({
   plegada = false,
   esSubRutaActiva,
   pathnameActual = "/panel",
+  forzarSubitemsAbiertos = false,
+  onSeleccionarNavegacion,
 }: {
   item: ItemNavegacionPanel;
   activo: boolean;
@@ -467,6 +648,8 @@ function EnlaceMenuLateral({
   plegada?: boolean;
   esSubRutaActiva?: (rutaSub: string, idx: number) => boolean;
   pathnameActual?: string;
+  forzarSubitemsAbiertos?: boolean;
+  onSeleccionarNavegacion?: () => void;
 }) {
   const Icono = MAPA_ICONOS[item.icono];
   const tieneSubitems = !plegada && Boolean(item.subitems && item.subitems.length > 0);
@@ -478,7 +661,7 @@ function EnlaceMenuLateral({
     }
   }, [activo, tieneSubitems]);
 
-  const mostrarSubitems = tieneSubitems && subAbiertoManual;
+  const mostrarSubitems = tieneSubitems && (forzarSubitemsAbiertos || subAbiertoManual);
 
   if (plegada) {
     return (
@@ -522,6 +705,7 @@ function EnlaceMenuLateral({
         <Link
           href={item.ruta}
           aria-current={activo ? "page" : undefined}
+          onClick={() => onSeleccionarNavegacion?.()}
           style={{
             flex: 1,
             minWidth: 0,
@@ -594,6 +778,7 @@ function EnlaceMenuLateral({
                     }
                     window.dispatchEvent(new CustomEvent("eco:cambiar-vista-panel"));
                   }
+                  onSeleccionarNavegacion?.();
                 }}
                 style={{
                   display: "flex",
