@@ -4138,13 +4138,18 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             );
           }
 
-          // Registrar log de producto (botón Comprar) o ubicación GPS/Funeraria recién capturada en este turno
+          // Registrar log de producto (botón Comprar) o ubicación GPS/Funeraria recién capturada en este turno.
+          // Como ambos se fusionan en BD antes de leer `datosDesdeDb`, pasamos `anterior: null`
+          // para emitir siempre la pastilla compacta `✅ Producto:` / `✅ Ubicación:` del dato recién recibido.
           if (datosProductoCitadoWa?.producto) {
-            await registrarLogDatosPedidoWa(datosPersistidosWa, datosProductoCitadoWa);
+            await registrarLogDatosPedidoWa(null, datosProductoCitadoWa);
             datosPersistidosWa = { ...datosPersistidosWa, ...datosProductoCitadoWa };
           }
-          if (datosUbicacionParcialWa && (datosUbicacionParcialWa.sector || datosUbicacionParcialWa.direccionReferencia)) {
-            await registrarLogDatosPedidoWa(datosPersistidosWa, datosUbicacionParcialWa);
+          if (
+            datosUbicacionParcialWa &&
+            (datosUbicacionParcialWa.sector || datosUbicacionParcialWa.direccionReferencia)
+          ) {
+            await registrarLogDatosPedidoWa(null, datosUbicacionParcialWa);
             datosPersistidosWa = { ...datosPersistidosWa, ...datosUbicacionParcialWa };
           }
 
@@ -4282,8 +4287,9 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                   : precioMostrar.toFixed(2)
                 : null;
 
+            const iconoFichaInfo = tipoVentaActualWa === "CONDOLENCIAS" ? "🤍" : "🌸";
             const lineasInfo: string[] = [
-              `🌸 *${nombreMostrar}*${precioTxt ? ` — *$${precioTxt}*` : ""}`,
+              `${iconoFichaInfo} *${nombreMostrar}*${precioTxt ? ` — *$${precioTxt}*` : ""}`,
             ];
 
             const descWeb =
@@ -4390,8 +4396,9 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               resolverUrlPorRol: () =>
                 `/panel/conversaciones?chat=${encodeURIComponent(String(rec.conversacionId))}`,
             });
+            const cierreCompEmoji = tipoVentaActualWa === "CONDOLENCIAS" ? "🙏🤍" : "🙏🌸";
             const msgRecibo =
-              "¡Gracias! 🧾 Recibimos su comprobante de pago. Un administrador lo validará en breve para confirmar y agendar su pedido. 🙏🌸";
+              `¡Gracias! 🧾 Recibimos su comprobante de pago. Un administrador lo validará en breve para confirmar y agendar su pedido. ${cierreCompEmoji}`;
             const envRecibo = await despacharRespuestaRapidaSistemaWa(msgRecibo);
             if (envRecibo) {
               return { ok: true, status: 200, accion: "COMPROBANTE_PENDIENTE_VALIDACION_ADMIN" };
@@ -4535,29 +4542,88 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               })
             );
             await registrarLogDatosPedidoWa(prevEsp, datosEspontaneosDetectados);
-            // Si el pago ya está confirmado y se acaba de registrar un dato individual de entrega,
-            // avanzar al siguiente dato faltante individual (ej. fallecido -> sala -> confirmado + link editable)
+
+            // Si el cliente dictó mensaje/firma de tarjeta y ya existe una orden de taller vinculada,
+            // sincronizar la dedicatoria directamente en `com_orden_taller` para que aparezca al abrir `/tarjeta-editar/<token>`.
             if (
-              datosVentaActualesWa.estadoCobro === "PAGADO" &&
-              (datosEspontaneosDetectados.quienRecibe || datosEspontaneosDetectados.salaServicio)
+              (datosEspontaneosDetectados.dedicatoriaTarjeta ||
+                datosEspontaneosDetectados.firmaTarjeta) &&
+              datosVentaActualesWa.codigoPedido
             ) {
-              const pasoPostPagoSig = resolverSiguientePasoFlujoGuiadoChat({
-                datosVenta: datosVentaActualesWa,
-                ahora: ahoraEcPaso,
-                prefijoConfirmacion: saludoRetornoWa.debeSaludarRetorno
-                  ? saludoRetornoWa.saludoCorto
+              const dedCompSync = [
+                datosVentaActualesWa.dedicatoriaTarjeta?.trim(),
+                datosVentaActualesWa.firmaTarjeta?.trim()
+                  ? `— ${datosVentaActualesWa.firmaTarjeta.trim()}`
                   : null,
-                tipoVenta: tipoVentaActualWa,
-                urlTarjetaVirtual: datosVentaActualesWa.urlTarjetaVirtual || null,
-              });
-              if (pasoPostPagoSig) {
-                const envPost = await despacharRespuestaRapidaSistemaWa(pasoPostPagoSig.mensaje);
-                if (envPost) {
-                  return {
-                    ok: true,
-                    status: 200,
-                    accion: `FLUJO_POSTPAGO_INDIVIDUAL_${pasoPostPagoSig.paso}`,
-                  };
+              ]
+                .filter(Boolean)
+                .join("\n");
+              if (dedCompSync) {
+                await ejecutarRpcSeguro(
+                  esquemaComercio.rpc("com_fn_omnicanal_actualizar_dedicatoria_orden_webhook", {
+                    p_token: entrada.token,
+                    p_codigo_pedido: datosVentaActualesWa.codigoPedido,
+                    p_dedicatoria: dedCompSync,
+                  })
+                );
+              }
+            }
+
+            // Si el pago ya está confirmado y se acaba de registrar un dato individual de entrega
+            // o el texto de la tarjeta, responder determinísticamente (NUNCA volver a pedir pago).
+            if (datosVentaActualesWa.estadoCobro === "PAGADO") {
+              if (
+                datosEspontaneosDetectados.quienRecibe ||
+                datosEspontaneosDetectados.salaServicio
+              ) {
+                const pasoPostPagoSig = resolverSiguientePasoFlujoGuiadoChat({
+                  datosVenta: datosVentaActualesWa,
+                  ahora: ahoraEcPaso,
+                  prefijoConfirmacion: saludoRetornoWa.debeSaludarRetorno
+                    ? saludoRetornoWa.saludoCorto
+                    : null,
+                  tipoVenta: tipoVentaActualWa,
+                  urlTarjetaVirtual: datosVentaActualesWa.urlTarjetaVirtual || null,
+                });
+                if (pasoPostPagoSig) {
+                  const envPost = await despacharRespuestaRapidaSistemaWa(pasoPostPagoSig.mensaje);
+                  if (envPost) {
+                    return {
+                      ok: true,
+                      status: 200,
+                      accion: `FLUJO_POSTPAGO_INDIVIDUAL_${pasoPostPagoSig.paso}`,
+                    };
+                  }
+                }
+              } else if (
+                datosEspontaneosDetectados.dedicatoriaTarjeta ||
+                datosEspontaneosDetectados.firmaTarjeta
+              ) {
+                const esCondTarj = tipoVentaActualWa === "CONDOLENCIAS";
+                const textoTarjGuardado = [
+                  datosEspontaneosDetectados.dedicatoriaTarjeta,
+                  datosEspontaneosDetectados.firmaTarjeta
+                    ? `— ${datosEspontaneosDetectados.firmaTarjeta}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" ");
+                const urlEdTarj = (datosVentaActualesWa.urlTarjetaVirtual || "").trim();
+                const tieneLinkEdReal = /\/tarjeta-editar\//i.test(urlEdTarj);
+                const notaLinkEd = tieneLinkEdReal
+                  ? `\n\n✏️ Puede revisar o editar su ${
+                      esCondTarj ? "tarjeta de condolencias" : "tarjeta de dedicatoria"
+                    } aquí (editable hasta momentos antes de coordinar la entrega):\n${urlEdTarj}`
+                  : "";
+                const prefRetTarj = saludoRetornoWa.debeSaludarRetorno
+                  ? `${saludoRetornoWa.saludoCorto}\n\n`
+                  : "";
+                const msgTarjOk = `${prefRetTarj}Gracias. ${
+                  esCondTarj ? "🤍" : "🌸"
+                } Quedó registrado el mensaje para su tarjeta: "${textoTarjGuardado}".${notaLinkEd}`;
+                const envTarjOk = await despacharRespuestaRapidaSistemaWa(msgTarjOk);
+                if (envTarjOk) {
+                  return { ok: true, status: 200, accion: "POSTPAGO_TARJETA_REGISTRADA" };
                 }
               }
             }
@@ -5076,13 +5142,25 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
 
     const dominioWebPublico =
       negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda;
-    const reglasHorarioBotonesWa = construirReglasHorariosYBotonesParaAria(new Date(), "whatsapp");
     const pideMasOpcionesWa = clienteSolicitaMasOpcionesCatalogo(textoCliente);
     const permitirCatalogoOpcionesWa =
       !yaMostroCatalogoOpcionesWa ||
       pideMasOpcionesWa ||
       clientePidioCambiarArregloWa ||
       cambioCategoriaCatalogoWa;
+    const tieneProductoAntesPromptWa = Boolean(
+      (datosVentaActualesWa.producto || productoYaIdentificadoWa || "").trim()
+    );
+    const yaPagadoWa = datosVentaActualesWa.estadoCobro === "PAGADO";
+    const reglasHorarioBotonesWa = construirReglasHorariosYBotonesParaAria(
+      new Date(),
+      "whatsapp",
+      {
+        yaPagado: yaPagadoWa,
+        esCatalogoInicial: !yaPagadoWa && permitirCatalogoOpcionesWa && !tieneProductoAntesPromptWa,
+        tipoVenta: tipoVentaActualWa,
+      }
+    );
 
     const urlFiltroPlantillaWa = `${dominioWebPublico}/?buscar=<filtros_separados_por_+>${
       sufijoWref ? `&wref=${encodeURIComponent(wrefActual || "")}` : ""
@@ -5122,6 +5200,11 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         : "";
 
     const lineasDatosConfirmadosWa: string[] = [];
+    if (yaPagadoWa) {
+      lineasDatosConfirmadosWa.push(
+        "- ESTADO DE PAGO: PAGADO Y CONFIRMADO (PROHIBIDO volver a pedir pago, datos bancarios o botones [BOTONES: Vía Transferencia | Tarjeta Crédito])."
+      );
+    }
     if (datosVentaActualesWa.producto || productoYaIdentificadoWa) {
       const pConf = datosVentaActualesWa.producto || productoYaIdentificadoWa;
       const prConf =
@@ -9025,42 +9108,30 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
     const esquemaComercio = supabase.schema("comun_comercio") as any;
 
     // Antes de confirmar pago, asegurar orden vinculada con tarjeta editable (/tarjeta-editar/<token>)
-    // tanto para Condolencias (CONDOLENCIAS_PLANA) como para Pedidos en general (DIPTICO),
-    // de modo que el cliente pueda editar su tarjeta hasta momentos antes de coordinar la entrega.
+    // usando RPCs SECURITY DEFINER (funciona en Vercel sin requerir SUPABASE_SERVICE_ROLE_KEY)
+    // tanto para Condolencias (CONDOLENCIAS_PLANA) como para Pedidos en general (DIPTICO).
     let urlTarjetaEditableGenerada: string | null = null;
     let codigoPedidoGenerado: string | null = null;
     try {
-      const { crearClienteAdmin } = await import("@eco/supabase/servidor");
-      const adminSb: any = crearClienteAdmin() ?? supabase;
-      const { data: cnvPrev } = await adminSb
-        .schema("comun_agentes")
-        .from("agc_conversacion")
-        .select("cnv_id, cnv_remitente_nombre, cnv_remitente_telefono, cnv_detalle_conversacion")
-        .eq("cnv_id", entrada.conversacionId)
-        .maybeSingle();
+      const { data: ctxPago } = await esquemaComercio.rpc(
+        "com_fn_omnicanal_obtener_datos_para_confirmar_pago",
+        {
+          p_negocio: neg,
+          p_conversacion_id: entrada.conversacionId,
+        }
+      );
 
-      if (cnvPrev?.cnv_id) {
-        const detPrev =
-          cnvPrev.cnv_detalle_conversacion && typeof cnvPrev.cnv_detalle_conversacion === "object"
-            ? (cnvPrev.cnv_detalle_conversacion as Record<string, any>)
-            : {};
+      if (ctxPago?.ok) {
         const dvPrev =
-          detPrev.datos_venta && typeof detPrev.datos_venta === "object"
-            ? (detPrev.datos_venta as DatosVentaConversacion)
+          ctxPago.datosVenta && typeof ctxPago.datosVenta === "object"
+            ? (ctxPago.datosVenta as DatosVentaConversacion)
             : {};
-
-        const { data: msgsPrev } = await adminSb
-          .schema("comun_agentes")
-          .from("agc_mensaje")
-          .select("msg_origen, msg_contenido")
-          .eq("msg_conversacion_id", entrada.conversacionId)
-          .is("msg_eliminado_en", null)
-          .order("msg_creado_en", { ascending: false })
-          .limit(18);
-        const histPrev = Array.isArray(msgsPrev)
-          ? msgsPrev.map((r: any) => ({
-              origen: String(r?.msg_origen || "CLIENTE") as MensajeOmnicanal["origen"],
-              contenido: String(r?.msg_contenido || ""),
+        const histPrev: Array<Pick<MensajeOmnicanal, "origen" | "contenido">> = Array.isArray(
+          ctxPago.mensajesRecientes
+        )
+          ? ctxPago.mensajesRecientes.map((r: any) => ({
+              origen: String(r?.origen || "CLIENTE") as MensajeOmnicanal["origen"],
+              contenido: String(r?.contenido || ""),
             }))
           : [];
 
@@ -9070,22 +9141,11 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
         });
 
         if (tipoVentaPrev !== "EVENTOS" && !dvPrev.urlTarjetaVirtual?.trim()) {
-          let tokenVistaTarjeta: string | null = null;
-          const codExist = (dvPrev.codigoPedido || "").trim();
-
-          if (codExist) {
-            const { data: otaExist } = await adminSb
-              .schema("comun_comercio")
-              .from("com_orden_taller")
-              .select("ota_codigo, ota_tarjeta_token")
-              .eq("ota_negocio", neg)
-              .eq("ota_codigo", codExist)
-              .is("ota_eliminado_en", null)
-              .maybeSingle();
-            if (otaExist?.ota_tarjeta_token) {
-              tokenVistaTarjeta = String(otaExist.ota_tarjeta_token);
-              codigoPedidoGenerado = String(otaExist.ota_codigo || codExist);
-            }
+          let tokenVistaTarjeta: string | null = ctxPago.tarjetaTokenExistente
+            ? String(ctxPago.tarjetaTokenExistente).trim() || null
+            : null;
+          if (dvPrev.codigoPedido?.trim()) {
+            codigoPedidoGenerado = dvPrev.codigoPedido.trim();
           }
 
           if (!tokenVistaTarjeta) {
@@ -9115,9 +9175,9 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
               productoResumen: resumenProd,
               clienteSolicita:
                 dvPrev.nombreCliente?.trim() ||
-                String(cnvPrev.cnv_remitente_nombre || "Cliente WhatsApp"),
-              clienteTelefono: cnvPrev.cnv_remitente_telefono
-                ? String(cnvPrev.cnv_remitente_telefono)
+                String(ctxPago.remitenteNombre || "Cliente WhatsApp"),
+              clienteTelefono: ctxPago.remitenteTelefono
+                ? String(ctxPago.remitenteTelefono)
                 : undefined,
               destinatarioFallecido: dvPrev.quienRecibe?.trim() || undefined,
               salaServicio:
@@ -9136,14 +9196,15 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
 
             if (resOrd.ok && resOrd.ordenId) {
               codigoPedidoGenerado = resOrd.codigo;
-              const { data: otaNueva } = await adminSb
-                .schema("comun_comercio")
-                .from("com_orden_taller")
-                .select("ota_tarjeta_token")
-                .eq("ota_id", resOrd.ordenId)
-                .maybeSingle();
-              if (otaNueva?.ota_tarjeta_token) {
-                tokenVistaTarjeta = String(otaNueva.ota_tarjeta_token);
+              const { data: resTok } = await esquemaComercio.rpc(
+                "com_fn_omnicanal_obtener_tarjeta_token_orden",
+                {
+                  p_negocio: neg,
+                  p_orden_id: resOrd.ordenId,
+                }
+              );
+              if (resTok?.ok && resTok?.tarjetaToken) {
+                tokenVistaTarjeta = String(resTok.tarjetaToken).trim();
               }
             }
           }
@@ -9154,26 +9215,6 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
             const dominioTarj =
               neg === "margaritas" ? "https://margaritas-web.vercel.app" : "https://www.tinkay.net";
             urlTarjetaEditableGenerada = `${dominioTarj}/tarjeta-editar/${encodeURIComponent(tokEd)}`;
-            const dvActualizado = {
-              ...dvPrev,
-              clasificacionPedido: dvPrev.clasificacionPedido || tipoVentaPrev,
-              urlTarjetaVirtual: urlTarjetaEditableGenerada,
-              ...(codigoPedidoGenerado && !dvPrev.codigoPedido
-                ? { codigoPedido: codigoPedidoGenerado }
-                : {}),
-            };
-            await ejecutarRpcSeguro(
-              adminSb
-                .schema("comun_agentes")
-                .from("agc_conversacion")
-                .update({
-                  cnv_detalle_conversacion: {
-                    ...detPrev,
-                    datos_venta: dvActualizado,
-                  },
-                })
-                .eq("cnv_id", entrada.conversacionId)
-            );
           }
         }
       }
@@ -9181,7 +9222,7 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
       // No bloquear validación de pago si falla la generación opcional del enlace editable
     }
 
-    const { data, error } = await esquemaComercio.rpc(
+    let { data, error } = await esquemaComercio.rpc(
       "com_fn_omnicanal_confirmar_pago_chat_y_postpago",
       {
         p_negocio: neg,
@@ -9190,8 +9231,26 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
         p_metodo: "TRANSFERENCIA_ADMIN",
         p_referencia: entrada.referencia?.trim() || null,
         p_desde_webhook_plux: false,
+        p_url_tarjeta_editable: urlTarjetaEditableGenerada,
+        p_codigo_pedido: codigoPedidoGenerado,
       }
     );
+
+    if (error && esFuncionRpcPendienteMigracion(error.message)) {
+      const fallbackPago = await esquemaComercio.rpc(
+        "com_fn_omnicanal_confirmar_pago_chat_y_postpago",
+        {
+          p_negocio: neg,
+          p_conversacion_id: entrada.conversacionId,
+          p_proforma_id: null,
+          p_metodo: "TRANSFERENCIA_ADMIN",
+          p_referencia: entrada.referencia?.trim() || null,
+          p_desde_webhook_plux: false,
+        }
+      );
+      data = fallbackPago.data;
+      error = fallbackPago.error;
+    }
 
     if (error || !data?.ok) {
       return {
@@ -9216,6 +9275,8 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
         estadoAtencion: "BOT_ACTIVO",
         datosVentaParcial: {
           ...(data.tipoVenta ? { clasificacionPedido: String(data.tipoVenta) } : {}),
+          ...(urlTarjetaEditableGenerada ? { urlTarjetaVirtual: urlTarjetaEditableGenerada } : {}),
+          ...(codigoPedidoGenerado ? { codigoPedido: codigoPedidoGenerado } : {}),
           estadoCobro: "PAGADO",
           comprobantePendienteValidacion: false,
           alertaAtencionHumanaRevisada: true,

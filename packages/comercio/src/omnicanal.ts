@@ -1276,7 +1276,12 @@ export function evaluarRequiereAtencionHumanaConversacion(
  */
 export function construirReglasHorariosYBotonesParaAria(
   ahora: Date = new Date(),
-  modo: "whatsapp" | "web" = "whatsapp"
+  modo: "whatsapp" | "web" = "whatsapp",
+  opciones?: {
+    yaPagado?: boolean;
+    esCatalogoInicial?: boolean;
+    tipoVenta?: TipoVentaOmnicanal;
+  }
 ): string {
   const partes = new Intl.DateTimeFormat("en-US", {
     hour: "2-digit",
@@ -1330,9 +1335,29 @@ export function construirReglasHorariosYBotonesParaAria(
     return `[HORARIO TINKAY Quito ${horaTexto} | ${estadoCorto} Prep mín 2h (inmediata 1-2h). Sin km al cliente; sin URL por producto; link tienda 1 vez. Para cobrar: producto, fecha, hora y dirección.]`;
   }
 
+  const esCond = opciones?.tipoVenta === "CONDOLENCIAS";
+  const encabezadoHor = esCond
+    ? "*🤍 No manejamos horarios fijos, sino rangos de horarios: ⏳*"
+    : "*😊💐No manejamos horarios fijos, sino rangos de horarios:⏳*";
+
+  if (opciones?.yaPagado) {
+    return (
+      `[HORARIO Y CORTES TINKAY (Hora Ecuador ${horaTexto}): ${estadoHoy}]\n` +
+      `[PEDIDO YA PAGADO Y CONFIRMADO — PROHIBIDO VOLVER A COBRAR: El cliente YA realizó y confirmó el pago de este pedido. QUEDA ESTRICTAMENTE PROHIBIDO volver a solicitar pago, preguntar cómo desea pagar, mencionar transferencia/tarjeta de crédito o incluir botones [BOTONES: Vía Transferencia | Tarjeta Crédito]. Limítate a confirmar con calidez los detalles de entrega/tarjeta o responder su consulta puntual.]`
+    );
+  }
+
+  if (opciones?.esCatalogoInicial) {
+    return (
+      `[HORARIO Y CORTES TINKAY (Hora Ecuador ${horaTexto}): ${estadoHoy}]\n` +
+      `[ENVÍO SIN KILÓMETROS: NUNCA menciones kilómetros ni distancias al cliente. PROHIBIDO afirmar que el envío es gratuito o indicar cualquier costo de envío si el cliente aún no dio dirección o funeraria.]\n` +
+      `[REGLA DE CATÁLOGO INICIAL: En esta respuesta SOLO muestra las opciones de productos y el enlace de catálogo web. QUEDA ESTRICTAMENTE PROHIBIDO añadir botones [BOTONES: ...], preguntar "¿Para cuándo desea realizar su pedido?" o mencionar "No manejamos horarios fijos" en este mismo mensaje.]`
+    );
+  }
+
   return (
     `[HORARIO Y CORTES TINKAY (Hora Ecuador ${horaTexto}): Tienda 09:00-18:00. Cortes para HOY: Rango A (9:00am a 1:00pm) hasta las 12:00; Rango B (1:00pm a 5:00pm) hasta las 16:00; Rango C (5:00pm a 8:00pm) solo hasta las 17:30. Después de las 17:30 NO recibimos pedidos regulares para HOY (excepción: arreglos de condolencias disponibles para entrega inmediata hasta las 20:00). Requerimos mínimo 2 horas para elaboración y coordinación de entrega (arreglos de entrega inmediata: 1 a 2 horas). ${estadoHoy}]\n` +
-    `[MENSAJE SIMPLE DE HORARIOS Y BOTONES: Cuando debas pedir el rango horario, NO des explicaciones largas ni repitas la lista en texto. Responde EXACTAMENTE así de simple:\n*😊💐No manejamos horarios fijos, sino rangos de horarios:⏳*\nseguido únicamente de los botones vigentes (ej. ${botonesHoy}). Si el cliente insiste en un horario específico/fijo, NO confirmes hora fija; indícale brevemente que una asesora revisará si se puede coordinar. NUNCA repitas una pregunta ni envíes el menú de horarios dos veces en el mismo chat.]\n` +
+    `[MENSAJE SIMPLE DE HORARIOS Y BOTONES: Cuando debas pedir el rango horario, NO des explicaciones largas ni repitas la lista en texto. Responde EXACTAMENTE así de simple:\n${encabezadoHor}\nseguido únicamente de los botones vigentes (ej. ${botonesHoy}). Si el cliente insiste en un horario específico/fijo, NO confirmes hora fija; indícale brevemente que una asesora revisará si se puede coordinar. NUNCA repitas una pregunta ni envíes el menú de horarios dos veces en el mismo chat.]\n` +
     `[ENVÍO SIN KILÓMETROS: NUNCA menciones kilómetros ni distancias al cliente (es dato estrictamente interno). PROHIBIDO afirmar que el envío es gratuito o indicar cualquier costo de envío si el cliente AÚN NO ha indicado una dirección, sector o funeraria concreta. Solo cuando ya exista ubicación real confirmada responde: 'A la dirección indicada "<Parroquia/calles/sector>", el servicio de entrega es *gratuito*.' o 'A la dirección indicada "<Parroquia/calles/sector>", el costo de envío es de *$<valor>*.' (tarifa mínima adicional $1).]\n` +
     `[FLUJO DE CIERRE Y PAGO: 1) Para concretar la venta y pedir el pago SOLO necesitas 4 datos: producto elegido, fecha (cuándo), hora/rango y dirección de entrega. En cuanto tengas esos 4 datos, SOLICITA EL PAGO DE INMEDIATO (transferencia o tarjeta) sin pedir nada más antes de cobrar. PROHIBIDO pedir nombre de la persona fallecida, número de sala, quién recibe ni texto de tarjeta ANTES de confirmar el pago. 2) HASTA tener seleccionado el producto y coordinado el lugar, fecha y hora de entrega, NO ofrezcas ningún extra (ni cinta membretada, globos ni chocolates). 3) Si el cliente pregunta si puede incluir una tarjeta o un mensaje, responde EXACTAMENTE así: "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo: https://www.tinkay.net/tarjeta-ejemplo/dedicatoria" (o https://www.tinkay.net/tarjeta-ejemplo/condolencias si es condolencias), SIN pedir todavía datos de entrega ni texto de tarjeta. 4) Si el cliente envía espontáneamente datos de entrega o mensaje de tarjeta sin haberlos pedido, agradécelo brevemente (ya quedan guardados) y continúa hacia el pago.]`
   );
@@ -1871,10 +1896,10 @@ export function detectarPreguntaIncluirTarjeta(texto: string | null | undefined)
     return false;
   }
 
-  // Si el cliente ya está dictando el texto de la tarjeta ("en la tarjeta pon: ...", "dedicatoria: ..."),
+  // Si el cliente ya está dictando el texto de la tarjeta ("en la tarjeta pon: ...", "en la tarjeta póngale: ...", "dedicatoria: ..."),
   // no es una pregunta de "¿se puede incluir?", sino un dato espontáneo que debe almacenarse.
   if (
-    /\b(?:dedicatoria|mensaje\s+(?:de\s+(?:pesar|la\s+tarjeta)|para\s+la\s+tarjeta|en\s+la\s+tarjeta)|en\s+la\s+tarjeta\s+(?:pon|ponga|poner|escrib[ae]|que\s+diga)|que\s+diga)\s*[:\-]\s*\S{3,}/.test(
+    /\b(?:dedicatoria|mensaje\s+(?:de\s+(?:pesar|condolencias|la\s+tarjeta)|para\s+la\s+tarjeta|en\s+la\s+tarjeta)|en\s+la\s+tarjeta\s+(?:pon(?:ga|gale|gan|ganle|le|er)?|escrib(?:a|e|ale|ele)|coloc(?:a|ale)|coloqu(?:e|ele)|que\s+diga)|que\s+diga)\s*[:\-]\s*\S{3,}/.test(
       norm
     )
   ) {
@@ -2002,8 +2027,9 @@ export function extraerDatosEntregaYTarjetaEspontaneos(
   // 3) Mensaje de tarjeta / Dedicatoria explícita (descartando preguntas tipo "¿puedo incluir...?")
   if (!detectarPreguntaIncluirTarjeta(raw)) {
     const patronesMensaje: RegExp[] = [
-      /(?:mensaje\s+(?:de\s+(?:pesar|condolencias|dedicatoria)|para\s+la\s+tarjeta|en\s+la\s+tarjeta|de\s+la\s+tarjeta)|dedicatoria|texto\s+(?:de\s+|para\s+)?la\s+tarjeta|en\s+la\s+tarjeta\s+(?:pon(?:ga|er)?|escrib[ae]|que\s+diga)|que\s+diga\s+la\s+tarjeta)\s*[:\-]\s*["«“]?([^\n"»”]{4,280})["»”]?/i,
-      /(?:en\s+la\s+tarjeta\s+(?:pon(?:ga|er)?|escrib[ae]|que\s+diga))\s+["«“]([^"»”]{4,280})["»”]/i,
+      /(?:mensaje\s+(?:de\s+(?:pesar|condolencias|dedicatoria)|para\s+la\s+tarjeta|en\s+la\s+tarjeta|de\s+la\s+tarjeta)|dedicatoria|texto\s+(?:de\s+|para\s+)?la\s+tarjeta|en\s+la\s+tarjeta\s+(?:p[oó]ngale|ponle|p[oó]nganle|pongan|ponga|pon|poner|escr[ií]bale|escribele|escrib[ae]|col[oó]cale|col[oó]quele|que\s+diga)|(?:p[oó]ngale|ponle|escrib[ae])\s+en\s+la\s+tarjeta|tarjeta(?:\s+de\s+(?:condolencias|dedicatoria))?|que\s+diga\s+la\s+tarjeta)\s*[:\-]\s*["«“]?([^\n"»”]{4,280})["»”]?/i,
+      /(?:en\s+la\s+tarjeta\s+(?:p[oó]ngale|ponle|p[oó]nganle|pongan|ponga|pon|poner|escr[ií]bale|escribele|escrib[ae]|col[oó]cale|col[oó]quele|que\s+diga))\s+["«“]([^"»”]{4,280})["»”]/i,
+      /(?:en\s+la\s+tarjeta\s+(?:p[oó]ngale|ponle|p[oó]nganle|escr[ií]bale|col[oó]cale|col[oó]quele|que\s+diga))\s+(?!un\s+mensaje\b|una\s+dedicatoria\b)([^\n"»”]{5,240})/i,
     ];
     for (const pat of patronesMensaje) {
       const m = raw.match(pat);

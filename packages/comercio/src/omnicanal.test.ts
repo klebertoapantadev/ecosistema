@@ -1593,5 +1593,27 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     const disp1830Cond = evaluarDisponibilidadEntregaHoyEcuador(tarde1830Ec, "CONDOLENCIAS");
     expect(disp1830Cond.disponibleHoy).toBe(true);
     expect(disp1830Cond.soloInmediataCondolencias).toBe(true);
+
+    // 10) Captura de dedicatoria con "póngale:", reglas anti-cobro cuando ya está PAGADO y catálogo inicial sin botones de horario
+    expect(detectarPreguntaIncluirTarjeta("En la tarjeta póngale: nuestras sentidas condolencias")).toBe(false);
+    const extTarjPongale = extraerDatosEntregaYTarjetaEspontaneos(
+      "En la tarjeta póngale: nuestras sentidas condolencias",
+      { tipoVenta: "CONDOLENCIAS", yaPagado: true }
+    );
+    expect(extTarjPongale.dedicatoriaTarjeta).toBe("nuestras sentidas condolencias");
+
+    const reglasPagado = construirReglasHorariosYBotonesParaAria(noche2034Ec, "whatsapp", {
+      yaPagado: true,
+      tipoVenta: "CONDOLENCIAS",
+    });
+    expect(reglasPagado).toContain("PROHIBIDO VOLVER A COBRAR");
+    expect(reglasPagado).not.toContain("SOLICITA EL PAGO DE INMEDIATO");
+
+    const reglasCatIni = construirReglasHorariosYBotonesParaAria(noche2034Ec, "whatsapp", {
+      esCatalogoInicial: true,
+      tipoVenta: "CONDOLENCIAS",
+    });
+    expect(reglasCatIni).toContain("REGLA DE CATÁLOGO INICIAL");
+    expect(reglasCatIni).not.toContain("MENSAJE SIMPLE DE HORARIOS Y BOTONES");
   });
 });
