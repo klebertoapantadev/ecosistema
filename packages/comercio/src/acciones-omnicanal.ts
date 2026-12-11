@@ -4027,6 +4027,9 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             ctxRpc.datosVenta && typeof ctxRpc.datosVenta === "object"
               ? (ctxRpc.datosVenta as DatosVentaConversacion)
               : {};
+          // Estado real persistido antes de este turno: siempre comparar contra esta base
+          // al emitir logs `✅ ...` para evitar falsos negativos por `datosInferidosHist`.
+          let datosPersistidosWa: DatosVentaConversacion = { ...datosDesdeDb };
           const datosInferidosHist = autoCompletarDatosVentaDesdeMensajes(
             datosDesdeDb,
             mensajesHistTipados
@@ -4042,7 +4045,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             (r: any) => r?.msg_origen === "BOT_ARIA" || r?.msg_origen === "ASESORA_HUMANA"
           );
 
-          // 0a) Primer mensaje que es SOLO un saludo sin intención ("Hola", "Buenas tardes", "Saludos"):
+          // 0a) Primer mensaje que es SOLO un saludo sin intención ("Hola", "Buenas tardes", "Hola .. quiero información"):
           // responder cordialmente preguntando en qué podemos servir SIN volcar el catálogo todavía.
           if (
             listaResp.length === 0 &&
@@ -4068,10 +4071,14 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             if (clasifPreviaDb && clasifPreviaDb !== intencionExplicitaWa) {
               cambioCategoriaCatalogoWa = true;
             }
-            if (datosDesdeDb.clasificacionPedido !== intencionExplicitaWa) {
-              const prevAntesInt = { ...datosVentaActualesWa };
+            if (datosPersistidosWa.clasificacionPedido !== intencionExplicitaWa) {
+              const prevAntesInt = { ...datosPersistidosWa };
               datosVentaActualesWa = {
                 ...datosVentaActualesWa,
+                clasificacionPedido: intencionExplicitaWa,
+              };
+              datosPersistidosWa = {
+                ...datosPersistidosWa,
                 clasificacionPedido: intencionExplicitaWa,
               };
               await ejecutarRpcSeguro(
@@ -4101,6 +4108,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             clienteSolicitaCambiarOCancelarArreglo(textoCliente)
           ) {
             clientePidioCambiarArregloWa = true;
+            const prevCambio = { ...datosPersistidosWa };
             const parcialLimpiar: Partial<DatosVentaConversacion> = {
               producto: "",
               precioProducto: null,
@@ -4108,6 +4116,10 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             };
             datosVentaActualesWa = {
               ...datosVentaActualesWa,
+              ...parcialLimpiar,
+            };
+            datosPersistidosWa = {
+              ...datosPersistidosWa,
               ...parcialLimpiar,
             };
             productoYaIdentificadoWa = null;
@@ -4119,7 +4131,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               })
             );
             await registrarLogDatosPedidoWa(
-              datosDesdeDb,
+              prevCambio,
               parcialLimpiar,
               "🔄 Cliente solicitó cambiar o cancelar el arreglo"
             );
@@ -4127,10 +4139,12 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
 
           // Registrar log de producto (botón Comprar) o ubicación GPS/Funeraria recién capturada en este turno
           if (datosProductoCitadoWa?.producto) {
-            await registrarLogDatosPedidoWa(datosDesdeDb, datosProductoCitadoWa);
+            await registrarLogDatosPedidoWa(datosPersistidosWa, datosProductoCitadoWa);
+            datosPersistidosWa = { ...datosPersistidosWa, ...datosProductoCitadoWa };
           }
           if (datosUbicacionParcialWa && (datosUbicacionParcialWa.sector || datosUbicacionParcialWa.direccionReferencia)) {
-            await registrarLogDatosPedidoWa(datosDesdeDb, datosUbicacionParcialWa);
+            await registrarLogDatosPedidoWa(datosPersistidosWa, datosUbicacionParcialWa);
+            datosPersistidosWa = { ...datosPersistidosWa, ...datosUbicacionParcialWa };
           }
 
           const ctxRean = ctxRpc.contextoReanudacionIa;
@@ -4480,8 +4494,9 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           }
 
           if (Object.keys(parcialPasoActual).length > 0) {
-            const prevPaso = { ...datosVentaActualesWa };
+            const prevPaso = { ...datosPersistidosWa };
             datosVentaActualesWa = { ...datosVentaActualesWa, ...parcialPasoActual };
+            datosPersistidosWa = { ...datosPersistidosWa, ...parcialPasoActual };
             await ejecutarRpcSeguro(
               esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
                 p_token: entrada.token,
@@ -4501,9 +4516,10 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             datosExistentes: datosVentaActualesWa,
           });
           if (Object.keys(datosEspontaneosDetectados).length > 0) {
-            const prevEsp = { ...datosVentaActualesWa };
+            const prevEsp = { ...datosPersistidosWa };
             datosEspontaneosParcialWa = datosEspontaneosDetectados;
             datosVentaActualesWa = { ...datosVentaActualesWa, ...datosEspontaneosDetectados };
+            datosPersistidosWa = { ...datosPersistidosWa, ...datosEspontaneosDetectados };
             await ejecutarRpcSeguro(
               esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
                 p_token: entrada.token,
@@ -4564,7 +4580,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           // `Hola, deseo comprar: *Corona XXL (Solo Rosas)* — $150 💐 ...`
           const retornoCompraWebWa = parsearRetornoCompraWebWhatsapp(textoCliente);
           if (retornoCompraWebWa?.producto) {
-            const prevRetWeb = { ...datosVentaActualesWa };
+            const prevRetWeb = { ...datosPersistidosWa };
             datosProductoCitadoWa = retornoCompraWebWa;
             datosVentaActualesWa = { ...datosVentaActualesWa, ...retornoCompraWebWa };
             productoYaIdentificadoWa = retornoCompraWebWa.producto;
@@ -4578,6 +4594,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               clasificacionPedido:
                 datosVentaActualesWa.clasificacionPedido || tipoVentaActualWa,
             };
+            datosPersistidosWa = { ...datosPersistidosWa, ...parcialRetWeb };
             await ejecutarRpcSeguro(
               esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
                 p_token: entrada.token,
@@ -5016,6 +5033,9 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               `\n[RETORNO TRAS PAUSA / CAMBIO DE DÍA (${Math.round(
                 saludoRetornoWa.horasInactivo
               )}h sin actividad): El cliente acaba de retomar la conversación tras una desconexión prolongada o cambio de fecha. OBLIGATORIO: inicia tu respuesta con el saludo corto "${saludoRetornoWa.saludoCorto}" ANTES de continuar con la consulta o el siguiente paso del pedido (sin presentarte de nuevo desde cero).]`;
+          } else {
+            bloqueSaludoInicial =
+              `\n[CONVERSACIÓN EN CURSO — PROHIBIDO VOLVER A SALUDAR: Ya saludaste y te presentaste como Carolina de Tinkay en un mensaje anterior de este chat. NO vuelvas a decir "Hola", "buenos días/tardes/noches" ni "Soy Carolina de Tinkay Floristería". Responde directamente a lo que solicita el cliente.]`;
           }
         }
       } catch {
@@ -5312,18 +5332,10 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         eventoBot as unknown as Record<string, unknown>,
         esChatPrivado
       );
-
-      // Si ARIA acaba de compartir el enlace de catálogo filtrado tras mostrar productos,
-      // enviar en un mensaje separado el cierre amable "Quedo pendiente a cualquier consulta."
-      const txtRespAriaFinal = String(resAria.respuestaAria || "");
-      if (
-        /(?:tinkay\.net|tinkay-web\.vercel\.app)\/\?buscar=/i.test(txtRespAriaFinal) &&
-        !/quedo\s+pendiente\s+a\s+cualquier\s+consulta/i.test(txtRespAriaFinal) &&
-        !/\[\s*BOTONES\s*:/i.test(txtRespAriaFinal)
-      ) {
-        await new Promise((resolve) => setTimeout(resolve, 2500));
-        await despacharRespuestaRapidaSistemaWa("Quedo pendiente a cualquier consulta.");
-      }
+      // Nota: El mensaje independiente "Quedo pendiente a cualquier consulta." tras el enlace
+      // del catálogo filtrado ahora se despacha directamente dentro de
+      // `com_fn_interno_despachar_whatsapp_ycloud_linea` (3.2s después del enlace, dentro del
+      // mismo turno BOT_ARIA para evitar retrasos de 34s y no inflar `participacion.mensajesIa`).
     }
 
       return { ok: true, status: 200, accion: "RESPONDIDO_ARIA" };

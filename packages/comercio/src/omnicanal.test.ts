@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { calcularParticipacionChatOmnicanal } from "./comisiones";
 import {
   coincideBusquedaOmnicanal,
   agruparConversacionesPorClienteOmnicanal,
@@ -32,6 +33,7 @@ import {
   detectarPreguntaRepetidaCliente,
   detectarSeleccionMetodoPagoBoton,
   detectarSolicitudHorarioEspecifico,
+  eliminarSaludoRedundanteInicio,
   emparejarComprasConConversacion,
   esRespuestaBotDuplicada,
   esSaludoSimpleSinIntencion,
@@ -1447,10 +1449,36 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     // 8) Saludo simple sin intención -> NO volcar catálogo, preguntar en qué servir + logs ✅ + Más información NO fija compra + variaciones link
     expect(esSaludoSimpleSinIntencion("Hola")).toBe(true);
     expect(esSaludoSimpleSinIntencion("Buenas tardes!")).toBe(true);
+    expect(esSaludoSimpleSinIntencion("Hola .. quiero información")).toBe(true);
+    expect(esSaludoSimpleSinIntencion("Buenas noches, necesito info por favor")).toBe(true);
+    expect(esSaludoSimpleSinIntencion("Hola quiero información de condolencias")).toBe(false);
     expect(esSaludoSimpleSinIntencion("Hola busco algo para un funeral")).toBe(false);
     expect(
       construirSaludoInicialSinIntencionEcuador(new Date("2026-12-10T20:00:00.000Z")) // 15:00 Ecuador
     ).toBe("¡Hola, buenas tardes! Soy Carolina de Tinkay Floristería en Quito. ¿En qué le puedo servir? ☺️");
+
+    // Bloqueo de doble saludo / presentación repetida en turnos siguientes
+    expect(
+      eliminarSaludoRedundanteInicio(
+        "¡Hola, buenas noches! Soy Carolina de Tinkay Floristería en Quito, le atiendo con gusto.\n\nPara funeral, le muestro opciones sobrias:"
+      )
+    ).toBe("Para funeral, le muestro opciones sobrias:");
+
+    // "Quedo pendiente a cualquier consulta." del sistema no debe inflar participacion.mensajesIa
+    const partChat = calcularParticipacionChatOmnicanal([
+      { origen: "CLIENTE", creadoEn: "2026-12-11T01:07:41Z" },
+      { origen: "BOT_ARIA", creadoEn: "2026-12-11T01:07:42Z", contenido: "¡Hola, buenas noches!" },
+      { origen: "CLIENTE", creadoEn: "2026-12-11T01:08:08Z" },
+      { origen: "BOT_ARIA", creadoEn: "2026-12-11T01:08:10Z", contenido: "Para funeral..." },
+      {
+        origen: "BOT_ARIA",
+        creadoEn: "2026-12-11T01:08:44Z",
+        contenido: "Quedo pendiente a cualquier consulta.",
+        detalle: { origen_respuesta: "RESPUESTA_RAPIDA_SISTEMA" },
+      },
+    ]);
+    expect(partChat.mensajesIa).toBe(2);
+    expect(partChat.totalMensajesAtencion).toBe(2);
 
     expect(detectarIntencionExplicitaChat("Hola")).toBeNull();
     expect(detectarIntencionExplicitaChat("Tienes algo de condolencias")).toBe("CONDOLENCIAS");

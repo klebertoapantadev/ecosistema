@@ -959,13 +959,20 @@ export function clienteSolicitaCambiarOCancelarArreglo(texto: string | null | un
 }
 
 /**
- * Determina si el mensaje del cliente es ÚNICAMENTE un saludo simple sin intención
- * comercial ni pregunta concreta (ej. "Hola", "Buenas tardes", "Saludos").
+ * Determina si el mensaje del cliente es ÚNICAMENTE un saludo simple o pedido genérico
+ * de información sin intención comercial concreta ni ocasión/producto específico
+ * (ej. "Hola", "Buenas tardes", "Saludos", "Hola .. quiero información").
  */
 export function esSaludoSimpleSinIntencion(texto: string | null | undefined): boolean {
   const raw = String(texto || "").trim();
-  if (!raw || raw.length > 75) return false;
-  if (raw.includes("?") && !/^(?:hola|buenas?|saludos?)[,\s.!]*c[oó]mo\s+est[aá]n?\??$/i.test(raw)) {
+  if (!raw || raw.length > 85) return false;
+  if (
+    raw.includes("?") &&
+    !/^(?:hola|buenas?|saludos?)[,\s.!]*c[oó]mo\s+est[aá]n?\??$/i.test(raw) &&
+    !/^(?:hola+|buen[oa]s\s+(?:d[ií]as?|tardes?|noches?)|saludos?)[\s,.!:-]*(?:me\s+(?:puede|pueden|podr[ií]a|ayuda)\s+(?:dar\s+|brindar\s+)?info(?:rmaci[oó]n)?|tienen\s+info(?:rmaci[oó]n)?|info(?:rmaci[oó]n)?)\s*\??$/i.test(
+      raw
+    )
+  ) {
     return false;
   }
   const norm = raw
@@ -978,9 +985,38 @@ export function esSaludoSimpleSinIntencion(texto: string | null | undefined): bo
 
   if (!norm) return false;
 
-  return /^(?:hola+|buenos\s+dias?|buenas\s+tardes?|buenas\s+noches?|buenas?|saludos?|hey|buen\s+dia|que\s+tal)(?:\s+(?:hola+|buenos\s+dias?|buenas\s+tardes?|buenas\s+noches?|buenas?|saludos?|tinkay|floristeria|amigos?|disculpe|disculpa|por\s+favor|como\s+estan?|como\s+le\s+va|un\s+favor|una\s+consulta))*\s*$/.test(
+  // Si menciona cualquier ocasión, flor, arreglo, servicio, precio o entrega, SÍ hay intención
+  if (
+    /\b(?:funeral|condolencia|pesame|velorio|velacion|corona|pedestal|abanico|canasta|bouquet|ramo|rosa|rosas|girasol|girasoles|tulipan|orquidea|lirio|arreglo|arreglos|evento|eventos|boda|matrimonio|quince|cumpleanos|aniversario|grado|graduacion|bautizo|decoracion|precio|cuanto|cuesta|envio|domicilio|entrega|ubicacion|pago|pagar|transferencia|tarjeta|horario|hoy|manana)\b/.test(
+      norm
+    )
+  ) {
+    return false;
+  }
+
+  return /^(?:hola+|buenos\s+dias?|buenas\s+tardes?|buenas\s+noches?|buenas?|saludos?|hey|buen\s+dia|que\s+tal|info|informacion|quiero\s+informacion|necesito\s+informacion|deseo\s+informacion|quisiera\s+informacion|me\s+puede\s+dar\s+informacion|me\s+pueden\s+dar\s+informacion|ayuda\s+con\s+informacion)(?:\s+(?:hola+|buenos\s+dias?|buenas\s+tardes?|buenas\s+noches?|buenas?|saludos?|tinkay|floristeria|amigos?|disculpe|disculpa|por\s+favor|porfa|como\s+estan?|como\s+le\s+va|un\s+favor|una\s+consulta|quiero\s+informacion|necesito\s+informacion|deseo\s+informacion|quisiera\s+informacion|quiero\s+info|necesito\s+info|deseo\s+info|me\s+puede\s+dar\s+informacion|me\s+pueden\s+dar\s+informacion|me\s+ayuda\s+con\s+informacion|ayuda\s+con\s+informacion|informacion|info))*\s*$/.test(
     norm
   );
+}
+
+/**
+ * Elimina un saludo/presentación redundante al inicio de una respuesta cuando el bot
+ * ya saludó y se presentó previamente en el mismo chat (evita "Hola, buenas noches!
+ * Soy Carolina de Tinkay..." dos veces seguidas).
+ */
+export function eliminarSaludoRedundanteInicio(texto: string | null | undefined): string {
+  const original = String(texto || "").trim();
+  if (!original) return "";
+
+  const limpio = original
+    .replace(
+      /^(?:[¡!]?\s*hola(?:\s*,?\s*buen[oa]s\s+(?:d[ií]as|tardes|noches))?[!.,\s]*|buen[oa]s\s+(?:d[ií]as|tardes|noches)[!.,\s]*)(?:soy\s+carolina\s+de\s+tinkay(?:\s+florister[ií]a)?(?:\s+en\s+quito)?[^.\n!?]*[.!🌿☺️😊🤍🙏]*\s*)?(?:(?:le\s+atiendo\s+con\s+gusto|con\s+gusto\s+le\s+(?:atiendo|ayudo))[^.\n!?]*[.!🌿☺️😊🤍🙏]*\s*)*/i,
+      ""
+    )
+    .trim();
+
+  if (!limpio || limpio.length < 8) return original;
+  return limpio.charAt(0).toUpperCase() + limpio.slice(1);
 }
 
 /**

@@ -171,10 +171,13 @@ export function obtenerFechaDiaEcuador(fecha?: string | Date | null): string {
  * Excluye notas internas y mensajes del propio cliente.
  */
 export function calcularParticipacionChatOmnicanal(
-  mensajes: Pick<
+  mensajes: (Pick<
     MensajeOmnicanal,
     "origen" | "autorUsuarioId" | "autorNombre" | "creadoEn"
-  >[],
+  > & {
+    contenido?: string | null;
+    detalle?: Record<string, unknown> | null;
+  })[],
   equipo: Pick<MiembroEquipoOmnicanal, "usuarioId" | "nombre">[] = [],
   desdeIso?: string | null
 ): ResumenParticipacionChat {
@@ -211,6 +214,16 @@ export function calcularParticipacionChatOmnicanal(
     }
 
     if (msg.origen === "BOT_ARIA") {
+      const det = (msg.detalle ?? {}) as Record<string, unknown>;
+      const txtNorm = String(msg.contenido ?? "").trim();
+      const esCierreAuxiliarSistema =
+        det.no_contar_participacion === true ||
+        det.tipo_cierre_catalogo === true ||
+        (det.origen_respuesta === "RESPUESTA_RAPIDA_SISTEMA" &&
+          /^quedo\s+pendiente\s+a\s+cualquier\s+consulta\.?$/i.test(txtNorm));
+      if (esCierreAuxiliarSistema) {
+        continue;
+      }
       mensajesIa += 1;
       continue;
     }
