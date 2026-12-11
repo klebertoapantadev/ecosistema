@@ -8992,6 +8992,52 @@ export function ConsolaVentasOmnicanal({
                         );
                       }
 
+                      if (
+                        m.origen === "NOTA_INTERNA" &&
+                        ((m.detalle as Record<string, unknown> | undefined)?.tipo_nota ===
+                          "LOG_DATO_PEDIDO" ||
+                          m.autorNombre === "Log Pedido")
+                      ) {
+                        return (
+                          <div
+                            key={m.id}
+                            style={{
+                              alignSelf: "center",
+                              padding: "4px 11px",
+                              borderRadius: "999px",
+                              background: "#F0FDF4",
+                              border: "1px solid #BBF7D0",
+                              color: "#166534",
+                              fontSize: "0.71rem",
+                              fontWeight: 700,
+                              maxWidth: "92%",
+                              textAlign: "center",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              gap: "6px",
+                              flexWrap: "wrap",
+                            }}
+                            title="Log interno de datos detectados del pedido (no visible para el cliente)"
+                          >
+                            <span>{m.contenido}</span>
+                            <span
+                              style={{
+                                fontSize: "0.65rem",
+                                fontWeight: 500,
+                                color: "#4D7C5F",
+                              }}
+                            >
+                              ·{" "}
+                              {new Date(m.creadoEn).toLocaleTimeString("es-EC", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                          </div>
+                        );
+                      }
+
                       const esCliente = m.origen === "CLIENTE";
                       const esAria = m.origen === "BOT_ARIA";
                       const esNota = m.origen === "NOTA_INTERNA";

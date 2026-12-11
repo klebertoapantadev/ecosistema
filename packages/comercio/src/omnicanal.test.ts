@@ -11,16 +11,21 @@ import {
   calcularProgresoDatosVenta,
   calcularTotalDatosVenta,
   clasificarTipoVentaOmnicanal,
+  clienteSolicitaCambiarOCancelarArreglo,
   clienteSolicitaMasOpcionesCatalogo,
   construirBloqueReglasTipoVentaParaAria,
+  construirFraseCatalogoWebVariada,
   construirHrefRetornoChatCliente,
+  construirLineasLogDatosPedido,
   construirMemoriaVisualChat,
   construirMensajeProductoCatalogoOmnicanal,
   construirReglasHorariosYBotonesParaAria,
   construirRespuestaEnvioClienteSinKm,
   construirRespuestaIncluirTarjetaChat,
   construirResumenEstadoChatParaReanudacion,
+  construirSaludoInicialSinIntencionEcuador,
   describirCalificacionCliente,
+  detectarIntencionExplicitaChat,
   detectarPagoYaSolicitadoEnChat,
   detectarPreguntaComoPagar,
   detectarPreguntaIncluirTarjeta,
@@ -29,6 +34,7 @@ import {
   detectarSolicitudHorarioEspecifico,
   emparejarComprasConConversacion,
   esRespuestaBotDuplicada,
+  esSaludoSimpleSinIntencion,
   etiquetaCanalMensajeria,
   evaluarAlertaDistanciaEntregaKm,
   evaluarAutoRespuestaComentarioMeta,
@@ -1437,5 +1443,64 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     });
     expect(alerta5m.requiere).toBe(true);
     expect(alerta5m.tipo).toBe("PAGO_SIN_RESPUESTA_5MIN");
+
+    // 8) Saludo simple sin intención -> NO volcar catálogo, preguntar en qué servir + logs ✅ + Más información NO fija compra + variaciones link
+    expect(esSaludoSimpleSinIntencion("Hola")).toBe(true);
+    expect(esSaludoSimpleSinIntencion("Buenas tardes!")).toBe(true);
+    expect(esSaludoSimpleSinIntencion("Hola busco algo para un funeral")).toBe(false);
+    expect(
+      construirSaludoInicialSinIntencionEcuador(new Date("2026-12-10T20:00:00.000Z")) // 15:00 Ecuador
+    ).toBe("¡Hola, buenas tardes! Soy Carolina de Tinkay Floristería en Quito. ¿En qué le puedo servir? ☺️");
+
+    expect(detectarIntencionExplicitaChat("Hola")).toBeNull();
+    expect(detectarIntencionExplicitaChat("Tienes algo de condolencias")).toBe("CONDOLENCIAS");
+    expect(detectarIntencionExplicitaChat("Decoración de boda en iglesia")).toBe("EVENTOS");
+    expect(detectarIntencionExplicitaChat("Busco un bouquet de girasoles")).toBe("FLORISTERIA_OCASIONES");
+
+    expect(
+      construirLineasLogDatosPedido({
+        anterior: {},
+        parcial: {
+          clasificacionPedido: "EVENTOS",
+          franjaHora: "A) 09:00 - 13:00",
+        },
+        tipoVenta: "EVENTOS",
+      })
+    ).toEqual(["✅ Intención: Eventos", "✅ Hora: A) 09:00 - 13:00"]);
+
+    expect(clienteSolicitaCambiarOCancelarArreglo("Ya no deseo ese arreglo quiero cambiar")).toBe(true);
+    expect(clienteSolicitaCambiarOCancelarArreglo("Esa ya no cancelala")).toBe(true);
+    expect(clienteSolicitaMasOpcionesCatalogo("Quiero más ejemplos de arreglos de condolencias")).toBe(true);
+    expect(clienteSolicitaMasOpcionesCatalogo("Tienes algo de condolencias")).toBe(true);
+
+    // Variaciones naturales del enlace web
+    const v0 = construirFraseCatalogoWebVariada("https://www.tinkay.net/?buscar=condolencias", 0);
+    const v1 = construirFraseCatalogoWebVariada("https://www.tinkay.net/?buscar=condolencias", 1);
+    const v2 = construirFraseCatalogoWebVariada("https://www.tinkay.net/?buscar=condolencias", 2);
+    expect(v0).not.toBe(v1);
+    expect(v1).not.toBe(v2);
+
+    // Pulsar "Más información" (info_prod::) NO debe fijar el producto como comprado en Campos de Venta
+    const soloInfo = autoCompletarDatosVentaDesdeMensajes(
+      {},
+      [
+        {
+          id: "m-info-1",
+          origen: "CLIENTE",
+          contenido: "Más información",
+          tipoContenido: "TEXTO",
+          estadoEntrega: "ENTREGADO",
+          creadoEn: "2026-12-10T23:43:43.000Z",
+          detalle: {
+            button_reply_id: "info_prod::Arreglo Listo #2::25.00",
+            respuesta_a: {
+              texto: "Arreglo Listo #2, bouquet estilo coreano con girasoles, $25.00.",
+              imagen_url: "https://cdn.test/listo2.jpg",
+            },
+          },
+        },
+      ]
+    );
+    expect(soloInfo.producto).toBeUndefined();
   });
 });

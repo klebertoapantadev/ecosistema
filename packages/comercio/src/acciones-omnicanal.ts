@@ -9,19 +9,25 @@ import {
   autoCompletarDatosVentaDesdeMensajes,
   calcularTotalDatosVenta,
   clasificarTipoVentaOmnicanal,
+  clienteSolicitaCambiarOCancelarArreglo,
   clienteSolicitaMasOpcionesCatalogo,
   construirBloqueReglasTipoVentaParaAria,
+  construirFraseCatalogoWebVariada,
+  construirLineasLogDatosPedido,
   construirMemoriaVisualChat,
   construirReglasHorariosYBotonesParaAria,
   construirRespuestaEnvioClienteSinKm,
   construirRespuestaIncluirTarjetaChat,
   construirResumenEstadoChatParaReanudacion,
+  construirSaludoInicialSinIntencionEcuador,
+  detectarIntencionExplicitaChat,
   detectarPagoYaSolicitadoEnChat,
   detectarPreguntaComoPagar,
   detectarPreguntaIncluirTarjeta,
   detectarPreguntaRepetidaCliente,
   detectarSeleccionMetodoPagoBoton,
   detectarSolicitudHorarioEspecifico,
+  esSaludoSimpleSinIntencion,
   evaluarSaludoRetornoPorInactividad,
   extraerDatosEntregaYTarjetaEspontaneos,
   resolverSiguientePasoFlujoGuiadoChat,
@@ -3880,13 +3886,62 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     let bloqueMemoriaVisualWa = "";
     let bloqueReanudacionIaWa = "";
     let yaCompartioLinkTiendaWa = false;
+    let conteoLinksTiendaPreviosWa = 0;
     let yaMostroCatalogoOpcionesWa = false;
+    let clientePidioCambiarArregloWa = false;
+    let cambioCategoriaCatalogoWa = false;
     let productoYaIdentificadoWa: string | null = datosProductoCitadoWa?.producto ?? null;
     let alertaHumanaParcialWa: Partial<DatosVentaConversacion> | undefined;
     let datosEspontaneosParcialWa: Partial<DatosVentaConversacion> | undefined;
     let datosVentaActualesWa: DatosVentaConversacion = {
       ...(datosProductoCitadoWa ?? {}),
       ...(datosUbicacionParcialWa ?? {}),
+    };
+
+    const registrarLogDatosPedidoWa = async (
+      anterior: DatosVentaConversacion | null | undefined,
+      parcial: Partial<DatosVentaConversacion>,
+      textoForzado?: string | null
+    ): Promise<void> => {
+      if (!rec.conversacionId) return;
+      const lineasLog = textoForzado
+        ? [textoForzado]
+        : construirLineasLogDatosPedido({
+            anterior,
+            parcial,
+            tipoVenta: tipoVentaActualWa,
+          });
+      if (lineasLog.length === 0) return;
+      const contenidoLog = lineasLog.join(" · ");
+      await ejecutarRpcSeguro(
+        esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+          p_token: entrada.token,
+          p_conversacion_id: rec.conversacionId,
+          p_autor: "Log Pedido",
+          p_contenido: contenidoLog,
+          p_detalle: { tipo_nota: "LOG_DATO_PEDIDO", items: lineasLog },
+        })
+      );
+      await emitirBroadcastServidorOmnicanal(
+        supabase,
+        negocio,
+        "actividad_chat_web",
+        {
+          eventoId: `log-ped-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          claveHilo: String(rec.claveHilo || ""),
+          conversacionId: String(rec.conversacionId),
+          canal: "whatsapp",
+          fase: "NOTA_INTERNA",
+          contenido: contenidoLog,
+          autorNombre: "Log Pedido",
+          remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
+          remitenteTelefono: tel || null,
+          estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+          datosVentaParcial: parcial,
+          creadoEn: new Date().toISOString(),
+        },
+        esChatPrivado
+      );
     };
 
     const despacharRespuestaRapidaSistemaWa = async (
@@ -3976,40 +4031,112 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             datosDesdeDb,
             mensajesHistTipados
           );
+          const clasifPreviaDb = datosDesdeDb.clasificacionPedido || null;
           datosVentaActualesWa = {
             ...datosInferidosHist,
             ...datosDesdeDb,
             ...datosVentaActualesWa,
           };
+
+          const listaResp = listaHist.filter(
+            (r: any) => r?.msg_origen === "BOT_ARIA" || r?.msg_origen === "ASESORA_HUMANA"
+          );
+
+          // 0a) Primer mensaje que es SOLO un saludo sin intención ("Hola", "Buenas tardes", "Saludos"):
+          // responder cordialmente preguntando en qué podemos servir SIN volcar el catálogo todavía.
+          if (
+            listaResp.length === 0 &&
+            !imagenUrlCliente &&
+            !audioUrlCliente &&
+            !documentoUrlCliente &&
+            !datosUbicacionParcialWa &&
+            !productoSeleccionadoBotonWa &&
+            !infoProductoSolicitadaBotonWa &&
+            !referralMeta &&
+            esSaludoSimpleSinIntencion(textoCliente)
+          ) {
+            const msgSaludoSolo = construirSaludoInicialSinIntencionEcuador(new Date());
+            const envSal = await despacharRespuestaRapidaSistemaWa(msgSaludoSolo);
+            if (envSal) {
+              return { ok: true, status: 200, accion: "SALUDO_INICIAL_SIN_INTENCION" };
+            }
+          }
+
+          // Detectar intención explícita (Eventos / Condolencias / Otros pedidos) y registrar Log en el chat
+          const intencionExplicitaWa = detectarIntencionExplicitaChat(textoCliente);
+          if (intencionExplicitaWa) {
+            if (clasifPreviaDb && clasifPreviaDb !== intencionExplicitaWa) {
+              cambioCategoriaCatalogoWa = true;
+            }
+            if (datosDesdeDb.clasificacionPedido !== intencionExplicitaWa) {
+              const prevAntesInt = { ...datosVentaActualesWa };
+              datosVentaActualesWa = {
+                ...datosVentaActualesWa,
+                clasificacionPedido: intencionExplicitaWa,
+              };
+              await ejecutarRpcSeguro(
+                esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+                  p_token: entrada.token,
+                  p_conversacion_id: rec.conversacionId,
+                  p_parcial: { clasificacionPedido: intencionExplicitaWa },
+                })
+              );
+              await registrarLogDatosPedidoWa(prevAntesInt, {
+                clasificacionPedido: intencionExplicitaWa,
+              });
+            }
+          }
+
           tipoVentaActualWa = clasificarTipoVentaOmnicanal({
             datosVenta: datosVentaActualesWa,
             mensajes: mensajesHistTipados,
             textoAdicional: textoCliente,
           });
+
+          // Si el cliente pidió explícitamente cambiar o cancelar el arreglo actual, limpiar producto
+          // para que pueda explorar otras opciones/categorías sin quedar atrapado en el anterior.
           if (
-            !datosDesdeDb.clasificacionPedido &&
-            (tipoVentaActualWa === "CONDOLENCIAS" || tipoVentaActualWa === "EVENTOS")
+            !productoSeleccionadoBotonWa &&
+            !infoProductoSolicitadaBotonWa &&
+            clienteSolicitaCambiarOCancelarArreglo(textoCliente)
           ) {
+            clientePidioCambiarArregloWa = true;
+            const parcialLimpiar: Partial<DatosVentaConversacion> = {
+              producto: "",
+              precioProducto: null,
+              estadoCobro: "COTIZANDO",
+            };
             datosVentaActualesWa = {
               ...datosVentaActualesWa,
-              clasificacionPedido: tipoVentaActualWa,
+              ...parcialLimpiar,
             };
+            productoYaIdentificadoWa = null;
             await ejecutarRpcSeguro(
               esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
                 p_token: entrada.token,
                 p_conversacion_id: rec.conversacionId,
-                p_parcial: { clasificacionPedido: tipoVentaActualWa },
+                p_parcial: parcialLimpiar,
               })
             );
+            await registrarLogDatosPedidoWa(
+              datosDesdeDb,
+              parcialLimpiar,
+              "🔄 Cliente solicitó cambiar o cancelar el arreglo"
+            );
           }
+
+          // Registrar log de producto (botón Comprar) o ubicación GPS/Funeraria recién capturada en este turno
+          if (datosProductoCitadoWa?.producto) {
+            await registrarLogDatosPedidoWa(datosDesdeDb, datosProductoCitadoWa);
+          }
+          if (datosUbicacionParcialWa && (datosUbicacionParcialWa.sector || datosUbicacionParcialWa.direccionReferencia)) {
+            await registrarLogDatosPedidoWa(datosDesdeDb, datosUbicacionParcialWa);
+          }
+
           const ctxRean = ctxRpc.contextoReanudacionIa;
           if (ctxRean && typeof ctxRean === "object" && ctxRean.contexto && !ctxRean.consumido) {
             bloqueReanudacionIaWa = `\n${String(ctxRean.contexto)}`;
           }
-
-          const listaResp = listaHist.filter(
-            (r: any) => r?.msg_origen === "BOT_ARIA" || r?.msg_origen === "ASESORA_HUMANA"
-          );
           const msgsClientePrevios = listaHist
             .filter(
               (r: any) =>
@@ -4353,6 +4480,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           }
 
           if (Object.keys(parcialPasoActual).length > 0) {
+            const prevPaso = { ...datosVentaActualesWa };
             datosVentaActualesWa = { ...datosVentaActualesWa, ...parcialPasoActual };
             await ejecutarRpcSeguro(
               esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
@@ -4361,6 +4489,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                 p_parcial: parcialPasoActual,
               })
             );
+            await registrarLogDatosPedidoWa(prevPaso, parcialPasoActual);
           }
 
           // 3b) Capturar datos de entrega/tarjeta enviados espontáneamente (antes o después del pago)
@@ -4372,6 +4501,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             datosExistentes: datosVentaActualesWa,
           });
           if (Object.keys(datosEspontaneosDetectados).length > 0) {
+            const prevEsp = { ...datosVentaActualesWa };
             datosEspontaneosParcialWa = datosEspontaneosDetectados;
             datosVentaActualesWa = { ...datosVentaActualesWa, ...datosEspontaneosDetectados };
             await ejecutarRpcSeguro(
@@ -4381,6 +4511,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                 p_parcial: datosEspontaneosDetectados,
               })
             );
+            await registrarLogDatosPedidoWa(prevEsp, datosEspontaneosDetectados);
             // Si el pago ya está confirmado y se acaba de registrar un dato individual de entrega,
             // avanzar al siguiente dato faltante individual (ej. fallecido -> sala -> confirmado + link editable)
             if (
@@ -4433,6 +4564,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           // `Hola, deseo comprar: *Corona XXL (Solo Rosas)* — $150 💐 ...`
           const retornoCompraWebWa = parsearRetornoCompraWebWhatsapp(textoCliente);
           if (retornoCompraWebWa?.producto) {
+            const prevRetWeb = { ...datosVentaActualesWa };
             datosProductoCitadoWa = retornoCompraWebWa;
             datosVentaActualesWa = { ...datosVentaActualesWa, ...retornoCompraWebWa };
             productoYaIdentificadoWa = retornoCompraWebWa.producto;
@@ -4441,17 +4573,19 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               mensajes: mensajesHistTipados,
               textoAdicional: textoCliente,
             });
+            const parcialRetWeb: Partial<DatosVentaConversacion> = {
+              ...retornoCompraWebWa,
+              clasificacionPedido:
+                datosVentaActualesWa.clasificacionPedido || tipoVentaActualWa,
+            };
             await ejecutarRpcSeguro(
               esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
                 p_token: entrada.token,
                 p_conversacion_id: rec.conversacionId,
-                p_parcial: {
-                  ...retornoCompraWebWa,
-                  clasificacionPedido:
-                    datosVentaActualesWa.clasificacionPedido || tipoVentaActualWa,
-                },
+                p_parcial: parcialRetWeb,
               })
             );
+            await registrarLogDatosPedidoWa(prevRetWeb, parcialRetWeb);
           }
 
           const esCambioProductoCitadoWa = Boolean(
@@ -4836,18 +4970,23 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               "\n[ALERTA INTERNA: El cliente pidió un horario específico/fijo y ya alertamos a una asesora humana. NO confirmes una hora fija; dile con calidez en 1 línea que manejamos rangos de horarios y que nuestra asesora revisará si es posible coordinar esa hora específica.]";
           }
 
-          yaCompartioLinkTiendaWa = listaResp.some((r: any) =>
+          conteoLinksTiendaPreviosWa = listaResp.filter((r: any) =>
             /(?:tinkay\.net|tinkay-web\.vercel\.app)\/(?:\?buscar=|categoria\/|#catalogo)/i.test(
               String(r?.msg_contenido || "")
             )
-          );
+          ).length;
+          yaCompartioLinkTiendaWa = conteoLinksTiendaPreviosWa > 0;
           const ctxCatalogoWa = analizarContextoCatalogoEnChat(
             respBotPrevias,
-            datosVentaActualesWa.producto || productoYaIdentificadoWa
+            clientePidioCambiarArregloWa
+              ? null
+              : datosVentaActualesWa.producto || productoYaIdentificadoWa
           );
           yaMostroCatalogoOpcionesWa = ctxCatalogoWa.yaMostroCatalogoOpciones;
-          productoYaIdentificadoWa =
-            productoYaIdentificadoWa || ctxCatalogoWa.productoYaIdentificado;
+          if (!clientePidioCambiarArregloWa) {
+            productoYaIdentificadoWa =
+              productoYaIdentificadoWa || ctxCatalogoWa.productoYaIdentificado;
+          }
           if (listaResp.length === 0) {
             const ahoraEc = new Date();
             const horaEcNum = Number(
@@ -4888,14 +5027,36 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda;
     const reglasHorarioBotonesWa = construirReglasHorariosYBotonesParaAria(new Date(), "whatsapp");
     const pideMasOpcionesWa = clienteSolicitaMasOpcionesCatalogo(textoCliente);
-    const permitirCatalogoOpcionesWa = !yaMostroCatalogoOpcionesWa || pideMasOpcionesWa;
+    const permitirCatalogoOpcionesWa =
+      !yaMostroCatalogoOpcionesWa ||
+      pideMasOpcionesWa ||
+      clientePidioCambiarArregloWa ||
+      cambioCategoriaCatalogoWa;
 
-    const reglaLinkTiendaUnicoWa = yaCompartioLinkTiendaWa
-      ? `3) YA SE COMPARTIÓ EL LINK DE LA TIENDA ANTES EN ESTE CHAT: NO vuelvas a incluir ningún enlace de tienda (${dominioWebPublico}) ni frases vacías como "Le comparto más opciones:".`
-      : `3) SOLO POR ÚNICA VEZ EN ESTE CHAT (después de mostrar opciones), cierra en un párrafo separado ÚNICAMENTE con este texto exacto: "Le comparto nuestro catálogo web en el enlace 🔗👉🏼 ${dominioWebPublico}/?buscar=<filtros_separados_por_+>${sufijoWref ? `&wref=${encodeURIComponent(wrefActual || "")}` : ""}" (ej. ?buscar=girasoles+aniversario, ?buscar=rosas+rojas, ?buscar=condolencias). NO agregues ninguna pregunta, NO agregues "¿Para cuándo desea realizar su pedido?" ni botones [Hoy | Deseo Reservar] debajo del enlace porque el cierre "Quedo pendiente a cualquier consulta." se envía en un mensaje separado.`;
+    const urlFiltroPlantillaWa = `${dominioWebPublico}/?buscar=<filtros_separados_por_+>${
+      sufijoWref ? `&wref=${encodeURIComponent(wrefActual || "")}` : ""
+    }`;
+    const fraseLinkVariadaWa = construirFraseCatalogoWebVariada(
+      urlFiltroPlantillaWa,
+      conteoLinksTiendaPreviosWa
+    );
+
+    const permitirNuevoLinkTiendaWa =
+      !yaCompartioLinkTiendaWa ||
+      pideMasOpcionesWa ||
+      clientePidioCambiarArregloWa ||
+      cambioCategoriaCatalogoWa;
+
+    const reglaLinkTiendaUnicoWa = !permitirNuevoLinkTiendaWa
+      ? `3) YA SE COMPARTIÓ EL LINK DE LA TIENDA PARA ESTA BÚSQUEDA: NO repitas el mismo enlace (${dominioWebPublico}) ni frases vacías.`
+      : `3) Al cerrar las opciones, en un párrafo separado usa EXACTAMENTE esta variación natural: "${fraseLinkVariadaWa}" (ej. ?buscar=girasoles+aniversario, ?buscar=rosas+rojas, ?buscar=condolencias). NO agregues ninguna pregunta, NO agregues "¿Para cuándo desea realizar su pedido?" ni botones [Hoy | Deseo Reservar] debajo del enlace porque el cierre "Quedo pendiente a cualquier consulta." se envía en un mensaje separado.`;
 
     const bloqueProductosCatalogoWa = permitirCatalogoOpcionesWa
-      ? `[FORMATO OBLIGATORIO AL MOSTRAR OPCIONES DE PRODUCTOS EN WHATSAPP: 1) Escribe primero una breve línea introductoria (ej. "Le muestro algunas opciones con girasoles que tenemos disponibles:"). 2) Muestra NUNCA MÁS DE 3 PRODUCTOS, SIN numerar ("1.", "2.", "3.") y SIN incluir URL individual por cada producto (PROHIBIDO poner links /producto/... en cada opción). Para cada producto escribe exactamente ![Nombre](url_foto) seguido en la siguiente línea de su texto descriptivo breve y precio únicamente (ej. "Bouquet de Girasoles con flores blancas y follaje natural, $25.00."). NO menciones "con entrega incluida" ni "entrega a domicilio" en las opciones de productos (solo indica "entrega en 1 a 2 horas" si es un Arreglo Listo de entrega inmediata). ${reglaLinkTiendaUnicoWa}]` +
+      ? `${
+          pideMasOpcionesWa || clientePidioCambiarArregloWa || cambioCategoriaCatalogoWa
+            ? "[PERMITIR_NUEVAS_OPCIONES_CATALOGO: El cliente pidió ver opciones de otra categoría/ocasión o cambiar de arreglo. Muestra hasta 3 opciones NUEVAS acordes a lo que acaba de pedir.]\n"
+            : ""
+        }[FORMATO OBLIGATORIO AL MOSTRAR OPCIONES DE PRODUCTOS EN WHATSAPP: 1) Primero confirma que entiendes la intención del cliente (Eventos, Condolencias u Otros pedidos); si el cliente aún no expresó qué busca, NO muestres catálogo y pregunta primero en qué le puedes servir. 2) Cuando sí pidió opciones/arreglos, escribe una breve línea introductoria y muestra NUNCA MÁS DE 3 PRODUCTOS, SIN numerar ("1.", "2.", "3.") y SIN incluir URL individual por cada producto (PROHIBIDO poner links /producto/... en cada opción). Para cada producto escribe exactamente ![Nombre](url_foto) seguido en la siguiente línea de su texto descriptivo breve y precio únicamente (ej. "Bouquet de Girasoles con flores blancas y follaje natural, $25.00."). NO menciones "con entrega incluida" ni "entrega a domicilio" en las opciones de productos (solo indica "entrega en 1 a 2 horas" si es un Arreglo Listo de entrega inmediata). ${reglaLinkTiendaUnicoWa}]` +
         bloqueInmediata
       : `[PROHIBIDO REENVIAR CATÁLOGO O FOTOS: Ya mostraste opciones del catálogo anteriormente en este chat${
           productoYaIdentificadoWa

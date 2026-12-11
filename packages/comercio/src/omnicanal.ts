@@ -938,9 +938,84 @@ export function clienteSolicitaMasOpcionesCatalogo(texto: string | null | undefi
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
-  return /\b(?:otras?\s+opciones|mas\s+opciones|ver\s+mas|muestrame|enviame\s+(?:fotos|opciones|catalogo)|catalogo|que\s+(?:otros?\s+)?(?:arreglos|opciones|modelos|productos)\s+tienen|algun\s+otro|otro\s+(?:modelo|arreglo|diseno)|algo\s+mas\s+(?:economico|barato|grande|pequeno|sencillo|lujoso))\b/.test(
+  return /\b(?:otras?\s+opciones|otra\s+opcion|mas\s+opciones|mas\s+ejemplos|ver\s+ejemplos|quiero\s+ver\s+(?:ejemplos|arreglos|opciones|modelos)|deseo\s+ver\s+(?:los\s+|mas\s+)?(?:arreglos|ejemplos|opciones|modelos)|ver\s+mas|muestrame|enviame\s+(?:fotos|opciones|catalogo|ejemplos)|catalogo|que\s+(?:otros?\s+)?(?:arreglos|opciones|modelos|productos)\s+tienen|tienes?\s+(?:algo|arreglos|opciones|modelos)\s+(?:de|para)|algun\s+otro|otro\s+(?:modelo|arreglo|diseno)|otros?\s+(?:modelos|arreglos|ejemplos)|cambiar\s+(?:el\s+|de\s+)?arreglo|quiero\s+cambiar|algo\s+mas\s+(?:economico|barato|grande|pequeno|sencillo|lujoso)|deseo\s+de\s+(?:condolencias|rosas|girasoles|aniversario|cumpleanos|eventos))\b/.test(
     norm
   );
+}
+
+/**
+ * Detecta cuando el cliente solicita explícitamente cancelar o cambiar el arreglo
+ * previamente consultado/seleccionado (ej. "ya no deseo ese arreglo quiero cambiar",
+ * "esa ya no cancelala", "quiero hacer otra compra").
+ */
+export function clienteSolicitaCambiarOCancelarArreglo(texto: string | null | undefined): boolean {
+  const norm = String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  return /\b(?:ya\s+no\s+(?:deseo|quiero)\s+(?:ese|esa|este|esta|el\s+arreglo)|quiero\s+cambiar(?:\s+(?:de\s+)?arreglo)?|cambiar\s+(?:el\s+|de\s+)?arreglo|esa\s+ya\s+no|ese\s+ya\s+no|cancelala|cancelalo|cancelar\s+(?:ese|esa|el\s+pedido|ese\s+arreglo)|quiero\s+hacer\s+otra\s+compra|mejor\s+otro\s+arreglo|no\s+quiero\s+ese)\b/.test(
+    norm
+  );
+}
+
+/**
+ * Determina si el mensaje del cliente es ÚNICAMENTE un saludo simple sin intención
+ * comercial ni pregunta concreta (ej. "Hola", "Buenas tardes", "Saludos").
+ */
+export function esSaludoSimpleSinIntencion(texto: string | null | undefined): boolean {
+  const raw = String(texto || "").trim();
+  if (!raw || raw.length > 75) return false;
+  if (raw.includes("?") && !/^(?:hola|buenas?|saludos?)[,\s.!]*c[oó]mo\s+est[aá]n?\??$/i.test(raw)) {
+    return false;
+  }
+  const norm = raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!norm) return false;
+
+  return /^(?:hola+|buenos\s+dias?|buenas\s+tardes?|buenas\s+noches?|buenas?|saludos?|hey|buen\s+dia|que\s+tal)(?:\s+(?:hola+|buenos\s+dias?|buenas\s+tardes?|buenas\s+noches?|buenas?|saludos?|tinkay|floristeria|amigos?|disculpe|disculpa|por\s+favor|como\s+estan?|como\s+le\s+va|un\s+favor|una\s+consulta))*\s*$/.test(
+    norm
+  );
+}
+
+/**
+ * Construye el saludo inicial cordial cuando el cliente solo saluda sin expresar aún intención.
+ */
+export function construirSaludoInicialSinIntencionEcuador(ahora: Date = new Date()): string {
+  const horaEc = Number(
+    new Intl.DateTimeFormat("en-US", {
+      hour: "numeric",
+      hour12: false,
+      timeZone: "America/Guayaquil",
+    }).format(ahora)
+  ) % 24;
+  const saludo =
+    horaEc >= 4 && horaEc < 12
+      ? "buenos días"
+      : horaEc >= 12 && horaEc < 19
+        ? "buenas tardes"
+        : "buenas noches";
+  return `¡Hola, ${saludo}! Soy Carolina de Tinkay Floristería en Quito. ¿En qué le puedo servir? ☺️`;
+}
+
+/**
+ * Variaciones naturales para compartir el enlace del catálogo web sin repetir siempre
+ * la misma frase literal ni disparar falsos positivos de anti-repetición.
+ */
+export function construirFraseCatalogoWebVariada(url: string, indiceVariacion = 0): string {
+  const variantes = [
+    `Le comparto nuestro catálogo web en el enlace 🔗👉🏼 ${url}`,
+    `Más ejemplos disponibles aquí 🔗👉🏼 ${url}`,
+    `Encuentre otras opciones en nuestra tienda 🔗👉🏼 ${url}`,
+    `Puede explorar más modelos aquí 🔗👉🏼 ${url}`,
+  ];
+  const idx = Math.abs(Math.trunc(indiceVariacion)) % variantes.length;
+  return variantes[idx]!;
 }
 
 /**
@@ -1283,6 +1358,117 @@ const PATRON_VENTA_CONDOLENCIAS =
 
 const PATRON_VENTA_EVENTOS =
   /(?:decoraci[oó]n\s+de\s+evento|decoraci[oó]n\s+(?:de\s+)?(?:boda|iglesia|recepci[oó]n|sal[oó]n|fiesta|matrimonio|quincea[ñn]era|bautizo|graduaci[oó]n)|para\s+(?:un\s+)?evento\b|para\s+(?:una\s+)?boda\b|matrimonio|quincea[ñn]era|15\s+a[ñn]os|primera\s+comuni[oó]n|arco\s+floral|centros?\s+de\s+mesa|montaje\s+(?:floral|de\s+evento)|mobiliario|cotizaci[oó]n\s+de\s+evento)/i;
+
+const PATRON_VENTA_FLORISTERIA_EXPLICITA =
+  /(?:cumplea[ñn]os|aniversario|amor|enamorad|rom[aá]ntic|san\s+valent[ií]n|d[ií]a\s+de\s+la\s+madre|mam[aá]|novi[oa]|espos[oa]|agradecimiento|felicitaci[oó]n|graduaci[oó]n|regalo|detalle\s+floral|flores?\b|ramo|bouquet|rosas?\b|girasoles?\b|tulipanes?\b|orqu[ií]dea|box\s+floral|florero|arreglo\s+listo|entrega\s+inmediata|canasta\s+frutal|chocolates|peluche)/i;
+
+/**
+ * Detecta intención explícita del cliente en un mensaje (sin asignar un default
+ * cuando el mensaje es solo un saludo o texto ambiguo).
+ */
+export function detectarIntencionExplicitaChat(
+  texto: string | null | undefined
+): TipoVentaOmnicanal | null {
+  const raw = String(texto || "").trim();
+  if (!raw || esSaludoSimpleSinIntencion(raw)) return null;
+  if (PATRON_VENTA_CONDOLENCIAS.test(raw)) return "CONDOLENCIAS";
+  if (PATRON_VENTA_EVENTOS.test(raw)) return "EVENTOS";
+  if (PATRON_VENTA_FLORISTERIA_EXPLICITA.test(raw)) return "FLORISTERIA_OCASIONES";
+  return null;
+}
+
+/**
+ * Construye entradas breves de Log (`✅ ...`) únicamente para los datos de pedido
+ * que acaban de detectarse o cambiar en el turno actual.
+ */
+export function construirLineasLogDatosPedido(params: {
+  anterior?: DatosVentaConversacion | null;
+  parcial: Partial<DatosVentaConversacion>;
+  tipoVenta?: TipoVentaOmnicanal | null;
+}): string[] {
+  const prev = params.anterior ?? {};
+  const p = params.parcial ?? {};
+  const lineas: string[] = [];
+
+  if (
+    p.clasificacionPedido &&
+    p.clasificacionPedido !== prev.clasificacionPedido
+  ) {
+    const etq =
+      p.clasificacionPedido === "CONDOLENCIAS" || p.clasificacionPedido === "EXEQUIALES"
+        ? "Condolencias"
+        : p.clasificacionPedido === "EVENTOS"
+          ? "Eventos"
+          : "Otros pedidos";
+    lineas.push(`✅ Intención: ${etq}`);
+  }
+
+  if (p.producto && p.producto.trim() && p.producto.trim() !== (prev.producto || "").trim()) {
+    const pr =
+      p.precioProducto != null && Number(p.precioProducto) > 0
+        ? ` ($${Number.isInteger(Number(p.precioProducto)) ? Number(p.precioProducto) : Number(p.precioProducto).toFixed(2)})`
+        : "";
+    lineas.push(`✅ Producto: ${p.producto.trim()}${pr}`);
+  }
+
+  if (
+    p.fechaEntrega &&
+    p.fechaEntrega.trim() &&
+    p.fechaEntrega.trim() !== (prev.fechaEntrega || "").trim()
+  ) {
+    lineas.push(`✅ Fecha: ${p.fechaEntrega.trim()}`);
+  }
+
+  if (
+    p.franjaHora &&
+    p.franjaHora.trim() &&
+    p.franjaHora.trim() !== (prev.franjaHora || "").trim()
+  ) {
+    lineas.push(`✅ Hora: ${p.franjaHora.trim()}`);
+  }
+
+  const ubiNueva = (p.sector || p.direccionReferencia || "").trim();
+  const ubiPrev = (prev.sector || prev.direccionReferencia || "").trim();
+  if (ubiNueva && ubiNueva !== ubiPrev) {
+    const envioTxt =
+      p.costoEnvio != null
+        ? Number(p.costoEnvio) === 0
+          ? " · Envío gratuito"
+          : ` · Envío $${Number.isInteger(Number(p.costoEnvio)) ? Number(p.costoEnvio) : Number(p.costoEnvio).toFixed(2)}`
+        : "";
+    lineas.push(`✅ Ubicación: ${ubiNueva.slice(0, 70)}${envioTxt}`);
+  }
+
+  if (
+    p.quienRecibe &&
+    p.quienRecibe.trim() &&
+    p.quienRecibe.trim() !== (prev.quienRecibe || "").trim()
+  ) {
+    const etqRec =
+      params.tipoVenta === "CONDOLENCIAS" || p.clasificacionPedido === "CONDOLENCIAS"
+        ? "Fallecido"
+        : "Recibe";
+    lineas.push(`✅ ${etqRec}: ${p.quienRecibe.trim()}`);
+  }
+
+  if (
+    p.salaServicio &&
+    p.salaServicio.trim() &&
+    p.salaServicio.trim() !== (prev.salaServicio || "").trim()
+  ) {
+    lineas.push(`✅ Sala: ${p.salaServicio.trim()}`);
+  }
+
+  if (
+    p.dedicatoriaTarjeta &&
+    p.dedicatoriaTarjeta.trim() &&
+    p.dedicatoriaTarjeta.trim() !== (prev.dedicatoriaTarjeta || "").trim()
+  ) {
+    lineas.push(`✅ Tarjeta: "${p.dedicatoriaTarjeta.trim().slice(0, 70)}"`);
+  }
+
+  return lineas;
+}
 
 /**
  * Clasifica una conversación omnicanal en uno de los 3 tipos de venta:
@@ -2176,9 +2362,13 @@ export function autoCompletarDatosVentaDesdeMensajes(
         ? (det.respuesta_a as Record<string, unknown>)
         : null;
     const esRespuestaBotonNoProducto =
-      /^(?:v[ií]a\s+transferencia|tarjeta\s+cr[eé]dito|hoy|deseo\s+reservar|\d{1,2}:\d{2}\s*(?:am|pm)?\s*(?:a|-)\s*\d{1,2}:\d{2}\s*(?:am|pm)?)$/i.test(
+      /^(?:v[ií]a\s+transferencia|tarjeta\s+cr[eé]dito|hoy|deseo\s+reservar|m[aá]s\s+informaci[oó]n|no\s+a[uú]n|s[ií],?\s+enviar\s+pago|\d{1,2}:\d{2}\s*(?:am|pm)?\s*(?:a|-)\s*\d{1,2}:\d{2}\s*(?:am|pm)?)$/i.test(
         txt.trim()
       );
+    if (m.origen === "CLIENTE" && clienteSolicitaCambiarOCancelarArreglo(txt)) {
+      ultimoProductoBoton = null;
+      ultimoProductoCitado = null;
+    }
     const matchBtnComprarTxt =
       m.origen === "CLIENTE"
         ? txt.trim().match(/^(?:👆\s*)?comprar\s+\$\s*(\d+(?:[.,]\d{1,2})?)/i)
@@ -2200,6 +2390,7 @@ export function autoCompletarDatosVentaDesdeMensajes(
       m.origen === "CLIENTE" &&
       respA?.texto &&
       !esRespuestaBotonNoProducto &&
+      !btnReplyId.startsWith("info_prod::") &&
       !/^btn_\d+$/i.test(btnReplyId)
     ) {
       const prodCitado = extraerProductoYPrecioDeTexto(String(respA.texto), {
