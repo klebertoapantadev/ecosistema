@@ -40,6 +40,7 @@ import {
   etiquetaCanalMensajeria,
   evaluarAlertaDistanciaEntregaKm,
   evaluarAutoRespuestaComentarioMeta,
+  evaluarDisponibilidadEntregaHoyEcuador,
   evaluarRequiereAtencionHumanaConversacion,
   evaluarSaludoRetornoPorInactividad,
   extraerCodigoRefWebDeTexto,
@@ -56,6 +57,7 @@ import {
   limpiarVistaPreviaMensajeOmnicanal,
   normalizarHandleMencion,
   normalizarTelefonoOmnicanal,
+  obtenerBotonesHorarioVigentesEcuador,
   obtenerDefinicionMotivoCierre,
   PALABRAS_CLAVE_COMENTARIOS_META_DEFECTO,
   parsearRetornoCompraWebWhatsapp,
@@ -1145,6 +1147,7 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
 
     const pasoFecha = resolverSiguientePasoFlujoGuiadoChat({
       datosVenta: { producto: "Corona (L)", precioProducto: 70 },
+      ahora: new Date("2026-12-09T16:00:00.000Z"), // 11:00 AM Ecuador
     });
     expect(pasoFecha?.paso).toBe("PEDIR_FECHA");
     expect(pasoFecha?.mensaje).toContain("[BOTONES: Hoy | Deseo Reservar]");
@@ -1530,5 +1533,65 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
       ]
     );
     expect(soloInfo.producto).toBeUndefined();
+
+    // 9) Corte horario real Ecuador (20:34 EC no puede ofrecer "Hoy" ni los 3 rangos del día) + tono sobrio Condolencias
+    const noche2034Ec = new Date("2026-12-11T01:34:00.000Z"); // 20:34 Quito del 2026-12-10
+    expect(obtenerBotonesHorarioVigentesEcuador("2026-12-10", noche2034Ec, "CONDOLENCIAS")).toEqual([]);
+    expect(obtenerBotonesHorarioVigentesEcuador("2026-12-11", noche2034Ec, "CONDOLENCIAS")).toEqual([
+      "9:00am a 1:00pm",
+      "1:00pm a 5:00pm",
+      "5:00pm a 8:00pm",
+    ]);
+
+    const pasoFechaNocheCond = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        clasificacionPedido: "CONDOLENCIAS",
+        producto: "Corona XL (Solo Rosas)",
+        precioProducto: 120,
+      },
+      ahora: noche2034Ec,
+      tipoVenta: "CONDOLENCIAS",
+    });
+    expect(pasoFechaNocheCond?.paso).toBe("PEDIR_FECHA");
+    expect(pasoFechaNocheCond?.mensaje).toContain("[BOTONES: Mañana | Otra fecha]");
+    expect(pasoFechaNocheCond?.mensaje).not.toContain("Hoy");
+    expect(pasoFechaNocheCond?.mensaje).not.toContain("😊");
+
+    // Si por algún motivo llega fechaEntrega = hoy a las 20:34 -> redirige a Mañana | Otra fecha (NUNCA rangos vencidos)
+    const pasoHoraHoyVencido = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        clasificacionPedido: "CONDOLENCIAS",
+        producto: "Corona XL (Solo Rosas)",
+        precioProducto: 120,
+        fechaEntrega: "2026-12-10",
+      },
+      ahora: noche2034Ec,
+      tipoVenta: "CONDOLENCIAS",
+    });
+    expect(pasoHoraHoyVencido?.paso).toBe("PEDIR_FECHA");
+    expect(pasoHoraHoyVencido?.mensaje).toContain("[BOTONES: Mañana | Otra fecha]");
+    expect(pasoHoraHoyVencido?.mensaje).not.toContain("9:00am a 1:00pm");
+
+    // Para mañana sí muestra los 3 rangos con encabezado sobrio para Condolencias
+    const pasoHoraMananaCond = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        clasificacionPedido: "CONDOLENCIAS",
+        producto: "Corona XL (Solo Rosas)",
+        precioProducto: 120,
+        fechaEntrega: "2026-12-11",
+      },
+      ahora: noche2034Ec,
+      tipoVenta: "CONDOLENCIAS",
+    });
+    expect(pasoHoraMananaCond?.paso).toBe("PEDIR_HORARIO");
+    expect(pasoHoraMananaCond?.mensaje).toContain("*🤍 No manejamos horarios fijos, sino rangos de horarios: ⏳*");
+    expect(pasoHoraMananaCond?.mensaje).toContain("[BOTONES: 9:00am a 1:00pm | 1:00pm a 5:00pm | 5:00pm a 8:00pm]");
+
+    // A las 18:30 EC: cerrado para pedidos generales, pero abierto solo entrega inmediata para Condolencias
+    const tarde1830Ec = new Date("2026-12-10T23:30:00.000Z"); // 18:30 Quito
+    expect(evaluarDisponibilidadEntregaHoyEcuador(tarde1830Ec, "FLORISTERIA_OCASIONES").disponibleHoy).toBe(false);
+    const disp1830Cond = evaluarDisponibilidadEntregaHoyEcuador(tarde1830Ec, "CONDOLENCIAS");
+    expect(disp1830Cond.disponibleHoy).toBe(true);
+    expect(disp1830Cond.soloInmediataCondolencias).toBe(true);
   });
 });

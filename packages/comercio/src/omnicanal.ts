@@ -1353,18 +1353,30 @@ export interface PasoFlujoGuiadoChat {
   marcarPagoSolicitado?: boolean;
 }
 
+export interface DisponibilidadEntregaHoyEcuador {
+  hoyIso: string;
+  mananaIso: string;
+  minutosAhoraEc: number;
+  disponibleHoy: boolean;
+  soloInmediataCondolencias: boolean;
+  rangosHoy: string[];
+}
+
 /**
- * Devuelve los botones de rango horario vigentes según la fecha solicitada y la hora real de Ecuador.
+ * Evalúa si aún es posible agendar entrega para HOY según la hora real de Quito/Ecuador
+ * y el tipo de pedido:
+ * - Pedidos generales / eventos: entregas del mismo día hasta las 17:30 (A <= 12:00, B <= 16:00, C <= 17:30).
+ * - Condolencias: hasta las 17:30 normal; de 17:31 a 19:59 solo arreglos disponibles de entrega
+ *   inmediata (entrega entre 1 y 2 horas, hasta las 20:00); desde las 20:00 ya no hay entregas hoy.
  */
-export function obtenerBotonesHorarioVigentesEcuador(
-  fechaEntregaIso?: string | null,
-  ahora: Date = new Date()
-): string[] {
-  const hoyEc = ahora.toLocaleDateString("sv-SE", { timeZone: "America/Guayaquil" });
-  const esHoy = !fechaEntregaIso || fechaEntregaIso === hoyEc;
-  if (!esHoy) {
-    return ["9:00am a 1:00pm", "1:00pm a 5:00pm", "5:00pm a 8:00pm"];
-  }
+export function evaluarDisponibilidadEntregaHoyEcuador(
+  ahora: Date = new Date(),
+  tipoVenta: TipoVentaOmnicanal = "FLORISTERIA_OCASIONES"
+): DisponibilidadEntregaHoyEcuador {
+  const hoyIso = ahora.toLocaleDateString("sv-SE", { timeZone: "America/Guayaquil" });
+  const mananaIso = new Date(ahora.getTime() + 86_400_000).toLocaleDateString("sv-SE", {
+    timeZone: "America/Guayaquil",
+  });
   const partes = new Intl.DateTimeFormat("en-US", {
     hour: "2-digit",
     minute: "2-digit",
@@ -1376,15 +1388,71 @@ export function obtenerBotonesHorarioVigentesEcuador(
   const minAhora = h * 60 + m;
 
   if (minAhora <= 12 * 60) {
-    return ["9:00am a 1:00pm", "1:00pm a 5:00pm", "5:00pm a 8:00pm"];
+    return {
+      hoyIso,
+      mananaIso,
+      minutosAhoraEc: minAhora,
+      disponibleHoy: true,
+      soloInmediataCondolencias: false,
+      rangosHoy: ["9:00am a 1:00pm", "1:00pm a 5:00pm", "5:00pm a 8:00pm"],
+    };
   }
   if (minAhora <= 16 * 60) {
-    return ["1:00pm a 5:00pm", "5:00pm a 8:00pm"];
+    return {
+      hoyIso,
+      mananaIso,
+      minutosAhoraEc: minAhora,
+      disponibleHoy: true,
+      soloInmediataCondolencias: false,
+      rangosHoy: ["1:00pm a 5:00pm", "5:00pm a 8:00pm"],
+    };
   }
   if (minAhora <= 17 * 60 + 30) {
-    return ["5:00pm a 8:00pm", "Para mañana"];
+    return {
+      hoyIso,
+      mananaIso,
+      minutosAhoraEc: minAhora,
+      disponibleHoy: true,
+      soloInmediataCondolencias: false,
+      rangosHoy: ["5:00pm a 8:00pm", "Para mañana"],
+    };
   }
-  return ["9:00am a 1:00pm", "1:00pm a 5:00pm", "5:00pm a 8:00pm"];
+  if (tipoVenta === "CONDOLENCIAS" && minAhora < 20 * 60) {
+    return {
+      hoyIso,
+      mananaIso,
+      minutosAhoraEc: minAhora,
+      disponibleHoy: true,
+      soloInmediataCondolencias: true,
+      rangosHoy: ["5:00pm a 8:00pm", "Para mañana"],
+    };
+  }
+  return {
+    hoyIso,
+    mananaIso,
+    minutosAhoraEc: minAhora,
+    disponibleHoy: false,
+    soloInmediataCondolencias: false,
+    rangosHoy: [],
+  };
+}
+
+/**
+ * Devuelve los botones de rango horario vigentes según la fecha solicitada, la hora real
+ * de Ecuador y el tipo de venta. Si la fecha es HOY y ya cerró la ventana de entregas,
+ * devuelve `[]` (NUNCA ofrece los rangos vencidos del día).
+ */
+export function obtenerBotonesHorarioVigentesEcuador(
+  fechaEntregaIso?: string | null,
+  ahora: Date = new Date(),
+  tipoVenta: TipoVentaOmnicanal = "FLORISTERIA_OCASIONES"
+): string[] {
+  const disp = evaluarDisponibilidadEntregaHoyEcuador(ahora, tipoVenta);
+  const esHoy = !fechaEntregaIso || fechaEntregaIso === disp.hoyIso;
+  if (!esHoy) {
+    return ["9:00am a 1:00pm", "1:00pm a 5:00pm", "5:00pm a 8:00pm"];
+  }
+  return disp.rangosHoy;
 }
 
 export type TipoVentaOmnicanal = "CONDOLENCIAS" | "FLORISTERIA_OCASIONES" | "EVENTOS";
@@ -1647,7 +1715,7 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
       }
       return {
         paso: "CONFIRMAR_COORDINACION",
-        mensaje: `${prefijo}¡Excelente! 🤍 Ya contamos con todos los datos de entrega (persona fallecida y sala) para coordinar la elaboración y entrega en los servicios exequiales. Le avisaremos apenas salga a ruta. 🙏${notaEditableCond}`,
+        mensaje: `${prefijo}Gracias. 🤍 Ya contamos con todos los datos de entrega (persona fallecida y sala) para coordinar la elaboración y entrega en los servicios exequiales. Le avisaremos apenas salga a ruta. 🙏${notaEditableCond}`,
       };
     }
 
@@ -1686,25 +1754,61 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
     producto && !esTextoOperativoNoProducto(producto) ? producto : "";
   if (!productoLimpio && !fecha && !horario && !ubicacion) return null;
 
+  const dispHoy = evaluarDisponibilidadEntregaHoyEcuador(ahora, tipoVenta);
+  const esCondolencias = tipoVenta === "CONDOLENCIAS";
+
   if (!fecha) {
+    if (!dispHoy.disponibleHoy) {
+      const msgCerradoHoy = esCondolencias
+        ? "Para hoy ya cerramos las entregas del día (nuestra tienda atiende de 9:00 am a 6:00 pm y las entregas de condolencias disponibles hasta las 8:00 pm). 🤍 ¿Desea agendar su pedido para mañana o para otra fecha?"
+        : "Para hoy ya cerramos el horario de entregas del mismo día (recibimos pedidos para el mismo día hasta las 5:00 pm). 🌸 ¿Desea agendar su pedido para mañana o para otra fecha?";
+      return {
+        paso: "PEDIR_FECHA",
+        mensaje: `${prefijo}${msgCerradoHoy}\n[BOTONES: Mañana | Otra fecha]`,
+      };
+    }
+    if (dispHoy.soloInmediataCondolencias) {
+      return {
+        paso: "PEDIR_FECHA",
+        mensaje: `${prefijo}Para entregas de hoy después de las 5:30 pm contamos únicamente con arreglos de condolencias disponibles para entrega inmediata (hasta las 8:00 pm). 🤍 ¿Para cuándo desea agendar su pedido?\n[BOTONES: Hoy | Mañana | Otra fecha]`,
+      };
+    }
     return {
       paso: "PEDIR_FECHA",
-      mensaje: `${prefijo}¿Para cuándo desea realizar su pedido? 😊\n[BOTONES: Hoy | Deseo Reservar]`,
+      mensaje: esCondolencias
+        ? `${prefijo}¿Para cuándo desea agendar su pedido? 🤍\n[BOTONES: Hoy | Deseo Reservar]`
+        : `${prefijo}¿Para cuándo desea realizar su pedido? 😊\n[BOTONES: Hoy | Deseo Reservar]`,
     };
   }
 
   if (!horario) {
-    const btns = obtenerBotonesHorarioVigentesEcuador(fecha, ahora);
+    const btns = obtenerBotonesHorarioVigentesEcuador(fecha, ahora, tipoVenta);
+    if (btns.length === 0) {
+      const msgSinRangoHoy = esCondolencias
+        ? "Para hoy ya no disponemos de rangos de entrega (las entregas de condolencias se realizan hasta las 8:00 pm). 🤍 ¿Desea agendar su pedido para mañana o para otra fecha?"
+        : "Para hoy ya cerramos los rangos de entrega del mismo día (atendemos pedidos del día hasta las 5:00 pm). 🌸 ¿Desea agendar su pedido para mañana o para otra fecha?";
+      return {
+        paso: "PEDIR_FECHA",
+        mensaje: `${prefijo}${msgSinRangoHoy}\n[BOTONES: Mañana | Otra fecha]`,
+      };
+    }
+    const avisoCondInmediata =
+      fecha === dispHoy.hoyIso && dispHoy.soloInmediataCondolencias
+        ? "Para hoy después de las 5:30 pm entregamos únicamente arreglos de condolencias disponibles de entrega inmediata (entre 1 y 2 horas, hasta las 8:00 pm). 🤍\n\n"
+        : "";
+    const encabezadoHorario = esCondolencias
+      ? "*🤍 No manejamos horarios fijos, sino rangos de horarios: ⏳*"
+      : "*😊💐No manejamos horarios fijos, sino rangos de horarios:⏳*";
     return {
       paso: "PEDIR_HORARIO",
-      mensaje: `${prefijo}*😊💐No manejamos horarios fijos, sino rangos de horarios:⏳*\n[BOTONES: ${btns.join(" | ")}]`,
+      mensaje: `${prefijo}${avisoCondInmediata}${encabezadoHorario}\n[BOTONES: ${btns.join(" | ")}]`,
     };
   }
 
   if (!ubicacion) {
     const msgUbicacion =
       tipoVenta === "CONDOLENCIAS"
-        ? "¡Perfecto! 📍 Por favor compártenos el lugar donde se realizarán los servicios exequiales (nombre de la funeraria o enlace de Google Maps) para confirmar el envío y agendar su pedido."
+        ? "Entendido. 📍 Por favor compártenos el lugar donde se realizarán los servicios exequiales (nombre de la funeraria o enlace de Google Maps) para confirmar el envío y coordinar su pedido."
         : tipoVenta === "EVENTOS"
           ? "¡Perfecto! 📍 Por favor compártenos el lugar donde se realizará el evento (enlace de Google Maps o sector) para confirmar la logística y agendar."
           : "¡Perfecto! 📍 Por favor compártenos la ubicación de entrega (enlace de Google Maps o sector) para confirmar el envío y agendar su pedido.";
@@ -1715,7 +1819,7 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
   }
 
   if (!productoLimpio) {
-    const iconoProd = tipoVenta === "CONDOLENCIAS" ? "🤍" : "🌸";
+    const iconoProd = esCondolencias ? "🤍" : "🌸";
     return {
       paso: "PEDIR_PRODUCTO",
       mensaje: `${prefijo}¿Cuál de los arreglos desea elegir para agendar su pedido? ${iconoProd}`,
@@ -1736,7 +1840,7 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
     paso: "CONFIRMAR_Y_PEDIR_PAGO",
     marcarPagoSolicitado: true,
     mensaje:
-      `${prefijo}Para agendar su pedido${detalleCobro} se requiere la confirmación de pago 🙏😇 ¿Cómo prefiere realizar el pago?\n` +
+      `${prefijo}Para agendar su pedido${detalleCobro} se requiere la confirmación de pago ${esCondolencias ? "🙏🤍" : "🙏😇"} ¿Cómo prefiere realizar el pago?\n` +
       `[BOTONES: Vía Transferencia | Tarjeta Crédito]`,
   };
 }

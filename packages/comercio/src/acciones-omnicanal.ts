@@ -28,6 +28,7 @@ import {
   detectarSeleccionMetodoPagoBoton,
   detectarSolicitudHorarioEspecifico,
   esSaludoSimpleSinIntencion,
+  evaluarDisponibilidadEntregaHoyEcuador,
   evaluarSaludoRetornoPorInactividad,
   extraerDatosEntregaYTarjetaEspontaneos,
   resolverSiguientePasoFlujoGuiadoChat,
@@ -4451,26 +4452,32 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           // 3) Detección determinista de selección por botones (Fecha / Horario / Comprar $XX / Cambio de producto citado)
           const txtLimpioPaso = textoCliente.trim();
           const ahoraEcPaso = new Date();
-          const hoyIsoPaso = ahoraEcPaso.toLocaleDateString("sv-SE", {
-            timeZone: "America/Guayaquil",
-          });
-          const mananaIsoPaso = new Date(ahoraEcPaso.getTime() + 86_400_000).toLocaleDateString(
-            "sv-SE",
-            { timeZone: "America/Guayaquil" }
+          const dispHoyPaso = evaluarDisponibilidadEntregaHoyEcuador(
+            ahoraEcPaso,
+            tipoVentaActualWa
           );
+          const hoyIsoPaso = dispHoyPaso.hoyIso;
+          const mananaIsoPaso = dispHoyPaso.mananaIso;
 
           let esBotonFechaHoyOManana = false;
+          let esBotonHoyFueraDeHorario = false;
           let esBotonDeseoReservar = false;
           let esBotonHorarioPaso = false;
           const parcialPasoActual: Partial<DatosVentaConversacion> = {};
 
           if (/^(?:hoy|para\s+hoy|hoy\s+mismo)$/i.test(txtLimpioPaso)) {
-            parcialPasoActual.fechaEntrega = hoyIsoPaso;
-            esBotonFechaHoyOManana = true;
+            if (dispHoyPaso.disponibleHoy) {
+              parcialPasoActual.fechaEntrega = hoyIsoPaso;
+              esBotonFechaHoyOManana = true;
+            } else {
+              // Pasado el corte horario del día (17:30 general / 20:00 condolencias):
+              // NO guardar fecha de hoy ni ofrecer rangos vencidos — redirigir a Mañana / Otra fecha.
+              esBotonHoyFueraDeHorario = true;
+            }
           } else if (/^(?:ma[ñn]ana|para\s+ma[ñn]ana)$/i.test(txtLimpioPaso)) {
             parcialPasoActual.fechaEntrega = mananaIsoPaso;
             esBotonFechaHoyOManana = true;
-          } else if (/^deseo\s+reservar$/i.test(txtLimpioPaso)) {
+          } else if (/^(?:deseo\s+reservar|otra\s+fecha)$/i.test(txtLimpioPaso)) {
             esBotonDeseoReservar = true;
           } else if (
             /^(?:9:00\s*am\s*a\s*1:00\s*pm|0?9:00\s*[-–a]\s*13:00|rango\s*a)$/i.test(txtLimpioPaso)
@@ -4565,11 +4572,28 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             }
           }
 
+          if (esBotonHoyFueraDeHorario) {
+            const prefSaludoCerrado = saludoRetornoWa.debeSaludarRetorno
+              ? `${saludoRetornoWa.saludoCorto}\n\n`
+              : "";
+            const msgHoyCerrado =
+              tipoVentaActualWa === "CONDOLENCIAS"
+                ? `${prefSaludoCerrado}Para hoy ya cerramos las entregas del día (nuestra tienda atiende de 9:00 am a 6:00 pm y las entregas de condolencias disponibles hasta las 8:00 pm). 🤍 ¿Desea agendar su pedido para mañana o para otra fecha?\n[BOTONES: Mañana | Otra fecha]`
+                : `${prefSaludoCerrado}Para hoy ya cerramos el horario de entregas del mismo día (recibimos pedidos para el mismo día hasta las 5:00 pm). 🌸 ¿Desea agendar su pedido para mañana o para otra fecha?\n[BOTONES: Mañana | Otra fecha]`;
+            const envCerrado = await despacharRespuestaRapidaSistemaWa(msgHoyCerrado);
+            if (envCerrado) {
+              return { ok: true, status: 200, accion: "FLUJO_GUIADO_HOY_FUERA_DE_HORARIO" };
+            }
+          }
+
           if (esBotonDeseoReservar) {
             const prefSaludoRes = saludoRetornoWa.debeSaludarRetorno
               ? `${saludoRetornoWa.saludoCorto}\n\n`
               : "";
-            const msgReservar = `${prefSaludoRes}¡Con gusto! 📅 ¿Para qué fecha exacta desea reservar su entrega?`;
+            const msgReservar =
+              tipoVentaActualWa === "CONDOLENCIAS"
+                ? `${prefSaludoRes}Con gusto. 📅 ¿Para qué fecha exacta desea agendar la entrega? 🤍`
+                : `${prefSaludoRes}¡Con gusto! 📅 ¿Para qué fecha exacta desea reservar su entrega?`;
             const envRes = await despacharRespuestaRapidaSistemaWa(msgReservar);
             if (envRes) {
               return { ok: true, status: 200, accion: "FLUJO_GUIADO_PEDIR_FECHA_RESERVA" };
@@ -4627,12 +4651,19 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             esCambioProductoCitadoWa ||
             esUbicacionReconocidaFlujoWa
           ) {
+            const esCondPrefijo = tipoVentaActualWa === "CONDOLENCIAS";
             const prefijoBase = productoSeleccionadoBotonWa
-              ? `¡Excelente elección! 🌸 Seleccionó *${productoSeleccionadoBotonWa.producto}*.`
+              ? esCondPrefijo
+                ? `Con gusto, tomamos nota de su selección: *${productoSeleccionadoBotonWa.producto}*. 🤍`
+                : `¡Excelente elección! 🌸 Seleccionó *${productoSeleccionadoBotonWa.producto}*.`
               : retornoCompraWebWa?.producto
-                ? `¡Excelente elección! ${tipoVentaActualWa === "CONDOLENCIAS" ? "🤍" : "🌸"} Recibimos su selección desde la web: *${retornoCompraWebWa.producto}*.`
+                ? esCondPrefijo
+                  ? `Con gusto, recibimos su selección desde la web: *${retornoCompraWebWa.producto}*. 🤍`
+                  : `¡Excelente elección! 🌸 Recibimos su selección desde la web: *${retornoCompraWebWa.producto}*.`
                 : esCambioProductoCitadoWa && datosProductoCitadoWa?.producto
-                  ? `¡Con gusto! 🌸 Actualizamos su pedido a *${datosProductoCitadoWa.producto}*.`
+                  ? esCondPrefijo
+                    ? `Con gusto, actualizamos su selección a *${datosProductoCitadoWa.producto}*. 🤍`
+                    : `¡Con gusto! 🌸 Actualizamos su pedido a *${datosProductoCitadoWa.producto}*.`
                   : esUbicacionReconocidaFlujoWa && fraseEnvioReconocidoWa
                     ? fraseEnvioReconocidoWa
                     : null;
