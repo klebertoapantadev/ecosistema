@@ -2950,6 +2950,78 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       : inboundWa?.document?.filename || null;
     let contenidoCliente = String(rec.contenido || "");
 
+    // 0. Mensaje eliminado por el cliente en WhatsApp (`type: "revoke"`):
+    // marcar el mensaje original en BD (preservando contenido original para auditoría interna — Opción A),
+    // emitir broadcast en tiempo real y NO invocar ARIA.
+    const tipoEntranteInicialWa = String(inboundWa?.type || "").toLowerCase();
+    const esMensajeRevocadoClienteWa =
+      tipoEntranteInicialWa === "revoke" ||
+      /^mensaje\s*\(\s*revoke\s*\)$/i.test(contenidoCliente.trim());
+
+    if (esMensajeRevocadoClienteWa && rec.conversacionId) {
+      const wamidOriginalRev = String(
+        inboundWa?.revoke?.original_message_id ||
+          inboundWa?.revoke?.originalMessageId ||
+          inboundWa?.revoke?.message_id ||
+          inboundWa?.revoke?.id ||
+          inboundWa?.context?.id ||
+          ""
+      ).trim();
+      const wamidEventoRev = String(inboundWa?.wamid || inboundWa?.id || "").trim();
+      const { data: resRev } = await esquemaComercio.rpc(
+        "com_fn_omnicanal_procesar_revoke_whatsapp_webhook",
+        {
+          p_token: entrada.token,
+          p_conversacion_id: rec.conversacionId,
+          p_mensaje_revoke_id: rec.mensajeId ?? null,
+          p_wamid_original: wamidOriginalRev || null,
+          p_wamid_evento: wamidEventoRev || null,
+        }
+      );
+
+      const encontroOrigRev = Boolean(resRev?.encontroOriginal);
+      const eliminadoIdRev = resRev?.mensajeEliminadoId
+        ? String(resRev.mensajeEliminadoId)
+        : rec.mensajeId
+          ? String(rec.mensajeId)
+          : null;
+      const eliminadoEnRev = resRev?.eliminadoEn
+        ? String(resRev.eliminadoEn)
+        : new Date().toISOString();
+
+      await emitirBroadcastServidorOmnicanal(
+        supabase,
+        negocio,
+        "actividad_chat_web",
+        {
+          eventoId: `wa-revoke-${eliminadoIdRev || Date.now()}`,
+          claveHilo: String(rec.claveHilo || ""),
+          conversacionId: String(rec.conversacionId),
+          canal: "whatsapp",
+          fase: "MENSAJE_ELIMINADO_CLIENTE",
+          contenido: encontroOrigRev
+            ? "🚫 Mensaje eliminado por el cliente"
+            : "🚫 El cliente eliminó un mensaje",
+          mensajeEliminadoId: eliminadoIdRev,
+          eliminadoEn: eliminadoEnRev,
+          sinOriginal: !encontroOrigRev,
+          remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
+          remitenteTelefono: rec.remitenteTelefono ? String(rec.remitenteTelefono) : null,
+          estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+          visibilidad: visibilidadChat,
+          titularPrivadoId,
+          lineaWhatsappId,
+          lineaWhatsappNombre,
+          lineaWhatsappCodigo,
+          lineaWhatsappColor,
+          creadoEn: eliminadoEnRev,
+        },
+        esChatPrivado
+      );
+
+      return { ok: true, status: 200, accion: "MENSAJE_REVOCADO_CLIENTE" };
+    }
+
     let bytesAudioDescargados: Buffer | null = null;
     const adminClient: any = crearClienteAdmin();
 

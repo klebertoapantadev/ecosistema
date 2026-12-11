@@ -890,6 +890,23 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     expect(actualizado.franjaHora).toBe("A) 09:00 - 13:00");
     expect(actualizado.fechaEntrega).toBe("2026-12-09");
 
+    // Ignorar mensajes marcados como eliminados por el cliente (`eliminado_por_cliente: true`)
+    const sinEliminados = autoCompletarDatosVentaDesdeMensajes(
+      {},
+      [
+        {
+          id: "m-del-1",
+          origen: "CLIENTE",
+          contenido: "https://maps.app.goo.gl/BorradoErroneo",
+          tipoContenido: "TEXTO",
+          estadoEntrega: "ENTREGADO",
+          creadoEn: "2026-12-10T16:00:00.000Z",
+          detalle: { eliminado_por_cliente: true, eliminado_en: "2026-12-10T16:01:00.000Z" },
+        },
+      ]
+    );
+    expect(sinEliminados.ubicacionUrl).toBeUndefined();
+
     // Progreso: los 4 datos clave de cierre completos => 100% listo para cobro
     const progCompleto = calcularProgresoDatosVenta(actualizado);
     expect(progCompleto.cierreCompletados).toBe(4);

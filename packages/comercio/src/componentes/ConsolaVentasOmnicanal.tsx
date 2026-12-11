@@ -1726,6 +1726,51 @@ export function ConsolaVentasOmnicanal({
           }
           huellasBroadcastVistasRef.current.set(huella, ahoraMs);
 
+          // Mensaje revocado / eliminado por el cliente en WhatsApp: actualizar la burbuja original en vivo (Opción A)
+          if (
+            payload.fase === "MENSAJE_ELIMINADO_CLIENTE" &&
+            !payload.sinOriginal &&
+            payload.mensajeEliminadoId
+          ) {
+            const idRev = String(payload.mensajeEliminadoId);
+            const eliminadoEnIso = payload.eliminadoEn || new Date().toISOString();
+            const marcarRevocado = (lista: MensajeOmnicanal[]): MensajeOmnicanal[] =>
+              lista.map((m) =>
+                m.id === idRev
+                  ? {
+                      ...m,
+                      detalle: {
+                        ...(m.detalle ?? {}),
+                        eliminado_por_cliente: true,
+                        sin_original: false,
+                        eliminado_en: eliminadoEnIso,
+                      },
+                    }
+                  : m
+              );
+
+            if (mensajesBufferLiveRef.current[payload.claveHilo]) {
+              mensajesBufferLiveRef.current[payload.claveHilo] = marcarRevocado(
+                mensajesBufferLiveRef.current[payload.claveHilo]!
+              );
+            }
+            setMensajesActivos((prevMsgs) => marcarRevocado(prevMsgs));
+            setTablero((prev) => ({
+              ...prev,
+              conversaciones: prev.conversaciones.map((c) =>
+                c.claveHilo === payload.claveHilo ||
+                (payload.conversacionId && c.id === payload.conversacionId)
+                  ? {
+                      ...c,
+                      ultimoMensajeTexto: payload.contenido || "🚫 Mensaje eliminado por el cliente",
+                    }
+                  : c
+              ),
+            }));
+            programarSincronizacionSuave();
+            return;
+          }
+
           const canalPayload: CanalOmnicanal =
             payload.canal ||
             (payload.claveHilo?.startsWith("wa:") ? "whatsapp" : "web");
@@ -1776,7 +1821,9 @@ export function ConsolaVentasOmnicanal({
                       : "TEXTO",
             estadoEntrega: "ENVIADO",
             detalle:
-              tieneMediaPayload || Boolean(payload.respuestaA)
+              tieneMediaPayload ||
+              Boolean(payload.respuestaA) ||
+              payload.fase === "MENSAJE_ELIMINADO_CLIENTE"
                 ? {
                     imagen_url: payload.imagenUrl ?? undefined,
                     imagenes_urls: payload.imagenesUrls ?? undefined,
@@ -1785,6 +1832,13 @@ export function ConsolaVentasOmnicanal({
                     documento_url: payload.documentoUrl ?? undefined,
                     documento_nombre: payload.documentoNombre ?? undefined,
                     respuesta_a: payload.respuestaA ?? undefined,
+                    ...(payload.fase === "MENSAJE_ELIMINADO_CLIENTE"
+                      ? {
+                          eliminado_por_cliente: true,
+                          sin_original: Boolean(payload.sinOriginal),
+                          eliminado_en: payload.eliminadoEn ?? new Date().toISOString(),
+                        }
+                      : {}),
                   }
                 : undefined,
             creadoEn: payload.creadoEn || new Date().toISOString(),
@@ -8996,181 +9050,277 @@ export function ConsolaVentasOmnicanal({
                             })}
                           </div>
 
-                          <div
-                            style={{
-                              padding: "10px 13px",
-                              borderRadius: esCliente
-                                ? "14px 14px 14px 4px"
-                                : "14px 14px 4px 14px",
-                              background: esCliente
-                                ? "var(--cf-ffffff, #FFFFFF)"
-                                : esAria
-                                  ? "var(--cf-f2f5f3, #F2F5F3)"
-                                  : esNota
-                                    ? "var(--cf-faf6ec, #FAF6EC)"
-                                    : "var(--cf-eceae4, #ECEAE4)",
-                              color: esNota ? "var(--ct-292524, #292524)" : "var(--ct-221e1b, #221E1B)",
-                              border: esResaltado
-                                ? "1.5px solid var(--cb-221e1b, #221E1B)"
-                                : esCliente
-                                  ? "1px solid var(--cb-e6e2da, #E6E2DA)"
-                                  : esAria
-                                    ? "1px solid var(--cb-dce4df, #DCE4DF)"
-                                    : esNota
-                                      ? "1px solid var(--cb-e8dec6, #E8DEC6)"
-                                      : "1px solid var(--cb-dcd8d0, #DCD8D0)",
-                              fontSize: "0.83rem",
-                              lineHeight: 1.48,
-                              boxShadow: esResaltado
-                                ? "0 0 0 3px rgba(24, 24, 27, 0.10)"
-                                : "0 1px 2px rgba(24, 24, 27, 0.03)",
-                              display: "flex",
-                              flexDirection: "column",
-                              gap: "8px",
-                              transition: "box-shadow 0.25s ease, border-color 0.25s ease",
-                            }}
-                          >
-                            {(() => {
-                              const citaWa = (m.detalle as Record<string, any> | undefined)
-                                ?.respuesta_a as
-                                | {
-                                    texto?: string | null;
-                                    imagen_url?: string | null;
-                                    autor?: string | null;
-                                  }
-                                | undefined;
-                              if (!citaWa || (!citaWa.texto && !citaWa.imagen_url)) return null;
-                              const imgCita = citaWa.imagen_url
-                                ? construirUrlProxyMediaOmnicanal(citaWa.imagen_url)
+                          {(() => {
+                            const detMsg = (m.detalle ?? {}) as Record<string, any>;
+                            const esRevokeCrudo = /^mensaje\s*\(\s*revoke\s*\)$/i.test(
+                              String(m.contenido || "").trim()
+                            );
+                            const esEliminadoPorCliente =
+                              Boolean(detMsg.eliminado_por_cliente) || esRevokeCrudo;
+                            const esEliminadoSinOriginal =
+                              Boolean(detMsg.sin_original) ||
+                              esRevokeCrudo ||
+                              String(m.contenido || "").trim() ===
+                                "🚫 El cliente eliminó un mensaje";
+                            const horaEliminacionTxt =
+                              esEliminadoPorCliente && typeof detMsg.eliminado_en === "string"
+                                ? new Date(detMsg.eliminado_en).toLocaleTimeString("es-EC", {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  })
                                 : null;
-                              return (
-                                <div
-                                  style={{
-                                    display: "flex",
-                                    alignItems: "center",
-                                    gap: "8px",
-                                    padding: "6px 9px",
-                                    borderRadius: "8px",
-                                    borderLeft: "3px solid #2E6F56",
-                                    background: esCliente
-                                      ? "var(--cf-f5f3ee, #F5F3EE)"
-                                      : "rgba(46, 111, 86, 0.08)",
-                                    fontSize: "0.74rem",
-                                    lineHeight: 1.35,
-                                  }}
-                                >
-                                  {imgCita && (
-                                    <img
-                                      src={imgCita}
-                                      alt="Imagen citada"
-                                      onClick={() =>
-                                        setVisorImagenDatos({
-                                          url: imgCita,
-                                          titulo: citaWa.texto || "Imagen citada por el cliente",
-                                          autorNombre: citaWa.autor || "Catálogo",
-                                          creadoEn: m.creadoEn,
-                                        })
-                                      }
-                                      style={{
-                                        width: "40px",
-                                        height: "40px",
-                                        borderRadius: "6px",
-                                        objectFit: "cover",
-                                        flexShrink: 0,
-                                        cursor: "pointer",
-                                        border: "1px solid var(--cb-dcd8d0, #DCD8D0)",
-                                      }}
-                                    />
-                                  )}
-                                  <div style={{ minWidth: 0, flex: 1 }}>
-                                    <div
-                                      style={{
-                                        fontWeight: 700,
-                                        color: "#2E6F56",
-                                        fontSize: "0.7rem",
-                                        marginBottom: "2px",
-                                      }}
-                                    >
-                                      ↩ {citaWa.autor || "Mensaje citado"}
-                                    </div>
-                                    {citaWa.texto && (
-                                      <div
+
+                            return (
+                              <div
+                                style={{
+                                  padding: "10px 13px",
+                                  borderRadius: esCliente
+                                    ? "14px 14px 14px 4px"
+                                    : "14px 14px 4px 14px",
+                                  background: esEliminadoPorCliente
+                                    ? "var(--cf-f7f6f2, #F7F6F2)"
+                                    : esCliente
+                                      ? "var(--cf-ffffff, #FFFFFF)"
+                                      : esAria
+                                        ? "var(--cf-f2f5f3, #F2F5F3)"
+                                        : esNota
+                                          ? "var(--cf-faf6ec, #FAF6EC)"
+                                          : "var(--cf-eceae4, #ECEAE4)",
+                                  color: esNota
+                                    ? "var(--ct-292524, #292524)"
+                                    : "var(--ct-221e1b, #221E1B)",
+                                  border: esResaltado
+                                    ? "1.5px solid var(--cb-221e1b, #221E1B)"
+                                    : esEliminadoPorCliente
+                                      ? "1px dashed #C7C2B8"
+                                      : esCliente
+                                        ? "1px solid var(--cb-e6e2da, #E6E2DA)"
+                                        : esAria
+                                          ? "1px solid var(--cb-dce4df, #DCE4DF)"
+                                          : esNota
+                                            ? "1px solid var(--cb-e8dec6, #E8DEC6)"
+                                            : "1px solid var(--cb-dcd8d0, #DCD8D0)",
+                                  fontSize: "0.83rem",
+                                  lineHeight: 1.48,
+                                  boxShadow: esResaltado
+                                    ? "0 0 0 3px rgba(24, 24, 27, 0.10)"
+                                    : "0 1px 2px rgba(24, 24, 27, 0.03)",
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  gap: "8px",
+                                  transition: "box-shadow 0.25s ease, border-color 0.25s ease",
+                                }}
+                              >
+                                {esEliminadoPorCliente && (
+                                  <div
+                                    style={{
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      flexWrap: "wrap",
+                                      gap: "6px",
+                                      fontSize: "0.75rem",
+                                      fontStyle: "italic",
+                                      fontWeight: 600,
+                                      color: "#78716C",
+                                    }}
+                                  >
+                                    <span>
+                                      {esEliminadoSinOriginal
+                                        ? "🚫 El cliente eliminó un mensaje"
+                                        : "🚫 Mensaje eliminado por el cliente"}
+                                    </span>
+                                    {horaEliminacionTxt && (
+                                      <span
                                         style={{
-                                          color: "var(--ct-57524c, #57524C)",
-                                          overflow: "hidden",
-                                          textOverflow: "ellipsis",
-                                          display: "-webkit-box",
-                                          WebkitLineClamp: 2,
-                                          WebkitBoxOrient: "vertical",
+                                          fontSize: "0.68rem",
+                                          fontWeight: 500,
+                                          color: "#A8A29E",
                                         }}
                                       >
-                                        {citaWa.texto}
-                                      </div>
+                                        ({horaEliminacionTxt})
+                                      </span>
                                     )}
                                   </div>
-                                </div>
-                              );
-                            })()}
-                            {renderContenidoMensajeOmnicanal(
-                              m,
-                              false,
-                              {
-                                onAmpliarImagen: (url, alt) =>
-                                  setVisorImagenDatos({
-                                    url,
-                                    titulo:
-                                      alt ||
-                                      `Conversación con ${conversacionActiva.remitenteNombre}`,
-                                    autorNombre:
-                                      m.autorNombre || conversacionActiva.remitenteNombre,
-                                    creadoEn: m.creadoEn,
-                                    contextoReenvio: {
-                                      conversacionId: conversacionActiva.id,
-                                      mensajeId: m.id,
-                                      canal: conversacionActiva.canal,
-                                      clienteNombre: conversacionActiva.remitenteNombre,
-                                      clienteTelefono:
-                                        conversacionActiva.remitenteTelefono ?? null,
-                                      autorOriginal:
-                                        m.autorNombre || conversacionActiva.remitenteNombre,
-                                      textoOriginal: m.contenido
-                                        .replace(/!\s*\[[^\]]*\]\s*\([^)]+\)/g, "")
-                                        .trim(),
-                                      imagenUrl: url,
-                                    },
-                                  }),
-                                onReenviarImagen: (url, alt) =>
-                                  setReenvioModalDatos({
-                                    destino: "whatsapp",
-                                    payload: {
-                                      imagenUrl: url,
-                                      tituloImagen: alt || "Arreglo Tinkay",
-                                      textoOriginal: m.contenido
-                                        .replace(/!\s*\[[^\]]*\]\s*\([^)]+\)/g, "")
-                                        .trim(),
-                                      contextoCliente: {
-                                        conversacionId: conversacionActiva.id,
-                                        mensajeId: m.id,
-                                        canal: conversacionActiva.canal,
-                                        clienteNombre: conversacionActiva.remitenteNombre,
-                                        clienteTelefono:
-                                          conversacionActiva.remitenteTelefono ?? null,
-                                        autorOriginal:
-                                          m.autorNombre || conversacionActiva.remitenteNombre,
-                                        textoOriginal: m.contenido
-                                          .replace(/!\s*\[[^\]]*\]\s*\([^)]+\)/g, "")
-                                          .trim(),
-                                        imagenUrl: url,
-                                      },
-                                    },
-                                  }),
-                                onTranscribirAudio: (url, mime) =>
-                                  void handleProcesarNotaVozPanel(m, url, mime, false),
-                                onResponderAudioConAria: (url, mime) =>
-                                  void handleProcesarNotaVozPanel(m, url, mime, true),
-                                procesandoAudio: procesandoAudioMsgId === m.id,
-                              }
-                            )}
+                                )}
+                                {!esEliminadoSinOriginal && (
+                                  <div
+                                    style={
+                                      esEliminadoPorCliente
+                                        ? {
+                                            padding: "6px 9px",
+                                            borderRadius: "8px",
+                                            background: "rgba(120, 113, 108, 0.06)",
+                                            borderLeft: "2px solid #D6D3CD",
+                                            color: "#78716C",
+                                            textDecoration: "line-through",
+                                            opacity: 0.72,
+                                            fontSize: "0.78rem",
+                                            display: "flex",
+                                            flexDirection: "column",
+                                            gap: "6px",
+                                          }
+                                        : {
+                                            display: "flex",
+                                            flexDirection: "column",
+                                            gap: "8px",
+                                          }
+                                    }
+                                  >
+                                    {esEliminadoPorCliente && (
+                                      <div
+                                        style={{
+                                          fontSize: "0.67rem",
+                                          fontWeight: 700,
+                                          textDecoration: "none",
+                                          color: "#8C857D",
+                                          letterSpacing: "0.02em",
+                                        }}
+                                      >
+                                        Texto original (solo visible para el equipo):
+                                      </div>
+                                    )}
+                                    {(() => {
+                                      const citaWa = (m.detalle as Record<string, any> | undefined)
+                                        ?.respuesta_a as
+                                        | {
+                                            texto?: string | null;
+                                            imagen_url?: string | null;
+                                            autor?: string | null;
+                                          }
+                                        | undefined;
+                                      if (!citaWa || (!citaWa.texto && !citaWa.imagen_url))
+                                        return null;
+                                      const imgCita = citaWa.imagen_url
+                                        ? construirUrlProxyMediaOmnicanal(citaWa.imagen_url)
+                                        : null;
+                                      return (
+                                        <div
+                                          style={{
+                                            display: "flex",
+                                            alignItems: "center",
+                                            gap: "8px",
+                                            padding: "6px 9px",
+                                            borderRadius: "8px",
+                                            borderLeft: "3px solid #2E6F56",
+                                            background: esCliente
+                                              ? "var(--cf-f5f3ee, #F5F3EE)"
+                                              : "rgba(46, 111, 86, 0.08)",
+                                            fontSize: "0.74rem",
+                                            lineHeight: 1.35,
+                                          }}
+                                        >
+                                          {imgCita && (
+                                            <img
+                                              src={imgCita}
+                                              alt="Imagen citada"
+                                              onClick={() =>
+                                                setVisorImagenDatos({
+                                                  url: imgCita,
+                                                  titulo:
+                                                    citaWa.texto || "Imagen citada por el cliente",
+                                                  autorNombre: citaWa.autor || "Catálogo",
+                                                  creadoEn: m.creadoEn,
+                                                })
+                                              }
+                                              style={{
+                                                width: "40px",
+                                                height: "40px",
+                                                borderRadius: "6px",
+                                                objectFit: "cover",
+                                                flexShrink: 0,
+                                                cursor: "pointer",
+                                                border: "1px solid var(--cb-dcd8d0, #DCD8D0)",
+                                              }}
+                                            />
+                                          )}
+                                          <div style={{ minWidth: 0, flex: 1 }}>
+                                            <div
+                                              style={{
+                                                fontWeight: 700,
+                                                color: "#2E6F56",
+                                                fontSize: "0.7rem",
+                                                marginBottom: "2px",
+                                              }}
+                                            >
+                                              ↩ {citaWa.autor || "Mensaje citado"}
+                                            </div>
+                                            {citaWa.texto && (
+                                              <div
+                                                style={{
+                                                  color: "var(--ct-57524c, #57524C)",
+                                                  overflow: "hidden",
+                                                  textOverflow: "ellipsis",
+                                                  display: "-webkit-box",
+                                                  WebkitLineClamp: 2,
+                                                  WebkitBoxOrient: "vertical",
+                                                }}
+                                              >
+                                                {citaWa.texto}
+                                              </div>
+                                            )}
+                                          </div>
+                                        </div>
+                                      );
+                                    })()}
+                                    {renderContenidoMensajeOmnicanal(m, false, {
+                                      onAmpliarImagen: (url, alt) =>
+                                        setVisorImagenDatos({
+                                          url,
+                                          titulo:
+                                            alt ||
+                                            `Conversación con ${conversacionActiva.remitenteNombre}`,
+                                          autorNombre:
+                                            m.autorNombre || conversacionActiva.remitenteNombre,
+                                          creadoEn: m.creadoEn,
+                                          contextoReenvio: {
+                                            conversacionId: conversacionActiva.id,
+                                            mensajeId: m.id,
+                                            canal: conversacionActiva.canal,
+                                            clienteNombre: conversacionActiva.remitenteNombre,
+                                            clienteTelefono:
+                                              conversacionActiva.remitenteTelefono ?? null,
+                                            autorOriginal:
+                                              m.autorNombre || conversacionActiva.remitenteNombre,
+                                            textoOriginal: m.contenido
+                                              .replace(/!\s*\[[^\]]*\]\s*\([^)]+\)/g, "")
+                                              .trim(),
+                                            imagenUrl: url,
+                                          },
+                                        }),
+                                      onReenviarImagen: (url, alt) =>
+                                        setReenvioModalDatos({
+                                          destino: "whatsapp",
+                                          payload: {
+                                            imagenUrl: url,
+                                            tituloImagen: alt || "Arreglo Tinkay",
+                                            textoOriginal: m.contenido
+                                              .replace(/!\s*\[[^\]]*\]\s*\([^)]+\)/g, "")
+                                              .trim(),
+                                            contextoCliente: {
+                                              conversacionId: conversacionActiva.id,
+                                              mensajeId: m.id,
+                                              canal: conversacionActiva.canal,
+                                              clienteNombre: conversacionActiva.remitenteNombre,
+                                              clienteTelefono:
+                                                conversacionActiva.remitenteTelefono ?? null,
+                                              autorOriginal:
+                                                m.autorNombre ||
+                                                conversacionActiva.remitenteNombre,
+                                              textoOriginal: m.contenido
+                                                .replace(/!\s*\[[^\]]*\]\s*\([^)]+\)/g, "")
+                                                .trim(),
+                                              imagenUrl: url,
+                                            },
+                                          },
+                                        }),
+                                      onTranscribirAudio: (url, mime) =>
+                                        void handleProcesarNotaVozPanel(m, url, mime, false),
+                                      onResponderAudioConAria: (url, mime) =>
+                                        void handleProcesarNotaVozPanel(m, url, mime, true),
+                                      procesandoAudio: procesandoAudioMsgId === m.id,
+                                    })}
+                                  </div>
+                                )}
 
                             {/* Acciones para Nota Interna con Respuesta Propuesta de Audio */}
                             {esNota &&
@@ -9320,6 +9470,8 @@ export function ConsolaVentasOmnicanal({
                               </button>
                             </div>
                           </div>
+                            );
+                          })()}
                         </div>
                       );
                     })

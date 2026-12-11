@@ -2158,6 +2158,7 @@ export function autoCompletarDatosVentaDesdeMensajes(
   for (const m of mensajes) {
     const txt = String(m.contenido || "");
     const det = (m.detalle ?? {}) as Record<string, unknown>;
+    if (det.eliminado_por_cliente === true) continue;
     const btnReplyId = typeof det.button_reply_id === "string" ? det.button_reply_id.trim() : "";
     if (m.origen === "CLIENTE" && btnReplyId.startsWith("sel_prod::")) {
       const partesSel = btnReplyId.split("::");
@@ -2665,8 +2666,12 @@ export interface EventoBroadcastChatWeb {
     | "RESPUESTA_ARIA"
     | "EVENTO_ORDEN"
     | "INTERVENCION_HUMANA"
-    | "NOTA_INTERNA";
+    | "NOTA_INTERNA"
+    | "MENSAJE_ELIMINADO_CLIENTE";
   contenido: string;
+  mensajeEliminadoId?: string | null;
+  eliminadoEn?: string | null;
+  sinOriginal?: boolean;
   imagenUrl?: string | null;
   imagenesUrls?: string[];
   audioUrl?: string | null;
