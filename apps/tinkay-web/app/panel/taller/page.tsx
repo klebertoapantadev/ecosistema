@@ -13,11 +13,17 @@ export const dynamic = "force-dynamic";
 
 const NEGOCIO = "tinkay";
 
-export default async function PaginaTallerFloralTinkay() {
+export default async function PaginaTallerFloralTinkay({
+  searchParams,
+}: {
+  searchParams: Promise<{ vista?: string }>;
+}) {
   const ctx = await obtenerContextoAccesoTinkay();
   if (!ctx.clavesAutorizadas.has("taller_floral")) {
     redirect("/panel");
   }
+
+  const { vista } = await searchParams;
 
   let res: Awaited<ReturnType<typeof obtenerConsolaTallerYDespachoAction>> | null = null;
   try {
@@ -50,6 +56,7 @@ export default async function PaginaTallerFloralTinkay() {
         negocio={NEGOCIO}
         datosIniciales={res?.ok ? res.datos : null}
         modoSoloTaller={ctx.rolPrincipal === "TALLER"}
+        vistaInicial={vista}
       />
     </div>
   );

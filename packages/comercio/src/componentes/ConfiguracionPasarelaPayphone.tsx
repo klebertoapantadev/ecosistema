@@ -1,5 +1,6 @@
 "use client";
 import { SelectConBuscador } from "@eco/datagrid";
+import { BarraVistasPanel, useVistaPanelQuery } from "@eco/primitivas";
 
 import React, { useEffect, useState } from "react";
 import {
@@ -33,8 +34,12 @@ import {
   subirComprobanteTransferenciaAction,
 } from "../acciones-tienda-checkout";
 
+export type VistaPasarelaPagos = "tarjetas" | "transferencia";
+const VISTAS_PASARELA: readonly VistaPasarelaPagos[] = ["tarjetas", "transferencia"];
+
 interface Props {
   negocio?: string;
+  vistaInicial?: string;
 }
 
 function nombreComercioDefectoPorNegocio(negocio: string): string {
@@ -45,7 +50,15 @@ function nombreComercioDefectoPorNegocio(negocio: string): string {
   return "Tranqi";
 }
 
-export function ConfiguracionPasarelaPayphone({ negocio = "tranqi" }: Props) {
+export function ConfiguracionPasarelaPayphone({
+  negocio = "tranqi",
+  vistaInicial,
+}: Props) {
+  const [vistaActiva, setVistaActiva] = useVistaPanelQuery<VistaPasarelaPagos>(
+    VISTAS_PASARELA,
+    "tarjetas",
+    vistaInicial
+  );
   const negLower = negocio.toLowerCase();
   const prefierePluxPorDefecto = negLower.includes("tranq") || negLower.includes("tinkay");
   const nombreDefecto = nombreComercioDefectoPorNegocio(negocio);
@@ -243,14 +256,77 @@ export function ConfiguracionPasarelaPayphone({ negocio = "tranqi" }: Props) {
   }
 
   return (
-    <div style={{ maxWidth: "800px", margin: "0 auto", padding: "16px 0" }}>
+    <div style={{ maxWidth: "880px", margin: "0 auto", padding: "8px 0", display: "flex", flexDirection: "column", gap: "18px" }}>
+      <BarraVistasPanel<VistaPasarelaPagos>
+        ariaLabel="Secciones de pasarela y medios de pago"
+        activa={vistaActiva}
+        onChange={setVistaActiva}
+        opciones={[
+          {
+            id: "tarjetas",
+            etiqueta: "Tarjetas",
+            icono: <CreditCard size={15} />,
+            descripcion:
+              "Activa o desactiva pagos con tarjeta (PLUX / Payphone) y configura credenciales del procesador.",
+          },
+          {
+            id: "transferencia",
+            etiqueta: "Transferencia y QR",
+            icono: <Building2 size={15} />,
+            descripcion:
+              "Cuentas bancarias de depósito, código QR DeUna, WhatsApp oficial y monto máximo de Consumidor Final.",
+          },
+        ]}
+      />
+
+      {/* Alertas */}
+      {mensajeExito && (
+        <div
+          style={{
+            background: "var(--cf-f2f6f3, #F2F6F3)",
+            border: "1px solid var(--cb-ceddd3, #CEDDD3)",
+            color: "var(--ct-2b4a36, #2B4A36)",
+            padding: "12px 16px",
+            borderRadius: "10px",
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            fontSize: "0.85rem",
+          }}
+        >
+          <CheckCircle2 size={18} />
+          <div>{mensajeExito}</div>
+        </div>
+      )}
+
+      {errorMsg && (
+        <div
+          style={{
+            background: "var(--cf-faf2f2, #FAF2F2)",
+            border: "1px solid var(--cb-e5caca, #E5CACA)",
+            color: "var(--ct-8a2e2e, #8A2E2E)",
+            padding: "12px 16px",
+            borderRadius: "10px",
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            fontSize: "0.85rem",
+          }}
+        >
+          <AlertCircle size={18} />
+          <div>{errorMsg}</div>
+        </div>
+      )}
+
+      {vistaActiva === "tarjetas" && (
+      <div>
       {/* Encabezado */}
       <div
         style={{
           display: "flex",
           justifyContent: "space-between",
           alignItems: "flex-start",
-          marginBottom: "24px",
+          marginBottom: "20px",
           flexWrap: "wrap",
           gap: "12px",
         }}
@@ -427,47 +503,6 @@ export function ConfiguracionPasarelaPayphone({ negocio = "tranqi" }: Props) {
           </span>
         </button>
       </div>
-
-      {/* Alertas */}
-      {mensajeExito && (
-        <div
-          style={{
-            background: "var(--cf-f2f6f3, #F2F6F3)",
-            border: "1px solid var(--cb-ceddd3, #CEDDD3)",
-            color: "var(--ct-2b4a36, #2B4A36)",
-            padding: "12px 16px",
-            borderRadius: "10px",
-            marginBottom: "20px",
-            display: "flex",
-            alignItems: "center",
-            gap: "8px",
-            fontSize: "0.85rem",
-          }}
-        >
-          <CheckCircle2 size={18} />
-          <div>{mensajeExito}</div>
-        </div>
-      )}
-
-      {errorMsg && (
-        <div
-          style={{
-            background: "var(--cf-faf2f2, #FAF2F2)",
-            border: "1px solid var(--cb-e5caca, #E5CACA)",
-            color: "var(--ct-8a2e2e, #8A2E2E)",
-            padding: "12px 16px",
-            borderRadius: "10px",
-            marginBottom: "20px",
-            display: "flex",
-            alignItems: "center",
-            gap: "8px",
-            fontSize: "0.85rem",
-          }}
-        >
-          <AlertCircle size={18} />
-          <div>{errorMsg}</div>
-        </div>
-      )}
 
       {/* Tarjeta de Formulario */}
       <div
@@ -857,11 +892,13 @@ export function ConfiguracionPasarelaPayphone({ negocio = "tranqi" }: Props) {
           </div>
         </form>
       </div>
+      </div>
+      )}
 
       {/* Tarjeta de Parámetros de Compra Rápida, WhatsApp Tienda y Transferencia Bancaria + QR DeUna */}
+      {vistaActiva === "transferencia" && (
       <div
         style={{
-          marginTop: "28px",
           background: "var(--cf-ffffff, #FFFFFF)",
           border: "1px solid var(--cb-e6e2da, #E6E2DA)",
           borderRadius: "16px",
@@ -1330,6 +1367,7 @@ export function ConfiguracionPasarelaPayphone({ negocio = "tranqi" }: Props) {
           </div>
         </form>
       </div>
+      )}
     </div>
   );
 }

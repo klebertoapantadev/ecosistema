@@ -56,153 +56,148 @@ interface WidgetInfo {
   ruta: string;
   icono: LucideIcon;
   grupo: "operacion" | "configuracion";
+  seccion?: "Operación Diaria" | "Ventas y Clientes" | "Exequiales IESS" | "Catálogo y Finanzas";
   etiqueta?: string;
 }
 
 const MODULOS_TINKAY: Record<string, WidgetInfo> = {
   estadisticas_ecommerce: {
     clave: "estadisticas_ecommerce",
-    nombre: "Estadísticas de Uso del E-Commerce",
-    descripcion:
-      "Visitantes que navegan, registros de clientes, compras reales, redirecciones a WhatsApp y llegadas desde WhatsApp.",
+    nombre: "Estadísticas de la Tienda",
+    descripcion: "Visitas a la web, registros de clientes, compras confirmadas y clics a WhatsApp.",
     ruta: "/panel/estadisticas",
     icono: BarChart3,
     grupo: "operacion",
-    etiqueta: "Analítica Live",
+    seccion: "Catálogo y Finanzas",
+    etiqueta: "Resumen",
   },
   consola_chat: {
     clave: "consola_chat",
-    nombre: "Ventas Omnicanal & Chats en Vivo",
-    descripcion:
-      "Monitoreo estilo ManyChat: conversaciones web, intervención de asesores vs Mía (ARIA), etiquetas, /atajos, usuarios registrados y compras.",
+    nombre: "Chat Ventas",
+    descripcion: "Atiende mensajes web, WhatsApp, Messenger e Instagram junto con la asistente Mía (ARIA).",
     ruta: "/panel/conversaciones",
     icono: MessageSquare,
     grupo: "operacion",
-    etiqueta: "Inbox / HITL",
+    seccion: "Ventas y Clientes",
+    etiqueta: "En vivo",
   },
   directorio_contactos: {
     clave: "directorio_contactos",
-    nombre: "Contactos y Listas WhatsApp",
-    descripcion:
-      "Extrae contactos (.vcf, .csv, Excel, celular), consolida con Join/Merge, protege contactos personales (Ignorar Total) y gestiona múltiples celulares WhatsApp.",
+    nombre: "Contactos WhatsApp",
+    descripcion: "Importa libretas (.vcf, .csv, Excel), depura duplicados y administra teléfonos de ventas.",
     ruta: "/panel/contactos",
     icono: Users,
     grupo: "operacion",
-    etiqueta: "Join/Merge",
+    seccion: "Ventas y Clientes",
   },
   chat_equipo: {
     clave: "chat_equipo",
-    nombre: "Chat Grupal del Equipo",
-    descripcion:
-      "Conversación interna de trabajo entre Ventas, Taller, Delivery y Administración con @menciones, fotos y reenvío de consultas.",
+    nombre: "Chat del Equipo",
+    descripcion: "Mensajes internos entre Ventas, Taller y Delivery con fotos y menciones.",
     ruta: "/panel/chat-equipo",
     icono: Users,
     grupo: "operacion",
-    etiqueta: "@Menciones Live",
+    seccion: "Operación Diaria",
   },
   envio_pedidos_taller: {
     clave: "envio_pedidos_taller",
-    nombre: "Enviar Pedidos a Taller & Exequiales",
-    descripcion:
-      "Valida ventas, programa entregas en el calendario (Hoy / Semana / Mes), carga pedidos futuros o llamadas Exequiales y despáchalos al Taller.",
+    nombre: "Enviar Pedidos",
+    descripcion: "Envía órdenes al Taller, registra llamadas de Exequiales o carga pedidos manualmente.",
     ruta: "/panel/envio-pedidos",
     icono: Send,
     grupo: "operacion",
-    etiqueta: "Despacho Diario",
+    seccion: "Operación Diaria",
+    etiqueta: "Despacho",
   },
   taller_floral: {
     clave: "taller_floral",
-    nombre: "Taller — Producción y Elaboración",
-    descripcion:
-      "Recibe alertas en vivo de nuevos pedidos, visualiza pedidos de hoy y futuros (históricos ocultos por defecto) y actualiza En Preparación / Listo Entrega.",
+    nombre: "Taller Floral",
+    descripcion: "Revisa los arreglos que debes armar hoy y marca cuando estén listos para entrega.",
     ruta: "/panel/taller",
     icono: Hammer,
     grupo: "operacion",
-    etiqueta: "Notificación Live",
+    seccion: "Operación Diaria",
   },
   galeria_inmediata: {
     clave: "galeria_inmediata",
-    nombre: "Galería Entrega Inmediata (1–2h)",
-    descripcion:
-      "Sube fotos de arreglos recién armados con precio especial. Se publican en Web y Chat y se retiran solos al venderse.",
+    nombre: "Entrega Inmediata (1–2h)",
+    descripcion: "Publica fotos de arreglos recién hechos para venderlos el mismo día en tienda y chat.",
     ruta: "/panel/entrega-inmediata",
     icono: Zap,
     grupo: "operacion",
-    etiqueta: "Listos Hoy",
+    seccion: "Operación Diaria",
   },
   inventario_rosas: {
     clave: "inventario_rosas",
-    nombre: "Inventario de Rosas (Conteo IA)",
-    descripcion:
-      "Adjunta fotos de bonches para que ARIA cuente paquetes por colores y muestre siempre el último inventario consolidado.",
+    nombre: "Inventario de Rosas",
+    descripcion: "Sube fotos de bonches para que ARIA cuente colores y mantenga el stock al día.",
     ruta: "/panel/inventario-rosas",
     icono: Flower2,
     grupo: "operacion",
-    etiqueta: "Visión ARIA",
+    seccion: "Operación Diaria",
   },
   confirmacion_entregas: {
     clave: "confirmacion_entregas",
-    nombre: "Reportar Entregas (Wizard Campo)",
-    descripcion:
-      "Asistente móvil por pasos para elegir sala o tomar solo foto GPS y enviar ambas fotografías por WhatsApp.",
+    nombre: "Reportar Entrega",
+    descripcion: "Asistente rápido en celular para registrar sala, foto con GPS y enviar al grupo.",
     ruta: "/panel/entregas",
     icono: MapPinCheck,
     grupo: "operacion",
-    etiqueta: "Campo / GPS",
+    seccion: "Exequiales IESS",
   },
   admin_exequiales: {
     clave: "admin_exequiales",
-    nombre: "Administrar Exequiales e Informes",
-    descripcion:
-      "Filtra por fecha, edita datos e imágenes (descargar/reemplazar/agregar), confirma órdenes con informe por correo y emite informes IESS.",
+    nombre: "Administrar e Informes",
+    descripcion: "Revisa entregas por lista o calendario, completa datos faltantes y descarga informes IESS.",
     ruta: "/panel/exequiales-admin",
     icono: ClipboardList,
     grupo: "operacion",
-    etiqueta: "Fechas / PDF / Correo",
+    seccion: "Exequiales IESS",
   },
   pedidos_tienda: {
     clave: "pedidos_tienda",
-    nombre: "Pedidos de Tienda y Despachos",
-    descripcion: "Órdenes registradas, dedicatorias, enlace GPS directo y desglose interno de logística.",
+    nombre: "Pedidos de Tienda",
+    descripcion: "Órdenes de la web con dedicatoria, ubicación de entrega y estado de preparación.",
     ruta: "/panel/pedidos",
     icono: ClipboardList,
     grupo: "operacion",
-    etiqueta: "Taller / Envíos",
+    seccion: "Ventas y Clientes",
   },
   facturacion_electronica: {
     clave: "facturacion_electronica",
-    nombre: "Facturación Electrónica & Cobros",
-    descripcion: "Emisión automática con PLUX, liquidación de transferencias bancarias y descarga de RIDE SRI.",
+    nombre: "Facturación",
+    descripcion: "Emite facturas electrónicas, valida transferencias bancarias y descarga RIDE SRI.",
     ruta: "/panel/facturacion",
     icono: Receipt,
     grupo: "operacion",
-    etiqueta: "SRI / Pagos",
+    seccion: "Catálogo y Finanzas",
   },
   catalogo_productos: {
     clave: "catalogo_productos",
-    nombre: "Catálogo Comercial & Portafolio",
-    descripcion: "Arreglos florales, bouquets coreanos, mix de temporada, complementos y precios.",
+    nombre: "Catálogo Floral",
+    descripcion: "Administra arreglos, tamaños, colores disponibles y precios de la tienda.",
     ruta: "/panel/catalogo-productos",
     icono: ShoppingBag,
     grupo: "operacion",
-    etiqueta: "Principal",
+    seccion: "Catálogo y Finanzas",
   },
   gestion_usuarios: {
     clave: "gestion_usuarios",
-    nombre: "Gestión de Usuarios, Invitaciones & Roles",
-    descripcion: "Envío de invitaciones por correo y asignación de roles (Ventas, Operador, Delivery, Administrador).",
+    nombre: "Usuarios y Roles",
+    descripcion: "Invita al equipo y define qué ve cada perfil (Ventas, Taller, Delivery o Admin).",
     ruta: "/panel/usuarios",
     icono: Users,
     grupo: "operacion",
+    seccion: "Catálogo y Finanzas",
   },
   testimonios_clientes: {
     clave: "testimonios_clientes",
-    nombre: "Testimonios & Reseñas de Clientes",
-    descripcion: "Gestión de capturas reales de WhatsApp, fotos de entregas en taller y enlace a Google Photos.",
+    nombre: "Testimonios",
+    descripcion: "Capturas de clientes felices y fotos reales de arreglos entregados.",
     ruta: "/panel/testimonios",
     icono: MessageSquareHeart,
     grupo: "operacion",
-    etiqueta: "Social Proof",
+    seccion: "Ventas y Clientes",
   },
   configuracion_negocio: {
     clave: "configuracion_negocio",
@@ -423,6 +418,12 @@ export default async function PaginaPanel() {
   );
   const modulosConfiguracion = modulosDisponibles.filter((m) => m.grupo === "configuracion");
   const totalModulosAdicionales = modulosOperacionSecundarios.length + modulosConfiguracion.length;
+  const ordenSecciones = [
+    "Operación Diaria",
+    "Ventas y Clientes",
+    "Exequiales IESS",
+    "Catálogo y Finanzas",
+  ] as const;
 
   return (
     <div style={{ maxWidth: "1120px", margin: "0 auto", display: "flex", flexDirection: "column", gap: "18px" }}>
@@ -431,7 +432,6 @@ export default async function PaginaPanel() {
         style={{
           background: "#FFFFFF",
           border: "1px solid #E6E2DA",
-          borderLeft: "3px solid #2F4737",
           borderRadius: "12px",
           padding: "clamp(14px, 2.8vw, 20px) clamp(14px, 3vw, 22px)",
           color: "#1F1C19",
@@ -447,22 +447,6 @@ export default async function PaginaPanel() {
           }}
         >
           <div style={{ minWidth: 0 }}>
-            <div
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "5px",
-                color: "#847D74",
-                fontSize: "0.69rem",
-                fontWeight: 600,
-                textTransform: "uppercase",
-                letterSpacing: "0.07em",
-                marginBottom: "4px",
-              }}
-            >
-              <Sparkles size={12} color="#B8923F" />
-              {infoBanner.subtitulo}
-            </div>
             <h1 style={{ fontSize: "1.12rem", fontWeight: 600, margin: "0 0 4px 0", color: "#1F1C19" }}>
               {saludo ?? `Hola, ${nombre}`}
             </h1>
@@ -518,7 +502,7 @@ export default async function PaginaPanel() {
                 color: "#2F4737",
               }}
             >
-              Menú Principal — Accesos Rápidos
+              Accesos Rápidos
             </h2>
             <span style={{ fontSize: "0.76rem", color: "#847D74" }}>
               Operación diaria inmediata
@@ -545,7 +529,6 @@ export default async function PaginaPanel() {
                     borderRadius: "14px",
                     padding: "18px 20px",
                     border: "1px solid #DFD9CF",
-                    borderTop: `3px solid ${acceso.bordeAcento}`,
                     boxShadow: "0 4px 14px rgba(31, 28, 25, 0.04)",
                     display: "flex",
                     alignItems: "center",
@@ -648,29 +631,32 @@ export default async function PaginaPanel() {
           </summary>
 
           <div style={{ display: "flex", flexDirection: "column", gap: "18px", marginTop: "14px" }}>
-            {modulosOperacionSecundarios.length > 0 && (
-              <section style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "8px" }}>
+            {ordenSecciones.map((secNombre) => {
+              const modulosSec = modulosOperacionSecundarios.filter(
+                (m) => m.seccion === secNombre
+              );
+              if (modulosSec.length === 0) return null;
+              return (
+                <section key={secNombre} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                   <h2 style={{ fontSize: "0.76rem", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.07em", margin: 0, color: "#57524C" }}>
-                    Operación Comercial y Equipo
+                    {secNombre}
                   </h2>
-                  <span style={{ fontSize: "0.74rem", color: "#847D74" }}>Gestión complementaria de la floristería</span>
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(265px, 100%), 1fr))", gap: "12px" }}>
-                  {modulosOperacionSecundarios.map((mod) => (
-                    <TarjetaModuloPanel key={mod.clave} mod={mod} />
-                  ))}
-                </div>
-              </section>
-            )}
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(265px, 100%), 1fr))", gap: "12px" }}>
+                    {modulosSec.map((mod) => (
+                      <TarjetaModuloPanel key={mod.clave} mod={mod} />
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
 
             {modulosConfiguracion.length > 0 && (
               <section style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "8px" }}>
                   <h2 style={{ fontSize: "0.76rem", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.07em", margin: 0, color: "#57524C" }}>
-                    Configuración e Integraciones
+                    Configuración
                   </h2>
-                  <span style={{ fontSize: "0.74rem", color: "#847D74" }}>Parámetros exclusivos de Tinkay en Vault</span>
+                  <span style={{ fontSize: "0.74rem", color: "#847D74" }}>Parámetros del sistema</span>
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(240px, 100%), 1fr))", gap: "12px" }}>
                   {modulosConfiguracion.map((mod) => (

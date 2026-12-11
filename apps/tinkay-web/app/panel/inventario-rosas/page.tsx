@@ -10,11 +10,17 @@ export const dynamic = "force-dynamic";
 
 const NEGOCIO = "tinkay";
 
-export default async function PaginaInventarioRosasTinkay() {
+export default async function PaginaInventarioRosasTinkay({
+  searchParams,
+}: {
+  searchParams: Promise<{ vista?: string }>;
+}) {
   const ctx = await obtenerContextoAccesoTinkay();
   if (!ctx.clavesAutorizadas.has("inventario_rosas")) {
     redirect("/panel");
   }
+
+  const { vista } = await searchParams;
 
   let res: Awaited<ReturnType<typeof obtenerInventarioRosasAction>> | null = null;
   try {
@@ -44,6 +50,7 @@ export default async function PaginaInventarioRosasTinkay() {
         ultimoCorteInicial={res?.ok ? res.ultimoCorte : null}
         historialInicial={res?.ok ? res.historial : []}
         migracionPendienteInicial={Boolean(res?.ok && res.migracionPendiente)}
+        vistaInicial={vista}
       />
     </div>
   );

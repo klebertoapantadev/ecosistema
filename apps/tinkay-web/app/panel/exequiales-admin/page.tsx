@@ -10,11 +10,17 @@ export const dynamic = "force-dynamic";
 
 const NEGOCIO = "tinkay";
 
-export default async function PaginaAdminExequialesTinkay() {
+export default async function PaginaAdminExequialesTinkay({
+  searchParams,
+}: {
+  searchParams: Promise<{ vista?: string }>;
+}) {
   const ctx = await obtenerContextoAccesoTinkay();
   if (!ctx.clavesAutorizadas.has("admin_exequiales")) {
     redirect("/panel");
   }
+
+  const { vista } = await searchParams;
 
   let res: Awaited<ReturnType<typeof obtenerTableroEntregasAction>> | null = null;
   try {
@@ -46,6 +52,7 @@ export default async function PaginaAdminExequialesTinkay() {
       <ConsolaAdminExequiales
         negocio={NEGOCIO}
         datosIniciales={res?.ok ? res.datos : null}
+        vistaInicial={vista}
       />
     </div>
   );

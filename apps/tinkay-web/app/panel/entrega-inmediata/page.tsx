@@ -10,11 +10,17 @@ export const dynamic = "force-dynamic";
 
 const NEGOCIO = "tinkay";
 
-export default async function PaginaEntregaInmediataTinkay() {
+export default async function PaginaEntregaInmediataTinkay({
+  searchParams,
+}: {
+  searchParams: Promise<{ vista?: string }>;
+}) {
   const ctx = await obtenerContextoAccesoTinkay();
   if (!ctx.clavesAutorizadas.has("galeria_inmediata")) {
     redirect("/panel");
   }
+
+  const { vista } = await searchParams;
 
   let res: Awaited<ReturnType<typeof listarEntregaInmediataAction>> | null = null;
   try {
@@ -42,6 +48,7 @@ export default async function PaginaEntregaInmediataTinkay() {
         itemsIniciales={res?.ok ? res.items : []}
         migracionPendienteInicial={Boolean(res?.ok && res.migracionPendiente)}
         endpointEstudioIa="/api/entrega-inmediata/generar-fotos"
+        vistaInicial={vista}
       />
     </div>
   );

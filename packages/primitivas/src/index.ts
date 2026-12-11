@@ -17,4 +17,10 @@ export {
   validarTextoConfirmacionEliminacion,
   type PropsModalConfirmarEliminacion,
 } from "./ModalConfirmarEliminacion";
+export {
+  BarraVistasPanel,
+  useVistaPanelQuery,
+  type OpcionVistaPanel,
+  type PropsBarraVistasPanel,
+} from "./BarraVistasPanel";
 

@@ -57,6 +57,7 @@ export type {
 export { NavegacionPanelLateral } from "./componentes/NavegacionPanelLateral";
 export type {
   ItemNavegacionPanel,
+  SubItemNavegacionPanel,
   IconoNavegacionPanel,
 } from "./componentes/NavegacionPanelLateral";
 export { MarcoPanelLateral, useBarraLateralPanel } from "./componentes/MarcoPanelLateral";

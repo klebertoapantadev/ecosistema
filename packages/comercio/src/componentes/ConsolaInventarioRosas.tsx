@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DataGrid, type ColumnaDataGrid } from "@eco/datagrid";
+import { useVistaPanelQuery } from "@eco/primitivas";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
 import {
   AlertTriangle,
@@ -75,7 +76,11 @@ export interface PropsConsolaInventarioRosas {
   ultimoCorteInicial?: CorteInventarioRosas | null;
   historialInicial?: CorteInventarioRosas[];
   migracionPendienteInicial?: boolean;
+  vistaInicial?: string;
 }
+
+type VistaInventarioRosas = "conteo" | "catalogo";
+const VISTAS_INVENTARIO_ROSAS: readonly VistaInventarioRosas[] = ["conteo", "catalogo"];
 
 function formatearTextoConsolidadoVariedades(
   corte: CorteInventarioRosas | null,
@@ -102,11 +107,16 @@ export function ConsolaInventarioRosas({
   ultimoCorteInicial = null,
   historialInicial = [],
   migracionPendienteInicial = false,
+  vistaInicial,
 }: PropsConsolaInventarioRosas) {
   const negNorm = negocio.trim().toLowerCase();
   const cacheKey = `eco_inventario_rosas_${negNorm}`;
 
-  const [pestanaActiva, setPestanaActiva] = useState<"conteo" | "catalogo">("conteo");
+  const [pestanaActiva, setPestanaActiva] = useVistaPanelQuery<VistaInventarioRosas>(
+    VISTAS_INVENTARIO_ROSAS,
+    "conteo",
+    vistaInicial
+  );
   const [esMovil, setEsMovil] = useState<boolean>(false);
 
   useEffect(() => {

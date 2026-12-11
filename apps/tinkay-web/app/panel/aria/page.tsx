@@ -14,11 +14,16 @@ export const dynamic = "force-dynamic";
 
 const NEGOCIO = "tinkay";
 
-export default async function PaginaConfiguracionAriaTinkay() {
+export default async function PaginaConfiguracionAriaTinkay({
+  searchParams,
+}: {
+  searchParams: Promise<{ vista?: string }>;
+}) {
   const ctx = await obtenerContextoAccesoTinkay();
   if (!ctx.clavesAutorizadas.has("configuracion_aria")) {
     redirect("/panel");
   }
+  const { vista } = await searchParams;
   const [configuracion, smtp, aria, logistica] = await Promise.all([
     obtenerConfiguracionNegocio(NEGOCIO),
     obtenerSmtpNegocio(NEGOCIO),
@@ -31,6 +36,8 @@ export default async function PaginaConfiguracionAriaTinkay() {
       negocio={NEGOCIO}
       nombreNegocioVisible="Tinkay Floristería"
       seccionInicial="aria"
+      vistaInicial={vista}
+      modoVistaIndividual={true}
       configuracion={configuracion}
       smtp={smtp}
       aria={aria}

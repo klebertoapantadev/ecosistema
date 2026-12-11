@@ -13,11 +13,17 @@ export const dynamic = "force-dynamic";
 
 const NEGOCIO = "tinkay";
 
-export default async function PaginaEnvioPedidosTallerTinkay() {
+export default async function PaginaEnvioPedidosTallerTinkay({
+  searchParams,
+}: {
+  searchParams: Promise<{ vista?: string }>;
+}) {
   const ctx = await obtenerContextoAccesoTinkay();
   if (!ctx.clavesAutorizadas.has("envio_pedidos_taller")) {
     redirect("/panel");
   }
+
+  const { vista } = await searchParams;
 
   let res: Awaited<ReturnType<typeof obtenerConsolaTallerYDespachoAction>> | null = null;
   try {
@@ -52,6 +58,7 @@ export default async function PaginaEnvioPedidosTallerTinkay() {
       <ConsolaEnvioPedidosTaller
         negocio={NEGOCIO}
         datosIniciales={res?.ok ? res.datos : null}
+        vistaInicial={vista}
       />
     </div>
   );

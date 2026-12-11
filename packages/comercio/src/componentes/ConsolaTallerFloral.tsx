@@ -3,10 +3,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { DataGrid, type ColumnaDataGrid } from "@eco/datagrid";
+import { BarraVistasPanel, useVistaPanelQuery } from "@eco/primitivas";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
 import {
   Bell,
   BellRing,
+  Calendar,
   Camera,
   CheckCircle2,
   Eye,
@@ -48,10 +50,14 @@ import { CalendarioPedidosTaller } from "./CalendarioPedidosTaller";
 import { ControlRemotoTvTaller } from "./ControlRemotoTvTaller";
 import { ModalImprimirTarjetaTaller } from "./ModalImprimirTarjetaTaller";
 
+export type VistaTallerFloral = "produccion" | "calendario";
+const VISTAS_TALLER_FLORAL: readonly VistaTallerFloral[] = ["produccion", "calendario"];
+
 export interface PropsConsolaTallerFloral {
   negocio: string;
   datosIniciales?: DatosConsolaTallerYDespacho | null;
   modoSoloTaller?: boolean;
+  vistaInicial?: string;
 }
 
 type FiltroHorizonteTaller = "activos_hoy_y_futuros" | "hoy" | "futuros" | "todos";
@@ -87,10 +93,16 @@ export function ConsolaTallerFloral({
   negocio,
   datosIniciales = null,
   modoSoloTaller = false,
+  vistaInicial,
 }: PropsConsolaTallerFloral) {
   const negNorm = negocio.trim().toLowerCase();
   const cacheKey = `eco_consola_taller_floral_${negNorm}`;
   const hoyYmd = useMemo(() => obtenerFechaHoyEcuadorYmd(), []);
+  const [vistaActiva, setVistaActiva] = useVistaPanelQuery<VistaTallerFloral>(
+    VISTAS_TALLER_FLORAL,
+    "produccion",
+    vistaInicial
+  );
 
   const [datos, setDatos] = useState<DatosConsolaTallerYDespacho>(
     datosIniciales ?? {
@@ -106,7 +118,6 @@ export function ConsolaTallerFloral({
   >("TODOS");
   // Por requerimiento explícito: los históricos están OCULTOS por defecto en la cola DataGrid
   const [mostrarHistoricos, setMostrarHistoricos] = useState<boolean>(false);
-  const [mostrarCalendario, setMostrarCalendario] = useState<boolean>(true);
   const [cargando, setCargando] = useState<boolean>(false);
   const [idProcesando, setIdProcesando] = useState<string | null>(null);
   const [pedidoEnfocado, setPedidoEnfocado] = useState<string>("");
@@ -1041,8 +1052,32 @@ export function ConsolaTallerFloral({
         </div>
       )}
 
+      <BarraVistasPanel<VistaTallerFloral>
+        ariaLabel="Vistas del taller floral"
+        activa={vistaActiva}
+        onChange={setVistaActiva}
+        opciones={[
+          {
+            id: "produccion",
+            etiqueta: "Cola de Producción",
+            badge: ordenesFiltradas.length,
+            icono: <Hammer size={15} />,
+            descripcion:
+              "Pedidos activos para armar hoy y próximos días, con actualización directa a En Preparación o Listo Entrega.",
+          },
+          {
+            id: "calendario",
+            etiqueta: "Calendario Taller",
+            badge: todasOrdenesTaller.filter((o) => o.estadoTaller !== "ENTREGADO").length,
+            icono: <Calendar size={15} />,
+            descripcion:
+              "Vista organizada por día, semana y mes para revisar entregas programadas con anticipación.",
+          },
+        ]}
+      />
+
       {/* CALENDARIO DE PEDIDOS EN TALLER (DÍA / SEMANA / MES + CONFIRMADAS EN TONO OPACO) */}
-      {mostrarCalendario && (
+      {vistaActiva === "calendario" && (
         <CalendarioPedidosTaller
           ordenes={todasOrdenesTaller}
           modo="taller"
@@ -1053,6 +1088,7 @@ export function ConsolaTallerFloral({
       )}
 
       {/* LISTADO COMPLETO DATAGRID CON AGRUPACIÓN, BÚSQUEDA Y EXPORTACIÓN */}
+      {vistaActiva === "produccion" && (
       <div
         style={{
           background: "var(--cf-ffffff, #FFFFFF)",
@@ -1077,24 +1113,6 @@ export function ConsolaTallerFloral({
             Cola de Producción del Taller ({ordenesFiltradas.length} pedido
             {ordenesFiltradas.length === 1 ? "" : "s"})
           </strong>
-          <button
-            type="button"
-            onClick={() => setMostrarCalendario((v) => !v)}
-            title="Mostrar u ocultar el bloque de calendario superior"
-            aria-label="Alternar Calendario"
-            style={{
-              padding: "5px 10px",
-              borderRadius: "8px",
-              border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-              background: "var(--cf-f8f7f4, #F8F7F4)",
-              fontSize: "0.75rem",
-              fontWeight: 700,
-              color: "var(--ct-57524c, #57524C)",
-              cursor: "pointer",
-            }}
-          >
-            {mostrarCalendario ? "Ocultar Calendario" : "Mostrar Calendario"}
-          </button>
         </div>
 
         <BarraFiltroClasificacionPedido
@@ -1284,6 +1302,7 @@ export function ConsolaTallerFloral({
           )}
         />
       </div>
+      )}
 
       <ControlRemotoTvTaller
         negocio={negocio}

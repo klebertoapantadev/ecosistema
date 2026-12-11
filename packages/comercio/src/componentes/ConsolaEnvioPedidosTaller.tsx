@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { DataGrid, SelectConBuscador, type ColumnaDataGrid } from "@eco/datagrid";
+import { useVistaPanelQuery } from "@eco/primitivas";
 import { validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
 import {
@@ -65,9 +66,16 @@ import { CalendarioPedidosTaller } from "./CalendarioPedidosTaller";
 export interface PropsConsolaEnvioPedidosTaller {
   negocio: string;
   datosIniciales?: DatosConsolaTallerYDespacho | null;
+  vistaInicial?: string;
 }
 
 type PestanaDespacho = "bandeja_envio" | "exequiales_llamada" | "cargar_manual" | "calendario";
+const VISTAS_DESPACHO: readonly PestanaDespacho[] = [
+  "bandeja_envio",
+  "exequiales_llamada",
+  "cargar_manual",
+  "calendario",
+];
 type FiltroBandeja =
   | "por_enviar"
   | "hoy"
@@ -80,6 +88,7 @@ type FiltroBandeja =
 export function ConsolaEnvioPedidosTaller({
   negocio,
   datosIniciales = null,
+  vistaInicial,
 }: PropsConsolaEnvioPedidosTaller) {
   const negNorm = negocio.trim().toLowerCase();
   const cacheKey = `eco_consola_despacho_taller_${negNorm}`;
@@ -92,7 +101,11 @@ export function ConsolaEnvioPedidosTaller({
       productosCatalogo: [],
     }
   );
-  const [pestana, setPestana] = useState<PestanaDespacho>("bandeja_envio");
+  const [pestana, setPestana] = useVistaPanelQuery<PestanaDespacho>(
+    VISTAS_DESPACHO,
+    "bandeja_envio",
+    vistaInicial
+  );
   const [filtroBandeja, setFiltroBandeja] = useState<FiltroBandeja>("todos");
   const [filtroClasificacion, setFiltroClasificacion] = useState<
     ClasificacionOperativaPedido | "TODOS"

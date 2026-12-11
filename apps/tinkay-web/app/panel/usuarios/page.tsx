@@ -8,6 +8,7 @@ import {
   FormularioInvitacionEquipo,
 } from "@eco/gestion-usuarios";
 import { obtenerContextoAccesoTinkay } from "../acceso-tinkay";
+import { PanelUsuariosTinkay } from "./PanelUsuariosTinkay";
 
 export const metadata: Metadata = { title: "Usuarios, Invitaciones y Roles — Tinkay Floristería" };
 export const dynamic = "force-dynamic";
@@ -17,14 +18,14 @@ const NEGOCIO = "tinkay";
 export default async function PaginaGestionUsuarios({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; vista?: string }>;
 }) {
   const ctx = await obtenerContextoAccesoTinkay();
   if (!ctx.clavesAutorizadas.has("gestion_usuarios")) {
     redirect("/panel");
   }
 
-  const { q = "" } = await searchParams;
+  const { q = "", vista } = await searchParams;
   const [{ data: usuarios, error }, perfiles, resInv] = await Promise.all([
     buscarUsuarios(q, NEGOCIO),
     obtenerPerfilesAsignables(NEGOCIO),
@@ -45,83 +46,91 @@ export default async function PaginaGestionUsuarios({
         </p>
       </div>
 
-      <FormularioInvitacionEquipo
-        negocio={NEGOCIO}
-        invitacionesIniciales={invitaciones}
-      />
-
-      <section
-        style={{
-          background: "#FFFFFF",
-          border: "1px solid #E6E2DA",
-          borderRadius: 16,
-          padding: "clamp(14px, 3.5vw, 24px)",
-          boxShadow: "0 4px 18px rgba(28, 38, 31, 0.04)",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-            gap: 12,
-            marginBottom: 16,
-          }}
-        >
-          <h2 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, color: "#1F1C19" }}>
-            Usuarios Registrados en Tinkay ({usuarios.length})
-          </h2>
-          <form method="GET" className="form-busqueda" style={{ margin: 0 }}>
-            <input
-              type="search"
-              name="q"
-              defaultValue={q}
-              placeholder="Buscar por nombre o correo…"
-            />
-            <button
-              type="submit"
-              className="btn-mini"
-              title="Buscar usuario por nombre o correo"
-              aria-label="Buscar"
+      <PanelUsuariosTinkay
+        vistaInicial={vista}
+        totalUsuarios={usuarios.length}
+        totalInvitaciones={invitaciones.length}
+        invitarSlot={
+          <FormularioInvitacionEquipo
+            negocio={NEGOCIO}
+            invitacionesIniciales={invitaciones}
+          />
+        }
+        equipoSlot={
+          <section
+            style={{
+              background: "#FFFFFF",
+              border: "1px solid #E6E2DA",
+              borderRadius: 16,
+              padding: "clamp(14px, 3.5vw, 24px)",
+              boxShadow: "0 4px 18px rgba(28, 38, 31, 0.04)",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: 12,
+                marginBottom: 16,
+              }}
             >
-              Buscar
-            </button>
-          </form>
-        </div>
-
-        {error && <p className="error-auth">{error}</p>}
-
-        <div className="tabla-panel-envoltura">
-          <table className="tabla-panel">
-            <thead>
-              <tr>
-                <th>Nombre</th>
-                <th>Correo</th>
-                <th>Estado</th>
-                <th>Roles en el Portal</th>
-                <th style={{ textAlign: "center" }}>Acciones</th>
-              </tr>
-            </thead>
-            <tbody>
-              {usuarios.map((u) => (
-                <FilaUsuario
-                  key={u.usu_id}
-                  usuario={u}
-                  negocio={NEGOCIO}
-                  perfiles={perfiles}
-                  nivelMaximoGestor={nivelMaximoGestor}
+              <h2 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, color: "#1F1C19" }}>
+                Usuarios Registrados en Tinkay ({usuarios.length})
+              </h2>
+              <form method="GET" className="form-busqueda" style={{ margin: 0 }}>
+                <input
+                  type="search"
+                  name="q"
+                  defaultValue={q}
+                  placeholder="Buscar por nombre o correo…"
                 />
-              ))}
-              {usuarios.length === 0 && (
-                <tr>
-                  <td colSpan={5}>Sin usuarios encontrados para esta búsqueda.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+                <button
+                  type="submit"
+                  className="btn-mini"
+                  title="Buscar usuario por nombre o correo"
+                  aria-label="Buscar"
+                >
+                  Buscar
+                </button>
+              </form>
+            </div>
+
+            {error && <p className="error-auth">{error}</p>}
+
+            <div className="tabla-panel-envoltura">
+              <table className="tabla-panel">
+                <thead>
+                  <tr>
+                    <th>Nombre</th>
+                    <th>Correo</th>
+                    <th>Estado</th>
+                    <th>Roles en el Portal</th>
+                    <th style={{ textAlign: "center" }}>Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {usuarios.map((u) => (
+                    <FilaUsuario
+                      key={u.usu_id}
+                      usuario={u}
+                      negocio={NEGOCIO}
+                      perfiles={perfiles}
+                      nivelMaximoGestor={nivelMaximoGestor}
+                    />
+                  ))}
+                  {usuarios.length === 0 && (
+                    <tr>
+                      <td colSpan={5}>Sin usuarios encontrados para esta búsqueda.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        }
+      />
     </div>
   );
 }

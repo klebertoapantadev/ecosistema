@@ -35,6 +35,8 @@ export interface PropsConsolaConfiguracionUnificada {
   negocio: string;
   nombreNegocioVisible?: string;
   seccionInicial?: SeccionConfiguracion;
+  vistaInicial?: string;
+  modoVistaIndividual?: boolean;
   configuracion: CfgNegocio | null;
   smtp: CfgSmtp | null;
   aria: ConfiguracionAriaVista | null;
@@ -107,10 +109,50 @@ const TABS_CONFIGURACION: DefinicionTab[] = [
   },
 ];
 
+const DESCRIPCIONES_SECCION_INDIVIDUAL: Record<
+  SeccionConfiguracion,
+  { titulo: string; descripcion: string }
+> = {
+  negocio: {
+    titulo: "Datos de la Floristería",
+    descripcion: "Identidad comercial, correo de atención, teléfonos y datos legales del negocio.",
+  },
+  facturacion_sri: {
+    titulo: "Facturación Electrónica SRI",
+    descripcion: "Datos del emisor tributario, certificado .p12 cifrado y secuenciales autorizados.",
+  },
+  logistica: {
+    titulo: "Envíos y Cobertura",
+    descripcion: "Zonas de reparto en Quito y Valles, funerarias frecuentes, tarifas y horarios.",
+  },
+  pasarelas: {
+    titulo: "Pasarela y Medios de Pago",
+    descripcion: "Cobro con tarjeta de crédito/débito y cuentas bancarias o QR DeUna de la tienda.",
+  },
+  aria: {
+    titulo: "Agente ARIA (Mía) y Canales",
+    descripcion: "Asistente conversacional, WhatsApp Business YCloud, Messenger, Instagram y Estudio IA.",
+  },
+  marketing_meta: {
+    titulo: "Marketing & Meta",
+    descripcion: "Meta Pixel, Conversions API (CAPI), catálogo vivo y parámetros de atribución.",
+  },
+  correo: {
+    titulo: "Servidor de Correo (SMTP)",
+    descripcion: "Configuración cifrada para envío automático de facturas, avisos e informes.",
+  },
+  tokens: {
+    titulo: "Tokens & Servidor MCP",
+    descripcion: "Llaves de acceso para conectar herramientas automatizadas con tu catálogo.",
+  },
+};
+
 export function ConsolaConfiguracionUnificada({
   negocio,
   nombreNegocioVisible,
   seccionInicial = "negocio",
+  vistaInicial,
+  modoVistaIndividual = false,
   configuracion,
   smtp,
   aria,
@@ -162,18 +204,94 @@ export function ConsolaConfiguracionUnificada({
   const estudioIaEnVault = Boolean(aria?.tieneEstudioIaApiKey);
   const smtpActivo = Boolean(smtp?.smt_activo && smtp?.smt_secreto_id);
 
+  const tabActivaDef = TABS_CONFIGURACION.find((t) => t.id === seccionActiva) ?? TABS_CONFIGURACION[0]!;
+  const IconoSeccionActiva = tabActivaDef.icono;
+  const infoSeccionIndividual = DESCRIPCIONES_SECCION_INDIVIDUAL[seccionActiva];
+
   return (
     <div
       style={{
-        maxWidth: seccionActiva === "logistica" ? "1220px" : "960px",
+        maxWidth: seccionActiva === "logistica" ? "1260px" : modoVistaIndividual ? "1040px" : "960px",
         margin: "0 auto",
         display: "flex",
         flexDirection: "column",
-        gap: "20px",
+        gap: "18px",
         transition: "max-width 0.2s ease",
       }}
     >
       {/* Cabecera Ejecutiva Sobria */}
+      {modoVistaIndividual ? (
+        <section
+          style={{
+            background: "var(--cf-ffffff, #FFFFFF)",
+            border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+            borderRadius: "14px",
+            padding: "clamp(14px, 3vw, 20px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: "12px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+            <div
+              style={{
+                width: "40px",
+                height: "40px",
+                borderRadius: "10px",
+                background: "var(--cf-f8f7f4, #F8F7F4)",
+                border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: "var(--ct-1f1c19, #1F1C19)",
+                flexShrink: 0,
+              }}
+            >
+              <IconoSeccionActiva size={19} />
+            </div>
+            <div>
+              <h1
+                style={{
+                  margin: 0,
+                  fontSize: "1.12rem",
+                  fontWeight: 600,
+                  color: "var(--ct-1f1c19, #1F1C19)",
+                  lineHeight: 1.25,
+                }}
+              >
+                {infoSeccionIndividual.titulo}
+              </h1>
+              <p
+                style={{
+                  margin: "3px 0 0 0",
+                  fontSize: "0.8rem",
+                  color: "var(--ct-6e6861, #6E6861)",
+                  lineHeight: 1.45,
+                }}
+              >
+                {infoSeccionIndividual.descripcion}
+              </p>
+            </div>
+          </div>
+
+          <span
+            style={{
+              padding: "4px 10px",
+              borderRadius: "999px",
+              background: "var(--cf-f8f7f4, #F8F7F4)",
+              border: "1px solid var(--cb-ddd8ce, #DDD8CE)",
+              color: "var(--ct-57524c, #57524C)",
+              fontSize: "0.74rem",
+              fontWeight: 600,
+            }}
+          >
+            {etiquetaNegocio}
+          </span>
+        </section>
+      ) : (
+      <>
       <section
         style={{
           background: "var(--cf-ffffff, #FFFFFF)",
@@ -381,6 +499,8 @@ export function ConsolaConfiguracionUnificada({
           );
         })}
       </nav>
+      </>
+      )}
 
       {/* Contenido de la Sección Seleccionada */}
       <div>
@@ -389,25 +509,33 @@ export function ConsolaConfiguracionUnificada({
         )}
 
         {seccionActiva === "facturacion_sri" && mostrarFacturacionSri && (
-          <ConfiguracionFacturacionSri negocio={negocio} />
+          <ConfiguracionFacturacionSri negocio={negocio} vistaInicial={vistaInicial} />
         )}
 
         {seccionActiva === "logistica" && mostrarLogistica && (
-          <div style={{ ...estiloTarjetaConfig, padding: "24px" }}>
-            <FormularioLogisticaCobertura negocio={negocio} configuracionInicial={logistica} />
+          <div style={{ ...estiloTarjetaConfig, padding: "clamp(14px, 2.5vw, 22px)" }}>
+            <FormularioLogisticaCobertura
+              negocio={negocio}
+              configuracionInicial={logistica}
+              vistaInicial={vistaInicial}
+            />
           </div>
         )}
 
         {seccionActiva === "pasarelas" && mostrarPasarelas && (
-          <ConfiguracionPasarelaPayphone negocio={negocio} />
+          <ConfiguracionPasarelaPayphone negocio={negocio} vistaInicial={vistaInicial} />
         )}
 
         {seccionActiva === "aria" && mostrarAria && (
-          <FormularioAria inicial={aria} negocio={negocio} />
+          <FormularioAria inicial={aria} negocio={negocio} vistaInicial={vistaInicial} />
         )}
 
         {seccionActiva === "marketing_meta" && mostrarMarketingMeta && (
-          <FormularioMarketingMeta inicial={marketingMeta} negocio={negocio} />
+          <FormularioMarketingMeta
+            inicial={marketingMeta}
+            negocio={negocio}
+            vistaInicial={vistaInicial}
+          />
         )}
 
         {seccionActiva === "correo" && mostrarCorreo && (

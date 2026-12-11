@@ -1,5 +1,6 @@
 "use client";
 import { SelectConBuscador } from "@eco/datagrid";
+import { BarraVistasPanel, useVistaPanelQuery } from "@eco/primitivas";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -40,8 +41,16 @@ import {
 } from "../ride-sri";
 import { normalizarIdentificadorNegocio } from "../utils/negocio";
 
+export type VistaFacturacionSri = "emisor" | "firma" | "secuenciales";
+const VISTAS_FACTURACION_SRI: readonly VistaFacturacionSri[] = [
+  "emisor",
+  "firma",
+  "secuenciales",
+];
+
 export interface ConfiguracionFacturacionSriProps {
   negocio?: string;
+  vistaInicial?: string;
 }
 
 const ESTILO_INPUT: React.CSSProperties = {
@@ -81,7 +90,13 @@ function diasRestantesVigencia(isoHasta: string): number {
 
 export function ConfiguracionFacturacionSri({
   negocio = "tinkay",
+  vistaInicial,
 }: ConfiguracionFacturacionSriProps) {
+  const [vistaActiva, setVistaActiva] = useVistaPanelQuery<VistaFacturacionSri>(
+    VISTAS_FACTURACION_SRI,
+    "emisor",
+    vistaInicial
+  );
   const negPrincipal = useMemo(
     () => normalizarIdentificadorNegocio(negocio).principal,
     [negocio],
@@ -690,7 +705,37 @@ export function ConfiguracionFacturacionSri({
         </div>
       )}
 
+      <BarraVistasPanel<VistaFacturacionSri>
+        ariaLabel="Secciones de facturación electrónica SRI"
+        activa={vistaActiva}
+        onChange={setVistaActiva}
+        opciones={[
+          {
+            id: "emisor",
+            etiqueta: "Datos del Emisor",
+            icono: <Building2 size={15} />,
+            descripcion:
+              "RUC, razón social, régimen RIMPE o General, dirección de establecimiento y autorización SRI.",
+          },
+          {
+            id: "firma",
+            etiqueta: "Firma .p12",
+            icono: <KeyRound size={15} />,
+            descripcion:
+              "Carga y vigencia del archivo de firma electrónica (.p12) cifrado en Vault para autorizar comprobantes.",
+          },
+          {
+            id: "secuenciales",
+            etiqueta: "Secuenciales",
+            icono: <Hash size={15} />,
+            descripcion:
+              "Cambio entre ambiente de Pruebas o Producción y numeración correlativa de facturas y notas de crédito.",
+          },
+        ]}
+      />
+
       {/* SECCIÓN 1: Datos Tributarios del Emisor */}
+      {vistaActiva === "emisor" && (
       <form onSubmit={handleGuardarEmisor} style={ESTILO_CARD}>
         <div
           style={{
@@ -1048,16 +1093,10 @@ export function ConfiguracionFacturacionSri({
           </button>
         </div>
       </form>
+      )}
 
-      {/* SECCIÓN 2 y 3 en rejilla adaptable */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(min(280px, 100%), 1fr))",
-          gap: "20px",
-        }}
-      >
-        {/* SECCIÓN 2: Certificado de Firma Electrónica (.p12) */}
+      {/* SECCIÓN 2: Certificado de Firma Electrónica (.p12) */}
+      {vistaActiva === "firma" && (
         <div style={ESTILO_CARD}>
           <div
             style={{
@@ -1292,8 +1331,10 @@ export function ConfiguracionFacturacionSri({
             </div>
           </form>
         </div>
+      )}
 
         {/* SECCIÓN 3: Ambiente SRI y Secuenciales */}
+      {vistaActiva === "secuenciales" && (
         <div style={ESTILO_CARD}>
           <div
             style={{
@@ -1584,7 +1625,7 @@ export function ConfiguracionFacturacionSri({
             </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

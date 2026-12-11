@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { ModalConfirmarEliminacion } from "@eco/primitivas";
+import {
+  BarraVistasPanel,
+  ModalConfirmarEliminacion,
+  useVistaPanelQuery,
+} from "@eco/primitivas";
 import {
   Check,
   Copy,
@@ -42,15 +46,32 @@ import {
   estiloTextoAyuda,
 } from "./estilos-configuracion";
 
+export type VistaMarketingMeta = "pixel" | "catalogo" | "atribucion";
+const VISTAS_MARKETING_META: readonly VistaMarketingMeta[] = [
+  "pixel",
+  "catalogo",
+  "atribucion",
+];
+
 export interface PropsFormularioMarketingMeta {
   negocio: string;
   inicial?: ConfiguracionMarketingMetaVista | null;
+  vistaInicial?: string;
 }
 
 const FORMULA_UTM_META_ADS =
   "utm_source={{site_source_name}}&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_content={{ad.name}}";
 
-export function FormularioMarketingMeta({ negocio, inicial = null }: PropsFormularioMarketingMeta) {
+export function FormularioMarketingMeta({
+  negocio,
+  inicial = null,
+  vistaInicial,
+}: PropsFormularioMarketingMeta) {
+  const [vistaActiva, setVistaActiva] = useVistaPanelQuery<VistaMarketingMeta>(
+    VISTAS_MARKETING_META,
+    "pixel",
+    vistaInicial
+  );
   const claveCacheLocal = `eco_cfg_marketing_meta_v1_${negocio.toLowerCase()}`;
 
   const [pixelId, setPixelId] = useState(inicial?.pixelId ?? "");
@@ -220,6 +241,35 @@ export function FormularioMarketingMeta({ negocio, inicial = null }: PropsFormul
 
   return (
     <>
+    <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+      <BarraVistasPanel<VistaMarketingMeta>
+        ariaLabel="Secciones de Marketing y Meta"
+        activa={vistaActiva}
+        onChange={setVistaActiva}
+        opciones={[
+          {
+            id: "pixel",
+            etiqueta: "Pixel y CAPI",
+            icono: <Megaphone size={15} />,
+            descripcion:
+              "Conecta Meta Pixel y Conversions API (Vault) para medir compras reales de tarjeta y transferencia.",
+          },
+          {
+            id: "catalogo",
+            etiqueta: "Catálogo Meta",
+            icono: <Rss size={15} />,
+            descripcion:
+              "Feed XML vivo para sincronizar arreglos y variantes automáticamente con Facebook, Instagram y WhatsApp.",
+          },
+          {
+            id: "atribucion",
+            etiqueta: "Atribución",
+            icono: <Sparkles size={15} />,
+            descripcion:
+              "Parámetros UTM para campañas de Meta Ads que ayudan a ARIA a reconocer la intención de cada anuncio.",
+          },
+        ]}
+      />
     <form onSubmit={manejarGuardar} style={estiloTarjetaConfig}>
       <div style={estiloCabeceraTarjeta}>
         <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
@@ -248,6 +298,8 @@ export function FormularioMarketingMeta({ negocio, inicial = null }: PropsFormul
       <div style={estiloCuerpoTarjeta}>
         {mensaje && <div style={estiloAlertaMensaje(mensaje.tipo)}>{mensaje.texto}</div>}
 
+        {vistaActiva === "pixel" && (
+        <>
         <div style={estiloSubtituloBloque}>1 · Pixel e Identidad de Dominio en Meta</div>
 
         <div style={estiloGrillaDosColumnas}>
@@ -360,9 +412,13 @@ export function FormularioMarketingMeta({ negocio, inicial = null }: PropsFormul
             </div>
           </div>
         </label>
+        </>
+        )}
 
+        {vistaActiva === "catalogo" && (
+        <>
         <div style={estiloSubtituloBloque}>
-          3 · Catálogo Automático para Facebook, Instagram y WhatsApp Business
+          Catálogo Automático para Facebook, Instagram y WhatsApp Business
         </div>
 
         <div
@@ -429,9 +485,13 @@ export function FormularioMarketingMeta({ negocio, inicial = null }: PropsFormul
             <strong>Catálogo de WhatsApp Business</strong>.
           </span>
         </div>
+        </>
+        )}
 
+        {vistaActiva === "atribucion" && (
+        <>
         <div style={estiloSubtituloBloque}>
-          4 · Fórmula de Atribución para que ARIA conozca el Anuncio e Intención
+          Fórmula de Atribución para que ARIA conozca el Anuncio e Intención
         </div>
 
         <div
@@ -479,6 +539,8 @@ export function FormularioMarketingMeta({ negocio, inicial = null }: PropsFormul
             <strong>Entrega Inmediata</strong> o un arreglo puntual y adapta su tono y recomendaciones desde el primer saludo.
           </span>
         </div>
+        </>
+        )}
       </div>
 
       <div style={estiloPieTarjeta}>
@@ -530,6 +592,7 @@ export function FormularioMarketingMeta({ negocio, inicial = null }: PropsFormul
         </button>
       </div>
     </form>
+    </div>
 
     <ModalConfirmarEliminacion
       abierto={confirmarBorrarToken}

@@ -1,7 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ModalConfirmarEliminacion } from "@eco/primitivas";
+import {
+  BarraVistasPanel,
+  ModalConfirmarEliminacion,
+  useVistaPanelQuery,
+  type OpcionVistaPanel,
+} from "@eco/primitivas";
 import {
   Bot,
   Camera,
@@ -93,16 +98,32 @@ function claveLocalBorrador(negocio: string): string {
   return `eco_cfg_aria_meta_v1_${negocio.trim().toLowerCase()}`;
 }
 
+export type VistaFormularioAria = "aria" | "whatsapp" | "meta" | "comentarios" | "estudio";
+const VISTAS_ARIA: readonly VistaFormularioAria[] = [
+  "aria",
+  "whatsapp",
+  "meta",
+  "comentarios",
+  "estudio",
+];
+
 // PLT-008 / PLT-004 (ADR-0002): parámetros de conexión a ARIA por negocio.
 // Las claves secretas viven en Supabase Vault y nunca se precargan ni se guardan en localStorage.
 export function FormularioAria({
   inicial,
   negocio,
+  vistaInicial,
 }: {
   inicial: ConfiguracionAriaVista | null;
   negocio: string;
+  vistaInicial?: string;
 }) {
   const codigoNegocio = negocio.trim().toLowerCase();
+  const [vistaActiva, setVistaActiva] = useVistaPanelQuery<VistaFormularioAria>(
+    VISTAS_ARIA,
+    "aria",
+    vistaInicial
+  );
   const sugerenciaNombre =
     SUGERENCIA_AGENTE_POR_NEGOCIO[codigoNegocio] ?? `Agente ARIA (${codigoNegocio})`;
 
@@ -759,8 +780,59 @@ export function FormularioAria({
     }
   }
 
+  const opcionesVistaAria: OpcionVistaPanel<VistaFormularioAria>[] = [
+    {
+      id: "aria",
+      etiqueta: "Agente ARIA",
+      icono: <Bot size={15} />,
+      descripcion:
+        "Credenciales base del asistente conversacional y simulador de chat para probar respuestas antes de publicar.",
+    },
+    {
+      id: "whatsapp",
+      etiqueta: "WhatsApp YCloud",
+      icono: <MessageCircle size={15} />,
+      descripcion:
+        "Conexión oficial de WhatsApp Business (YCloud), modo manual/automático y líneas telefónicas del equipo.",
+    },
+    {
+      id: "meta",
+      etiqueta: "Facebook e IG",
+      icono: <Share2 size={15} />,
+      descripcion:
+        "Mensajería directa de Facebook Messenger e Instagram Direct conectada a la misma bandeja de ventas.",
+    },
+    {
+      id: "comentarios",
+      etiqueta: "Comentarios",
+      icono: <MessageSquareText size={15} />,
+      descripcion:
+        "Respuestas automáticas cortas y mensajes privados por palabra clave en publicaciones y Reels.",
+    },
+    ...(codigoNegocio === "tinkay"
+      ? [
+          {
+            id: "estudio" as const,
+            etiqueta: "Estudio IA",
+            icono: <Camera size={15} />,
+            descripcion:
+              "Generador de fotografías de estudio con IA para arreglos de Entrega Inmediata y catálogo.",
+          },
+        ]
+      : []),
+  ];
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+      <BarraVistasPanel<VistaFormularioAria>
+        ariaLabel="Canales y herramientas de ARIA"
+        activa={vistaActiva === "estudio" && codigoNegocio !== "tinkay" ? "aria" : vistaActiva}
+        onChange={setVistaActiva}
+        opciones={opcionesVistaAria}
+      />
+
+    {vistaActiva === "aria" && (
+    <>
     <form onSubmit={alEnviar} style={estiloTarjetaConfig}>
       {/* Cabecera sobria con estado de Vault */}
       <div style={estiloCabeceraTarjeta}>
@@ -1099,10 +1171,14 @@ export function FormularioAria({
         SIMULADOR DE CHAT ARIA MULTI-TURNO (PROBAR, REINICIAR Y VOLVER A PROBAR)
     ======================================================================== */}
     <SimuladorChatAriaPanel negocio={codigoNegocio} compacto />
+    </>
+    )}
 
     {/* ========================================================================
         TARJETA 2: CANAL WHATSAPP BUSINESS (YCLOUD) — ORQUESTACIÓN HITL + ROLLBACK
     ======================================================================== */}
+    {vistaActiva === "whatsapp" && (
+    <>
     <form onSubmit={alGuardarYcloud} style={estiloTarjetaConfig}>
       <div style={estiloCabeceraTarjeta}>
         <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
@@ -1530,10 +1606,13 @@ export function FormularioAria({
         TARJETA 2A: MÚLTIPLES TELÉFONOS WHATSAPP (COEXISTENCIA + POLÍTICAS IA/PRIVACIDAD)
     ======================================================================== */}
     <GestorLineasWhatsappPanel negocio={codigoNegocio} />
+    </>
+    )}
 
     {/* ========================================================================
         TARJETA 2B: CANAL FACEBOOK MESSENGER E INSTAGRAM DIRECT (META GRAPH API)
     ======================================================================== */}
+    {vistaActiva === "meta" && (
     <form id="meta-mensajeria" onSubmit={alGuardarMeta} style={estiloTarjetaConfig}>
       <div style={estiloCabeceraTarjeta}>
         <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
@@ -1951,10 +2030,12 @@ export function FormularioAria({
         </button>
       </div>
     </form>
+    )}
 
     {/* ========================================================================
         TARJETA 2C: AUTO-RESPUESTA CORTA A COMENTARIOS EN POSTS Y REELS (FB / IG)
     ======================================================================== */}
+    {vistaActiva === "comentarios" && (
     <form id="meta-comentarios" onSubmit={alGuardarComentariosMeta} style={estiloTarjetaConfig}>
       <div style={estiloCabeceraTarjeta}>
         <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
@@ -2443,11 +2524,12 @@ export function FormularioAria({
         </button>
       </div>
     </form>
+    )}
 
     {/* ========================================================================
         TARJETA 3: ESTUDIO IA — GENERADOR DE FOTOS (OPENROUTER / GEMINI EN VAULT)
     ======================================================================== */}
-    {codigoNegocio === "tinkay" && (
+    {codigoNegocio === "tinkay" && vistaActiva === "estudio" && (
       <form id="estudio-ia" onSubmit={alGuardarEstudioIa} style={estiloTarjetaConfig}>
         <div style={estiloCabeceraTarjeta}>
           <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>

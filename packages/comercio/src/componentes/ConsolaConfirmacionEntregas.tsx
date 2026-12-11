@@ -102,6 +102,7 @@ export interface PropsConsolaConfirmacionEntregas {
   datosIniciales?: DatosTableroEntregas | null;
   modoRolDelivery?: "DELIVERY" | "DELIVERY_EXTERNO" | null;
   modoSoloAdmin?: boolean;
+  vistaInicial?: string;
 }
 
 type PestanaEntregas =
@@ -126,6 +127,7 @@ export function ConsolaConfirmacionEntregas({
   datosIniciales = null,
   modoRolDelivery = null,
   modoSoloAdmin = false,
+  vistaInicial,
 }: PropsConsolaConfirmacionEntregas) {
   const negNorm = negocio.trim().toLowerCase();
   const cacheKey = `eco_tablero_entregas_${negNorm}`;
@@ -154,9 +156,12 @@ export function ConsolaConfirmacionEntregas({
   const esSubcontratado =
     modoRolDelivery === "DELIVERY_EXTERNO" || Boolean(tablero.esSubcontratado);
 
-  const [pestana, setPestana] = useState<PestanaEntregas>(
-    modoSoloAdmin ? "ordenes_ot" : "captura"
-  );
+  const [pestana, setPestana] = useState<PestanaEntregas>(() => {
+    if (!modoSoloAdmin) return "captura";
+    if (vistaInicial === "informes") return "informe_quincenal";
+    if (vistaInicial === "crear_orden") return "crear_orden";
+    return "ordenes_ot";
+  });
   const [enLinea, setEnLinea] = useState<boolean>(true);
   const [colaOffline, setColaOffline] = useState<ItemColaOfflineEntrega[]>([]);
   const [sincronizandoOffline, setSincronizandoOffline] = useState<boolean>(false);
@@ -269,7 +274,58 @@ export function ConsolaConfirmacionEntregas({
   const [guardandoCoordinadores, setGuardandoCoordinadores] = useState<boolean>(false);
 
   // Eliminación lógica de órdenes Exequiales + vistas de Consultas (Lista vs Calendario)
-  const [vistaConsultaAdmin, setVistaConsultaAdmin] = useState<"LISTA" | "CALENDARIO">("LISTA");
+  const [vistaConsultaAdmin, setVistaConsultaAdmin] = useState<"LISTA" | "CALENDARIO">(() =>
+    modoSoloAdmin && vistaInicial === "calendario" ? "CALENDARIO" : "LISTA"
+  );
+  const adminSyncUrlListoRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (!modoSoloAdmin || typeof window === "undefined") return;
+    const aplicarDesdeUrl = () => {
+      const v = new URLSearchParams(window.location.search).get("vista");
+      if (v === "lista") {
+        setPestana("ordenes_ot");
+        setVistaConsultaAdmin("LISTA");
+      } else if (v === "calendario") {
+        setPestana("ordenes_ot");
+        setVistaConsultaAdmin("CALENDARIO");
+      } else if (v === "informes") {
+        setPestana("informe_quincenal");
+      } else if (v === "crear_orden") {
+        setPestana("crear_orden");
+      }
+      adminSyncUrlListoRef.current = true;
+    };
+    aplicarDesdeUrl();
+    window.addEventListener("popstate", aplicarDesdeUrl);
+    window.addEventListener("eco:cambiar-vista-panel", aplicarDesdeUrl);
+    return () => {
+      window.removeEventListener("popstate", aplicarDesdeUrl);
+      window.removeEventListener("eco:cambiar-vista-panel", aplicarDesdeUrl);
+    };
+  }, [modoSoloAdmin]);
+
+  useEffect(() => {
+    if (!modoSoloAdmin || !adminSyncUrlListoRef.current || typeof window === "undefined") return;
+    const vistaActual =
+      pestana === "informe_quincenal"
+        ? "informes"
+        : pestana === "crear_orden"
+          ? "crear_orden"
+          : vistaConsultaAdmin === "CALENDARIO"
+            ? "calendario"
+            : "lista";
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("vista") !== vistaActual) {
+        url.searchParams.set("vista", vistaActual);
+        window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+        window.dispatchEvent(new CustomEvent("eco:cambiar-vista-panel"));
+      }
+    } catch {
+      // Ignorar
+    }
+  }, [modoSoloAdmin, pestana, vistaConsultaAdmin]);
   const [modoDetalleCalendario, setModoDetalleCalendario] = useState<"DIA" | "MES">("DIA");
   const [calendarioMesYm, setCalendarioMesYm] = useState<string>(() =>
     obtenerFechaYmdEcuador().slice(0, 7)

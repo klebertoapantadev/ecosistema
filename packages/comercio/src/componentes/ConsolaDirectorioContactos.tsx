@@ -222,12 +222,34 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
         }
       }
       tabInicializadaRef.current = true;
+
+      const sincronizarTabDesdeUrl = () => {
+        const spUrl = new URLSearchParams(window.location.search);
+        const tabUrl = spUrl.get("tab");
+        if (
+          tabUrl === "importar" ||
+          tabUrl === "depurador" ||
+          tabUrl === "directorio" ||
+          tabUrl === "lineas"
+        ) {
+          setPestana(tabUrl);
+        }
+      };
+      window.addEventListener("popstate", sincronizarTabDesdeUrl);
+      window.addEventListener("eco:cambiar-vista-panel", sincronizarTabDesdeUrl);
+      return () => {
+        window.removeEventListener("popstate", sincronizarTabDesdeUrl);
+        window.removeEventListener("eco:cambiar-vista-panel", sincronizarTabDesdeUrl);
+      };
     }
+  }, [negNorm, tabCacheKey]);
+
+  useEffect(() => {
     if (typeof navigator !== "undefined") {
       const nav = navigator as ContactPickerNavigator;
       setSoportaContactPicker(Boolean(nav.contacts && typeof nav.contacts.select === "function"));
     }
-  }, [negNorm, tabCacheKey]);
+  }, []);
 
   useEffect(() => {
     if (!tabInicializadaRef.current || typeof window === "undefined") return;
@@ -237,6 +259,7 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
       if (sp.get("tab") !== pestana) {
         sp.set("tab", pestana);
         window.history.replaceState({}, "", `${window.location.pathname}?${sp.toString()}`);
+        window.dispatchEvent(new CustomEvent("eco:cambiar-vista-panel"));
       }
     } catch {
       // Ignorar si el navegador restringe storage/history

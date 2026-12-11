@@ -1,7 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ModalConfirmarEliminacion } from "@eco/primitivas";
+import {
+  BarraVistasPanel,
+  ModalConfirmarEliminacion,
+  useVistaPanelQuery,
+} from "@eco/primitivas";
 import { DataGrid, SelectConBuscador, type ColumnaDataGrid } from "@eco/datagrid";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
 import {
@@ -44,12 +48,16 @@ import {
   subirArchivoOperativoStorage,
 } from "../utils/evidenciaImagenGps";
 
+export type VistaEntregaInmediata = "galeria" | "publicar";
+const VISTAS_ENTREGA_INMEDIATA: readonly VistaEntregaInmediata[] = ["galeria", "publicar"];
+
 export interface PropsConsolaEntregaInmediata {
   negocio: string;
   itemsIniciales?: ArregloEntregaInmediata[];
   migracionPendienteInicial?: boolean;
   /** Endpoint opcional de servidor para generar fotos Estudio + Taller con IA (aislado por negocio). */
   endpointEstudioIa?: string;
+  vistaInicial?: string;
 }
 
 type ModoFotoIa = "estudio" | "taller";
@@ -92,9 +100,15 @@ export function ConsolaEntregaInmediata({
   itemsIniciales = [],
   migracionPendienteInicial = false,
   endpointEstudioIa,
+  vistaInicial,
 }: PropsConsolaEntregaInmediata) {
   const negNorm = negocio.trim().toLowerCase();
   const cacheKey = `eco_entrega_inmediata_${negNorm}`;
+  const [vistaActiva, setVistaActiva] = useVistaPanelQuery<VistaEntregaInmediata>(
+    VISTAS_ENTREGA_INMEDIATA,
+    "galeria",
+    vistaInicial
+  );
 
   const [items, setItems] = useState<ArregloEntregaInmediata[]>(itemsIniciales);
   const [migracionPendiente, setMigracionPendiente] = useState<boolean>(migracionPendienteInicial);
@@ -526,6 +540,7 @@ export function ConsolaEntregaInmediata({
         ? `Publicado "${nombreFinal}" ($${precioNum.toFixed(2)}) · Uso: Condolencias / Duelo.`
         : `Publicado "${nombreFinal}" ($${precioNum.toFixed(2)}).`
     );
+    setVistaActiva("galeria");
     await recargar();
   };
 
@@ -761,7 +776,30 @@ export function ConsolaEntregaInmediata({
   );
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+      <BarraVistasPanel<VistaEntregaInmediata>
+        ariaLabel="Vistas de entrega inmediata"
+        activa={vistaActiva}
+        onChange={setVistaActiva}
+        opciones={[
+          {
+            id: "galeria",
+            etiqueta: "Galería Activa",
+            badge: disponiblesActivos.length,
+            icono: <Zap size={15} />,
+            descripcion:
+              "Arreglos disponibles ahora mismo en la tienda web e historial de entregas vendidas o retiradas.",
+          },
+          {
+            id: "publicar",
+            etiqueta: "Publicar Arreglo",
+            icono: <Plus size={15} />,
+            descripcion:
+              "Toma o sube una foto real del arreglo listo, genera vistas de estudio opcionales y ponlo a la venta.",
+          },
+        ]}
+      />
+
       {migracionPendiente && (
         <div
           style={{
@@ -785,6 +823,7 @@ export function ConsolaEntregaInmediata({
       )}
 
       {/* FORMULARIO RÁPIDO DE PUBLICACIÓN */}
+      {vistaActiva === "publicar" && (
       <form
         onSubmit={(e) => void handlePublicar(e)}
         style={{
@@ -1929,8 +1968,11 @@ export function ConsolaEntregaInmediata({
           </button>
         </div>
       </form>
+      )}
 
       {/* GRILLA EN VIVO DE DISPONIBLES ACTUALES */}
+      {vistaActiva === "galeria" && (
+      <>
       <div
         style={{
           background: "var(--cf-ffffff, #FFFFFF)",
@@ -1942,7 +1984,7 @@ export function ConsolaEntregaInmediata({
           gap: "10px",
         }}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
           <h3
             style={{
               margin: 0,
@@ -1957,6 +1999,28 @@ export function ConsolaEntregaInmediata({
             <Zap size={15} color="#8F6A2E" />
             <span>Disponibles ({disponiblesActivos.length})</span>
           </h3>
+          <button
+            type="button"
+            onClick={() => setVistaActiva("publicar")}
+            title="Publicar un nuevo arreglo para entrega inmediata"
+            aria-label="Publicar Arreglo"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "5px",
+              padding: "6px 12px",
+              borderRadius: "8px",
+              border: "none",
+              background: "#2F4737",
+              color: "#FFFFFF",
+              fontSize: "0.78rem",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            <Plus size={14} />
+            <span>Publicar</span>
+          </button>
         </div>
 
         {disponiblesActivos.length === 0 ? (
@@ -2233,6 +2297,8 @@ export function ConsolaEntregaInmediata({
             nombreExportacion={`entrega-inmediata-${negNorm}`}
           />
         </div>
+      )}
+      </>
       )}
 
       <ModalConfirmarEliminacion

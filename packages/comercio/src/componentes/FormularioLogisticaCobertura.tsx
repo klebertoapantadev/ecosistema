@@ -1,11 +1,14 @@
 "use client";
 import { SelectConBuscador } from "@eco/datagrid";
+import { BarraVistasPanel, useVistaPanelQuery } from "@eco/primitivas";
 import { EditorHorariosReparto } from "./EditorHorariosReparto";
 import { EditorUbicacionesFrecuentes } from "./EditorUbicacionesFrecuentes";
 
 import React, { useEffect, useState, useTransition } from "react";
 import {
+  Building2,
   CheckCircle2,
+  Clock,
   Crosshair,
   Layers,
   Link2,
@@ -42,9 +45,13 @@ import {
 } from "../acciones-logistica";
 import { MapaCoberturaPichincha } from "./MapaCoberturaPichincha";
 
+export type VistaLogisticaCobertura = "mapa" | "ubicaciones" | "tarifas" | "horarios";
+const VISTAS_LOGISTICA = ["mapa", "ubicaciones", "tarifas", "horarios"] as const;
+
 export interface PropsFormularioLogisticaCobertura {
   negocio: string;
   configuracionInicial?: ConfiguracionLogisticaNegocio | null;
+  vistaInicial?: string;
 }
 
 const PALETA_COLORES_ZONAS = [
@@ -94,7 +101,13 @@ function iconoTextoModo(zona: ZonaCoberturaLogistica): string {
 export function FormularioLogisticaCobertura({
   negocio,
   configuracionInicial,
+  vistaInicial,
 }: PropsFormularioLogisticaCobertura) {
+  const [vistaActiva, setVistaActiva] = useVistaPanelQuery<VistaLogisticaCobertura>(
+    VISTAS_LOGISTICA,
+    "mapa",
+    vistaInicial
+  );
   const [form, setForm] = useState<ConfiguracionLogisticaNegocio>(() =>
     configuracionInicial ?? crearConfiguracionLogisticaPorDefecto(negocio)
   );
@@ -379,14 +392,59 @@ export function FormularioLogisticaCobertura({
   }
 
   const totalActivas = form.zonas.filter((z) => z.activo).length;
+  const totalUbicaciones =
+    form.ubicacionesFrecuentes?.length ??
+    (negocio === "tinkay" || negocio === "margaritas"
+      ? UBICACIONES_FRECUENTES_FUNERARIAS_QUITO.length
+      : 0);
   const alturaMapaInline = mapaAltoAmpliado ? 680 : 480;
 
   return (
     <form
       onSubmit={manejarGuardar}
-      style={{ display: "flex", flexDirection: "column", gap: "22px" }}
+      style={{ display: "flex", flexDirection: "column", gap: "18px" }}
     >
+      <BarraVistasPanel<VistaLogisticaCobertura>
+        ariaLabel="Secciones de envíos y cobertura"
+        activa={vistaActiva}
+        onChange={setVistaActiva}
+        opciones={[
+          {
+            id: "mapa",
+            etiqueta: "Mapa y Zonas",
+            badge: `${totalActivas}/${form.zonas.length}`,
+            icono: <MapIcon size={15} />,
+            descripcion:
+              "Visualiza tus áreas de cobertura en Quito y Valles, dibuja zonas y simula cuánto cuesta enviar a cualquier dirección.",
+          },
+          {
+            id: "ubicaciones",
+            etiqueta: "Funerarias y Lugares",
+            badge: totalUbicaciones,
+            icono: <Building2 size={15} />,
+            descripcion:
+              "Catálogo de funerarias y camposantos frecuentes para cotizar envíos por nombre en el chat y tienda.",
+          },
+          {
+            id: "tarifas",
+            etiqueta: "Taller y Tarifas",
+            icono: <Truck size={15} />,
+            descripcion:
+              "Ubicación exacta de salida del taller, zona de envío gratis por defecto y reglas de tarifa por kilómetro.",
+          },
+          {
+            id: "horarios",
+            etiqueta: "Horarios de Reparto",
+            icono: <Clock size={15} />,
+            descripcion:
+              "Franjas horarias habilitadas entre semana, fines de semana y fechas especiales de alta demanda.",
+          },
+        ]}
+      />
+
       {/* Bloque 1: Taller / Punto de Origen */}
+      {vistaActiva === "tarifas" && (
+      <>
       <div
         style={{
           background: "var(--cf-f8f7f4, #F8F7F4)",
@@ -788,15 +846,20 @@ export function FormularioLogisticaCobertura({
           <strong>tarifa más baja</strong>.
         </div>
       </div>
+      </>
+      )}
 
       {/* Bloque 2B: Horarios de Reparto por Defecto y Fechas Especiales */}
+      {vistaActiva === "horarios" && (
       <EditorHorariosReparto
         valor={form.horariosReparto}
         recargoHoraExactaUsd={form.recargoHoraExacta}
         onChange={(horariosReparto) => setForm({ ...form, horariosReparto })}
       />
+      )}
 
       {/* Bloque 3: Workspace de Configuración de Áreas (con opción Pantalla Completa y Dropdown compacto) */}
+      {vistaActiva === "mapa" && (
       <div
         style={
           mapaPantallaCompleta
@@ -1534,8 +1597,10 @@ export function FormularioLogisticaCobertura({
           </div>
         )}
       </div>
+      )}
 
       {/* Inventario de Funerarias y Ubicaciones Frecuentes */}
+      {vistaActiva === "ubicaciones" && (
       <EditorUbicacionesFrecuentes
         ubicaciones={
           form.ubicacionesFrecuentes ??
@@ -1547,12 +1612,14 @@ export function FormularioLogisticaCobertura({
           setForm((prev) => ({ ...prev, ubicacionesFrecuentes: nuevas }))
         }
         onProbarEnMapa={(u) => {
+          setVistaActiva("mapa");
           setEnlaceSimulador(u.urlMaps || u.nombre);
           void simularPuntoOEnlace({ lat: u.latitud, lng: u.longitud });
         }}
         onGuardar={ejecutarGuardadoDirecto}
         guardando={guardando}
       />
+      )}
 
       {/* Mensajes de estado y Botón Guardar */}
       {mensajeError && (
