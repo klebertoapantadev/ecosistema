@@ -31,6 +31,16 @@ const CATALOGO_NAV_MARGARITAS: ItemNavegacionPanel[] = [
     ruta: "/panel/conversaciones",
     icono: "conversaciones",
     grupo: "operacion",
+    subitems: [
+      { clave: "chat_bandeja", nombre: "Bandeja de Chats", ruta: "/panel/conversaciones?vista=inbox" },
+      { clave: "chat_equipo_sub", nombre: "Chat del Equipo", ruta: "/panel/conversaciones?vista=chat_equipo" },
+      { clave: "chat_simulador", nombre: "Simulador IA", ruta: "/panel/conversaciones?vista=simulador_ia" },
+      { clave: "chat_respuestas", nombre: "Respuestas Rápidas", ruta: "/panel/conversaciones?vista=respuestas_rapidas" },
+      { clave: "chat_usuarios", nombre: "Usuarios y Clientes", ruta: "/panel/conversaciones?vista=usuarios" },
+      { clave: "chat_estadisticas", nombre: "Estadísticas de Uso", ruta: "/panel/conversaciones?vista=estadisticas_uso" },
+      { clave: "chat_ventas", nombre: "Ventas y Comisiones", ruta: "/panel/conversaciones?vista=ventas_comisiones" },
+      { clave: "chat_compras", nombre: "Compras Web", ruta: "/panel/conversaciones?vista=compras" },
+    ],
   },
   {
     clave: "directorio_contactos",

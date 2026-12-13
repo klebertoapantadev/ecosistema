@@ -8,7 +8,12 @@ export const dynamic = "force-dynamic";
 
 const NEGOCIO = "margaritas";
 
-export default async function PaginaConversacionesMargaritas() {
+export default async function PaginaConversacionesMargaritas({
+  searchParams,
+}: {
+  searchParams: Promise<{ vista?: string; pestana?: string }>;
+}) {
+  const { vista, pestana } = await searchParams;
   let datosIniciales: Awaited<ReturnType<typeof obtenerTableroOmnicanalAction>> | null = null;
   let errorCargaSSR: string | null = null;
   try {
@@ -47,6 +52,7 @@ export default async function PaginaConversacionesMargaritas() {
         negocio={NEGOCIO}
         datosIniciales={datosIniciales?.ok ? datosIniciales.datos : undefined}
         errorInicial={errorCargaSSR}
+        vistaInicial={vista || pestana}
       />
     </div>
   );

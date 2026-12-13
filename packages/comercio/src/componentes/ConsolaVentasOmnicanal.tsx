@@ -2,7 +2,7 @@
 import { SelectConBuscador } from "@eco/datagrid";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ModalConfirmarEliminacion, validarTextoConfirmacionEliminacion } from "@eco/primitivas";
+import { ModalConfirmarEliminacion, useVistaPanelQuery, validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import { DataGrid, type ColumnaDataGrid } from "@eco/datagrid";
 import { coincideBusquedaOmnicanal } from "../omnicanal";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
@@ -176,6 +176,7 @@ import {
   type SeleccionProductoCatalogoChat,
 } from "./ModalSelectorCatalogoChat";
 import { PanelCamposVentaChat } from "./PanelCamposVentaChat";
+import { PanelEstadisticasUsoChats } from "./PanelEstadisticasUsoChats";
 import { SimuladorChatAriaPanel } from "./SimuladorChatAriaPanel";
 import {
   construirUrlProxyMediaOmnicanal,
@@ -190,6 +191,7 @@ export interface PropsConsolaVentasOmnicanal {
   negocio: string;
   datosIniciales?: DatosTableroOmnicanal;
   errorInicial?: string | null;
+  vistaInicial?: string;
 }
 
 type PestanaPrincipal =
@@ -199,7 +201,49 @@ type PestanaPrincipal =
   | "compras"
   | "ventas_comisiones"
   | "usuarios"
-  | "ia_config";
+  | "respuestas_rapidas"
+  | "estadisticas_uso";
+
+const VISTAS_CONSOLA_OMNICANAL: readonly PestanaPrincipal[] = [
+  "inbox",
+  "chat_equipo",
+  "simulador_ia",
+  "compras",
+  "ventas_comisiones",
+  "usuarios",
+  "respuestas_rapidas",
+  "estadisticas_uso",
+];
+
+function normalizarVistaConsolaOmnicanal(cruda?: string | null): PestanaPrincipal | undefined {
+  const val = String(cruda || "").trim().toLowerCase();
+  if (!val) return undefined;
+  if (val === "ia_config" || val === "plantillas" || val === "respuestas" || val === "respuestas_rapidas") {
+    return "respuestas_rapidas";
+  }
+  if (val === "estadisticas" || val === "estadisticas_uso" || val === "uso") {
+    return "estadisticas_uso";
+  }
+  if (val === "simulador" || val === "simular" || val === "simulador_ia") {
+    return "simulador_ia";
+  }
+  if (val === "equipo" || val === "chat_equipo") {
+    return "chat_equipo";
+  }
+  if (val === "clientes" || val === "usuarios") {
+    return "usuarios";
+  }
+  if (val === "ventas" || val === "comisiones" || val === "ventas_comisiones") {
+    return "ventas_comisiones";
+  }
+  if (val === "compras" || val === "compras_web") {
+    return "compras";
+  }
+  if (val === "bandeja" || val === "inbox") {
+    return "inbox";
+  }
+  return undefined;
+}
 type FiltroBandejaIzquierda =
   | "todos"
   | "no_asignado"
@@ -1000,11 +1044,17 @@ export function ConsolaVentasOmnicanal({
   negocio,
   datosIniciales,
   errorInicial,
+  vistaInicial,
 }: PropsConsolaVentasOmnicanal) {
   const negNorm = negocio.trim().toLowerCase();
   const cacheKey = `eco_omnicanal_tablero_${negNorm}`;
 
-  const [pestana, setPestana] = useState<PestanaPrincipal>("inbox");
+  const vistaInicialResuelta = normalizarVistaConsolaOmnicanal(vistaInicial);
+  const [pestana, setPestana] = useVistaPanelQuery<PestanaPrincipal>(
+    VISTAS_CONSOLA_OMNICANAL,
+    "inbox",
+    vistaInicialResuelta
+  );
   const [tablero, setTablero] = useState<DatosTableroOmnicanal>(
     datosIniciales ?? {
       usuarioActualId: null,
@@ -1548,15 +1598,17 @@ export function ConsolaVentasOmnicanal({
 
     const aplicarRutaDesdeSearch = (searchStr: string, desdeEventoPush: boolean): boolean => {
       const params = new URLSearchParams(searchStr);
-      const pestanaParam = params.get("pestana");
+      const vistaParam = normalizarVistaConsolaOmnicanal(
+        params.get("vista") || params.get("pestana")
+      );
       const chatParam = params.get("chat");
       const telParam = params.get("tel");
       const cliParam = params.get("cliente");
       const msgParam = params.get("msg");
       const citaParam = params.get("cita");
 
-      if (pestanaParam === "chat_equipo") {
-        setPestana("chat_equipo");
+      if (vistaParam && vistaParam !== "inbox" && !chatParam && !telParam && !cliParam) {
+        setPestana(vistaParam);
         return true;
       }
 
@@ -4746,9 +4798,16 @@ export function ConsolaVentasOmnicanal({
                 contador: tablero.usuariosYClientes.length,
               },
               {
-                id: "ia_config" as const,
-                etiqueta: "IA vs Humano & Plantillas",
-                cortoMovil: "IA & Atajos",
+                id: "respuestas_rapidas" as const,
+                etiqueta: "Respuestas Rápidas",
+                cortoMovil: "Atajos '/'",
+                icono: Zap,
+                contador: respuestasRapidasCombinadas.length,
+              },
+              {
+                id: "estadisticas_uso" as const,
+                etiqueta: "Estadísticas de Uso",
+                cortoMovil: "Estadísticas",
                 icono: BarChart3,
               },
             ] as const
@@ -11565,81 +11624,11 @@ export function ConsolaVentasOmnicanal({
       )}
 
       {/* =====================================================================
-          PESTAÑA 4: TELEMETRÍA IA ARIA VS HUMANO, PLANTILLAS Y CANALES SOCIALES
+          PESTAÑA 4: RESPUESTAS RÁPIDAS ('/' SNIPPETS)
       ===================================================================== */}
-      {pestana === "ia_config" && (
+      {pestana === "respuestas_rapidas" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
-          {/* Bloque 1: Comparativa Respuestas IA (ARIA) vs Intervenciones Humanas */}
-          <div
-            style={{
-              background: "var(--cf-ffffff, #FFFFFF)",
-              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-              borderRadius: "16px",
-              padding: "clamp(14px, 3vw, 20px)",
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(min(200px, 100%), 1fr))",
-              gap: "14px",
-            }}
-          >
-            <div
-              style={{
-                padding: "14px",
-                borderRadius: "12px",
-                background: "var(--cf-f2f6f3, #F2F6F3)",
-                border: "1px solid var(--cb-ceddd3, #CEDDD3)",
-              }}
-            >
-              <div style={{ fontSize: "0.76rem", fontWeight: 700, color: "var(--ct-2b4a36, #2B4A36)" }}>
-                🤖 Respuestas Automáticas ARIA
-              </div>
-              <div style={{ fontSize: "1.08rem", fontWeight: 800, color: "var(--ct-2f4737, #2F4737)", marginTop: "4px" }}>
-                {metricas.totalRespuestasAria}
-              </div>
-              <div style={{ fontSize: "0.73rem", color: "var(--ct-2b4a36, #2B4A36)" }}>
-                {metricas.porcentajeResolucionIa}% de hilos sin escalamiento humano
-              </div>
-            </div>
-
-            <div
-              style={{
-                padding: "14px",
-                borderRadius: "12px",
-                background: "var(--cf-f4f2ee, #F4F2EE)",
-                border: "1px solid var(--cb-ddd8ce, #DDD8CE)",
-              }}
-            >
-              <div style={{ fontSize: "0.76rem", fontWeight: 700, color: "var(--ct-3a3530, #3A3530)" }}>
-                👩‍💼 Intervenciones de Vendedores
-              </div>
-              <div style={{ fontSize: "1.08rem", fontWeight: 800, color: "var(--ct-221e1b, #221E1B)", marginTop: "4px" }}>
-                {metricas.totalIntervencionesHumanas}
-              </div>
-              <div style={{ fontSize: "0.73rem", color: "var(--ct-3a3530, #3A3530)" }}>
-                {metricas.enAtencionHumana} conversaciones bajo control humano hoy
-              </div>
-            </div>
-
-            <div
-              style={{
-                padding: "14px",
-                borderRadius: "12px",
-                background: "var(--cf-faf6ee, #FAF6EE)",
-                border: "1px solid var(--cb-e5d7bc, #E5D7BC)",
-              }}
-            >
-              <div style={{ fontSize: "0.76rem", fontWeight: 700, color: "var(--ct-745622, #745622)" }}>
-                🚨 Escalados / En Cola
-              </div>
-              <div style={{ fontSize: "1.08rem", fontWeight: 800, color: "var(--ct-745622, #745622)", marginTop: "4px" }}>
-                {metricas.escaladasHumano}
-              </div>
-              <div style={{ fontSize: "0.73rem", color: "var(--ct-745622, #745622)" }}>
-                {metricas.sinAsignar} hilos abiertos sin vendedor asignado
-              </div>
-            </div>
-          </div>
-
-          {/* Bloque 2: Gestor de Mensajes Predeterminados (/atajo) */}
+          {/* Gestor de Respuestas Rápidas (/atajo) */}
           <div
             style={{
               background: "var(--cf-ffffff, #FFFFFF)",
@@ -11653,7 +11642,7 @@ export function ConsolaVentasOmnicanal({
           >
             <div>
               <h3 style={{ margin: 0, fontSize: "1rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
-                ⚡ Mensajes Predeterminados (Snippets &apos;/&apos; · {respuestasRapidasCombinadas.length})
+                ⚡ Respuestas Rápidas (Snippets &apos;/&apos; · {respuestasRapidasCombinadas.length})
               </h3>
               <p style={{ margin: "3px 0 0", fontSize: "0.79rem", color: "var(--ct-847d74, #847D74)" }}>
                 Invócalos escribiendo <code>/</code> en el chat. Haz clic en <strong>Editar</strong> en cualquier tarjeta para modificar su texto. Variables:{" "}
@@ -11961,6 +11950,21 @@ export function ConsolaVentasOmnicanal({
             </div>
           </div>
         </div>
+      )}
+
+      {/* =====================================================================
+          PESTAÑA 5: ESTADÍSTICAS DE USO (IA VS HUMANO, MENSAJES, CHATS ABIERTOS/CERRADOS)
+      ===================================================================== */}
+      {pestana === "estadisticas_uso" && (
+        <PanelEstadisticasUsoChats
+          conversaciones={tablero.conversaciones}
+          pedidosWeb={tablero.pedidosWeb}
+          usuariosYClientes={tablero.usuariosYClientes}
+          equipo={tablero.equipo}
+          totalRespuestasRapidas={respuestasRapidasCombinadas.length}
+          metricasGlobales={metricas}
+          onIrAVista={(v) => setPestana(v)}
+        />
       )}
 
       {/* Visor de imagen a pantalla completa (Ampliar, Descargar, Reenviar WA o Al Equipo) */}

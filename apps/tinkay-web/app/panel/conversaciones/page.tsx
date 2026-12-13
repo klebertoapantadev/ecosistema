@@ -10,11 +10,17 @@ export const dynamic = "force-dynamic";
 
 const NEGOCIO = "tinkay";
 
-export default async function PaginaConversacionesOmnicanalTinkay() {
+export default async function PaginaConversacionesOmnicanalTinkay({
+  searchParams,
+}: {
+  searchParams: Promise<{ vista?: string; pestana?: string }>;
+}) {
   const ctx = await obtenerContextoAccesoTinkay();
   if (!ctx.clavesAutorizadas.has("consola_chat")) {
     redirect("/panel");
   }
+
+  const { vista, pestana } = await searchParams;
 
   let datosIniciales: Awaited<ReturnType<typeof obtenerTableroOmnicanalAction>> | null = null;
   let errorCargaSSR: string | null = null;
@@ -68,6 +74,7 @@ export default async function PaginaConversacionesOmnicanalTinkay() {
         negocio={NEGOCIO}
         datosIniciales={datosIniciales?.ok ? datosIniciales.datos : undefined}
         errorInicial={errorCargaSSR}
+        vistaInicial={vista || pestana}
       />
     </div>
   );
