@@ -4,7 +4,7 @@ import { SelectConBuscador } from "@eco/datagrid";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ModalConfirmarEliminacion, useVistaPanelQuery, validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import { DataGrid, type ColumnaDataGrid } from "@eco/datagrid";
-import { coincideBusquedaOmnicanal } from "../omnicanal";
+import { coincideBusquedaOmnicanal, filtrarRespuestasRapidasOmnicanal } from "../omnicanal";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
 import {
   AlertTriangle,
@@ -1167,6 +1167,8 @@ export function ConsolaVentasOmnicanal({
     titulo: string;
   } | null>(null);
   const [eliminandoRespuesta, setEliminandoRespuesta] = useState<boolean>(false);
+  const [busquedaRespuestasRapidas, setBusquedaRespuestasRapidas] = useState<string>("");
+  const [filtroCategoriaRespuestas, setFiltroCategoriaRespuestas] = useState<string>("TODAS");
 
   useEffect(() => {
     setTextoConfirmarEliminarConv("");
@@ -2375,13 +2377,27 @@ export function ConsolaVentasOmnicanal({
     const t = textoRespuesta.trim().toLowerCase();
     if (!mostrarMenuRespuestas && !t.startsWith("/")) return [];
     const filtro = t.startsWith("/") ? t : "";
-    return respuestasRapidasCombinadas.filter(
-      (r) =>
-        !filtro ||
-        r.atajo.toLowerCase().includes(filtro) ||
-        r.titulo.toLowerCase().includes(filtro.slice(1))
-    );
+    return filtrarRespuestasRapidasOmnicanal(respuestasRapidasCombinadas, filtro);
   }, [textoRespuesta, mostrarMenuRespuestas, respuestasRapidasCombinadas]);
+
+  const categoriasRespuestasDisponibles = useMemo(() => {
+    const mapa = new Map<string, number>();
+    for (const r of respuestasRapidasCombinadas) {
+      const cat = (r.categoria || "General").trim() || "General";
+      mapa.set(cat, (mapa.get(cat) ?? 0) + 1);
+    }
+    return Array.from(mapa.entries()).sort((a, b) => a[0].localeCompare(b[0], "es"));
+  }, [respuestasRapidasCombinadas]);
+
+  const respuestasRapidasVisibles = useMemo(
+    () =>
+      filtrarRespuestasRapidasOmnicanal(
+        respuestasRapidasCombinadas,
+        busquedaRespuestasRapidas,
+        filtroCategoriaRespuestas
+      ),
+    [respuestasRapidasCombinadas, busquedaRespuestasRapidas, filtroCategoriaRespuestas]
+  );
 
   const herramientasCobroPorAtajo = useMemo(() => {
     const t = textoRespuesta.trim().toLowerCase();
@@ -11773,12 +11789,128 @@ export function ConsolaVentasOmnicanal({
 
             <div
               style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: "8px",
+              }}
+            >
+              <div
+                style={{
+                  position: "relative",
+                  flex: "1 1 240px",
+                  minWidth: "200px",
+                  maxWidth: "360px",
+                }}
+              >
+                <Search
+                  size={14}
+                  style={{
+                    position: "absolute",
+                    left: "10px",
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    color: "var(--ct-847d74, #847D74)",
+                    pointerEvents: "none",
+                  }}
+                />
+                <input
+                  type="search"
+                  value={busquedaRespuestasRapidas}
+                  onChange={(e) => setBusquedaRespuestasRapidas(e.target.value)}
+                  placeholder="Buscar atajo o álbum (ej. box corazón, iess 35)…"
+                  aria-label="Buscar respuestas rápidas"
+                  style={{
+                    width: "100%",
+                    boxSizing: "border-box",
+                    padding: "7px 10px 7px 30px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    fontSize: "0.8rem",
+                    background: "var(--cf-ffffff, #FFFFFF)",
+                  }}
+                />
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+                <button
+                  type="button"
+                  onClick={() => setFiltroCategoriaRespuestas("TODAS")}
+                  title="Mostrar todas las categorías"
+                  aria-label="Mostrar todas las categorías"
+                  style={{
+                    padding: "5px 10px",
+                    borderRadius: "999px",
+                    border:
+                      filtroCategoriaRespuestas === "TODAS"
+                        ? "1px solid #2F4737"
+                        : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    background:
+                      filtroCategoriaRespuestas === "TODAS"
+                        ? "#2F4737"
+                        : "var(--cf-f8f7f4, #F8F7F4)",
+                    color:
+                      filtroCategoriaRespuestas === "TODAS"
+                        ? "#FFFFFF"
+                        : "var(--ct-221e1b, #221E1B)",
+                    fontSize: "0.74rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  Todas ({respuestasRapidasCombinadas.length})
+                </button>
+                {categoriasRespuestasDisponibles.map(([cat, count]) => {
+                  const activa = filtroCategoriaRespuestas === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setFiltroCategoriaRespuestas(activa ? "TODAS" : cat)}
+                      title={`Filtrar por categoría ${cat}`}
+                      aria-label={`Filtrar por ${cat}`}
+                      style={{
+                        padding: "5px 10px",
+                        borderRadius: "999px",
+                        border: activa
+                          ? "1px solid #2F4737"
+                          : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: activa ? "#2F4737" : "var(--cf-f8f7f4, #F8F7F4)",
+                        color: activa ? "#FFFFFF" : "var(--ct-221e1b, #221E1B)",
+                        fontSize: "0.74rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {cat} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div
+              style={{
                 display: "grid",
                 gridTemplateColumns: "repeat(auto-fill, minmax(min(270px, 100%), 1fr))",
                 gap: "10px",
               }}
             >
-              {respuestasRapidasCombinadas.map((r) => {
+              {respuestasRapidasVisibles.length === 0 ? (
+                <div
+                  style={{
+                    gridColumn: "1 / -1",
+                    padding: "20px",
+                    textAlign: "center",
+                    borderRadius: "10px",
+                    border: "1px dashed var(--cb-d5cfc4, #D5CFC4)",
+                    color: "var(--ct-847d74, #847D74)",
+                    fontSize: "0.82rem",
+                  }}
+                >
+                  No hay respuestas rápidas que coincidan con el filtro actual.
+                </div>
+              ) : (
+                respuestasRapidasVisibles.map((r) => {
                 const esPorDefecto = r.id.startsWith("rrp-");
                 const usoSistema = obtenerUsoSistemaRespuestaRapida(r.atajo);
                 const esSistema = Boolean(usoSistema);
@@ -11946,7 +12078,7 @@ export function ConsolaVentasOmnicanal({
                     </div>
                   </div>
                 );
-              })}
+              }))}
             </div>
           </div>
         </div>
@@ -12462,6 +12594,40 @@ export function ConsolaVentasOmnicanal({
                   paddingRight: "4px",
                 }}
               >
+                <input
+                  type="search"
+                  value={busquedaRespuestasRapidas}
+                  onChange={(e) => setBusquedaRespuestasRapidas(e.target.value)}
+                  placeholder="Filtrar atajo o álbum…"
+                  aria-label="Filtrar respuestas rápidas en modal"
+                  style={{
+                    padding: "6px 9px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    fontSize: "0.76rem",
+                    background: "var(--cf-ffffff, #FFFFFF)",
+                  }}
+                />
+                <select
+                  value={filtroCategoriaRespuestas}
+                  onChange={(e) => setFiltroCategoriaRespuestas(e.target.value)}
+                  aria-label="Filtrar categoría de respuestas rápidas"
+                  style={{
+                    padding: "5px 8px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    fontSize: "0.74rem",
+                    background: "var(--cf-f8f7f4, #F8F7F4)",
+                    color: "var(--ct-221e1b, #221E1B)",
+                  }}
+                >
+                  <option value="TODAS">Todas ({respuestasRapidasCombinadas.length})</option>
+                  {categoriasRespuestasDisponibles.map(([cat, count]) => (
+                    <option key={cat} value={cat}>
+                      {cat} ({count})
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   onClick={() =>
@@ -12481,7 +12647,7 @@ export function ConsolaVentasOmnicanal({
                 >
                   + Nueva plantilla
                 </button>
-                {respuestasRapidasCombinadas.map((r) => {
+                {respuestasRapidasVisibles.map((r) => {
                   const sel =
                     formRespuesta.atajo.trim().toLowerCase() === r.atajo.trim().toLowerCase();
                   const usoSis = obtenerUsoSistemaRespuestaRapida(r.atajo);

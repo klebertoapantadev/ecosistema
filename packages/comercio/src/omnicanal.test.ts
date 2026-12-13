@@ -28,6 +28,7 @@ import {
   describirCalificacionCliente,
   detectarIntencionExplicitaChat,
   detectarPagoYaSolicitadoEnChat,
+  filtrarRespuestasRapidasOmnicanal,
   detectarPreguntaComoPagar,
   detectarPreguntaIncluirTarjeta,
   detectarPreguntaRepetidaCliente,
@@ -1615,5 +1616,55 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     });
     expect(reglasCatIni).toContain("REGLA DE CATÁLOGO INICIAL");
     expect(reglasCatIni).not.toContain("MENSAJE SIMPLE DE HORARIOS Y BOTONES");
+  });
+});
+
+describe("filtrarRespuestasRapidasOmnicanal", () => {
+  const muestras = [
+    {
+      id: "1",
+      atajo: "/album-box-corazon",
+      titulo: "Box Corazón",
+      categoria: "Álbumes",
+      contenido:
+        "Le comparto algunos ejemplos de Box Corazón en el enlace 🔗 👉 https://photos.app.goo.gl/kALzL7U41T7qDKNaA",
+    },
+    {
+      id: "2",
+      atajo: "/album-exequiales-iess-35",
+      titulo: "Exequiales IESS $35",
+      categoria: "Álbumes",
+      contenido:
+        "Le comparto algunos ejemplos de Exequiales IESS $35 en el enlace 🔗 👉 https://photos.app.goo.gl/DVAJJV3sQtcdJyZB8",
+    },
+    {
+      id: "3",
+      atajo: "/album-cumpleanos-2",
+      titulo: "Cumpleaños (2)",
+      categoria: "Álbumes",
+      contenido:
+        "Le comparto algunos ejemplos de Cumpleaños (2) en el enlace 🔗 👉 https://photos.app.goo.gl/MTSCzXQGWQBVSuRq9",
+    },
+    {
+      id: "4",
+      atajo: "/ayuda",
+      titulo: "Ayuda rápida",
+      categoria: "Ventas",
+      contenido: "Hola {{nombre}}, ¿cómo puedo ayudarte hoy?",
+    },
+  ];
+
+  it("filtra sin distinguir tildes, slash inicial o múltiples palabras", () => {
+    expect(filtrarRespuestasRapidasOmnicanal(muestras, "/box corazon").map((r) => r.id)).toEqual(["1"]);
+    expect(filtrarRespuestasRapidasOmnicanal(muestras, "cumpleanos").map((r) => r.id)).toEqual(["3"]);
+    expect(filtrarRespuestasRapidasOmnicanal(muestras, "iess 35").map((r) => r.id)).toEqual(["2"]);
+    expect(filtrarRespuestasRapidasOmnicanal(muestras, "/").length).toBe(4);
+  });
+
+  it("respeta filtro por categoría tolerante a tildes y caso TODAS", () => {
+    expect(filtrarRespuestasRapidasOmnicanal(muestras, "", "Álbumes").length).toBe(3);
+    expect(filtrarRespuestasRapidasOmnicanal(muestras, "", "albumes").length).toBe(3);
+    expect(filtrarRespuestasRapidasOmnicanal(muestras, "ayuda", "Álbumes")).toEqual([]);
+    expect(filtrarRespuestasRapidasOmnicanal(muestras, "", "TODAS").length).toBe(4);
   });
 });

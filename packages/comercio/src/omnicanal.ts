@@ -4470,3 +4470,37 @@ export function agruparConversacionesPorClienteOmnicanal(
     );
   });
 }
+
+function normalizarTextoSinAcentos(valor: string): string {
+  return valor
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+/**
+ * Filtra respuestas rápidas de forma tolerante a tildes, guiones, slash inicial y múltiples palabras
+ * (p. ej. `/box corazon`, `/iess 35`, `cumpleanos`), además de categoría opcional.
+ */
+export function filtrarRespuestasRapidasOmnicanal<
+  T extends Pick<RespuestaRapidaOmnicanal, "atajo" | "titulo" | "categoria" | "contenido">,
+>(lista: readonly T[], consulta: string, categoria?: string): T[] {
+  const catFiltro = (categoria || "").trim();
+  const catNorm = catFiltro && catFiltro !== "TODAS" ? normalizarTextoSinAcentos(catFiltro) : "";
+
+  const limpia = consulta.trim().replace(/^\/+/, "");
+  const tokens = normalizarTextoSinAcentos(limpia)
+    .split(/[\s\-_/]+/)
+    .filter(Boolean);
+
+  return lista.filter((r) => {
+    if (catNorm && normalizarTextoSinAcentos(r.categoria || "") !== catNorm) {
+      return false;
+    }
+    if (tokens.length === 0) return true;
+    const base = normalizarTextoSinAcentos(
+      `${r.atajo} ${r.titulo} ${r.categoria} ${r.contenido}`
+    );
+    return tokens.every((tk) => base.includes(tk));
+  });
+}
