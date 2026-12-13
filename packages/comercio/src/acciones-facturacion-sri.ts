@@ -963,6 +963,7 @@ export async function subirCertificadoFirmaSriAction(
       p_metadatos: {
         titular: meta.titular,
         identificacion: meta.identificacion,
+        identificaciones_candidatas: meta.identificacionesCandidatas,
         emisor_ca: meta.emisorCa,
         numero_serie: meta.numeroSerie,
         valido_desde: meta.validoDesde,

@@ -1,6 +1,7 @@
 "use client";
 import { SelectConBuscador } from "@eco/datagrid";
 import { BarraVistasPanel, useVistaPanelQuery } from "@eco/primitivas";
+import { crearClienteNavegador } from "@eco/supabase";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -129,6 +130,17 @@ export function ConfiguracionFacturacionSri({
   const [claveP12, setClaveP12] = useState<string>("");
   const inputArchivoRef = useRef<HTMLInputElement | null>(null);
 
+  // Estado de verificación MFA nativa de Supabase Auth (aal2) para operaciones críticas Vault/Producción
+  const [mfaEstado, setMfaEstado] = useState<
+    "cargando" | "aal2" | "requiere_codigo" | "requiere_inscripcion"
+  >("cargando");
+  const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
+  const [mfaQr, setMfaQr] = useState<string | null>(null);
+  const [mfaSecret, setMfaSecret] = useState<string | null>(null);
+  const [mfaCodigo, setMfaCodigo] = useState<string>("");
+  const [mfaProcesando, setMfaProcesando] = useState<boolean>(false);
+  const [mfaError, setMfaError] = useState<string | null>(null);
+
   // Campos editables de secuencial en el ambiente activo
   const [secFacturaInput, setSecFacturaInput] = useState<string>("0");
   const [secNotaCreditoInput, setSecNotaCreditoInput] = useState<string>("0");
@@ -218,9 +230,326 @@ export function ConfiguracionFacturacionSri({
     }
   }, [cacheKey, escribirCacheLocal, negPrincipal, sincronizarInputsSecuencial]);
 
+  const comprobarEstadoMfa = useCallback(async () => {
+    try {
+      const supabase = crearClienteNavegador();
+      const [{ data: aalData }, { data: factores }] = await Promise.all([
+        supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
+        supabase.auth.mfa.listFactors(),
+      ]);
+      if (aalData?.currentLevel === "aal2") {
+        setMfaEstado("aal2");
+        setMfaQr(null);
+        setMfaSecret(null);
+        setMfaCodigo("");
+        setMfaError(null);
+        return;
+      }
+      const verificado = factores?.totp?.find((f) => f.status === "verified");
+      if (verificado) {
+        setMfaFactorId(verificado.id);
+        setMfaEstado("requiere_codigo");
+      } else {
+        setMfaFactorId(null);
+        setMfaEstado("requiere_inscripcion");
+      }
+    } catch {
+      setMfaEstado("requiere_inscripcion");
+    }
+  }, []);
+
   useEffect(() => {
     void cargarConfiguracion();
-  }, [cargarConfiguracion]);
+    void comprobarEstadoMfa();
+  }, [cargarConfiguracion, comprobarEstadoMfa]);
+
+  async function handleIniciarInscripcionMfa() {
+    setMfaProcesando(true);
+    setMfaError(null);
+    try {
+      const supabase = crearClienteNavegador();
+      const { data: existentes } = await supabase.auth.mfa.listFactors();
+      if (existentes?.totp) {
+        for (const f of existentes.totp) {
+          if ((f.status as string) !== "verified") {
+            try {
+              await supabase.auth.mfa.unenroll({ factorId: f.id });
+            } catch {
+              // Ignorar si ya fue eliminado
+            }
+          }
+        }
+      }
+
+      const resEnroll = await supabase.auth.mfa.enroll({
+        factorType: "totp",
+        friendlyName: `sri_${negPrincipal}_${Math.floor(Date.now() / 1000)}`,
+      });
+      if (resEnroll.error || !resEnroll.data) {
+        setMfaError(
+          resEnroll.error?.message ||
+            "No se pudo generar el código QR del autenticador.",
+        );
+        return;
+      }
+      setMfaFactorId(resEnroll.data.id);
+      setMfaQr(resEnroll.data.totp.qr_code);
+      setMfaSecret(resEnroll.data.totp.secret);
+    } catch (err: any) {
+      setMfaError(err?.message || "Error inesperado al iniciar MFA.");
+    } finally {
+      setMfaProcesando(false);
+    }
+  }
+
+  async function handleVerificarCodigoMfa(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    const limpio = mfaCodigo.replace(/\D/g, "").trim();
+    if (limpio.length !== 6) {
+      setMfaError("Ingresa el código TOTP de 6 dígitos de tu app autenticadora.");
+      return;
+    }
+    if (!mfaFactorId) {
+      setMfaError("Genera o selecciona primero un autenticador TOTP.");
+      return;
+    }
+    setMfaProcesando(true);
+    setMfaError(null);
+    try {
+      const supabase = crearClienteNavegador();
+      const { data: challenge, error: errChallenge } =
+        await supabase.auth.mfa.challenge({ factorId: mfaFactorId });
+      if (errChallenge || !challenge) {
+        setMfaError(
+          errChallenge?.message || "No se pudo iniciar la verificación MFA.",
+        );
+        return;
+      }
+      const { error: errVerify } = await supabase.auth.mfa.verify({
+        factorId: mfaFactorId,
+        challengeId: challenge.id,
+        code: limpio,
+      });
+      if (errVerify) {
+        setMfaError(
+          errVerify.message ||
+            "Código incorrecto o expirado. Verifica la hora de tu dispositivo.",
+        );
+        return;
+      }
+      setMfaEstado("aal2");
+      setMfaQr(null);
+      setMfaSecret(null);
+      setMfaCodigo("");
+      setMensajeError(null);
+      setMensajeExito(
+        "Identidad verificada con MFA (aal2). Ya puedes custodiar certificados .p12 en Vault y gestionar Producción SRI.",
+      );
+    } catch (err: any) {
+      setMfaError(err?.message || "Error al verificar el código MFA.");
+    } finally {
+      setMfaProcesando(false);
+    }
+  }
+
+  function renderPanelMfaCritico() {
+    if (mfaEstado === "cargando") {
+      return null;
+    }
+
+    if (mfaEstado === "aal2") {
+      return (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "10px",
+            flexWrap: "wrap",
+            padding: "10px 14px",
+            borderRadius: "10px",
+            backgroundColor: "var(--cf-f2f6f3, #F2F6F3)",
+            border: "1px solid var(--cb-ceddd3, #CEDDD3)",
+            color: "var(--ct-2b4a36, #2B4A36)",
+            fontSize: "0.78rem",
+            fontWeight: 700,
+            marginBottom: "14px",
+          }}
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "7px" }}>
+            <ShieldCheck size={16} />
+            Sesión protegida con MFA (aal2) verificada para Vault y Producción SRI
+          </span>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        style={{
+          padding: "14px",
+          borderRadius: "12px",
+          backgroundColor: "var(--cf-faf6ee, #FAF6EE)",
+          border: "1px solid var(--cb-e5d7bc, #E5D7BC)",
+          color: "var(--ct-745622, #745622)",
+          marginBottom: "16px",
+          display: "flex",
+          flexDirection: "column",
+          gap: "10px",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+            gap: "10px",
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "flex-start", gap: "8px", flex: 1, minWidth: "220px" }}>
+            <ShieldAlert size={18} style={{ flexShrink: 0, marginTop: "2px" }} />
+            <div style={{ fontSize: "0.79rem", lineHeight: 1.45 }}>
+              <strong>Verificación MFA (aal2) obligatoria:</strong> Para subir o revocar el
+              certificado <strong>.p12</strong> en Vault o habilitar <strong>Producción SRI</strong>,
+              verifica tu sesión con Google Authenticator / Authy.
+            </div>
+          </div>
+
+          {mfaEstado === "requiere_inscripcion" && !mfaQr && (
+            <button
+              type="button"
+              disabled={mfaProcesando}
+              onClick={handleIniciarInscripcionMfa}
+              className="btn-responsive-accion"
+              title="Vincular app autenticadora TOTP para esta cuenta"
+              aria-label="Activar MFA con app autenticadora"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "8px 13px",
+                borderRadius: "9px",
+                border: "none",
+                backgroundColor: "#1F1C19",
+                color: "#FFFFFF",
+                fontSize: "0.78rem",
+                fontWeight: 700,
+                cursor: mfaProcesando ? "wait" : "pointer",
+              }}
+            >
+              <KeyRound size={14} />
+              <span>{mfaProcesando ? "Generando…" : "Activar MFA"}</span>
+            </button>
+          )}
+        </div>
+
+        {mfaQr && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "14px",
+              flexWrap: "wrap",
+              padding: "12px",
+              borderRadius: "10px",
+              backgroundColor: "var(--cf-ffffff, #FFFFFF)",
+              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+            }}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={mfaQr}
+              alt="Código QR para Google Authenticator"
+              style={{ width: "136px", height: "136px", display: "block", borderRadius: "8px" }}
+            />
+            <div style={{ flex: 1, minWidth: "200px", fontSize: "0.78rem", color: "var(--ct-221e1b, #221E1B)" }}>
+              <div style={{ fontWeight: 700, marginBottom: "4px" }}>
+                1. Escanea este QR en Google Authenticator o Authy
+              </div>
+              {mfaSecret && (
+                <div style={{ marginBottom: "8px", wordBreak: "break-all" }}>
+                  Clave manual:{" "}
+                  <code
+                    style={{
+                      padding: "2px 6px",
+                      borderRadius: "6px",
+                      backgroundColor: "var(--cf-f4f2ee, #F4F2EE)",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {mfaSecret}
+                  </code>
+                </div>
+              )}
+              <div style={{ color: "var(--ct-57524c, #57524C)" }}>
+                2. Ingresa abajo el código de 6 dígitos que genera la app.
+              </div>
+            </div>
+          </div>
+        )}
+
+        {(mfaEstado === "requiere_codigo" || Boolean(mfaQr)) && (
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={mfaCodigo}
+              onChange={(e) => setMfaCodigo(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void handleVerificarCodigoMfa();
+                }
+              }}
+              placeholder="Código 6 dígitos"
+              aria-label="Código MFA de 6 dígitos"
+              style={{
+                ...ESTILO_INPUT,
+                maxWidth: "180px",
+                textAlign: "center",
+                letterSpacing: "0.18em",
+                fontFamily: "monospace",
+                fontWeight: 800,
+              }}
+            />
+            <button
+              type="button"
+              disabled={mfaProcesando || mfaCodigo.length !== 6}
+              onClick={() => void handleVerificarCodigoMfa()}
+              className="btn-responsive-accion"
+              title="Validar código TOTP y elevar sesión a aal2"
+              aria-label="Verificar código MFA"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "9px 14px",
+                borderRadius: "9px",
+                border: "none",
+                backgroundColor: mfaProcesando || mfaCodigo.length !== 6 ? "#847D74" : "#2F4737",
+                color: "#FFFFFF",
+                fontSize: "0.79rem",
+                fontWeight: 800,
+                cursor: mfaProcesando || mfaCodigo.length !== 6 ? "not-allowed" : "pointer",
+              }}
+            >
+              <ShieldCheck size={14} />
+              <span>{mfaProcesando ? "Verificando…" : "Verificar MFA"}</span>
+            </button>
+          </div>
+        )}
+
+        {mfaError && (
+          <div style={{ fontSize: "0.77rem", fontWeight: 700, color: "var(--ct-8a2e2e, #8A2E2E)" }}>
+            {mfaError}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   const certificadoActivo = useMemo(
     () => certificados.find((c) => c.activo) || null,
@@ -1132,6 +1461,8 @@ export function ConfiguracionFacturacionSri({
             </div>
           </div>
 
+          {renderPanelMfaCritico()}
+
           {certificadoActivo ? (
             <div
               style={{
@@ -1373,6 +1704,8 @@ export function ConfiguracionFacturacionSri({
               </p>
             </div>
           </div>
+
+          {renderPanelMfaCritico()}
 
           {/* Conmutador Pruebas vs Producción */}
           <div style={{ marginBottom: "16px" }}>

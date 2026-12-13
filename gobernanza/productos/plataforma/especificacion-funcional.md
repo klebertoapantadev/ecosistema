@@ -24,7 +24,7 @@ Este documento describe el **comportamiento compartido por los 4 productos** (Tr
 | **`PLT-003`** | Membresías, Jerarquía & Active Role Switcher | ✅ Implementado | **100%** | Kleber Toapanta / Jesus Navarrete |
 | **`PLT-004`** | **Buddie Conversacional (Chat IA ARIA & OCR Multimodal)** | 🟡 En Desarrollo | **85%** | **Kleber Toapanta / Jesus Navarrete** |
 | **`PLT-005`** | Auditoría por Triggers y Widget Común | ✅ Implementado | **100%** | Kleber Toapanta |
-| **`PLT-006`** | Datos de Facturación SRI, Consola de Emisor y Firma `.p12` en Vault (`configuracion_facturacion_sri`), Emisión Automática con Tarjeta (PLUX / Payphone), Pagos Manuales y Widget de Comprobantes RIDE | ✅ Implementado | **100%** | Kleber Toapanta / Jesus Navarrete |
+| **`PLT-006`** | Datos de Facturación SRI, Consola de Emisor y Firma `.p12` en Vault con MFA `aal2` (`configuracion_facturacion_sri`), Emisión Automática con Tarjeta (PLUX / Payphone), Pagos Manuales y Widget de Comprobantes RIDE | ✅ Implementado | **100%** | Kleber Toapanta / Jesus Navarrete |
 | **`PLT-007`** | Catálogo Geográfico (Ecuador 24 Provincias) | ✅ Implementado | **100%** | Kleber Toapanta |
 | **`PLT-008`** | Configuración de Negocio, WhatsApp Oficial de Tienda & SMTP en Vault | ✅ Implementado | **100%** | Kleber Toapanta |
 | **`PLT-009`** | Catálogo Comercial Unificado (Productos, Pago Directo Floristería, Compra Rápida < $50, Transferencia + QR DeUna + Comprobantes, Sets/Combos, Proformas Eventos, Pasarela PLUX / Payphone, Copiado de Configuración y Exportación/Importación Masiva MD/Excel para IA) | ✅ Implementado | **100%** | Kleber Toapanta |
