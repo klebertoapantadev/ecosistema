@@ -4,7 +4,11 @@ import { SelectConBuscador } from "@eco/datagrid";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ModalConfirmarEliminacion, useVistaPanelQuery, validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import { DataGrid, type ColumnaDataGrid } from "@eco/datagrid";
-import { coincideBusquedaOmnicanal, filtrarRespuestasRapidasOmnicanal } from "../omnicanal";
+import {
+  coincideBusquedaOmnicanal,
+  extraerBotonUrlMensaje,
+  filtrarRespuestasRapidasOmnicanal,
+} from "../omnicanal";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
 import {
   AlertTriangle,
@@ -953,13 +957,42 @@ function renderContenidoMensajeOmnicanal(
           /🎙️\s*Transcripción de nota de voz\s*:/gi,
           "🎙️ Audio:"
         );
-        const { textoLimpio, botones } = extraerBotonesInteractivosMensaje(textoNormalizado);
+        const { textoLimpio: textoSinBtns, botones } = extraerBotonesInteractivosMensaje(textoNormalizado);
+        const { textoLimpio, botonUrl: botonUrlInline } = extraerBotonUrlMensaje(textoSinBtns);
         return (
           <div key={`txt-${idx}`} style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
             {textoLimpio && (
               <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
                 {renderTextoConEnlaces(textoLimpio, esFondoOscuro)}
               </div>
+            )}
+            {botonUrlInline && !(mensaje.detalle as Record<string, any> | undefined)?.boton_url && (
+              <a
+                href={botonUrlInline.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={botonUrlInline.url}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "6px",
+                  marginTop: "2px",
+                  padding: "7px 12px",
+                  borderRadius: "8px",
+                  border: esFondoOscuro
+                    ? "1px solid rgba(255,255,255,0.35)"
+                    : "1px solid #C6DEC9",
+                  background: esFondoOscuro ? "rgba(255,255,255,0.14)" : "#F4FAF6",
+                  color: esFondoOscuro ? "#FFFFFF" : "#15803D",
+                  fontSize: "0.78rem",
+                  fontWeight: 700,
+                  textDecoration: "none",
+                }}
+              >
+                <ExternalLink size={13} />
+                <span>{botonUrlInline.texto}</span>
+              </a>
             )}
             {botones.length > 0 && (
               <div style={{ display: "flex", flexWrap: "wrap", gap: "5px", marginTop: "2px" }}>
@@ -991,6 +1024,40 @@ function renderContenidoMensajeOmnicanal(
           </div>
         );
       })}
+      {(() => {
+        const bUrl = (mensaje.detalle as Record<string, any> | undefined)?.boton_url as
+          | { texto?: string; url_destino?: string; url_rastreable?: string }
+          | undefined;
+        const href = bUrl?.url_destino || bUrl?.url_rastreable;
+        if (!href) return null;
+        return (
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={bUrl?.url_rastreable ? `${href} (${bUrl.url_rastreable})` : href}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "6px",
+              marginTop: "2px",
+              paddingTop: "8px",
+              paddingBottom: "2px",
+              borderTop: esFondoOscuro
+                ? "1px solid rgba(255,255,255,0.22)"
+                : "1px solid var(--cb-dcd8d0, #DCD8D0)",
+              color: esFondoOscuro ? "#FFFFFF" : "#16A34A",
+              fontSize: "0.8rem",
+              fontWeight: 700,
+              textDecoration: "none",
+            }}
+          >
+            <ExternalLink size={14} />
+            <span>{bUrl?.texto || "Ver enlace"}</span>
+          </a>
+        );
+      })()}
     </div>
   );
 }
@@ -1169,6 +1236,11 @@ export function ConsolaVentasOmnicanal({
   const [eliminandoRespuesta, setEliminandoRespuesta] = useState<boolean>(false);
   const [busquedaRespuestasRapidas, setBusquedaRespuestasRapidas] = useState<string>("");
   const [filtroCategoriaRespuestas, setFiltroCategoriaRespuestas] = useState<string>("TODAS");
+  const [botonUrlAdjunto, setBotonUrlAdjunto] = useState<{
+    texto: string;
+    url: string;
+    titulo?: string;
+  } | null>(null);
 
   useEffect(() => {
     setTextoConfirmarEliminarConv("");
@@ -1233,7 +1305,9 @@ export function ConsolaVentasOmnicanal({
     titulo: string;
     categoria: string;
     contenido: string;
-  }>({ atajo: "", titulo: "", categoria: "Ventas", contenido: "" });
+    botonTexto?: string;
+    botonUrl?: string;
+  }>({ atajo: "", titulo: "", categoria: "Ventas", contenido: "", botonTexto: "", botonUrl: "" });
   const [guardandoRespuesta, setGuardandoRespuesta] = useState<boolean>(false);
 
   // Filtros en pestañas Compras Web y Usuarios Web
@@ -1877,8 +1951,13 @@ export function ConsolaVentasOmnicanal({
             detalle:
               tieneMediaPayload ||
               Boolean(payload.respuestaA) ||
+              Boolean((payload as Record<string, any>).detalleMensaje) ||
               payload.fase === "MENSAJE_ELIMINADO_CLIENTE"
                 ? {
+                    ...((payload as Record<string, any>).detalleMensaje &&
+                    typeof (payload as Record<string, any>).detalleMensaje === "object"
+                      ? ((payload as Record<string, any>).detalleMensaje as Record<string, unknown>)
+                      : {}),
                     imagen_url: payload.imagenUrl ?? undefined,
                     imagenes_urls: payload.imagenesUrls ?? undefined,
                     audio_url: payload.audioUrl ?? undefined,
@@ -2637,10 +2716,23 @@ export function ConsolaVentasOmnicanal({
       !/localhost|127\.0\.0\.1/i.test(window.location.origin)
         ? window.location.origin
         : null;
-    const mensajeConfianza = construirMensajeConfianzaChat(negNorm, {
-      urlBase: origenActual,
-    });
-    setTextoRespuesta(mensajeConfianza);
+    if (negNorm === "tinkay") {
+      const baseLimpia = (origenActual || "https://www.tinkay.net").replace(/\/+$/, "");
+      setTextoRespuesta(
+        "😊 Para su tranquilidad, somos una tienda física con años en el mercado.\n\nLe comparto algunos testimonios de nuestros clientes 👇"
+      );
+      setBotonUrlAdjunto({
+        texto: "Nuestros Clientes",
+        url: `${baseLimpia}/#testimonios`,
+        titulo: "Nuestros Clientes (Testimonios)",
+      });
+    } else {
+      const mensajeConfianza = construirMensajeConfianzaChat(negNorm, {
+        urlBase: origenActual,
+      });
+      setTextoRespuesta(mensajeConfianza);
+      setBotonUrlAdjunto(null);
+    }
     setRespuestaSeleccionadaId(null);
     setQrDeunaSugeridoUrl(null);
     setTimeout(() => textareaCompositorRef.current?.focus(), 60);
@@ -2771,7 +2863,25 @@ export function ConsolaVentasOmnicanal({
       ubicacionUrl: datosAuto?.ubicacionUrl ?? null,
       linkDatos: resolverLinkDatosPedidoChat(datosAuto),
     });
-    setTextoRespuesta(interpolado);
+    const { textoLimpio, botonUrl: btnInline } = extraerBotonUrlMensaje(interpolado);
+    if (r.botonUrl) {
+      setTextoRespuesta(textoLimpio);
+      setBotonUrlAdjunto({
+        texto: (r.botonTexto || "Ver ejemplos").slice(0, 20),
+        url: r.botonUrl,
+        titulo: r.titulo,
+      });
+    } else if (btnInline) {
+      setTextoRespuesta(textoLimpio);
+      setBotonUrlAdjunto({
+        texto: btnInline.texto,
+        url: btnInline.url,
+        titulo: r.titulo,
+      });
+    } else {
+      setTextoRespuesta(interpolado);
+      setBotonUrlAdjunto(null);
+    }
     setRespuestaSeleccionadaId(r.id.startsWith("rrp-") ? null : r.id);
     setMostrarMenuRespuestas(false);
   };
@@ -2795,8 +2905,26 @@ export function ConsolaVentasOmnicanal({
       ubicacionUrl: datosActuales.ubicacionUrl ?? null,
       linkDatos: resolverLinkDatosPedidoChat(datosActuales),
     });
+    const { textoLimpio, botonUrl: btnInline } = extraerBotonUrlMensaje(interpolado);
     setModoNotaInterna(false);
-    setTextoRespuesta(interpolado);
+    if (plantilla.botonUrl) {
+      setTextoRespuesta(textoLimpio);
+      setBotonUrlAdjunto({
+        texto: (plantilla.botonTexto || "Ver ejemplos").slice(0, 20),
+        url: plantilla.botonUrl,
+        titulo: plantilla.titulo,
+      });
+    } else if (btnInline) {
+      setTextoRespuesta(textoLimpio);
+      setBotonUrlAdjunto({
+        texto: btnInline.texto,
+        url: btnInline.url,
+        titulo: plantilla.titulo,
+      });
+    } else {
+      setTextoRespuesta(interpolado);
+      setBotonUrlAdjunto(null);
+    }
     setRespuestaSeleccionadaId(plantilla.id.startsWith("rrp-") ? null : plantilla.id);
     setMostrarMenuRespuestas(false);
     setMostrarFichaTablet(false);
@@ -2817,6 +2945,8 @@ export function ConsolaVentasOmnicanal({
           titulo: encontrada.titulo,
           categoria: encontrada.categoria,
           contenido: encontrada.contenido,
+          botonTexto: encontrada.botonTexto ?? "",
+          botonUrl: encontrada.botonUrl ?? "",
         });
       }
     }
@@ -2925,7 +3055,7 @@ export function ConsolaVentasOmnicanal({
     if (e) e.preventDefault();
     if (
       !conversacionActiva ||
-      (!textoRespuesta.trim() && !imagenAdjuntaAsesorUrl && !documentoAdjuntoAsesor) ||
+      (!textoRespuesta.trim() && !imagenAdjuntaAsesorUrl && !documentoAdjuntoAsesor && !botonUrlAdjunto) ||
       enviandoMensaje
     ) {
       return;
@@ -2982,6 +3112,9 @@ export function ConsolaVentasOmnicanal({
       imagenUrl: imagenAdjuntaAsesorUrl,
       documentoUrl: documentoAdjuntoAsesor?.url ?? null,
       documentoNombre: documentoAdjuntoAsesor?.nombre ?? null,
+      botonUrlTexto: botonUrlAdjunto?.texto ?? null,
+      botonUrlDestino: botonUrlAdjunto?.url ?? null,
+      botonUrlTitulo: botonUrlAdjunto?.titulo ?? null,
     });
     setEnviandoMensaje(false);
 
@@ -2998,6 +3131,7 @@ export function ConsolaVentasOmnicanal({
     setTextoRespuesta("");
     setImagenAdjuntaAsesorUrl(null);
     setDocumentoAdjuntoAsesor(null);
+    setBotonUrlAdjunto(null);
     setQrDeunaSugeridoUrl(null);
     setRespuestaSeleccionadaId(null);
     setMensajesActivos((prev) => [...prev, res.mensaje]);
@@ -4159,13 +4293,15 @@ export function ConsolaVentasOmnicanal({
       titulo: formRespuesta.titulo || formRespuesta.atajo,
       categoria: formRespuesta.categoria || "Ventas",
       contenido: formRespuesta.contenido,
+      botonTexto: formRespuesta.botonTexto?.trim() || null,
+      botonUrl: formRespuesta.botonUrl?.trim() || null,
     });
     setGuardandoRespuesta(false);
     if (!res.ok) {
       setErrorMsg(res.error);
       return;
     }
-    setFormRespuesta({ atajo: "", titulo: "", categoria: "Ventas", contenido: "" });
+    setFormRespuesta({ atajo: "", titulo: "", categoria: "Ventas", contenido: "", botonTexto: "", botonUrl: "" });
     setMensajeInfo(`✅ Respuesta rápida ${formRespuesta.atajo} guardada.`);
     void recargarTablero(true);
   };
@@ -9070,6 +9206,58 @@ export function ConsolaVentasOmnicanal({
                       if (
                         m.origen === "NOTA_INTERNA" &&
                         ((m.detalle as Record<string, unknown> | undefined)?.tipo_nota ===
+                          "CLIC_ENLACE" ||
+                          m.autorNombre === "Enlace")
+                      ) {
+                        const urlDestClic = (m.detalle as Record<string, unknown> | undefined)
+                          ?.url_destino as string | undefined;
+                        return (
+                          <div
+                            key={m.id}
+                            style={{
+                              alignSelf: "center",
+                              padding: "4px 11px",
+                              borderRadius: "999px",
+                              background: "#EFF6FF",
+                              border: "1px solid #BFDBFE",
+                              color: "#1D4ED8",
+                              fontSize: "0.71rem",
+                              fontWeight: 700,
+                              maxWidth: "92%",
+                              textAlign: "center",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              gap: "6px",
+                              flexWrap: "wrap",
+                            }}
+                            title={
+                              urlDestClic
+                                ? `Cliente abrió el enlace (${urlDestClic})`
+                                : "Cliente abrió enlace rastreable"
+                            }
+                          >
+                            <span>{m.contenido}</span>
+                            <span
+                              style={{
+                                fontSize: "0.65rem",
+                                fontWeight: 500,
+                                color: "#3B82F6",
+                              }}
+                            >
+                              ·{" "}
+                              {new Date(m.creadoEn).toLocaleTimeString("es-EC", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                          </div>
+                        );
+                      }
+
+                      if (
+                        m.origen === "NOTA_INTERNA" &&
+                        ((m.detalle as Record<string, unknown> | undefined)?.tipo_nota ===
                           "LOG_DATO_PEDIDO" ||
                           m.autorNombre === "Log Pedido")
                       ) {
@@ -9790,13 +9978,30 @@ export function ConsolaVentasOmnicanal({
                               gap: "2px",
                             }}
                           >
-                            <div style={{ display: "flex", justifyContent: "space-between", gap: "6px" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", gap: "6px", alignItems: "center" }}>
                               <strong style={{ fontSize: "0.79rem", color: "var(--ct-221e1b, #221E1B)" }}>
                                 <code style={{ color: "var(--ct-2f4737, #2F4737)" }}>{r.atajo}</code> · {r.titulo}
                               </strong>
-                              <span style={{ fontSize: "0.68rem", color: "var(--ct-847d74, #847D74)", flexShrink: 0 }}>
-                                {r.categoria}
-                              </span>
+                              <div style={{ display: "inline-flex", alignItems: "center", gap: "5px", flexShrink: 0 }}>
+                                {r.botonUrl && (
+                                  <span
+                                    style={{
+                                      fontSize: "0.64rem",
+                                      fontWeight: 700,
+                                      padding: "1px 6px",
+                                      borderRadius: "999px",
+                                      background: "#EAF3ED",
+                                      border: "1px solid #C6DEC9",
+                                      color: "#15803D",
+                                    }}
+                                  >
+                                    ↗ {r.botonTexto || "Ver ejemplos"}
+                                  </span>
+                                )}
+                                <span style={{ fontSize: "0.68rem", color: "var(--ct-847d74, #847D74)" }}>
+                                  {r.categoria}
+                                </span>
+                              </div>
                             </div>
                             <span
                               style={{
@@ -9932,6 +10137,50 @@ export function ConsolaVentasOmnicanal({
                         }}
                       >
                         ✕ Cliente
+                      </button>
+                    </div>
+                  )}
+
+                  {botonUrlAdjunto && !modoNotaInterna && (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "8px",
+                        padding: "6px 10px",
+                        borderRadius: "8px",
+                        background: "#F4FAF6",
+                        border: "1px solid #C6DEC9",
+                        color: "#166534",
+                        fontSize: "0.74rem",
+                      }}
+                    >
+                      <div style={{ minWidth: 0, display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                        <ExternalLink size={13} />
+                        <strong>Botón URL: {botonUrlAdjunto.texto}</strong>
+                        <span style={{ fontSize: "0.69rem", color: "#4D7C5F", wordBreak: "break-all" }}>
+                          ({botonUrlAdjunto.url})
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setBotonUrlAdjunto(null)}
+                        title="Quitar botón URL"
+                        aria-label="Quitar botón URL"
+                        style={{
+                          border: "1px solid #BBF7D0",
+                          background: "#FFFFFF",
+                          color: "#166534",
+                          borderRadius: "6px",
+                          padding: "2px 8px",
+                          fontSize: "0.7rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          flexShrink: 0,
+                        }}
+                      >
+                        ✕ Quitar
                       </button>
                     </div>
                   )}
@@ -11752,7 +12001,7 @@ export function ConsolaVentasOmnicanal({
                   <button
                     type="button"
                     onClick={() =>
-                      setFormRespuesta({ atajo: "", titulo: "", categoria: "Ventas", contenido: "" })
+                      setFormRespuesta({ atajo: "", titulo: "", categoria: "Ventas", contenido: "", botonTexto: "", botonUrl: "" })
                     }
                     title="Limpiar formulario"
                     aria-label="Cancelar"
@@ -11783,6 +12032,34 @@ export function ConsolaVentasOmnicanal({
                   border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
                   fontSize: "0.8rem",
                   fontFamily: "inherit",
+                }}
+              />
+              <input
+                type="text"
+                maxLength={20}
+                value={formRespuesta.botonTexto ?? ""}
+                onChange={(e) => setFormRespuesta((p) => ({ ...p, botonTexto: e.target.value }))}
+                placeholder="Texto botón WhatsApp (opcional, ej. Ver ejemplos)"
+                style={{
+                  padding: "8px 10px",
+                  borderRadius: "8px",
+                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  fontSize: "0.8rem",
+                  background: "#FFFFFF",
+                }}
+              />
+              <input
+                type="url"
+                value={formRespuesta.botonUrl ?? ""}
+                onChange={(e) => setFormRespuesta((p) => ({ ...p, botonUrl: e.target.value }))}
+                placeholder="URL del botón (opcional, ej. https://photos.app.goo.gl/...)"
+                style={{
+                  gridColumn: modoLayoutInbox === "desktop" ? "2 / -1" : "1 / -1",
+                  padding: "8px 10px",
+                  borderRadius: "8px",
+                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  fontSize: "0.8rem",
+                  background: "#FFFFFF",
                 }}
               />
             </form>
@@ -12003,6 +12280,51 @@ export function ConsolaVentasOmnicanal({
                             >
                               {r.categoria}
                             </span>
+                            <span
+                              style={{
+                                fontSize: "0.64rem",
+                                fontWeight: 700,
+                                padding: "1px 6px",
+                                borderRadius: "999px",
+                                background: "#F3F4F6",
+                                color: "#374151",
+                              }}
+                              title="Veces enviada desde el chat"
+                            >
+                              ⚡ {r.usoConteo ?? 0} usos
+                            </span>
+                            {r.botonUrl && (
+                              <>
+                                <span
+                                  style={{
+                                    fontSize: "0.64rem",
+                                    fontWeight: 700,
+                                    padding: "1px 6px",
+                                    borderRadius: "999px",
+                                    background: "#EAF3ED",
+                                    border: "1px solid #C6DEC9",
+                                    color: "#15803D",
+                                  }}
+                                  title={r.botonUrl}
+                                >
+                                  ↗ {r.botonTexto || "Ver ejemplos"}
+                                </span>
+                                <span
+                                  style={{
+                                    fontSize: "0.64rem",
+                                    fontWeight: 700,
+                                    padding: "1px 6px",
+                                    borderRadius: "999px",
+                                    background: "#EFF6FF",
+                                    border: "1px solid #BFDBFE",
+                                    color: "#1D4ED8",
+                                  }}
+                                  title="Clics reales registrados en el botón"
+                                >
+                                  👆 {r.clicsConteo ?? 0} clics
+                                </span>
+                              </>
+                            )}
                           </div>
                         </div>
                         <div style={{ display: "inline-flex", alignItems: "center", gap: "4px", flexShrink: 0 }}>
@@ -12015,6 +12337,8 @@ export function ConsolaVentasOmnicanal({
                                 titulo: r.titulo,
                                 categoria: r.categoria,
                                 contenido: r.contenido,
+                                botonTexto: r.botonTexto ?? "",
+                                botonUrl: r.botonUrl ?? "",
                               });
                             }}
                             title={`Editar ${r.atajo}`}
@@ -12089,6 +12413,7 @@ export function ConsolaVentasOmnicanal({
       ===================================================================== */}
       {pestana === "estadisticas_uso" && (
         <PanelEstadisticasUsoChats
+          negocio={negNorm}
           conversaciones={tablero.conversaciones}
           pedidosWeb={tablero.pedidosWeb}
           usuariosYClientes={tablero.usuariosYClientes}
@@ -12096,6 +12421,13 @@ export function ConsolaVentasOmnicanal({
           totalRespuestasRapidas={respuestasRapidasCombinadas.length}
           metricasGlobales={metricas}
           onIrAVista={(v) => setPestana(v)}
+          onAbrirConversacion={(convId) => {
+            setEstadoAperturaFiltro("todos");
+            setFiltroIzquierdo("todos");
+            setConversacionActivaId(convId);
+            setVistaMovilInbox("chat");
+            setPestana("inbox");
+          }}
         />
       )}
 
@@ -12631,7 +12963,7 @@ export function ConsolaVentasOmnicanal({
                 <button
                   type="button"
                   onClick={() =>
-                    setFormRespuesta({ atajo: "/", titulo: "", categoria: "Ventas", contenido: "" })
+                    setFormRespuesta({ atajo: "/", titulo: "", categoria: "Ventas", contenido: "", botonTexto: "", botonUrl: "" })
                   }
                   style={{
                     padding: "7px 10px",
@@ -12673,6 +13005,8 @@ export function ConsolaVentasOmnicanal({
                             titulo: r.titulo,
                             categoria: r.categoria,
                             contenido: r.contenido,
+                            botonTexto: r.botonTexto ?? "",
+                            botonUrl: r.botonUrl ?? "",
                           })
                         }
                         style={{
@@ -12826,6 +13160,44 @@ export function ConsolaVentasOmnicanal({
                     }}
                   />
                 </label>
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: "8px" }}>
+                  <label style={{ display: "flex", flexDirection: "column", gap: "3px", fontSize: "0.72rem", fontWeight: 700 }}>
+                    <span>Botón URL (máx. 20)</span>
+                    <input
+                      type="text"
+                      maxLength={20}
+                      value={formRespuesta.botonTexto ?? ""}
+                      onChange={(e) =>
+                        setFormRespuesta((prev) => ({ ...prev, botonTexto: e.target.value }))
+                      }
+                      placeholder="Ver ejemplos"
+                      style={{
+                        padding: "7px 9px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        fontSize: "0.8rem",
+                      }}
+                    />
+                  </label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: "3px", fontSize: "0.72rem", fontWeight: 700 }}>
+                    <span>URL destino del botón (opcional)</span>
+                    <input
+                      type="url"
+                      value={formRespuesta.botonUrl ?? ""}
+                      onChange={(e) =>
+                        setFormRespuesta((prev) => ({ ...prev, botonUrl: e.target.value }))
+                      }
+                      placeholder="https://photos.app.goo.gl/..."
+                      style={{
+                        padding: "7px 9px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        fontSize: "0.8rem",
+                      }}
+                    />
+                  </label>
+                </div>
 
                 <div style={{ fontSize: "0.7rem", color: "var(--ct-716c66, #716C66)" }}>
                   Variables disponibles: <code>{"{{total}}"}</code>, <code>{"{{producto}}"}</code>,{" "}

@@ -11,6 +11,7 @@ import {
   clasificarTipoVentaOmnicanal,
   clienteSolicitaCambiarOCancelarArreglo,
   clienteSolicitaMasOpcionesCatalogo,
+  construirBloqueFiltroRelevanciaFloralParaAria,
   construirBloqueReglasTipoVentaParaAria,
   construirFraseCatalogoWebVariada,
   construirLineasLogDatosPedido,
@@ -20,6 +21,7 @@ import {
   construirRespuestaIncluirTarjetaChat,
   construirResumenEstadoChatParaReanudacion,
   construirSaludoInicialSinIntencionEcuador,
+  detectarContenidoSpamONoRelacionadoChat,
   detectarIntencionExplicitaChat,
   detectarPagoYaSolicitadoEnChat,
   detectarPreguntaComoPagar,
@@ -28,6 +30,7 @@ import {
   detectarSeleccionMetodoPagoBoton,
   detectarSolicitudHorarioEspecifico,
   esSaludoSimpleSinIntencion,
+  esUserAgentBotPreview,
   evaluarDisponibilidadEntregaHoyEcuador,
   evaluarSaludoRetornoPorInactividad,
   extraerDatosEntregaYTarjetaEspontaneos,
@@ -55,6 +58,7 @@ import {
   type DatosCierreConversacion,
   type DatosVentaConversacion,
   type EstadoAtencionOmnicanal,
+  type EstadisticasRespuestasYClicsOmnicanal,
   type EtiquetaOmnicanal,
   type EventoBroadcastChatEquipo,
   type EventoBroadcastChatWeb,
@@ -1297,6 +1301,13 @@ export async function obtenerTableroOmnicanalAction(
             categoria: String(r.rrp_categoria || "Ventas"),
             contenido: String(r.rrp_contenido || ""),
             usoConteo: Number(r.rrp_uso_conteo) || 0,
+            botonTexto: r.rrp_detalle_respuesta?.boton_texto
+              ? String(r.rrp_detalle_respuesta.boton_texto)
+              : null,
+            botonUrl: r.rrp_detalle_respuesta?.boton_url
+              ? String(r.rrp_detalle_respuesta.boton_url)
+              : null,
+            clicsConteo: 0,
           }))
         : almacen.respuestasRapidas;
 
@@ -1695,6 +1706,9 @@ export async function enviarMensajeAsesorOmnicanalAction(entrada: {
   imagenUrl?: string | null;
   documentoUrl?: string | null;
   documentoNombre?: string | null;
+  botonUrlTexto?: string | null;
+  botonUrlDestino?: string | null;
+  botonUrlTitulo?: string | null;
 }): Promise<
   | {
       ok: true;
@@ -1747,7 +1761,21 @@ export async function enviarMensajeAsesorOmnicanalAction(entrada: {
         p_imagen_url: imgUrl,
         p_documento_url: docUrl,
         p_documento_nombre: docNombre,
+        p_boton_url_texto: entrada.botonUrlTexto?.trim() || null,
+        p_boton_url_destino: entrada.botonUrlDestino?.trim() || null,
+        p_boton_url_titulo: entrada.botonUrlTitulo?.trim() || null,
       });
+
+      if (error && esFuncionRpcPendienteMigracion(error.message)) {
+        const intento8 = await esquemaComercio.rpc("com_fn_omnicanal_enviar_mensaje_asesor", {
+          ...argsBase5,
+          p_imagen_url: imgUrl,
+          p_documento_url: docUrl,
+          p_documento_nombre: docNombre,
+        });
+        data = intento8.data;
+        error = intento8.error;
+      }
 
       if (error && esFuncionRpcPendienteMigracion(error.message)) {
         const intento5 = await esquemaComercio.rpc(
@@ -2387,20 +2415,37 @@ export async function guardarRespuestaRapidaOmnicanalAction(entrada: {
   titulo: string;
   categoria: string;
   contenido: string;
+  botonTexto?: string | null;
+  botonUrl?: string | null;
 }): Promise<{ ok: true; respuesta: RespuestaRapidaOmnicanal } | { ok: false; error: string }> {
   const neg = normalizarNegocioComercio(entrada.negocio);
   const { crearClienteServidor } = await import("@eco/supabase/servidor");
   const supabase = await crearClienteServidor();
   const esquemaComercio = supabase.schema("comun_comercio") as any;
 
-  const { data, error } = await esquemaComercio.rpc("com_fn_omnicanal_guardar_respuesta_rapida", {
+  let { data, error } = await esquemaComercio.rpc("com_fn_omnicanal_guardar_respuesta_rapida", {
     p_negocio: neg,
     p_atajo: entrada.atajo,
     p_titulo: entrada.titulo,
     p_categoria: entrada.categoria,
     p_contenido: entrada.contenido,
     p_id: entrada.id && /^[0-9a-f-]{36}$/i.test(entrada.id) ? entrada.id : null,
+    p_boton_texto: entrada.botonTexto?.trim() || null,
+    p_boton_url: entrada.botonUrl?.trim() || null,
   });
+
+  if (error && esFuncionRpcPendienteMigracion(error.message)) {
+    const intento6 = await esquemaComercio.rpc("com_fn_omnicanal_guardar_respuesta_rapida", {
+      p_negocio: neg,
+      p_atajo: entrada.atajo,
+      p_titulo: entrada.titulo,
+      p_categoria: entrada.categoria,
+      p_contenido: entrada.contenido,
+      p_id: entrada.id && /^[0-9a-f-]{36}$/i.test(entrada.id) ? entrada.id : null,
+    });
+    data = intento6.data;
+    error = intento6.error;
+  }
 
   if (!error && data?.ok) {
     return { ok: true, respuesta: data.respuesta as RespuestaRapidaOmnicanal };
@@ -2420,6 +2465,9 @@ export async function guardarRespuestaRapidaOmnicanalAction(entrada: {
     categoria: entrada.categoria.trim() || "Ventas",
     contenido: entrada.contenido.trim(),
     usoConteo: 0,
+    botonTexto: entrada.botonTexto?.trim() || null,
+    botonUrl: entrada.botonUrl?.trim() || null,
+    clicsConteo: 0,
   };
   const idx = almacen.respuestasRapidas.findIndex(
     (r) => r.id === entrada.id || r.atajo.toLowerCase() === atajoNorm
@@ -3529,33 +3577,38 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     // - Si el audio SÍ es claro: mantener la transcripción ("🎙️ Audio: ...") y continuar con el
     //   flujo automático normal de ARIA para que responda usando el texto transcrito.
     if (audioUrlCliente && rec.conversacionId) {
-      const { crearClienteAdmin } = await import("@eco/supabase/servidor");
-      const adminAudio: any = crearClienteAdmin();
       const audioClaro = esTranscripcionAudioClara(transcripcionNotaVoz);
 
       if (!audioClaro) {
         const msgAlerta =
-          "⚠️ Nota de voz recibida sin transcripción clara — requiere revisión manual de asesora (IA en pausa para este audio).";
-        if (adminAudio) {
-          await ejecutarRpcSeguro(
-            adminAudio
-              .schema("comun_agentes")
-              .from("agc_mensaje")
-              .insert({
-                msg_conversacion_id: rec.conversacionId,
-                msg_origen: "NOTA_INTERNA",
-                msg_autor_nombre: "Alerta de Audio",
-                msg_contenido: msgAlerta,
-                msg_tipo_contenido: "TEXTO",
-                msg_estado_entrega: "ENTREGADO",
-                msg_detalle_mensaje: {
-                  tipo_nota: "ALERTA_AUDIO_NO_CLARO",
-                  audio_url: audioUrlCliente,
-                  transcripcion_cruda: transcripcionNotaVoz,
-                },
-              })
-          );
-        }
+          "🎙️ Nota de voz recibida sin transcripción clara — IA en silencio; requiere revisión manual de un asesor.";
+        const parcialAudioNoClaro: Partial<DatosVentaConversacion> = {
+          alertaAtencionHumana: true,
+          alertaAtencionHumanaTipo: "AUDIO_NO_CLARO",
+          alertaAtencionHumanaMotivo:
+            "Nota de voz no clara o sin transcripción legible — revisar manualmente.",
+          alertaAtencionHumanaRevisada: false,
+        };
+        await ejecutarRpcSeguro(
+          esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+            p_token: entrada.token,
+            p_conversacion_id: rec.conversacionId,
+            p_parcial: parcialAudioNoClaro,
+          })
+        );
+        await ejecutarRpcSeguro(
+          esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+            p_token: entrada.token,
+            p_conversacion_id: rec.conversacionId,
+            p_autor: "Alerta de Audio",
+            p_contenido: msgAlerta,
+            p_detalle: {
+              tipo_nota: "ALERTA_AUDIO_NO_CLARO",
+              audio_url: audioUrlCliente,
+              transcripcion_cruda: transcripcionNotaVoz,
+            },
+          })
+        );
         await emitirBroadcastServidorOmnicanal(
           supabase,
           negocio,
@@ -3571,10 +3624,26 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
             remitenteTelefono: rec.remitenteTelefono ? String(rec.remitenteTelefono) : null,
             estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+            datosVentaParcial: parcialAudioNoClaro,
             creadoEn: new Date().toISOString(),
           },
           esChatPrivado
         );
+        await despacharPushYCampanaStaffOmnicanal({
+          supabase,
+          negocio,
+          tokenWebhook: entrada.token,
+          soloVentas: !esChatPrivado,
+          soloAdmins: visibilidadChat === "SOLO_ADMIN",
+          soloUsuarioId: visibilidadChat === "SOLO_TITULAR" ? titularPrivadoId : null,
+          titulo: `🎙️ Audio por revisar · ${String(rec.remitenteNombre || "Cliente WhatsApp")}`,
+          cuerpoPlano: msgAlerta,
+          contenidoHtml: `<p><strong>Audio no claro:</strong> ${msgAlerta}</p>`,
+          tag: `wa-aud-${String(rec.conversacionId)}`,
+          claveRefBase: `alerta-aud-${String(rec.mensajeId || Date.now())}`,
+          resolverUrlPorRol: () =>
+            `/panel/conversaciones?chat=${encodeURIComponent(String(rec.conversacionId))}`,
+        });
         return { ok: true, status: 200, accion: "AUDIO_NO_CLARO_ALERTA_EQUIPO" };
       }
       // Audio claro: continuar automáticamente hacia ARIA usando `transcripcionNotaVoz`
@@ -3617,6 +3686,77 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       !/[a-zA-ZáéíóúñÁÉÍÓÚÑ0-9]/.test(textoCliente)
     ) {
       return { ok: true, status: 200, accion: "MENSAJE_SOLO_PUNTUACION_IGNORADO" };
+    }
+
+    // Filtro anti-spam / publicidad / contenido ajeno a la floristería:
+    // NO responder automáticamente al remitente; solo alertar al equipo humano.
+    const textoFiltroSpamWa = transcripcionNotaVoz || String(rec.caption || contenidoCliente || "");
+    const evalSpamWa = detectarContenidoSpamONoRelacionadoChat(textoFiltroSpamWa);
+    if (evalSpamWa.esNoRelacionado && rec.conversacionId && !btnReplyIdEntrante) {
+      const motivoSpamWa =
+        evalSpamWa.motivo ||
+        "Mensaje o publicidad ajena a la venta de flores — IA en silencio; revisar manualmente.";
+      const parcialSpamWa: Partial<DatosVentaConversacion> = {
+        alertaAtencionHumana: true,
+        alertaAtencionHumanaTipo: "CONTENIDO_NO_RELACIONADO",
+        alertaAtencionHumanaMotivo: motivoSpamWa,
+        alertaAtencionHumanaRevisada: false,
+      };
+      await ejecutarRpcSeguro(
+        esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+          p_token: entrada.token,
+          p_conversacion_id: rec.conversacionId,
+          p_parcial: parcialSpamWa,
+        })
+      );
+      await ejecutarRpcSeguro(
+        esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+          p_token: entrada.token,
+          p_conversacion_id: rec.conversacionId,
+          p_autor: "Filtro Anti-Spam / Relevancia",
+          p_contenido: `🚫 ${motivoSpamWa} (No se envió respuesta automática.)`,
+          p_detalle: {
+            tipo_nota: "ALERTA_CONTENIDO_NO_RELACIONADO",
+            motivo: motivoSpamWa,
+          },
+        })
+      );
+      await emitirBroadcastServidorOmnicanal(
+        supabase,
+        negocio,
+        "actividad_chat_web",
+        {
+          eventoId: `alerta-spam-wa-${Date.now()}`,
+          claveHilo: String(rec.claveHilo || ""),
+          conversacionId: String(rec.conversacionId),
+          canal: "whatsapp",
+          fase: "NOTA_INTERNA",
+          contenido: `🚫 ${motivoSpamWa} (No se envió respuesta automática.)`,
+          autorNombre: "Filtro Anti-Spam / Relevancia",
+          remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
+          remitenteTelefono: tel || null,
+          estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+          datosVentaParcial: parcialSpamWa,
+          creadoEn: new Date().toISOString(),
+        },
+        esChatPrivado
+      );
+      await despacharPushYCampanaStaffOmnicanal({
+        supabase,
+        negocio,
+        tokenWebhook: entrada.token,
+        soloVentas: !esChatPrivado,
+        soloAdmins: visibilidadChat === "SOLO_ADMIN",
+        soloUsuarioId: visibilidadChat === "SOLO_TITULAR" ? titularPrivadoId : null,
+        titulo: `🚫 Revisar mensaje · ${String(rec.remitenteNombre || "Cliente WhatsApp")}`,
+        cuerpoPlano: motivoSpamWa,
+        contenidoHtml: `<p><strong>Posible publicidad / fuera de tema (sin respuesta IA):</strong> ${motivoSpamWa}</p>`,
+        tag: `wa-spam-${String(rec.conversacionId)}`,
+        claveRefBase: `alerta-spam-${String(rec.mensajeId || Date.now())}`,
+        resolverUrlPorRol: () =>
+          `/panel/conversaciones?chat=${encodeURIComponent(String(rec.conversacionId))}`,
+      });
+      return { ok: true, status: 200, accion: "CONTENIDO_NO_RELACIONADO_ALERTA_HUMANO" };
     }
     const origenTienda = (entrada.origenTiendaUrl || "https://tinkay-web.vercel.app").replace(
       /\/+$/,
@@ -5312,8 +5452,9 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       dominioWeb: dominioWebPublico,
     })}`;
 
+    const bloqueFiltroRelevanciaWa = construirBloqueFiltroRelevanciaFloralParaAria(negocio);
     const promptCompleto =
-      `${encabezadoUsuario}${bloqueSaludoInicial}${bloqueTipoVentaWa}${bloqueReanudacionIaWa}${bloqueCitaActualWa}${bloqueDatosConfirmadosWa}${bloqueDatosFaltantesWa}${bloqueMemoriaVisualWa}${bloqueHorarioEspecificoWa}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
+      `${encabezadoUsuario}${bloqueFiltroRelevanciaWa}${bloqueSaludoInicial}${bloqueTipoVentaWa}${bloqueReanudacionIaWa}${bloqueCitaActualWa}${bloqueDatosConfirmadosWa}${bloqueDatosFaltantesWa}${bloqueMemoriaVisualWa}${bloqueHorarioEspecificoWa}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
       `${reglasHorarioBotonesWa}\n` +
       bloqueProductosCatalogoWa +
       bloqueCotizacionGps;
@@ -5367,15 +5508,23 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       const tipoAlertaSql: DatosVentaConversacion["alertaAtencionHumanaTipo"] =
         resAria.tipoAlerta === "CATALOGO_REPETIDO"
           ? "CATALOGO_REPETIDO"
-          : resAria.tipoAlerta === "ESCALADO_IA"
-            ? "ESCALADO_IA"
-            : "PREGUNTA_REPETIDA";
+          : resAria.tipoAlerta === "CONTENIDO_NO_RELACIONADO"
+            ? "CONTENIDO_NO_RELACIONADO"
+            : resAria.tipoAlerta === "AUDIO_NO_CLARO"
+              ? "AUDIO_NO_CLARO"
+              : resAria.tipoAlerta === "ESCALADO_IA"
+                ? "ESCALADO_IA"
+                : "PREGUNTA_REPETIDA";
       const iconoAlertaSql =
         tipoAlertaSql === "CATALOGO_REPETIDO"
           ? "🖼️"
-          : tipoAlertaSql === "ESCALADO_IA"
-            ? "⚠️"
-            : "🔁";
+          : tipoAlertaSql === "CONTENIDO_NO_RELACIONADO"
+            ? "🚫"
+            : tipoAlertaSql === "AUDIO_NO_CLARO"
+              ? "🎙️"
+              : tipoAlertaSql === "ESCALADO_IA"
+                ? "⚠️"
+                : "🔁";
       const parcialDup: Partial<DatosVentaConversacion> = {
         ...(datosParcialesBroadcastWa ?? {}),
         alertaAtencionHumana: true,
@@ -5922,13 +6071,135 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
         continue;
       }
 
+      // 7.1. Audio recibido sin transcripción clara en Meta (FB/IG): NO responder automáticamente;
+      //      alertar al equipo humano para que escuche la nota de voz.
+      if (audioUrlCliente && !esTranscripcionAudioClara(transcripcionNotaVoz)) {
+        const msgAlertaAudioMeta = `🎙️ Nota de voz en ${etiquetaCanal} sin transcripción clara — IA en silencio; requiere revisión manual de un asesor.`;
+        const parcialAudioMeta: Partial<DatosVentaConversacion> = {
+          alertaAtencionHumana: true,
+          alertaAtencionHumanaTipo: "AUDIO_NO_CLARO",
+          alertaAtencionHumanaMotivo: `Nota de voz no clara por ${etiquetaCanal} — revisar manualmente.`,
+          alertaAtencionHumanaRevisada: false,
+        };
+        await ejecutarRpcSeguro(
+          esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+            p_token: tokenWebhook,
+            p_conversacion_id: conversacionId,
+            p_parcial: parcialAudioMeta,
+          })
+        );
+        await ejecutarRpcSeguro(
+          esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+            p_token: tokenWebhook,
+            p_conversacion_id: conversacionId,
+            p_autor: "Alerta de Audio",
+            p_contenido: msgAlertaAudioMeta,
+            p_detalle: {
+              tipo_nota: "ALERTA_AUDIO_NO_CLARO",
+              canal: canalEv,
+              audio_url: audioUrlCliente,
+              transcripcion_cruda: transcripcionNotaVoz,
+            },
+          })
+        );
+        await emitirBroadcastServidorOmnicanal(supabase, negocio, "actividad_chat_web", {
+          eventoId: `alerta-audio-meta-${Date.now()}`,
+          claveHilo,
+          conversacionId,
+          canal: canalEv,
+          fase: "NOTA_INTERNA",
+          contenido: msgAlertaAudioMeta,
+          autorNombre: "Alerta de Audio",
+          remitenteNombre,
+          remitenteTelefono: null,
+          estadoAtencion,
+          datosVentaParcial: parcialAudioMeta,
+          creadoEn: new Date().toISOString(),
+        });
+        await despacharPushYCampanaStaffOmnicanal({
+          supabase,
+          negocio,
+          tokenWebhook,
+          soloVentas: true,
+          titulo: `🎙️ Audio por revisar · ${remitenteNombre} (${etiquetaCanal})`,
+          cuerpoPlano: msgAlertaAudioMeta,
+          contenidoHtml: `<p><strong>Audio no claro (${etiquetaCanal}):</strong> ${msgAlertaAudioMeta}</p>`,
+          tag: `${canalEv}-aud-${conversacionId}`,
+          claveRefBase: `alerta-aud-${canalEv}-${mensajeId || Date.now()}`,
+          resolverUrlPorRol: () =>
+            `/panel/conversaciones?chat=${encodeURIComponent(conversacionId)}`,
+        });
+        continue;
+      }
+
+      // 7.2. Filtro determinístico anti-spam / publicidad / contenido ajeno en Meta (FB/IG)
+      const textoFiltroSpamMeta = transcripcionNotaVoz || contenidoCliente;
+      const evalSpamMeta = detectarContenidoSpamONoRelacionadoChat(textoFiltroSpamMeta);
+      if (evalSpamMeta.esNoRelacionado) {
+        const motivoSpamMeta =
+          evalSpamMeta.motivo ||
+          `Contenido o publicidad en ${etiquetaCanal} ajeno a la venta de flores — revisar manualmente.`;
+        const parcialSpamMeta: Partial<DatosVentaConversacion> = {
+          alertaAtencionHumana: true,
+          alertaAtencionHumanaTipo: "CONTENIDO_NO_RELACIONADO",
+          alertaAtencionHumanaMotivo: motivoSpamMeta,
+          alertaAtencionHumanaRevisada: false,
+        };
+        await ejecutarRpcSeguro(
+          esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+            p_token: tokenWebhook,
+            p_conversacion_id: conversacionId,
+            p_parcial: parcialSpamMeta,
+          })
+        );
+        await ejecutarRpcSeguro(
+          esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+            p_token: tokenWebhook,
+            p_conversacion_id: conversacionId,
+            p_autor: "Filtro Anti-Spam / Relevancia",
+            p_contenido: `🚫 ${motivoSpamMeta} (No se envió respuesta automática.)`,
+            p_detalle: {
+              tipo_nota: "ALERTA_CONTENIDO_NO_RELACIONADO",
+              canal: canalEv,
+              motivo: motivoSpamMeta,
+            },
+          })
+        );
+        await emitirBroadcastServidorOmnicanal(supabase, negocio, "actividad_chat_web", {
+          eventoId: `alerta-spam-meta-${Date.now()}`,
+          claveHilo,
+          conversacionId,
+          canal: canalEv,
+          fase: "NOTA_INTERNA",
+          contenido: `🚫 ${motivoSpamMeta} (No se envió respuesta automática.)`,
+          autorNombre: "Filtro Anti-Spam / Relevancia",
+          remitenteNombre,
+          remitenteTelefono: null,
+          estadoAtencion,
+          datosVentaParcial: parcialSpamMeta,
+          creadoEn: new Date().toISOString(),
+        });
+        await despacharPushYCampanaStaffOmnicanal({
+          supabase,
+          negocio,
+          tokenWebhook,
+          soloVentas: true,
+          titulo: `🚫 Revisar mensaje · ${remitenteNombre} (${etiquetaCanal})`,
+          cuerpoPlano: motivoSpamMeta,
+          contenidoHtml: `<p><strong>Posible publicidad / fuera de tema (${etiquetaCanal}, sin respuesta IA):</strong> ${motivoSpamMeta}</p>`,
+          tag: `${canalEv}-spam-${conversacionId}`,
+          claveRefBase: `alerta-spam-${canalEv}-${mensajeId || Date.now()}`,
+          resolverUrlPorRol: () =>
+            `/panel/conversaciones?chat=${encodeURIComponent(conversacionId)}`,
+        });
+        continue;
+      }
+
       const nombreCorto = remitenteNombre.slice(0, 48);
       const remitenteExtId = String(ev.remitenteId || claveHilo);
       const textoCliente = transcripcionNotaVoz
         ? `[NOTA DE VOZ ENVIADA POR EL CLIENTE — TRANSCRIPCIÓN]: ${transcripcionNotaVoz}`
-        : audioUrlCliente
-          ? `[SISTEMA: El cliente envió una nota de voz por ${etiquetaCanal} pero la transcripción automática no pudo ejecutarse. Pídele amablemente en 1 línea si te puede escribir brevemente su consulta o indícale que una asesora escuchará su audio enseguida.]`
-          : contenidoCliente;
+        : contenidoCliente;
 
       const encabezadoUsuario = `[USUARIO ACTUAL: chat_id=${remitenteExtId} | canal=${canalEv} | nombre_corto=${nombreCorto}]`;
 
@@ -6158,11 +6429,12 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
 
       const dominioMetaPublico = negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda;
       const bloqueReferralMeta = construirBloqueReferralWhatsappParaAria(referralMeta, canalEv);
+      const bloqueFiltroRelevanciaMeta = construirBloqueFiltroRelevanciaFloralParaAria(negocio);
       const reglaLinksMeta = yaCompartioLinkTiendaMeta
         ? `[REGLA DE ENLACES: NO incluyas URLs individuales por producto y NO repitas el link de la tienda (ya fue compartido una vez en este chat).]`
         : `[REGLA DE ENLACES: NO incluyas URL individual por cada producto. Luego de mostrar opciones (solo por ÚNICA VEZ en este chat), comparte al final el link de la tienda con filtros de búsqueda útiles: ${dominioMetaPublico}/?buscar={palabras_clave_con_mas} (ej. ?buscar=girasoles+aniversario, ?buscar=rosas+rojas, ?buscar=condolencias).]`;
       const promptCompleto =
-        `${encabezadoUsuario}${bloqueSaludoMeta}${bloqueReferralMeta}\n${textoCliente}\n\n` +
+        `${encabezadoUsuario}${bloqueFiltroRelevanciaMeta}${bloqueSaludoMeta}${bloqueReferralMeta}\n${textoCliente}\n\n` +
         `${reglaLinksMeta}` +
         bloqueInmediata +
         bloqueCotizacionGps;
@@ -6176,6 +6448,61 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
           p_imagen_url: imagenUrlCliente,
         }
       );
+
+      if (resAria?.ok && resAria?.alertaAtencionHumana) {
+        const motivoMetaSql = String(
+          resAria.motivoAlerta ||
+            `Contenido no claro o ajeno a la venta de flores en ${etiquetaCanal} — requiere revisión humana.`
+        );
+        const tipoAlertaMetaSql: DatosVentaConversacion["alertaAtencionHumanaTipo"] =
+          resAria.tipoAlerta === "CONTENIDO_NO_RELACIONADO"
+            ? "CONTENIDO_NO_RELACIONADO"
+            : resAria.tipoAlerta === "AUDIO_NO_CLARO"
+              ? "AUDIO_NO_CLARO"
+              : "ESCALADO_IA";
+        const iconoAlertaMetaSql =
+          tipoAlertaMetaSql === "CONTENIDO_NO_RELACIONADO"
+            ? "🚫"
+            : tipoAlertaMetaSql === "AUDIO_NO_CLARO"
+              ? "🎙️"
+              : "⚠️";
+        const parcialAlertaMeta: Partial<DatosVentaConversacion> = {
+          ...(datosUbicacionParcialMeta ?? {}),
+          alertaAtencionHumana: true,
+          alertaAtencionHumanaTipo: tipoAlertaMetaSql,
+          alertaAtencionHumanaMotivo: motivoMetaSql,
+          alertaAtencionHumanaRevisada: false,
+        };
+        await emitirBroadcastServidorOmnicanal(supabase, negocio, "actividad_chat_web", {
+          eventoId: `alerta-meta-aria-${Date.now()}`,
+          claveHilo: String(resAria.claveHilo || claveHilo),
+          conversacionId: String(resAria.conversacionId || conversacionId),
+          canal: canalEv,
+          fase: "NOTA_INTERNA",
+          contenido: `${iconoAlertaMetaSql} ${motivoMetaSql}`,
+          autorNombre: "Alerta Atención Humana",
+          remitenteNombre,
+          remitenteTelefono: null,
+          estadoAtencion:
+            (resAria.estadoAtencion as EstadoAtencionOmnicanal) || "ESCALADO_HUMANO",
+          datosVentaParcial: parcialAlertaMeta,
+          creadoEn: new Date().toISOString(),
+        });
+        await despacharPushYCampanaStaffOmnicanal({
+          supabase,
+          negocio,
+          tokenWebhook,
+          soloVentas: true,
+          titulo: `${iconoAlertaMetaSql} Revisar chat · ${remitenteNombre} (${etiquetaCanal})`,
+          cuerpoPlano: motivoMetaSql,
+          contenidoHtml: `<p><strong>Atención humana requerida (${etiquetaCanal}, sin respuesta IA):</strong> ${motivoMetaSql}</p>`,
+          tag: `${canalEv}-hum-${conversacionId}`,
+          claveRefBase: `alerta-hum-${canalEv}-${mensajeId || Date.now()}`,
+          resolverUrlPorRol: () =>
+            `/panel/conversaciones?chat=${encodeURIComponent(conversacionId)}`,
+        });
+        continue;
+      }
 
       if (resAria?.ok && !resAria?.silenciado && resAria?.respuestaAria) {
         const eventoBot: EventoBroadcastChatWeb = {
@@ -9297,6 +9624,144 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
       ok: false,
       error: err instanceof Error ? err.message : "Error validando pago por transferencia.",
     };
+  }
+}
+
+export async function obtenerEstadisticasRespuestasYClicsAction(
+  negocio: string,
+  dias?: number | null
+): Promise<{ ok: true; estadisticas: EstadisticasRespuestasYClicsOmnicanal } | { ok: false; error: string }> {
+  try {
+    const neg = normalizarNegocioComercio(negocio);
+    const { crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const esquemaComercio = supabase.schema("comun_comercio") as any;
+
+    const { data, error } = await esquemaComercio.rpc(
+      "com_fn_omnicanal_estadisticas_respuestas_y_clics",
+      {
+        p_negocio: neg,
+        p_dias: typeof dias === "number" && Number.isFinite(dias) ? Math.max(0, Math.round(dias)) : null,
+      }
+    );
+
+    if (error || !data?.ok) {
+      return {
+        ok: false,
+        error: error?.message || data?.error || "No se pudieron obtener las estadísticas de clics.",
+      };
+    }
+
+    return {
+      ok: true,
+      estadisticas: {
+        totales: {
+          usosTotales: Number(data.totales?.usosTotales) || 0,
+          enlacesEnviados: Number(data.totales?.enlacesEnviados) || 0,
+          clicsReales: Number(data.totales?.clicsReales) || 0,
+          enlacesConClic: Number(data.totales?.enlacesConClic) || 0,
+          ctrPorcentaje: Number(data.totales?.ctrPorcentaje) || 0,
+        },
+        topRespuestas: Array.isArray(data.topRespuestas) ? data.topRespuestas : [],
+        ultimosClics: Array.isArray(data.ultimosClics) ? data.ultimosClics : [],
+      },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Error consultando estadísticas de clics.",
+    };
+  }
+}
+
+export async function registrarClicEnlaceRastreablePublicoAction(entrada: {
+  codigo: string;
+  userAgent?: string | null;
+  referer?: string | null;
+  emitirBroadcast?: boolean;
+}): Promise<{
+  ok: boolean;
+  urlDestino?: string;
+  negocio?: string;
+  conversacionId?: string | null;
+  claveHilo?: string | null;
+  remitenteNombre?: string | null;
+  mensajeNota?: MensajeOmnicanal | null;
+}> {
+  try {
+    const cod = String(entrada.codigo || "").trim().toLowerCase();
+    if (!/^[a-z0-9]{6,24}$/.test(cod)) {
+      return { ok: false };
+    }
+
+    const { crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase: any = await crearClienteServidor();
+    const esquemaComercio = supabase.schema("comun_comercio") as any;
+    const esBot = esUserAgentBotPreview(entrada.userAgent);
+
+    const { data, error } = await esquemaComercio.rpc("com_fn_omnicanal_registrar_clic_enlace", {
+      p_codigo: cod,
+      p_es_bot: esBot,
+      p_user_agent: entrada.userAgent ? String(entrada.userAgent).slice(0, 400) : null,
+      p_referer: entrada.referer ? String(entrada.referer).slice(0, 400) : null,
+    });
+
+    if (error || !data?.ok || !data?.urlDestino) {
+      return { ok: false };
+    }
+
+    const res = {
+      ok: true,
+      urlDestino: String(data.urlDestino),
+      negocio: data.negocio ? String(data.negocio) : "tinkay",
+      conversacionId: data.conversacionId ? String(data.conversacionId) : null,
+      claveHilo: data.claveHilo ? String(data.claveHilo) : null,
+      remitenteNombre: data.remitenteNombre ? String(data.remitenteNombre) : null,
+      mensajeNota: (data.mensajeNota as MensajeOmnicanal) ?? null,
+    };
+
+    if (entrada.emitirBroadcast && res.mensajeNota && res.conversacionId) {
+      await emitirBroadcastNotaClicEnlace(res);
+    }
+
+    return res;
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function emitirBroadcastNotaClicEnlace(datos: {
+  negocio?: string;
+  conversacionId?: string | null;
+  claveHilo?: string | null;
+  remitenteNombre?: string | null;
+  mensajeNota?: MensajeOmnicanal | null;
+}): Promise<void> {
+  if (!datos.mensajeNota || !datos.conversacionId) return;
+  try {
+    const { crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    await emitirBroadcastServidorOmnicanal(
+      supabase,
+      normalizarNegocioComercio(datos.negocio || "tinkay"),
+      "actividad_chat_web",
+      {
+        eventoId: String(datos.mensajeNota.id),
+        claveHilo: datos.claveHilo || "",
+        conversacionId: datos.conversacionId,
+        canal: "whatsapp",
+        fase: "NOTA_INTERNA",
+        contenido: datos.mensajeNota.contenido,
+        autorNombre: datos.mensajeNota.autorNombre || "Enlace",
+        remitenteNombre: datos.remitenteNombre || "Cliente",
+        estadoAtencion: "EN_ATENCION_ASESORA",
+        detalleMensaje: datos.mensajeNota.detalle ?? {},
+        creadoEn: datos.mensajeNota.creadoEn || new Date().toISOString(),
+      },
+      false
+    );
+  } catch {
+    // Silencioso para no afectar la redirección pública
   }
 }
 

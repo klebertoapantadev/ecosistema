@@ -1,19 +1,22 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   BarChart3,
   Bot,
   CheckCircle2,
   Clock,
+  ExternalLink,
   Inbox,
   MessageSquare,
+  MousePointerClick,
   ShoppingBag,
   UserCheck,
   Users,
   Zap,
 } from "lucide-react";
+import { obtenerEstadisticasRespuestasYClicsAction } from "../acciones-omnicanal";
 import {
   etiquetaCanalMensajeria,
   evaluarRequiereAtencionHumanaConversacion,
@@ -21,6 +24,7 @@ import {
   type CanalOmnicanal,
   type ContactoUnificadoOmnicanal,
   type ConversacionOmnicanal,
+  type EstadisticasRespuestasYClicsOmnicanal,
   type MetricasOmnicanal,
   type MiembroEquipoOmnicanal,
 } from "../omnicanal";
@@ -29,6 +33,7 @@ import type { PedidoTiendaRegistrado } from "../acciones-logistica";
 type PeriodoUsoChats = "hoy" | "7d" | "30d" | "todo";
 
 export interface PropsPanelEstadisticasUsoChats {
+  negocio?: string;
   conversaciones: ConversacionOmnicanal[];
   pedidosWeb: Array<PedidoTiendaRegistrado & { esUsuarioRegistrado?: boolean }>;
   usuariosYClientes: ContactoUnificadoOmnicanal[];
@@ -36,6 +41,7 @@ export interface PropsPanelEstadisticasUsoChats {
   totalRespuestasRapidas: number;
   metricasGlobales: MetricasOmnicanal;
   onIrAVista?: (vista: "inbox" | "respuestas_rapidas" | "simulador_ia" | "usuarios") => void;
+  onAbrirConversacion?: (conversacionId: string) => void;
 }
 
 function obtenerYmdEcuador(fecha: Date): string {
@@ -59,6 +65,7 @@ const COLOR_CANAL: Record<CanalOmnicanal, { bg: string; borde: string; texto: st
 };
 
 export function PanelEstadisticasUsoChats({
+  negocio,
   conversaciones,
   pedidosWeb,
   usuariosYClientes,
@@ -66,8 +73,31 @@ export function PanelEstadisticasUsoChats({
   totalRespuestasRapidas,
   metricasGlobales,
   onIrAVista,
+  onAbrirConversacion,
 }: PropsPanelEstadisticasUsoChats) {
   const [periodo, setPeriodo] = useState<PeriodoUsoChats>("todo");
+  const [statsClics, setStatsClics] = useState<EstadisticasRespuestasYClicsOmnicanal | null>(null);
+  const [cargandoClics, setCargandoClics] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!negocio) return;
+    let cancelado = false;
+    const dias =
+      periodo === "hoy" ? 0 : periodo === "7d" ? 7 : periodo === "30d" ? 30 : null;
+    setCargandoClics(true);
+    void obtenerEstadisticasRespuestasYClicsAction(negocio, dias)
+      .then((res) => {
+        if (!cancelado && res.ok) {
+          setStatsClics(res.estadisticas);
+        }
+      })
+      .finally(() => {
+        if (!cancelado) setCargandoClics(false);
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, [negocio, periodo]);
 
   const stats = useMemo(() => {
     const umbralMs =
@@ -897,6 +927,258 @@ export function PanelEstadisticasUsoChats({
           </div>
         </div>
       </div>
+
+      {/* Respuestas Rápidas, Botones CTA URL y Tracking de Clics */}
+      {negocio && (
+        <div style={cardStyle}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "10px",
+              flexWrap: "wrap",
+            }}
+          >
+            <div>
+              <h3
+                style={{
+                  margin: 0,
+                  fontSize: "0.95rem",
+                  fontWeight: 700,
+                  color: "#1F1C19",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                }}
+              >
+                <MousePointerClick size={16} color="#2F4737" />
+                Respuestas Rápidas, Botones URL y Clics (CTR)
+              </h3>
+              <p style={{ margin: "2px 0 0", fontSize: "0.75rem", color: "#6E6861" }}>
+                Uso real de plantillas `/atajo`, botones de enlace enviados por WhatsApp y clics humanos (sin bots).
+              </p>
+            </div>
+            {cargandoClics && (
+              <span style={{ fontSize: "0.72rem", color: "#847D74" }}>Actualizando…</span>
+            )}
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))",
+              gap: "10px",
+            }}
+          >
+            {[
+              {
+                label: "Respuestas enviadas",
+                valor: statsClics?.totales.usosTotales ?? 0,
+                sub: `${totalRespuestasRapidas} plantillas activas`,
+                fondo: "#F8F7F4",
+                borde: "#E6E2DA",
+              },
+              {
+                label: "Botones URL enviados",
+                valor: statsClics?.totales.enlacesEnviados ?? 0,
+                sub: "Enlaces rastreables /r/",
+                fondo: "#F4FAF6",
+                borde: "#C6DEC9",
+              },
+              {
+                label: "Clics reales",
+                valor: statsClics?.totales.clicsReales ?? 0,
+                sub: `${statsClics?.totales.enlacesConClic ?? 0} botones únicos abiertos`,
+                fondo: "#EFF6FF",
+                borde: "#BFDBFE",
+              },
+              {
+                label: "Tasa de clic (CTR)",
+                valor: `${(statsClics?.totales.ctrPorcentaje ?? 0).toFixed(1)}%`,
+                sub: "Sobre botones enviados",
+                fondo: "#FFFBEB",
+                borde: "#FDE68A",
+              },
+            ].map((k) => (
+              <div
+                key={k.label}
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "12px",
+                  background: k.fondo,
+                  border: `1px solid ${k.borde}`,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "2px",
+                }}
+              >
+                <span style={{ fontSize: "0.71rem", color: "#57524C", fontWeight: 600 }}>
+                  {k.label}
+                </span>
+                <strong style={{ fontSize: "1.2rem", color: "#1F1C19", lineHeight: 1.2 }}>
+                  {k.valor}
+                </strong>
+                <span style={{ fontSize: "0.68rem", color: "#6E6861" }}>{k.sub}</span>
+              </div>
+            ))}
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))",
+              gap: "12px",
+            }}
+          >
+            {/* Top respuestas / álbumes */}
+            <div
+              style={{
+                border: "1px solid #ECE7DF",
+                borderRadius: "12px",
+                padding: "12px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+              }}
+            >
+              <strong style={{ fontSize: "0.82rem", color: "#1F1C19" }}>
+                🏆 Top Respuestas y Álbumes Más Usados / Abiertos
+              </strong>
+              {!statsClics || statsClics.topRespuestas.length === 0 ? (
+                <div style={{ fontSize: "0.76rem", color: "#847D74", padding: "8px 0" }}>
+                  Aún no hay envíos ni clics registrados en el período seleccionado.
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: "6px", maxHeight: "290px", overflowY: "auto" }}>
+                  {statsClics.topRespuestas.slice(0, 15).map((item) => (
+                    <div
+                      key={item.id}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "8px",
+                        padding: "7px 9px",
+                        borderRadius: "9px",
+                        background: "#FAF9F6",
+                        border: "1px solid #EDE9E0",
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "#1F1C19", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          <code style={{ color: "#2F4737" }}>{item.atajo}</code> · {item.titulo}
+                        </div>
+                        <div style={{ fontSize: "0.68rem", color: "#6E6861" }}>
+                          {item.categoria}
+                          {item.botonTexto ? ` · ↗ ${item.botonTexto}` : ""}
+                        </div>
+                      </div>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexShrink: 0, fontSize: "0.71rem" }}>
+                        <span style={{ padding: "2px 6px", borderRadius: "999px", background: "#F3F4F6", color: "#374151", fontWeight: 700 }}>
+                          {item.usos} usos
+                        </span>
+                        {item.botonesEnviados > 0 && (
+                          <span style={{ padding: "2px 6px", borderRadius: "999px", background: "#EFF6FF", color: "#1D4ED8", fontWeight: 700 }}>
+                            {item.clics} clics · {item.ctrPorcentaje}%
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Últimos clics de clientes */}
+            <div
+              style={{
+                border: "1px solid #ECE7DF",
+                borderRadius: "12px",
+                padding: "12px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+              }}
+            >
+              <strong style={{ fontSize: "0.82rem", color: "#1F1C19" }}>
+                🔗 Últimos Clics de Clientes en Enlaces
+              </strong>
+              {!statsClics || statsClics.ultimosClics.length === 0 ? (
+                <div style={{ fontSize: "0.76rem", color: "#847D74", padding: "8px 0" }}>
+                  Cuando un cliente toque un botón como «Ver ejemplos», aparecerá aquí al instante.
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: "6px", maxHeight: "290px", overflowY: "auto" }}>
+                  {statsClics.ultimosClics.slice(0, 15).map((clic) => (
+                    <div
+                      key={clic.id}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "8px",
+                        padding: "7px 9px",
+                        borderRadius: "9px",
+                        background: "#F8FAFC",
+                        border: "1px solid #E2E8F0",
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontSize: "0.77rem", fontWeight: 700, color: "#1F1C19", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {clic.clienteNombre} · <span style={{ color: "#1D4ED8" }}>{clic.titulo}</span>
+                        </div>
+                        <div style={{ fontSize: "0.68rem", color: "#64748B", display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                          <span>
+                            {new Date(clic.creadoEn).toLocaleString("es-EC", {
+                              timeZone: "America/Guayaquil",
+                              month: "short",
+                              day: "2-digit",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </span>
+                          <span>·</span>
+                          <a
+                            href={clic.urlDestino}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: "#475569", display: "inline-flex", alignItems: "center", gap: "2px", textDecoration: "underline" }}
+                          >
+                            <span>{clic.botonTexto}</span>
+                            <ExternalLink size={10} />
+                          </a>
+                        </div>
+                      </div>
+                      {clic.conversacionId && onAbrirConversacion && (
+                        <button
+                          type="button"
+                          onClick={() => onAbrirConversacion(clic.conversacionId!)}
+                          title="Abrir conversación del cliente"
+                          aria-label="Ver chat"
+                          style={{
+                            padding: "4px 9px",
+                            borderRadius: "7px",
+                            border: "1px solid #BFDBFE",
+                            background: "#EFF6FF",
+                            color: "#1D4ED8",
+                            fontSize: "0.71rem",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                            flexShrink: 0,
+                          }}
+                        >
+                          Ver chat
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Accesos rápidos a las demás opciones de Chat Ventas */}
       {onIrAVista && (

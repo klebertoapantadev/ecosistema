@@ -35,6 +35,47 @@ export interface EtiquetaOmnicanal {
   orden: number;
 }
 
+export interface BotonUrlMensajeOmnicanal {
+  texto: string;
+  urlDestino: string;
+  urlRastreable?: string | null;
+  codigo?: string | null;
+  enlaceId?: string | null;
+  titulo?: string | null;
+}
+
+export interface EstadisticasRespuestasYClicsOmnicanal {
+  totales: {
+    usosTotales: number;
+    enlacesEnviados: number;
+    clicsReales: number;
+    enlacesConClic: number;
+    ctrPorcentaje: number;
+  };
+  topRespuestas: Array<{
+    id: string;
+    atajo: string;
+    titulo: string;
+    categoria: string;
+    botonTexto?: string | null;
+    botonUrl?: string | null;
+    usos: number;
+    botonesEnviados: number;
+    clics: number;
+    ctrPorcentaje: number;
+  }>;
+  ultimosClics: Array<{
+    id: string;
+    enlaceId: string;
+    conversacionId?: string | null;
+    clienteNombre: string;
+    titulo: string;
+    botonTexto: string;
+    urlDestino: string;
+    creadoEn: string;
+  }>;
+}
+
 export interface RespuestaRapidaOmnicanal {
   id: string;
   atajo: string;
@@ -42,6 +83,9 @@ export interface RespuestaRapidaOmnicanal {
   categoria: string;
   contenido: string;
   usoConteo: number;
+  botonTexto?: string | null;
+  botonUrl?: string | null;
+  clicsConteo?: number;
 }
 
 export interface MiembroEquipoOmnicanal {
@@ -97,6 +141,7 @@ export interface DatosVentaConversacion {
     | "ESCALADO_IA"
     | "AUDIO_NO_CLARO"
     | "IMAGEN_NO_RECONOCIDA"
+    | "CONTENIDO_NO_RELACIONADO"
     | "VALIDAR_COMPROBANTE_PAGO"
     | "PAGO_SIN_RESPUESTA_5MIN"
     | null;
@@ -1205,11 +1250,13 @@ export function evaluarRequiereAtencionHumanaConversacion(
                 ? "🎙️ Audio"
                 : tipo === "IMAGEN_NO_RECONOCIDA"
                   ? "🖼️ Foto sin ID"
-                  : tipo === "VALIDAR_COMPROBANTE_PAGO"
-                    ? "🧾 Validar pago"
-                    : tipo === "PAGO_SIN_RESPUESTA_5MIN"
-                      ? "⏱️ Pago 5m"
-                      : "⚠️ Humano";
+                  : tipo === "CONTENIDO_NO_RELACIONADO"
+                    ? "🚫 No relacionado"
+                    : tipo === "VALIDAR_COMPROBANTE_PAGO"
+                      ? "🧾 Validar pago"
+                      : tipo === "PAGO_SIN_RESPUESTA_5MIN"
+                        ? "⏱️ Pago 5m"
+                        : "⚠️ Humano";
     return {
       requiere: true,
       etiquetaCorta,
@@ -1504,6 +1551,104 @@ export function detectarIntencionExplicitaChat(
   if (PATRON_VENTA_EVENTOS.test(raw)) return "EVENTOS";
   if (PATRON_VENTA_FLORISTERIA_EXPLICITA.test(raw)) return "FLORISTERIA_OCASIONES";
   return null;
+}
+
+/**
+ * Filtro determinístico rápido para detectar publicidad, spam, promociones externas,
+ * estafas/casino/cripto o mensajes claramente ajenos a la venta de flores.
+ * Cuando devuelve `esNoRelacionado = true`, el webhook NO debe responder automáticamente
+ * al remitente: silencia a ARIA y genera una alerta de atención humana.
+ */
+export function detectarContenidoSpamONoRelacionadoChat(
+  texto: string | null | undefined
+): { esNoRelacionado: boolean; motivo: string | null } {
+  const raw = String(texto || "").trim();
+  if (!raw) return { esNoRelacionado: false, motivo: null };
+
+  // Nunca marcar como spam si contiene intención comercial floral, de eventos, entregas o pagos
+  if (
+    PATRON_VENTA_CONDOLENCIAS.test(raw) ||
+    PATRON_VENTA_EVENTOS.test(raw) ||
+    PATRON_VENTA_FLORISTERIA_EXPLICITA.test(raw) ||
+    /\b(?:tinkay|florister[ií]a|arreglo|flores|pedido|cat[aá]logo|env[ií]o|domicilio|entrega|precio|cu[aá]nto\s+cuesta|ubicaci[oó]n|horario|transferencia|comprobante|factura|dedicatoria|tarjeta)\b/i.test(
+      raw
+    )
+  ) {
+    return { esNoRelacionado: false, motivo: null };
+  }
+
+  const norm = raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (
+    /\b(?:ur\s+promo\s+code|promo\s+code|welcome\s+bonus|free\s+spins?|casino|apuestas?\s+deportivas?|betting|jackpot|crypto|criptomoneda|bitcoin|usdt|binance|forex|trading|gana\s+dinero|ingresos?\s+pasivos?|trabajo\s+remoto\s+desde\s+casa|bono\s+de\s+bienvenida|reclama\s+tu\s+premio|felicidades\s+has\s+ganado)\b/.test(
+      norm
+    )
+  ) {
+    return {
+      esNoRelacionado: true,
+      motivo: "Mensaje detectado como publicidad/promoción o spam ajeno a la floristería.",
+    };
+  }
+
+  if (
+    /\b(?:comprar\s+seguidores|buy\s+followers|aumenta\s+tus\s+seguidores|crece\s+tu\s+cuenta|agencia\s+de\s+marketing|diseno\s+web\s+barato|posicionamiento\s+seo|prestamo\s+inmediato|credito\s+sin\s+buro|ofrecemos\s+servicios?\s+de\s+(?:marketing|publicidad|pauta|community\s+manager|diseno\s+grafico|redes\s+sociales)|colaboracion\s+pagada|promocion\s+en\s+nuestra\s+pagina|somos\s+una\s+agencia)\b/.test(
+      norm
+    )
+  ) {
+    return {
+      esNoRelacionado: true,
+      motivo: "Publicidad u oferta comercial externa no relacionada con la compra de flores.",
+    };
+  }
+
+  // Enlace externo ajeno a Google Maps / Waze / Tinkay acompañado de lenguaje promocional
+  const tieneUrlExternaNoMapa =
+    /https?:\/\/(?!.*(?:tinkay\.net|tinkay-web\.vercel\.app|maps\.app\.goo\.gl|goo\.gl\/maps|google\.[a-z.]+\/maps|maps\.google|waze\.com|photos\.app\.goo\.gl))/i.test(
+      raw
+    );
+  if (
+    tieneUrlExternaNoMapa &&
+    /\b(?:promo|codigo|bono|gana|sorteo|gratis|oferta|descuento|click|registrate|ingresa|participa|telegram|t\.me|inversion|seguidores|suscribete)\b/.test(
+      norm
+    )
+  ) {
+    return {
+      esNoRelacionado: true,
+      motivo: "Enlace promocional externo ajeno a la venta de flores.",
+    };
+  }
+
+  return { esNoRelacionado: false, motivo: null };
+}
+
+/**
+ * Bloque de instrucciones inyectado a ARIA en WhatsApp, Facebook Messenger e Instagram
+ * para evaluar texto, imágenes (visión) y transcripciones de audio: si es publicidad,
+ * spam, no claro o ajeno a la venta de flores, ARIA NO responde al cliente y emite
+ * `[SIN_RESPUESTA_HUMANO: <motivo>]` para alertar internamente a un humano.
+ */
+export function construirBloqueFiltroRelevanciaFloralParaAria(
+  negocio: string = "tinkay"
+): string {
+  const nombreTienda =
+    negocio === "margaritas" ? "Margaritas Floristería" : "Tinkay Floristería";
+  return (
+    `\n[FILTRO ESTRICTO DE RELEVANCIA, PUBLICIDAD Y CONTENIDO NO CLARO (OBLIGATORIO):\n` +
+    `Antes de responder, analiza el texto, la imagen adjunta (si existe) y/o la transcripción de audio.\n` +
+    `Si el contenido:\n` +
+    `1) Es publicidad, spam, código promocional, casino/apuestas, cripto/inversiones, préstamos, oferta de agencia/proveedor, cadena o enlace ajeno a la tienda, O\n` +
+    `2) NO tiene relación con la venta de flores, arreglos florales, condolencias, eventos, entregas o atención al cliente de ${nombreTienda} (ej. memes, reenvíos accidentales, capturas sin relación), O\n` +
+    `3) La imagen, mensaje o audio NO es claro y no permite entender qué busca el cliente en la floristería (y NO es un saludo simple, ni una foto de arreglo floral, ni un comprobante de pago/transferencia, ni un dato de entrega/tarjeta):\n` +
+    `PROHIBIDO responder al cliente, PROHIBIDO saludar y PROHIBIDO ofrecer catálogo.\n` +
+    `Devuelve ÚNICAMENTE esta etiqueta exacta en una sola línea (sin texto adicional):\n` +
+    `[SIN_RESPUESTA_HUMANO: <motivo breve de máximo 12 palabras, ej. "Imagen promocional/publicidad ajena a la floristería">]\n` +
+    `Excepciones donde SÍ respondes normalmente: saludos cordiales ("Hola", "Buenas tardes"), consultas de flores/arreglos/condolencias/eventos/horarios/ubicación/precios, fotos de arreglos florales o comprobantes de pago.]`
+  );
 }
 
 /**
@@ -4503,4 +4648,44 @@ export function filtrarRespuestasRapidasOmnicanal<
     );
     return tokens.every((tk) => base.includes(tk));
   });
+}
+
+/**
+ * Extrae el marcador `[BOTON_URL: Texto | https://...]` del cuerpo del mensaje
+ * aplicando el límite oficial de 20 caracteres en botones interactivos de WhatsApp.
+ */
+export function extraerBotonUrlMensaje(texto: string): {
+  textoLimpio: string;
+  botonUrl: { texto: string; url: string } | null;
+} {
+  const raw = String(texto || "");
+  const match = raw.match(/\[\s*BOTON_URL\s*:\s*([^|\]]+?)\s*\|\s*(https?:\/\/[^\]]+?)\s*\]/i);
+  if (!match) {
+    return { textoLimpio: raw.trim(), botonUrl: null };
+  }
+  const etiqueta = (match[1] || "").trim().slice(0, 20) || "Ver enlace";
+  const url = (match[2] || "").trim();
+  const limpio = raw
+    .replace(/\[\s*BOTON_URL\s*:\s*[^|\]]+\|\s*https?:\/\/[^\]]+\]/gi, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  if (!/^https?:\/\//i.test(url)) {
+    return { textoLimpio: limpio, botonUrl: null };
+  }
+  return {
+    textoLimpio: limpio,
+    botonUrl: { texto: etiqueta, url },
+  };
+}
+
+/**
+ * Identifica bots automáticos de vista previa de enlaces (WhatsApp, Meta, Telegram, curl, etc.)
+ * para no inflar las métricas de clics humanos en `/r/[codigo]`.
+ */
+export function esUserAgentBotPreview(userAgent?: string | null): boolean {
+  const ua = (userAgent || "").trim();
+  if (!ua) return true;
+  return /(WhatsApp|facebookexternalhit|Facebot|Twitterbot|Slackbot|TelegramBot|Discordbot|LinkedInBot|Googlebot|bingbot|Applebot|curl|wget|python-requests|Go-http-client|headless|preview|crawler|spider|\bbot\b)/i.test(
+    ua
+  );
 }

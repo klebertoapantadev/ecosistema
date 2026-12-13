@@ -14,6 +14,7 @@ import {
   clasificarTipoVentaOmnicanal,
   clienteSolicitaCambiarOCancelarArreglo,
   clienteSolicitaMasOpcionesCatalogo,
+  construirBloqueFiltroRelevanciaFloralParaAria,
   construirBloqueReglasTipoVentaParaAria,
   construirFraseCatalogoWebVariada,
   construirHrefRetornoChatCliente,
@@ -26,6 +27,7 @@ import {
   construirResumenEstadoChatParaReanudacion,
   construirSaludoInicialSinIntencionEcuador,
   describirCalificacionCliente,
+  detectarContenidoSpamONoRelacionadoChat,
   detectarIntencionExplicitaChat,
   detectarPagoYaSolicitadoEnChat,
   filtrarRespuestasRapidasOmnicanal,
@@ -38,8 +40,10 @@ import {
   emparejarComprasConConversacion,
   esRespuestaBotDuplicada,
   esSaludoSimpleSinIntencion,
+  esUserAgentBotPreview,
   etiquetaCanalMensajeria,
   evaluarAlertaDistanciaEntregaKm,
+  extraerBotonUrlMensaje,
   evaluarAutoRespuestaComentarioMeta,
   evaluarDisponibilidadEntregaHoyEcuador,
   evaluarRequiereAtencionHumanaConversacion,
@@ -1666,5 +1670,97 @@ describe("filtrarRespuestasRapidasOmnicanal", () => {
     expect(filtrarRespuestasRapidasOmnicanal(muestras, "", "albumes").length).toBe(3);
     expect(filtrarRespuestasRapidasOmnicanal(muestras, "ayuda", "Álbumes")).toEqual([]);
     expect(filtrarRespuestasRapidasOmnicanal(muestras, "", "TODAS").length).toBe(4);
+  });
+});
+
+describe("extraerBotonUrlMensaje y esUserAgentBotPreview", () => {
+  it("extrae botón CTA URL, respeta límite de 20 caracteres y limpia el texto", () => {
+    const res = extraerBotonUrlMensaje(
+      "Le comparto ejemplos 👇\n[BOTON_URL: Ver todos los ejemplos ahora | https://photos.app.goo.gl/abc123]"
+    );
+    expect(res.textoLimpio).toBe("Le comparto ejemplos 👇");
+    expect(res.botonUrl).toEqual({
+      texto: "Ver todos los ejempl",
+      url: "https://photos.app.goo.gl/abc123",
+    });
+
+    const sinBoton = extraerBotonUrlMensaje("Mensaje normal sin enlace");
+    expect(sinBoton.textoLimpio).toBe("Mensaje normal sin enlace");
+    expect(sinBoton.botonUrl).toBeNull();
+
+    const invalido = extraerBotonUrlMensaje("Hola [BOTON_URL: Ver | ftp://invalido]");
+    expect(invalido.botonUrl).toBeNull();
+  });
+
+  it("distingue bots de previsualización frente a navegadores móviles reales", () => {
+    expect(esUserAgentBotPreview("WhatsApp/2.23.20.0 A")).toBe(true);
+    expect(esUserAgentBotPreview("facebookexternalhit/1.1")).toBe(true);
+    expect(esUserAgentBotPreview("curl/8.4.0")).toBe(true);
+    expect(esUserAgentBotPreview("")).toBe(true);
+    expect(
+      esUserAgentBotPreview(
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/128.0.0.0 Mobile Safari/537.36"
+      )
+    ).toBe(false);
+    expect(
+      esUserAgentBotPreview(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1"
+      )
+    ).toBe(false);
+  });
+});
+
+describe("filtro anti-spam / contenido no relacionado con venta de flores", () => {
+  it("detecta publicidad, códigos promocionales, casino/cripto y ofertas de agencias", () => {
+    expect(
+      detectarContenidoSpamONoRelacionadoChat("UR PROMO CODE WELCOME BONUS $3400.00").esNoRelacionado
+    ).toBe(true);
+    expect(
+      detectarContenidoSpamONoRelacionadoChat(
+        "Hola, somos una agencia de marketing y ofrecemos servicios de redes sociales"
+      ).esNoRelacionado
+    ).toBe(true);
+    expect(
+      detectarContenidoSpamONoRelacionadoChat(
+        "Reclama tu bono gratis en https://promo-externa.example/gana"
+      ).esNoRelacionado
+    ).toBe(true);
+  });
+
+  it("nunca bloquea saludos, consultas florales, condolencias, eventos ni links de ubicación", () => {
+    expect(detectarContenidoSpamONoRelacionadoChat("Hola, buenas tardes").esNoRelacionado).toBe(false);
+    expect(
+      detectarContenidoSpamONoRelacionadoChat("Busco un ramo de girasoles para aniversario").esNoRelacionado
+    ).toBe(false);
+    expect(
+      detectarContenidoSpamONoRelacionadoChat("Necesito una corona para funeral en Monteolivo").esNoRelacionado
+    ).toBe(false);
+    expect(
+      detectarContenidoSpamONoRelacionadoChat("Aquí la ubicación https://maps.app.goo.gl/LoTFSCP7ecWjNJsS6")
+        .esNoRelacionado
+    ).toBe(false);
+    expect(
+      detectarContenidoSpamONoRelacionadoChat("Tienen alguna promoción en rosas rojas?").esNoRelacionado
+    ).toBe(false);
+  });
+
+  it("genera el bloque de relevancia para ARIA y el badge de atención humana CONTENIDO_NO_RELACIONADO", () => {
+    const bloque = construirBloqueFiltroRelevanciaFloralParaAria("tinkay");
+    expect(bloque).toContain("[SIN_RESPUESTA_HUMANO:");
+    expect(bloque).toContain("Tinkay Floristería");
+
+    const alerta = evaluarRequiereAtencionHumanaConversacion({
+      estadoAtencion: "ESCALADO_HUMANO",
+      motivoEscalamiento: "Imagen promocional ajena a la floristería",
+      datosVenta: {
+        alertaAtencionHumana: true,
+        alertaAtencionHumanaTipo: "CONTENIDO_NO_RELACIONADO",
+        alertaAtencionHumanaMotivo: "Imagen promocional ajena a la floristería",
+        alertaAtencionHumanaRevisada: false,
+      },
+    });
+    expect(alerta.requiere).toBe(true);
+    expect(alerta.etiquetaCorta).toBe("🚫 No relacionado");
+    expect(alerta.tipo).toBe("CONTENIDO_NO_RELACIONADO");
   });
 });
