@@ -70,4 +70,13 @@ export {
   generarTokenMcpAction,
   revocarTokenMcpAction,
 } from "./acciones-tokens-mcp";
+export { revisarOrtografiaTextoAction } from "./acciones-ortografia";
+export {
+  esTextoElegibleParaOrtografia,
+  filtrarSugerenciasOrtografia,
+  aplicarSugerenciaOrtografia,
+  aplicarTodasLasSugerenciasOrtografia,
+} from "./ortografia";
+export type { SugerenciaOrtografia } from "./ortografia";
+export { CorrectorOrtograficoPanel } from "./componentes/CorrectorOrtograficoPanel";
 

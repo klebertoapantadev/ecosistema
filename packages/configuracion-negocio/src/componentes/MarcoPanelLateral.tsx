@@ -15,6 +15,7 @@ import {
   Smartphone,
   X,
 } from "lucide-react";
+import { CorrectorOrtograficoPanel } from "./CorrectorOrtograficoPanel";
 
 interface EventoInstalacionNavegador extends Event {
   prompt(): Promise<void>;
@@ -242,6 +243,8 @@ export function MarcoPanelLateral({
       }}
     >
       <div
+        lang="es"
+        spellCheck={true}
         className={`panel-layout${plegadaEfectiva ? " panel-layout-plegado" : ""}${
           ocultarBarraMovilPorRuta ? " panel-layout-sin-barra-movil" : ""
         }`}
@@ -621,6 +624,8 @@ export function MarcoPanelLateral({
             </div>
           </div>
         )}
+
+        <CorrectorOrtograficoPanel />
       </div>
     </ContextoBarraLateral.Provider>
   );

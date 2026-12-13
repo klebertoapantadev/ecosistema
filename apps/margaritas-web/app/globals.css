@@ -8,6 +8,9 @@ body {
   min-height: 100vh;
   font-family: system-ui, -apple-system, sans-serif;
 }
+textarea {
+  font-family: inherit;
+}
 
 .placeholder {
   min-height: 100vh;

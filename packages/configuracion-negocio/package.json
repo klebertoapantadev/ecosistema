@@ -12,7 +12,9 @@
     "./acciones-smtp": "./src/acciones-smtp.ts",
     "./acciones-aria": "./src/acciones-aria.ts",
     "./acciones-marketing-meta": "./src/acciones-marketing-meta.ts",
-    "./acciones-tokens-mcp": "./src/acciones-tokens-mcp.ts"
+    "./acciones-tokens-mcp": "./src/acciones-tokens-mcp.ts",
+    "./acciones-ortografia": "./src/acciones-ortografia.ts",
+    "./ortografia": "./src/ortografia.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

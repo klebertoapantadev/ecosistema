@@ -67,6 +67,9 @@ textarea,
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
+textarea {
+  font-family: inherit;
+}
 
 h1, h2, h3, .fuente-display { font-family: var(--font-fraunces), Georgia, serif; }
 
