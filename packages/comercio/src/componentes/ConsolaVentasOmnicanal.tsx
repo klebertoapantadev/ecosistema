@@ -6090,73 +6090,6 @@ export function ConsolaVentasOmnicanal({
                               <span style={{ fontSize: "0.69rem", color: "var(--ct-847d74, #847D74)" }}>
                                 {formatearTiempoCorto(conv.ultimoMensajeEn)}
                               </span>
-                              {seleccionada &&
-                                puedeGestionarPrivacidadConversacion(convActivaEnGrupo) && (
-                                <button
-                                  type="button"
-                                  onClick={(ev) => {
-                                    ev.stopPropagation();
-                                    setMenuCabeceraAbierto((prev) =>
-                                      prev === "privacidad" ? null : "privacidad"
-                                    );
-                                  }}
-                                  title="Convertir este chat en Personal (oculto a otros usuarios) o gestionar privacidad"
-                                  aria-label={`Privacidad Personal de ${grupo.nombreMostrado}`}
-                                  style={{
-                                    width: "22px",
-                                    height: "22px",
-                                    borderRadius: "6px",
-                                    border:
-                                      convActivaEnGrupo.visibilidad === "SOLO_TITULAR" ||
-                                      convActivaEnGrupo.visibilidad === "SOLO_ADMIN"
-                                        ? "1px solid #6B21A8"
-                                        : "1px solid var(--cb-ddd6fe, #DDD6FE)",
-                                    background:
-                                      convActivaEnGrupo.visibilidad === "SOLO_TITULAR" ||
-                                      convActivaEnGrupo.visibilidad === "SOLO_ADMIN"
-                                        ? "#6B21A8"
-                                        : "var(--cf-faf5ff, #FAF5FF)",
-                                    color:
-                                      convActivaEnGrupo.visibilidad === "SOLO_TITULAR" ||
-                                      convActivaEnGrupo.visibilidad === "SOLO_ADMIN"
-                                        ? "#FFFFFF"
-                                        : "var(--ct-6b21a8, #6B21A8)",
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    justifyContent: "center",
-                                    cursor: "pointer",
-                                    padding: 0,
-                                  }}
-                                >
-                                  <Lock size={11} />
-                                </button>
-                              )}
-                              {esAdminAplicacion && seleccionada && (
-                                <button
-                                  type="button"
-                                  onClick={(ev) => {
-                                    ev.stopPropagation();
-                                    setConversacionAEliminar(convActivaEnGrupo);
-                                  }}
-                                  title={`Eliminar conversación activa (${nombreLegibleCanal(convActivaEnGrupo.canal)}) de ${grupo.nombreMostrado}`}
-                                  aria-label={`Eliminar chat de ${grupo.nombreMostrado}`}
-                                  style={{
-                                    width: "22px",
-                                    height: "22px",
-                                    borderRadius: "6px",
-                                    border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-                                    background: "var(--cf-ffffff, #FFFFFF)",
-                                    color: "var(--ct-847d74, #847D74)",
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    justifyContent: "center",
-                                    cursor: "pointer",
-                                    padding: 0,
-                                  }}
-                                >
-                                  <Trash2 size={12} />
-                                </button>
-                              )}
                               {seleccionada && (
                                 <span
                                   aria-hidden="true"
@@ -7867,6 +7800,36 @@ export function ConsolaVentasOmnicanal({
                             );
                           })()}
 
+                        {/* 5b. ELIMINAR CHAT (solo Administrador, dentro de la cabecera del chat) */}
+                        {esAdminAplicacion && (
+                          <button
+                            type="button"
+                            onClick={() => setConversacionAEliminar(conversacionActiva)}
+                            title={`Eliminar este chat (${
+                              conversacionActiva.canal === "whatsapp" &&
+                              conversacionActiva.lineaWhatsappNombre
+                                ? `WhatsApp · ${conversacionActiva.lineaWhatsappNombre}`
+                                : nombreLegibleCanal(conversacionActiva.canal)
+                            })`}
+                            aria-label="Eliminar chat"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              width: "34px",
+                              height: "34px",
+                              borderRadius: "8px",
+                              border: "1px solid #FECACA",
+                              background: "#FEF2F2",
+                              color: "#991B1B",
+                              cursor: "pointer",
+                              padding: 0,
+                            }}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+
                         {/* 6. MOSTRAR / PLEGAR PANEL DERECHO */}
                         {modoLayoutInbox === "desktop" ? (
                           <button
@@ -7932,9 +7895,11 @@ export function ConsolaVentasOmnicanal({
                     <div
                       style={{
                         display: "grid",
-                        gridTemplateColumns: puedeGestionarPrivacidadConversacion(conversacionActiva)
-                          ? "repeat(6, minmax(0, 1fr))"
-                          : "repeat(5, minmax(0, 1fr))",
+                        gridTemplateColumns: `repeat(${
+                          5 +
+                          (puedeGestionarPrivacidadConversacion(conversacionActiva) ? 1 : 0) +
+                          (esAdminAplicacion ? 1 : 0)
+                        }, minmax(0, 1fr))`,
                         gap: "6px",
                         width: "100%",
                       }}
@@ -8188,6 +8153,34 @@ export function ConsolaVentasOmnicanal({
                           }}
                         >
                           <Lock size={16} />
+                        </button>
+                      )}
+
+                      {/* 7. Eliminar chat en móvil (solo Administrador) */}
+                      {esAdminAplicacion && (
+                        <button
+                          type="button"
+                          onClick={() => setConversacionAEliminar(conversacionActiva)}
+                          title={`Eliminar este chat (${
+                            conversacionActiva.canal === "whatsapp" &&
+                            conversacionActiva.lineaWhatsappNombre
+                              ? `WhatsApp · ${conversacionActiva.lineaWhatsappNombre}`
+                              : nombreLegibleCanal(conversacionActiva.canal)
+                          })`}
+                          aria-label="Eliminar chat"
+                          style={{
+                            height: "38px",
+                            borderRadius: "9px",
+                            border: "1px solid #FECACA",
+                            background: "#FEF2F2",
+                            color: "#991B1B",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            cursor: "pointer",
+                          }}
+                        >
+                          <Trash2 size={16} />
                         </button>
                       )}
                     </div>
@@ -8916,36 +8909,6 @@ export function ConsolaVentasOmnicanal({
                         );
                       });
                     })()}
-                    {esAdminAplicacion && (
-                      <button
-                        type="button"
-                        onClick={() => setConversacionAEliminar(conversacionActiva)}
-                        title={`Eliminar solo este chat (${
-                          conversacionActiva.canal === "whatsapp" &&
-                          conversacionActiva.lineaWhatsappNombre
-                            ? `WhatsApp · ${conversacionActiva.lineaWhatsappNombre}`
-                            : nombreLegibleCanal(conversacionActiva.canal)
-                        }) sin borrar los demás canales`}
-                        aria-label="Eliminar solo este canal"
-                        style={{
-                          marginLeft: "auto",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          width: "28px",
-                          height: "28px",
-                          borderRadius: "999px",
-                          border: "1px solid #FECACA",
-                          background: "#FEF2F2",
-                          color: "#991B1B",
-                          cursor: "pointer",
-                          flexShrink: 0,
-                          padding: 0,
-                        }}
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    )}
                   </div>
                 )}
 
