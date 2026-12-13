@@ -194,6 +194,12 @@ export function FormularioAria({
   const [metaIgHabilitado, setMetaIgHabilitado] = useState<boolean>(
     inicial?.metaIgHabilitado ?? false
   );
+  const [metaFbAutoIa, setMetaFbAutoIa] = useState<boolean>(
+    inicial?.metaFbAutoIa ?? (inicial?.metaModoManualDefecto === false)
+  );
+  const [metaIgAutoIa, setMetaIgAutoIa] = useState<boolean>(
+    inicial?.metaIgAutoIa ?? (inicial?.metaModoManualDefecto === false)
+  );
   const [metaModoManualDefecto, setMetaModoManualDefecto] = useState<boolean>(
     inicial?.metaModoManualDefecto ?? true
   );
@@ -468,6 +474,8 @@ export function FormularioAria({
       setTieneMetaAppSecret(false);
       setMetaFbHabilitado(false);
       setMetaIgHabilitado(false);
+      setMetaFbAutoIa(false);
+      setMetaIgAutoIa(false);
       setMensajeMeta({
         tipo: "ok",
         texto: "Credenciales de Facebook e Instagram eliminadas de Supabase Vault.",
@@ -641,11 +649,14 @@ export function FormularioAria({
     setMensajeMeta(null);
     setGuardandoMeta(true);
 
+    const modoManualCalculado = !(metaFbAutoIa || metaIgAutoIa);
     const res = await guardarMetaMensajeriaAction(
       {
         fbHabilitado: metaFbHabilitado,
         igHabilitado: metaIgHabilitado,
-        modoManualDefecto: metaModoManualDefecto,
+        fbAutoIa: metaFbAutoIa,
+        igAutoIa: metaIgAutoIa,
+        modoManualDefecto: modoManualCalculado,
         pageId: metaPageId,
         igAccountId: metaIgAccountId,
         pageAccessToken: metaPageAccessToken,
@@ -666,6 +677,8 @@ export function FormularioAria({
     if (res.data.verifyToken) setMetaVerifyToken(res.data.verifyToken);
     setMetaFbHabilitado(res.data.fbHabilitado);
     setMetaIgHabilitado(res.data.igHabilitado);
+    setMetaFbAutoIa(res.data.fbAutoIa);
+    setMetaIgAutoIa(res.data.igAutoIa);
     setMetaModoManualDefecto(res.data.modoManualDefecto);
     setTieneMetaPageToken(res.data.tienePageToken);
     setTieneMetaIgToken(res.data.tieneIgToken);
@@ -673,11 +686,15 @@ export function FormularioAria({
     setMetaPageAccessToken("");
     setMetaIgAccessToken("");
     setMetaAppSecret("");
+    const canalesAuto: string[] = [];
+    if (res.data.fbHabilitado && res.data.fbAutoIa) canalesAuto.push("Facebook Messenger");
+    if (res.data.igHabilitado && res.data.igAutoIa) canalesAuto.push("Instagram Direct");
     setMensajeMeta({
       tipo: "ok",
-      texto: res.data.modoManualDefecto
-        ? "Configuración de Facebook e Instagram guardada en Supabase Vault. Todos los chats nuevos entrarán en modo Manual."
-        : "Configuración de Facebook e Instagram guardada en Supabase Vault con respuesta automática de Mía (ARIA).",
+      texto:
+        canalesAuto.length > 0
+          ? `Configuración guardada. Respuesta automática con IA activa en: ${canalesAuto.join(" e ")} (mensajes de publicidad o no claros alertarán a un humano sin responder).`
+          : "Configuración guardada. Facebook e Instagram operarán en modo Manual por defecto (puedes activar IA por chat individual).",
     });
   }
 
@@ -1917,79 +1934,135 @@ export function FormularioAria({
           )}
         </div>
 
-        {/* Interruptor clave: MODO MANUAL POR DEFECTO */}
-        <label
-          style={{
-            ...estiloCajaToggle,
-            background: metaModoManualDefecto ? "var(--cf-faf6ee, #FAF6EE)" : "var(--cf-f2f6f3, #F2F6F3)",
-            borderColor: metaModoManualDefecto ? "var(--cb-e5d7bc, #E5D7BC)" : "var(--cb-bbf7d0, #BBF7D0)",
-          }}
-        >
-          <input
-            type="checkbox"
-            checked={metaModoManualDefecto}
-            onChange={(e) => setMetaModoManualDefecto(e.target.checked)}
-            disabled={ocupadoMeta}
-            style={{ width: "16px", height: "16px", marginTop: "2px", flexShrink: 0 }}
-          />
-          <div>
-            <div style={{ fontSize: "0.86rem", fontWeight: 600, color: "var(--ct-1f1c19, #1F1C19)" }}>
-              Modo Manual por defecto en Facebook e Instagram (Recomendado)
-            </div>
-            <div style={{ fontSize: "0.78rem", color: "var(--ct-847d74, #847D74)", marginTop: "2px" }}>
-              Todos los chats nuevos entran en modo <strong>Manual</strong> para tus asesoras sin respuesta automática. En cualquier conversación individual podrás pulsar <strong>«Activar IA»</strong> para que Mía (ARIA) atienda solo ese chat.
-            </div>
-          </div>
-        </label>
-
+        {/* Control independiente por canal: Facebook Messenger e Instagram Direct */}
         <div style={estiloGrillaDosColumnas}>
-          <label
+          <div
             style={{
-              ...estiloCajaToggle,
+              display: "flex",
+              flexDirection: "column",
+              gap: "8px",
+              padding: "12px",
+              borderRadius: "12px",
               background: metaFbHabilitado ? "var(--cf-eef4fd, #EEF4FD)" : "var(--cf-f8f7f4, #F8F7F4)",
-              borderColor: metaFbHabilitado ? "var(--cb-bfdbfe, #BFDBFE)" : "var(--cb-e6e2da, #E6E2DA)",
+              border: `1px solid ${metaFbHabilitado ? "var(--cb-bfdbfe, #BFDBFE)" : "var(--cb-e6e2da, #E6E2DA)"}`,
             }}
           >
-            <input
-              type="checkbox"
-              checked={metaFbHabilitado}
-              onChange={(e) => setMetaFbHabilitado(e.target.checked)}
-              disabled={ocupadoMeta}
-              style={{ width: "16px", height: "16px", marginTop: "2px", flexShrink: 0 }}
-            />
-            <div>
-              <div style={{ fontSize: "0.86rem", fontWeight: 600, color: "var(--ct-1f1c19, #1F1C19)" }}>
-                Activar Facebook Messenger
+            <label style={{ display: "flex", alignItems: "flex-start", gap: "10px", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={metaFbHabilitado}
+                onChange={(e) => setMetaFbHabilitado(e.target.checked)}
+                disabled={ocupadoMeta}
+                style={{ width: "16px", height: "16px", marginTop: "2px", flexShrink: 0 }}
+              />
+              <div>
+                <div style={{ fontSize: "0.86rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
+                  Facebook Messenger
+                </div>
+                <div style={{ fontSize: "0.76rem", color: "var(--ct-847d74, #847D74)", marginTop: "2px" }}>
+                  Recibe mensajes de la Página en vivo en Chat Ventas.
+                </div>
               </div>
-              <div style={{ fontSize: "0.77rem", color: "var(--ct-847d74, #847D74)", marginTop: "2px" }}>
-                Recibe chats de la Página en vivo y habilita respuestas directas + IA individual.
-              </div>
-            </div>
-          </label>
+            </label>
 
-          <label
+            <label
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: "10px",
+                cursor: metaFbHabilitado ? "pointer" : "not-allowed",
+                opacity: metaFbHabilitado ? 1 : 0.55,
+                padding: "9px 10px",
+                borderRadius: "9px",
+                background: metaFbAutoIa && metaFbHabilitado ? "#ECFDF5" : "#FFFFFF",
+                border: `1px solid ${metaFbAutoIa && metaFbHabilitado ? "#A7F3D0" : "#E6E2DA"}`,
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={metaFbAutoIa}
+                onChange={(e) => {
+                  const val = e.target.checked;
+                  setMetaFbAutoIa(val);
+                  setMetaModoManualDefecto(!(val || metaIgAutoIa));
+                }}
+                disabled={ocupadoMeta || !metaFbHabilitado}
+                style={{ width: "15px", height: "15px", marginTop: "2px", flexShrink: 0 }}
+              />
+              <div>
+                <div style={{ fontSize: "0.81rem", fontWeight: 700, color: metaFbAutoIa && metaFbHabilitado ? "#065F46" : "#3A3530" }}>
+                  {metaFbAutoIa && metaFbHabilitado ? "🤖 Respuesta automática IA activa" : "👤 Solo modo Manual"}
+                </div>
+                <div style={{ fontSize: "0.73rem", color: "#6E6861", marginTop: "2px" }}>
+                  Mía (ARIA) responde consultas de flores automáticamente y silencia + alerta a humanos si detecta publicidad o mensajes poco claros.
+                </div>
+              </div>
+            </label>
+          </div>
+
+          <div
             style={{
-              ...estiloCajaToggle,
+              display: "flex",
+              flexDirection: "column",
+              gap: "8px",
+              padding: "12px",
+              borderRadius: "12px",
               background: metaIgHabilitado ? "var(--cf-fdf2f8, #FDF2F8)" : "var(--cf-f8f7f4, #F8F7F4)",
-              borderColor: metaIgHabilitado ? "var(--cb-fbcfe8, #FBCFE8)" : "var(--cb-e6e2da, #E6E2DA)",
+              border: `1px solid ${metaIgHabilitado ? "var(--cb-fbcfe8, #FBCFE8)" : "var(--cb-e6e2da, #E6E2DA)"}`,
             }}
           >
-            <input
-              type="checkbox"
-              checked={metaIgHabilitado}
-              onChange={(e) => setMetaIgHabilitado(e.target.checked)}
-              disabled={ocupadoMeta}
-              style={{ width: "16px", height: "16px", marginTop: "2px", flexShrink: 0 }}
-            />
-            <div>
-              <div style={{ fontSize: "0.86rem", fontWeight: 600, color: "var(--ct-1f1c19, #1F1C19)" }}>
-                Activar Instagram Direct
+            <label style={{ display: "flex", alignItems: "flex-start", gap: "10px", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={metaIgHabilitado}
+                onChange={(e) => setMetaIgHabilitado(e.target.checked)}
+                disabled={ocupadoMeta}
+                style={{ width: "16px", height: "16px", marginTop: "2px", flexShrink: 0 }}
+              />
+              <div>
+                <div style={{ fontSize: "0.86rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
+                  Instagram Direct
+                </div>
+                <div style={{ fontSize: "0.76rem", color: "var(--ct-847d74, #847D74)", marginTop: "2px" }}>
+                  Recibe mensajes directos y respuestas a historias en vivo en Chat Ventas.
+                </div>
               </div>
-              <div style={{ fontSize: "0.77rem", color: "var(--ct-847d74, #847D74)", marginTop: "2px" }}>
-                Recibe mensajes directos e historias en vivo con respuesta directa + IA individual.
+            </label>
+
+            <label
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: "10px",
+                cursor: metaIgHabilitado ? "pointer" : "not-allowed",
+                opacity: metaIgHabilitado ? 1 : 0.55,
+                padding: "9px 10px",
+                borderRadius: "9px",
+                background: metaIgAutoIa && metaIgHabilitado ? "#ECFDF5" : "#FFFFFF",
+                border: `1px solid ${metaIgAutoIa && metaIgHabilitado ? "#A7F3D0" : "#E6E2DA"}`,
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={metaIgAutoIa}
+                onChange={(e) => {
+                  const val = e.target.checked;
+                  setMetaIgAutoIa(val);
+                  setMetaModoManualDefecto(!(metaFbAutoIa || val));
+                }}
+                disabled={ocupadoMeta || !metaIgHabilitado}
+                style={{ width: "15px", height: "15px", marginTop: "2px", flexShrink: 0 }}
+              />
+              <div>
+                <div style={{ fontSize: "0.81rem", fontWeight: 700, color: metaIgAutoIa && metaIgHabilitado ? "#065F46" : "#3A3530" }}>
+                  {metaIgAutoIa && metaIgHabilitado ? "🤖 Respuesta automática IA activa" : "👤 Solo modo Manual"}
+                </div>
+                <div style={{ fontSize: "0.73rem", color: "#6E6861", marginTop: "2px" }}>
+                  Mía (ARIA) responde consultas de flores automáticamente y silencia + alerta a humanos si detecta publicidad o mensajes poco claros.
+                </div>
               </div>
-            </div>
-          </label>
+            </label>
+          </div>
         </div>
 
         {mensajeMeta && <div style={estiloAlertaMensaje(mensajeMeta.tipo)}>{mensajeMeta.texto}</div>}

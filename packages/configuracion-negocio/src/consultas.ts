@@ -130,6 +130,14 @@ export async function obtenerAriaNegocio(negocio: string): Promise<Configuracion
     tieneSttApiKey: data.ari_stt_secreto_id != null,
     metaFbHabilitado: Boolean(det.meta_fb_habilitado),
     metaIgHabilitado: Boolean(det.meta_ig_habilitado),
+    metaFbAutoIa:
+      typeof det.meta_fb_auto_ia === "boolean"
+        ? det.meta_fb_auto_ia
+        : det.meta_modo_manual_defecto === false,
+    metaIgAutoIa:
+      typeof det.meta_ig_auto_ia === "boolean"
+        ? det.meta_ig_auto_ia
+        : det.meta_modo_manual_defecto === false,
     metaModoManualDefecto: det.meta_modo_manual_defecto !== false,
     metaPageId:
       typeof det.meta_page_id === "string" && det.meta_page_id.trim()

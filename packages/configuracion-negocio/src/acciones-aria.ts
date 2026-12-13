@@ -321,6 +321,8 @@ export async function guardarMetaMensajeriaAction(
   datos: {
     fbHabilitado: boolean;
     igHabilitado: boolean;
+    fbAutoIa?: boolean;
+    igAutoIa?: boolean;
     modoManualDefecto: boolean;
     pageId: string;
     igAccountId: string;
@@ -337,6 +339,8 @@ export async function guardarMetaMensajeriaAction(
     verifyToken: string;
     fbHabilitado: boolean;
     igHabilitado: boolean;
+    fbAutoIa: boolean;
+    igAutoIa: boolean;
     modoManualDefecto: boolean;
     tienePageToken: boolean;
     tieneIgToken: boolean;
@@ -348,12 +352,17 @@ export async function guardarMetaMensajeriaAction(
     const supabase = await crearClienteServidor();
     const esquemaCfg = supabase.schema("comun_configuracion") as any;
     const codigoNegocio = negocio.trim().toLowerCase();
+    const fbAutoIaVal =
+      typeof datos.fbAutoIa === "boolean" ? datos.fbAutoIa : !datos.modoManualDefecto;
+    const igAutoIaVal =
+      typeof datos.igAutoIa === "boolean" ? datos.igAutoIa : !datos.modoManualDefecto;
+    const modoManualDerivado = !(fbAutoIaVal || igAutoIaVal);
 
-    const { data, error } = await esquemaCfg.rpc("cfg_fn_guardar_meta_mensajeria", {
+    let { data, error } = await esquemaCfg.rpc("cfg_fn_guardar_meta_mensajeria", {
       p_negocio: codigoNegocio,
       p_fb_habilitado: Boolean(datos.fbHabilitado),
       p_ig_habilitado: Boolean(datos.igHabilitado),
-      p_modo_manual_defecto: Boolean(datos.modoManualDefecto),
+      p_modo_manual_defecto: modoManualDerivado,
       p_page_id: datos.pageId.trim(),
       p_ig_account_id: datos.igAccountId.trim(),
       p_page_access_token: datos.pageAccessToken?.trim() || null,
@@ -361,7 +370,27 @@ export async function guardarMetaMensajeriaAction(
       p_app_secret: datos.appSecret?.trim() || null,
       p_verify_token: datos.verifyToken?.trim() || null,
       p_regenerar_token_url: Boolean(datos.regenerarTokenUrl),
+      p_fb_auto_ia: fbAutoIaVal,
+      p_ig_auto_ia: igAutoIaVal,
     });
+
+    if (error && /cfg_fn_guardar_meta_mensajeria|schema cache|Could not find the function/i.test(error.message)) {
+      const fb = await esquemaCfg.rpc("cfg_fn_guardar_meta_mensajeria", {
+        p_negocio: codigoNegocio,
+        p_fb_habilitado: Boolean(datos.fbHabilitado),
+        p_ig_habilitado: Boolean(datos.igHabilitado),
+        p_modo_manual_defecto: modoManualDerivado,
+        p_page_id: datos.pageId.trim(),
+        p_ig_account_id: datos.igAccountId.trim(),
+        p_page_access_token: datos.pageAccessToken?.trim() || null,
+        p_ig_access_token: datos.igAccessToken?.trim() || null,
+        p_app_secret: datos.appSecret?.trim() || null,
+        p_verify_token: datos.verifyToken?.trim() || null,
+        p_regenerar_token_url: Boolean(datos.regenerarTokenUrl),
+      });
+      data = fb.data;
+      error = fb.error;
+    }
 
     if (error) {
       return {
@@ -390,6 +419,10 @@ export async function guardarMetaMensajeriaAction(
         verifyToken: String(data.verifyToken || ""),
         fbHabilitado: Boolean(data.fbHabilitado),
         igHabilitado: Boolean(data.igHabilitado),
+        fbAutoIa:
+          typeof data.fbAutoIa === "boolean" ? data.fbAutoIa : fbAutoIaVal,
+        igAutoIa:
+          typeof data.igAutoIa === "boolean" ? data.igAutoIa : igAutoIaVal,
         modoManualDefecto: data.modoManualDefecto !== false,
         tienePageToken: Boolean(data.tienePageToken),
         tieneIgToken: Boolean(data.tieneIgToken),

@@ -36,6 +36,8 @@ export interface ConfiguracionAriaVista {
   // Configuración Canal Redes Sociales Meta (Facebook Messenger e Instagram Direct)
   metaFbHabilitado?: boolean;
   metaIgHabilitado?: boolean;
+  metaFbAutoIa?: boolean;
+  metaIgAutoIa?: boolean;
   metaModoManualDefecto?: boolean;
   metaPageId?: string;
   metaIgAccountId?: string;
