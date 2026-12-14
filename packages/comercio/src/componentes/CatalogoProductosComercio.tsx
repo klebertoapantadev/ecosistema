@@ -58,6 +58,7 @@ import {
   alternarActivoProductoAction,
   alternarActivoVarianteAction,
   alternarDestacadoProductoAction,
+  alternarDestacadoVarianteAction,
 } from "../acciones";
 import {
   marcarVendidoEntregaInmediataAction,
@@ -144,6 +145,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
   const [guardandoActivoKey, setGuardandoActivoKey] = useState<string | null>(null);
   const [guardandoActivoVarKey, setGuardandoActivoVarKey] = useState<string | null>(null);
   const [guardandoDestacadoKey, setGuardandoDestacadoKey] = useState<string | null>(null);
+  const [guardandoDestacadoVarKey, setGuardandoDestacadoVarKey] = useState<string | null>(null);
   const [productoPendienteEliminar, setProductoPendienteEliminar] = useState<ProductoCatalogo | null>(null);
   const [productoPendienteVendido, setProductoPendienteVendido] = useState<ProductoCatalogo | null>(null);
   const [procesandoVendidoId, setProcesandoVendidoId] = useState<string | null>(null);
@@ -502,6 +504,75 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
     }
   };
 
+  // Alternar estado destacado individual por variante (`var_detalle_variante.destacado`) con actualización optimista
+  const handleAlternarDestacadoVariante = async (
+    proId: string,
+    varId: string,
+    e?: React.MouseEvent
+  ) => {
+    if (e) e.stopPropagation();
+    setGuardandoDestacadoVarKey(varId);
+    const prodActual = productos.find((p) => p.pro_id === proId);
+    const varActual = prodActual?.variantes?.find((v) => v.var_id === varId);
+    if (!prodActual || !varActual) {
+      setGuardandoDestacadoVarKey(null);
+      return;
+    }
+    const estadoActual =
+      typeof varActual.var_detalle_variante?.destacado === "boolean"
+        ? varActual.var_detalle_variante.destacado
+        : Boolean(prodActual.pro_destacado);
+    const nuevoDestacado = !estadoActual;
+
+    setProductos((prev) =>
+      prev.map((p) =>
+        p.pro_id === proId
+          ? {
+              ...p,
+              variantes: (p.variantes || []).map((v) =>
+                v.var_id === varId
+                  ? {
+                      ...v,
+                      var_detalle_variante: {
+                        ...(v.var_detalle_variante || {}),
+                        destacado: nuevoDestacado,
+                      },
+                    }
+                  : v
+              ),
+            }
+          : p
+      )
+    );
+
+    try {
+      const res = await alternarDestacadoVarianteAction({
+        pro_id: proId,
+        var_id: varId,
+        destacado: nuevoDestacado,
+        negocio,
+      });
+
+      if (res.ok && res.producto) {
+        setProductos((prev) =>
+          prev.map((p) => (p.pro_id === proId ? res.producto! : p))
+        );
+      } else if (!res.ok) {
+        setProductos((prev) =>
+          prev.map((p) => (p.pro_id === proId ? prodActual : p))
+        );
+        alert(res.error || "No se pudo cambiar el destacado de la variante.");
+      }
+    } catch (err: any) {
+      setProductos((prev) =>
+        prev.map((p) => (p.pro_id === proId ? prodActual : p))
+      );
+      alert(err.message || "Error al actualizar destacado de la variante.");
+    } finally {
+      setGuardandoDestacadoVarKey(null);
+    }
+  };
+
   // Alternar canal de visibilidad de un producto con actualización optimista
   const handleAlternarCanal = async (proId: string, canal: CanalVisibilidad) => {
     const key = `${proId}_${canal}`;
@@ -691,9 +762,14 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
     return false;
   };
 
+  const productoTieneDestacado = (p: ProductoCatalogo): boolean =>
+    Boolean(p.pro_destacado) ||
+    (Array.isArray(p.variantes) &&
+      p.variantes.some((v) => v.var_detalle_variante?.destacado === true));
+
   const totalInactivos = (productos || []).filter((p) => p && p.pro_activo === false).length;
   const totalActivos = (productos || []).filter((p) => p && p.pro_activo !== false).length;
-  const totalDestacados = (productos || []).filter((p) => p && Boolean(p.pro_destacado)).length;
+  const totalDestacados = (productos || []).filter((p) => p && productoTieneDestacado(p)).length;
   const totalEnOferta = (productos || []).filter((p) => p && productoEstaEnOferta(p)).length;
   const totalMeGustaGlobal = (productos || []).reduce(
     (acc, p) => acc + Math.max(0, Number(p?.pro_total_me_gusta ?? 0) || 0),
@@ -750,7 +826,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
     } else {
       if (filtroEstadoAdmin === "activos" && p.pro_activo === false) return false;
       if (filtroEstadoAdmin === "inactivos" && p.pro_activo !== false) return false;
-      if (soloDestacados && !p.pro_destacado) return false;
+      if (soloDestacados && !productoTieneDestacado(p)) return false;
       if (soloEnOferta && !productoEstaEnOferta(p)) return false;
     }
 
@@ -3163,7 +3239,16 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                 )}
 
                 {/* Badges Flotantes en Vista Cliente (Destacado + Me Gusta) */}
-                {modoVista !== "admin" && (p.pro_destacado || Math.max(0, Number(p.pro_total_me_gusta ?? 0) || 0) > 0) && (
+                {(() => {
+                  const currentVarDestacada =
+                    currentVar && typeof currentVar.var_detalle_variante?.destacado === "boolean"
+                      ? currentVar.var_detalle_variante.destacado
+                      : Boolean(p.pro_destacado);
+                  const likesProdVista = Math.max(0, Number(p.pro_total_me_gusta ?? 0) || 0);
+                  if (modoVista === "admin" || (!currentVarDestacada && likesProdVista === 0)) {
+                    return null;
+                  }
+                  return (
                   <div
                     style={{
                       position: "absolute",
@@ -3175,7 +3260,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                       zIndex: 4,
                     }}
                   >
-                    {Math.max(0, Number(p.pro_total_me_gusta ?? 0) || 0) > 0 && (
+                    {likesProdVista > 0 && (
                       <div
                         title={`${p.pro_total_me_gusta} Me gusta acumulados de clientes`}
                         aria-label={`${p.pro_total_me_gusta} Me gusta globales`}
@@ -3198,7 +3283,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                         <span>{p.pro_total_me_gusta}</span>
                       </div>
                     )}
-                    {p.pro_destacado && (
+                    {currentVarDestacada && (
                       <div
                         style={{
                           background: "#8F6A2E",
@@ -3218,7 +3303,8 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                       </div>
                     )}
                   </div>
-                )}
+                  );
+                })()}
 
                 <div
                   style={{
@@ -3838,6 +3924,11 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                             const activa = currentVarId === v.var_id;
                             const varActiva = v.var_activo !== false;
                             const isSavingVarActivo = guardandoActivoVarKey === v.var_id;
+                            const varDestacada =
+                              typeof v.var_detalle_variante?.destacado === "boolean"
+                                ? v.var_detalle_variante.destacado
+                                : Boolean(p.pro_destacado);
+                            const isSavingVarDestacado = guardandoDestacadoVarKey === v.var_id;
                             const colVar =
                               PALETA_COLORES_VARIANTES[vIdx % PALETA_COLORES_VARIANTES.length] ||
                               PALETA_COLORES_VARIANTES[0]!;
@@ -4071,6 +4162,51 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                                   </button>
                                   <button
                                     type="button"
+                                    disabled={isSavingVarDestacado}
+                                    onClick={(e) => handleAlternarDestacadoVariante(p.pro_id, v.var_id, e)}
+                                    className="btn-responsive-accion"
+                                    title={
+                                      varDestacada
+                                        ? "Variante destacada en tienda. Clic para quitar destacado"
+                                        : "Destacar esta variante en tienda"
+                                    }
+                                    aria-label={
+                                      varDestacada
+                                        ? "Quitar destacado de variante"
+                                        : "Destacar variante"
+                                    }
+                                    style={{
+                                      background: isSavingVarDestacado
+                                        ? "var(--cf-f4f2ee, #F4F2EE)"
+                                        : varDestacada
+                                          ? "#8F6A2E"
+                                          : "var(--cf-ffffff, #FFFFFF)",
+                                      border: varDestacada
+                                        ? "1px solid #8F6A2E"
+                                        : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                      color: varDestacada ? "#FFFFFF" : "var(--ct-57524c, #57524C)",
+                                      padding: "4px 7px",
+                                      borderRadius: "7px",
+                                      fontSize: "0.66rem",
+                                      fontWeight: 800,
+                                      cursor: isSavingVarDestacado ? "wait" : "pointer",
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: "3px",
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    {isSavingVarDestacado ? (
+                                      <RefreshCw size={10} className="eco-icono-girando" />
+                                    ) : (
+                                      <Sparkles size={11} color={varDestacada ? "#FFFFFF" : "#8F6A2E"} />
+                                    )}
+                                    <span className="btn-texto-responsive">
+                                      {varDestacada ? "Destacado" : "Destacar"}
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       setVarianteSeleccionadaPorProducto((prev) => ({
@@ -4117,6 +4253,11 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                             const activa = currentVarId === v.var_id;
                             const varActiva = v.var_activo !== false;
                             const isSavingVarActivo = guardandoActivoVarKey === v.var_id;
+                            const varDestacada =
+                              typeof v.var_detalle_variante?.destacado === "boolean"
+                                ? v.var_detalle_variante.destacado
+                                : Boolean(p.pro_destacado);
+                            const isSavingVarDestacado = guardandoDestacadoVarKey === v.var_id;
                             const colVar =
                               PALETA_COLORES_VARIANTES[vIdx % PALETA_COLORES_VARIANTES.length] ||
                               PALETA_COLORES_VARIANTES[0]!;

@@ -214,7 +214,7 @@ export function expandirProductosVitrina(
           varianteInicialSku: v.sku,
           composicionReceta: v.composicionReceta ?? p.composicionReceta,
           composicionDescripcion: v.composicionDescripcion ?? p.composicionDescripcion,
-          destacado: p.destacado,
+          destacado: typeof v.destacado === 'boolean' ? v.destacado : p.destacado,
           totalMeGusta: totalMeGustaCard,
         };
         return productoIndividual;
@@ -243,6 +243,7 @@ export function expandirProductosVitrina(
           varianteInicialSku: unica.sku,
           composicionReceta: unica.composicionReceta ?? p.composicionReceta,
           composicionDescripcion: unica.composicionDescripcion ?? p.composicionDescripcion,
+          destacado: typeof unica.destacado === 'boolean' ? unica.destacado : p.destacado,
           totalMeGusta: Math.max(
             0,
             Number(p.totalMeGusta ?? 0) || 0,

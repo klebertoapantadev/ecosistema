@@ -2531,6 +2531,118 @@ export async function alternarDestacadoProductoAction(params: {
   }
 }
 
+/**
+ * Alterna de manera instantánea el estado destacado (`var_detalle_variante.destacado`) de una variante individual
+ */
+export async function alternarDestacadoVarianteAction(params: {
+  pro_id: string;
+  var_id: string;
+  destacado?: boolean;
+  negocio?: string;
+}): Promise<{ ok: boolean; destacado: boolean; error?: string; producto?: ProductoCatalogo }> {
+  try {
+    const { principal } = normalizarIdentificadorNegocio(params.negocio);
+    const negocio = principal;
+    const prods = await obtenerCatalogoProductosAction(negocio, undefined, true);
+    const prodActual = prods.find((p) => p.pro_id === params.pro_id);
+    if (!prodActual) {
+      return { ok: false, destacado: false, error: "Producto no encontrado para alternar destacado de variante." };
+    }
+
+    const varActual = (prodActual.variantes || []).find((v) => v.var_id === params.var_id);
+    if (!varActual) {
+      return { ok: false, destacado: false, error: "Variante no encontrada para alternar destacado." };
+    }
+
+    const estadoActual =
+      typeof varActual.var_detalle_variante?.destacado === "boolean"
+        ? varActual.var_detalle_variante.destacado
+        : Boolean(prodActual.pro_destacado);
+    const nuevoDestacado = params.destacado !== undefined ? params.destacado : !estadoActual;
+
+    const detalleActualizado = {
+      ...(varActual.var_detalle_variante || {}),
+      destacado: nuevoDestacado,
+    };
+
+    const prodActualizado: ProductoCatalogo = {
+      ...prodActual,
+      variantes: (prodActual.variantes || []).map((v) =>
+        v.var_id === params.var_id
+          ? {
+              ...v,
+              var_detalle_variante: detalleActualizado,
+            }
+          : v
+      ),
+    };
+
+    let admin: any = null;
+    let supabase: any = null;
+    try { admin = crearClienteAdmin(); } catch {}
+    try { supabase = await crearClienteServidor(); } catch {}
+    const clienteActivo = admin || supabase;
+
+    if (clienteActivo) {
+      const { error: errUpdSchema } = await clienteActivo
+        .schema("comun_comercio")
+        .from("com_variante")
+        .update({
+          var_detalle_variante: detalleActualizado,
+          var_actualizado_en: new Date().toISOString(),
+        })
+        .eq("var_id", params.var_id)
+        .eq("var_producto_id", params.pro_id);
+
+      if (errUpdSchema) {
+        const { error: errUpdPub } = await clienteActivo
+          .from("com_variante")
+          .update({
+            var_detalle_variante: detalleActualizado,
+            var_actualizado_en: new Date().toISOString(),
+          })
+          .eq("var_id", params.var_id)
+          .eq("var_producto_id", params.pro_id);
+        if (errUpdPub) {
+          return {
+            ok: false,
+            destacado: estadoActual,
+            error:
+              errUpdPub.message ||
+              errUpdSchema.message ||
+              "No se pudo actualizar el estado destacado de la variante en la base de datos.",
+          };
+        }
+      }
+    }
+
+    // Actualizar en memoria
+    const customs = storeCustomProductos.get(negocio) || [];
+    const idx = customs.findIndex((p) => p.pro_id === params.pro_id || p.pro_slug === prodActual.pro_slug);
+    if (idx >= 0) {
+      customs[idx] = prodActualizado;
+    } else {
+      customs.unshift(prodActualizado);
+    }
+    storeCustomProductos.set(negocio, customs);
+
+    revalidatePath("/");
+    revalidatePath("/panel/catalogo-productos");
+    revalidatePath("/panel");
+    if (prodActual.pro_slug) {
+      revalidatePath(`/producto/${prodActual.pro_slug}`);
+    }
+
+    return { ok: true, destacado: nuevoDestacado, producto: prodActualizado };
+  } catch (err: any) {
+    return {
+      ok: false,
+      destacado: false,
+      error: err.message || "Error al alternar estado destacado de la variante.",
+    };
+  }
+}
+
 export interface ResumenPlanDestacadoLanding {
   categoria: "familiar" | "corporativo";
   categoriaNombre: string;

@@ -44,6 +44,7 @@ export interface VarianteEcommerce {
   personalizacionFloralModo?: 'heredar' | 'personalizado';
   composicionReceta?: ItemComposicionReceta[];
   composicionDescripcion?: string;
+  destacado?: boolean;
   totalMeGusta?: number;
 }
 

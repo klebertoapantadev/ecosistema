@@ -47,6 +47,7 @@ interface SupabaseVarianteRaw {
     personalizacion_floral?: unknown;
     composicion_receta?: unknown;
     escalas_volumen?: unknown;
+    destacado?: boolean;
   };
 }
 
@@ -560,6 +561,10 @@ export const cargarCatalogoDinamicoTinkay = cache(async function cargarCatalogoD
             composicionReceta:
               composicionVarEfectiva.length > 0 ? composicionVarEfectiva : undefined,
             composicionDescripcion: composicionVarDesc,
+            destacado:
+              typeof v.var_detalle_variante?.destacado === 'boolean'
+                ? v.var_detalle_variante.destacado
+                : undefined,
             totalMeGusta: Math.max(0, Number(v.var_total_me_gusta ?? 0) || 0),
           };
         });

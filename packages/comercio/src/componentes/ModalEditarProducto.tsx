@@ -2125,6 +2125,10 @@ export function ModalEditarProducto({
           {variantesLocales.map((v, idx) => {
             const activa = !esModoMaster && idx === varianteActivaIndex;
             const varActivaTab = v.var_activo !== false;
+            const varDestacadaTab =
+              typeof v.var_detalle_variante?.destacado === "boolean"
+                ? v.var_detalle_variante.destacado
+                : destacado;
             const col = PALETA_COLORES_VARIANTES[idx % PALETA_COLORES_VARIANTES.length] || PALETA_COLORES_VARIANTES[0]!;
             const pvpCalculado = Number(v.var_precio || 0) * (1 + (v.var_tarifa_iva_porcentaje ?? tarifaIvaMaster) / 100);
 
@@ -2168,6 +2172,9 @@ export function ModalEditarProducto({
                 <strong style={{ color: activa ? col.text : "var(--ct-1f1c19, #1F1C19)", fontVariantNumeric: "tabular-nums" }}>
                   ${(v.precio_total || pvpCalculado).toFixed(2)}
                 </strong>
+                {varDestacadaTab && (
+                  <Sparkles size={11} color="#8F6A2E" aria-label="Variante destacada" />
+                )}
                 {!varActivaTab && (
                   <span
                     style={{
@@ -4635,6 +4642,58 @@ export function ModalEditarProducto({
                           {varianteActual.var_activo !== false ? "Activo" : "Inactivo"}
                         </span>
                       </button>
+                      {(() => {
+                        const varDestacadaActual =
+                          typeof varianteActual.var_detalle_variante?.destacado === "boolean"
+                            ? varianteActual.var_detalle_variante.destacado
+                            : destacado;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              actualizarVarianteActual("var_detalle_variante", {
+                                ...(varianteActual.var_detalle_variante || {}),
+                                destacado: !varDestacadaActual,
+                              })
+                            }
+                            title={
+                              varDestacadaActual
+                                ? "Variante destacada en tienda. Clic para quitar destacado"
+                                : "Destacar esta variante individualmente en tienda"
+                            }
+                            aria-label={
+                              varDestacadaActual
+                                ? "Quitar destacado de variante"
+                                : "Destacar variante"
+                            }
+                            style={{
+                              background: varDestacadaActual
+                                ? "#8F6A2E"
+                                : "var(--cf-ffffff, #FFFFFF)",
+                              border: varDestacadaActual
+                                ? "1px solid #8F6A2E"
+                                : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                              color: varDestacadaActual
+                                ? "#FFFFFF"
+                                : "var(--ct-57524c, #57524C)",
+                              padding: "3px 8px",
+                              borderRadius: "6px",
+                              fontSize: "0.69rem",
+                              fontWeight: 800,
+                              cursor: "pointer",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                            }}
+                          >
+                            <Sparkles
+                              size={11}
+                              color={varDestacadaActual ? "#FFFFFF" : "#8F6A2E"}
+                            />
+                            <span>{varDestacadaActual ? "Destacado" : "Destacar"}</span>
+                          </button>
+                        );
+                      })()}
                       <span style={{ fontSize: "0.76rem", color: colActiva.text, fontWeight: 800, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
                         PVP: ${(varianteActual.precio_total || 0).toFixed(2)}
                       </span>

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useCarrito } from '../contexto-carrito';
 import { PRODUCTOS_TINKAY } from '../datos-catalogo';
+import { expandirProductosVitrina } from '../filtrado-catalogo';
 import { TarjetaProductoConCarrusel } from './TarjetaProductoConCarrusel';
 import { ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
 
@@ -26,7 +27,7 @@ export function CarruselProductosDestacados() {
 
   const productosDestacados = useMemo(
     () =>
-      catalogo.filter(
+      expandirProductosVitrina(catalogo).filter(
         (p) =>
           p.destacado &&
           !p.esExtra &&
