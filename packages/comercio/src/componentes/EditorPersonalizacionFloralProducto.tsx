@@ -753,6 +753,25 @@ export function EditorPersonalizacionFloralProducto({ valor, onChange }: Props) 
                 />
                 <span>💌 Tarjeta impresa</span>
               </label>
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "7px",
+                  cursor: "pointer",
+                  fontSize: "0.73rem",
+                  fontWeight: 700,
+                  color: "var(--ct-221e1b, #221E1B)",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={valor.incluyeCintaDedicatoria === true}
+                  onChange={(e) => actualizar({ incluyeCintaDedicatoria: e.target.checked })}
+                  style={{ accentColor: "#2F4737", cursor: "pointer" }}
+                />
+                <span>🎀 Cinta Dedicatoria</span>
+              </label>
             </div>
 
             {/* Vista previa en vivo de la descripción y regla de color de rosas */}

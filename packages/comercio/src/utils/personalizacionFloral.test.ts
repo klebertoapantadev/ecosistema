@@ -660,6 +660,7 @@ describe("personalizacionFloral", () => {
     expect(defCristal.mostrarColorBase).toBe(true);
     expect(defCristal.incluyeFollaje).toBe(true);
     expect(defCristal.incluyeTarjetaImpresa).toBe(true);
+    expect(defCristal.incluyeCintaDedicatoria).toBe(false);
     expect(defCristal.coloresBaseDisponibles).toEqual([
       "florero_grande_cristal",
       "base_tipo_pecera",
@@ -719,5 +720,16 @@ describe("personalizacionFloral", () => {
       colorBasePapel: null,
     });
     expect(valCristalFaltante.ok).toBe(false);
+
+    const cfgConCinta = normalizarConfiguracionPersonalizacionFloral({
+      habilitada: true,
+      tipoEnvoltorio: "papel_envoltorio",
+      incluyeCintaDedicatoria: true,
+      composicionReceta: [{ clave: "rosas", nombre: "Rosas", cantidad: 25, aproximado: true }],
+    });
+    expect(cfgConCinta.incluyeCintaDedicatoria).toBe(true);
+    expect(formatearComposicionCompletaCliente(cfgConCinta)).toBe(
+      "Aprox. 25 rosas, follaje natural de temporada, envoltorio/wrapping papel coreano, tarjeta impresa, cinta dedicatoria"
+    );
   });
 });

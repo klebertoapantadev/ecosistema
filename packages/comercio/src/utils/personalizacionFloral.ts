@@ -459,6 +459,8 @@ export interface ConfiguracionPersonalizacionFloral {
   incluyeFollaje?: boolean;
   /** Indica si incluye tarjeta impresa en la composición mostrada al cliente (por defecto true). */
   incluyeTarjetaImpresa?: boolean;
+  /** Indica si incluye cinta dedicatoria en la composición mostrada al cliente (por defecto false). */
+  incluyeCintaDedicatoria?: boolean;
 }
 
 export interface SeleccionPersonalizacionFloral {
@@ -514,6 +516,7 @@ export function crearConfiguracionPersonalizacionFloralPorDefecto(
     composicionReceta: [],
     incluyeFollaje: true,
     incluyeTarjetaImpresa: true,
+    incluyeCintaDedicatoria: false,
   };
 }
 
@@ -667,6 +670,8 @@ export function normalizarConfiguracionPersonalizacionFloral(
   const incluyeFollaje = typeof incluyeFollajeRaw === "boolean" ? incluyeFollajeRaw : true;
   const incluyeTarjetaRaw = r.incluyeTarjetaImpresa ?? r.incluye_tarjeta_impresa;
   const incluyeTarjetaImpresa = typeof incluyeTarjetaRaw === "boolean" ? incluyeTarjetaRaw : true;
+  const incluyeCintaRaw = r.incluyeCintaDedicatoria ?? r.incluye_cinta_dedicatoria;
+  const incluyeCintaDedicatoria = typeof incluyeCintaRaw === "boolean" ? incluyeCintaRaw : false;
   const resumenReceta = obtenerResumenFloresReceta(composicionReceta);
 
   // Regla de negocio: si el producto/variante tiene receta configurada, la receta gobierna
@@ -727,6 +732,7 @@ export function normalizarConfiguracionPersonalizacionFloral(
     composicionReceta,
     incluyeFollaje,
     incluyeTarjetaImpresa,
+    incluyeCintaDedicatoria,
   };
 }
 
@@ -1713,6 +1719,10 @@ export function formatearComposicionCompletaCliente(
 
   if (config.incluyeTarjetaImpresa !== false) {
     partes.push("tarjeta impresa");
+  }
+
+  if (config.incluyeCintaDedicatoria === true && !txtFlores.toLowerCase().includes("cinta")) {
+    partes.push("cinta dedicatoria");
   }
 
   return partes.join(", ");
