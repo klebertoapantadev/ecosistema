@@ -744,7 +744,7 @@ describe("personalizacionFloral", () => {
 
     const itemsComp = obtenerCaracteristicasComposicionCliente(cfgConCinta);
     expect(itemsComp).toEqual([
-      "Aprox. 25 rosas",
+      "Aprox. 25 rosas (selecciona el color de rosas de tu preferencia)",
       "Follaje natural de temporada",
       "Envoltorio/wrapping papel coreano",
       "Cinta dedicatoria",
@@ -758,7 +758,7 @@ describe("personalizacionFloral", () => {
         "Tarjeta impresa",
       ])
     ).toEqual([
-      "Aprox. 25 rosas",
+      "Aprox. 25 rosas (selecciona el color de rosas de tu preferencia)",
       "Follaje natural de temporada",
       "Envoltorio/wrapping papel coreano",
       "Cinta dedicatoria",
@@ -781,11 +781,39 @@ describe("personalizacionFloral", () => {
     expect(cfgImpresaYDigital.extrasModo).toBe("seleccionados");
     expect(cfgImpresaYDigital.extrasDisponiblesIds).toEqual(["extra-1", "extra-2"]);
     expect(obtenerCaracteristicasComposicionCliente(cfgImpresaYDigital)).toEqual([
-      "Aprox. 25 rosas",
+      "Aprox. 25 rosas (selecciona el color de rosas de tu preferencia)",
       "Follaje natural de temporada",
       "Envoltorio/wrapping papel coreano",
       "Tarjeta dedicatoria impresa",
       "Tarjeta dedicatoria digital",
+    ]);
+
+    const cfgVariasRosas = normalizarConfiguracionPersonalizacionFloral({
+      habilitada: true,
+      tipoEnvoltorio: "papel_envoltorio",
+      incluyeFollaje: false,
+      incluyeTarjetaImpresa: false,
+      incluyeTarjetaDigital: false,
+      composicionReceta: [
+        { clave: "rosas", nombre: "Rosas", cantidad: 60, aproximado: true, maxColores: 3 },
+      ],
+    });
+    expect(obtenerCaracteristicasComposicionCliente(cfgVariasRosas)).toEqual([
+      "Aprox. 60 rosas (puedes combinar hasta 3 colores de rosas)",
+      "Envoltorio/wrapping papel coreano",
+    ]);
+
+    const cfgSoloGirasoles = normalizarConfiguracionPersonalizacionFloral({
+      habilitada: true,
+      tipoEnvoltorio: "papel_envoltorio",
+      incluyeFollaje: false,
+      incluyeTarjetaImpresa: false,
+      incluyeTarjetaDigital: false,
+      composicionReceta: [{ clave: "girasoles", nombre: "Girasoles", cantidad: 20, aproximado: true }],
+    });
+    expect(obtenerCaracteristicasComposicionCliente(cfgSoloGirasoles)).toEqual([
+      "Aprox. 20 girasoles",
+      "Envoltorio/wrapping papel coreano",
     ]);
 
     const cfgSoloDigital = normalizarConfiguracionPersonalizacionFloral({

@@ -1873,7 +1873,19 @@ export function obtenerCaracteristicasComposicionCliente(
   for (const comp of receta) {
     const txt = formatearDescripcionComposicion([comp]);
     if (txt) {
-      items.push(txt);
+      if (comp.clave === "rosas" && config.habilitada !== false) {
+        const maxColoresRosas = Math.max(
+          1,
+          Math.round(Number(comp.maxColores ?? config.maxColoresRosas ?? 1)) || 1
+        );
+        const detalleColorRosas =
+          maxColoresRosas > 1
+            ? `puedes combinar hasta ${maxColoresRosas} colores de rosas`
+            : "selecciona el color de rosas de tu preferencia";
+        items.push(`${txt} (${detalleColorRosas})`);
+      } else {
+        items.push(txt);
+      }
     }
   }
   if (items.length === 0) return [];
