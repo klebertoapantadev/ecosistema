@@ -3542,6 +3542,7 @@ export function ModalEditarProducto({
                   </div>
                   <EditorPersonalizacionFloralProducto
                     valor={personalizacionFloral}
+                    negocio={negocio}
                     onChange={setPersonalizacionFloral}
                     extrasCatalogo={extraerExtrasCatalogoParaEditor(productos)}
                   />
@@ -5219,6 +5220,7 @@ export function ModalEditarProducto({
 
                         <EditorPersonalizacionFloralProducto
                           valor={configEfectivaVar}
+                          negocio={negocio}
                           extrasCatalogo={extraerExtrasCatalogoParaEditor(productos)}
                           onChange={(nuevaCfg) => {
                             const det = {

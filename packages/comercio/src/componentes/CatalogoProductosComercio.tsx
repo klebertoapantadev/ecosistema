@@ -45,6 +45,7 @@ import {
   Heart,
   ClipboardCopy,
   FileSpreadsheet,
+  Bookmark,
 } from "lucide-react";
 import {
   ProductoCatalogo,
@@ -95,6 +96,7 @@ import {
   describirEscalaVolumen,
 } from "../utils/combosVolumen";
 import { ModalGestionTiposOferta } from "./ModalGestionTiposOferta";
+import { ModalGestionMensajesCinta } from "./ModalGestionMensajesCinta";
 import { ModalExportarImportarCatalogo } from "./ModalExportarImportarCatalogo";
 import { formatearConfiguracionProductoTexto } from "../utils/catalogoMasivo";
 import {
@@ -166,6 +168,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
   const [modalCatAbierto, setModalCatAbierto] = useState(false);
   const [catModalTab, setCatModalTab] = useState<"crear" | "gestionar">("crear");
   const [modalTiposOfertaAbierto, setModalTiposOfertaAbierto] = useState(false);
+  const [modalMensajesCintaAbierto, setModalMensajesCintaAbierto] = useState(false);
   const [productoAEditar, setProductoAEditar] = useState<ProductoCatalogo | null>(null);
   const [varianteAEditarId, setVarianteAEditarId] = useState<string | undefined>(undefined);
   const [modalEditarAbierto, setModalEditarAbierto] = useState(false);
@@ -1215,6 +1218,34 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                     <Tag size={14} color="#8F6A2E" />
                     <span className="btn-texto-responsive">Tipos Oferta</span>
                   </button>
+
+                  {esFloristeria && (
+                    <button
+                      type="button"
+                      onClick={() => setModalMensajesCintaAbierto(true)}
+                      className="btn-responsive-accion catalogo-solo-pantalla-grande"
+                      title="Administrar catálogo de mensajes para cinta dedicatoria y condolencias"
+                      aria-label="Mensajes Cinta"
+                      style={{
+                        background: "#FDF2F8",
+                        color: "#9D174D",
+                        border: "1px solid #FBCFE8",
+                        padding: "7px 11px",
+                        borderRadius: "8px",
+                        fontSize: "0.8rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        whiteSpace: "nowrap",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Bookmark size={14} color="#9D174D" />
+                      <span className="btn-texto-responsive">Mensajes Cinta</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -3985,7 +4016,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                                 title={`Seleccionar ${v.var_nombre} ($${precioTexto}) para ver sus características`}
                                 aria-label={`Seleccionar variante ${v.var_nombre}`}
                                 style={{
-                                  padding: "7px 9px",
+                                  padding: "8px 10px",
                                   borderRadius: "9px",
                                   border: activa
                                     ? `1.5px solid ${colVar.border}`
@@ -4000,82 +4031,68 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                                   opacity: varActiva ? 1 : 0.72,
                                   cursor: "pointer",
                                   display: "flex",
-                                  alignItems: "flex-start",
-                                  justifyContent: "space-between",
-                                  gap: "8px",
+                                  flexDirection: "column",
+                                  gap: "6px",
                                   transition: "all 0.15s ease",
                                 }}
                               >
-                                <div style={{ minWidth: 0, flex: 1 }}>
-                                  <div
-                                    style={{
-                                      display: "flex",
-                                      alignItems: "center",
-                                      flexWrap: "wrap",
-                                      gap: "5px",
-                                      lineHeight: 1.25,
-                                    }}
-                                  >
-                                    <span
-                                      style={{
-                                        width: "8px",
-                                        height: "8px",
-                                        borderRadius: "50%",
-                                        background: colVar.dot,
-                                        flexShrink: 0,
-                                      }}
-                                    />
-                                    <span
-                                      style={{
-                                        fontSize: "0.78rem",
-                                        fontWeight: activa ? 800 : 700,
-                                        color: activa ? colVar.text : "var(--ct-1f1c19, #1F1C19)",
-                                        wordBreak: "break-word",
-                                      }}
-                                    >
-                                      {v.var_nombre}
-                                    </span>
-                                    {skuVarItem && (
-                                      <span
-                                        style={{
-                                          fontSize: "0.64rem",
-                                          fontWeight: 700,
-                                          color: "var(--ct-6e675f, #6E675F)",
-                                          background: "var(--cf-ffffff-a800, rgba(255,255,255,0.8))",
-                                          border: "1px solid var(--cb-e2ddd4, #E2DDD4)",
-                                          borderRadius: "5px",
-                                          padding: "0px 5px",
-                                        }}
-                                      >
-                                        {skuVarItem}
-                                      </span>
-                                    )}
-                                  </div>
-                                  {resumenVar && (
-                                    <div
-                                      style={{
-                                        marginTop: "3px",
-                                        marginLeft: "13px",
-                                        fontSize: "0.7rem",
-                                        color: "var(--ct-57524c, #57524C)",
-                                        lineHeight: 1.35,
-                                        wordBreak: "break-word",
-                                      }}
-                                    >
-                                      {resumenVar}
-                                    </div>
-                                  )}
-                                </div>
-
                                 <div
                                   style={{
                                     display: "flex",
-                                    alignItems: "center",
-                                    gap: "6px",
-                                    flexShrink: 0,
+                                    alignItems: "flex-start",
+                                    justifyContent: "space-between",
+                                    gap: "8px",
                                   }}
                                 >
-                                  <div style={{ textAlign: "right", lineHeight: 1.15 }}>
+                                  <div style={{ minWidth: 0, flex: 1 }}>
+                                    <div
+                                      style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        flexWrap: "wrap",
+                                        gap: "5px",
+                                        lineHeight: 1.25,
+                                      }}
+                                    >
+                                      <span
+                                        style={{
+                                          width: "8px",
+                                          height: "8px",
+                                          borderRadius: "50%",
+                                          background: colVar.dot,
+                                          flexShrink: 0,
+                                        }}
+                                      />
+                                      <span
+                                        style={{
+                                          fontSize: "0.78rem",
+                                          fontWeight: activa ? 800 : 700,
+                                          color: activa ? colVar.text : "var(--ct-1f1c19, #1F1C19)",
+                                          wordBreak: "break-word",
+                                        }}
+                                      >
+                                        {v.var_nombre}
+                                      </span>
+                                      {skuVarItem && (
+                                        <span
+                                          style={{
+                                            fontSize: "0.64rem",
+                                            fontWeight: 700,
+                                            color: "var(--ct-6e675f, #6E675F)",
+                                            background: "var(--cf-ffffff-a800, rgba(255,255,255,0.8))",
+                                            border: "1px solid var(--cb-e2ddd4, #E2DDD4)",
+                                            borderRadius: "5px",
+                                            padding: "0px 5px",
+                                            whiteSpace: "nowrap",
+                                          }}
+                                        >
+                                          {skuVarItem}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div style={{ textAlign: "right", lineHeight: 1.15, flexShrink: 0 }}>
                                     <div style={{ display: "flex", alignItems: "baseline", justifyContent: "flex-end", gap: "4px" }}>
                                       {compVarItem > 0 && (
                                         <span
@@ -4091,7 +4108,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                                       )}
                                       <strong
                                         style={{
-                                          fontSize: "0.82rem",
+                                          fontSize: "0.84rem",
                                           fontWeight: 800,
                                           color: compVarItem > 0 ? "var(--ct-b91c1c, #B91C1C)" : activa ? colVar.text : "var(--ct-1f1c19, #1F1C19)",
                                           fontVariantNumeric: "tabular-nums",
@@ -4119,6 +4136,33 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                                       </span>
                                     )}
                                   </div>
+                                </div>
+
+                                {resumenVar && (
+                                  <div
+                                    style={{
+                                      marginLeft: "13px",
+                                      fontSize: "0.7rem",
+                                      color: "var(--ct-57524c, #57524C)",
+                                      lineHeight: 1.35,
+                                      wordBreak: "break-word",
+                                    }}
+                                  >
+                                    {resumenVar}
+                                  </div>
+                                )}
+
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "flex-end",
+                                    flexWrap: "wrap",
+                                    gap: "5px",
+                                    paddingTop: "5px",
+                                    borderTop: "1px solid var(--cb-ece8e0, #ECE8E0)",
+                                  }}
+                                >
                                   <button
                                     type="button"
                                     disabled={isSavingVarActivo}
@@ -4833,6 +4877,12 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
         onCerrar={() => setModalTiposOfertaAbierto(false)}
         negocio={negocio}
         tabInicial="gestionar"
+      />
+
+      <ModalGestionMensajesCinta
+        abierto={modalMensajesCintaAbierto}
+        onCerrar={() => setModalMensajesCintaAbierto(false)}
+        negocio={negocio}
       />
 
       <ModalExportarImportarCatalogo

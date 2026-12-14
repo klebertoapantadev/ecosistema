@@ -7,21 +7,28 @@ import {
   calcularPrecioPorVolumen,
   capturarYPersistirAtribucionNavegador,
   combinarCaracteristicasConBeneficios,
+  contarPalabrasMensajeCinta,
+  crearCatalogoMensajesCintaPorDefecto,
   describirEscalaVolumen,
   dispararEventoPixelNavegador,
+  esCintaDeCondolencias,
+  esProductoExtraCinta,
   formatearComposicionCompletaCliente,
   formatearResumenPersonalizacionFloral,
   inferirTipoEnvoltorioPorColeccion,
+  MAX_PALABRAS_CINTA_PERSONALIZADA,
   modoRequiereColoresRosas,
   obtenerCaracteristicasComposicionCliente,
   obtenerColoresOrquideasConInventario,
   obtenerColoresRosasConInventario,
   obtenerEstadoGirasolesInventario,
   obtenerEtiquetaTipoEnvoltorio,
+  obtenerMensajesCintaPorTipo,
   obtenerModosFlorDisponibles,
   obtenerOpcionesColorEnvoltorio,
   obtenerResumenFloresReceta,
   resolverPersonalizacionFloralEfectiva,
+  validarMensajeCintaPersonalizada,
   validarSeleccionPersonalizacionFloral,
   type ColorBasePapelId,
   type ModoFlorPersonalizacion,
@@ -69,6 +76,7 @@ import {
   AlertTriangle,
   Clock,
   Tag,
+  Bookmark,
 } from 'lucide-react';
 
 export function ModalDetalleProducto() {
@@ -197,6 +205,16 @@ export function ModalDetalleProducto() {
       setCantidadOrquideasSel(cfgPers.orquideasMin);
       setColorOrquideaSel(null);
       setColorBasePapelSel(null);
+      const catCintaInit =
+        configTiendaCheckout?.catalogoMensajesCinta || crearCatalogoMensajesCintaPorDefecto();
+      const frasesInit = obtenerMensajesCintaPorTipo(
+        catCintaInit,
+        cfgPers.incluyeTarjetaCondolencias === true ? 'condolencias' : 'dedicatoria'
+      );
+      setModoMensajeCinta('catalogo');
+      setMensajeCintaCatalogo(frasesInit[0] || '');
+      setMensajeCintaPersonalizada('');
+      setMensajesCintaExtras({});
       setIndicacionesAdicionales('');
       setErrorPersonalizacion(null);
     }
@@ -275,6 +293,9 @@ export function ModalDetalleProducto() {
   const [cantidadOrquideasSel, setCantidadOrquideasSel] = useState<number>(0);
   const [colorOrquideaSel, setColorOrquideaSel] = useState<string | null>(null);
   const [colorBasePapelSel, setColorBasePapelSel] = useState<ColorBasePapelId | null>(null);
+  const [modoMensajeCinta, setModoMensajeCinta] = useState<'catalogo' | 'personalizada'>('catalogo');
+  const [mensajeCintaCatalogo, setMensajeCintaCatalogo] = useState<string>('Feliz Cumpleaños');
+  const [mensajeCintaPersonalizada, setMensajeCintaPersonalizada] = useState<string>('');
   const [indicacionesAdicionales, setIndicacionesAdicionales] = useState('');
   const [errorPersonalizacion, setErrorPersonalizacion] = useState<string | null>(null);
 
@@ -284,10 +305,17 @@ export function ModalDetalleProducto() {
   const [verEjemploTarjeta, setVerEjemploTarjeta] = useState(false);
   // Estado para variantes específicas elegidas de complementos (ej. color cinta)
   const [variantesExtrasElegidas, setVariantesExtrasElegidas] = useState<Record<string, VarianteEcommerce>>({});
+  const [mensajesCintaExtras, setMensajesCintaExtras] = useState<
+    Record<string, { modo: 'catalogo' | 'personalizada'; mensaje: string }>
+  >({});
   // Estado para inspección en foto grande y detalles de un extra
   const [extraParaInspeccionar, setExtraParaInspeccionar] = useState<ProductoEcommerce | null>(null);
   const [varianteExtraInspeccion, setVarianteExtraInspeccion] = useState<VarianteEcommerce | null>(null);
   const [fotoExtraActivaIdx, setFotoExtraActivaIdx] = useState(0);
+  const [modoCintaExtraInspeccion, setModoCintaExtraInspeccion] = useState<'catalogo' | 'personalizada'>('catalogo');
+  const [mensajeCintaExtraCatalogo, setMensajeCintaExtraCatalogo] = useState<string>('');
+  const [mensajeCintaExtraPersonalizada, setMensajeCintaExtraPersonalizada] = useState<string>('');
+  const [errorCintaExtraInspeccion, setErrorCintaExtraInspeccion] = useState<string | null>(null);
 
   // Detectar si el producto actual es de Renta de Mobiliario / Alquiler para Eventos
   const esProductoRenta = Boolean(
@@ -534,6 +562,18 @@ export function ModalDetalleProducto() {
   ]);
 
   const toggleComplemento = (id: string) => {
+    const yaSeleccionado = complementosSeleccionados.includes(id);
+    if (!yaSeleccionado) {
+      const compObj = productosComplementos.find((p) => p.id === id);
+      if (
+        compObj &&
+        esProductoExtraCinta({ nombre: compObj.nombre, slug: compObj.slug }) &&
+        !mensajesCintaExtras[id]
+      ) {
+        abrirInspeccionExtra(compObj);
+        return;
+      }
+    }
     setComplementosSeleccionados((prev) =>
       prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]
     );
@@ -546,10 +586,40 @@ export function ModalDetalleProducto() {
     const def = elegidaPrevia || obtenerVarianteComplemento(extra) || extra.variantes[0] || null;
     setVarianteExtraInspeccion(def);
     setFotoExtraActivaIdx(0);
+    setErrorCintaExtraInspeccion(null);
+
+    if (esProductoExtraCinta({ nombre: extra.nombre, slug: extra.slug })) {
+      const esCondExtra = esCintaDeCondolencias({
+        nombre: extra.nombre,
+        slug: extra.slug,
+        esCondolencias: esProductoCondolencias || tieneUsoCondolencias(extra),
+      });
+      const catCinta =
+        configTiendaCheckout?.catalogoMensajesCinta || crearCatalogoMensajesCintaPorDefecto();
+      const frasesDisp = obtenerMensajesCintaPorTipo(
+        catCinta,
+        esCondExtra ? 'condolencias' : 'dedicatoria'
+      );
+      const guardado = mensajesCintaExtras[extra.id];
+      if (guardado?.modo === 'personalizada') {
+        setModoCintaExtraInspeccion('personalizada');
+        setMensajeCintaExtraCatalogo(frasesDisp[0] || '');
+        setMensajeCintaExtraPersonalizada(guardado.mensaje || '');
+      } else {
+        setModoCintaExtraInspeccion('catalogo');
+        const inicial =
+          guardado?.mensaje && frasesDisp.includes(guardado.mensaje)
+            ? guardado.mensaje
+            : frasesDisp[0] || '';
+        setMensajeCintaExtraCatalogo(inicial);
+        setMensajeCintaExtraPersonalizada('');
+      }
+    }
   };
 
   const cerrarInspeccionExtra = () => {
     setExtraParaInspeccionar(null);
+    setErrorCintaExtraInspeccion(null);
   };
 
   const seleccionarVarianteExtraInspeccion = (v: VarianteEcommerce) => {
@@ -564,6 +634,32 @@ export function ModalDetalleProducto() {
   };
 
   const confirmarAgregarExtraDesdeInspeccion = (extra: ProductoEcommerce) => {
+    if (esProductoExtraCinta({ nombre: extra.nombre, slug: extra.slug })) {
+      if (modoCintaExtraInspeccion === 'personalizada') {
+        const val = validarMensajeCintaPersonalizada(
+          mensajeCintaExtraPersonalizada,
+          MAX_PALABRAS_CINTA_PERSONALIZADA
+        );
+        if (!val.ok) {
+          setErrorCintaExtraInspeccion(val.error);
+          return;
+        }
+        setMensajesCintaExtras((prev) => ({
+          ...prev,
+          [extra.id]: { modo: 'personalizada', mensaje: val.mensajeLimpio },
+        }));
+      } else {
+        const msgCat = mensajeCintaExtraCatalogo.trim();
+        if (!msgCat) {
+          setErrorCintaExtraInspeccion('Selecciona un mensaje para la cinta.');
+          return;
+        }
+        setMensajesCintaExtras((prev) => ({
+          ...prev,
+          [extra.id]: { modo: 'catalogo', mensaje: msgCat },
+        }));
+      }
+    }
     if (!complementosSeleccionados.includes(extra.id)) {
       setComplementosSeleccionados((prev) => [...prev, extra.id]);
     }
@@ -796,6 +892,29 @@ export function ModalDetalleProducto() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [varianteSeleccionada.sku, configPersonalizacionFloral]);
 
+  const catalogoMensajesCinta = React.useMemo(
+    () =>
+      configTiendaCheckout?.catalogoMensajesCinta ||
+      crearCatalogoMensajesCintaPorDefecto(),
+    [configTiendaCheckout?.catalogoMensajesCinta]
+  );
+
+  const frasesCintaProducto = React.useMemo(
+    () =>
+      obtenerMensajesCintaPorTipo(
+        catalogoMensajesCinta,
+        esTarjetaCondolenciasActiva ? 'condolencias' : 'dedicatoria'
+      ),
+    [catalogoMensajesCinta, esTarjetaCondolenciasActiva]
+  );
+
+  React.useEffect(() => {
+    if (!frasesCintaProducto.length) return;
+    if (!frasesCintaProducto.includes(mensajeCintaCatalogo)) {
+      setMensajeCintaCatalogo(frasesCintaProducto[0] || '');
+    }
+  }, [frasesCintaProducto, mensajeCintaCatalogo]);
+
   const coloresConInventario = React.useMemo(() => {
     if (!configPersonalizacionFloral) return [];
     return obtenerColoresRosasConInventario(configPersonalizacionFloral, inventarioColores);
@@ -1001,6 +1120,15 @@ export function ModalDetalleProducto() {
           configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica'
             ? colorBasePapelSel
             : null,
+        mensajeCinta:
+          configPersonalizacionFloral.incluyeCintaDedicatoria === true
+            ? modoMensajeCinta === 'personalizada'
+              ? mensajeCintaPersonalizada
+              : mensajeCintaCatalogo
+            : undefined,
+        esCintaPersonalizada:
+          configPersonalizacionFloral.incluyeCintaDedicatoria === true &&
+          modoMensajeCinta === 'personalizada',
         indicacionesAdicionales,
       });
       if (!validacion.ok) {
@@ -1141,10 +1269,42 @@ export function ModalDetalleProducto() {
       if (prodComp) {
         const varComp = variantesExtrasElegidas[compId] || obtenerVarianteComplemento(prodComp);
         if (varComp) {
+          let persExtraCinta: SeleccionPersonalizacionFloral | undefined;
+          if (esProductoExtraCinta({ nombre: prodComp.nombre, slug: prodComp.slug })) {
+            const msgGuardado = mensajesCintaExtras[compId];
+            const esCondExtra = esCintaDeCondolencias({
+              nombre: prodComp.nombre,
+              slug: prodComp.slug,
+              esCondolencias: esProductoCondolencias || tieneUsoCondolencias(prodComp),
+            });
+            const frasesDef = obtenerMensajesCintaPorTipo(
+              catalogoMensajesCinta,
+              esCondExtra ? 'condolencias' : 'dedicatoria'
+            );
+            const msgFinal = msgGuardado?.mensaje?.trim() || frasesDef[0] || '';
+            if (msgFinal) {
+              persExtraCinta = {
+                modoFlores: 'flores_receta',
+                coloresRosas: [],
+                cantidadOrquideas: 0,
+                mensajeCinta: msgFinal,
+                esCintaPersonalizada: msgGuardado?.modo === 'personalizada',
+                resumenTexto: `Cinta: "${msgFinal}"`,
+              };
+            }
+          }
           if (esProductoEvento) {
             agregarItemProforma(prodComp, varComp, 1);
           } else {
-            agregarItem(prodComp, varComp, undefined, undefined, 1, abrirDrawerCarrito);
+            agregarItem(
+              prodComp,
+              varComp,
+              undefined,
+              undefined,
+              1,
+              abrirDrawerCarrito,
+              persExtraCinta
+            );
           }
         }
       }
@@ -2678,6 +2838,15 @@ export function ModalDetalleProducto() {
                 tipoEnvoltorio: tipoEnvEfectivo,
                 tipoEnvoltorioEtiqueta: tipoEnvEfectivo ? rotuloTipoEnv : undefined,
                 colorBasePapel: tipoEnvEfectivo ? colorBasePapelSel : null,
+                mensajeCinta:
+                  configPersonalizacionFloral.incluyeCintaDedicatoria === true
+                    ? modoMensajeCinta === 'personalizada'
+                      ? mensajeCintaPersonalizada
+                      : mensajeCintaCatalogo
+                    : undefined,
+                esCintaPersonalizada:
+                  configPersonalizacionFloral.incluyeCintaDedicatoria === true &&
+                  modoMensajeCinta === 'personalizada',
                 indicacionesAdicionales,
               });
 
@@ -3968,6 +4137,211 @@ export function ModalDetalleProducto() {
                     </div>
                   )}
 
+                  {/* Mensaje en la Cinta Dedicatoria o Condolencias (cuando el producto/variante incluye cinta) */}
+                  {configPersonalizacionFloral.incluyeCintaDedicatoria === true && (() => {
+                    const palabrasCustom = contarPalabrasMensajeCinta(mensajeCintaPersonalizada);
+                    const excedeCustom =
+                      modoMensajeCinta === 'personalizada' &&
+                      palabrasCustom > MAX_PALABRAS_CINTA_PERSONALIZADA;
+                    return (
+                      <div
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: '11px',
+                          background: esTarjetaCondolenciasActiva ? '#F4F7F5' : '#FDF2F8',
+                          border: esTarjetaCondolenciasActiva
+                            ? '1px solid #C8DDD0'
+                            : '1px solid #FBCFE8',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '8px',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '8px',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              fontSize: '0.78rem',
+                              fontWeight: 800,
+                              color: esTarjetaCondolenciasActiva ? '#1F3528' : '#9D174D',
+                            }}
+                          >
+                            <Bookmark size={14} />
+                            <span>
+                              {esTarjetaCondolenciasActiva
+                                ? '🕊️ Mensaje en la Cinta de Condolencias *'
+                                : '🎀 Mensaje en la Cinta Dedicatoria *'}
+                            </span>
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '0.67rem',
+                              fontWeight: 700,
+                              color: esTarjetaCondolenciasActiva ? '#2F4737' : '#831843',
+                              background: '#FFFFFF',
+                              border: esTarjetaCondolenciasActiva
+                                ? '1px solid #C8DDD0'
+                                : '1px solid #FBCFE8',
+                              padding: '2px 7px',
+                              borderRadius: '999px',
+                            }}
+                          >
+                            Incluida en tu arreglo
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                          {frasesCintaProducto.map((frase) => {
+                            const activa =
+                              modoMensajeCinta === 'catalogo' &&
+                              mensajeCintaCatalogo === frase;
+                            return (
+                              <button
+                                key={`cinta-prod-${frase}`}
+                                type="button"
+                                aria-pressed={activa}
+                                onClick={() => {
+                                  setModoMensajeCinta('catalogo');
+                                  setMensajeCintaCatalogo(frase);
+                                  setErrorPersonalizacion(null);
+                                }}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                  padding: '6px 11px',
+                                  borderRadius: '999px',
+                                  border: activa
+                                    ? esTarjetaCondolenciasActiva
+                                      ? '2px solid #1F3528'
+                                      : '2px solid #9D174D'
+                                    : '1px solid #DFD7CD',
+                                  background: activa
+                                    ? esTarjetaCondolenciasActiva
+                                      ? '#2F4737'
+                                      : '#BE185D'
+                                    : '#FFFFFF',
+                                  color: activa ? '#FFFFFF' : '#27272A',
+                                  fontSize: '0.75rem',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {activa && <Check size={12} strokeWidth={3} />}
+                                <span>{frase}</span>
+                              </button>
+                            );
+                          })}
+
+                          <button
+                            type="button"
+                            aria-pressed={modoMensajeCinta === 'personalizada'}
+                            onClick={() => {
+                              setModoMensajeCinta('personalizada');
+                              setErrorPersonalizacion(null);
+                            }}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                              padding: '6px 11px',
+                              borderRadius: '999px',
+                              border:
+                                modoMensajeCinta === 'personalizada'
+                                  ? '2px solid #221E1B'
+                                  : '1px dashed #9D174D',
+                              background:
+                                modoMensajeCinta === 'personalizada'
+                                  ? '#221E1B'
+                                  : '#FFFFFF',
+                              color:
+                                modoMensajeCinta === 'personalizada'
+                                  ? '#FFFFFF'
+                                  : '#9D174D',
+                              fontSize: '0.75rem',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <span>
+                              ✏️ Personalizada (máx. {MAX_PALABRAS_CINTA_PERSONALIZADA} palabras)
+                            </span>
+                          </button>
+                        </div>
+
+                        {modoMensajeCinta === 'personalizada' && (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <input
+                                type="text"
+                                maxLength={80}
+                                value={mensajeCintaPersonalizada}
+                                onChange={(e) => {
+                                  setMensajeCintaPersonalizada(e.target.value);
+                                  setErrorPersonalizacion(null);
+                                }}
+                                placeholder={
+                                  esTarjetaCondolenciasActiva
+                                    ? 'Ej. SIEMPRE TE RECORDAREMOS (máx. 4 palabras)'
+                                    : 'Ej. Feliz Día Mamá (máx. 4 palabras)'
+                                }
+                                style={{
+                                  flex: 1,
+                                  padding: '8px 11px',
+                                  borderRadius: '9px',
+                                  border: excedeCustom
+                                    ? '1.5px solid #DC2626'
+                                    : '1px solid #D5CFC4',
+                                  fontSize: '0.8rem',
+                                  background: '#FFFFFF',
+                                  color: '#1F1C19',
+                                }}
+                              />
+                              <span
+                                style={{
+                                  fontSize: '0.7rem',
+                                  fontWeight: 800,
+                                  color: excedeCustom ? '#B91C1C' : '#2F4737',
+                                  background: excedeCustom ? '#FEF2F2' : '#FFFFFF',
+                                  border: excedeCustom
+                                    ? '1px solid #FECACA'
+                                    : '1px solid #C8DDD0',
+                                  padding: '4px 8px',
+                                  borderRadius: '999px',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {palabrasCustom}/{MAX_PALABRAS_CINTA_PERSONALIZADA} palabras
+                              </span>
+                            </div>
+                            {excedeCustom && (
+                              <span
+                                role="alert"
+                                style={{
+                                  fontSize: '0.72rem',
+                                  fontWeight: 700,
+                                  color: '#B91C1C',
+                                }}
+                              >
+                                Máximo {MAX_PALABRAS_CINTA_PERSONALIZADA} palabras en cinta personalizada.
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
                   {/* Indicaciones adicionales */}
                   {configPersonalizacionFloral.permitirIndicacionesAdicionales && (
                     <div>
@@ -4025,7 +4399,8 @@ export function ModalDetalleProducto() {
                       modoFloresSel === 'solo_orquideas' ||
                       modoFloresSel === 'flores_receta' ||
                       Boolean(colorOrquideaSel) ||
-                      colorBasePapelSel) && (
+                      colorBasePapelSel ||
+                      configPersonalizacionFloral.incluyeCintaDedicatoria === true) && (
                       <div
                         style={{
                           fontSize: '0.74rem',
@@ -4596,6 +4971,25 @@ export function ModalDetalleProducto() {
                                       .trim() || varComp.nombre}
                                   </small>
                                 )}
+                                {esProductoExtraCinta({ nombre: comp.nombre, slug: comp.slug }) &&
+                                  seleccionado &&
+                                  mensajesCintaExtras[comp.id]?.mensaje && (
+                                    <small
+                                      style={{
+                                        display: 'inline-block',
+                                        marginTop: '3px',
+                                        padding: '2px 7px',
+                                        borderRadius: '999px',
+                                        background: '#FDF2F8',
+                                        border: '1px solid #FBCFE8',
+                                        color: '#9D174D',
+                                        fontSize: '0.67rem',
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      🎀 &quot;{mensajesCintaExtras[comp.id]?.mensaje}&quot;
+                                    </small>
+                                  )}
                               </div>
 
                               <button
@@ -5205,6 +5599,196 @@ export function ModalDetalleProducto() {
                 </div>
               )}
 
+              {/* Mensaje en la Cinta cuando el extra inspeccionado es una cinta */}
+              {esProductoExtraCinta({
+                nombre: extraParaInspeccionar.nombre,
+                slug: extraParaInspeccionar.slug,
+              }) &&
+                (() => {
+                  const esCondExtra = esCintaDeCondolencias({
+                    nombre: extraParaInspeccionar.nombre,
+                    slug: extraParaInspeccionar.slug,
+                    esCondolencias:
+                      esProductoCondolencias ||
+                      tieneUsoCondolencias(extraParaInspeccionar),
+                  });
+                  const frasesDisp = obtenerMensajesCintaPorTipo(
+                    catalogoMensajesCinta,
+                    esCondExtra ? 'condolencias' : 'dedicatoria'
+                  );
+                  const palabrasExtraCustom = contarPalabrasMensajeCinta(
+                    mensajeCintaExtraPersonalizada
+                  );
+                  const excedeExtraCustom =
+                    modoCintaExtraInspeccion === 'personalizada' &&
+                    palabrasExtraCustom > MAX_PALABRAS_CINTA_PERSONALIZADA;
+                  return (
+                    <div
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: '11px',
+                        background: esCondExtra ? '#F4F7F5' : '#FDF2F8',
+                        border: esCondExtra
+                          ? '1px solid #C8DDD0'
+                          : '1px solid #FBCFE8',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                        marginTop: '10px',
+                        marginBottom: '10px',
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: '0.78rem',
+                          fontWeight: 800,
+                          color: esCondExtra ? '#1F3528' : '#9D174D',
+                        }}
+                      >
+                        {esCondExtra
+                          ? '🕊️ Mensaje en la Cinta de Condolencias:'
+                          : '🎀 Mensaje en la Cinta Dedicatoria:'}
+                      </span>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                        {frasesDisp.map((frase) => {
+                          const activa =
+                            modoCintaExtraInspeccion === 'catalogo' &&
+                            mensajeCintaExtraCatalogo === frase;
+                          return (
+                            <button
+                              key={`extra-cinta-${frase}`}
+                              type="button"
+                              aria-pressed={activa}
+                              onClick={() => {
+                                setModoCintaExtraInspeccion('catalogo');
+                                setMensajeCintaExtraCatalogo(frase);
+                                setErrorCintaExtraInspeccion(null);
+                              }}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                                padding: '6px 11px',
+                                borderRadius: '999px',
+                                border: activa
+                                  ? esCondExtra
+                                    ? '2px solid #1F3528'
+                                    : '2px solid #9D174D'
+                                  : '1px solid #DFD7CD',
+                                background: activa
+                                  ? esCondExtra
+                                    ? '#2F4737'
+                                    : '#BE185D'
+                                  : '#FFFFFF',
+                                color: activa ? '#FFFFFF' : '#27272A',
+                                fontSize: '0.75rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {activa && <Check size={12} strokeWidth={3} />}
+                              <span>{frase}</span>
+                            </button>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          aria-pressed={modoCintaExtraInspeccion === 'personalizada'}
+                          onClick={() => {
+                            setModoCintaExtraInspeccion('personalizada');
+                            setErrorCintaExtraInspeccion(null);
+                          }}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            padding: '6px 11px',
+                            borderRadius: '999px',
+                            border:
+                              modoCintaExtraInspeccion === 'personalizada'
+                                ? '2px solid #221E1B'
+                                : '1px dashed #9D174D',
+                            background:
+                              modoCintaExtraInspeccion === 'personalizada'
+                                ? '#221E1B'
+                                : '#FFFFFF',
+                            color:
+                              modoCintaExtraInspeccion === 'personalizada'
+                                ? '#FFFFFF'
+                                : '#9D174D',
+                            fontSize: '0.75rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <span>
+                            ✏️ Personalizada (máx. {MAX_PALABRAS_CINTA_PERSONALIZADA} palabras)
+                          </span>
+                        </button>
+                      </div>
+
+                      {modoCintaExtraInspeccion === 'personalizada' && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <input
+                            type="text"
+                            maxLength={80}
+                            value={mensajeCintaExtraPersonalizada}
+                            onChange={(e) => {
+                              setMensajeCintaExtraPersonalizada(e.target.value);
+                              setErrorCintaExtraInspeccion(null);
+                            }}
+                            placeholder={
+                              esCondExtra
+                                ? 'Ej. CON ETERNO CARIÑO (máx. 4 palabras)'
+                                : 'Ej. Feliz Día Mamá (máx. 4 palabras)'
+                            }
+                            style={{
+                              flex: 1,
+                              padding: '8px 11px',
+                              borderRadius: '9px',
+                              border: excedeExtraCustom
+                                ? '1.5px solid #DC2626'
+                                : '1px solid #D5CFC4',
+                              fontSize: '0.8rem',
+                              background: '#FFFFFF',
+                              color: '#1F1C19',
+                            }}
+                          />
+                          <span
+                            style={{
+                              fontSize: '0.7rem',
+                              fontWeight: 800,
+                              color: excedeExtraCustom ? '#B91C1C' : '#2F4737',
+                              background: excedeExtraCustom ? '#FEF2F2' : '#FFFFFF',
+                              border: excedeExtraCustom
+                                ? '1px solid #FECACA'
+                                : '1px solid #C8DDD0',
+                              padding: '4px 8px',
+                              borderRadius: '999px',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {palabrasExtraCustom}/{MAX_PALABRAS_CINTA_PERSONALIZADA} palabras
+                          </span>
+                        </div>
+                      )}
+
+                      {errorCintaExtraInspeccion && (
+                        <div
+                          role="alert"
+                          style={{
+                            fontSize: '0.74rem',
+                            fontWeight: 700,
+                            color: '#B91C1C',
+                          }}
+                        >
+                          ⚠️ {errorCintaExtraInspeccion}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
               {/* Beneficios / Garantías del Extra o Renta */}
               <div className="badges-beneficios-extra">
                 <div className="beneficio-extra-item">
@@ -5256,18 +5840,37 @@ export function ModalDetalleProducto() {
                 ) : (
                   <>
                     {complementosSeleccionados.includes(extraParaInspeccionar.id) ? (
-                      <button
-                        type="button"
-                        className="btn btn-quitar-extra-preview"
-                        onClick={() => confirmarQuitarExtraDesdeInspeccion(extraParaInspeccionar)}
-                      >
-                        <Check size={16} />
-                        <span>
-                          {extraParaInspeccionar.esRenta
-                            ? '✓ En Renta Agregado — Quitar de la orden'
-                            : '✓ Extra Agregado — Quitar de mi Pedido'}
-                        </span>
-                      </button>
+                      <>
+                        {esProductoExtraCinta({
+                          nombre: extraParaInspeccionar.nombre,
+                          slug: extraParaInspeccionar.slug,
+                        }) && (
+                          <button
+                            type="button"
+                            className="btn btn-primario btn-agregar-extra-preview"
+                            onClick={() =>
+                              confirmarAgregarExtraDesdeInspeccion(extraParaInspeccionar)
+                            }
+                          >
+                            <Check size={16} />
+                            <span>Guardar mensaje</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-quitar-extra-preview"
+                          onClick={() =>
+                            confirmarQuitarExtraDesdeInspeccion(extraParaInspeccionar)
+                          }
+                        >
+                          <Check size={16} />
+                          <span>
+                            {extraParaInspeccionar.esRenta
+                              ? '✓ En Renta Agregado — Quitar de la orden'
+                              : '✓ Extra Agregado — Quitar de mi Pedido'}
+                          </span>
+                        </button>
+                      </>
                     ) : (
                       <button
                         type="button"

@@ -1,3 +1,9 @@
+import {
+  crearCatalogoMensajesCintaPorDefecto,
+  normalizarCatalogoMensajesCinta,
+  type CatalogoMensajesCinta,
+} from "./utils/mensajesCinta";
+
 export interface CuentaBancariaTransferencia {
   banco: string;
   tipoCuenta: string;
@@ -37,6 +43,8 @@ export interface ConfiguracionTiendaCheckout {
   tarjetaCreditoHabilitada: boolean;
   /** Datos bancarios, titular y código QR DeUna configurados para el negocio */
   transferencia: DatosTransferenciaTienda;
+  /** Catálogo de frases configuradas para cintas dedicatorias y de condolencias */
+  catalogoMensajesCinta?: CatalogoMensajesCinta;
   actualizadoEn?: string | null;
 }
 
@@ -95,6 +103,7 @@ export function crearConfiguracionTiendaCheckoutPorDefecto(
         advertenciaAcreditacion:
           "El envío se procesará luego de verificar la acreditación del pago.",
       },
+      catalogoMensajesCinta: crearCatalogoMensajesCintaPorDefecto(),
       actualizadoEn: null,
     };
   }
@@ -121,6 +130,7 @@ export function crearConfiguracionTiendaCheckoutPorDefecto(
       advertenciaAcreditacion:
         "El servicio o envío se procesará luego de verificar la acreditación del pago.",
     },
+    catalogoMensajesCinta: crearCatalogoMensajesCintaPorDefecto(),
     actualizadoEn: null,
   };
 }
@@ -263,6 +273,9 @@ export function normalizarConfiguracionTiendaCheckout(
           : base.transferencia.qrDeunaTitular,
       advertenciaAcreditacion: advertenciaRaw,
     },
+    catalogoMensajesCinta: normalizarCatalogoMensajesCinta(
+      raw.catalogoMensajesCinta ?? raw.catalogo_mensajes_cinta
+    ),
     actualizadoEn:
       typeof raw.actualizadoEn === "string" ? raw.actualizadoEn : base.actualizadoEn,
   };

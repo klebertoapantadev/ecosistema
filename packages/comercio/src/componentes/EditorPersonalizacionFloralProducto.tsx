@@ -1,7 +1,14 @@
 "use client";
 
-import React, { useState } from "react";
-import { Palette, Sparkles, Check, Plus, Trash2, ClipboardList } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Palette, Sparkles, Check, Plus, Trash2, ClipboardList, Bookmark } from "lucide-react";
+import { obtenerCatalogoMensajesCintaAction } from "../acciones-mensajes-cinta";
+import {
+  MAX_PALABRAS_CINTA_PERSONALIZADA,
+  crearCatalogoMensajesCintaPorDefecto,
+  type CatalogoMensajesCinta,
+} from "../utils/mensajesCinta";
+import { ModalGestionMensajesCinta } from "./ModalGestionMensajesCinta";
 import {
   COLORES_ROSAS_PERSONALIZACION,
   OPCIONES_TIPO_ENVOLTORIO_FLORAL,
@@ -81,18 +88,39 @@ interface Props {
   valor: ConfiguracionPersonalizacionFloral;
   onChange: (nuevo: ConfiguracionPersonalizacionFloral) => void;
   extrasCatalogo?: ExtraCatalogoOpcion[];
+  negocio?: string;
 }
 
 export function EditorPersonalizacionFloralProducto({
   valor,
   onChange,
   extrasCatalogo = [],
+  negocio = "tinkay",
 }: Props) {
   const [mostrarAgregarOtro, setMostrarAgregarOtro] = useState(false);
   const [otroNombre, setOtroNombre] = useState("");
   const [otroCantidad, setOtroCantidad] = useState<number>(1);
   const [otroAproximado, setOtroAproximado] = useState<boolean>(true);
   const [mostrarFiltroColoresRosas, setMostrarFiltroColoresRosas] = useState(false);
+  const [catalogoCinta, setCatalogoCinta] = useState<CatalogoMensajesCinta>(() =>
+    crearCatalogoMensajesCintaPorDefecto()
+  );
+  const [modalCintaAbierto, setModalCintaAbierto] = useState(false);
+
+  useEffect(() => {
+    if (valor.incluyeCintaDedicatoria !== true) return;
+    let activo = true;
+    obtenerCatalogoMensajesCintaAction(negocio)
+      .then((res) => {
+        if (activo && res) setCatalogoCinta(res);
+      })
+      .catch(() => {
+        // Mantener catálogo por defecto
+      });
+    return () => {
+      activo = false;
+    };
+  }, [valor.incluyeCintaDedicatoria, negocio]);
 
   const recetaActual = normalizarComposicionReceta(valor.composicionReceta);
   const resumenReceta = obtenerResumenFloresReceta(recetaActual);
@@ -816,6 +844,93 @@ export function EditorPersonalizacionFloralProducto({
                 <span>🎀 Cinta Dedicatoria</span>
               </label>
             </div>
+
+            {valor.incluyeCintaDedicatoria === true && (
+              <div
+                style={{
+                  padding: "8px 10px",
+                  borderRadius: "8px",
+                  background: "#FDF2F8",
+                  border: "1px solid #FBCFE8",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "6px",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "8px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <span style={{ fontSize: "0.72rem", fontWeight: 800, color: "#9D174D" }}>
+                    🎀 Frases disponibles para{" "}
+                    {valor.incluyeTarjetaCondolencias === true
+                      ? "Cinta de Condolencias"
+                      : "Cinta Dedicatoria"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setModalCintaAbierto(true)}
+                    title="Administrar frases del catálogo de cintas"
+                    aria-label="Editar frases"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "4px",
+                      padding: "3px 9px",
+                      borderRadius: "999px",
+                      border: "1px solid #F472B6",
+                      background: "#FFFFFF",
+                      color: "#9D174D",
+                      fontSize: "0.69rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Bookmark size={11} />
+                    <span>Editar frases</span>
+                  </button>
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+                  {(valor.incluyeTarjetaCondolencias === true
+                    ? catalogoCinta.condolencias
+                    : catalogoCinta.dedicatoria
+                  ).map((frase) => (
+                    <span
+                      key={frase}
+                      style={{
+                        fontSize: "0.68rem",
+                        fontWeight: 700,
+                        padding: "2px 8px",
+                        borderRadius: "999px",
+                        background: "#FFFFFF",
+                        border: "1px solid #FBCFE8",
+                        color: "#831843",
+                      }}
+                    >
+                      {frase}
+                    </span>
+                  ))}
+                  <span
+                    style={{
+                      fontSize: "0.68rem",
+                      fontWeight: 700,
+                      padding: "2px 8px",
+                      borderRadius: "999px",
+                      background: "#FAF8F5",
+                      border: "1px dashed #9D174D",
+                      color: "#9D174D",
+                    }}
+                  >
+                    ✏️ Personalizada (máx. {MAX_PALABRAS_CINTA_PERSONALIZADA} palabras)
+                  </span>
+                </div>
+              </div>
+            )}
 
             {/* Tarjetas disponibles en el producto / variante */}
             <div
@@ -1560,6 +1675,15 @@ export function EditorPersonalizacionFloralProducto({
           </div>
         </>
       )}
+      <ModalGestionMensajesCinta
+        abierto={modalCintaAbierto}
+        onCerrar={() => setModalCintaAbierto(false)}
+        negocio={negocio}
+        tabInicial={
+          valor.incluyeTarjetaCondolencias === true ? "condolencias" : "dedicatoria"
+        }
+        onGuardado={(nuevoCatalogo) => setCatalogoCinta(nuevoCatalogo)}
+      />
     </div>
   );
 }

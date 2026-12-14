@@ -19,6 +19,10 @@ import {
   obtenerResumenFloresReceta,
   type ItemComposicionReceta,
 } from "./recetaProducto";
+import {
+  MAX_PALABRAS_CINTA_PERSONALIZADA,
+  validarMensajeCintaPersonalizada,
+} from "./mensajesCinta";
 
 export type ModoFlorPersonalizacion =
   | "solo_rosas"
@@ -503,6 +507,10 @@ export interface SeleccionPersonalizacionFloral {
   tipoEnvoltorioEtiqueta?: string;
   colorBasePapel?: ColorBasePapelId | null;
   colorBasePapelEtiqueta?: string;
+  /** Mensaje elegido para cinta dedicatoria o cinta de condolencias */
+  mensajeCinta?: string;
+  /** Indica si el mensaje de cinta fue escrito como texto personalizado (máx. 4 palabras) */
+  esCintaPersonalizada?: boolean;
   indicacionesAdicionales?: string;
   resumenTexto: string;
 }
@@ -1345,6 +1353,10 @@ export function formatearResumenPersonalizacionFloral(
     if (Number.isFinite(pctOfertaFoto) && pctOfertaFoto > 0) {
       partes.push(`Oferta -${pctOfertaFoto}%`);
     }
+    const cintaFoto = seleccion.mensajeCinta?.trim();
+    if (cintaFoto) {
+      partes.push(`Cinta: "${cintaFoto}"`);
+    }
     const notas = seleccion.indicacionesAdicionales?.trim();
     if (notas) {
       partes.push(`Nota: ${notas}`);
@@ -1412,6 +1424,11 @@ export function formatearResumenPersonalizacionFloral(
     partes.push(`${rotuloEnvoltorio}: ${etiquetaBase}`);
   }
 
+  const cintaTxt = seleccion.mensajeCinta?.trim();
+  if (cintaTxt) {
+    partes.push(`Cinta: "${cintaTxt}"`);
+  }
+
   const notas = seleccion.indicacionesAdicionales?.trim();
   if (notas) {
     partes.push(`Nota: ${notas}`);
@@ -1440,6 +1457,38 @@ export function validarSeleccionPersonalizacionFloral(
   const indicacionesAdicionales = config.permitirIndicacionesAdicionales
     ? (seleccion.indicacionesAdicionales || "").trim().slice(0, 500)
     : "";
+
+  const mensajeCintaLimpio = String(seleccion.mensajeCinta || "")
+    .trim()
+    .replace(/\s+/g, " ");
+  const esCintaPersonalizada = Boolean(seleccion.esCintaPersonalizada);
+
+  if (config.incluyeCintaDedicatoria === true) {
+    if (!mensajeCintaLimpio) {
+      return {
+        ok: false,
+        error:
+          "Selecciona el mensaje para la cinta dedicatoria o escribe uno personalizado (máx. 4 palabras).",
+      };
+    }
+    if (esCintaPersonalizada) {
+      const valCinta = validarMensajeCintaPersonalizada(
+        mensajeCintaLimpio,
+        MAX_PALABRAS_CINTA_PERSONALIZADA
+      );
+      if (!valCinta.ok) {
+        return { ok: false, error: valCinta.error };
+      }
+    }
+  } else if (mensajeCintaLimpio && esCintaPersonalizada) {
+    const valCinta = validarMensajeCintaPersonalizada(
+      mensajeCintaLimpio,
+      MAX_PALABRAS_CINTA_PERSONALIZADA
+    );
+    if (!valCinta.ok) {
+      return { ok: false, error: valCinta.error };
+    }
+  }
 
   const fotoReferenciaUrl = seleccion.fotoReferenciaUrl?.trim() || undefined;
   const fotoReferenciaTotal =
@@ -1496,6 +1545,8 @@ export function validarSeleccionPersonalizacionFloral(
       colorOrquideaEtiqueta,
       colorBasePapel: null,
       colorBasePapelEtiqueta: undefined,
+      mensajeCinta: mensajeCintaLimpio || undefined,
+      esCintaPersonalizada: mensajeCintaLimpio ? esCintaPersonalizada : undefined,
       indicacionesAdicionales: indicacionesAdicionales || undefined,
     };
     return {
@@ -1635,6 +1686,8 @@ export function validarSeleccionPersonalizacionFloral(
     tipoEnvoltorioEtiqueta: tipoEnvoltorioEtiqueta || undefined,
     colorBasePapel,
     colorBasePapelEtiqueta: colorBasePapelEtiqueta || undefined,
+    mensajeCinta: mensajeCintaLimpio || undefined,
+    esCintaPersonalizada: mensajeCintaLimpio ? esCintaPersonalizada : undefined,
     indicacionesAdicionales: indicacionesAdicionales || undefined,
   };
 

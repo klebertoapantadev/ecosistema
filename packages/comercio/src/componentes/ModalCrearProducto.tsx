@@ -1580,6 +1580,7 @@ export function ModalCrearProducto({
               <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                 <EditorPersonalizacionFloralProducto
                   valor={personalizacionFloral}
+                  negocio={negocio}
                   extrasCatalogo={extraerExtrasCatalogoParaEditor(productos)}
                   onChange={(nuevo) => {
                     if (nuevo.tipoEnvoltorio !== personalizacionFloral.tipoEnvoltorio) {

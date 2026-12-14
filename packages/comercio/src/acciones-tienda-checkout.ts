@@ -57,6 +57,9 @@ export async function obtenerConfiguracionTiendaCheckoutAction(
               : {};
           const combinado: Record<string, unknown> = {
             ...tiendaCheckout,
+            ...(det.catalogo_mensajes_cinta
+              ? { catalogoMensajesCinta: det.catalogo_mensajes_cinta }
+              : {}),
             ...(typeof det.whatsappTienda === "string" &&
             det.whatsappTienda.trim() &&
             !tiendaCheckout.whatsappTienda
@@ -90,7 +93,13 @@ export async function obtenerConfiguracionTiendaCheckoutAction(
         det.tienda_checkout && typeof det.tienda_checkout === "object"
           ? (det.tienda_checkout as Record<string, unknown>)
           : {};
-      return normalizarConfiguracionTiendaCheckout(negNorm, tiendaCheckout);
+      const combinado: Record<string, unknown> = {
+        ...tiendaCheckout,
+        ...(det.catalogo_mensajes_cinta
+          ? { catalogoMensajesCinta: det.catalogo_mensajes_cinta }
+          : {}),
+      };
+      return normalizarConfiguracionTiendaCheckout(negNorm, combinado);
     }
   } catch {
     // Retornar configuración pre-configurada por defecto
