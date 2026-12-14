@@ -6,6 +6,7 @@ import {
   OPCIONES_COLOR_BASE,
   OPCIONES_COLOR_PAPEL,
   calcularDescuentoColorOferta,
+  combinarCaracteristicasConBeneficios,
   crearConfiguracionPersonalizacionFloralPorDefecto,
   describirConfiguracionPersonalizacionCliente,
   evaluarVigenciaInventarioRosas,
@@ -14,6 +15,7 @@ import {
   inferirTipoEnvoltorioPorNombre,
   modoRequiereColoresRosas,
   normalizarConfiguracionPersonalizacionFloral,
+  obtenerCaracteristicasComposicionCliente,
   obtenerColoresOrquideasConInventario,
   obtenerColoresRosasConInventario,
   obtenerEstadoGirasolesInventario,
@@ -731,5 +733,29 @@ describe("personalizacionFloral", () => {
     expect(formatearComposicionCompletaCliente(cfgConCinta)).toBe(
       "Aprox. 25 rosas, follaje natural de temporada, envoltorio/wrapping papel coreano, tarjeta impresa, cinta dedicatoria"
     );
+
+    const itemsComp = obtenerCaracteristicasComposicionCliente(cfgConCinta);
+    expect(itemsComp).toEqual([
+      "Aprox. 25 rosas",
+      "Follaje natural de temporada",
+      "Envoltorio/wrapping papel coreano",
+      "Cinta dedicatoria",
+      "Tarjeta impresa",
+    ]);
+
+    expect(
+      combinarCaracteristicasConBeneficios(itemsComp, [
+        "Incluye tarjeta de dedicatoria.",
+        "Envío gratis en Centro-Norte de Quito.",
+        "Tarjeta impresa",
+      ])
+    ).toEqual([
+      "Aprox. 25 rosas",
+      "Follaje natural de temporada",
+      "Envoltorio/wrapping papel coreano",
+      "Cinta dedicatoria",
+      "Tarjeta impresa",
+      "Envío gratis en Centro-Norte de Quito.",
+    ]);
   });
 });

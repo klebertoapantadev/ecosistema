@@ -100,8 +100,10 @@ import {
   resolverComposicionRecetaEfectiva,
 } from "../utils/recetaProducto";
 import {
+  combinarCaracteristicasConBeneficios,
   formatearComposicionCompletaCliente,
   inferirTipoEnvoltorioPorColeccion,
+  obtenerCaracteristicasComposicionCliente,
   resolverPersonalizacionFloralEfectiva,
 } from "../utils/personalizacionFloral";
 
@@ -2131,7 +2133,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
               productoSlug: p.pro_slug,
             });
 
-            const obtenerComposicionTextoVariante = (v?: VarianteCatalogo | null): string => {
+            const obtenerConfigYRecetaVariante = (v?: VarianteCatalogo | null) => {
               const vd = v?.var_detalle_variante || {};
               const recetaEfectiva = resolverComposicionRecetaEfectiva({
                 recetaMaster: recetaMasterRaw,
@@ -2147,6 +2149,11 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                 modoVariante: vd.personalizacion_floral_modo,
                 tipoEnvoltorioPorDefecto: tipoEnvoltorioProdDef,
               });
+              return { configEfectiva, recetaEfectiva };
+            };
+
+            const obtenerComposicionTextoVariante = (v?: VarianteCatalogo | null): string => {
+              const { configEfectiva, recetaEfectiva } = obtenerConfigYRecetaVariante(v);
               return formatearComposicionCompletaCliente({
                 ...configEfectiva,
                 composicionReceta: recetaEfectiva,
@@ -2176,7 +2183,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
             };
 
             // Beneficios / ¿Qué incluye? activos para la variante seleccionada o master
-            const beneficiosLista: string[] = (() => {
+            const beneficiosBaseLista: string[] = (() => {
               const masterBen: string[] = Array.isArray(p.pro_detalle_producto?.beneficios)
                 ? p.pro_detalle_producto.beneficios
                     .map((b: unknown) => (typeof b === "string" ? b.trim() : ""))
@@ -2203,10 +2210,23 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
             })();
 
             const currentVarDet = currentVar?.var_detalle_variante || {};
+            const { configEfectiva: configFloralVarActual, recetaEfectiva: recetaVarActual } =
+              obtenerConfigYRecetaVariante(currentVar);
+            const caracteristicasComposicionActual = obtenerCaracteristicasComposicionCliente({
+              ...configFloralVarActual,
+              composicionReceta: recetaVarActual,
+            });
+            const beneficiosLista = combinarCaracteristicasConBeneficios(
+              caracteristicasComposicionActual,
+              beneficiosBaseLista
+            );
             const composicionRecetaActual = obtenerComposicionTextoVariante(currentVar);
             const recetaBomLegacy =
               typeof currentVarDet.receta_bom === "string" ? currentVarDet.receta_bom.trim() : "";
-            const recetaBomActual = composicionRecetaActual || recetaBomLegacy;
+            const recetaBomActual =
+              caracteristicasComposicionActual.length === 0 && !composicionRecetaActual
+                ? recetaBomLegacy
+                : "";
             const detalleVarActual =
               typeof currentVarDet.detalle === "string" ? currentVarDet.detalle.trim() : "";
             const tallosActual =

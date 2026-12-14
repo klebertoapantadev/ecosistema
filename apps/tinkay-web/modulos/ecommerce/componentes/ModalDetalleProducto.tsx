@@ -6,12 +6,14 @@ import {
   calcularDescuentoColorOferta,
   calcularPrecioPorVolumen,
   capturarYPersistirAtribucionNavegador,
+  combinarCaracteristicasConBeneficios,
   describirEscalaVolumen,
   dispararEventoPixelNavegador,
   formatearComposicionCompletaCliente,
   formatearResumenPersonalizacionFloral,
   inferirTipoEnvoltorioPorColeccion,
   modoRequiereColoresRosas,
+  obtenerCaracteristicasComposicionCliente,
   obtenerColoresOrquideasConInventario,
   obtenerColoresRosasConInventario,
   obtenerEstadoGirasolesInventario,
@@ -177,7 +179,7 @@ export function ModalDetalleProducto() {
         }),
       });
       const modosDisp = obtenerModosFlorDisponibles(cfgPers);
-      setMismosColoresFoto(false);
+      setMismosColoresFoto(true);
       setModoFloresSel(modosDisp[0]?.id ?? 'solo_rosas');
       setColoresRosasSel([]);
       setCantidadOrquideasSel(cfgPers.orquideasMin);
@@ -248,7 +250,7 @@ export function ModalDetalleProducto() {
   });
 
   // Estado para personalización floral (colores de rosas, combinación de flores, orquídeas, base/papel e indicaciones)
-  const [mismosColoresFoto, setMismosColoresFoto] = useState(false);
+  const [mismosColoresFoto, setMismosColoresFoto] = useState(true);
   const [modoFloresSel, setModoFloresSel] = useState<ModoFlorPersonalizacion>('solo_rosas');
   const [coloresRosasSel, setColoresRosasSel] = useState<string[]>([]);
   const [cantidadOrquideasSel, setCantidadOrquideasSel] = useState<number>(0);
@@ -1129,6 +1131,16 @@ export function ModalDetalleProducto() {
       : producto.beneficios && producto.beneficios.length > 0
       ? producto.beneficios
       : [];
+  const caracteristicasComposicionActiva = configPersonalizacionFloral
+    ? obtenerCaracteristicasComposicionCliente({
+        ...configPersonalizacionFloral,
+        composicionReceta: composicionActiva,
+      })
+    : [];
+  const beneficiosFinalesMostrados = combinarCaracteristicasConBeneficios(
+    caracteristicasComposicionActiva,
+    beneficiosMostrados
+  );
 
   return (
     <div className="modal-backdrop-ecommerce" onClick={() => setProductoSeleccionadoModal(null)}>
@@ -1292,15 +1304,18 @@ export function ModalDetalleProducto() {
             )}
 
             {/* Descripción y Beneficios del Producto */}
-            {(descripcionProducto || textoComposicionActiva || beneficiosMostrados.length > 0) && (
+            {(descripcionProducto ||
+              (textoComposicionActiva && caracteristicasComposicionActiva.length === 0) ||
+              beneficiosFinalesMostrados.length > 0) && (
               <div className="caja-descripcion-beneficios-producto">
-                {(descripcionProducto || textoComposicionActiva) && (
+                {(descripcionProducto ||
+                  (textoComposicionActiva && caracteristicasComposicionActiva.length === 0)) && (
                   <div className="bloque-descripcion-producto">
                     <span className="subtitulo-seccion-detalle">Descripción</span>
                     {descripcionProducto && (
                       <p className="texto-descripcion-producto">{descripcionProducto}</p>
                     )}
-                    {textoComposicionActiva && (
+                    {textoComposicionActiva && caracteristicasComposicionActiva.length === 0 && (
                       <p
                         style={{
                           margin: descripcionProducto ? '8px 0 0' : 0,
@@ -1320,16 +1335,17 @@ export function ModalDetalleProducto() {
                   </div>
                 )}
 
-                {(descripcionProducto || textoComposicionActiva) &&
-                  beneficiosMostrados.length > 0 && (
+                {(descripcionProducto ||
+                  (textoComposicionActiva && caracteristicasComposicionActiva.length === 0)) &&
+                  beneficiosFinalesMostrados.length > 0 && (
                     <div className="separador-detalle-producto" />
                   )}
 
-                {beneficiosMostrados.length > 0 && (
+                {beneficiosFinalesMostrados.length > 0 && (
                   <div className="bloque-beneficios-producto">
                     <span className="subtitulo-seccion-detalle">Beneficios / ¿Qué incluye?</span>
                     <ul className="lista-beneficios-producto">
-                      {beneficiosMostrados.map((beneficio, idx) => (
+                      {beneficiosFinalesMostrados.map((beneficio, idx) => (
                         <li key={idx} className="item-beneficio-producto">
                           <Check size={14} className="icono-check-beneficio" />
                           <span>{beneficio}</span>
@@ -2585,16 +2601,27 @@ export function ModalDetalleProducto() {
                         style={{
                           fontSize: '0.68rem',
                           fontWeight: 700,
-                          color: tieneOpcionesColorOEnvoltorio ? '#9D174D' : '#2B4A36',
-                          background: tieneOpcionesColorOEnvoltorio ? '#FDF2F8' : '#F2F6F3',
-                          border: tieneOpcionesColorOEnvoltorio
-                            ? '1px solid #FBCFE8'
-                            : '1px solid #C8DDD0',
+                          color:
+                            tieneOpcionesColorOEnvoltorio && !mismosColoresFoto
+                              ? '#9D174D'
+                              : '#2B4A36',
+                          background:
+                            tieneOpcionesColorOEnvoltorio && !mismosColoresFoto
+                              ? '#FDF2F8'
+                              : '#F2F6F3',
+                          border:
+                            tieneOpcionesColorOEnvoltorio && !mismosColoresFoto
+                              ? '1px solid #FBCFE8'
+                              : '1px solid #C8DDD0',
                           padding: '2px 8px',
                           borderRadius: '999px',
                         }}
                       >
-                        {tieneOpcionesColorOEnvoltorio ? 'Requerido para comprar' : 'Opcional'}
+                        {!tieneOpcionesColorOEnvoltorio
+                          ? 'Opcional'
+                          : mismosColoresFoto
+                            ? '✓ Como la foto'
+                            : 'Requerido para comprar'}
                       </span>
                     </div>
                     <p

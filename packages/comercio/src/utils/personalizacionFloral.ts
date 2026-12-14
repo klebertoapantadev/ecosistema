@@ -1727,3 +1727,108 @@ export function formatearComposicionCompletaCliente(
 
   return partes.join(", ");
 }
+
+/**
+ * Devuelve la composición floral configurada como lista de ítems individuales
+ * para mostrarla en "Beneficios / ¿Qué incluye?" o características del producto.
+ */
+export function obtenerCaracteristicasComposicionCliente(
+  config?: Partial<ConfiguracionPersonalizacionFloral> | null
+): string[] {
+  if (!config) return [];
+  const receta = normalizarComposicionReceta(config.composicionReceta);
+  if (receta.length === 0) return [];
+
+  const items: string[] = [];
+  for (const comp of receta) {
+    const txt = formatearDescripcionComposicion([comp]);
+    if (txt) {
+      items.push(txt);
+    }
+  }
+  if (items.length === 0) return [];
+
+  const resumenFloresLower = items.join(" ").toLowerCase();
+
+  if (config.incluyeFollaje !== false && !resumenFloresLower.includes("follaje")) {
+    items.push("Follaje natural de temporada");
+  }
+
+  if (config.tipoEnvoltorio === "papel_envoltorio") {
+    items.push("Envoltorio/wrapping papel coreano");
+  } else if (config.tipoEnvoltorio === "base") {
+    items.push("Base de madera");
+  } else if (config.tipoEnvoltorio === "base_cristal") {
+    const opciones = Array.isArray(config.coloresBaseDisponibles)
+      ? config.coloresBaseDisponibles
+      : [];
+    if (opciones.length === 1) {
+      items.push(obtenerEtiquetaColorBasePapel(opciones[0]) || "Base de cristal");
+    } else {
+      items.push("Base de cristal (Florero Grande de cristal o Base tipo pecera)");
+    }
+  }
+
+  if (config.incluyeCintaDedicatoria === true && !resumenFloresLower.includes("cinta")) {
+    items.push("Cinta dedicatoria");
+  }
+
+  if (config.incluyeTarjetaImpresa !== false && !resumenFloresLower.includes("tarjeta")) {
+    items.push("Tarjeta impresa");
+  }
+
+  return items;
+}
+
+/**
+ * Combina las características generadas desde la composición floral con los beneficios
+ * configurados del producto, evitando duplicados literales o semánticos evidentes.
+ */
+export function combinarCaracteristicasConBeneficios(
+  caracteristicasComposicion: string[],
+  beneficiosExistentes: string[]
+): string[] {
+  const resultado: string[] = [];
+  const yaIncluidos = new Set<string>();
+  const textoCombinadoComp = caracteristicasComposicion
+    .map((c) => c.toLowerCase())
+    .join(" ");
+
+  const agregarSiNuevo = (valor: string) => {
+    const limpio = String(valor || "").trim();
+    if (!limpio) return;
+    const clave = limpio.toLowerCase().replace(/[.]+$/g, "").trim();
+    if (yaIncluidos.has(clave)) return;
+    yaIncluidos.add(clave);
+    resultado.push(limpio);
+  };
+
+  for (const item of caracteristicasComposicion) {
+    agregarSiNuevo(item);
+  }
+
+  for (const ben of beneficiosExistentes) {
+    const norm = String(ben || "").toLowerCase().trim();
+    if (!norm) continue;
+    if (
+      textoCombinadoComp.includes("tarjeta") &&
+      norm.includes("tarjeta") &&
+      (norm.includes("dedicatoria") || norm.includes("impresa"))
+    ) {
+      continue;
+    }
+    if (textoCombinadoComp.includes("follaje") && norm.includes("follaje")) {
+      continue;
+    }
+    if (
+      textoCombinadoComp.includes("cinta dedicatoria") &&
+      norm.includes("cinta") &&
+      norm.includes("dedicatoria")
+    ) {
+      continue;
+    }
+    agregarSiNuevo(ben);
+  }
+
+  return resultado;
+}
