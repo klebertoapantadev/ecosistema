@@ -5,6 +5,7 @@ import { Palette, Sparkles, Check, Plus, Trash2, ClipboardList } from "lucide-re
 import {
   COLORES_ROSAS_PERSONALIZACION,
   OPCIONES_TIPO_ENVOLTORIO_FLORAL,
+  formatearComposicionCompletaCliente,
   normalizarConfiguracionPersonalizacionFloral,
   obtenerColoresPorDefectoEnvoltorio,
   obtenerOpcionesColorEnvoltorio,
@@ -14,7 +15,6 @@ import {
 } from "../utils/personalizacionFloral";
 import {
   COMPONENTES_RECETA_FLORISTERIA,
-  formatearDescripcionComposicion,
   normalizarComposicionReceta,
   obtenerResumenFloresReceta,
   type ItemComposicionReceta,
@@ -30,10 +30,11 @@ export function EditorPersonalizacionFloralProducto({ valor, onChange }: Props) 
   const [otroNombre, setOtroNombre] = useState("");
   const [otroCantidad, setOtroCantidad] = useState<number>(1);
   const [otroAproximado, setOtroAproximado] = useState<boolean>(true);
+  const [mostrarFiltroColoresRosas, setMostrarFiltroColoresRosas] = useState(false);
 
   const recetaActual = normalizarComposicionReceta(valor.composicionReceta);
   const resumenReceta = obtenerResumenFloresReceta(recetaActual);
-  const textoComposicionPreview = formatearDescripcionComposicion(recetaActual);
+  const textoComposicionPreview = formatearComposicionCompletaCliente(valor);
 
   const actualizar = (parcial: Partial<ConfiguracionPersonalizacionFloral>) => {
     onChange({ ...valor, ...parcial });
@@ -424,67 +425,166 @@ export function EditorPersonalizacionFloralProducto({ valor, onChange }: Props) 
                       </div>
                     </div>
 
-                    {/* Colores 1..N directamente en Rosas cuando cantidad > 0 */}
+                    {/* Colores 1..N y restricción opcional directamente en Rosas cuando cantidad > 0 */}
                     {comp.clave === "rosas" && activo && (
                       <div
                         style={{
                           display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
+                          flexDirection: "column",
                           gap: "6px",
                           paddingTop: "4px",
                           borderTop: "1px dashed var(--cb-ceddd3, #CEDDD3)",
                         }}
                       >
-                        <span style={{ fontSize: "0.69rem", fontWeight: 700, color: "var(--ct-9d174d, #9D174D)" }}>
-                          Colores (1–N):
-                        </span>
-                        <div style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
-                          {[1, 2, 3].map((n) => (
-                            <button
-                              key={`rc-col-${n}`}
-                              type="button"
-                              onClick={() =>
-                                cambiarCantidadComponente("rosas", cant, { maxColores: n })
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: "6px",
+                          }}
+                        >
+                          <span style={{ fontSize: "0.69rem", fontWeight: 700, color: "var(--ct-9d174d, #9D174D)" }}>
+                            Colores (1–N):
+                          </span>
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                            {[1, 2, 3].map((n) => (
+                              <button
+                                key={`rc-col-${n}`}
+                                type="button"
+                                onClick={() =>
+                                  cambiarCantidadComponente("rosas", cant, { maxColores: n })
+                                }
+                                style={{
+                                  padding: "2px 7px",
+                                  borderRadius: "999px",
+                                  border:
+                                    maxColRosas === n ? "1.5px solid #BE185D" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                  background: maxColRosas === n ? "var(--cf-fdf2f8, #FDF2F8)" : "var(--cf-ffffff, #FFFFFF)",
+                                  color: maxColRosas === n ? "var(--ct-9d174d, #9D174D)" : "var(--ct-57524c, #57524C)",
+                                  fontSize: "0.68rem",
+                                  fontWeight: 700,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                {n}
+                              </button>
+                            ))}
+                            <input
+                              type="number"
+                              min={1}
+                              max={12}
+                              value={maxColRosas}
+                              onChange={(e) =>
+                                cambiarCantidadComponente("rosas", cant, {
+                                  maxColores: Math.max(1, Math.min(12, Number(e.target.value) || 1)),
+                                })
                               }
+                              aria-label="Número máximo de colores de rosas"
                               style={{
-                                padding: "2px 7px",
-                                borderRadius: "999px",
-                                border:
-                                  maxColRosas === n ? "1.5px solid #BE185D" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                                background: maxColRosas === n ? "var(--cf-fdf2f8, #FDF2F8)" : "var(--cf-ffffff, #FFFFFF)",
-                                color: maxColRosas === n ? "var(--ct-9d174d, #9D174D)" : "var(--ct-57524c, #57524C)",
+                                width: "40px",
+                                padding: "2px 4px",
+                                borderRadius: "6px",
+                                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                background: "var(--cf-ffffff, #FFFFFF)",
+                                fontSize: "0.7rem",
+                                fontWeight: 700,
+                                textAlign: "center",
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: "6px",
+                            flexWrap: "wrap",
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setMostrarFiltroColoresRosas((v) => !v)}
+                            aria-expanded={mostrarFiltroColoresRosas}
+                            title="Limitar qué colores de rosas se muestran al cliente"
+                            style={{
+                              border: "none",
+                              background: "none",
+                              padding: 0,
+                              color: "var(--ct-57524c, #57524C)",
+                              fontSize: "0.68rem",
+                              fontWeight: 700,
+                              cursor: "pointer",
+                              textDecoration: "underline",
+                            }}
+                          >
+                            {valor.coloresRosasDisponibles.length === 0
+                              ? "Colores: Todos (limitar)"
+                              : `Colores: ${valor.coloresRosasDisponibles.length} elegidos`}
+                          </button>
+                          {valor.coloresRosasDisponibles.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => actualizar({ coloresRosasDisponibles: [] })}
+                              style={{
+                                border: "none",
+                                background: "none",
+                                padding: 0,
+                                color: "var(--ct-be185d, #BE185D)",
                                 fontSize: "0.68rem",
                                 fontWeight: 700,
                                 cursor: "pointer",
+                                textDecoration: "underline",
                               }}
                             >
-                              {n}
+                              Usar todos
                             </button>
-                          ))}
-                          <input
-                            type="number"
-                            min={1}
-                            max={12}
-                            value={maxColRosas}
-                            onChange={(e) =>
-                              cambiarCantidadComponente("rosas", cant, {
-                                maxColores: Math.max(1, Math.min(12, Number(e.target.value) || 1)),
-                              })
-                            }
-                            aria-label="Número máximo de colores de rosas"
-                            style={{
-                              width: "40px",
-                              padding: "2px 4px",
-                              borderRadius: "6px",
-                              border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                              background: "var(--cf-ffffff, #FFFFFF)",
-                              fontSize: "0.7rem",
-                              fontWeight: 700,
-                              textAlign: "center",
-                            }}
-                          />
+                          )}
                         </div>
+
+                        {(mostrarFiltroColoresRosas || valor.coloresRosasDisponibles.length > 0) && (
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", paddingTop: "2px" }}>
+                            {COLORES_ROSAS_PERSONALIZACION.map((col) => {
+                              const seleccionado = valor.coloresRosasDisponibles.includes(col.clave);
+                              return (
+                                <button
+                                  key={col.clave}
+                                  type="button"
+                                  onClick={() => toggleColorRosa(col.clave)}
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "4px",
+                                    padding: "3px 7px",
+                                    borderRadius: "999px",
+                                    border: seleccionado
+                                      ? "1.5px solid var(--cb-221e1b, #221E1B)"
+                                      : "1px solid var(--cb-e5e0d8, #E5E0D8)",
+                                    background: seleccionado ? "#221E1B" : "var(--cf-faf8f5, #FAF8F5)",
+                                    color: seleccionado ? "#FFFFFF" : "var(--ct-3f3f46, #3F3F46)",
+                                    fontSize: "0.67rem",
+                                    fontWeight: 600,
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  <span
+                                    style={{
+                                      width: "8px",
+                                      height: "8px",
+                                      borderRadius: "999px",
+                                      background: col.colorHex,
+                                      border: `1px solid ${col.bordeHex || "var(--cb-000000-a180, rgba(0,0,0,0.18))"}`,
+                                      flexShrink: 0,
+                                    }}
+                                  />
+                                  <span>{col.etiqueta}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -601,6 +701,60 @@ export function EditorPersonalizacionFloralProducto({ valor, onChange }: Props) 
               </div>
             )}
 
+            {/* Follaje natural de temporada y Tarjeta impresa por defecto */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "10px",
+                flexWrap: "wrap",
+                padding: "7px 10px",
+                borderRadius: "8px",
+                background: "var(--cf-faf8f5, #FAF8F5)",
+                border: "1px solid var(--cb-e5e0d8, #E5E0D8)",
+              }}
+            >
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "7px",
+                  cursor: "pointer",
+                  fontSize: "0.73rem",
+                  fontWeight: 700,
+                  color: "var(--ct-221e1b, #221E1B)",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={valor.incluyeFollaje !== false}
+                  onChange={(e) => actualizar({ incluyeFollaje: e.target.checked })}
+                  style={{ accentColor: "#2F4737", cursor: "pointer" }}
+                />
+                <span>🌿 Follaje natural de temporada</span>
+              </label>
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "7px",
+                  cursor: "pointer",
+                  fontSize: "0.73rem",
+                  fontWeight: 700,
+                  color: "var(--ct-221e1b, #221E1B)",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={valor.incluyeTarjetaImpresa !== false}
+                  onChange={(e) => actualizar({ incluyeTarjetaImpresa: e.target.checked })}
+                  style={{ accentColor: "#2F4737", cursor: "pointer" }}
+                />
+                <span>💌 Tarjeta impresa</span>
+              </label>
+            </div>
+
             {/* Vista previa en vivo de la descripción y regla de color de rosas */}
             {textoComposicionPreview ? (
               <div
@@ -695,69 +849,45 @@ export function EditorPersonalizacionFloralProducto({ valor, onChange }: Props) 
                   </button>
                 ))}
               </div>
-            </div>
-          )}
-
-          {/* 2. Cantidad máxima de colores de rosas (solo si la receta incluye rosas o aún no tiene receta) */}
-          {((!resumenReceta.tieneReceta && (valor.permiteSoloRosas || valor.permiteGirasolesYRosas)) ||
-            resumenReceta.incluyeRosas) && (
-            <div
-              style={{
-                background: "var(--cf-ffffff, #FFFFFF)",
-                border: "1px solid var(--cb-ece7df, #ECE7DF)",
-                borderRadius: "10px",
-                padding: "10px 12px",
-                display: "flex",
-                flexDirection: "column",
-                gap: "8px",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: "8px",
-                  flexWrap: "wrap",
-                }}
-              >
-                <span style={{ fontSize: "0.75rem", fontWeight: 800, color: "var(--ct-221e1b, #221E1B)" }}>
-                  2. Colores de Rosas Disponibles (por defecto 1 color)
-                </span>
-                <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                  {[1, 2, 3, 4].map((num) => {
-                    const sel = valor.maxColoresRosas === num;
-                    return (
-                      <button
-                        key={num}
-                        type="button"
-                        onClick={() => actualizar({ maxColoresRosas: num })}
-                        style={{
-                          padding: "4px 10px",
-                          borderRadius: "999px",
-                          border: sel ? "1.5px solid #BE185D" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                          background: sel ? "var(--cf-fdf2f8, #FDF2F8)" : "var(--cf-ffffff, #FFFFFF)",
-                          color: sel ? "var(--ct-9d174d, #9D174D)" : "var(--ct-57524c, #57524C)",
-                          fontSize: "0.73rem",
-                          fontWeight: 700,
-                          cursor: "pointer",
-                        }}
-                      >
-                        {num === 1 ? "1 Color" : `${num} Colores`}
-                      </button>
-                    );
-                  })}
-                  <label
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "5px",
-                      fontSize: "0.72rem",
-                      color: "var(--ct-57524c, #57524C)",
-                      fontWeight: 700,
-                    }}
-                  >
-                    <span>N:</span>
+              {!resumenReceta.tieneReceta && (valor.permiteSoloRosas || valor.permiteGirasolesYRosas) && (
+                <div
+                  style={{
+                    marginTop: "8px",
+                    paddingTop: "8px",
+                    borderTop: "1px dashed var(--cb-e5e0d8, #E5E0D8)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "8px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <span style={{ fontSize: "0.71rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)" }}>
+                    Máx. colores de rosas:
+                  </span>
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: "5px", flexWrap: "wrap" }}>
+                    {[1, 2, 3].map((num) => {
+                      const sel = valor.maxColoresRosas === num;
+                      return (
+                        <button
+                          key={`sin-receta-col-${num}`}
+                          type="button"
+                          onClick={() => actualizar({ maxColoresRosas: num })}
+                          style={{
+                            padding: "3px 9px",
+                            borderRadius: "999px",
+                            border: sel ? "1.5px solid #BE185D" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                            background: sel ? "var(--cf-fdf2f8, #FDF2F8)" : "var(--cf-ffffff, #FFFFFF)",
+                            color: sel ? "var(--ct-9d174d, #9D174D)" : "var(--ct-57524c, #57524C)",
+                            fontSize: "0.71rem",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                        >
+                          {num}
+                        </button>
+                      );
+                    })}
                     <input
                       type="number"
                       min={1}
@@ -768,96 +898,24 @@ export function EditorPersonalizacionFloralProducto({ valor, onChange }: Props) 
                           maxColoresRosas: Math.max(1, Math.min(12, Number(e.target.value) || 1)),
                         })
                       }
+                      aria-label="Número máximo de colores de rosas"
                       style={{
-                        width: "54px",
-                        padding: "4px 6px",
-                        borderRadius: "7px",
+                        width: "44px",
+                        padding: "3px 5px",
+                        borderRadius: "6px",
                         border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                        fontSize: "0.76rem",
+                        fontSize: "0.72rem",
                         fontWeight: 700,
                         textAlign: "center",
                       }}
                     />
-                  </label>
+                  </div>
                 </div>
-              </div>
-
-              {/* Restricción opcional de colores disponibles */}
-              <div>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "6px",
-                    marginBottom: "6px",
-                  }}
-                >
-                  <span style={{ fontSize: "0.7rem", color: "var(--ct-57524c, #57524C)" }}>
-                    {valor.coloresRosasDisponibles.length === 0
-                      ? "Colores habilitados: Todos los disponibles (toca para limitar colores específicos)"
-                      : `Colores específicos habilitados (${valor.coloresRosasDisponibles.length}):`}
-                  </span>
-                  {valor.coloresRosasDisponibles.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => actualizar({ coloresRosasDisponibles: [] })}
-                      style={{
-                        border: "none",
-                        background: "none",
-                        color: "var(--ct-be185d, #BE185D)",
-                        fontSize: "0.7rem",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                        textDecoration: "underline",
-                      }}
-                    >
-                      Habilitar todos
-                    </button>
-                  )}
-                </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "5px" }}>
-                  {COLORES_ROSAS_PERSONALIZACION.map((col) => {
-                    const seleccionado = valor.coloresRosasDisponibles.includes(col.clave);
-                    return (
-                      <button
-                        key={col.clave}
-                        type="button"
-                        onClick={() => toggleColorRosa(col.clave)}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "5px",
-                          padding: "4px 8px",
-                          borderRadius: "999px",
-                          border: seleccionado ? "1.5px solid var(--cb-221e1b, #221E1B)" : "1px solid var(--cb-e5e0d8, #E5E0D8)",
-                          background: seleccionado ? "#221E1B" : "var(--cf-faf8f5, #FAF8F5)",
-                          color: seleccionado ? "#FFFFFF" : "var(--ct-3f3f46, #3F3F46)",
-                          fontSize: "0.7rem",
-                          fontWeight: 600,
-                          cursor: "pointer",
-                        }}
-                      >
-                        <span
-                          style={{
-                            width: "10px",
-                            height: "10px",
-                            borderRadius: "999px",
-                            background: col.colorHex,
-                            border: `1px solid ${col.bordeHex || "var(--cb-000000-a180, rgba(0,0,0,0.18))"}`,
-                            flexShrink: 0,
-                          }}
-                        />
-                        <span>{col.etiqueta}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              )}
             </div>
           )}
 
-          {/* 3. Orquídeas (desde 0 hasta N) */}
+          {/* 2. Orquídeas (desde 0 hasta N) */}
           <div
             style={{
               background: "var(--cf-ffffff, #FFFFFF)",
@@ -880,7 +938,7 @@ export function EditorPersonalizacionFloralProducto({ valor, onChange }: Props) 
             >
               <div>
                 <span style={{ display: "block", fontSize: "0.75rem", fontWeight: 800, color: "var(--ct-221e1b, #221E1B)" }}>
-                  3. Orquídeas (desde 0 hasta N)
+                  2. Orquídeas (desde 0 hasta N)
                 </span>
                 <span style={{ fontSize: "0.7rem", color: "var(--ct-57524c, #57524C)" }}>
                   {valor.orquideasMax === 0
@@ -997,7 +1055,7 @@ export function EditorPersonalizacionFloralProducto({ valor, onChange }: Props) 
                   marginBottom: "6px",
                 }}
               >
-                4. Tipo de Envoltorio (Base / Papel / No aplica)
+                3. Tipo de Envoltorio (Base / Base de cristal / Papel / No aplica)
               </span>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "7px" }}>
                 {OPCIONES_TIPO_ENVOLTORIO_FLORAL.map((opEnv) => {
@@ -1036,9 +1094,11 @@ export function EditorPersonalizacionFloralProducto({ valor, onChange }: Props) 
                       <span>
                         {opEnv.id === "base"
                           ? "📦 "
-                          : opEnv.id === "papel_envoltorio"
-                            ? "🎀 "
-                            : "🚫 "}
+                          : opEnv.id === "base_cristal"
+                            ? "🏺 "
+                            : opEnv.id === "papel_envoltorio"
+                              ? "🎀 "
+                              : "🚫 "}
                         {opEnv.etiqueta}
                       </span>
                     </button>
@@ -1058,11 +1118,20 @@ export function EditorPersonalizacionFloralProducto({ valor, onChange }: Props) 
                     marginBottom: "6px",
                   }}
                 >
-                  Colores disponibles para{" "}
-                  <strong>{valor.tipoEnvoltorio === "base" ? "Base" : "Papel"}</strong>{" "}
-                  {valor.tipoEnvoltorio === "base"
-                    ? "(Blanco / Negro / Rosado):"
-                    : "(Colores Claros / Oscuros / Tonos Pastel):"}
+                  {valor.tipoEnvoltorio === "base_cristal" ? (
+                    <>
+                      Opciones disponibles para <strong>Base de cristal</strong>{" "}
+                      (Florero Grande de cristal / Base tipo pecera):
+                    </>
+                  ) : (
+                    <>
+                      Colores disponibles para{" "}
+                      <strong>{valor.tipoEnvoltorio === "base" ? "Base" : "Papel"}</strong>{" "}
+                      {valor.tipoEnvoltorio === "base"
+                        ? "(Blanco / Negro / Rosado):"
+                        : "(Colores Claros / Oscuros / Tonos Pastel):"}
+                    </>
+                  )}
                 </span>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
                   {opcionesColorEnvoltorio.map((op) => {

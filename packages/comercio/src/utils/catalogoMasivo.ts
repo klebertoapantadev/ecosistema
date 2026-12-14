@@ -283,6 +283,14 @@ function parsearListaTexto(valor: unknown, separadorPipe = false): string[] {
 function parsearTipoEnvoltorioFlexible(valor: unknown): TipoEnvoltorioFloral | undefined {
   const s = normalizarTextoComparacion(String(valor ?? ""));
   if (!s) return undefined;
+  if (
+    s === "base_cristal" ||
+    s === "base de cristal" ||
+    s.includes("cristal") ||
+    s.includes("pecera")
+  ) {
+    return "base_cristal";
+  }
   if (s === "base" || s.includes("box")) return "base";
   if (s === "papel_envoltorio" || s === "papel" || s.includes("papel")) return "papel_envoltorio";
   if (s === "no_aplica" || s === "no aplica" || s === "ninguno" || s === "n/a") return "no_aplica";

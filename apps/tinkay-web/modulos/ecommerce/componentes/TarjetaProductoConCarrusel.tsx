@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import {
   describirConfiguracionPersonalizacionCliente,
   describirEscalaVolumen,
-  formatearDescripcionComposicion,
+  formatearComposicionCompletaCliente,
   inferirTipoEnvoltorioPorColeccion,
   resolverPersonalizacionFloralEfectiva,
 } from '@eco/comercio';
@@ -165,7 +165,7 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
     ? describirConfiguracionPersonalizacionCliente(configPersonalizacion)
     : '';
   const textoComposicionTarjeta =
-    formatearDescripcionComposicion(configPersonalizacion.composicionReceta) ||
+    formatearComposicionCompletaCliente(configPersonalizacion) ||
     varianteSeleccionada.composicionDescripcion ||
     producto.composicionDescripcion ||
     '';

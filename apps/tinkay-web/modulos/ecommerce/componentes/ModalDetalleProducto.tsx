@@ -8,7 +8,7 @@ import {
   capturarYPersistirAtribucionNavegador,
   describirEscalaVolumen,
   dispararEventoPixelNavegador,
-  formatearDescripcionComposicion,
+  formatearComposicionCompletaCliente,
   formatearResumenPersonalizacionFloral,
   inferirTipoEnvoltorioPorColeccion,
   modoRequiereColoresRosas,
@@ -1109,7 +1109,12 @@ export function ModalDetalleProducto() {
           varianteSeleccionada.composicionReceta.length > 0
         ? varianteSeleccionada.composicionReceta
         : producto.composicionReceta;
-  const textoComposicionActiva = formatearDescripcionComposicion(composicionActiva);
+  const textoComposicionActiva = configPersonalizacionFloral
+    ? formatearComposicionCompletaCliente({
+        ...configPersonalizacionFloral,
+        composicionReceta: composicionActiva,
+      })
+    : varianteSeleccionada.composicionDescripcion || producto.composicionDescripcion || '';
   const resumenRecetaActiva = obtenerResumenFloresReceta(composicionActiva);
   const urlAlbumEjemplos = (() => {
     const candidato =
@@ -3344,7 +3349,9 @@ export function ModalDetalleProducto() {
                           >
                             {tipoEnvEfectivo === 'base'
                               ? 'Color de Base *'
-                              : 'Color de Papel *'}
+                              : tipoEnvEfectivo === 'base_cristal'
+                                ? 'Tipo de Base de cristal *'
+                                : 'Color de Papel *'}
                           </span>
                               <div
                                 style={{
@@ -3409,7 +3416,8 @@ export function ModalDetalleProducto() {
                                       <strong style={{ fontSize: '0.78rem', lineHeight: 1.2 }}>
                                         {op.etiqueta}
                                       </strong>
-                                      {tipoEnvEfectivo === 'papel_envoltorio' && (
+                                      {(tipoEnvEfectivo === 'papel_envoltorio' ||
+                                        tipoEnvEfectivo === 'base_cristal') && (
                                         <span style={{ fontSize: '0.7rem', color: '#57524C' }}>
                                           {op.detalle}
                                         </span>

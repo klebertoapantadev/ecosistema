@@ -4,7 +4,7 @@ import { CATEGORIAS_TINKAY, PRODUCTOS_TINKAY } from './datos-catalogo';
 import { normalizarTextoEcommerce } from './filtrado-catalogo';
 import {
   esCodigoOfertaRenta,
-  formatearDescripcionComposicion,
+  formatearComposicionCompletaCliente,
   inferirTipoEnvoltorioPorColeccion,
   normalizarComponentesCombo,
   normalizarComposicionReceta,
@@ -394,7 +394,20 @@ export const cargarCatalogoDinamicoTinkay = cache(async function cargarCatalogoD
             persMasterObj?.composicionReceta ??
             persMasterObj?.composicion_receta
         );
-        const composicionMasterDesc = formatearDescripcionComposicion(composicionMaster) || undefined;
+        const configPersBaseMaster = normalizarConfiguracionPersonalizacionFloral(
+          persMasterObj || composicionMaster.length > 0
+            ? {
+                ...(persMasterObj || {}),
+                ...(composicionMaster.length > 0 ? { composicion_receta: composicionMaster } : {}),
+              }
+            : detalle.personalizacion_floral,
+          {
+            habilitadaPorDefecto: true,
+            tipoEnvoltorioPorDefecto: tipoEnvoltorioColeccion,
+          }
+        );
+        const composicionMasterDesc =
+          formatearComposicionCompletaCliente(configPersBaseMaster) || undefined;
 
         const variantes: VarianteEcommerce[] = varsActivas.map((v) => {
           const detVar = v.var_detalle_variante as Record<string, unknown> | undefined;
@@ -490,8 +503,6 @@ export const cargarCatalogoDinamicoTinkay = cache(async function cargarCatalogoD
             recetaVariante: recetaVarRaw,
             modoVariante: modoPersVar,
           });
-          const composicionVarDesc =
-            formatearDescripcionComposicion(composicionVarEfectiva) || undefined;
           const persVarNormalizada =
             modoPersVar === 'personalizado' && (persVarObj || recetaVarRaw !== undefined)
               ? normalizarConfiguracionPersonalizacionFloral(
@@ -505,6 +516,15 @@ export const cargarCatalogoDinamicoTinkay = cache(async function cargarCatalogoD
                   }
                 )
               : undefined;
+          const configPersVarParaDesc =
+            modoPersVar === 'personalizado' && persVarNormalizada
+              ? persVarNormalizada
+              : configPersBaseMaster;
+          const composicionVarDesc =
+            formatearComposicionCompletaCliente({
+              ...configPersVarParaDesc,
+              composicionReceta: composicionVarEfectiva,
+            }) || undefined;
 
           return {
             varId: v.var_id,

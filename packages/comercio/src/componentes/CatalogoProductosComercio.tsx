@@ -96,9 +96,13 @@ import { ModalGestionTiposOferta } from "./ModalGestionTiposOferta";
 import { ModalExportarImportarCatalogo } from "./ModalExportarImportarCatalogo";
 import { formatearConfiguracionProductoTexto } from "../utils/catalogoMasivo";
 import {
-  formatearDescripcionComposicion,
   resolverComposicionRecetaEfectiva,
 } from "../utils/recetaProducto";
+import {
+  formatearComposicionCompletaCliente,
+  inferirTipoEnvoltorioPorColeccion,
+  resolverPersonalizacionFloralEfectiva,
+} from "../utils/personalizacionFloral";
 
 interface Props {
   negocio?: string;
@@ -2055,6 +2059,13 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
               p.pro_detalle_producto?.personalizacion_floral?.composicionReceta ??
               p.pro_detalle_producto?.personalizacion_floral?.composicion_receta;
 
+            const tipoEnvoltorioProdDef = inferirTipoEnvoltorioPorColeccion({
+              categoriaNombre: p.categoria?.ctg_nombre,
+              categoriaSlug: p.categoria?.ctg_slug,
+              productoNombre: p.pro_nombre,
+              productoSlug: p.pro_slug,
+            });
+
             const obtenerComposicionTextoVariante = (v?: VarianteCatalogo | null): string => {
               const vd = v?.var_detalle_variante || {};
               const recetaEfectiva = resolverComposicionRecetaEfectiva({
@@ -2065,7 +2076,16 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                   vd.personalizacion_floral?.composicion_receta,
                 modoVariante: vd.personalizacion_floral_modo,
               });
-              return formatearDescripcionComposicion(recetaEfectiva);
+              const configEfectiva = resolverPersonalizacionFloralEfectiva({
+                configMaster: p.pro_detalle_producto?.personalizacion_floral,
+                configVariante: vd.personalizacion_floral,
+                modoVariante: vd.personalizacion_floral_modo,
+                tipoEnvoltorioPorDefecto: tipoEnvoltorioProdDef,
+              });
+              return formatearComposicionCompletaCliente({
+                ...configEfectiva,
+                composicionReceta: recetaEfectiva,
+              });
             };
 
             const obtenerResumenVariante = (v: VarianteCatalogo): string => {

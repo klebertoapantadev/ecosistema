@@ -8,7 +8,8 @@
  * - Tipo de envoltorio por colección/producto:
  *   1) Papel ("Para Florero" y "Estilo Coreano"): Colores Claros (Blanco / Beige), Colores Oscuros (Negro / Gris), Tonos Pastel (Rosado / Lila)
  *   2) Base ("BOX"): Blanco, Negro, Rosado
- *   3) No aplica (resto de colecciones por defecto): el cliente no selecciona envoltorio ni base
+ *   3) Base de cristal: Florero Grande de cristal, Base tipo pecera
+ *   4) No aplica (resto de colecciones por defecto): el cliente no selecciona envoltorio ni base
  * - Campo de indicaciones adicionales del cliente.
  */
 
@@ -28,10 +29,11 @@ export type ModoFlorPersonalizacion =
 
 export type ColorPapelId = "claros" | "oscuros" | "rosa";
 export type ColorBaseId = "blanco" | "negro" | "rosado";
-export type ColorBasePapelId = ColorPapelId | ColorBaseId;
+export type OpcionBaseCristalId = "florero_grande_cristal" | "base_tipo_pecera";
+export type ColorBasePapelId = ColorPapelId | ColorBaseId | OpcionBaseCristalId;
 
-export type TipoEnvoltorioFloral = "base" | "papel_envoltorio" | "no_aplica";
-export type TipoEnvoltorioSeleccionado = "base" | "papel_envoltorio";
+export type TipoEnvoltorioFloral = "base" | "base_cristal" | "papel_envoltorio" | "no_aplica";
+export type TipoEnvoltorioSeleccionado = "base" | "base_cristal" | "papel_envoltorio";
 
 export interface OpcionTipoEnvoltorioFloral {
   id: TipoEnvoltorioFloral;
@@ -44,6 +46,11 @@ export const OPCIONES_TIPO_ENVOLTORIO_FLORAL: readonly OpcionTipoEnvoltorioFlora
     id: "base",
     etiqueta: "Base",
     descripcion: "Colección BOX: base rígida disponible en Blanco, Negro o Rosado",
+  },
+  {
+    id: "base_cristal",
+    etiqueta: "Base de cristal",
+    descripcion: "Florero Grande de cristal o Base tipo pecera",
   },
   {
     id: "papel_envoltorio",
@@ -59,6 +66,7 @@ export const OPCIONES_TIPO_ENVOLTORIO_FLORAL: readonly OpcionTipoEnvoltorioFlora
 
 export function obtenerEtiquetaTipoEnvoltorio(tipo?: TipoEnvoltorioFloral | null): string {
   if (tipo === "base") return "Base";
+  if (tipo === "base_cristal") return "Base de cristal";
   if (tipo === "papel_envoltorio") return "Papel";
   if (tipo === "no_aplica") return "No aplica";
   return "Base / Papel";
@@ -161,6 +169,21 @@ export const OPCIONES_COLOR_BASE: readonly OpcionColorBasePapel[] = [
   },
 ] as const;
 
+export const OPCIONES_BASE_CRISTAL: readonly OpcionColorBasePapel[] = [
+  {
+    id: "florero_grande_cristal",
+    etiqueta: "Florero Grande de cristal",
+    detalle: "Florero transparente clásico",
+    coloresMuestra: ["#E2E8F0"],
+  },
+  {
+    id: "base_tipo_pecera",
+    etiqueta: "Base tipo pecera",
+    detalle: "Base esférica de cristal",
+    coloresMuestra: ["#CBD5E1"],
+  },
+] as const;
+
 /** Alias retrocompatible para papel decorativo (Claros / Oscuros / Tonos Pastel). */
 export const OPCIONES_COLOR_BASE_PAPEL: readonly OpcionColorBasePapel[] = OPCIONES_COLOR_PAPEL;
 
@@ -168,6 +191,7 @@ export function obtenerOpcionesColorEnvoltorio(
   tipo?: TipoEnvoltorioFloral | null
 ): readonly OpcionColorBasePapel[] {
   if (tipo === "base") return OPCIONES_COLOR_BASE;
+  if (tipo === "base_cristal") return OPCIONES_BASE_CRISTAL;
   if (tipo === "papel_envoltorio") return OPCIONES_COLOR_PAPEL;
   return [];
 }
@@ -176,6 +200,7 @@ export function obtenerColoresPorDefectoEnvoltorio(
   tipo?: TipoEnvoltorioFloral | null
 ): ColorBasePapelId[] {
   if (tipo === "base") return ["blanco", "negro", "rosado"];
+  if (tipo === "base_cristal") return ["florero_grande_cristal", "base_tipo_pecera"];
   if (tipo === "papel_envoltorio") return ["claros", "oscuros", "rosa"];
   return [];
 }
@@ -430,6 +455,10 @@ export interface ConfiguracionPersonalizacionFloral {
   permitirIndicacionesAdicionales: boolean;
   /** Composición / receta estructurada del arreglo (rosas, girasoles, orquídeas, gerberas, lirios u otros). */
   composicionReceta?: ItemComposicionReceta[];
+  /** Indica si incluye follaje natural de temporada en la composición mostrada al cliente (por defecto true). */
+  incluyeFollaje?: boolean;
+  /** Indica si incluye tarjeta impresa en la composición mostrada al cliente (por defecto true). */
+  incluyeTarjetaImpresa?: boolean;
 }
 
 export interface SeleccionPersonalizacionFloral {
@@ -483,6 +512,8 @@ export function crearConfiguracionPersonalizacionFloralPorDefecto(
     coloresBaseDisponibles: obtenerColoresPorDefectoEnvoltorio(tipoEnvoltorio),
     permitirIndicacionesAdicionales: true,
     composicionReceta: [],
+    incluyeFollaje: true,
+    incluyeTarjetaImpresa: true,
   };
 }
 
@@ -497,6 +528,19 @@ function normalizarColorParaTipoEnvoltorio(
     if (v === "rosado" || v === "rosa" || v === "pastel") return "rosado";
     return null;
   }
+  if (tipo === "base_cristal") {
+    if (
+      v === "florero_grande_cristal" ||
+      v === "florero grande de cristal" ||
+      v.includes("florero")
+    ) {
+      return "florero_grande_cristal";
+    }
+    if (v === "base_tipo_pecera" || v === "base tipo pecera" || v.includes("pecera")) {
+      return "base_tipo_pecera";
+    }
+    return null;
+  }
   if (tipo === "papel_envoltorio") {
     if (v === "claros" || v === "blanco") return "claros";
     if (v === "oscuros" || v === "negro") return "oscuros";
@@ -507,7 +551,7 @@ function normalizarColorParaTipoEnvoltorio(
 }
 
 function esTipoEnvoltorioValido(v: unknown): v is TipoEnvoltorioFloral {
-  return v === "base" || v === "papel_envoltorio" || v === "no_aplica";
+  return v === "base" || v === "base_cristal" || v === "papel_envoltorio" || v === "no_aplica";
 }
 
 function normalizarEnteroRango(valor: unknown, defecto: number, min: number, max: number): number {
@@ -619,6 +663,10 @@ export function normalizarConfiguracionPersonalizacionFloral(
   const composicionReceta = normalizarComposicionReceta(
     r.composicionReceta ?? r.composicion_receta
   );
+  const incluyeFollajeRaw = r.incluyeFollaje ?? r.incluye_follaje;
+  const incluyeFollaje = typeof incluyeFollajeRaw === "boolean" ? incluyeFollajeRaw : true;
+  const incluyeTarjetaRaw = r.incluyeTarjetaImpresa ?? r.incluye_tarjeta_impresa;
+  const incluyeTarjetaImpresa = typeof incluyeTarjetaRaw === "boolean" ? incluyeTarjetaRaw : true;
   const resumenReceta = obtenerResumenFloresReceta(composicionReceta);
 
   // Regla de negocio: si el producto/variante tiene receta configurada, la receta gobierna
@@ -677,6 +725,8 @@ export function normalizarConfiguracionPersonalizacionFloral(
     coloresBaseDisponibles,
     permitirIndicacionesAdicionales,
     composicionReceta,
+    incluyeFollaje,
+    incluyeTarjetaImpresa,
   };
 }
 
@@ -1179,6 +1229,8 @@ export function obtenerEtiquetaColorBasePapel(id?: ColorBasePapelId | null): str
   if (!id) return "";
   const opBase = OPCIONES_COLOR_BASE.find((o) => o.id === id);
   if (opBase) return opBase.etiqueta;
+  const opCristal = OPCIONES_BASE_CRISTAL.find((o) => o.id === id);
+  if (opCristal) return opCristal.etiqueta;
   const opPapel = OPCIONES_COLOR_PAPEL.find((o) => o.id === id);
   return opPapel ? `${opPapel.etiqueta} (${opPapel.detalle})` : "";
 }
@@ -1282,9 +1334,11 @@ export function formatearResumenPersonalizacionFloral(
       seleccion.tipoEnvoltorioEtiqueta?.trim() ||
       (seleccion.tipoEnvoltorio === "base"
         ? "Base"
-        : seleccion.tipoEnvoltorio === "papel_envoltorio"
-          ? "Papel"
-          : "Base/Papel");
+        : seleccion.tipoEnvoltorio === "base_cristal"
+          ? "Base de cristal"
+          : seleccion.tipoEnvoltorio === "papel_envoltorio"
+            ? "Papel"
+            : "Base/Papel");
     partes.push(`${rotuloEnvoltorio}: ${etiquetaBase}`);
   }
 
@@ -1466,7 +1520,11 @@ export function validarSeleccionPersonalizacionFloral(
 
   if (config.mostrarColorBase && config.tipoEnvoltorio !== "no_aplica") {
     tipoEnvoltorioFinal =
-      config.tipoEnvoltorio === "base" ? "base" : "papel_envoltorio";
+      config.tipoEnvoltorio === "base"
+        ? "base"
+        : config.tipoEnvoltorio === "base_cristal"
+          ? "base_cristal"
+          : "papel_envoltorio";
     tipoEnvoltorioEtiqueta = obtenerEtiquetaTipoEnvoltorio(tipoEnvoltorioFinal);
 
     const elegida = normalizarColorParaTipoEnvoltorio(
@@ -1479,7 +1537,9 @@ export function validarSeleccionPersonalizacionFloral(
         error:
           tipoEnvoltorioFinal === "base"
             ? "Selecciona el color de Base (Blanco, Negro o Rosado)."
-            : "Selecciona el color de Papel (Claros, Oscuros o Tonos Pastel).",
+            : tipoEnvoltorioFinal === "base_cristal"
+              ? "Selecciona el tipo de Base de cristal (Florero Grande de cristal o Base tipo pecera)."
+              : "Selecciona el color de Papel (Claros, Oscuros o Tonos Pastel).",
       };
     }
     colorBasePapel = elegida;
@@ -1617,4 +1677,43 @@ export function describirConfiguracionPersonalizacionCliente(
     return "Colores y decoración según la ocasión";
   }
   return `Colores y decoración según la ocasión · ${extras.join(" · ")}`;
+}
+
+/**
+ * Formatea la composición completa que se presenta por defecto al cliente en catálogo y detalle:
+ * flores configuradas, follaje natural de temporada (si aplica), envoltorio/base y tarjeta impresa.
+ */
+export function formatearComposicionCompletaCliente(
+  config?: Partial<ConfiguracionPersonalizacionFloral> | null
+): string {
+  if (!config) return "";
+  const txtFlores = formatearDescripcionComposicion(config.composicionReceta);
+  if (!txtFlores) return "";
+
+  const partes: string[] = [txtFlores];
+
+  if (config.incluyeFollaje !== false && !txtFlores.toLowerCase().includes("follaje")) {
+    partes.push("follaje natural de temporada");
+  }
+
+  if (config.tipoEnvoltorio === "papel_envoltorio") {
+    partes.push("envoltorio/wrapping papel coreano");
+  } else if (config.tipoEnvoltorio === "base") {
+    partes.push("Base de madera");
+  } else if (config.tipoEnvoltorio === "base_cristal") {
+    const opciones = Array.isArray(config.coloresBaseDisponibles)
+      ? config.coloresBaseDisponibles
+      : [];
+    if (opciones.length === 1) {
+      partes.push(obtenerEtiquetaColorBasePapel(opciones[0]) || "Base de cristal");
+    } else {
+      partes.push("Base de cristal (Florero Grande de cristal o Base tipo pecera)");
+    }
+  }
+
+  if (config.incluyeTarjetaImpresa !== false) {
+    partes.push("tarjeta impresa");
+  }
+
+  return partes.join(", ");
 }

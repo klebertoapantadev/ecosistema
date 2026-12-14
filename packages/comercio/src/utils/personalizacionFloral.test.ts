@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   COLORES_ORQUIDEAS_PERSONALIZACION,
   COLORES_ROSAS_PERSONALIZACION,
+  OPCIONES_BASE_CRISTAL,
   OPCIONES_COLOR_BASE,
   OPCIONES_COLOR_PAPEL,
   calcularDescuentoColorOferta,
   crearConfiguracionPersonalizacionFloralPorDefecto,
   describirConfiguracionPersonalizacionCliente,
   evaluarVigenciaInventarioRosas,
+  formatearComposicionCompletaCliente,
   inferirTipoEnvoltorioPorColeccion,
   inferirTipoEnvoltorioPorNombre,
   modoRequiereColoresRosas,
@@ -651,5 +653,71 @@ describe("personalizacionFloral", () => {
     });
     expect(modoRequiereColoresRosas("solo_girasoles", varEfectiva)).toBe(false);
     expect(varEfectiva.maxColoresRosas).toBe(0);
+  });
+
+  it("soporta Base de cristal (Florero Grande de cristal y Base tipo pecera), follaje por defecto y composición completa para el cliente", () => {
+    const defCristal = crearConfiguracionPersonalizacionFloralPorDefecto(true, "base_cristal");
+    expect(defCristal.mostrarColorBase).toBe(true);
+    expect(defCristal.incluyeFollaje).toBe(true);
+    expect(defCristal.incluyeTarjetaImpresa).toBe(true);
+    expect(defCristal.coloresBaseDisponibles).toEqual([
+      "florero_grande_cristal",
+      "base_tipo_pecera",
+    ]);
+    expect(OPCIONES_BASE_CRISTAL.map((o) => o.etiqueta)).toEqual([
+      "Florero Grande de cristal",
+      "Base tipo pecera",
+    ]);
+    expect(obtenerOpcionesColorEnvoltorio("base_cristal")).toHaveLength(2);
+
+    const cfgPapel = normalizarConfiguracionPersonalizacionFloral({
+      habilitada: true,
+      tipoEnvoltorio: "papel_envoltorio",
+      composicionReceta: [{ clave: "rosas", nombre: "Rosas", cantidad: 25, aproximado: true }],
+    });
+    expect(formatearComposicionCompletaCliente(cfgPapel)).toBe(
+      "Aprox. 25 rosas, follaje natural de temporada, envoltorio/wrapping papel coreano, tarjeta impresa"
+    );
+
+    const cfgBase = normalizarConfiguracionPersonalizacionFloral({
+      habilitada: true,
+      tipoEnvoltorio: "base",
+      composicionReceta: [{ clave: "rosas", nombre: "Rosas", cantidad: 60, aproximado: true }],
+    });
+    expect(formatearComposicionCompletaCliente(cfgBase)).toBe(
+      "Aprox. 60 rosas, follaje natural de temporada, Base de madera, tarjeta impresa"
+    );
+
+    const cfgCristalUnico = normalizarConfiguracionPersonalizacionFloral({
+      habilitada: true,
+      tipoEnvoltorio: "base_cristal",
+      coloresBaseDisponibles: ["florero_grande_cristal"],
+      incluyeFollaje: false,
+      composicionReceta: [{ clave: "rosas", nombre: "Rosas", cantidad: 24, aproximado: true }],
+    });
+    expect(formatearComposicionCompletaCliente(cfgCristalUnico)).toBe(
+      "Aprox. 24 rosas, Florero Grande de cristal, tarjeta impresa"
+    );
+
+    const valCristal = validarSeleccionPersonalizacionFloral(cfgCristalUnico, {
+      modoFlores: "solo_rosas",
+      coloresRosas: ["Rojo"],
+      cantidadOrquideas: 0,
+      colorBasePapel: "florero_grande_cristal",
+    });
+    expect(valCristal.ok).toBe(true);
+    if (valCristal.ok) {
+      expect(valCristal.seleccionFinal.resumenTexto).toContain(
+        "Base de cristal: Florero Grande de cristal"
+      );
+    }
+
+    const valCristalFaltante = validarSeleccionPersonalizacionFloral(cfgCristalUnico, {
+      modoFlores: "solo_rosas",
+      coloresRosas: ["Rojo"],
+      cantidadOrquideas: 0,
+      colorBasePapel: null,
+    });
+    expect(valCristalFaltante.ok).toBe(false);
   });
 });
