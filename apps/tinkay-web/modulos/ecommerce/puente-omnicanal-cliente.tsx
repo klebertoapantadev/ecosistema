@@ -461,6 +461,7 @@ export function abrirWhatsappTiendaConPuenteOmnicanal(params: {
   productoSlug?: string | null;
   varianteNombre?: string | null;
   precioUsd?: number | null;
+  composicionResumen?: string | null;
   urlProducto?: string | null;
   consultaInicial?: string | null;
 }): void {
@@ -502,15 +503,24 @@ export function abrirWhatsappTiendaConPuenteOmnicanal(params: {
 
   let mensaje = '';
   if (params.productoNombre) {
-    const detalleVar =
-      params.varianteNombre && params.varianteNombre !== params.productoNombre
-        ? ` (${params.varianteNombre})`
-        : '';
+    const nombreProd = String(params.productoNombre || '').trim();
+    const varLimpia = String(params.varianteNombre || '')
+      .replace(/\s*\(\s*tarifa\s+est[aá]ndar\s*\)/gi, '')
+      .replace(/\s*\(\s*est[aá]ndar\s*\)/gi, '')
+      .trim();
+    const incluirVariante =
+      Boolean(varLimpia) &&
+      !/^(?:est[aá]ndar|única|unica|default)$/i.test(varLimpia) &&
+      !nombreProd.toLowerCase().includes(varLimpia.toLowerCase());
+    const detalleVar = incluirVariante ? ` (${varLimpia})` : '';
     const detallePrecio =
       params.precioUsd != null && params.precioUsd > 0
         ? ` — $${params.precioUsd.toFixed(2)} USD`
         : '';
-    mensaje = `Hola Tinkay 🌿, deseo más información sobre *${params.productoNombre}*${detalleVar}${detallePrecio}.\n🔗 ${urlConRef}`;
+    const detalleComposicion = params.composicionResumen?.trim()
+      ? `\n🌸 Incluye: ${params.composicionResumen.trim()}`
+      : '';
+    mensaje = `Hola Tinkay 🌿, deseo más información sobre *${nombreProd}*${detalleVar}${detallePrecio}.${detalleComposicion}\n🔗 ${urlConRef}`;
   } else if (params.consultaInicial && params.consultaInicial.trim()) {
     mensaje = `${params.consultaInicial.trim()}\n(Ref Web: ${ctx.refWeb})`;
   } else {

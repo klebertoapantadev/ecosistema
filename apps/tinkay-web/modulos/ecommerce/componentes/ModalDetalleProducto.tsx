@@ -5079,6 +5079,7 @@ export function ModalDetalleProducto() {
                     productoSlug: producto.slug || producto.id,
                     varianteNombre: varianteSeleccionada.nombre,
                     precioUsd: totalBoton,
+                    composicionResumen: textoComposicionActiva || null,
                     urlProducto: urlProd,
                   });
                 };

@@ -12,6 +12,7 @@ import { ProductoEcommerce, VarianteEcommerce } from '../tipos';
 import { useCarrito } from '../contexto-carrito';
 import {
   IconoWhatsappVector,
+  abrirWhatsappTiendaConPuenteOmnicanal,
   comprarProductoRegresandoAWhatsapp,
   useModoCompraWhatsapp,
 } from '../puente-omnicanal-cliente';
@@ -169,6 +170,19 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
     varianteSeleccionada.composicionDescripcion ||
     producto.composicionDescripcion ||
     '';
+
+  const handleMasInfoWhatsapp = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    abrirWhatsappTiendaConPuenteOmnicanal({
+      whatsappTienda: configTiendaCheckout?.whatsappTienda,
+      productoNombre: producto.nombre,
+      productoSlug: producto.slug || producto.id,
+      varianteNombre: varianteSeleccionada.nombre,
+      precioUsd: varianteSeleccionada.pvp,
+      composicionResumen: textoComposicionTarjeta || null,
+      urlProducto: obtenerEnlaceProducto(producto, varianteSeleccionada.sku),
+    });
+  };
 
   const handleComprarWhatsapp = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -559,10 +573,7 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
               )}
           </div>
 
-          <div
-            className="acciones-tarjeta"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}
-          >
+          <div className="acciones-tarjeta">
             {modoWhatsapp.activo ? (
               <button
                 type="button"
@@ -571,12 +582,15 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
                 title={`Comprar ${producto.nombre} regresando a WhatsApp`}
                 aria-label="Comprar por WhatsApp"
                 style={{
+                  flex: 1,
+                  minWidth: 0,
                   padding: '8px 14px',
                   background: '#16A34A',
                   borderColor: '#16A34A',
                   color: '#FFFFFF',
                   display: 'inline-flex',
                   alignItems: 'center',
+                  justifyContent: 'center',
                   gap: '7px',
                 }}
               >
@@ -590,6 +604,7 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
                 onClick={handleAgregar}
                 title="Añadir este elemento a mi proforma de evento"
                 aria-label="Proforma"
+                style={{ flex: 1, minWidth: 0, justifyContent: 'center' }}
               >
                 <FileText size={15} />
                 <span>Proforma</span>
@@ -603,10 +618,12 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
                   title="Seguir explorando más arreglos"
                   aria-label="Seguir comprando"
                   style={{
+                    flex: 1,
+                    minWidth: 0,
                     background: 'var(--blanco)',
                     color: 'var(--verde)',
                     border: '1px solid var(--verde)',
-                    padding: '7px 11px',
+                    padding: '7px 10px',
                     fontSize: '0.76rem',
                   }}
                 >
@@ -619,12 +636,14 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
                   title="Ir directamente al pago"
                   aria-label="Pagar ahora"
                   style={{
-                    padding: '7px 12px',
+                    flex: 1,
+                    minWidth: 0,
+                    padding: '7px 10px',
                     fontSize: '0.76rem',
                   }}
                 >
                   <CreditCard size={14} />
-                  <span>Pagar ahora</span>
+                  <span>Pagar</span>
                 </button>
               </>
             ) : (
@@ -635,13 +654,27 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
                 title="Comprar este arreglo floral"
                 aria-label="Comprar"
                 style={{
+                  flex: 1,
+                  minWidth: 0,
                   padding: '8px 14px',
+                  justifyContent: 'center',
                 }}
               >
                 <ShoppingBag size={15} />
                 <span>Comprar</span>
               </button>
             )}
+
+            <button
+              type="button"
+              className="btn-whatsapp-info-tarjeta btn-responsive-accion"
+              onClick={handleMasInfoWhatsapp}
+              title={`Pedir más información por WhatsApp sobre ${producto.nombre}`}
+              aria-label={`Pedir más información por WhatsApp sobre ${producto.nombre}`}
+            >
+              <IconoWhatsappVector size={15} color="#16A34A" />
+              <span className="btn-texto-responsive">Más info</span>
+            </button>
           </div>
         </div>
       </div>

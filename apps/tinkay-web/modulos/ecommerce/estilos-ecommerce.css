@@ -793,14 +793,18 @@
 
 .fila-precio-accion {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid rgba(34, 29, 26, 0.08);
 }
 
 .columna-precio {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 .precio-pvp-grande {
   font-size: 1.35rem;
@@ -814,18 +818,28 @@
   font-weight: 500;
 }
 
+.acciones-tarjeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
 .btn-agregar-rapido {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
   background: var(--rosa);
   color: var(--blanco);
   border: none;
   font-size: 0.85rem;
   font-weight: 700;
-  padding: 9px 16px;
+  padding: 9px 14px;
   border-radius: 999px;
   cursor: pointer;
+  white-space: nowrap;
   transition: background 0.15s, transform 0.15s;
 }
 .btn-agregar-rapido:hover {
@@ -838,6 +852,31 @@
 }
 .btn-agregar-rapido-sobrio:hover {
   background: #2E4635;
+}
+
+.btn-whatsapp-info-tarjeta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1.5px solid #86EFAC;
+  background: #F0FDF4;
+  color: #15803D;
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.15s, border-color 0.15s, transform 0.15s;
+}
+.btn-whatsapp-info-tarjeta:hover {
+  background: #DCFCE7;
+  border-color: #22C55E;
+  transform: scale(1.02);
 }
 
 /* ==============================================================================
@@ -5096,7 +5135,8 @@
 .precios-agrupados {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
 }
 
 .precio-tachado-nominal {
