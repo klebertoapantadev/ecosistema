@@ -5,9 +5,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ModalConfirmarEliminacion, useVistaPanelQuery, validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import { DataGrid, type ColumnaDataGrid } from "@eco/datagrid";
 import {
+  FRASES_RETOMAR_CONVERSACION_IA,
   coincideBusquedaOmnicanal,
   extraerBotonUrlMensaje,
   filtrarRespuestasRapidasOmnicanal,
+  type ModoAccionReanudacionIa,
 } from "../omnicanal";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
 import {
@@ -1423,7 +1425,8 @@ export function ConsolaVentasOmnicanal({
     confirmando: boolean;
     error: string | null;
     resumen: ResumenReanudacionIaChat | null;
-    responderPendiente: boolean;
+    modoAccion: ModoAccionReanudacionIa;
+    mensajeRetomar: string;
   } | null>(null);
   const [modalResumenAgente, setModalResumenAgente] = useState<{
     conversacionId: string;
@@ -3516,7 +3519,8 @@ export function ConsolaVentasOmnicanal({
         confirmando: false,
         error: null,
         resumen: null,
-        responderPendiente: false,
+        modoAccion: "SILENCIOSO",
+        mensajeRetomar: FRASES_RETOMAR_CONVERSACION_IA[0]!.mensaje,
       });
       const resPrep = await prepararReanudacionIaOmnicanalAction({
         negocio: negNorm,
@@ -3539,7 +3543,9 @@ export function ConsolaVentasOmnicanal({
               ...prev,
               cargando: false,
               resumen: resPrep.resumen,
-              responderPendiente: resPrep.resumen.hayMensajePendienteCliente,
+              modoAccion: resPrep.resumen.hayMensajePendienteCliente
+                ? "RESPONDER_IA"
+                : "SILENCIOSO",
             }
           : prev
       );
@@ -3611,6 +3617,14 @@ export function ConsolaVentasOmnicanal({
     }
     const convId = modalReanudarIa.conversacionId;
     const resumenActual = modalReanudarIa.resumen;
+    const modoSeleccionado = modalReanudarIa.modoAccion;
+    const fraseRetomar = modalReanudarIa.mensajeRetomar.trim();
+    if (modoSeleccionado === "MENSAJE_RETOMAR" && !fraseRetomar) {
+      setModalReanudarIa((prev) =>
+        prev ? { ...prev, error: "Escribe o elige una frase para reiniciar la conversación." } : prev
+      );
+      return;
+    }
     setModalReanudarIa((prev) => (prev ? { ...prev, confirmando: true, error: null } : prev));
     const ultimoBotMsg = [...mensajesActivos]
       .reverse()
@@ -3620,7 +3634,9 @@ export function ConsolaVentasOmnicanal({
       conversacionId: convId,
       contextoParaAria: resumenActual.contextoParaAria,
       resumenEjecutivo: resumenActual.resumenEjecutivo,
-      responderPendiente: modalReanudarIa.responderPendiente,
+      modoAccion: modoSeleccionado,
+      responderPendiente: modoSeleccionado === "RESPONDER_IA",
+      mensajeRetomar: modoSeleccionado === "MENSAJE_RETOMAR" ? fraseRetomar : null,
       ultimoMensajeCliente: resumenActual.ultimoMensajeCliente,
       ultimoMensajeBotEn: ultimoBotMsg?.creadoEn ?? null,
     });
@@ -3646,9 +3662,11 @@ export function ConsolaVentasOmnicanal({
       asesoraNombre: conversacionActiva.asesoraNombre ?? tablero.usuarioActualNombre,
     });
     setMensajeInfo(
-      res.respondioPendiente
-        ? "▶ IA ARIA reanudada con resumen y respondió el mensaje pendiente."
-        : "▶ IA ARIA reanudada con contexto actualizado del chat."
+      res.envioMensajeDirecto
+        ? "▶ Frase enviada para retomar el chat y IA ARIA activa."
+        : res.respondioPendiente
+          ? "▶ IA ARIA reanudada con resumen y respondió lo pendiente."
+          : "▶ IA ARIA reanudada con contexto actualizado del chat."
     );
     void recargarTablero(true);
     void cargarMensajesConversacion(convId, true);
@@ -13741,51 +13759,229 @@ export function ConsolaVentasOmnicanal({
                 {modalReanudarIa.resumen.hayMensajePendienteCliente && (
                   <div
                     style={{
-                      padding: "10px 12px",
+                      padding: "9px 11px",
                       borderRadius: "10px",
                       background: "#FFFBEB",
                       border: "1px solid #FDE68A",
                       display: "flex",
                       flexDirection: "column",
-                      gap: "8px",
+                      gap: "4px",
                     }}
                   >
-                    <div style={{ fontSize: "0.77rem", fontWeight: 700, color: "#92400E" }}>
-                      ⏳ Hay un mensaje del cliente sin responder:
+                    <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#92400E" }}>
+                      ⏳ Mensaje del cliente sin responder:
                     </div>
                     <div
                       style={{
-                        fontSize: "0.8rem",
+                        fontSize: "0.79rem",
                         color: "#451A03",
                         fontStyle: "italic",
                       }}
                     >
                       “{modalReanudarIa.resumen.ultimoMensajeCliente}”
                     </div>
+                  </div>
+                )}
+
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "7px",
+                    padding: "10px 12px",
+                    borderRadius: "10px",
+                    background: "var(--cf-faf8f4, #FAF8F4)",
+                    border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                  }}
+                >
+                  <div style={{ fontSize: "0.76rem", fontWeight: 700, color: "var(--ct-221e1b, #221E1B)" }}>
+                    ¿Cómo deseas retomar esta conversación?
+                  </div>
+
+                  <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
                     <label
                       style={{
                         display: "flex",
-                        alignItems: "center",
+                        alignItems: "flex-start",
                         gap: "8px",
-                        fontSize: "0.79rem",
-                        color: "#221E1B",
+                        padding: "7px 9px",
+                        borderRadius: "9px",
+                        border:
+                          modalReanudarIa.modoAccion === "SILENCIOSO"
+                            ? "1.5px solid #2E6F56"
+                            : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                        background:
+                          modalReanudarIa.modoAccion === "SILENCIOSO" ? "#F0FDF4" : "#FFFFFF",
                         cursor: "pointer",
-                        fontWeight: 600,
+                        fontSize: "0.78rem",
                       }}
                     >
                       <input
-                        type="checkbox"
-                        checked={modalReanudarIa.responderPendiente}
-                        onChange={(e) =>
+                        type="radio"
+                        name="modo-reanudar-ia"
+                        checked={modalReanudarIa.modoAccion === "SILENCIOSO"}
+                        onChange={() =>
                           setModalReanudarIa((prev) =>
-                            prev ? { ...prev, responderPendiente: e.target.checked } : prev
+                            prev ? { ...prev, modoAccion: "SILENCIOSO", error: null } : prev
                           )
                         }
+                        style={{ marginTop: "2px" }}
                       />
-                      <span>Responder ahora al mensaje pendiente al retomar</span>
+                      <div>
+                        <div style={{ fontWeight: 700, color: "#1F1C19" }}>
+                          Solo activar IA (en espera)
+                        </div>
+                        <div style={{ fontSize: "0.72rem", color: "#57524C" }}>
+                          No envía mensaje ahora; ARIA responderá apenas el cliente escriba.
+                        </div>
+                      </div>
+                    </label>
+
+                    <label
+                      style={{
+                        display: "flex",
+                        alignItems: "flex-start",
+                        gap: "8px",
+                        padding: "7px 9px",
+                        borderRadius: "9px",
+                        border:
+                          modalReanudarIa.modoAccion === "RESPONDER_IA"
+                            ? "1.5px solid #2E6F56"
+                            : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                        background:
+                          modalReanudarIa.modoAccion === "RESPONDER_IA" ? "#F0FDF4" : "#FFFFFF",
+                        cursor: "pointer",
+                        fontSize: "0.78rem",
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name="modo-reanudar-ia"
+                        checked={modalReanudarIa.modoAccion === "RESPONDER_IA"}
+                        onChange={() =>
+                          setModalReanudarIa((prev) =>
+                            prev ? { ...prev, modoAccion: "RESPONDER_IA", error: null } : prev
+                          )
+                        }
+                        style={{ marginTop: "2px" }}
+                      />
+                      <div>
+                        <div style={{ fontWeight: 700, color: "#1F1C19" }}>
+                          Que ARIA retome y responda ahora
+                        </div>
+                        <div style={{ fontSize: "0.72rem", color: "#57524C" }}>
+                          {modalReanudarIa.resumen.hayMensajePendienteCliente
+                            ? "Responde de inmediato el último mensaje pendiente del cliente."
+                            : "ARIA escribe de inmediato para resolver lo que quedó pendiente de nuestro lado."}
+                        </div>
+                      </div>
+                    </label>
+
+                    <label
+                      style={{
+                        display: "flex",
+                        alignItems: "flex-start",
+                        gap: "8px",
+                        padding: "7px 9px",
+                        borderRadius: "9px",
+                        border:
+                          modalReanudarIa.modoAccion === "MENSAJE_RETOMAR"
+                            ? "1.5px solid #2E6F56"
+                            : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                        background:
+                          modalReanudarIa.modoAccion === "MENSAJE_RETOMAR" ? "#F0FDF4" : "#FFFFFF",
+                        cursor: "pointer",
+                        fontSize: "0.78rem",
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name="modo-reanudar-ia"
+                        checked={modalReanudarIa.modoAccion === "MENSAJE_RETOMAR"}
+                        onChange={() =>
+                          setModalReanudarIa((prev) =>
+                            prev ? { ...prev, modoAccion: "MENSAJE_RETOMAR", error: null } : prev
+                          )
+                        }
+                        style={{ marginTop: "2px" }}
+                      />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, color: "#1F1C19" }}>
+                          Enviar frase para reiniciar conversación
+                        </div>
+                        <div style={{ fontSize: "0.72rem", color: "#57524C" }}>
+                          Envía una pregunta cordial de seguimiento y deja a ARIA activa.
+                        </div>
+                      </div>
                     </label>
                   </div>
-                )}
+
+                  {modalReanudarIa.modoAccion === "MENSAJE_RETOMAR" && (
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "7px",
+                        marginTop: "2px",
+                        paddingTop: "6px",
+                        borderTop: "1px dashed var(--cb-d5cfc4, #D5CFC4)",
+                      }}
+                    >
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "5px" }}>
+                        {FRASES_RETOMAR_CONVERSACION_IA.map((f) => {
+                          const activa = modalReanudarIa.mensajeRetomar.trim() === f.mensaje;
+                          return (
+                            <button
+                              key={f.id}
+                              type="button"
+                              onClick={() =>
+                                setModalReanudarIa((prev) =>
+                                  prev ? { ...prev, mensajeRetomar: f.mensaje, error: null } : prev
+                                )
+                              }
+                              style={{
+                                padding: "4px 9px",
+                                borderRadius: "999px",
+                                border: activa
+                                  ? "1.5px solid #2E6F56"
+                                  : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                background: activa ? "#E8F3EE" : "#FFFFFF",
+                                color: activa ? "#1F513F" : "#3A3530",
+                                fontSize: "0.72rem",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                            >
+                              {f.etiqueta}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={modalReanudarIa.mensajeRetomar}
+                        onChange={(e) =>
+                          setModalReanudarIa((prev) =>
+                            prev ? { ...prev, mensajeRetomar: e.target.value, error: null } : prev
+                          )
+                        }
+                        placeholder="Escribe la frase para retomar la conversación..."
+                        style={{
+                          width: "100%",
+                          padding: "8px 10px",
+                          borderRadius: "8px",
+                          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          background: "#FFFFFF",
+                          fontSize: "0.8rem",
+                          lineHeight: 1.4,
+                          color: "#1F1C19",
+                          boxSizing: "border-box",
+                          resize: "vertical",
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
 
                 <div style={{ fontSize: "0.73rem", color: "var(--ct-716c66, #716C66)" }}>
                   Se leyeron {modalReanudarIa.resumen.totalMensajesLeidos} mensajes del historial. Al
@@ -13821,7 +14017,11 @@ export function ConsolaVentasOmnicanal({
                 onClick={() => void handleConfirmarReanudarIa()}
                 title="Confirmar resumen y reactivar IA ARIA"
                 aria-label={
-                  modalReanudarIa.responderPendiente ? "Activar y Responder" : "Confirmar y Activar"
+                  modalReanudarIa.modoAccion === "MENSAJE_RETOMAR"
+                    ? "Enviar y Activar"
+                    : modalReanudarIa.modoAccion === "RESPONDER_IA"
+                      ? "Activar y Responder"
+                      : "Activar IA"
                 }
                 style={{
                   display: "inline-flex",
@@ -13847,9 +14047,11 @@ export function ConsolaVentasOmnicanal({
                 <span>
                   {modalReanudarIa.confirmando
                     ? "Activando…"
-                    : modalReanudarIa.responderPendiente
-                      ? "Activar y Responder"
-                      : "Confirmar y Activar"}
+                    : modalReanudarIa.modoAccion === "MENSAJE_RETOMAR"
+                      ? "Enviar y Activar"
+                      : modalReanudarIa.modoAccion === "RESPONDER_IA"
+                        ? "Activar y Responder"
+                        : "Activar IA"}
                 </span>
               </button>
             </div>

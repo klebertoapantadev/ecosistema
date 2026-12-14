@@ -68,6 +68,7 @@ import {
   type MensajeOmnicanal,
   type MiembroChatEquipo,
   type MiembroEquipoOmnicanal,
+  type ModoAccionReanudacionIa,
   type PuenteOmnicanalCliente,
   type RegistroVisitaWebOmnicanal,
   type RespuestaRapidaOmnicanal,
@@ -9261,10 +9262,17 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
   contextoParaAria: string;
   resumenEjecutivo: string;
   responderPendiente?: boolean;
+  modoAccion?: ModoAccionReanudacionIa;
+  mensajeRetomar?: string | null;
   ultimoMensajeCliente?: string | null;
   ultimoMensajeBotEn?: string | null;
 }): Promise<
-  | { ok: true; respondioPendiente: boolean; respuestaAria?: string | null }
+  | {
+      ok: true;
+      respondioPendiente: boolean;
+      envioMensajeDirecto?: boolean;
+      respuestaAria?: string | null;
+    }
   | { ok: false; error: string }
 > {
   try {
@@ -9276,6 +9284,24 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
     } = await supabase.auth.getUser();
     if (!user?.id) {
       return { ok: false, error: "Debes iniciar sesión para confirmar la reanudación de IA." };
+    }
+
+    const modoEfectivo: ModoAccionReanudacionIa =
+      entrada.modoAccion ??
+      (entrada.mensajeRetomar?.trim()
+        ? "MENSAJE_RETOMAR"
+        : entrada.responderPendiente
+          ? "RESPONDER_IA"
+          : "SILENCIOSO");
+
+    const mensajeDirectoLimpio =
+      modoEfectivo === "MENSAJE_RETOMAR" ? String(entrada.mensajeRetomar || "").trim() : "";
+
+    if (modoEfectivo === "MENSAJE_RETOMAR" && !mensajeDirectoLimpio) {
+      return {
+        ok: false,
+        error: "Escribe o elige una frase de reactivación antes de enviar.",
+      };
     }
 
     const esquemaComercio = supabase.schema("comun_comercio") as any;
@@ -9294,11 +9320,16 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
         }" en la primera línea antes de continuar (sin presentarte de nuevo desde cero ni reenviar catálogo).`
       : `Responde con naturalidad continuando exactamente desde el punto actual (sin saludar desde cero ni reenviar catálogo ya mostrado).`;
 
-    const promptRean = entrada.responderPendiente
+    const debeInvocarAriaAhora = modoEfectivo === "RESPONDER_IA";
+    const detalleObjetivoRean = entrada.ultimoMensajeCliente
+      ? `respondas el mensaje o consulta pendiente del cliente: "${String(
+          entrada.ultimoMensajeCliente
+        ).slice(0, 300)}"`
+      : `retomes la conversación de forma cordial y breve (preguntando en qué le podemos servir o avanzando con el dato que falte para su pedido)`;
+
+    const promptRean = debeInvocarAriaAhora
       ? `${entrada.contextoParaAria}\n\n` +
-        `[INSTRUCCIÓN DE REANUDACIÓN: Un vendedor acaba de confirmar que retomes este chat y respondas el mensaje pendiente del cliente: "${String(
-          entrada.ultimoMensajeCliente || "continuar con el pedido"
-        ).slice(0, 300)}". ${instruccionSaludoRean} Si incluyes [BOTONES: ...], NO agregues texto ni preguntas debajo de la línea de botones.]\n\n` +
+        `[INSTRUCCIÓN DE REANUDACIÓN: Un vendedor acaba de confirmar que retomes este chat y ${detalleObjetivoRean}. ${instruccionSaludoRean} Si incluyes [BOTONES: ...], NO agregues texto ni preguntas debajo de la línea de botones.]\n\n` +
         reglasWa
       : null;
 
@@ -9309,12 +9340,13 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
         p_conversacion_id: entrada.conversacionId,
         p_contexto_para_aria: entrada.contextoParaAria,
         p_resumen_ejecutivo: entrada.resumenEjecutivo,
-        p_responder_pendiente: Boolean(entrada.responderPendiente),
+        p_responder_pendiente: debeInvocarAriaAhora,
         p_prompt_pendiente: promptRean,
+        p_mensaje_directo: mensajeDirectoLimpio || null,
       }
     );
 
-    // Fallback seguro si la migración 000005 todavía no fue aplicada en Supabase
+    // Fallback seguro si la migración todavía no fue aplicada en Supabase
     if (errRean && /PGRST202|Could not find the function/i.test(errRean.message || "")) {
       const { data: rpcUpd, error: errUpd } = await esquemaComercio.rpc(
         "com_fn_omnicanal_actualizar_conversacion",
@@ -9330,7 +9362,7 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
           error: errUpd?.message || rpcUpd?.error || "No se pudo reactivar IA.",
         };
       }
-      return { ok: true, respondioPendiente: false, respuestaAria: null };
+      return { ok: true, respondioPendiente: false, envioMensajeDirecto: false, respuestaAria: null };
     }
 
     if (errRean || !rpcRean?.ok) {
@@ -9343,7 +9375,12 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
     const ahoraIso = new Date().toISOString();
     const esPrivado =
       rpcRean.visibilidad === "SOLO_ADMIN" || rpcRean.visibilidad === "SOLO_TITULAR";
-    const textoNota = `▶ IA reanudada tras revisión humana.\n${entrada.resumenEjecutivo}`;
+    const canalReal = String(rpcRean.canal || "whatsapp");
+    const textoNota =
+      `▶ IA reanudada tras revisión humana.\n${entrada.resumenEjecutivo}` +
+      (mensajeDirectoLimpio
+        ? `\n• Mensaje enviado para retomar: "${mensajeDirectoLimpio.slice(0, 180)}"`
+        : "");
 
     await emitirBroadcastServidorOmnicanal(
       supabase,
@@ -9353,7 +9390,7 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
         eventoId: `rean-nota-${Date.now()}`,
         claveHilo: String(rpcRean.claveHilo || ""),
         conversacionId: String(rpcRean.conversacionId || entrada.conversacionId),
-        canal: String(rpcRean.canal || "whatsapp"),
+        canal: canalReal,
         fase: "NOTA_INTERNA",
         contenido: textoNota,
         autorNombre: "Traspaso a IA · Resumen",
@@ -9370,6 +9407,7 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
     );
 
     const respondioPendiente = Boolean(rpcRean.respondioPendiente);
+    const envioMensajeDirecto = Boolean(rpcRean.envioMensajeDirecto);
     const respuestaAria = rpcRean.respuestaAria ? String(rpcRean.respuestaAria) : null;
 
     if (respondioPendiente && respuestaAria) {
@@ -9378,14 +9416,14 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
         neg,
         "actividad_chat_web",
         {
-          eventoId: String(rpcRean.mensajeAriaId || `wa-rean-${Date.now()}`),
+          eventoId: String(rpcRean.mensajeAriaId || `rean-msg-${Date.now()}`),
           claveHilo: String(rpcRean.claveHilo || ""),
           conversacionId: String(rpcRean.conversacionId || entrada.conversacionId),
-          canal: "whatsapp",
+          canal: canalReal,
           fase: "RESPUESTA_ARIA",
           contenido: respuestaAria,
           autorNombre: String(rpcRean.autorAria || "Mía · ARIA"),
-          remitenteNombre: String(rpcRean.remitenteNombre || "Cliente WhatsApp"),
+          remitenteNombre: String(rpcRean.remitenteNombre || "Cliente"),
           remitenteTelefono: rpcRean.remitenteTelefono ? String(rpcRean.remitenteTelefono) : null,
           estadoAtencion: "BOT_ACTIVO",
           creadoEn: new Date().toISOString(),
@@ -9394,7 +9432,7 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
       );
     }
 
-    return { ok: true, respondioPendiente, respuestaAria };
+    return { ok: true, respondioPendiente, envioMensajeDirecto, respuestaAria };
   } catch (err) {
     return {
       ok: false,

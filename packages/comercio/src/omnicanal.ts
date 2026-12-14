@@ -812,6 +812,43 @@ export function construirMemoriaVisualChat(
   return `\n[MEMORIA VISUAL Y CITAS DEL CHAT: ${hechos.slice(-4).join(" | ")}. Usa esta memoria exacta para saber a qué arreglo se refiere el cliente cuando dice "este", "ese" o "el de la foto".]`;
 }
 
+export type ModoAccionReanudacionIa =
+  | "SILENCIOSO"
+  | "RESPONDER_IA"
+  | "MENSAJE_RETOMAR";
+
+export interface FraseRetomarConversacionIa {
+  id: string;
+  etiqueta: string;
+  mensaje: string;
+}
+
+export const FRASES_RETOMAR_CONVERSACION_IA: FraseRetomarConversacionIa[] = [
+  {
+    id: "algo_mas",
+    etiqueta: "¿Algo más?",
+    mensaje: "Hola 😊 ¿Le podemos ayudar con algo más?",
+  },
+  {
+    id: "algo_interes",
+    etiqueta: "¿Algo de su interés?",
+    mensaje:
+      "Hola 🌸 ¿Encontró algún arreglo de su interés? Con gusto le ayudo a coordinar su pedido.",
+  },
+  {
+    id: "continuar_pedido",
+    etiqueta: "Continuar pedido",
+    mensaje:
+      "Hola 😊 Seguimos atentos por si desea continuar con su pedido o ver otras opciones.",
+  },
+  {
+    id: "reviso_opciones",
+    etiqueta: "¿Revisó opciones?",
+    mensaje:
+      "Hola ✨ ¿Pudo revisar las opciones? Si gusta, le ayudo a reservar su arreglo y coordinar la entrega.",
+  },
+];
+
 export interface ResumenReanudacionIaChat {
   resumenEjecutivo: string;
   productoDetectado: string | null;
