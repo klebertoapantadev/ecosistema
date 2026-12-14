@@ -56,6 +56,7 @@ import {
   eliminarProductoAction,
   alternarCanalVisibilidadProductoAction,
   alternarActivoProductoAction,
+  alternarActivoVarianteAction,
   alternarDestacadoProductoAction,
 } from "../acciones";
 import {
@@ -139,6 +140,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
   const [verTodosEnFiltroCanal, setVerTodosEnFiltroCanal] = useState<boolean>(false);
   const [guardandoCanalKey, setGuardandoCanalKey] = useState<string | null>(null);
   const [guardandoActivoKey, setGuardandoActivoKey] = useState<string | null>(null);
+  const [guardandoActivoVarKey, setGuardandoActivoVarKey] = useState<string | null>(null);
   const [guardandoDestacadoKey, setGuardandoDestacadoKey] = useState<string | null>(null);
   const [productoPendienteEliminar, setProductoPendienteEliminar] = useState<ProductoCatalogo | null>(null);
   const [productoPendienteVendido, setProductoPendienteVendido] = useState<ProductoCatalogo | null>(null);
@@ -315,6 +317,63 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
       alert(err.message || "Error al actualizar estado del producto.");
     } finally {
       setGuardandoActivoKey(null);
+    }
+  };
+
+  // Alternar estado activo / inactivo (`var_activo`) de una variante individual con actualización optimista
+  const handleAlternarActivoVariante = async (
+    proId: string,
+    varId: string,
+    e?: React.MouseEvent
+  ) => {
+    if (e) e.stopPropagation();
+    setGuardandoActivoVarKey(varId);
+    const prodActual = productos.find((p) => p.pro_id === proId);
+    const varActual = prodActual?.variantes?.find((v) => v.var_id === varId);
+    if (!prodActual || !varActual) {
+      setGuardandoActivoVarKey(null);
+      return;
+    }
+    const nuevoActivo = varActual.var_activo === false ? true : false;
+
+    setProductos((prev) =>
+      prev.map((p) =>
+        p.pro_id === proId
+          ? {
+              ...p,
+              variantes: (p.variantes || []).map((v) =>
+                v.var_id === varId ? { ...v, var_activo: nuevoActivo } : v
+              ),
+            }
+          : p
+      )
+    );
+
+    try {
+      const res = await alternarActivoVarianteAction({
+        pro_id: proId,
+        var_id: varId,
+        activo: nuevoActivo,
+        negocio,
+      });
+
+      if (res.ok && res.producto) {
+        setProductos((prev) =>
+          prev.map((p) => (p.pro_id === proId ? res.producto! : p))
+        );
+      } else if (!res.ok) {
+        setProductos((prev) =>
+          prev.map((p) => (p.pro_id === proId ? prodActual : p))
+        );
+        alert(res.error || "No se pudo cambiar el estado de la variante.");
+      }
+    } catch (err: any) {
+      setProductos((prev) =>
+        prev.map((p) => (p.pro_id === proId ? prodActual : p))
+      );
+      alert(err.message || "Error al actualizar estado de la variante.");
+    } finally {
+      setGuardandoActivoVarKey(null);
     }
   };
 
@@ -2029,12 +2088,18 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
           }}
         >
           {productosFiltrados.map((p) => {
-            const variantesLista = (Array.isArray(p.variantes) ? [...p.variantes] : []).sort((a, b) => {
+            const variantesRaw = Array.isArray(p.variantes) ? [...p.variantes] : [];
+            const variantesVisibles =
+              modoVista === "cliente"
+                ? variantesRaw.filter((v) => v.var_activo !== false)
+                : variantesRaw;
+            const variantesLista = variantesVisibles.sort((a, b) => {
               const ordA = typeof a.var_detalle_variante?.orden === "number" ? a.var_detalle_variante.orden : 999;
               const ordB = typeof b.var_detalle_variante?.orden === "number" ? b.var_detalle_variante.orden : 999;
               if (ordA !== ordB) return ordA - ordB;
               return (a.var_precio || 0) - (b.var_precio || 0);
             });
+            const totalVariantesActivas = variantesRaw.filter((v) => v.var_activo !== false).length;
             const currentVarId = varianteSeleccionadaPorProducto[p.pro_id] || variantesLista[0]?.var_id;
             const currentVar = variantesLista.find((v) => v.var_id === currentVarId) || variantesLista[0];
             const esHonorario = p.pro_tipo === "SERVICIO" || (p.pro_slug && p.pro_slug.includes("honorarios"));
@@ -3730,8 +3795,12 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                         >
                           {modoVista === "admin"
                             ? esFloristeria
-                              ? `Tamaños y variantes (${variantesLista.length})`
-                              : `Variantes (${variantesLista.length})`
+                              ? variantesLista.length > 0 && totalVariantesActivas < variantesLista.length
+                                ? `Tamaños y variantes (${variantesLista.length} · ${totalVariantesActivas} ${totalVariantesActivas === 1 ? "activa" : "activas"})`
+                                : `Tamaños y variantes (${variantesLista.length})`
+                              : variantesLista.length > 0 && totalVariantesActivas < variantesLista.length
+                                ? `Variantes (${variantesLista.length} · ${totalVariantesActivas} ${totalVariantesActivas === 1 ? "activa" : "activas"})`
+                                : `Variantes (${variantesLista.length})`
                             : esFloristeria
                             ? "Tamaño:"
                             : "Opción:"}
@@ -3747,6 +3816,8 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                         <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
                           {variantesLista.map((v, vIdx) => {
                             const activa = currentVarId === v.var_id;
+                            const varActiva = v.var_activo !== false;
+                            const isSavingVarActivo = guardandoActivoVarKey === v.var_id;
                             const colVar =
                               PALETA_COLORES_VARIANTES[vIdx % PALETA_COLORES_VARIANTES.length] ||
                               PALETA_COLORES_VARIANTES[0]!;
@@ -3807,8 +3878,15 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                                   borderRadius: "9px",
                                   border: activa
                                     ? `1.5px solid ${colVar.border}`
-                                    : "1px solid var(--cb-e6e2da, #E6E2DA)",
-                                  background: activa ? colVar.bg : "var(--cf-ffffff, #FFFFFF)",
+                                    : varActiva
+                                      ? "1px solid var(--cb-e6e2da, #E6E2DA)"
+                                      : "1px dashed var(--cb-c8c2b8, #C8C2B8)",
+                                  background: activa
+                                    ? colVar.bg
+                                    : varActiva
+                                      ? "var(--cf-ffffff, #FFFFFF)"
+                                      : "var(--cf-f7f5f2, #F7F5F2)",
+                                  opacity: varActiva ? 1 : 0.72,
                                   cursor: "pointer",
                                   display: "flex",
                                   alignItems: "flex-start",
@@ -3932,6 +4010,47 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                                   </div>
                                   <button
                                     type="button"
+                                    disabled={isSavingVarActivo}
+                                    onClick={(e) => handleAlternarActivoVariante(p.pro_id, v.var_id, e)}
+                                    className="btn-responsive-accion"
+                                    title={
+                                      varActiva
+                                        ? "Variante activa en tienda. Clic para desactivar"
+                                        : "Variante inactiva (oculta en tienda). Clic para activar"
+                                    }
+                                    aria-label={varActiva ? "Desactivar variante" : "Activar variante"}
+                                    style={{
+                                      background: isSavingVarActivo
+                                        ? "var(--cf-f4f2ee, #F4F2EE)"
+                                        : varActiva
+                                          ? "#2F4737"
+                                          : "#57524C",
+                                      border: varActiva
+                                        ? "1px solid #2F4737"
+                                        : "1px solid var(--cb-57524c, #57524C)",
+                                      color: "#FFFFFF",
+                                      padding: "4px 7px",
+                                      borderRadius: "7px",
+                                      fontSize: "0.66rem",
+                                      fontWeight: 800,
+                                      cursor: isSavingVarActivo ? "wait" : "pointer",
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: "3px",
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    {isSavingVarActivo ? (
+                                      <RefreshCw size={11} className="eco-icono-girando" />
+                                    ) : (
+                                      <Power size={11} color={varActiva ? "#FFFFFF" : "#D5CFC4"} />
+                                    )}
+                                    <span className="btn-texto-responsive">
+                                      {varActiva ? "Activo" : "Inactivo"}
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       setVarianteSeleccionadaPorProducto((prev) => ({
@@ -3976,6 +4095,8 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                         >
                           {variantesLista.map((v, vIdx) => {
                             const activa = currentVarId === v.var_id;
+                            const varActiva = v.var_activo !== false;
+                            const isSavingVarActivo = guardandoActivoVarKey === v.var_id;
                             const colVar =
                               PALETA_COLORES_VARIANTES[vIdx % PALETA_COLORES_VARIANTES.length] ||
                               PALETA_COLORES_VARIANTES[0]!;

@@ -2121,6 +2121,7 @@ export function ModalEditarProducto({
 
           {variantesLocales.map((v, idx) => {
             const activa = !esModoMaster && idx === varianteActivaIndex;
+            const varActivaTab = v.var_activo !== false;
             const col = PALETA_COLORES_VARIANTES[idx % PALETA_COLORES_VARIANTES.length] || PALETA_COLORES_VARIANTES[0]!;
             const pvpCalculado = Number(v.var_precio || 0) * (1 + (v.var_tarifa_iva_porcentaje ?? tarifaIvaMaster) / 100);
 
@@ -2134,14 +2135,19 @@ export function ModalEditarProducto({
                   setAccionConfirmar(null);
                   e.currentTarget.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
                 }}
-                title={`Editar ${v.var_nombre || `Variante ${idx + 1}`}`}
+                title={`Editar ${v.var_nombre || `Variante ${idx + 1}`}${varActivaTab ? "" : " (Inactiva en tienda)"}`}
                 aria-label={`Editar ${v.var_nombre || `Variante ${idx + 1}`}`}
                 style={{
                   padding: "6px 10px",
                   borderRadius: "8px",
-                  border: activa ? `1.5px solid ${col.border}` : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                  background: activa ? col.bg : "var(--cf-ffffff, #FFFFFF)",
+                  border: activa
+                    ? `1.5px solid ${col.border}`
+                    : varActivaTab
+                      ? "1px solid var(--cb-d5cfc4, #D5CFC4)"
+                      : "1px dashed var(--cb-c8c2b8, #C8C2B8)",
+                  background: activa ? col.bg : varActivaTab ? "var(--cf-ffffff, #FFFFFF)" : "var(--cf-f7f5f2, #F7F5F2)",
                   color: activa ? col.text : "var(--ct-57524c, #57524C)",
+                  opacity: varActivaTab ? 1 : 0.6,
                   fontWeight: activa ? 700 : 600,
                   fontSize: "0.76rem",
                   cursor: "pointer",
@@ -2159,6 +2165,20 @@ export function ModalEditarProducto({
                 <strong style={{ color: activa ? col.text : "var(--ct-1f1c19, #1F1C19)", fontVariantNumeric: "tabular-nums" }}>
                   ${(v.precio_total || pvpCalculado).toFixed(2)}
                 </strong>
+                {!varActivaTab && (
+                  <span
+                    style={{
+                      fontSize: "0.62rem",
+                      fontWeight: 800,
+                      padding: "1px 5px",
+                      borderRadius: "999px",
+                      background: "#57524C",
+                      color: "#FFFFFF",
+                    }}
+                  >
+                    Inactiva
+                  </span>
+                )}
               </button>
             );
           })}
@@ -4569,9 +4589,52 @@ export function ModalEditarProducto({
                       )}
                     </div>
 
-                    <span style={{ fontSize: "0.76rem", color: colActiva.text, fontWeight: 800, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
-                      PVP: ${(varianteActual.precio_total || 0).toFixed(2)}
-                    </span>
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          actualizarVarianteActual("var_activo", varianteActual.var_activo === false)
+                        }
+                        title={
+                          varianteActual.var_activo !== false
+                            ? "Variante activa en tienda. Clic para desactivar"
+                            : "Variante inactiva (oculta en tienda). Clic para activar"
+                        }
+                        aria-label={
+                          varianteActual.var_activo !== false
+                            ? "Desactivar variante"
+                            : "Activar variante"
+                        }
+                        style={{
+                          background:
+                            varianteActual.var_activo !== false ? "#2F4737" : "#57524C",
+                          border:
+                            varianteActual.var_activo !== false
+                              ? "1px solid #2F4737"
+                              : "1px solid var(--cb-57524c, #57524C)",
+                          color: "#FFFFFF",
+                          padding: "3px 8px",
+                          borderRadius: "6px",
+                          fontSize: "0.69rem",
+                          fontWeight: 800,
+                          cursor: "pointer",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                        }}
+                      >
+                        <Power
+                          size={11}
+                          color={varianteActual.var_activo !== false ? "#FFFFFF" : "#D5CFC4"}
+                        />
+                        <span>
+                          {varianteActual.var_activo !== false ? "Activo" : "Inactivo"}
+                        </span>
+                      </button>
+                      <span style={{ fontSize: "0.76rem", color: colActiva.text, fontWeight: 800, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                        PVP: ${(varianteActual.precio_total || 0).toFixed(2)}
+                      </span>
+                    </div>
                   </div>
 
                   {/* 2. Datos básicos de la variante (Nombre y SKU) */}

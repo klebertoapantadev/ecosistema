@@ -318,6 +318,13 @@ export const cargarCatalogoDinamicoTinkay = cache(async function cargarCatalogoD
       .filter((p) => {
         if (p.pro_activo === false) return false;
         if (p.pro_slug === 'combo-aniversario-especial') return false;
+        if (
+          Array.isArray(p.com_variante) &&
+          p.com_variante.length > 0 &&
+          !p.com_variante.some((v) => v.var_activo !== false)
+        ) {
+          return false;
+        }
         if (!productoEstaVigenteEnFecha(p.pro_detalle_producto, p.pro_activo)) return false;
 
         // Permitir productos tipo SERVICIO o RENTA únicamente si están publicados para E-Commerce Web o tienen fotos reales
