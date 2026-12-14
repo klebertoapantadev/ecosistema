@@ -1,9 +1,11 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   FileText,
   Image as ImageIcon,
@@ -152,6 +154,59 @@ export function BarraPasosWizardProducto({
     0,
     pasosVisibles.findIndex((p) => p.id === pasoActivo)
   );
+  const railRef = useRef<HTMLDivElement | null>(null);
+  const botonesPasoRef = useRef<Record<string, HTMLButtonElement | null>>({});
+  const dragStateRef = useRef<{
+    activo: boolean;
+    startX: number;
+    startScrollLeft: number;
+    arrastro: boolean;
+  }>({ activo: false, startX: 0, startScrollLeft: 0, arrastro: false });
+
+  const [puedeDesplazarIzq, setPuedeDesplazarIzq] = useState(false);
+  const [puedeDesplazarDer, setPuedeDesplazarDer] = useState(false);
+
+  const actualizarFlechasScroll = useCallback(() => {
+    const el = railRef.current;
+    if (!el) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    setPuedeDesplazarIzq(el.scrollLeft > 4);
+    setPuedeDesplazarDer(maxScroll - el.scrollLeft > 4);
+  }, []);
+
+  useEffect(() => {
+    actualizarFlechasScroll();
+    const el = railRef.current;
+    if (!el || typeof window === "undefined") return;
+    const onResize = () => actualizarFlechasScroll();
+    window.addEventListener("resize", onResize);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(() => actualizarFlechasScroll());
+      ro.observe(el);
+    }
+    return () => {
+      window.removeEventListener("resize", onResize);
+      ro?.disconnect();
+    };
+  }, [actualizarFlechasScroll, pasosVisibles.length, verTodo]);
+
+  // Al cambiar el paso activo (p. ej. desde "Siguiente →"), centrar ese botón automáticamente
+  useEffect(() => {
+    if (verTodo) return;
+    const btn = botonesPasoRef.current[pasoActivo];
+    if (btn && typeof btn.scrollIntoView === "function") {
+      btn.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
+    }
+    const t = setTimeout(actualizarFlechasScroll, 220);
+    return () => clearTimeout(t);
+  }, [pasoActivo, verTodo, actualizarFlechasScroll]);
+
+  const desplazarRail = useCallback((deltaX: number) => {
+    const el = railRef.current;
+    if (!el) return;
+    el.scrollBy({ left: deltaX, behavior: "smooth" });
+  }, []);
 
   // En móvil (<= 640px) siempre operamos por pasos (sin vista "Ver Todo")
   useEffect(() => {
@@ -188,20 +243,40 @@ export function BarraPasosWizardProducto({
           flex: 1;
           min-width: 0;
           overflow-x: auto;
-          scrollbar-width: none;
-          -ms-overflow-style: none;
-          scroll-snap-type: x proximity;
+          overflow-y: hidden;
+          scrollbar-width: thin;
+          scrollbar-color: rgba(87, 82, 76, 0.35) transparent;
           -webkit-overflow-scrolling: touch;
-          padding-bottom: 2px;
+          padding-bottom: 4px;
+          cursor: grab;
+        }
+        .barra-pasos-wizard-rail:active {
+          cursor: grabbing;
         }
         .barra-pasos-wizard-rail::-webkit-scrollbar {
-          display: none;
+          height: 5px;
+        }
+        .barra-pasos-wizard-rail::-webkit-scrollbar-track {
+          background: transparent;
+        }
+        .barra-pasos-wizard-rail::-webkit-scrollbar-thumb {
+          background: rgba(87, 82, 76, 0.3);
+          border-radius: 999px;
+        }
+        .barra-pasos-wizard-rail::-webkit-scrollbar-thumb:hover {
+          background: rgba(87, 82, 76, 0.55);
         }
         .btn-paso-wizard-item {
           flex: 0 0 auto;
-          scroll-snap-align: start;
         }
         @media (max-width: 640px) {
+          .barra-pasos-wizard-rail {
+            scrollbar-width: none;
+            padding-bottom: 2px;
+          }
+          .barra-pasos-wizard-rail::-webkit-scrollbar {
+            display: none;
+          }
           .subtitulo-paso-wizard {
             display: none !important;
           }
@@ -216,10 +291,77 @@ export function BarraPasosWizardProducto({
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: "8px",
+          gap: "6px",
         }}
       >
-        <div className="barra-pasos-wizard-rail">
+        {puedeDesplazarIzq && (
+          <button
+            type="button"
+            onClick={() => desplazarRail(-240)}
+            title="Ver pasos anteriores"
+            aria-label="Desplazar pasos a la izquierda"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: "28px",
+              height: "36px",
+              borderRadius: "8px",
+              border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+              background: "var(--cf-ffffff, #FFFFFF)",
+              color: "var(--ct-1f1c19, #1F1C19)",
+              cursor: "pointer",
+              flexShrink: 0,
+              boxShadow: "0 1px 3px rgba(0, 0, 0, 0.06)",
+            }}
+          >
+            <ChevronLeft size={16} />
+          </button>
+        )}
+
+        <div
+          ref={railRef}
+          className="barra-pasos-wizard-rail"
+          onScroll={actualizarFlechasScroll}
+          onWheel={(e) => {
+            const el = railRef.current;
+            if (!el) return;
+            if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) {
+              el.scrollLeft += e.deltaY;
+              actualizarFlechasScroll();
+            }
+          }}
+          onMouseDown={(e) => {
+            const el = railRef.current;
+            if (!el || e.button !== 0) return;
+            dragStateRef.current = {
+              activo: true,
+              startX: e.clientX,
+              startScrollLeft: el.scrollLeft,
+              arrastro: false,
+            };
+          }}
+          onMouseMove={(e) => {
+            const st = dragStateRef.current;
+            const el = railRef.current;
+            if (!st.activo || !el) return;
+            const dx = e.clientX - st.startX;
+            if (Math.abs(dx) > 6) {
+              st.arrastro = true;
+              el.scrollLeft = st.startScrollLeft - dx;
+              actualizarFlechasScroll();
+            }
+          }}
+          onMouseUp={() => {
+            dragStateRef.current.activo = false;
+            setTimeout(() => {
+              dragStateRef.current.arrastro = false;
+            }, 0);
+          }}
+          onMouseLeave={() => {
+            dragStateRef.current.activo = false;
+          }}
+        >
           {pasosVisibles.map((paso) => {
             const esActivo = !verTodo && pasoActivo === paso.id;
             const listo = Boolean(completados[paso.id]);
@@ -227,9 +369,16 @@ export function BarraPasosWizardProducto({
             return (
               <button
                 key={paso.id}
+                ref={(node) => {
+                  botonesPasoRef.current[paso.id] = node;
+                }}
                 type="button"
                 className="btn-paso-wizard-item"
                 onClick={(e) => {
+                  if (dragStateRef.current.arrastro) {
+                    e.preventDefault();
+                    return;
+                  }
                   if (verTodo && onAlternarVerTodo) onAlternarVerTodo();
                   onCambiarPaso(paso.id);
                   e.currentTarget.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
@@ -313,6 +462,31 @@ export function BarraPasosWizardProducto({
             );
           })}
         </div>
+
+        {puedeDesplazarDer && (
+          <button
+            type="button"
+            onClick={() => desplazarRail(240)}
+            title="Ver más pasos hacia la derecha"
+            aria-label="Desplazar pasos a la derecha"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: "28px",
+              height: "36px",
+              borderRadius: "8px",
+              border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+              background: "var(--cf-ffffff, #FFFFFF)",
+              color: "var(--ct-1f1c19, #1F1C19)",
+              cursor: "pointer",
+              flexShrink: 0,
+              boxShadow: "0 1px 3px rgba(0, 0, 0, 0.06)",
+            }}
+          >
+            <ChevronRight size={16} />
+          </button>
+        )}
 
         {permitirModoTodo && onAlternarVerTodo && (
           <button
