@@ -910,6 +910,10 @@ export function ModalCheckoutTinkay() {
               para: it.dedicatoria.para,
               de: it.dedicatoria.de,
               mensaje: it.dedicatoria.mensaje,
+              tipoTarjeta: it.dedicatoria.tipoTarjeta,
+              musicaUrl: it.dedicatoria.musicaUrl,
+              musicaTitulo: it.dedicatoria.musicaTitulo,
+              lyricsTexto: it.dedicatoria.lyricsTexto,
             }
           : undefined,
         personalizacionFloral: it.personalizacionFloral ?? undefined,
@@ -1202,7 +1206,13 @@ export function ModalCheckoutTinkay() {
       subtotal: Number((it.variante.pvp * it.cantidad).toFixed(2)),
       personalizacionResumen: it.personalizacionFloral?.resumenTexto || undefined,
       dedicatoriaResumen: it.dedicatoria?.mensaje
-        ? `Para: ${it.dedicatoria.para || '-'} · "${it.dedicatoria.mensaje.slice(0, 70)}${
+        ? `${
+            it.dedicatoria.para &&
+            it.dedicatoria.tipoTarjeta !== 'IMPRESA' &&
+            it.dedicatoria.tipoTarjeta !== 'CONDOLENCIAS'
+              ? `Para: ${it.dedicatoria.para} · `
+              : ''
+          }"${it.dedicatoria.mensaje.slice(0, 70)}${
             it.dedicatoria.mensaje.length > 70 ? '…' : ''
           }"`
         : undefined,
@@ -3909,10 +3919,15 @@ export function ModalCheckoutTinkay() {
                               personalizacionResumen:
                                 it.personalizacionFloral?.resumenTexto || undefined,
                               dedicatoriaResumen: it.dedicatoria?.mensaje
-                                ? `Para: ${it.dedicatoria.para || '-'} · "${it.dedicatoria.mensaje.slice(
-                                    0,
-                                    70
-                                  )}${it.dedicatoria.mensaje.length > 70 ? '…' : ''}"`
+                                ? `${
+                                    it.dedicatoria.para &&
+                                    it.dedicatoria.tipoTarjeta !== 'IMPRESA' &&
+                                    it.dedicatoria.tipoTarjeta !== 'CONDOLENCIAS'
+                                      ? `Para: ${it.dedicatoria.para} · `
+                                      : ''
+                                  }"${it.dedicatoria.mensaje.slice(0, 70)}${
+                                    it.dedicatoria.mensaje.length > 70 ? '…' : ''
+                                  }"`
                                 : undefined,
                             }));
                             const subtotalProductosPlux =

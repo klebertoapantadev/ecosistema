@@ -1022,6 +1022,10 @@ export interface ItemPedidoTiendaInput {
     para: string;
     de: string;
     mensaje: string;
+    tipoTarjeta?: "IMPRESA" | "DIGITAL" | "IMPRESA_Y_DIGITAL" | "CONDOLENCIAS";
+    musicaUrl?: string;
+    musicaTitulo?: string;
+    lyricsTexto?: string;
   };
   personalizacionFloral?: SeleccionPersonalizacionFloral;
   entregaIndividual?: DestinoEntregaPedidoInput;
@@ -1754,6 +1758,50 @@ export async function registrarPedidoTiendaAction(
     creado_en: new Date().toISOString(),
   };
 
+  const itemDedConMensaje = itemsEnriquecidos.find(
+    (it) =>
+      it.dedicatoria &&
+      (it.dedicatoria.mensaje?.trim() ||
+        it.dedicatoria.musicaUrl?.trim() ||
+        it.dedicatoria.lyricsTexto?.trim())
+  )?.dedicatoria;
+  const esCondolenciasPedidoInit = detectarItemsCondolencias(itemsEnriquecidos);
+  const tipoTarjetaOrdenInit =
+    itemDedConMensaje?.tipoTarjeta === "CONDOLENCIAS" || esCondolenciasPedidoInit
+      ? "CONDOLENCIAS_PLANA"
+      : itemDedConMensaje?.tipoTarjeta === "DIGITAL"
+        ? "SOLO_DIGITAL"
+        : "DIPTICO";
+  const esDigitalOrdenInit =
+    tipoTarjetaOrdenInit !== "CONDOLENCIAS_PLANA" &&
+    (itemDedConMensaje?.tipoTarjeta === "DIGITAL" ||
+      itemDedConMensaje?.tipoTarjeta === "IMPRESA_Y_DIGITAL");
+  const lyricsOrdenInit =
+    esDigitalOrdenInit && itemDedConMensaje?.lyricsTexto
+      ? itemDedConMensaje.lyricsTexto
+          .split(/\r?\n/)
+          .map((linea) => linea.trim())
+          .filter(Boolean)
+          .map((texto, idx) => ({ tiempo: idx * 5, texto }))
+      : [];
+  const tarjetaInicialOrden = itemDedConMensaje
+    ? {
+        tipo: tipoTarjetaOrdenInit,
+        para: esDigitalOrdenInit ? (itemDedConMensaje.para || "").trim() : "",
+        de: (itemDedConMensaje.de || "").trim(),
+        mensaje: (itemDedConMensaje.mensaje || "").trim(),
+        musica_url: esDigitalOrdenInit ? itemDedConMensaje.musicaUrl?.trim() || null : null,
+        musica_titulo: esDigitalOrdenInit ? itemDedConMensaje.musicaTitulo?.trim() || null : null,
+        lyrics: lyricsOrdenInit,
+        diseno: {
+          modoImpresion:
+            itemDedConMensaje.tipoTarjeta === "IMPRESA_Y_DIGITAL"
+              ? "MENSAJE_Y_QR"
+              : "SOLO_MENSAJE",
+        },
+      }
+    : undefined;
+
   const payloadCompleto = {
     tipo_origen: "PEDIDO_TIENDA",
     estado: estadoInicial,
@@ -1794,6 +1842,7 @@ export async function registrarPedidoTiendaAction(
       },
     },
     items: itemsEnriquecidos,
+    ...(tarjetaInicialOrden ? { tarjeta: tarjetaInicialOrden } : {}),
     ...(entrada.atribucionPublicitaria
       ? { atribucion_publicitaria: entrada.atribucionPublicitaria }
       : {}),

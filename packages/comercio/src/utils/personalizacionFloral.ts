@@ -35,6 +35,9 @@ export type ColorBasePapelId = ColorPapelId | ColorBaseId | OpcionBaseCristalId;
 export type TipoEnvoltorioFloral = "base" | "base_cristal" | "papel_envoltorio" | "no_aplica";
 export type TipoEnvoltorioSeleccionado = "base" | "base_cristal" | "papel_envoltorio";
 
+export type TipoTarjetaDisponible = "impresa" | "digital" | "condolencias";
+export type ModoExtrasProducto = "automatico" | "seleccionados" | "ninguno";
+
 export interface OpcionTipoEnvoltorioFloral {
   id: TipoEnvoltorioFloral;
   etiqueta: string;
@@ -457,8 +460,16 @@ export interface ConfiguracionPersonalizacionFloral {
   composicionReceta?: ItemComposicionReceta[];
   /** Indica si incluye follaje natural de temporada en la composición mostrada al cliente (por defecto true). */
   incluyeFollaje?: boolean;
-  /** Indica si incluye tarjeta impresa en la composición mostrada al cliente (por defecto true). */
+  /** Indica si incluye tarjeta impresa en la composición mostrada al cliente (por defecto true, salvo condolencias). */
   incluyeTarjetaImpresa?: boolean;
+  /** Indica si el cliente puede usar la Tarjeta Dedicatoria Digital con "Para:", música y lyric (puede combinarse con impresa). */
+  incluyeTarjetaDigital?: boolean;
+  /** Indica si el producto lleva Tarjeta de Condolencias (horizontal sobria, sin portada "Para:" ni música). */
+  incluyeTarjetaCondolencias?: boolean;
+  /** Cómo se muestran los extras/complementos al comprador: automático por ocasión, seleccionados manualmente o ninguno. */
+  extrasModo?: ModoExtrasProducto;
+  /** Lista de IDs o slugs de extras habilitados cuando `extrasModo === "seleccionados"`. */
+  extrasDisponiblesIds?: string[];
   /** Indica si incluye cinta dedicatoria en la composición mostrada al cliente (por defecto false). */
   incluyeCintaDedicatoria?: boolean;
 }
@@ -498,7 +509,8 @@ export interface SeleccionPersonalizacionFloral {
 
 export function crearConfiguracionPersonalizacionFloralPorDefecto(
   habilitada = true,
-  tipoEnvoltorio: TipoEnvoltorioFloral = "no_aplica"
+  tipoEnvoltorio: TipoEnvoltorioFloral = "no_aplica",
+  esCondolencias = false
 ): ConfiguracionPersonalizacionFloral {
   return {
     habilitada,
@@ -515,7 +527,11 @@ export function crearConfiguracionPersonalizacionFloralPorDefecto(
     permitirIndicacionesAdicionales: true,
     composicionReceta: [],
     incluyeFollaje: true,
-    incluyeTarjetaImpresa: true,
+    incluyeTarjetaImpresa: !esCondolencias,
+    incluyeTarjetaDigital: !esCondolencias,
+    incluyeTarjetaCondolencias: esCondolencias,
+    extrasModo: "automatico",
+    extrasDisponiblesIds: [],
     incluyeCintaDedicatoria: false,
   };
 }
@@ -568,11 +584,13 @@ export function normalizarConfiguracionPersonalizacionFloral(
   opciones?: {
     habilitadaPorDefecto?: boolean;
     tipoEnvoltorioPorDefecto?: TipoEnvoltorioFloral;
+    esCondolenciasPorDefecto?: boolean;
   }
 ): ConfiguracionPersonalizacionFloral {
   const habilitadaDef = opciones?.habilitadaPorDefecto ?? true;
   const tipoEnvDef = opciones?.tipoEnvoltorioPorDefecto ?? "no_aplica";
-  const base = crearConfiguracionPersonalizacionFloralPorDefecto(habilitadaDef, tipoEnvDef);
+  const condolDef = opciones?.esCondolenciasPorDefecto === true;
+  const base = crearConfiguracionPersonalizacionFloralPorDefecto(habilitadaDef, tipoEnvDef, condolDef);
   if (!raw || typeof raw !== "object") {
     return base;
   }
@@ -668,8 +686,50 @@ export function normalizarConfiguracionPersonalizacionFloral(
   );
   const incluyeFollajeRaw = r.incluyeFollaje ?? r.incluye_follaje;
   const incluyeFollaje = typeof incluyeFollajeRaw === "boolean" ? incluyeFollajeRaw : true;
+  const incluyeTarjetaCondolRaw =
+    r.incluyeTarjetaCondolencias ?? r.incluye_tarjeta_condolencias;
   const incluyeTarjetaRaw = r.incluyeTarjetaImpresa ?? r.incluye_tarjeta_impresa;
-  const incluyeTarjetaImpresa = typeof incluyeTarjetaRaw === "boolean" ? incluyeTarjetaRaw : true;
+  const incluyeTarjetaDigitalRaw = r.incluyeTarjetaDigital ?? r.incluye_tarjeta_digital;
+  const tieneConfigTarjetaExplicita =
+    typeof incluyeTarjetaCondolRaw === "boolean" ||
+    typeof incluyeTarjetaRaw === "boolean" ||
+    typeof incluyeTarjetaDigitalRaw === "boolean";
+
+  let incluyeTarjetaCondolencias = base.incluyeTarjetaCondolencias === true;
+  let incluyeTarjetaImpresa = base.incluyeTarjetaImpresa !== false;
+  let incluyeTarjetaDigital = base.incluyeTarjetaDigital === true;
+
+  if (tieneConfigTarjetaExplicita) {
+    incluyeTarjetaCondolencias =
+      typeof incluyeTarjetaCondolRaw === "boolean" ? incluyeTarjetaCondolRaw : false;
+    if (incluyeTarjetaCondolencias) {
+      incluyeTarjetaImpresa = false;
+      incluyeTarjetaDigital = false;
+    } else {
+      incluyeTarjetaImpresa =
+        typeof incluyeTarjetaRaw === "boolean" ? incluyeTarjetaRaw : true;
+      incluyeTarjetaDigital =
+        typeof incluyeTarjetaDigitalRaw === "boolean"
+          ? incluyeTarjetaDigitalRaw
+          : incluyeTarjetaImpresa;
+    }
+  }
+
+  const extrasModoRaw = String(r.extrasModo ?? r.extras_modo ?? "")
+    .trim()
+    .toLowerCase();
+  const extrasModo: ModoExtrasProducto =
+    extrasModoRaw === "seleccionados" || extrasModoRaw === "ninguno"
+      ? extrasModoRaw
+      : "automatico";
+
+  const extrasIdsRaw = Array.isArray(r.extrasDisponiblesIds ?? r.extras_disponibles_ids)
+    ? ((r.extrasDisponiblesIds ?? r.extras_disponibles_ids) as unknown[])
+    : [];
+  const extrasDisponiblesIds = Array.from(
+    new Set(extrasIdsRaw.map((id) => String(id || "").trim()).filter(Boolean))
+  );
+
   const incluyeCintaRaw = r.incluyeCintaDedicatoria ?? r.incluye_cinta_dedicatoria;
   const incluyeCintaDedicatoria = typeof incluyeCintaRaw === "boolean" ? incluyeCintaRaw : false;
   const resumenReceta = obtenerResumenFloresReceta(composicionReceta);
@@ -732,6 +792,10 @@ export function normalizarConfiguracionPersonalizacionFloral(
     composicionReceta,
     incluyeFollaje,
     incluyeTarjetaImpresa,
+    incluyeTarjetaDigital,
+    incluyeTarjetaCondolencias,
+    extrasModo,
+    extrasDisponiblesIds,
     incluyeCintaDedicatoria,
   };
 }
@@ -1599,11 +1663,13 @@ export function resolverPersonalizacionFloralEfectiva(params: {
   modoVariante?: unknown;
   habilitadaPorDefecto?: boolean;
   tipoEnvoltorioPorDefecto?: TipoEnvoltorioFloral;
+  esCondolenciasPorDefecto?: boolean;
 }): ConfiguracionPersonalizacionFloral {
   const habilitadaDef = params.habilitadaPorDefecto ?? true;
   const masterNorm = normalizarConfiguracionPersonalizacionFloral(params.configMaster, {
     habilitadaPorDefecto: habilitadaDef,
     tipoEnvoltorioPorDefecto: params.tipoEnvoltorioPorDefecto,
+    esCondolenciasPorDefecto: params.esCondolenciasPorDefecto,
   });
 
   const modoRaw = String(params.modoVariante || "").trim().toLowerCase();
@@ -1613,6 +1679,7 @@ export function resolverPersonalizacionFloralEfectiva(params: {
     return normalizarConfiguracionPersonalizacionFloral(params.configVariante, {
       habilitadaPorDefecto: masterNorm.habilitada,
       tipoEnvoltorioPorDefecto: masterNorm.tipoEnvoltorio,
+      esCondolenciasPorDefecto: masterNorm.incluyeTarjetaCondolencias,
     });
   }
 
@@ -1717,8 +1784,18 @@ export function formatearComposicionCompletaCliente(
     }
   }
 
-  if (config.incluyeTarjetaImpresa !== false) {
-    partes.push("tarjeta impresa");
+  if (config.incluyeTarjetaCondolencias === true) {
+    partes.push("tarjeta de condolencias");
+  } else {
+    const llevaImpresa = config.incluyeTarjetaImpresa !== false;
+    const llevaDigital = config.incluyeTarjetaDigital === true;
+    if (llevaImpresa && llevaDigital) {
+      partes.push("tarjeta dedicatoria impresa y digital");
+    } else if (llevaImpresa) {
+      partes.push("tarjeta impresa");
+    } else if (llevaDigital) {
+      partes.push("tarjeta dedicatoria digital");
+    }
   }
 
   if (config.incluyeCintaDedicatoria === true && !txtFlores.toLowerCase().includes("cinta")) {
@@ -1773,8 +1850,19 @@ export function obtenerCaracteristicasComposicionCliente(
     items.push("Cinta dedicatoria");
   }
 
-  if (config.incluyeTarjetaImpresa !== false && !resumenFloresLower.includes("tarjeta")) {
-    items.push("Tarjeta impresa");
+  if (!resumenFloresLower.includes("tarjeta")) {
+    if (config.incluyeTarjetaCondolencias === true) {
+      items.push("Tarjeta de condolencias");
+    } else {
+      if (config.incluyeTarjetaImpresa !== false && config.incluyeTarjetaDigital === true) {
+        items.push("Tarjeta dedicatoria impresa");
+        items.push("Tarjeta dedicatoria digital");
+      } else if (config.incluyeTarjetaImpresa !== false) {
+        items.push("Tarjeta impresa");
+      } else if (config.incluyeTarjetaDigital === true) {
+        items.push("Tarjeta dedicatoria digital");
+      }
+    }
   }
 
   return items;

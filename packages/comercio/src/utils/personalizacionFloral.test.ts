@@ -662,6 +662,10 @@ describe("personalizacionFloral", () => {
     expect(defCristal.mostrarColorBase).toBe(true);
     expect(defCristal.incluyeFollaje).toBe(true);
     expect(defCristal.incluyeTarjetaImpresa).toBe(true);
+    expect(defCristal.incluyeTarjetaDigital).toBe(true);
+    expect(defCristal.incluyeTarjetaCondolencias).toBe(false);
+    expect(defCristal.extrasModo).toBe("automatico");
+    expect(defCristal.extrasDisponiblesIds).toEqual([]);
     expect(defCristal.incluyeCintaDedicatoria).toBe(false);
     expect(defCristal.coloresBaseDisponibles).toEqual([
       "florero_grande_cristal",
@@ -676,6 +680,7 @@ describe("personalizacionFloral", () => {
     const cfgPapel = normalizarConfiguracionPersonalizacionFloral({
       habilitada: true,
       tipoEnvoltorio: "papel_envoltorio",
+      incluyeTarjetaDigital: false,
       composicionReceta: [{ clave: "rosas", nombre: "Rosas", cantidad: 25, aproximado: true }],
     });
     expect(formatearComposicionCompletaCliente(cfgPapel)).toBe(
@@ -685,6 +690,7 @@ describe("personalizacionFloral", () => {
     const cfgBase = normalizarConfiguracionPersonalizacionFloral({
       habilitada: true,
       tipoEnvoltorio: "base",
+      incluyeTarjetaDigital: false,
       composicionReceta: [{ clave: "rosas", nombre: "Rosas", cantidad: 60, aproximado: true }],
     });
     expect(formatearComposicionCompletaCliente(cfgBase)).toBe(
@@ -696,6 +702,7 @@ describe("personalizacionFloral", () => {
       tipoEnvoltorio: "base_cristal",
       coloresBaseDisponibles: ["florero_grande_cristal"],
       incluyeFollaje: false,
+      incluyeTarjetaDigital: false,
       composicionReceta: [{ clave: "rosas", nombre: "Rosas", cantidad: 24, aproximado: true }],
     });
     expect(formatearComposicionCompletaCliente(cfgCristalUnico)).toBe(
@@ -726,6 +733,7 @@ describe("personalizacionFloral", () => {
     const cfgConCinta = normalizarConfiguracionPersonalizacionFloral({
       habilitada: true,
       tipoEnvoltorio: "papel_envoltorio",
+      incluyeTarjetaDigital: false,
       incluyeCintaDedicatoria: true,
       composicionReceta: [{ clave: "rosas", nombre: "Rosas", cantidad: 25, aproximado: true }],
     });
@@ -757,5 +765,57 @@ describe("personalizacionFloral", () => {
       "Tarjeta impresa",
       "Envío gratis en Centro-Norte de Quito.",
     ]);
+  });
+
+  it("configura tipos de tarjeta (Impresa + Digital juntas, solo Impresa, solo Digital y Condolencias) y extras por producto/variante", () => {
+    const cfgImpresaYDigital = normalizarConfiguracionPersonalizacionFloral({
+      habilitada: true,
+      tipoEnvoltorio: "papel_envoltorio",
+      extrasModo: "seleccionados",
+      extrasDisponiblesIds: ["extra-1", "extra-2"],
+      composicionReceta: [{ clave: "rosas", nombre: "Rosas", cantidad: 25, aproximado: true }],
+    });
+    expect(cfgImpresaYDigital.incluyeTarjetaImpresa).toBe(true);
+    expect(cfgImpresaYDigital.incluyeTarjetaDigital).toBe(true);
+    expect(cfgImpresaYDigital.incluyeTarjetaCondolencias).toBe(false);
+    expect(cfgImpresaYDigital.extrasModo).toBe("seleccionados");
+    expect(cfgImpresaYDigital.extrasDisponiblesIds).toEqual(["extra-1", "extra-2"]);
+    expect(obtenerCaracteristicasComposicionCliente(cfgImpresaYDigital)).toEqual([
+      "Aprox. 25 rosas",
+      "Follaje natural de temporada",
+      "Envoltorio/wrapping papel coreano",
+      "Tarjeta dedicatoria impresa",
+      "Tarjeta dedicatoria digital",
+    ]);
+
+    const cfgSoloDigital = normalizarConfiguracionPersonalizacionFloral({
+      habilitada: true,
+      tipoEnvoltorio: "no_aplica",
+      incluyeTarjetaImpresa: false,
+      incluyeTarjetaDigital: true,
+      extrasModo: "ninguno",
+      composicionReceta: [{ clave: "rosas", nombre: "Rosas", cantidad: 12 }],
+    });
+    expect(cfgSoloDigital.incluyeTarjetaImpresa).toBe(false);
+    expect(cfgSoloDigital.incluyeTarjetaDigital).toBe(true);
+    expect(cfgSoloDigital.extrasModo).toBe("ninguno");
+    expect(formatearComposicionCompletaCliente(cfgSoloDigital)).toBe(
+      "Aprox. 12 rosas, follaje natural de temporada, tarjeta dedicatoria digital"
+    );
+
+    const cfgCondolencias = normalizarConfiguracionPersonalizacionFloral(
+      {
+        habilitada: true,
+        tipoEnvoltorio: "no_aplica",
+        composicionReceta: [{ clave: "rosas", nombre: "Rosas", cantidad: 36, aproximado: true }],
+      },
+      { esCondolenciasPorDefecto: true }
+    );
+    expect(cfgCondolencias.incluyeTarjetaCondolencias).toBe(true);
+    expect(cfgCondolencias.incluyeTarjetaImpresa).toBe(false);
+    expect(cfgCondolencias.incluyeTarjetaDigital).toBe(false);
+    expect(formatearComposicionCompletaCliente(cfgCondolencias)).toBe(
+      "Aprox. 36 rosas, follaje natural de temporada, tarjeta de condolencias"
+    );
   });
 });

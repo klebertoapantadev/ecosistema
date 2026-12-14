@@ -39,8 +39,10 @@ export interface PropsTarjetaDedicatoriaDigitalInteractiva {
     vistas?: number;
   };
   token: string;
-  /** Cuando es true, se renderiza embebida dentro del editor/wizard sin forzar minHeight 100vh */
+  /** Modo embebido dentro de wizard o vista previa */
   modoEmbebido?: boolean;
+  /** Fuerza mostrar u ocultar "Para:" en portada (ej. oculto en Impresa y visible en Digital) */
+  mostrarParaEnPortada?: boolean;
   /** Contenido de acción opcional debajo de la tarjeta (ej. botón "Editar tarjeta" en /tarjeta-editar) */
   accionesInferiores?: React.ReactNode;
 }
@@ -305,6 +307,7 @@ function ContenidoInteriorTarjeta({
 export function TarjetaDedicatoriaDigitalInteractiva({
   datosIniciales,
   modoEmbebido = false,
+  mostrarParaEnPortada,
   accionesInferiores,
 }: PropsTarjetaDedicatoriaDigitalInteractiva) {
   useEffect(() => {
@@ -621,7 +624,20 @@ export function TarjetaDedicatoriaDigitalInteractiva({
     }
   };
 
-  const mostrarDestinatario = esDestinatarioVisibleValido(datosIniciales.destinatario);
+  const esExperienciaDigital = Boolean(
+    !esCondolencias &&
+      (datosIniciales.tipo === "SOLO_DIGITAL" ||
+        Boolean(musicaActivaUrl) ||
+        datosIniciales.confidencial ||
+        datosIniciales.diseno?.modoImpresion === "SOLO_QR" ||
+        datosIniciales.diseno?.modoImpresion === "MENSAJE_Y_QR" ||
+        Boolean(datosIniciales.diseno?.remitentePortada?.trim()) ||
+        (Array.isArray(datosIniciales.lyrics) && datosIniciales.lyrics.length > 0))
+  );
+  const mostrarDestinatario =
+    !esCondolencias &&
+    (mostrarParaEnPortada ?? esExperienciaDigital) &&
+    esDestinatarioVisibleValido(datosIniciales.destinatario);
 
   return (
     <div

@@ -5483,13 +5483,29 @@ function mapearTarjetaDesdeProformaRpc(
     ubicacion: [log.direccion, log.referencia, log.sector].filter(Boolean).join(" "),
     items,
   });
+  const tipoDesdeItem =
+    dedObj?.tipoTarjeta === "CONDOLENCIAS"
+      ? "CONDOLENCIAS_PLANA"
+      : dedObj?.tipoTarjeta === "DIGITAL"
+        ? "SOLO_DIGITAL"
+        : dedObj?.tipoTarjeta === "IMPRESA" || dedObj?.tipoTarjeta === "IMPRESA_Y_DIGITAL"
+          ? "DIPTICO"
+          : null;
   const tipoRes: "DIPTICO" | "CONDOLENCIAS_PLANA" | "SOLO_DIGITAL" = inferidaCondolencias
     ? "CONDOLENCIAS_PLANA"
     : tar.tipo === "CONDOLENCIAS_PLANA" || tar.tipo === "SOLO_DIGITAL" || tar.tipo === "DIPTICO"
       ? tar.tipo
-      : "DIPTICO";
+      : tipoDesdeItem || "DIPTICO";
   const esCondol = tipoRes === "CONDOLENCIAS_PLANA";
   const disenoRaw = tar.diseno ?? meta.diseno;
+  const lyricsFallback =
+    typeof dedObj?.lyricsTexto === "string" && dedObj.lyricsTexto.trim()
+      ? dedObj.lyricsTexto
+          .split(/\r?\n/)
+          .map((linea: string) => linea.trim())
+          .filter(Boolean)
+          .map((texto: string, idx: number) => ({ tiempo: idx * 5, texto }))
+      : [];
 
   return {
     ordenId: String(f.id ?? f.prf_id),
@@ -5498,7 +5514,7 @@ function mapearTarjetaDesdeProformaRpc(
     tokenVista: String(
       tar.token || f.token_aprobacion || f.prf_token_aprobacion || f.id || f.prf_id || tokenFallback
     ),
-    destinatario: String(tar.para || dedObj?.para || log.destinatario_nombre || ""),
+    destinatario: String(tar.para ?? dedObj?.para ?? log.destinatario_nombre ?? ""),
     destinatarioTelefono: String(log.destinatario_telefono || ""),
     instruccionesEntrega: String(log.instrucciones_entrega || log.referencia || ""),
     envioAnonimo: Boolean(log.envio_anonimo),
@@ -5508,9 +5524,9 @@ function mapearTarjetaDesdeProformaRpc(
     tipo: tipoRes,
     confidencial: esCondol ? false : Boolean(tar.confidencial ?? meta.confidencial_solo_qr),
     diseno: disenoRaw && typeof disenoRaw === "object" ? (disenoRaw as DisenoVisualTarjeta) : undefined,
-    musicaUrl: esCondol ? null : tar.musica_url || tar.musicaUrl || null,
-    musicaTitulo: esCondol ? null : tar.musica_titulo || tar.musicaTitulo || null,
-    lyrics: esCondol ? [] : Array.isArray(tar.lyrics) ? tar.lyrics : [],
+    musicaUrl: esCondol ? null : tar.musica_url || tar.musicaUrl || dedObj?.musicaUrl || null,
+    musicaTitulo: esCondol ? null : tar.musica_titulo || tar.musicaTitulo || dedObj?.musicaTitulo || null,
+    lyrics: esCondol ? [] : Array.isArray(tar.lyrics) ? tar.lyrics : lyricsFallback,
     fechaEntrega: String(log.fecha_entrega || "").slice(0, 10),
     franjaHoraria: String(log.franja_horaria || ""),
     estadoTaller: estadoPrf,

@@ -11,6 +11,7 @@ import {
   obtenerOpcionesColorEnvoltorio,
   type ColorBasePapelId,
   type ConfiguracionPersonalizacionFloral,
+  type ModoExtrasProducto,
   type TipoEnvoltorioFloral,
 } from "../utils/personalizacionFloral";
 import {
@@ -20,12 +21,73 @@ import {
   type ItemComposicionReceta,
 } from "../utils/recetaProducto";
 
+export interface ExtraCatalogoOpcion {
+  id: string;
+  slug?: string;
+  nombre: string;
+  precio?: number;
+  foto?: string;
+  esCondolencias?: boolean;
+}
+
+/**
+ * Extrae la lista de extras/complementos activos del catálogo para que el editor
+ * de producto o variante permita habilitarlos selectivamente.
+ */
+export function extraerExtrasCatalogoParaEditor(productos: any[]): ExtraCatalogoOpcion[] {
+  if (!Array.isArray(productos)) return [];
+  return productos
+    .filter((p) => {
+      if (!p || p.pro_activo === false) return false;
+      const tipo = String(p.pro_tipo || "").toUpperCase();
+      const det = p.pro_detalle_producto || {};
+      if (tipo === "RENTA" || det.es_renta === true) return false;
+      const catNombre = String(p.categoria?.ctg_nombre || "").toLowerCase();
+      const catSlug = String(p.categoria?.ctg_slug || "").toLowerCase();
+      return (
+        tipo === "COMPLEMENTO" ||
+        det.es_complemento === true ||
+        catNombre.includes("extra") ||
+        catSlug.includes("extra") ||
+        catSlug === "cat-detalles"
+      );
+    })
+    .map((p) => {
+      const det = p.pro_detalle_producto || {};
+      const v0 = Array.isArray(p.variantes) ? p.variantes[0] : null;
+      const precioNum = Number(v0?.precio_total ?? v0?.var_precio ?? 0);
+      const usosArr = Array.isArray(det.usos) ? det.usos : [];
+      const usosTxt = usosArr.map((u: unknown) => String(u || "").toLowerCase()).join(" ");
+      const nombreLow = String(p.pro_nombre || "").toLowerCase();
+      return {
+        id: String(p.pro_id),
+        slug: p.pro_slug ? String(p.pro_slug) : undefined,
+        nombre: String(p.pro_nombre || "Extra"),
+        precio: Number.isFinite(precioNum) ? precioNum : 0,
+        foto:
+          (typeof det.imagen_url === "string" && det.imagen_url.trim()) ||
+          (typeof v0?.var_detalle_variante?.portada_url === "string" &&
+            v0.var_detalle_variante.portada_url.trim()) ||
+          undefined,
+        esCondolencias:
+          usosTxt.includes("condol") ||
+          usosTxt.includes("duelo") ||
+          nombreLow.includes("condol"),
+      };
+    });
+}
+
 interface Props {
   valor: ConfiguracionPersonalizacionFloral;
   onChange: (nuevo: ConfiguracionPersonalizacionFloral) => void;
+  extrasCatalogo?: ExtraCatalogoOpcion[];
 }
 
-export function EditorPersonalizacionFloralProducto({ valor, onChange }: Props) {
+export function EditorPersonalizacionFloralProducto({
+  valor,
+  onChange,
+  extrasCatalogo = [],
+}: Props) {
   const [mostrarAgregarOtro, setMostrarAgregarOtro] = useState(false);
   const [otroNombre, setOtroNombre] = useState("");
   const [otroCantidad, setOtroCantidad] = useState<number>(1);
@@ -701,7 +763,7 @@ export function EditorPersonalizacionFloralProducto({ valor, onChange }: Props) 
               </div>
             )}
 
-            {/* Follaje natural de temporada y Tarjeta impresa por defecto */}
+            {/* Follaje natural de temporada y Cinta Dedicatoria */}
             <div
               style={{
                 display: "flex",
@@ -747,31 +809,122 @@ export function EditorPersonalizacionFloralProducto({ valor, onChange }: Props) 
               >
                 <input
                   type="checkbox"
-                  checked={valor.incluyeTarjetaImpresa !== false}
-                  onChange={(e) => actualizar({ incluyeTarjetaImpresa: e.target.checked })}
-                  style={{ accentColor: "#2F4737", cursor: "pointer" }}
-                />
-                <span>💌 Tarjeta impresa</span>
-              </label>
-              <label
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "7px",
-                  cursor: "pointer",
-                  fontSize: "0.73rem",
-                  fontWeight: 700,
-                  color: "var(--ct-221e1b, #221E1B)",
-                }}
-              >
-                <input
-                  type="checkbox"
                   checked={valor.incluyeCintaDedicatoria === true}
                   onChange={(e) => actualizar({ incluyeCintaDedicatoria: e.target.checked })}
                   style={{ accentColor: "#2F4737", cursor: "pointer" }}
                 />
                 <span>🎀 Cinta Dedicatoria</span>
               </label>
+            </div>
+
+            {/* Tarjetas disponibles en el producto / variante */}
+            <div
+              style={{
+                padding: "8px 10px",
+                borderRadius: "8px",
+                background: "var(--cf-faf8f5, #FAF8F5)",
+                border: "1px solid var(--cb-e5e0d8, #E5E0D8)",
+                display: "flex",
+                flexDirection: "column",
+                gap: "6px",
+              }}
+            >
+              <span style={{ fontSize: "0.72rem", fontWeight: 800, color: "var(--ct-221e1b, #221E1B)" }}>
+                Tarjetas disponibles para el cliente (1 y 2 pueden combinarse)
+              </span>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+                <label
+                  title="Tarjeta física impresa en el interior (sin 'Para:' en portada)"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    cursor: "pointer",
+                    fontSize: "0.72rem",
+                    fontWeight: 700,
+                    color: "var(--ct-221e1b, #221E1B)",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={
+                      valor.incluyeTarjetaImpresa !== false &&
+                      valor.incluyeTarjetaCondolencias !== true
+                    }
+                    onChange={(e) =>
+                      actualizar({
+                        incluyeTarjetaImpresa: e.target.checked,
+                        incluyeTarjetaCondolencias: false,
+                      })
+                    }
+                    style={{ accentColor: "#2F4737", cursor: "pointer" }}
+                  />
+                  <span>💌 Tarjeta Dedicatoria Impresa</span>
+                </label>
+
+                <label
+                  title="Tarjeta interactiva digital con 'Para:', música y lyric opcional"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    cursor: "pointer",
+                    fontSize: "0.72rem",
+                    fontWeight: 700,
+                    color: "var(--ct-221e1b, #221E1B)",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={
+                      valor.incluyeTarjetaDigital === true &&
+                      valor.incluyeTarjetaCondolencias !== true
+                    }
+                    onChange={(e) =>
+                      actualizar({
+                        incluyeTarjetaDigital: e.target.checked,
+                        incluyeTarjetaCondolencias: false,
+                      })
+                    }
+                    style={{ accentColor: "#2F4737", cursor: "pointer" }}
+                  />
+                  <span>🎵 Tarjeta Dedicatoria Digital</span>
+                </label>
+
+                <label
+                  title="Tarjeta sobria de condolencias (similar a impresa, sin 'Para:' exterior ni música)"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    cursor: "pointer",
+                    fontSize: "0.72rem",
+                    fontWeight: 700,
+                    color: "var(--ct-221e1b, #221E1B)",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={valor.incluyeTarjetaCondolencias === true}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        actualizar({
+                          incluyeTarjetaCondolencias: true,
+                          incluyeTarjetaImpresa: false,
+                          incluyeTarjetaDigital: false,
+                        });
+                      } else {
+                        actualizar({
+                          incluyeTarjetaCondolencias: false,
+                          incluyeTarjetaImpresa: true,
+                        });
+                      }
+                    }}
+                    style={{ accentColor: "#2F4737", cursor: "pointer" }}
+                  />
+                  <span>🕊️ Tarjeta Condolencias</span>
+                </label>
+              </div>
             </div>
 
             {/* Vista previa en vivo de la descripción y regla de color de rosas */}
@@ -1218,6 +1371,172 @@ export function EditorPersonalizacionFloralProducto({ valor, onChange }: Props) 
                 seleccionar color de base ni papel al cliente.
               </div>
             )}
+
+            {/* 4. Extras / Complementos disponibles para este producto o variante */}
+            <div
+              style={{
+                borderTop: "1px dashed var(--cb-e5e0d8, #E5E0D8)",
+                paddingTop: "10px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+              }}
+            >
+              <span
+                style={{
+                  display: "block",
+                  fontSize: "0.75rem",
+                  fontWeight: 800,
+                  color: "var(--ct-221e1b, #221E1B)",
+                }}
+              >
+                4. Extras / Complementos Disponibles
+              </span>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "7px" }}>
+                {(
+                  [
+                    {
+                      id: "automatico",
+                      etiqueta: "Automático (según ocasión)",
+                      titulo: "Muestra los extras de catálogo según si el arreglo es regular o condolencias",
+                    },
+                    {
+                      id: "seleccionados",
+                      etiqueta: "Seleccionar extras",
+                      titulo: "Elige exactamente qué extras pueden acompañar este producto o variante",
+                    },
+                    {
+                      id: "ninguno",
+                      etiqueta: "Sin extras",
+                      titulo: "No muestra extras pagos en tienda para este producto o variante",
+                    },
+                  ] as Array<{ id: ModoExtrasProducto; etiqueta: string; titulo: string }>
+                ).map((modo) => {
+                  const modoActual: ModoExtrasProducto = valor.extrasModo || "automatico";
+                  const activoModo = modoActual === modo.id;
+                  return (
+                    <button
+                      key={modo.id}
+                      type="button"
+                      onClick={() => actualizar({ extrasModo: modo.id })}
+                      title={modo.titulo}
+                      aria-label={modo.etiqueta}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        padding: "6px 11px",
+                        borderRadius: "999px",
+                        border: activoModo
+                          ? modo.id === "ninguno"
+                            ? "1.5px solid #57524C"
+                            : "1.5px solid #2F4737"
+                          : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: activoModo
+                          ? modo.id === "ninguno"
+                            ? "#57524C"
+                            : "#2F4737"
+                          : "var(--cf-faf8f5, #FAF8F5)",
+                        color: activoModo ? "#FFFFFF" : "var(--ct-3f3f46, #3F3F46)",
+                        fontSize: "0.73rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {activoModo && <Check size={12} />}
+                      <span>{modo.etiqueta}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {(valor.extrasModo || "automatico") === "seleccionados" && (
+                <div>
+                  {extrasCatalogo.length === 0 ? (
+                    <div
+                      style={{
+                        fontSize: "0.71rem",
+                        color: "var(--ct-78716c, #78716C)",
+                        padding: "6px 9px",
+                        borderRadius: "7px",
+                        background: "var(--cf-f8f7f4, #F8F7F4)",
+                      }}
+                    >
+                      No se encontraron extras activos en el catálogo todavía.
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "7px" }}>
+                      {extrasCatalogo.map((extra) => {
+                        const listaActual = Array.isArray(valor.extrasDisponiblesIds)
+                          ? valor.extrasDisponiblesIds
+                          : [];
+                        const seleccionado =
+                          listaActual.includes(extra.id) ||
+                          (Boolean(extra.slug) && listaActual.includes(extra.slug!));
+                        return (
+                          <button
+                            key={extra.id}
+                            type="button"
+                            onClick={() => {
+                              const limpio = listaActual.filter(
+                                (item) => item !== extra.id && item !== extra.slug
+                              );
+                              actualizar({
+                                extrasDisponiblesIds: seleccionado ? limpio : [...limpio, extra.id],
+                              });
+                            }}
+                            title={
+                              seleccionado
+                                ? `Quitar ${extra.nombre}`
+                                : `Habilitar ${extra.nombre}`
+                            }
+                            aria-label={`${seleccionado ? "Quitar" : "Habilitar"} ${extra.nombre}`}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "7px",
+                              padding: "5px 9px",
+                              borderRadius: "9px",
+                              border: seleccionado
+                                ? "1.5px solid #2F4737"
+                                : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                              background: seleccionado
+                                ? "var(--cf-f2f6f3, #F2F6F3)"
+                                : "var(--cf-ffffff, #FFFFFF)",
+                              color: "var(--ct-1f1c19, #1F1C19)",
+                              fontSize: "0.72rem",
+                              fontWeight: seleccionado ? 700 : 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            {extra.foto && (
+                              <img
+                                src={extra.foto}
+                                alt={extra.nombre}
+                                style={{
+                                  width: "22px",
+                                  height: "22px",
+                                  borderRadius: "5px",
+                                  objectFit: "cover",
+                                  flexShrink: 0,
+                                }}
+                              />
+                            )}
+                            <span>{extra.nombre}</span>
+                            {typeof extra.precio === "number" && extra.precio > 0 && (
+                              <span style={{ color: "#2F4737", fontWeight: 700 }}>
+                                +${extra.precio.toFixed(2)}
+                              </span>
+                            )}
+                            {seleccionado && <Check size={12} color="#2F4737" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
 
             <div
               style={{

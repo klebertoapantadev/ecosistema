@@ -30,7 +30,12 @@ import {
 } from '@eco/comercio';
 import { useCarrito } from '../contexto-carrito';
 import { PRODUCTOS_TINKAY, FRASES_DEDICATORIAS } from '../datos-catalogo';
-import { ProductoEcommerce, VarianteEcommerce, DedicatoriaArreglo } from '../tipos';
+import {
+  ProductoEcommerce,
+  VarianteEcommerce,
+  DedicatoriaArreglo,
+  TipoTarjetaPedido,
+} from '../tipos';
 import { obtenerNombreProductoIndividual } from './VitrinaCatalogoTinkay';
 import {
   IconoWhatsappVector,
@@ -148,7 +153,14 @@ export function ModalDetalleProducto() {
       setRechazoExtras(false);
       setVerEjemploTarjeta(false);
       setIncluirDedicatoria(false);
-      setDedicatoria({ para: '', de: '', mensaje: '' });
+      setDedicatoria({
+        para: '',
+        de: '',
+        mensaje: '',
+        musicaUrl: '',
+        musicaTitulo: '',
+        lyricsTexto: '',
+      });
 
       // Reiniciar personalización floral según la configuración del producto
       const esRentaTmp = Boolean(
@@ -243,10 +255,17 @@ export function ModalDetalleProducto() {
 
   // Estado para la tarjeta de dedicatoria
   const [incluirDedicatoria, setIncluirDedicatoria] = useState(false);
+  const [tipoTarjetaSel, setTipoTarjetaSel] = useState<TipoTarjetaPedido>('IMPRESA_Y_DIGITAL');
+  const [tabEjemploTarjeta, setTabEjemploTarjeta] = useState<
+    'IMPRESA' | 'DIGITAL' | 'CONDOLENCIAS'
+  >('IMPRESA');
   const [dedicatoria, setDedicatoria] = useState<DedicatoriaArreglo>({
     para: '',
     de: '',
     mensaje: '',
+    musicaUrl: '',
+    musicaTitulo: '',
+    lyricsTexto: '',
   });
 
   // Estado para personalización floral (colores de rosas, combinación de flores, orquídeas, base/papel e indicaciones)
@@ -340,6 +359,53 @@ export function ModalDetalleProducto() {
     );
   };
 
+  const configPersonalizacionFloral = React.useMemo(() => {
+    if (!producto) return null;
+    const habilitadaDef =
+      !esProductoRenta && !esProductoEvento && !producto.esExtra && !producto.esComplemento;
+    return resolverPersonalizacionFloralEfectiva({
+      configMaster: producto.personalizacionFloral,
+      configVariante: varianteSeleccionada.personalizacionFloral,
+      modoVariante: varianteSeleccionada.personalizacionFloralModo,
+      habilitadaPorDefecto: habilitadaDef,
+      esCondolenciasPorDefecto: esProductoCondolencias,
+      tipoEnvoltorioPorDefecto: inferirTipoEnvoltorioPorColeccion({
+        categoriaNombre: producto.categoriaNombre,
+        categoriaSlug: producto.categoriaPrincipal,
+        productoNombre: producto.nombre,
+        productoSlug: producto.slug,
+      }),
+    });
+  }, [producto, varianteSeleccionada, esProductoRenta, esProductoEvento, esProductoCondolencias]);
+
+  const permiteTarjetaCondolencias = Boolean(
+    !esProductoRenta &&
+      !esProductoEvento &&
+      (configPersonalizacionFloral
+        ? configPersonalizacionFloral.incluyeTarjetaCondolencias === true
+        : esProductoCondolencias)
+  );
+  const permiteTarjetaImpresa = Boolean(
+    !esProductoRenta &&
+      !esProductoEvento &&
+      !permiteTarjetaCondolencias &&
+      (configPersonalizacionFloral
+        ? configPersonalizacionFloral.incluyeTarjetaImpresa !== false
+        : !esProductoCondolencias)
+  );
+  const permiteTarjetaDigital = Boolean(
+    !esProductoRenta &&
+      !esProductoEvento &&
+      !permiteTarjetaCondolencias &&
+      configPersonalizacionFloral?.incluyeTarjetaDigital === true
+  );
+  const esTarjetaCondolenciasActiva = permiteTarjetaCondolencias;
+  const tieneAlgunaTarjeta = Boolean(
+    !esProductoRenta &&
+      !esProductoEvento &&
+      (permiteTarjetaCondolencias || permiteTarjetaImpresa || permiteTarjetaDigital)
+  );
+
   // Filtrar productos de sugerencias/complementos según la modalidad (Renta vs Venta floral estándar)
   const productosComplementos = React.useMemo(() => {
     if (!producto || producto.esComplemento || producto.esExtra) return [];
@@ -415,6 +481,11 @@ export function ModalDetalleProducto() {
     }
 
     // Modalidad venta floral estándar:
+    const modoExtras = configPersonalizacionFloral?.extrasModo || 'automatico';
+    if (modoExtras === 'ninguno') {
+      return [];
+    }
+
     const extras = catalogo.filter((p) => {
       // Excluir artículos de renta del listado de extras florales
       const esRentaItem = Boolean(
@@ -434,6 +505,17 @@ export function ModalDetalleProducto() {
       );
     });
 
+    if (modoExtras === 'seleccionados') {
+      const idsPermitidos = configPersonalizacionFloral?.extrasDisponiblesIds || [];
+      if (idsPermitidos.length === 0) return [];
+      return extras.filter(
+        (extra) =>
+          idsPermitidos.includes(extra.id) ||
+          (extra.proIdUuid ? idsPermitidos.includes(extra.proIdUuid) : false) ||
+          (extra.slug ? idsPermitidos.includes(extra.slug) : false)
+      );
+    }
+
     if (esProductoCondolencias) {
       // Condolencias & Funerarios: presenta Extras con uso "Condolencias"
       return extras.filter((extra) => tieneUsoCondolencias(extra));
@@ -441,7 +523,15 @@ export function ModalDetalleProducto() {
       // Resto de productos: presenta Extras con uso DIFERENTE de "Condolencias"
       return extras.filter((extra) => !tieneUsoCondolencias(extra));
     }
-  }, [producto, esProductoRenta, esProductoEvento, esProductoCondolencias, productos]);
+  }, [
+    producto,
+    esProductoRenta,
+    esProductoEvento,
+    esProductoCondolencias,
+    productos,
+    configPersonalizacionFloral?.extrasModo,
+    configPersonalizacionFloral?.extrasDisponiblesIds,
+  ]);
 
   const toggleComplemento = (id: string) => {
     setComplementosSeleccionados((prev) =>
@@ -639,25 +729,7 @@ export function ModalDetalleProducto() {
     });
   }, [varianteSeleccionada, cantidadModal]);
 
-  const configPersonalizacionFloral = React.useMemo(() => {
-    if (!producto) return null;
-    const habilitadaDef =
-      !esProductoRenta && !esProductoEvento && !producto.esExtra && !producto.esComplemento;
-    return resolverPersonalizacionFloralEfectiva({
-      configMaster: producto.personalizacionFloral,
-      configVariante: varianteSeleccionada.personalizacionFloral,
-      modoVariante: varianteSeleccionada.personalizacionFloralModo,
-      habilitadaPorDefecto: habilitadaDef,
-      tipoEnvoltorioPorDefecto: inferirTipoEnvoltorioPorColeccion({
-        categoriaNombre: producto.categoriaNombre,
-        categoriaSlug: producto.categoriaPrincipal,
-        productoNombre: producto.nombre,
-        productoSlug: producto.slug,
-      }),
-    });
-  }, [producto, varianteSeleccionada, esProductoRenta, esProductoEvento]);
-
-  // Al cambiar de tamaño/variante, ajustar límites de colores, modo y orquídeas automáticamente
+  // Al cambiar de tamaño/variante, ajustar límites de colores, modo, orquídeas, tarjeta y extras automáticamente
   React.useEffect(() => {
     if (!configPersonalizacionFloral) return;
     const modos = obtenerModosFlorDisponibles(configPersonalizacionFloral);
@@ -686,6 +758,41 @@ export function ModalDetalleProducto() {
       setColorBasePapelSel(null);
     }
     setErrorPersonalizacion(null);
+    if (permiteTarjetaCondolencias) {
+      setTipoTarjetaSel('CONDOLENCIAS');
+      setTabEjemploTarjeta('CONDOLENCIAS');
+    } else if (permiteTarjetaImpresa && permiteTarjetaDigital) {
+      setTipoTarjetaSel((prev) =>
+        prev === 'IMPRESA' || prev === 'DIGITAL' || prev === 'IMPRESA_Y_DIGITAL'
+          ? prev
+          : 'IMPRESA_Y_DIGITAL'
+      );
+      setTabEjemploTarjeta((prev) => (prev === 'CONDOLENCIAS' ? 'IMPRESA' : prev));
+    } else if (permiteTarjetaDigital) {
+      setTipoTarjetaSel('DIGITAL');
+      setTabEjemploTarjeta('DIGITAL');
+    } else {
+      setTipoTarjetaSel('IMPRESA');
+      setTabEjemploTarjeta('IMPRESA');
+    }
+    if (configPersonalizacionFloral.extrasModo === 'ninguno') {
+      setComplementosSeleccionados([]);
+    } else if (
+      configPersonalizacionFloral.extrasModo === 'seleccionados' &&
+      Array.isArray(configPersonalizacionFloral.extrasDisponiblesIds)
+    ) {
+      const permitidos = new Set(configPersonalizacionFloral.extrasDisponiblesIds);
+      setComplementosSeleccionados((prev) =>
+        prev.filter((id) => {
+          const compObj = productosComplementos.find((p) => p.id === id);
+          return (
+            permitidos.has(id) ||
+            (compObj?.proIdUuid ? permitidos.has(compObj.proIdUuid) : false) ||
+            (compObj?.slug ? permitidos.has(compObj.slug) : false)
+          );
+        })
+      );
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [varianteSeleccionada.sku, configPersonalizacionFloral]);
 
@@ -908,8 +1015,29 @@ export function ModalDetalleProducto() {
     }
 
     const abrirDrawerCarrito = !irDirectoAlPago;
-    const dedicatoriaActiva =
-      incluirDedicatoria && dedicatoria.mensaje.trim() ? dedicatoria : undefined;
+    const esModoDigitalDed =
+      !esTarjetaCondolenciasActiva &&
+      (tipoTarjetaSel === 'DIGITAL' || tipoTarjetaSel === 'IMPRESA_Y_DIGITAL');
+    const tieneContenidoDedicatoria = Boolean(
+      dedicatoria.mensaje.trim() ||
+        (esModoDigitalDed &&
+          (dedicatoria.musicaUrl?.trim() || dedicatoria.lyricsTexto?.trim()))
+    );
+    const dedicatoriaActiva: DedicatoriaArreglo | undefined =
+      tieneAlgunaTarjeta && incluirDedicatoria && tieneContenidoDedicatoria
+        ? {
+            ...dedicatoria,
+            para: esModoDigitalDed ? dedicatoria.para : '',
+            tipoTarjeta: esTarjetaCondolenciasActiva ? 'CONDOLENCIAS' : tipoTarjetaSel,
+            musicaUrl: esModoDigitalDed ? dedicatoria.musicaUrl?.trim() || undefined : undefined,
+            musicaTitulo: esModoDigitalDed
+              ? dedicatoria.musicaTitulo?.trim() || undefined
+              : undefined,
+            lyricsTexto: esModoDigitalDed
+              ? dedicatoria.lyricsTexto?.trim() || undefined
+              : undefined,
+          }
+        : undefined;
 
     if (esComboActivo) {
       const usarSetCerrado =
@@ -3917,8 +4045,8 @@ export function ModalDetalleProducto() {
               );
             })()}
 
-            {/* Tarjeta de Dedicatoria / Condolencias Opcional (solo para ramos/arreglos retail, nunca en renta ni en eventos bajo proforma) */}
-            {!esProductoRenta && !esProductoEvento && (
+            {/* Tarjeta de Dedicatoria / Condolencias Opcional (según configuración del producto o variante) */}
+            {tieneAlgunaTarjeta && (
               <div ref={dedicatoriaRef} className="bloque-dedicatoria-modal">
                 <div className="encabezado-dedicatoria-toggle">
                   <div
@@ -3937,16 +4065,20 @@ export function ModalDetalleProducto() {
                       />
                       <span>
                         {personalizacionFloralActiva ? '2. ' : '1. '}
-                        {esProductoCondolencias
+                        {esTarjetaCondolenciasActiva
                           ? 'Tarjeta de Condolencias Impresa (Gratis · Opcional)'
-                          : 'Tarjeta Dedicatoria Impresa y/o Digital (Gratis · Opcional)'}
+                          : permiteTarjetaImpresa && permiteTarjetaDigital
+                            ? 'Tarjeta Dedicatoria Impresa y/o Digital (Gratis · Opcional)'
+                            : permiteTarjetaDigital
+                              ? 'Tarjeta Dedicatoria Digital (Gratis · Opcional)'
+                              : 'Tarjeta Dedicatoria Impresa (Gratis · Opcional)'}
                       </span>
                     </label>
                     <button
                       type="button"
                       onClick={() => setVerEjemploTarjeta(true)}
                       title={
-                        esProductoCondolencias
+                        esTarjetaCondolenciasActiva
                           ? 'Ver ejemplo de tarjeta de condolencias incluida gratis'
                           : 'Ver ejemplo de tarjeta dedicatoria incluida gratis'
                       }
@@ -3987,42 +4119,151 @@ export function ModalDetalleProducto() {
 
                 {incluirDedicatoria && (
                   <div className="formulario-dedicatoria-campos">
-                    <div className="fila-de-para">
-                      <input
-                        type="text"
-                        placeholder={
-                          esProductoCondolencias
-                            ? 'Para: (ej. Familia Pérez, En memoria de...)'
-                            : 'Para: (ej. Mi amor, Mamá, Dra. Sofía)'
-                        }
-                        value={dedicatoria.para}
-                        onChange={(e) => setDedicatoria({ ...dedicatoria, para: e.target.value })}
-                        className="input-dedicatoria"
-                      />
-                      <input
-                        type="text"
-                        placeholder={
-                          esProductoCondolencias
-                            ? 'De: (ej. Familia López, Tus compañeros)'
-                            : 'De: (ej. Carlos, Tu admirador)'
-                        }
-                        value={dedicatoria.de}
-                        onChange={(e) => setDedicatoria({ ...dedicatoria, de: e.target.value })}
-                        className="input-dedicatoria"
-                      />
-                    </div>
+                    {!esTarjetaCondolenciasActiva && permiteTarjetaImpresa && permiteTarjetaDigital && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          gap: '6px',
+                          marginBottom: '8px',
+                        }}
+                      >
+                        {(
+                          [
+                            { id: 'IMPRESA_Y_DIGITAL', etiqueta: '💌🎵 Impresa + Digital' },
+                            { id: 'IMPRESA', etiqueta: '💌 Solo Impresa' },
+                            { id: 'DIGITAL', etiqueta: '🎵 Solo Digital' },
+                          ] as Array<{ id: TipoTarjetaPedido; etiqueta: string }>
+                        ).map((op) => {
+                          const selTipo = tipoTarjetaSel === op.id;
+                          return (
+                            <button
+                              key={op.id}
+                              type="button"
+                              onClick={() => setTipoTarjetaSel(op.id)}
+                              aria-pressed={selTipo}
+                              style={{
+                                padding: '5px 10px',
+                                borderRadius: '999px',
+                                border: selTipo ? '1.5px solid #2F4737' : '1px solid #D5CFC4',
+                                background: selTipo ? '#2F4737' : '#FFFFFF',
+                                color: selTipo ? '#FFFFFF' : '#44403C',
+                                fontSize: '0.72rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {op.etiqueta}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
 
-                    <textarea
-                      rows={3}
-                      placeholder={
-                        esProductoCondolencias
-                          ? 'Escribe el mensaje de condolencias que irá impreso en papel verjurado fino...'
-                          : 'Escribe el mensaje emotivo que irá impreso en papel verjurado fino...'
-                      }
-                      value={dedicatoria.mensaje}
-                      onChange={(e) => setDedicatoria({ ...dedicatoria, mensaje: e.target.value })}
-                      className="textarea-dedicatoria"
-                    />
+                    {(() => {
+                      const mostrarCamposDigitales =
+                        !esTarjetaCondolenciasActiva &&
+                        (tipoTarjetaSel === 'DIGITAL' || tipoTarjetaSel === 'IMPRESA_Y_DIGITAL');
+                      return (
+                        <>
+                          {!mostrarCamposDigitales && (
+                            <div
+                              style={{
+                                fontSize: '0.72rem',
+                                color: '#57524C',
+                                background: '#FAF8F5',
+                                border: '1px solid #E5E0D8',
+                                borderRadius: '8px',
+                                padding: '6px 9px',
+                                marginBottom: '6px',
+                              }}
+                            >
+                              La parte frontal de la tarjeta impresa no lleva &ldquo;Para:&rdquo;; tu mensaje y firma van en el interior.
+                            </div>
+                          )}
+
+                          <div
+                            className="fila-de-para"
+                            style={{
+                              gridTemplateColumns: mostrarCamposDigitales ? '1fr 1fr' : '1fr',
+                            }}
+                          >
+                            {mostrarCamposDigitales && (
+                              <input
+                                type="text"
+                                placeholder="Para (portada digital): ej. Mi amor, Mamá"
+                                value={dedicatoria.para}
+                                onChange={(e) =>
+                                  setDedicatoria({ ...dedicatoria, para: e.target.value })
+                                }
+                                className="input-dedicatoria"
+                              />
+                            )}
+                            <input
+                              type="text"
+                              placeholder={
+                                esTarjetaCondolenciasActiva
+                                  ? 'De / Firma interior: (ej. Familia López, Tus compañeros)'
+                                  : 'De / Firma interior: (ej. Carlos, Con cariño)'
+                              }
+                              value={dedicatoria.de}
+                              onChange={(e) =>
+                                setDedicatoria({ ...dedicatoria, de: e.target.value })
+                              }
+                              className="input-dedicatoria"
+                            />
+                          </div>
+
+                          <textarea
+                            rows={3}
+                            placeholder={
+                              esTarjetaCondolenciasActiva
+                                ? 'Escribe el mensaje de condolencias que irá impreso en papel fino...'
+                                : 'Escribe el mensaje emotivo que acompañará tu arreglo...'
+                            }
+                            value={dedicatoria.mensaje}
+                            onChange={(e) =>
+                              setDedicatoria({ ...dedicatoria, mensaje: e.target.value })
+                            }
+                            className="textarea-dedicatoria"
+                          />
+
+                          {mostrarCamposDigitales && (
+                            <div
+                              style={{
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '6px',
+                                marginTop: '6px',
+                                padding: '8px 10px',
+                                borderRadius: '9px',
+                                background: '#F8FAFC',
+                                border: '1px solid #E2E8F0',
+                              }}
+                            >
+                              <input
+                                type="url"
+                                placeholder="🎵 Link de canción para tarjeta digital (YouTube o audio, opcional)"
+                                value={dedicatoria.musicaUrl || ''}
+                                onChange={(e) =>
+                                  setDedicatoria({ ...dedicatoria, musicaUrl: e.target.value })
+                                }
+                                className="input-dedicatoria"
+                              />
+                              <textarea
+                                rows={2}
+                                placeholder="📝 Lyric / letra opcional de la canción (1 verso por línea)"
+                                value={dedicatoria.lyricsTexto || ''}
+                                onChange={(e) =>
+                                  setDedicatoria({ ...dedicatoria, lyricsTexto: e.target.value })
+                                }
+                                className="textarea-dedicatoria"
+                              />
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
 
                     {/* Sugerencias Rápidas de Frases */}
                     <div className="asistente-frases-rapidas">
@@ -4083,7 +4324,7 @@ export function ModalDetalleProducto() {
             {/* Complementos / Artículos Sugeridos de Cross-Selling (Carrusel deslizable + Tarjeta gratis como primer extra + Opción No, sin extras) */}
             {!producto.esComplemento &&
               !producto.esExtra &&
-              (productosComplementos.length > 0 || (!esProductoRenta && !esProductoEvento)) && (
+              (productosComplementos.length > 0 || tieneAlgunaTarjeta) && (
                 <div className="bloque-complementos-modal">
                   <div className="encabezado-seccion-complementos">
                     <div className="fila-titulo-extras">
@@ -4138,11 +4379,11 @@ export function ModalDetalleProducto() {
                         <strong style={{ display: 'block', fontSize: '0.8rem', color: '#2D4734' }}>
                           ✓ Continuar sin extras adicionales
                         </strong>
-                        {!esProductoRenta && !esProductoEvento && (
+                        {tieneAlgunaTarjeta && (
                           <span style={{ fontSize: '0.73rem', color: '#5E564F', lineHeight: 1.35 }}>
                             Tu{' '}
                             <strong>
-                              {esProductoCondolencias
+                              {esTarjetaCondolenciasActiva
                                 ? 'Tarjeta de Condolencias'
                                 : 'Tarjeta Dedicatoria'}
                             </strong>{' '}
@@ -4220,8 +4461,8 @@ export function ModalDetalleProducto() {
                       </div>
 
                       <div ref={carruselExtrasRef} className="carrusel-extras-pista">
-                        {/* PRIMER EXTRA SIEMPRE GRATUITO: Tarjeta Dedicatoria o de Condolencias con previsualización de ejemplo */}
-                        {!esProductoRenta && !esProductoEvento && (
+                        {/* PRIMER EXTRA GRATUITO (solo si el producto incluye tarjeta configurada) */}
+                        {tieneAlgunaTarjeta && (
                           <div
                             className="item-complemento-card item-complemento-card-carrusel tarjeta-gratis-extra-card complemento-elegido"
                             onClick={() => setVerEjemploTarjeta(true)}
@@ -4236,17 +4477,17 @@ export function ModalDetalleProducto() {
                           >
                             <div
                               className={`contenedor-foto-complemento miniatura-tarjeta-ejemplo ${
-                                esProductoCondolencias ? 'es-condolencias' : 'es-dedicatoria'
+                                esTarjetaCondolenciasActiva ? 'es-condolencias' : 'es-dedicatoria'
                               }`}
                             >
                               <div className="mini-tarjeta-marco">
                                 <span className="mini-tarjeta-marca">
-                                  {esProductoCondolencias ? '🕊️' : 'Tinkay'}
+                                  {esTarjetaCondolenciasActiva ? '🕊️' : 'Tinkay'}
                                 </span>
                                 <span className="mini-tarjeta-linea-1" />
                                 <span className="mini-tarjeta-linea-2" />
                                 <span className="mini-tarjeta-sello">
-                                  {esProductoCondolencias ? 'Pésame' : 'Dedicatoria'}
+                                  {esTarjetaCondolenciasActiva ? 'Pésame' : 'Dedicatoria'}
                                 </span>
                               </div>
                               <span className="badge-lupa-extra">
@@ -4257,7 +4498,7 @@ export function ModalDetalleProducto() {
 
                             <div className="info-comp">
                               <strong>
-                                {esProductoCondolencias
+                                {esTarjetaCondolenciasActiva
                                   ? 'Tarjeta de Condolencias'
                                   : 'Tarjeta Dedicatoria'}
                               </strong>
@@ -4512,9 +4753,11 @@ export function ModalDetalleProducto() {
                   }
 
                   if (incluirDedicatoria && dedicatoria.mensaje.trim()) {
-                    const paraTxt = dedicatoria.para.trim()
-                      ? `Para: ${dedicatoria.para.trim()} · `
-                      : '';
+                    const mostrarParaWa =
+                      !esTarjetaCondolenciasActiva &&
+                      (tipoTarjetaSel === 'DIGITAL' || tipoTarjetaSel === 'IMPRESA_Y_DIGITAL') &&
+                      dedicatoria.para.trim();
+                    const paraTxt = mostrarParaWa ? `Para: ${dedicatoria.para.trim()} · ` : '';
                     const firmaTxt = dedicatoria.de.trim()
                       ? ` — ${dedicatoria.de.trim()}`
                       : '';
@@ -5055,7 +5298,26 @@ export function ModalDetalleProducto() {
       )}
 
       {/* Modal de Previsualización Interactiva de Ejemplo de Tarjeta (Dedicatoria o Condolencias — Incluida Gratis) */}
-      {verEjemploTarjeta && (
+      {verEjemploTarjeta && (() => {
+        const vistaEjemploActual: 'IMPRESA' | 'DIGITAL' | 'CONDOLENCIAS' =
+          esTarjetaCondolenciasActiva
+            ? 'CONDOLENCIAS'
+            : permiteTarjetaImpresa && !permiteTarjetaDigital
+              ? 'IMPRESA'
+              : !permiteTarjetaImpresa && permiteTarjetaDigital
+                ? 'DIGITAL'
+                : tabEjemploTarjeta === 'DIGITAL'
+                  ? 'DIGITAL'
+                  : 'IMPRESA';
+        const esEjemploDigital = vistaEjemploActual === 'DIGITAL';
+        const esEjemploCondol = vistaEjemploActual === 'CONDOLENCIAS';
+        const lyricsEjemplo = (dedicatoria.lyricsTexto || '')
+          .split(/\r?\n/)
+          .map((linea) => linea.trim())
+          .filter(Boolean)
+          .map((texto, idx) => ({ tiempo: idx * 5, texto }));
+
+        return (
         <div
           className="modal-backdrop-preview-extra"
           onClick={() => setVerEjemploTarjeta(false)}
@@ -5066,7 +5328,7 @@ export function ModalDetalleProducto() {
             role="dialog"
             aria-modal="true"
             aria-label={
-              esProductoCondolencias
+              esEjemploCondol
                 ? 'Ejemplo de Tarjeta de Condolencias Gratis'
                 : 'Ejemplo de Tarjeta Dedicatoria Gratis'
             }
@@ -5083,42 +5345,113 @@ export function ModalDetalleProducto() {
 
             <div className="encabezado-modal-ejemplo-tarjeta">
               <span className="badge-gratis-modal-tarjeta">
-                {esProductoCondolencias
+                {esEjemploCondol
                   ? '🕊️ Tarjeta de Condolencias · Incluida Gratis ($0.00)'
-                  : '💌 Tarjeta Dedicatoria · Incluida Gratis ($0.00)'}
+                  : esEjemploDigital
+                    ? '🎵 Tarjeta Dedicatoria Digital · Con música y lyric'
+                    : '💌 Tarjeta Dedicatoria Impresa · Sin portada exterior'}
               </span>
               <h3 style={{ margin: '6px 0 4px', fontSize: '1.08rem', color: '#1F1C19' }}>
-                {esProductoCondolencias
+                {esEjemploCondol
                   ? 'Ejemplo de tu Tarjeta de Condolencias'
-                  : 'Ejemplo interactivo de tu Tarjeta Dedicatoria'}
+                  : esEjemploDigital
+                    ? 'Ejemplo interactivo de Tarjeta Digital'
+                    : 'Ejemplo interactivo de Tarjeta Impresa'}
               </h3>
               <p style={{ margin: 0, fontSize: '0.78rem', color: '#5E564F', lineHeight: 1.45 }}>
-                {esProductoCondolencias
-                  ? 'Esta tarjeta sobria va incluida sin costo en tu pedido. Puedes redactar tu mensaje ahora o actualizarlo más tarde desde el enlace que llegará a tu correo.'
-                  : 'Toca la tarjeta para abrirla y ver el interior. Va incluida gratis (impresa y versión digital) y podrás personalizar mensaje, firma, foto y música ahora o después de comprar.'}
+                {esEjemploCondol
+                  ? 'Esta tarjeta sobria va incluida sin costo (sin "Para:" en portada ni música). Puedes redactar tu mensaje ahora o actualizarlo desde el enlace en tu correo.'
+                  : esEjemploDigital
+                    ? 'Incluye "Para:" en portada, canción de fondo y letra opcional. Puedes configurarla ahora o desde el enlace que llegará a tu correo.'
+                    : 'Toca la tarjeta para abrirla y ver el interior. La portada impresa no lleva "Para:" exterior; tu mensaje y firma se imprimen adentro.'}
               </p>
+
+              {!esEjemploCondol && permiteTarjetaImpresa && permiteTarjetaDigital && (
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    flexWrap: 'wrap',
+                    marginTop: '8px',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setTabEjemploTarjeta('IMPRESA')}
+                    style={{
+                      padding: '5px 10px',
+                      borderRadius: '999px',
+                      border: !esEjemploDigital ? '1.5px solid #2F4737' : '1px solid #D5CFC4',
+                      background: !esEjemploDigital ? '#2F4737' : '#FFFFFF',
+                      color: !esEjemploDigital ? '#FFFFFF' : '#44403C',
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    💌 Impresa (sin &ldquo;Para:&rdquo;)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTabEjemploTarjeta('DIGITAL')}
+                    style={{
+                      padding: '5px 10px',
+                      borderRadius: '999px',
+                      border: esEjemploDigital ? '1.5px solid #2F4737' : '1px solid #D5CFC4',
+                      background: esEjemploDigital ? '#2F4737' : '#FFFFFF',
+                      color: esEjemploDigital ? '#FFFFFF' : '#44403C',
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    🎵 Digital (con &ldquo;Para:&rdquo;, música y lyric)
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="visor-ejemplo-tarjeta-embebido">
               <TarjetaDedicatoriaDigitalInteractiva
                 token="ejemplo-preview"
                 modoEmbebido
+                mostrarParaEnPortada={esEjemploDigital}
                 datosIniciales={{
                   ordenId: 'ejemplo-preview',
                   codigo: 'EJEMPLO',
                   negocio: 'tinkay',
-                  tipo: esProductoCondolencias ? 'CONDOLENCIAS_PLANA' : 'DIPTICO',
-                  destinatario:
-                    dedicatoria.para.trim() ||
-                    (esProductoCondolencias ? 'Familia González' : 'Mi persona favorita'),
+                  tipo: esEjemploCondol
+                    ? 'CONDOLENCIAS_PLANA'
+                    : esEjemploDigital
+                      ? 'SOLO_DIGITAL'
+                      : 'DIPTICO',
+                  destinatario: esEjemploDigital
+                    ? dedicatoria.para.trim() || 'Alguien muy especial'
+                    : '',
                   remitente:
                     dedicatoria.de.trim() ||
-                    (esProductoCondolencias ? 'Familia Martínez' : 'Con todo mi cariño'),
+                    (esEjemploCondol ? 'Familia Martínez' : 'Con todo mi cariño'),
                   dedicatoria:
                     dedicatoria.mensaje.trim() ||
-                    (esProductoCondolencias
+                    (esEjemploCondol
                       ? 'Acompañamos a su familia en este momento de profundo dolor. Que el amor y los recuerdos compartidos les brinden paz y fortaleza.'
                       : 'Que cada flor te recuerde lo especial que eres. Gracias por llenar mis días de luz y alegría.'),
+                  musicaUrl: esEjemploDigital
+                    ? dedicatoria.musicaUrl?.trim() || 'https://www.youtube.com/watch?v=cNGjD0VG4R8'
+                    : undefined,
+                  musicaTitulo: esEjemploDigital
+                    ? dedicatoria.musicaTitulo?.trim() || 'Ed Sheeran — Perfect'
+                    : undefined,
+                  lyrics: esEjemploDigital
+                    ? lyricsEjemplo.length > 0
+                      ? lyricsEjemplo
+                      : [
+                          { tiempo: 2, texto: 'I found a love for me' },
+                          { tiempo: 15, texto: 'Darling, just dive right in' },
+                          { tiempo: 22, texto: 'Well, I found a girl, beautiful and sweet' },
+                        ]
+                    : undefined,
                 }}
               />
             </div>
@@ -5173,7 +5506,8 @@ export function ModalDetalleProducto() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

@@ -99,11 +99,17 @@ export interface ProductoEcommerce {
   composicionDescripcion?: string;
 }
 
+export type TipoTarjetaPedido = 'IMPRESA' | 'DIGITAL' | 'IMPRESA_Y_DIGITAL' | 'CONDOLENCIAS';
+
 export interface DedicatoriaArreglo {
   para: string;
   de: string;
   mensaje: string;
   ocasion?: string;
+  tipoTarjeta?: TipoTarjetaPedido;
+  musicaUrl?: string;
+  musicaTitulo?: string;
+  lyricsTexto?: string;
 }
 
 export type FranjaHoraria =

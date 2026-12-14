@@ -158,6 +158,10 @@ export function ConsolaEnvioPedidosTaller({
   const [manEnlaceMapa, setManEnlaceMapa] = useState<string>("");
   const [manRetiroLocal, setManRetiroLocal] = useState<boolean>(false);
   const [manDedicatoria, setManDedicatoria] = useState<string>("");
+  const [manTarjetaTipo, setManTarjetaTipo] = useState<
+    "DIPTICO" | "SOLO_DIGITAL" | "CONDOLENCIAS_PLANA"
+  >("DIPTICO");
+  const [manTarjetaMusicaUrl, setManTarjetaMusicaUrl] = useState<string>("");
   const [manTarjetaConfidencial, setManTarjetaConfidencial] = useState<boolean>(false);
   const [manColores, setManColores] = useState<string>("");
   const [manExtras, setManExtras] = useState<string>("");
@@ -730,7 +734,13 @@ export function ConsolaEnvioPedidosTaller({
       retiroEnLocal: esManExeq ? false : manRetiroLocal,
       dedicatoria: esManExeq ? undefined : manDedicatoria.trim() || undefined,
       tarjetaTipo:
-        manClasificacion === "CONDOLENCIAS" || esManExeq ? "CONDOLENCIAS_PLANA" : "DIPTICO",
+        esManExeq || manClasificacion === "CONDOLENCIAS"
+          ? "CONDOLENCIAS_PLANA"
+          : manTarjetaTipo,
+      tarjetaMusicaUrl:
+        !esManExeq && manClasificacion !== "CONDOLENCIAS" && manTarjetaTipo === "SOLO_DIGITAL"
+          ? manTarjetaMusicaUrl.trim() || undefined
+          : undefined,
       tarjetaConfidencial: manTarjetaConfidencial,
       colores: manColores.trim() || undefined,
       extras: manExtras.trim() || undefined,
@@ -2602,10 +2612,46 @@ export function ConsolaEnvioPedidosTaller({
 
                 <div>
                   <label style={labelStyle}>
-                    {manClasificacion === "CONDOLENCIAS"
+                    {manClasificacion === "CONDOLENCIAS" || manTarjetaTipo === "CONDOLENCIAS_PLANA"
                       ? "Tarjeta de Condolencias — 16,8×11,3 cm Horizontal (opcional)"
-                      : "Tarjeta Dedicatoria — 11,3×16,8 cm Vertical (opcional)"}
+                      : manTarjetaTipo === "SOLO_DIGITAL"
+                        ? "Tarjeta Dedicatoria Digital — Con 'Para:', música y QR (opcional)"
+                        : "Tarjeta Dedicatoria Impresa — 11,3×16,8 cm Interior (opcional)"}
                   </label>
+                  {manClasificacion !== "CONDOLENCIAS" && (
+                    <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "6px" }}>
+                      {(
+                        [
+                          { id: "DIPTICO", label: "💌 Impresa" },
+                          { id: "SOLO_DIGITAL", label: "🎵 Digital" },
+                          { id: "CONDOLENCIAS_PLANA", label: "🕊️ Condolencias" },
+                        ] as const
+                      ).map((op) => {
+                        const sel = manTarjetaTipo === op.id;
+                        return (
+                          <button
+                            key={op.id}
+                            type="button"
+                            onClick={() => setManTarjetaTipo(op.id)}
+                            style={{
+                              padding: "4px 9px",
+                              borderRadius: "999px",
+                              border: sel
+                                ? "1.5px solid #2F4737"
+                                : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                              background: sel ? "#2F4737" : "var(--cf-ffffff, #FFFFFF)",
+                              color: sel ? "#FFFFFF" : "var(--ct-57524c, #57524C)",
+                              fontSize: "0.71rem",
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                          >
+                            {op.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                   <input
                     type="text"
                     value={manDedicatoria}
@@ -2613,6 +2659,15 @@ export function ConsolaEnvioPedidosTaller({
                     placeholder="Mensaje para la tarjeta (se crea automáticamente)"
                     style={inputStyle}
                   />
+                  {manClasificacion !== "CONDOLENCIAS" && manTarjetaTipo === "SOLO_DIGITAL" && (
+                    <input
+                      type="url"
+                      value={manTarjetaMusicaUrl}
+                      onChange={(e) => setManTarjetaMusicaUrl(e.target.value)}
+                      placeholder="🎵 Link de canción YouTube / MP3 para tarjeta digital (opcional)"
+                      style={{ ...inputStyle, marginTop: "6px" }}
+                    />
+                  )}
                   <label
                     style={{
                       display: "inline-flex",

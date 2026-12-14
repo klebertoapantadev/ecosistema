@@ -182,7 +182,8 @@ export function ModalImprimirTarjetaTaller({
     if (formatoInicial === "CONDOLENCIAS_PLANA") return false;
     const dInit = orden?.tarjetaDiseno ?? orden?.tarjetaMetadata?.diseno;
     return Boolean(
-      orden?.tarjetaMusicaUrl?.trim() ||
+      orden?.tarjetaTipo === "SOLO_DIGITAL" ||
+        orden?.tarjetaMusicaUrl?.trim() ||
         orden?.tarjetaConfidencial ||
         orden?.tarjetaMetadata?.confidencial_solo_qr ||
         dInit?.modoImpresion === "SOLO_QR" ||
@@ -297,7 +298,8 @@ export function ModalImprimirTarjetaTaller({
     setModoDigitalAvanzado(
       !esCondolInit &&
         Boolean(
-          orden.tarjetaMusicaUrl?.trim() ||
+          orden.tarjetaTipo === "SOLO_DIGITAL" ||
+            orden.tarjetaMusicaUrl?.trim() ||
             confidInit ||
             disenoInitRaw?.modoImpresion === "SOLO_QR" ||
             disenoInitRaw?.modoImpresion === "MENSAJE_Y_QR" ||
@@ -1782,7 +1784,7 @@ export function ModalImprimirTarjetaTaller({
               <div style={{ display: "flex", flexDirection: "column", gap: "10px", minWidth: 0 }}>
                 {(!esMovil || tabMovil === "ajustes") && (
                   <>
-                    {/* 1. TIPO DE TARJETA Y ORIENTACIÓN */}
+                    {/* 1. TIPO DE TARJETA: IMPRESA, DIGITAL O CONDOLENCIAS */}
                     <div>
                       <label
                         style={{
@@ -1793,128 +1795,104 @@ export function ModalImprimirTarjetaTaller({
                           marginBottom: "4px",
                         }}
                       >
-                        {esMovil ? "Formato físico" : "Tipo de pedido y orientación física:"}
+                        {esMovil ? "Tipo de tarjeta" : "1. Tipo de tarjeta en el pedido:"}
                       </label>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "6px" }}>
                         <button
                           type="button"
-                          onClick={() => cambiarFormatoTarjeta("DIPTICO")}
+                          onClick={() => {
+                            cambiarFormatoTarjeta("DIPTICO");
+                            cambiarNivelTarjeta(false);
+                          }}
+                          title="Tarjeta Dedicatoria Impresa (interior sin 'Para:' exterior ni música)"
+                          aria-label="Tarjeta Dedicatoria Impresa"
                           style={{
-                            padding: "8px 10px",
+                            padding: "8px 8px",
                             borderRadius: "8px",
-                            border: !esCondolencias ? "2px solid #221E1B" : "1px solid #D5CFC4",
-                            background: !esCondolencias ? "#F4F2EE" : "#FFFFFF",
-                            color: !esCondolencias ? "#1F1C19" : "#57524C",
+                            border:
+                              !esCondolencias && !modoDigitalAvanzado
+                                ? "2px solid #2F4737"
+                                : "1px solid #D5CFC4",
+                            background:
+                              !esCondolencias && !modoDigitalAvanzado ? "#F2F6F3" : "#FFFFFF",
+                            color:
+                              !esCondolencias && !modoDigitalAvanzado ? "#2F4737" : "#57524C",
                             fontWeight: 700,
-                            fontSize: "0.77rem",
+                            fontSize: "0.74rem",
                             cursor: "pointer",
                             textAlign: "left",
                           }}
                         >
-                          Dedicatoria (Vertical)
+                          💌 Impresa
                           <span
                             className="eco-modal-tarjeta-ocultar-movil"
-                            style={{ display: "block", fontSize: "0.66rem", fontWeight: 400, color: "#847D74" }}
+                            style={{ display: "block", fontSize: "0.62rem", fontWeight: 400, color: "#847D74" }}
                           >
-                            11,3 × 16,8 cm · Se dobla
+                            Interior · Sin Para
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            cambiarFormatoTarjeta("DIPTICO");
+                            cambiarNivelTarjeta(true);
+                          }}
+                          title="Tarjeta Dedicatoria Digital (con 'Para:' en portada, música, lyric y QR)"
+                          aria-label="Tarjeta Dedicatoria Digital"
+                          style={{
+                            padding: "8px 8px",
+                            borderRadius: "8px",
+                            border:
+                              !esCondolencias && modoDigitalAvanzado
+                                ? "2px solid #221E1B"
+                                : "1px solid #D5CFC4",
+                            background:
+                              !esCondolencias && modoDigitalAvanzado ? "#F4F2EE" : "#FFFFFF",
+                            color:
+                              !esCondolencias && modoDigitalAvanzado ? "#1F1C19" : "#57524C",
+                            fontWeight: 700,
+                            fontSize: "0.74rem",
+                            cursor: "pointer",
+                            textAlign: "left",
+                          }}
+                        >
+                          🎵 Digital
+                          <span
+                            className="eco-modal-tarjeta-ocultar-movil"
+                            style={{ display: "block", fontSize: "0.62rem", fontWeight: 400, color: "#847D74" }}
+                          >
+                            Para, audio y lyric
                           </span>
                         </button>
 
                         <button
                           type="button"
                           onClick={() => cambiarFormatoTarjeta("CONDOLENCIAS_PLANA")}
+                          title="Tarjeta de Condolencias (horizontal sobria, sin 'Para:' exterior ni música)"
+                          aria-label="Tarjeta de Condolencias"
                           style={{
-                            padding: "8px 10px",
+                            padding: "8px 8px",
                             borderRadius: "8px",
                             border: esCondolencias ? "2px solid #221E1B" : "1px solid #D5CFC4",
                             background: esCondolencias ? "#F4F2EE" : "#FFFFFF",
                             color: esCondolencias ? "#1F1C19" : "#57524C",
                             fontWeight: 700,
-                            fontSize: "0.77rem",
+                            fontSize: "0.74rem",
                             cursor: "pointer",
                             textAlign: "left",
                           }}
                         >
-                          Condolencias (Horiz.)
+                          🕊️ Condolencias
                           <span
                             className="eco-modal-tarjeta-ocultar-movil"
-                            style={{ display: "block", fontSize: "0.66rem", fontWeight: 400, color: "#847D74" }}
+                            style={{ display: "block", fontSize: "0.62rem", fontWeight: 400, color: "#847D74" }}
                           >
-                            16,8 × 11,3 cm · Sin QR ni música
+                            Sobria · Sin Para
                           </span>
                         </button>
                       </div>
                     </div>
-
-                    {/* 1B. MODALIDAD DE TARJETA: BÁSICA (IMPRESA INTERIOR) VS AVANZADA (DIGITAL + AUDIO) */}
-                    {!esCondolencias && (
-                      <div>
-                        <label
-                          style={{
-                            fontSize: "0.74rem",
-                            fontWeight: 700,
-                            color: "#57524C",
-                            display: "block",
-                            marginBottom: "4px",
-                          }}
-                        >
-                          Tipo de experiencia
-                        </label>
-                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-                          <button
-                            type="button"
-                            onClick={() => cambiarNivelTarjeta(false)}
-                            title="Tarjeta simple impresa solo en el interior (sin audio ni QR)"
-                            aria-label="Tarjeta básica impresa"
-                            style={{
-                              padding: "8px 10px",
-                              borderRadius: "8px",
-                              border: !modoDigitalAvanzado ? "2px solid #2F4737" : "1px solid #D5CFC4",
-                              background: !modoDigitalAvanzado ? "#F2F6F3" : "#FFFFFF",
-                              color: !modoDigitalAvanzado ? "#2F4737" : "#57524C",
-                              fontWeight: 700,
-                              fontSize: "0.76rem",
-                              cursor: "pointer",
-                              textAlign: "left",
-                            }}
-                          >
-                            Básica (Impresa)
-                            <span
-                              className="eco-modal-tarjeta-ocultar-movil"
-                              style={{ display: "block", fontSize: "0.64rem", fontWeight: 400, color: "#847D74" }}
-                            >
-                              Solo interior · Sin audio
-                            </span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => cambiarNivelTarjeta(true)}
-                            title="Habilitar tarjeta digital interactiva con audio, portada y QR"
-                            aria-label="Tarjeta avanzada digital"
-                            style={{
-                              padding: "8px 10px",
-                              borderRadius: "8px",
-                              border: modoDigitalAvanzado ? "2px solid #221E1B" : "1px solid #D5CFC4",
-                              background: modoDigitalAvanzado ? "#F4F2EE" : "#FFFFFF",
-                              color: modoDigitalAvanzado ? "#1F1C19" : "#57524C",
-                              fontWeight: 700,
-                              fontSize: "0.76rem",
-                              cursor: "pointer",
-                              textAlign: "left",
-                            }}
-                          >
-                            Avanzada (Digital)
-                            <span
-                              className="eco-modal-tarjeta-ocultar-movil"
-                              style={{ display: "block", fontSize: "0.64rem", fontWeight: 400, color: "#847D74" }}
-                            >
-                              Con audio, portada y QR
-                            </span>
-                          </button>
-                        </div>
-                      </div>
-                    )}
 
                     {/* 2. MODO DE IMPRESIÓN (SOLO EN AVANZADA DIGITAL: MENSAJE, SOLO QR O AMBOS) */}
                     {!esCondolencias && modoDigitalAvanzado && (
@@ -2017,15 +1995,15 @@ export function ModalImprimirTarjetaTaller({
 
                 {(!esMovil || tabMovil === "texto") && (
                   <>
-                    {/* 3. PARA (solo Condolencias o Avanzada Digital) Y FIRMA INTERIOR ("De parte de") */}
+                    {/* 3. PARA (solo Avanzada Digital) Y FIRMA INTERIOR ("De parte de") */}
                     <div
                       style={{
                         display: "grid",
-                        gridTemplateColumns: esCondolencias || modoDigitalAvanzado ? "1fr 1fr" : "1fr",
+                        gridTemplateColumns: !esCondolencias && modoDigitalAvanzado ? "1fr 1fr" : "1fr",
                         gap: "8px",
                       }}
                     >
-                      {(esCondolencias || modoDigitalAvanzado) && (
+                      {!esCondolencias && modoDigitalAvanzado && (
                         <div>
                           <label
                             style={{
@@ -2036,7 +2014,7 @@ export function ModalImprimirTarjetaTaller({
                               marginBottom: "3px",
                             }}
                           >
-                            {esCondolencias ? "En memoria" : "Para (Portada digital)"}
+                            Para (Portada digital)
                           </label>
                           <input
                             type="text"

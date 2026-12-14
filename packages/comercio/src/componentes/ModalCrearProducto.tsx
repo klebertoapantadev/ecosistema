@@ -96,7 +96,10 @@ import {
   SelectorEncuadreFoto,
   type PasoWizardProducto,
 } from "./BarraPasosWizardProducto";
-import { EditorPersonalizacionFloralProducto } from "./EditorPersonalizacionFloralProducto";
+import {
+  EditorPersonalizacionFloralProducto,
+  extraerExtrasCatalogoParaEditor,
+} from "./EditorPersonalizacionFloralProducto";
 import {
   crearConfiguracionPersonalizacionFloralPorDefecto,
   inferirTipoEnvoltorioPorColeccion,
@@ -1577,6 +1580,7 @@ export function ModalCrearProducto({
               <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                 <EditorPersonalizacionFloralProducto
                   valor={personalizacionFloral}
+                  extrasCatalogo={extraerExtrasCatalogoParaEditor(productos)}
                   onChange={(nuevo) => {
                     if (nuevo.tipoEnvoltorio !== personalizacionFloral.tipoEnvoltorio) {
                       setEnvoltorioEditadoManual(true);

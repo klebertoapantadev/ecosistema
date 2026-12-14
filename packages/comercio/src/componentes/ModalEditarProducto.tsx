@@ -108,7 +108,10 @@ import {
   SelectorEncuadreFoto,
   type PasoWizardProducto,
 } from "./BarraPasosWizardProducto";
-import { EditorPersonalizacionFloralProducto } from "./EditorPersonalizacionFloralProducto";
+import {
+  EditorPersonalizacionFloralProducto,
+  extraerExtrasCatalogoParaEditor,
+} from "./EditorPersonalizacionFloralProducto";
 import {
   crearConfiguracionPersonalizacionFloralPorDefecto,
   inferirTipoEnvoltorioPorColeccion,
@@ -3533,6 +3536,7 @@ export function ModalEditarProducto({
                   <EditorPersonalizacionFloralProducto
                     valor={personalizacionFloral}
                     onChange={setPersonalizacionFloral}
+                    extrasCatalogo={extraerExtrasCatalogoParaEditor(productos)}
                   />
                 </div>
               )}
@@ -5156,6 +5160,7 @@ export function ModalEditarProducto({
 
                         <EditorPersonalizacionFloralProducto
                           valor={configEfectivaVar}
+                          extrasCatalogo={extraerExtrasCatalogoParaEditor(productos)}
                           onChange={(nuevaCfg) => {
                             const det = {
                               ...(varianteActual.var_detalle_variante || {}),
