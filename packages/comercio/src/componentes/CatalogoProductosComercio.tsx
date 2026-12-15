@@ -114,6 +114,58 @@ interface Props {
   negocio?: string;
 }
 
+function normalizarTextoNombreVariante(texto: string): string {
+  return (texto || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function obtenerNombreTarjetaVarianteIndividual(
+  nombreProducto: string,
+  nombreVariante?: string | null
+): string {
+  const eraTarifaEstandar = /\(\s*tarifa\s+est[aá]ndar\s*\)/i.test(nombreVariante || "");
+  const vLimpio = (nombreVariante || "")
+    .replace(/\(\s*tarifa\s+est[aá]ndar\s*\)/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const pNorm = (nombreProducto || "").replace(/\s+/g, " ").trim();
+
+  if (!vLimpio) return pNorm;
+  if (!pNorm) return vLimpio;
+  if (eraTarifaEstandar && pNorm) return pNorm;
+
+  const vLower = normalizarTextoNombreVariante(vLimpio);
+  const pLower = normalizarTextoNombreVariante(pNorm);
+  const sinDobles = (s: string) => s.replace(/(.)\1+/g, "$1");
+
+  if (
+    vLower === "presentacion unica" ||
+    vLower === "estandar" ||
+    vLower === "tarifa estandar" ||
+    vLower === pLower ||
+    sinDobles(vLower) === sinDobles(pLower)
+  ) {
+    return pNorm;
+  }
+
+  if (
+    vLower.includes(pLower) ||
+    vLower.startsWith("box") ||
+    vLower.startsWith("mix floral") ||
+    vLower.startsWith("pedestal") ||
+    vLower.startsWith("abanico") ||
+    vLower.startsWith("corona")
+  ) {
+    return vLimpio;
+  }
+
+  return `${pNorm} — ${vLimpio}`;
+}
+
 export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
   const { esFloristeria, esLegal, esMantenimiento } = detectarTipoNegocio(negocio);
 
@@ -946,6 +998,89 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
       })
     : productosFiltradosBase;
 
+  const totalTarjetasVistaCliente = useMemo(() => {
+    return (productos || []).reduce((acc, p) => {
+      if (!p || p.pro_activo === false) return acc;
+      const vig = evaluarVigenciaProducto(p.pro_detalle_producto, p.pro_activo);
+      if (!vig.estaVigente) return acc;
+      const activas = (Array.isArray(p.variantes) ? p.variantes : []).filter(
+        (v) => v.var_activo !== false
+      );
+      return acc + activas.length;
+    }, 0);
+  }, [productos]);
+
+  const tarjetasARenderizar: Array<{
+    producto: ProductoCatalogo;
+    varianteFija?: VarianteCatalogo;
+    cardKey: string;
+  }> = useMemo(() => {
+    if (modoVista !== "cliente") {
+      return productosFiltrados.map((p) => ({
+        producto: p,
+        varianteFija: undefined,
+        cardKey: p.pro_id,
+      }));
+    }
+
+    const queryNorm = normalizarTextoFiltro(busqueda);
+    const tokens = queryNorm ? queryNorm.split(" ").filter(Boolean) : [];
+
+    return productosFiltrados.flatMap((p) => {
+      const varsActivas = (Array.isArray(p.variantes) ? [...p.variantes] : [])
+        .filter((v) => v.var_activo !== false)
+        .sort((a, b) => {
+          const ordA =
+            typeof a.var_detalle_variante?.orden === "number" ? a.var_detalle_variante.orden : 999;
+          const ordB =
+            typeof b.var_detalle_variante?.orden === "number" ? b.var_detalle_variante.orden : 999;
+          if (ordA !== ordB) return ordA - ordB;
+          return (a.var_precio || 0) - (b.var_precio || 0);
+        });
+
+      if (varsActivas.length === 0) return [];
+
+      const varsFiltradas =
+        queryNorm.length > 0
+          ? varsActivas.filter((v) => {
+              const det = p.pro_detalle_producto || {};
+              const etiquetas = obtenerEtiquetasProducto(p);
+              const usos = Array.isArray(det.usos)
+                ? det.usos
+                : Array.isArray(det.ocasiones)
+                ? det.ocasiones
+                : [];
+              const corpusVar = normalizarTextoFiltro(
+                [
+                  p.pro_nombre,
+                  p.pro_slug,
+                  p.pro_descripcion,
+                  det.descripcion_corta,
+                  p.categoria?.ctg_nombre,
+                  ...etiquetas,
+                  ...usos,
+                  v.var_nombre,
+                  v.var_sku,
+                  v.var_detalle_variante?.detalle,
+                ]
+                  .filter(Boolean)
+                  .join(" ")
+              );
+              return (
+                tokenCoincideConTexto(queryNorm, corpusVar) ||
+                tokens.every((tok) => tokenCoincideConTexto(tok, corpusVar))
+              );
+            })
+          : varsActivas;
+
+      return varsFiltradas.map((v) => ({
+        producto: p,
+        varianteFija: v,
+        cardKey: `${p.pro_id}__${v.var_id}`,
+      }));
+    });
+  }, [modoVista, productosFiltrados, busqueda]);
+
   // Abrir checkout para variante específica
   const abrirCheckout = (prod: ProductoCatalogo, varId?: string) => {
     const selectedVarId = varId || varianteSeleccionadaPorProducto[prod.pro_id];
@@ -1761,7 +1896,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                   color: categoriaSeleccionada === "todas" ? "#FFFFFF" : "var(--ct-57524c, #57524C)",
                 }}
               >
-                Todas ({productos.length})
+                Todas ({modoVista === "cliente" ? totalTarjetasVistaCliente : productos.length})
               </button>
               {categoriasLista.map((c) => (
                 <button
@@ -2108,7 +2243,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
           <RefreshCw size={32} className="eco-icono-girando" style={{ margin: "0 auto 12px", color: "var(--ct-221e1b, #221E1B)" }} />
           <div style={{ fontWeight: 600 }}>Cargando catálogo comercial unificado...</div>
         </div>
-      ) : productosFiltrados.length === 0 ? (
+      ) : tarjetasARenderizar.length === 0 ? (
         <div
           style={{
             background: "var(--cf-ffffff, #FFFFFF)",
@@ -2196,7 +2331,8 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
             gap: "20px",
           }}
         >
-          {productosFiltrados.map((p) => {
+          {tarjetasARenderizar.map(({ producto: p, varianteFija, cardKey }) => {
+            const esTarjetaVarianteIndividual = modoVista === "cliente" && Boolean(varianteFija);
             const variantesRaw = Array.isArray(p.variantes) ? [...p.variantes] : [];
             const variantesVisibles =
               modoVista === "cliente"
@@ -2209,8 +2345,17 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
               return (a.var_precio || 0) - (b.var_precio || 0);
             });
             const totalVariantesActivas = variantesRaw.filter((v) => v.var_activo !== false).length;
-            const currentVarId = varianteSeleccionadaPorProducto[p.pro_id] || variantesLista[0]?.var_id;
-            const currentVar = variantesLista.find((v) => v.var_id === currentVarId) || variantesLista[0];
+            const currentVarId = varianteFija
+              ? varianteFija.var_id
+              : varianteSeleccionadaPorProducto[p.pro_id] || variantesLista[0]?.var_id;
+            const currentVar =
+              varianteFija ||
+              variantesLista.find((v) => v.var_id === currentVarId) ||
+              variantesLista[0];
+            const tituloTarjetaMostrar =
+              esTarjetaVarianteIndividual && currentVar
+                ? obtenerNombreTarjetaVarianteIndividual(p.pro_nombre, currentVar.var_nombre)
+                : p.pro_nombre;
             const esHonorario = p.pro_tipo === "SERVICIO" || (p.pro_slug && p.pro_slug.includes("honorarios"));
 
             const normalizarBeneficiosCustom = (raw: unknown): string[] => {
@@ -2354,67 +2499,143 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
               zoom?: number;
             }> = [];
 
-            if (p.pro_detalle_producto?.imagen_url) {
-              fotosDisponibles.push({
-                url: p.pro_detalle_producto.imagen_url,
-                origen: "master",
-                etiqueta: "Foto Master",
-                posicion: p.pro_detalle_producto.foto_posicion || "center center",
-                ajuste: p.pro_detalle_producto.foto_ajuste || "cover",
-                zoom: p.pro_detalle_producto.foto_zoom || 100,
-              });
-            }
-
-            variantesLista.forEach((v, idx) => {
-              const col = PALETA_COLORES_VARIANTES[idx % PALETA_COLORES_VARIANTES.length] || PALETA_COLORES_VARIANTES[0]!;
-              if (v.var_detalle_variante?.portada_url && !fotosDisponibles.some((f) => f.url === v.var_detalle_variante.portada_url)) {
+            if (esTarjetaVarianteIndividual && currentVar) {
+              if (currentVar.var_detalle_variante?.portada_url) {
                 fotosDisponibles.push({
-                  url: v.var_detalle_variante.portada_url,
+                  url: currentVar.var_detalle_variante.portada_url,
                   origen: "variante",
-                  etiqueta: v.var_nombre,
-                  varianteId: v.var_id,
-                  col,
-                  posicion: v.var_detalle_variante.foto_posicion || p.pro_detalle_producto?.foto_posicion || "center center",
-                  ajuste: v.var_detalle_variante.foto_ajuste || p.pro_detalle_producto?.foto_ajuste || "cover",
-                  zoom: v.var_detalle_variante.foto_zoom || p.pro_detalle_producto?.foto_zoom || 100,
+                  etiqueta: currentVar.var_nombre,
+                  varianteId: currentVar.var_id,
+                  posicion:
+                    currentVar.var_detalle_variante.foto_posicion ||
+                    p.pro_detalle_producto?.foto_posicion ||
+                    "center center",
+                  ajuste:
+                    currentVar.var_detalle_variante.foto_ajuste ||
+                    p.pro_detalle_producto?.foto_ajuste ||
+                    "cover",
+                  zoom:
+                    currentVar.var_detalle_variante.foto_zoom ||
+                    p.pro_detalle_producto?.foto_zoom ||
+                    100,
                 });
               }
 
-              if (Array.isArray(v.var_detalle_variante?.galeria_urls)) {
-                v.var_detalle_variante.galeria_urls.forEach((url: string, gIdx: number) => {
+              if (Array.isArray(currentVar.var_detalle_variante?.galeria_urls)) {
+                currentVar.var_detalle_variante.galeria_urls.forEach((url: string, gIdx: number) => {
                   if (url && typeof url === "string" && !fotosDisponibles.some((f) => f.url === url)) {
                     fotosDisponibles.push({
                       url,
                       origen: "variante",
-                      etiqueta: `${v.var_nombre} (#${gIdx + 2})`,
-                      varianteId: v.var_id,
-                      col,
-                      posicion: v.var_detalle_variante.foto_posicion || p.pro_detalle_producto?.foto_posicion || "center center",
-                      ajuste: v.var_detalle_variante.foto_ajuste || p.pro_detalle_producto?.foto_ajuste || "cover",
-                      zoom: v.var_detalle_variante.foto_zoom || p.pro_detalle_producto?.foto_zoom || 100,
+                      etiqueta: `${currentVar.var_nombre} (#${gIdx + 2})`,
+                      varianteId: currentVar.var_id,
+                      posicion:
+                        currentVar.var_detalle_variante.foto_posicion ||
+                        p.pro_detalle_producto?.foto_posicion ||
+                        "center center",
+                      ajuste:
+                        currentVar.var_detalle_variante.foto_ajuste ||
+                        p.pro_detalle_producto?.foto_ajuste ||
+                        "cover",
+                      zoom:
+                        currentVar.var_detalle_variante.foto_zoom ||
+                        p.pro_detalle_producto?.foto_zoom ||
+                        100,
                     });
                   }
                 });
               }
-            });
 
-            if (Array.isArray(p.pro_detalle_producto?.galeria_urls)) {
-              p.pro_detalle_producto.galeria_urls.forEach((url: string, idx: number) => {
-                if (url && !fotosDisponibles.some((f) => f.url === url)) {
+              if (fotosDisponibles.length === 0) {
+                if (p.pro_detalle_producto?.imagen_url) {
                   fotosDisponibles.push({
-                    url,
-                    origen: "galeria",
-                    etiqueta: `Muestra ${idx + 1}`,
-                    posicion: p.pro_detalle_producto?.foto_posicion || "center center",
-                    ajuste: p.pro_detalle_producto?.foto_ajuste || "cover",
-                    zoom: p.pro_detalle_producto?.foto_zoom || 100,
+                    url: p.pro_detalle_producto.imagen_url,
+                    origen: "master",
+                    etiqueta: "Foto Master",
+                    posicion: p.pro_detalle_producto.foto_posicion || "center center",
+                    ajuste: p.pro_detalle_producto.foto_ajuste || "cover",
+                    zoom: p.pro_detalle_producto.foto_zoom || 100,
+                  });
+                }
+
+                if (Array.isArray(p.pro_detalle_producto?.galeria_urls)) {
+                  p.pro_detalle_producto.galeria_urls.forEach((url: string, idx: number) => {
+                    if (url && !fotosDisponibles.some((f) => f.url === url)) {
+                      fotosDisponibles.push({
+                        url,
+                        origen: "galeria",
+                        etiqueta: `Muestra ${idx + 1}`,
+                        posicion: p.pro_detalle_producto?.foto_posicion || "center center",
+                        ajuste: p.pro_detalle_producto?.foto_ajuste || "cover",
+                        zoom: p.pro_detalle_producto?.foto_zoom || 100,
+                      });
+                    }
+                  });
+                }
+              }
+            } else {
+              if (p.pro_detalle_producto?.imagen_url) {
+                fotosDisponibles.push({
+                  url: p.pro_detalle_producto.imagen_url,
+                  origen: "master",
+                  etiqueta: "Foto Master",
+                  posicion: p.pro_detalle_producto.foto_posicion || "center center",
+                  ajuste: p.pro_detalle_producto.foto_ajuste || "cover",
+                  zoom: p.pro_detalle_producto.foto_zoom || 100,
+                });
+              }
+
+              variantesLista.forEach((v, idx) => {
+                const col = PALETA_COLORES_VARIANTES[idx % PALETA_COLORES_VARIANTES.length] || PALETA_COLORES_VARIANTES[0]!;
+                if (v.var_detalle_variante?.portada_url && !fotosDisponibles.some((f) => f.url === v.var_detalle_variante.portada_url)) {
+                  fotosDisponibles.push({
+                    url: v.var_detalle_variante.portada_url,
+                    origen: "variante",
+                    etiqueta: v.var_nombre,
+                    varianteId: v.var_id,
+                    col,
+                    posicion: v.var_detalle_variante.foto_posicion || p.pro_detalle_producto?.foto_posicion || "center center",
+                    ajuste: v.var_detalle_variante.foto_ajuste || p.pro_detalle_producto?.foto_ajuste || "cover",
+                    zoom: v.var_detalle_variante.foto_zoom || p.pro_detalle_producto?.foto_zoom || 100,
+                  });
+                }
+
+                if (Array.isArray(v.var_detalle_variante?.galeria_urls)) {
+                  v.var_detalle_variante.galeria_urls.forEach((url: string, gIdx: number) => {
+                    if (url && typeof url === "string" && !fotosDisponibles.some((f) => f.url === url)) {
+                      fotosDisponibles.push({
+                        url,
+                        origen: "variante",
+                        etiqueta: `${v.var_nombre} (#${gIdx + 2})`,
+                        varianteId: v.var_id,
+                        col,
+                        posicion: v.var_detalle_variante.foto_posicion || p.pro_detalle_producto?.foto_posicion || "center center",
+                        ajuste: v.var_detalle_variante.foto_ajuste || p.pro_detalle_producto?.foto_ajuste || "cover",
+                        zoom: v.var_detalle_variante.foto_zoom || p.pro_detalle_producto?.foto_zoom || 100,
+                      });
+                    }
                   });
                 }
               });
+
+              if (Array.isArray(p.pro_detalle_producto?.galeria_urls)) {
+                p.pro_detalle_producto.galeria_urls.forEach((url: string, idx: number) => {
+                  if (url && !fotosDisponibles.some((f) => f.url === url)) {
+                    fotosDisponibles.push({
+                      url,
+                      origen: "galeria",
+                      etiqueta: `Muestra ${idx + 1}`,
+                      posicion: p.pro_detalle_producto?.foto_posicion || "center center",
+                      ajuste: p.pro_detalle_producto?.foto_ajuste || "cover",
+                      zoom: p.pro_detalle_producto?.foto_zoom || 100,
+                    });
+                  }
+                });
+              }
             }
 
             const activeCarouselIdx = Math.min(
-              fotoCarouselIndexPorProducto[p.pro_id] || 0,
+              fotoCarouselIndexPorProducto[cardKey] || 0,
               Math.max(0, fotosDisponibles.length - 1)
             );
             const fotoActual = fotosDisponibles[activeCarouselIdx];
@@ -2542,13 +2763,13 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
             const urlTiendaPublica = construirEnlaceProductoTienda({
               negocio,
               slugProducto: p.pro_slug || p.pro_id,
-              skuVariante: variantesLista.length > 1 ? currentVar?.var_sku : undefined,
+              skuVariante: variantesRaw.length > 1 ? currentVar?.var_sku : undefined,
               baseUrl: URL_TIENDA_POR_NEGOCIO[negocio],
             });
 
             return (
               <div
-                key={p.pro_id}
+                key={cardKey}
                 style={{
                   background: !estaActivoGeneral ? "var(--cf-f8f7f4, #F8F7F4)" : "var(--cf-ffffff, #FFFFFF)",
                   border: !estaActivoGeneral
@@ -2930,7 +3151,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                     )}
                     <img
                       src={fotoMostrar}
-                      alt={p.pro_nombre}
+                      alt={tituloTarjetaMostrar}
                       onError={(e) => {
                         (e.target as HTMLImageElement).src = fallbackDefault;
                       }}
@@ -3092,9 +3313,9 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                           onClick={(e) => {
                             e.stopPropagation();
                             const prevIdx = (activeCarouselIdx - 1 + fotosDisponibles.length) % fotosDisponibles.length;
-                            setFotoCarouselIndexPorProducto((prev) => ({ ...prev, [p.pro_id]: prevIdx }));
+                            setFotoCarouselIndexPorProducto((prev) => ({ ...prev, [cardKey]: prevIdx }));
                             const targetFoto = fotosDisponibles[prevIdx];
-                            if (targetFoto?.varianteId) {
+                            if (!esTarjetaVarianteIndividual && targetFoto?.varianteId) {
                               setVarianteSeleccionadaPorProducto((prev) => ({ ...prev, [p.pro_id]: targetFoto.varianteId! }));
                             }
                           }}
@@ -3126,9 +3347,9 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                           onClick={(e) => {
                             e.stopPropagation();
                             const nextIdx = (activeCarouselIdx + 1) % fotosDisponibles.length;
-                            setFotoCarouselIndexPorProducto((prev) => ({ ...prev, [p.pro_id]: nextIdx }));
+                            setFotoCarouselIndexPorProducto((prev) => ({ ...prev, [cardKey]: nextIdx }));
                             const targetFoto = fotosDisponibles[nextIdx];
-                            if (targetFoto?.varianteId) {
+                            if (!esTarjetaVarianteIndividual && targetFoto?.varianteId) {
                               setVarianteSeleccionadaPorProducto((prev) => ({ ...prev, [p.pro_id]: targetFoto.varianteId! }));
                             }
                           }}
@@ -3181,8 +3402,8 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                                 title={`Imagen ${fIdx + 1}`}
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  setFotoCarouselIndexPorProducto((prev) => ({ ...prev, [p.pro_id]: fIdx }));
-                                  if (f.varianteId) {
+                                  setFotoCarouselIndexPorProducto((prev) => ({ ...prev, [cardKey]: fIdx }));
+                                  if (!esTarjetaVarianteIndividual && f.varianteId) {
                                     setVarianteSeleccionadaPorProducto((prev) => ({ ...prev, [p.pro_id]: f.varianteId! }));
                                   }
                                 }}
@@ -3531,7 +3752,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                           lineHeight: 1.3,
                         }}
                       >
-                        {p.pro_nombre}
+                        {tituloTarjetaMostrar}
                       </h3>
                     </div>
                   </div>
@@ -3908,8 +4129,8 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                     </div>
                   )}
 
-                  {/* Selector de Variantes / Tamaños */}
-                  {(modoVista === "admin" ? variantesLista.length >= 1 : variantesLista.length > 1) && (
+                  {/* Selector de Variantes / Tamaños (solo en Vista Admin; en Vista Cliente cada variante tiene su propia tarjeta) */}
+                  {modoVista === "admin" && variantesLista.length >= 1 && (
                     <div style={{ marginBottom: "12px" }}>
                       <div
                         style={{
@@ -3930,27 +4151,20 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                             letterSpacing: "0.02em",
                           }}
                         >
-                          {modoVista === "admin"
-                            ? esFloristeria
-                              ? variantesLista.length > 0 && totalVariantesActivas < variantesLista.length
-                                ? `Tamaños y variantes (${variantesLista.length} · ${totalVariantesActivas} ${totalVariantesActivas === 1 ? "activa" : "activas"})`
-                                : `Tamaños y variantes (${variantesLista.length})`
-                              : variantesLista.length > 0 && totalVariantesActivas < variantesLista.length
-                                ? `Variantes (${variantesLista.length} · ${totalVariantesActivas} ${totalVariantesActivas === 1 ? "activa" : "activas"})`
-                                : `Variantes (${variantesLista.length})`
-                            : esFloristeria
-                            ? "Tamaño:"
-                            : "Opción:"}
+                          {esFloristeria
+                            ? variantesLista.length > 0 && totalVariantesActivas < variantesLista.length
+                              ? `Tamaños y variantes (${variantesLista.length} · ${totalVariantesActivas} ${totalVariantesActivas === 1 ? "activa" : "activas"})`
+                              : `Tamaños y variantes (${variantesLista.length})`
+                            : variantesLista.length > 0 && totalVariantesActivas < variantesLista.length
+                              ? `Variantes (${variantesLista.length} · ${totalVariantesActivas} ${totalVariantesActivas === 1 ? "activa" : "activas"})`
+                              : `Variantes (${variantesLista.length})`}
                         </span>
-                        {modoVista === "admin" && (
-                          <span style={{ fontSize: "0.66rem", color: "var(--ct-847d74, #847D74)", fontWeight: 600 }}>
-                            Toca para ver • ✏️ editar
-                          </span>
-                        )}
+                        <span style={{ fontSize: "0.66rem", color: "var(--ct-847d74, #847D74)", fontWeight: 600 }}>
+                          Toca para ver • ✏️ editar
+                        </span>
                       </div>
 
-                      {modoVista === "admin" ? (
-                        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
                           {variantesLista.map((v, vIdx) => {
                             const activa = currentVarId === v.var_id;
                             const varActiva = v.var_activo !== false;
@@ -4284,98 +4498,6 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                             );
                           })}
                         </div>
-                      ) : (
-                        <div
-                          style={{
-                            display: "flex",
-                            flexWrap: "wrap",
-                            gap: "6px",
-                            alignItems: "center",
-                          }}
-                        >
-                          {variantesLista.map((v, vIdx) => {
-                            const activa = currentVarId === v.var_id;
-                            const varActiva = v.var_activo !== false;
-                            const isSavingVarActivo = guardandoActivoVarKey === v.var_id;
-                            const varDestacada =
-                              typeof v.var_detalle_variante?.destacado === "boolean"
-                                ? v.var_detalle_variante.destacado
-                                : Boolean(p.pro_destacado);
-                            const isSavingVarDestacado = guardandoDestacadoVarKey === v.var_id;
-                            const colVar =
-                              PALETA_COLORES_VARIANTES[vIdx % PALETA_COLORES_VARIANTES.length] ||
-                              PALETA_COLORES_VARIANTES[0]!;
-                            const precioTexto = v.precio_total ? v.precio_total.toFixed(2) : "0.00";
-
-                            return (
-                              <button
-                                key={v.var_id}
-                                type="button"
-                                onClick={() => {
-                                  setVarianteSeleccionadaPorProducto((prev) => ({
-                                    ...prev,
-                                    [p.pro_id]: v.var_id,
-                                  }));
-                                  const fotoVarIdx = fotosDisponibles.findIndex(
-                                    (f) =>
-                                      f.varianteId === v.var_id ||
-                                      (v.var_detalle_variante?.portada_url &&
-                                        f.url === v.var_detalle_variante.portada_url)
-                                  );
-                                  if (fotoVarIdx >= 0) {
-                                    setFotoCarouselIndexPorProducto((prev) => ({
-                                      ...prev,
-                                      [p.pro_id]: fotoVarIdx,
-                                    }));
-                                  } else {
-                                    setFotoCarouselIndexPorProducto((prev) => ({
-                                      ...prev,
-                                      [p.pro_id]: 0,
-                                    }));
-                                  }
-                                }}
-                                title={`Seleccionar ${v.var_nombre} ($${precioTexto})`}
-                                aria-label={`Seleccionar ${v.var_nombre}`}
-                                style={{
-                                  padding: "6px 10px",
-                                  borderRadius: "8px",
-                                  border: activa
-                                    ? `1.5px solid ${colVar.border}`
-                                    : `1px solid ${colVar.border}55`,
-                                  background: activa ? colVar.bg : "var(--cf-ffffff, #FFFFFF)",
-                                  color: activa ? colVar.text : "var(--ct-57524c, #57524C)",
-                                  cursor: "pointer",
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  gap: "6px",
-                                  fontSize: "0.76rem",
-                                  fontWeight: activa ? 700 : 600,
-                                  transition: "all 0.15s ease",
-                                }}
-                              >
-                                <span
-                                  style={{
-                                    width: "7px",
-                                    height: "7px",
-                                    borderRadius: "50%",
-                                    background: colVar.dot,
-                                    flexShrink: 0,
-                                  }}
-                                />
-                                <span>{v.var_nombre}</span>
-                                <strong
-                                  style={{
-                                    color: activa ? colVar.text : "var(--ct-1f1c19, #1F1C19)",
-                                    fontVariantNumeric: "tabular-nums",
-                                  }}
-                                >
-                                  ${precioTexto}
-                                </strong>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
                     </div>
                   )}
 
@@ -4657,8 +4779,8 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                         href={urlTiendaPublica}
                         target="_blank"
                         rel="noopener noreferrer"
-                        title={`Abrir ficha interactiva de "${p.pro_nombre}" en la tienda`}
-                        aria-label={`Ver ${p.pro_nombre} en tienda`}
+                        title={`Abrir ficha interactiva de "${tituloTarjetaMostrar}" en la tienda`}
+                        aria-label={`Ver ${tituloTarjetaMostrar} en tienda`}
                         style={{
                           flex: 1,
                           minHeight: "42px",
