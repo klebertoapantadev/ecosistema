@@ -76,6 +76,7 @@ interface SupabaseProductoRaw {
     ocasiones?: string[] | string;
     es_complemento?: boolean;
     es_combo?: boolean;
+    es_entrega_inmediata?: boolean;
     combo_componentes?: unknown;
     es_renta?: boolean;
     tipo_oferta_etiqueta?: string;
@@ -805,6 +806,8 @@ export const cargarCatalogoDinamicoTinkay = cache(async function cargarCatalogoD
               : p.pro_destacado === true,
           nuevo: false,
           entregaHoy: true,
+          esEntregaInmediata:
+            detalle.es_entrega_inmediata === true || catSlug.includes('entrega-inmediata'),
           esCondolencias: esCondol,
           esComplemento: esExtra,
           esExtra,

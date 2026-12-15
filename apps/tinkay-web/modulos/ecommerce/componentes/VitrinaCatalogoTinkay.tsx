@@ -6,6 +6,7 @@ import { CATEGORIAS_TINKAY, PRODUCTOS_TINKAY } from '../datos-catalogo';
 import {
   calcularRelevanciaBusquedaProducto,
   esIdentificadorClasificacionVirtual,
+  esProductoEntregaInmediata,
   expandirProductosVitrina,
   obtenerCategoriasVisibles,
   obtenerClasificacionPrincipalDeCategoria,
@@ -177,6 +178,12 @@ export function VitrinaCatalogoTinkay() {
         const likesB = obtenerMeGustaProducto(b, b.varianteInicialSku);
         if (likesA !== likesB) return likesB - likesA;
         return obtenerPvpProducto(b) - obtenerPvpProducto(a);
+      }
+
+      if (criterioOrden === 'recomendados' || criterioOrden === 'destacados') {
+        const inmA = esProductoEntregaInmediata(a) ? 1 : 0;
+        const inmB = esProductoEntregaInmediata(b) ? 1 : 0;
+        if (inmA !== inmB) return inmB - inmA;
       }
 
       if (categoriaActiva === 'cat-todos') {

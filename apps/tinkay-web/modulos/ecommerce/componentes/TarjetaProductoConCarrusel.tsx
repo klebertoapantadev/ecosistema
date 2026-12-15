@@ -9,6 +9,7 @@ import {
   resolverPersonalizacionFloralEfectiva,
 } from '@eco/comercio';
 import { ProductoEcommerce, VarianteEcommerce } from '../tipos';
+import { esProductoEntregaInmediata } from '../filtrado-catalogo';
 import { useCarrito } from '../contexto-carrito';
 import {
   IconoWhatsappVector,
@@ -16,7 +17,17 @@ import {
   comprarProductoRegresandoAWhatsapp,
   useModoCompraWhatsapp,
 } from '../puente-omnicanal-cliente';
-import { ChevronLeft, ChevronRight, Eye, ShoppingBag, FileText, Heart, CreditCard, Palette } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  ShoppingBag,
+  FileText,
+  Heart,
+  CreditCard,
+  Palette,
+  Zap,
+} from 'lucide-react';
 
 interface Props {
   producto: ProductoEcommerce;
@@ -242,6 +253,7 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
         (!producto.categoriaNombre ||
           producto.categoriaNombre.toLowerCase().includes('condol')))
   );
+  const esEntregaInmediata = esProductoEntregaInmediata(producto);
 
   // Máximo 1 chip por tarjeta (y ninguno promocional en modo Condolencias sobrio)
   const chipPrincipal = (() => {
@@ -418,6 +430,30 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
             {producto.nombre}
           </button>
         </h3>
+        {esEntregaInmediata && (
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              marginTop: '3px',
+              marginBottom: '4px',
+              padding: '4px 8px',
+              borderRadius: '8px',
+              background: '#F2F6F3',
+              border: '1px solid #C8DDD0',
+              color: '#1F4D36',
+              fontSize: '0.71rem',
+              fontWeight: 700,
+              lineHeight: 1.3,
+              maxWidth: '100%',
+            }}
+            title="Disponible en el local, listo para entrega inmediata"
+          >
+            <Zap size={12} color="#1F4D36" style={{ flexShrink: 0 }} />
+            <span>Disponible en el local, listo para entrega inmediata</span>
+          </div>
+        )}
         <p className="descripcion-corta-carrusel">{producto.descripcionCorta}</p>
 
         {textoComposicionTarjeta && (

@@ -73,6 +73,7 @@ export interface ProductoEcommerce {
   destacado: boolean;
   nuevo?: boolean;
   entregaHoy?: boolean;
+  esEntregaInmediata?: boolean;
   esCondolencias?: boolean;
   esComplemento?: boolean;
   esExtra?: boolean; // Pertenece a categoría "Extras"

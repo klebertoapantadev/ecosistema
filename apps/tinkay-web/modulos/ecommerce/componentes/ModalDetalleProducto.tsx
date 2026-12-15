@@ -44,6 +44,7 @@ import {
   DedicatoriaArreglo,
   TipoTarjetaPedido,
 } from '../tipos';
+import { esProductoEntregaInmediata } from '../filtrado-catalogo';
 import { obtenerNombreProductoIndividual } from './VitrinaCatalogoTinkay';
 import {
   IconoWhatsappVector,
@@ -78,6 +79,7 @@ import {
   Clock,
   Tag,
   Bookmark,
+  Zap,
 } from 'lucide-react';
 
 export function ModalDetalleProducto() {
@@ -1790,6 +1792,28 @@ export function ModalDetalleProducto() {
                 </div>
               </div>
               <h2 className="titulo-modal-producto">{tituloModal}</h2>
+              {esProductoEntregaInmediata(producto) && (
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    marginTop: '6px',
+                    marginBottom: '4px',
+                    padding: '5px 10px',
+                    borderRadius: '8px',
+                    background: '#F2F6F3',
+                    border: '1px solid #C8DDD0',
+                    color: '#1F4D36',
+                    fontSize: '0.76rem',
+                    fontWeight: 700,
+                    lineHeight: 1.35,
+                  }}
+                >
+                  <Zap size={13} color="#1F4D36" style={{ flexShrink: 0 }} />
+                  <span>Disponible en el local, listo para entrega inmediata</span>
+                </div>
+              )}
               {(() => {
                 const usarPrecioSet =
                   esComboActivo &&

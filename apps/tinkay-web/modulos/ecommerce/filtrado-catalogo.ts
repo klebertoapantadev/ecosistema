@@ -341,6 +341,7 @@ const IDS_CLASIFICACION_VIRTUAL = new Set<string>([
 
 export function esProductoEntregaInmediata(p: ProductoEcommerce): boolean {
   if (esProductoExtraOComplemento(p)) return false;
+  if (p.esEntregaInmediata === true) return true;
   const catPrin = normalizarTextoEcommerce(p.categoriaPrincipal);
   const catNom = normalizarTextoEcommerce(p.categoriaNombre);
   if (catPrin.includes('entrega inmediata') || catNom.includes('entrega inmediata')) {
@@ -1255,6 +1256,7 @@ export function esProductoCondolencias(p: ProductoEcommerce): boolean {
  * Nivel 5: Último: Mobiliario
  */
 export function obtenerJerarquiaCatalogoTinkay(p: ProductoEcommerce): number {
+  if (esProductoEntregaInmediata(p)) return 0;
   if (esProductoMobiliario(p)) return 5;
   if (esProductoEvento(p)) return 4;
   if (esProductoCondolencias(p)) return 3;
