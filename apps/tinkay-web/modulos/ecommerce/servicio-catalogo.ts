@@ -83,6 +83,8 @@ interface SupabaseProductoRaw {
     personalizacion_floral?: unknown;
     composicion_receta?: unknown;
     canales_visibilidad?: string[];
+    categorias_secundarias?: string[];
+    categoria_origen_slug?: string | null;
     vigencia_tipo?: 'SIEMPRE' | 'RANGO_FECHAS' | 'ESTACIONAL_ANUAL';
     fecha_inicio?: string;
     fecha_fin?: string;
@@ -658,7 +660,21 @@ export const cargarCatalogoDinamicoTinkay = cache(async function cargarCatalogoD
           usosNormTexto.includes('pesame');
 
         const catsSecundarias: string[] = [];
-        if (esCondol && catSlug !== 'cat-ocas-condol') {
+        if (Array.isArray(detalle.categorias_secundarias)) {
+          for (const rawSec of detalle.categorias_secundarias) {
+            const sec = String(rawSec || '').trim();
+            if (sec && sec !== catSlug && !catsSecundarias.includes(sec)) {
+              catsSecundarias.push(sec);
+            }
+          }
+        }
+        if (typeof detalle.categoria_origen_slug === 'string') {
+          const secOrigen = detalle.categoria_origen_slug.trim();
+          if (secOrigen && secOrigen !== catSlug && !catsSecundarias.includes(secOrigen)) {
+            catsSecundarias.push(secOrigen);
+          }
+        }
+        if (esCondol && catSlug !== 'cat-ocas-condol' && !catsSecundarias.includes('cat-ocas-condol')) {
           catsSecundarias.push('cat-ocas-condol');
         }
 

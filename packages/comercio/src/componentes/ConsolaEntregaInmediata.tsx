@@ -13,21 +13,32 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Download,
   ExternalLink,
   Loader2,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
   ShoppingBag,
   Sparkles,
   Star,
+  Tag,
   Trash2,
   Upload,
   X,
   Zap,
 } from "lucide-react";
+import {
+  obtenerCatalogoProductosAction,
+  obtenerCategoriasAction,
+  type CategoriaCatalogo,
+  type ProductoCatalogo,
+  type VarianteCatalogo,
+} from "../acciones";
 import {
   descartarEntregaInmediataAction,
   eliminarDefinitivoEntregaInmediataAction,
@@ -38,10 +49,20 @@ import {
 import {
   CLAVE_PRESET_ENTREGA_OTROS,
   PRESETS_ENTREGA_INMEDIATA,
+  calcularPrecioRebajadoEntregaInmediata,
+  inferirSugerenciasIaDesdeCatalogo,
   inferirUsosEntregaInmediata,
+  normalizarCaracteristicasEntregaInmediata,
   resolverPresetEntregaInmediataPorNombre,
   type ArregloEntregaInmediata,
 } from "../operaciones-taller";
+import {
+  combinarCaracteristicasConBeneficios,
+  inferirTipoEnvoltorioPorColeccion,
+  obtenerCaracteristicasComposicionCliente,
+  resolverPersonalizacionFloralEfectiva,
+} from "../utils/personalizacionFloral";
+import { resolverComposicionRecetaEfectiva } from "../utils/recetaProducto";
 import {
   comprimirYEstamparFotoArchivo,
   dataUrlABlob,
@@ -67,6 +88,86 @@ interface RespuestaEndpointEstudioIa {
   error?: string;
   resultados?: Partial<Record<ModoFotoIa, { dataUrl: string; mimeType: string }>>;
   errores?: Partial<Record<ModoFotoIa, string>>;
+}
+
+interface OpcionCopiaCatalogoInmediata {
+  clave: string;
+  productoId: string;
+  varianteId: string;
+  nombre: string;
+  categoriaId: string | null;
+  categoriaSlug: string | null;
+  categoriaNombre: string | null;
+  precioNormal: number;
+  descripcion: string;
+  caracteristicas: string[];
+  usos: string[];
+  etiquetas: string[];
+  etiquetaSelector: string;
+  etiquetaOrigen: string;
+}
+
+const PREFIJO_OPCION_CATALOGO = "catalogo::";
+
+function normalizarTextoNombreCopia(texto: string): string {
+  return (texto || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function obtenerNombreCopiaCatalogo(
+  nombreProducto: string,
+  nombreVariante?: string | null
+): string {
+  const eraTarifaEstandar = /\(\s*tarifa\s+est[aá]ndar\s*\)/i.test(nombreVariante || "");
+  const vLimpio = (nombreVariante || "")
+    .replace(/\(\s*tarifa\s+est[aá]ndar\s*\)/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const pNorm = (nombreProducto || "").replace(/\s+/g, " ").trim();
+
+  if (!vLimpio) return pNorm;
+  if (!pNorm) return vLimpio;
+  if (eraTarifaEstandar && pNorm) return pNorm;
+
+  const vLower = normalizarTextoNombreCopia(vLimpio);
+  const pLower = normalizarTextoNombreCopia(pNorm);
+  const sinDobles = (s: string) => s.replace(/(.)\1+/g, "$1");
+
+  if (
+    vLower === "presentacion unica" ||
+    vLower === "estandar" ||
+    vLower === "tarifa estandar" ||
+    vLower === pLower ||
+    sinDobles(vLower) === sinDobles(pLower)
+  ) {
+    return pNorm;
+  }
+
+  if (
+    vLower.includes(pLower) ||
+    vLower.startsWith("box") ||
+    vLower.startsWith("mix floral") ||
+    vLower.startsWith("pedestal") ||
+    vLower.startsWith("abanico") ||
+    vLower.startsWith("corona")
+  ) {
+    return vLimpio;
+  }
+
+  return `${pNorm} — ${vLimpio}`;
+}
+
+function calcularPvpVarianteCatalogo(v: VarianteCatalogo): number {
+  if (typeof v.precio_total === "number" && v.precio_total > 0) {
+    return Number(v.precio_total.toFixed(2));
+  }
+  const base = Number(v.var_precio || 0);
+  const iva = Number(v.var_tarifa_iva_porcentaje || 0);
+  return Number((base * (1 + iva / 100)).toFixed(2));
 }
 
 async function convertirDataUrlAJpegBlob(dataUrl: string): Promise<Blob> {
@@ -113,7 +214,8 @@ export function ConsolaEntregaInmediata({
   const [items, setItems] = useState<ArregloEntregaInmediata[]>(itemsIniciales);
   const [migracionPendiente, setMigracionPendiente] = useState<boolean>(migracionPendienteInicial);
 
-  // Formulario rápido de publicación
+  // Formulario rápido de publicación (creación, copia temporal desde catálogo y edición)
+  const [editandoProductoId, setEditandoProductoId] = useState<string | null>(null);
   const [fotosSubidas, setFotosSubidas] = useState<string[]>([]);
   const [presetSeleccionado, setPresetSeleccionado] = useState<string>("");
   const [nombre, setNombre] = useState<string>("");
@@ -122,6 +224,19 @@ export function ConsolaEntregaInmediata({
   const [precioComparacion, setPrecioComparacion] = useState<string>("");
   const [stock, setStock] = useState<string>("1");
   const [descripcion, setDescripcion] = useState<string>("");
+  const [caracteristicasTexto, setCaracteristicasTexto] = useState<string>("");
+  const [mostrarCaracteristicas, setMostrarCaracteristicas] = useState<boolean>(false);
+  const [categoriaOrigenId, setCategoriaOrigenId] = useState<string | null>(null);
+  const [categoriaOrigenSlug, setCategoriaOrigenSlug] = useState<string | null>(null);
+  const [categoriaOrigenNombre, setCategoriaOrigenNombre] = useState<string | null>(null);
+  const [productoOrigenId, setProductoOrigenId] = useState<string | null>(null);
+  const [varianteOrigenId, setVarianteOrigenId] = useState<string | null>(null);
+  const [productoOrigenEtiqueta, setProductoOrigenEtiqueta] = useState<string | null>(null);
+  const [usosExtra, setUsosExtra] = useState<string[]>([]);
+  const [etiquetasExtra, setEtiquetasExtra] = useState<string[]>([]);
+  const [catalogoBaseProductos, setCatalogoBaseProductos] = useState<ProductoCatalogo[]>([]);
+  const [catalogoBaseCategorias, setCatalogoBaseCategorias] = useState<CategoriaCatalogo[]>([]);
+  const [cargandoCatalogoBase, setCargandoCatalogoBase] = useState<boolean>(false);
   const [subiendoImagen, setSubiendoImagen] = useState<boolean>(false);
   const [publicando, setPublicando] = useState<boolean>(false);
   const nombreInputRef = useRef<HTMLInputElement | null>(null);
@@ -167,12 +282,245 @@ export function ConsolaEntregaInmediata({
     }
   }, [negNorm, cacheKey]);
 
-  const usosAutomaticos = useMemo(() => inferirUsosEntregaInmediata(nombre), [nombre]);
-  const asignaCondolencias = usosAutomaticos.includes("condolencias");
+  useEffect(() => {
+    let cancelado = false;
+    setCargandoCatalogoBase(true);
+    Promise.all([
+      obtenerCatalogoProductosAction(negNorm, undefined, false),
+      obtenerCategoriasAction(negNorm),
+    ])
+      .then(([prods, cats]) => {
+        if (cancelado) return;
+        setCatalogoBaseProductos(Array.isArray(prods) ? prods : []);
+        setCatalogoBaseCategorias(Array.isArray(cats) ? cats : []);
+      })
+      .catch(() => {
+        if (cancelado) return;
+        setCatalogoBaseProductos([]);
+        setCatalogoBaseCategorias([]);
+      })
+      .finally(() => {
+        if (!cancelado) setCargandoCatalogoBase(false);
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, [negNorm]);
+
+  const categoriasDisponiblesCopia = useMemo(() => {
+    return (catalogoBaseCategorias || []).filter((c) => {
+      if (!c || c.ctg_activo === false) return false;
+      const slugLow = (c.ctg_slug || "").toLowerCase();
+      const nomLow = (c.ctg_nombre || "").toLowerCase();
+      return !slugLow.includes("entrega-inmediata") && !nomLow.includes("entrega inmediata");
+    });
+  }, [catalogoBaseCategorias]);
+
+  const opcionesCopiaCatalogo = useMemo<OpcionCopiaCatalogoInmediata[]>(() => {
+    const lista: OpcionCopiaCatalogoInmediata[] = [];
+    for (const p of catalogoBaseProductos || []) {
+      if (!p || p.pro_activo === false) continue;
+      const det = p.pro_detalle_producto || {};
+      const slugCat = (p.categoria?.ctg_slug || "").toLowerCase();
+      const nomCat = (p.categoria?.ctg_nombre || "").toLowerCase();
+      if (
+        det.es_entrega_inmediata === true ||
+        slugCat.includes("entrega-inmediata") ||
+        nomCat.includes("entrega inmediata")
+      ) {
+        continue;
+      }
+
+      const varsActivas = (Array.isArray(p.variantes) ? [...p.variantes] : [])
+        .filter((v) => v && v.var_activo !== false)
+        .sort((a, b) => {
+          const ordA = typeof a.var_detalle_variante?.orden === "number" ? a.var_detalle_variante.orden : 999;
+          const ordB = typeof b.var_detalle_variante?.orden === "number" ? b.var_detalle_variante.orden : 999;
+          if (ordA !== ordB) return ordA - ordB;
+          return (a.var_precio || 0) - (b.var_precio || 0);
+        });
+
+      const beneficiosMaster: string[] = Array.isArray(det.beneficios)
+        ? det.beneficios.map((b: unknown) => String(b || "").trim()).filter(Boolean)
+        : typeof det.beneficios === "string"
+        ? det.beneficios.split(/\r?\n/).map((b: string) => b.trim()).filter(Boolean)
+        : [];
+      const recetaMasterRaw =
+        det.composicion_receta ??
+        det.personalizacion_floral?.composicionReceta ??
+        det.personalizacion_floral?.composicion_receta;
+      const tipoEnvoltorioDef = inferirTipoEnvoltorioPorColeccion({
+        categoriaNombre: p.categoria?.ctg_nombre,
+        categoriaSlug: p.categoria?.ctg_slug,
+        productoNombre: p.pro_nombre,
+        productoSlug: p.pro_slug,
+      });
+      const usosProd = Array.isArray(det.usos)
+        ? det.usos.map((u: unknown) => String(u || "").trim()).filter(Boolean)
+        : Array.isArray(det.ocasiones)
+        ? det.ocasiones.map((u: unknown) => String(u || "").trim()).filter(Boolean)
+        : [];
+      const etiquetasProd = Array.isArray(det.etiquetas)
+        ? det.etiquetas.map((et: unknown) => String(et || "").trim()).filter(Boolean)
+        : [];
+      const descripcionProd =
+        (typeof p.pro_descripcion === "string" && p.pro_descripcion.trim()) ||
+        (typeof det.descripcion_corta === "string" && det.descripcion_corta.trim()) ||
+        "";
+
+      for (const v of varsActivas) {
+        const vd = v.var_detalle_variante || {};
+        const nombreCopia = obtenerNombreCopiaCatalogo(p.pro_nombre, v.var_nombre);
+        const pvp = calcularPvpVarianteCatalogo(v);
+
+        const customBenRaw = vd.beneficios_custom;
+        const customBen: string[] = Array.isArray(customBenRaw)
+          ? customBenRaw.map((b: unknown) => String(b || "").trim()).filter(Boolean)
+          : typeof customBenRaw === "string"
+          ? customBenRaw.split(/\r?\n/).map((b: string) => b.trim()).filter(Boolean)
+          : [];
+        const modoBen = vd.beneficios_modo || "heredar";
+        const benBase =
+          modoBen === "reemplazar" && customBen.length > 0
+            ? customBen
+            : modoBen === "anexar" && customBen.length > 0
+            ? Array.from(new Set([...beneficiosMaster, ...customBen]))
+            : customBen.length > 0 && (beneficiosMaster.length === 0 || !vd.beneficios_modo)
+            ? Array.from(new Set([...beneficiosMaster, ...customBen]))
+            : beneficiosMaster;
+
+        const recetaVar = resolverComposicionRecetaEfectiva({
+          recetaMaster: recetaMasterRaw,
+          recetaVariante:
+            vd.composicion_receta ??
+            vd.personalizacion_floral?.composicionReceta ??
+            vd.personalizacion_floral?.composicion_receta,
+          modoVariante: vd.personalizacion_floral_modo,
+        });
+        const configFloralVar = resolverPersonalizacionFloralEfectiva({
+          configMaster: det.personalizacion_floral,
+          configVariante: vd.personalizacion_floral,
+          modoVariante: vd.personalizacion_floral_modo,
+          tipoEnvoltorioPorDefecto: tipoEnvoltorioDef,
+        });
+        const caracteristicasComp = obtenerCaracteristicasComposicionCliente({
+          ...configFloralVar,
+          composicionReceta: recetaVar,
+        });
+        const caracteristicasCombinadas = normalizarCaracteristicasEntregaInmediata(
+          combinarCaracteristicasConBeneficios(caracteristicasComp, benBase)
+        );
+        const descFinal =
+          (typeof vd.detalle === "string" && vd.detalle.trim()) || descripcionProd;
+        const catNom = p.categoria?.ctg_nombre || null;
+        const precioEtiqueta = pvp > 0 ? ` ($${pvp.toFixed(2)})` : "";
+        const etiquetaSelector = catNom
+          ? `${nombreCopia} · ${catNom}${precioEtiqueta}`
+          : `${nombreCopia}${precioEtiqueta}`;
+
+        lista.push({
+          clave: `${PREFIJO_OPCION_CATALOGO}${p.pro_id}__${v.var_id}`,
+          productoId: p.pro_id,
+          varianteId: v.var_id,
+          nombre: nombreCopia,
+          categoriaId: p.categoria?.ctg_id || p.pro_categoria_principal_id || null,
+          categoriaSlug: p.categoria?.ctg_slug || null,
+          categoriaNombre: catNom,
+          precioNormal: pvp,
+          descripcion: descFinal,
+          caracteristicas: caracteristicasCombinadas,
+          usos: usosProd,
+          etiquetas: etiquetasProd,
+          etiquetaSelector,
+          etiquetaOrigen: catNom ? `${nombreCopia} · ${catNom}` : nombreCopia,
+        });
+      }
+    }
+    return lista;
+  }, [catalogoBaseProductos]);
+
+  const usosAutomaticos = useMemo(() => {
+    const combinados = new Set<string>([
+      ...inferirUsosEntregaInmediata(nombre),
+      ...usosExtra,
+      ...(categoriaOrigenSlug?.toLowerCase().includes("condol") ||
+      categoriaOrigenNombre?.toLowerCase().includes("condol")
+        ? ["condolencias"]
+        : []),
+    ]);
+    return Array.from(combinados);
+  }, [nombre, usosExtra, categoriaOrigenSlug, categoriaOrigenNombre]);
+  const asignaCondolencias = usosAutomaticos.some((u) => u.toLowerCase().includes("condol"));
+
+  const limpiarFormularioPublicacion = useCallback(() => {
+    setEditandoProductoId(null);
+    setFotosSubidas([]);
+    setFotosIa({ estudio: null, taller: null });
+    setErroresIa({ estudio: null, taller: null });
+    setPresetSeleccionado("");
+    setNombre("");
+    setPrecio("");
+    setPrecioDesdePreset(false);
+    setPrecioComparacion("");
+    setStock("1");
+    setDescripcion("");
+    setCaracteristicasTexto("");
+    setMostrarCaracteristicas(false);
+    setCategoriaOrigenId(null);
+    setCategoriaOrigenSlug(null);
+    setCategoriaOrigenNombre(null);
+    setProductoOrigenId(null);
+    setVarianteOrigenId(null);
+    setProductoOrigenEtiqueta(null);
+    setUsosExtra([]);
+    setEtiquetasExtra([]);
+  }, []);
 
   const handleCambiarPreset = (clave: string) => {
     setPresetSeleccionado(clave);
     if (!clave) return;
+
+    if (clave.startsWith(PREFIJO_OPCION_CATALOGO)) {
+      const opcion = opcionesCopiaCatalogo.find((op) => op.clave === clave);
+      if (!opcion) return;
+
+      setNombre(opcion.nombre);
+      if (opcion.precioNormal > 0) {
+        const precioFmt = Number.isInteger(opcion.precioNormal)
+          ? String(opcion.precioNormal)
+          : opcion.precioNormal.toFixed(2);
+        setPrecioComparacion(precioFmt);
+        if (!editandoProductoId || !precio.trim()) {
+          setPrecio(precioFmt);
+        }
+        setPrecioDesdePreset(false);
+      }
+      setCategoriaOrigenId(opcion.categoriaId);
+      setCategoriaOrigenSlug(opcion.categoriaSlug);
+      setCategoriaOrigenNombre(opcion.categoriaNombre);
+      setProductoOrigenId(opcion.productoId);
+      setVarianteOrigenId(opcion.varianteId);
+      setProductoOrigenEtiqueta(opcion.etiquetaOrigen);
+      setUsosExtra(opcion.usos);
+      setEtiquetasExtra(opcion.etiquetas);
+      if (opcion.descripcion) {
+        setDescripcion(opcion.descripcion);
+      }
+      if (opcion.caracteristicas.length > 0) {
+        setCaracteristicasTexto(opcion.caracteristicas.join("\n"));
+        setMostrarCaracteristicas(true);
+      }
+      if (endpointEstudioIa) {
+        const sug = inferirSugerenciasIaDesdeCatalogo({
+          nombre: opcion.nombre,
+          categoriaNombre: opcion.categoriaNombre,
+          categoriaSlug: opcion.categoriaSlug,
+        });
+        setTipoSoporteIa(sug.tipoSoporteIa);
+        setCoreanoIa(sug.coreanoIa);
+      }
+      return;
+    }
 
     if (clave === CLAVE_PRESET_ENTREGA_OTROS) {
       const eraPresetExacto = PRESETS_ENTREGA_INMEDIATA.some(
@@ -197,7 +545,7 @@ export function ConsolaEntregaInmediata({
     if (!preset) return;
 
     setNombre(preset.nombre);
-    if (preset.precioSugerido !== undefined) {
+    if (preset.precioSugerido !== undefined && !editandoProductoId) {
       setPrecio(String(preset.precioSugerido));
       setPrecioDesdePreset(true);
     } else if (precioDesdePreset) {
@@ -215,9 +563,101 @@ export function ConsolaEntregaInmediata({
     }
   };
 
+  const handleAplicarRebajaRapida = (tipo: "monto" | "porcentaje", valor: number) => {
+    const res = calcularPrecioRebajadoEntregaInmediata({
+      precioActual: Number(precio) || null,
+      precioAntes: Number(precioComparacion) || null,
+      tipo,
+      valor,
+    });
+    if (res.nuevoPrecio <= 0) return;
+    setPrecio(
+      Number.isInteger(res.nuevoPrecio) ? String(res.nuevoPrecio) : res.nuevoPrecio.toFixed(2)
+    );
+    setPrecioDesdePreset(false);
+    if (res.nuevoAntes && res.nuevoAntes > res.nuevoPrecio) {
+      setPrecioComparacion(
+        Number.isInteger(res.nuevoAntes) ? String(res.nuevoAntes) : res.nuevoAntes.toFixed(2)
+      );
+    }
+  };
+
+  const handleCambiarCategoriaOrigen = (catIdValor: string) => {
+    const idLimpio = catIdValor.trim();
+    if (!idLimpio) {
+      setCategoriaOrigenId(null);
+      setCategoriaOrigenSlug(null);
+      setCategoriaOrigenNombre(null);
+      return;
+    }
+    const cat = categoriasDisponiblesCopia.find(
+      (c) => c.ctg_id === idLimpio || c.ctg_slug === idLimpio
+    );
+    if (!cat) return;
+    setCategoriaOrigenId(cat.ctg_id);
+    setCategoriaOrigenSlug(cat.ctg_slug || null);
+    setCategoriaOrigenNombre(cat.ctg_nombre || null);
+  };
+
+  const handleIniciarEdicion = (item: ArregloEntregaInmediata) => {
+    setEditandoProductoId(item.productoId);
+    const fotosItem = Array.from(
+      new Set(
+        [item.imagenUrl, ...(item.galeriaUrls || [])]
+          .map((u) => String(u || "").trim())
+          .filter(Boolean)
+      )
+    );
+    setFotosSubidas(fotosItem);
+    setFotosIa({ estudio: null, taller: null });
+    setErroresIa({ estudio: null, taller: null });
+    setNombre(item.nombre || "");
+    setPresetSeleccionado(resolverPresetEntregaInmediataPorNombre(item.nombre));
+    setPrecio(item.precio > 0 ? String(item.precio) : "");
+    setPrecioDesdePreset(false);
+    setPrecioComparacion(
+      item.precioComparacion && item.precioComparacion > 0
+        ? String(item.precioComparacion)
+        : ""
+    );
+    setStock(String(Math.max(1, item.stockDisponible || 1)));
+    setDescripcion(item.descripcion || "");
+    const bens = normalizarCaracteristicasEntregaInmediata(item.beneficios ?? []);
+    setCaracteristicasTexto(bens.join("\n"));
+    setMostrarCaracteristicas(bens.length > 0);
+    setCategoriaOrigenId(item.categoriaOrigenId ?? null);
+    setCategoriaOrigenSlug(item.categoriaOrigenSlug ?? null);
+    setCategoriaOrigenNombre(item.categoriaOrigenNombre ?? null);
+    setProductoOrigenId(item.productoOrigenId ?? null);
+    setVarianteOrigenId(item.varianteOrigenId ?? null);
+    setProductoOrigenEtiqueta(
+      item.productoOrigenId
+        ? item.categoriaOrigenNombre
+          ? `${item.nombre} · ${item.categoriaOrigenNombre}`
+          : item.nombre
+        : null
+    );
+    setUsosExtra(Array.isArray(item.usos) ? item.usos : []);
+    setEtiquetasExtra([]);
+    setErrorMsg(null);
+    setMensajeExito(null);
+    if (endpointEstudioIa) {
+      const sug = inferirSugerenciasIaDesdeCatalogo({
+        nombre: item.nombre,
+        categoriaNombre: item.categoriaOrigenNombre,
+        categoriaSlug: item.categoriaOrigenSlug,
+      });
+      setTipoSoporteIa(sug.tipoSoporteIa);
+      setCoreanoIa(sug.coreanoIa);
+    }
+    setVistaActiva("publicar");
+  };
+
   const handleCambiarNombre = (valor: string) => {
     setNombre(valor);
-    setPresetSeleccionado(resolverPresetEntregaInmediataPorNombre(valor));
+    if (!presetSeleccionado.startsWith(PREFIJO_OPCION_CATALOGO)) {
+      setPresetSeleccionado(resolverPresetEntregaInmediataPorNombre(valor));
+    }
   };
 
   const handleCambiarPrecio = (valor: string) => {
@@ -500,10 +940,15 @@ export function ConsolaEntregaInmediata({
     setErrorMsg(null);
     setMensajeExito(null);
 
+    const esEdicion = Boolean(editandoProductoId);
     const nombreFinal =
       nombre.trim() || `Arreglo Listo #${disponiblesActivos.length + historialBajas.length + 1}`;
+    const caracteristicasNormalizadas = normalizarCaracteristicasEntregaInmediata(
+      caracteristicasTexto
+    );
     const res = await publicarEntregaInmediataAction({
       negocio: negNorm,
+      productoId: editandoProductoId,
       nombre: nombreFinal,
       precio: precioNum,
       precioComparacion: precioComparacion ? Number(precioComparacion) : null,
@@ -513,6 +958,14 @@ export function ConsolaEntregaInmediata({
       descripcion:
         descripcion.trim() ||
         "Arreglo recién elaborado en tienda, disponible para envío inmediato en 1 a 2 horas.",
+      categoriaOrigenId,
+      categoriaOrigenSlug,
+      categoriaOrigenNombre,
+      productoOrigenId,
+      varianteOrigenId,
+      beneficios: caracteristicasNormalizadas,
+      usos: usosAutomaticos,
+      etiquetas: etiquetasExtra,
     });
 
     setPublicando(false);
@@ -521,24 +974,16 @@ export function ConsolaEntregaInmediata({
       return;
     }
 
-    setFotosSubidas([]);
-    setFotosIa({ estudio: null, taller: null });
-    setErroresIa({ estudio: null, taller: null });
-    setPresetSeleccionado("");
-    setNombre("");
-    setPrecio("");
-    setPrecioDesdePreset(false);
-    setPrecioComparacion("");
-    setStock("1");
-    setDescripcion("");
+    limpiarFormularioPublicacion();
     if (res.advertenciaUso) {
       setErrorMsg(res.advertenciaUso);
     }
     const tieneCondolencias = res.usos.includes("condolencias");
+    const accionTxt = esEdicion ? "Actualizado" : "Publicado";
     setMensajeExito(
       tieneCondolencias
-        ? `Publicado "${nombreFinal}" ($${precioNum.toFixed(2)}) · Uso: Condolencias / Duelo.`
-        : `Publicado "${nombreFinal}" ($${precioNum.toFixed(2)}).`
+        ? `${accionTxt} "${nombreFinal}" ($${precioNum.toFixed(2)}) · Uso: Condolencias / Duelo.`
+        : `${accionTxt} "${nombreFinal}" ($${precioNum.toFixed(2)}).`
     );
     setVistaActiva("galeria");
     await recargar();
@@ -792,10 +1237,10 @@ export function ConsolaEntregaInmediata({
           },
           {
             id: "publicar",
-            etiqueta: "Publicar Arreglo",
-            icono: <Plus size={15} />,
+            etiqueta: editandoProductoId ? "Editar Arreglo" : "Publicar Arreglo",
+            icono: editandoProductoId ? <Pencil size={15} /> : <Plus size={15} />,
             descripcion:
-              "Toma o sube una foto real del arreglo listo, genera vistas de estudio opcionales y ponlo a la venta.",
+              "Toma o sube una foto real del arreglo listo, copia un producto del catálogo o ajusta precios y características.",
           },
         ]}
       />
@@ -949,6 +1394,54 @@ export function ConsolaEntregaInmediata({
           </div>
         )}
 
+        {editandoProductoId && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "8px",
+              flexWrap: "wrap",
+              padding: "8px 11px",
+              borderRadius: "9px",
+              background: "var(--cf-faf6ee, #FAF6EE)",
+              border: "1px solid var(--cb-e5d7bc, #E5D7BC)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "7px", minWidth: 0 }}>
+              <Pencil size={14} color="#8F6A2E" style={{ flexShrink: 0 }} />
+              <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
+                Editando arreglo publicado{nombre.trim() ? `: ${nombre.trim()}` : ""}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                limpiarFormularioPublicacion();
+                setVistaActiva("galeria");
+              }}
+              title="Cancelar edición y volver a la galería"
+              aria-label="Cancelar edición"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
+                padding: "5px 10px",
+                borderRadius: "7px",
+                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                background: "var(--cf-ffffff, #FFFFFF)",
+                color: "var(--ct-57524c, #57524C)",
+                fontSize: "0.74rem",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              <X size={13} />
+              <span>Cancelar</span>
+            </button>
+          </div>
+        )}
+
         <div
           style={{
             display: "grid",
@@ -1080,8 +1573,9 @@ export function ConsolaEntregaInmediata({
                 value={presetSeleccionado}
                 onChange={(e) => handleCambiarPreset(e.target.value)}
                 ordenarAlfabeticamente={false}
-                tituloModal="Producto"
-                aria-label="Seleccionar producto rápido"
+                placeholderBusqueda="Buscar producto del catálogo, tamaño o atajo..."
+                tituloModal="Copiar del catálogo o elegir atajo"
+                aria-label="Buscar o copiar producto del catálogo"
                 style={{
                   width: "100%",
                   minHeight: "38px",
@@ -1094,13 +1588,28 @@ export function ConsolaEntregaInmediata({
                   fontWeight: 600,
                 }}
               >
-                <option value="">Elegir arreglo rápido...</option>
-                {PRESETS_ENTREGA_INMEDIATA.map((preset) => (
-                  <option key={preset.clave} value={preset.clave}>
-                    {preset.etiqueta}
-                  </option>
-                ))}
-                <option value={CLAVE_PRESET_ENTREGA_OTROS}>Otros</option>
+                <option value="">
+                  {cargandoCatalogoBase
+                    ? "Cargando catálogo..."
+                    : "Buscar producto del catálogo o atajo..."}
+                </option>
+                {opcionesCopiaCatalogo.length > 0 && (
+                  <optgroup label="Catálogo existente (copia temporal)">
+                    {opcionesCopiaCatalogo.map((op) => (
+                      <option key={op.clave} value={op.clave}>
+                        {op.etiquetaSelector}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label="Atajos rápidos">
+                  {PRESETS_ENTREGA_INMEDIATA.map((preset) => (
+                    <option key={preset.clave} value={preset.clave}>
+                      {preset.etiqueta}
+                    </option>
+                  ))}
+                  <option value={CLAVE_PRESET_ENTREGA_OTROS}>Otros</option>
+                </optgroup>
               </SelectConBuscador>
 
               <input
@@ -1121,9 +1630,53 @@ export function ConsolaEntregaInmediata({
                   fontSize: "0.84rem",
                 }}
               />
+
+              {productoOrigenId && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "6px",
+                    padding: "4px 8px",
+                    borderRadius: "7px",
+                    background: "var(--cf-f2f6f3, #F2F6F3)",
+                    border: "1px solid var(--cb-ceddd3, #CEDDD3)",
+                    color: "var(--ct-2b4a36, #2B4A36)",
+                    fontSize: "0.7rem",
+                    fontWeight: 700,
+                  }}
+                >
+                  <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    Copia temporal de {productoOrigenEtiqueta || "catálogo"} · Independiente
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProductoOrigenId(null);
+                      setVarianteOrigenId(null);
+                      setProductoOrigenEtiqueta(null);
+                    }}
+                    title="Desvincular referencia del catálogo original"
+                    aria-label="Desvincular copia"
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      color: "var(--ct-2b4a36, #2B4A36)",
+                      cursor: "pointer",
+                      display: "inline-flex",
+                      padding: "2px",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
+          <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 72px", gap: "8px" }}>
             <div>
               <label
@@ -1227,6 +1780,186 @@ export function ConsolaEntregaInmediata({
                 }}
               />
             </div>
+          </div>
+          {((Number(precio) || 0) > 1 || (Number(precioComparacion) || 0) > 1) && (() => {
+            const pNum = Number(precio) || 0;
+            const aNum = Number(precioComparacion) || 0;
+            const pctDescuento =
+              aNum > pNum && pNum > 0 ? Math.round(((aNum - pNum) / aNum) * 100) : 0;
+            return (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "5px",
+                }}
+              >
+                <span style={{ fontSize: "0.7rem", fontWeight: 700, color: "var(--ct-847d74, #847D74)" }}>
+                  Rebaja rápida:
+                </span>
+                {(
+                  [
+                    { label: "-$5", tipo: "monto" as const, valor: 5 },
+                    { label: "-$10", tipo: "monto" as const, valor: 10 },
+                    { label: "-10%", tipo: "porcentaje" as const, valor: 10 },
+                    { label: "-20%", tipo: "porcentaje" as const, valor: 20 },
+                  ] as const
+                ).map((rb) => (
+                  <button
+                    key={rb.label}
+                    type="button"
+                    onClick={() => handleAplicarRebajaRapida(rb.tipo, rb.valor)}
+                    title={`Aplicar rebaja ${rb.label} conservando precio normal en Antes ($)`}
+                    aria-label={`Rebajar ${rb.label}`}
+                    style={{
+                      padding: "3px 8px",
+                      borderRadius: "7px",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      background: "var(--cf-f8f7f4, #F8F7F4)",
+                      color: "var(--ct-1f1c19, #1F1C19)",
+                      fontSize: "0.7rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                  >
+                    {rb.label}
+                  </button>
+                ))}
+                {pctDescuento > 0 && (
+                  <span
+                    style={{
+                      marginLeft: "auto",
+                      padding: "2px 7px",
+                      borderRadius: "999px",
+                      background: "#BE123C",
+                      color: "#FFFFFF",
+                      fontSize: "0.68rem",
+                      fontWeight: 800,
+                    }}
+                  >
+                    -{pctDescuento}% OFF
+                  </span>
+                )}
+              </div>
+            );
+          })()}
+          </div>
+        </div>
+
+        {/* Categoría copiada (opcional) y Características / ¿Qué incluye? */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+            gap: "10px",
+            alignItems: "start",
+          }}
+        >
+          <div>
+            <label
+              style={{
+                display: "block",
+                fontSize: "0.74rem",
+                fontWeight: 700,
+                color: "var(--ct-57524c, #57524C)",
+                marginBottom: "4px",
+              }}
+            >
+              Categoría adicional (opcional)
+            </label>
+            <SelectConBuscador
+              value={categoriaOrigenId || ""}
+              onChange={(e) => handleCambiarCategoriaOrigen(e.target.value)}
+              ordenarAlfabeticamente={false}
+              placeholderBusqueda="Buscar categoría..."
+              tituloModal="Categoría adicional"
+              aria-label="Categoría adicional"
+              style={{
+                width: "100%",
+                minHeight: "36px",
+                padding: "7px 10px",
+                borderRadius: "9px",
+                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                background: "var(--cf-ffffff, #FFFFFF)",
+                color: "var(--ct-1f1c19, #1F1C19)",
+                fontSize: "0.81rem",
+                fontWeight: 600,
+              }}
+            >
+              <option value="">Solo Entrega Inmediata</option>
+              {categoriasDisponiblesCopia.map((cat) => (
+                <option key={cat.ctg_id} value={cat.ctg_id}>
+                  {cat.ctg_nombre}
+                </option>
+              ))}
+            </SelectConBuscador>
+          </div>
+
+          <div>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "6px",
+                marginBottom: "4px",
+              }}
+            >
+              <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)" }}>
+                Características / ¿Qué incluye?
+              </span>
+              <button
+                type="button"
+                onClick={() => setMostrarCaracteristicas((prev) => !prev)}
+                title="Mostrar u ocultar características copiadas"
+                aria-label="Características"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  padding: "3px 8px",
+                  borderRadius: "7px",
+                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  background: "var(--cf-f8f7f4, #F8F7F4)",
+                  color: "var(--ct-1f1c19, #1F1C19)",
+                  fontSize: "0.72rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                <Tag size={12} color="#8F6A2E" />
+                <span>
+                  {(() => {
+                    const n = normalizarCaracteristicasEntregaInmediata(caracteristicasTexto).length;
+                    return n > 0 ? `Características (${n})` : "Agregar";
+                  })()}
+                </span>
+                {mostrarCaracteristicas ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+              </button>
+            </div>
+            {mostrarCaracteristicas && (
+              <textarea
+                value={caracteristicasTexto}
+                onChange={(e) => setCaracteristicasTexto(e.target.value)}
+                rows={4}
+                placeholder={"Una característica por línea...\nEj. Aprox. 60 rosas\nTrípode/Pedestal de madera"}
+                aria-label="Características del arreglo"
+                style={{
+                  width: "100%",
+                  padding: "8px 10px",
+                  borderRadius: "9px",
+                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  background: "var(--cf-ffffff, #FFFFFF)",
+                  color: "var(--ct-1f1c19, #1F1C19)",
+                  fontSize: "0.78rem",
+                  lineHeight: 1.4,
+                  resize: "vertical",
+                  boxSizing: "border-box",
+                }}
+              />
+            )}
           </div>
         </div>
 
@@ -1945,8 +2678,12 @@ export function ConsolaEntregaInmediata({
           <button
             type="submit"
             disabled={publicando || subiendoImagen || aplicandoIa}
-            title="Publicar arreglo disponible para entrega inmediata"
-            aria-label="Publicar Ahora"
+            title={
+              editandoProductoId
+                ? "Guardar cambios del arreglo de entrega inmediata"
+                : "Publicar arreglo disponible para entrega inmediata"
+            }
+            aria-label={editandoProductoId ? "Guardar Cambios" : "Publicar Ahora"}
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -1963,8 +2700,22 @@ export function ConsolaEntregaInmediata({
               cursor: publicando ? "wait" : "pointer",
             }}
           >
-            {publicando ? <Loader2 size={15} className="eco-spin" /> : <Plus size={15} />}
-            <span>{publicando ? "Publicando..." : "Publicar Ahora"}</span>
+            {publicando ? (
+              <Loader2 size={15} className="eco-spin" />
+            ) : editandoProductoId ? (
+              <Check size={15} />
+            ) : (
+              <Plus size={15} />
+            )}
+            <span>
+              {publicando
+                ? editandoProductoId
+                  ? "Guardando..."
+                  : "Publicando..."
+                : editandoProductoId
+                ? "Guardar Cambios"
+                : "Publicar Ahora"}
+            </span>
           </button>
         </div>
       </form>
@@ -2001,7 +2752,10 @@ export function ConsolaEntregaInmediata({
           </h3>
           <button
             type="button"
-            onClick={() => setVistaActiva("publicar")}
+            onClick={() => {
+              limpiarFormularioPublicacion();
+              setVistaActiva("publicar");
+            }}
             title="Publicar un nuevo arreglo para entrega inmediata"
             aria-label="Publicar Arreglo"
             style={{
@@ -2052,6 +2806,12 @@ export function ConsolaEntregaInmediata({
                 item.usos?.includes("condolencias") ||
                 inferirUsosEntregaInmediata(item.nombre).includes("condolencias");
 
+              const pctDescuentoCard =
+                item.precioComparacion && item.precioComparacion > item.precio && item.precio > 0
+                  ? Math.round(((item.precioComparacion - item.precio) / item.precioComparacion) * 100)
+                  : 0;
+              const beneficiosCard = Array.isArray(item.beneficios) ? item.beneficios : [];
+
               return (
                 <div
                   key={item.productoId}
@@ -2091,6 +2851,23 @@ export function ConsolaEntregaInmediata({
                         {item.tiempoEntregaTexto} · {item.stockDisponible}
                       </span>
                     </span>
+                    {pctDescuentoCard > 0 && (
+                      <span
+                        style={{
+                          position: "absolute",
+                          top: "8px",
+                          right: "8px",
+                          padding: "3px 8px",
+                          borderRadius: "999px",
+                          background: "#BE123C",
+                          color: "#FFFFFF",
+                          fontSize: "0.68rem",
+                          fontWeight: 800,
+                        }}
+                      >
+                        -{pctDescuentoCard}% OFF
+                      </span>
+                    )}
                   </div>
 
                   <div
@@ -2131,23 +2908,43 @@ export function ConsolaEntregaInmediata({
                       </div>
                     </div>
 
-                    {esCondolenciasItem && (
-                      <div>
-                        <span
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            padding: "2px 7px",
-                            borderRadius: "999px",
-                            background: "var(--cf-f4f2ee, #F4F2EE)",
-                            border: "1px solid var(--cb-ddd8ce, #DDD8CE)",
-                            color: "var(--ct-3a3530, #3A3530)",
-                            fontSize: "0.68rem",
-                            fontWeight: 700,
-                          }}
-                        >
-                          Condolencias / Duelo
-                        </span>
+                    {(item.categoriaOrigenNombre || esCondolenciasItem) && (
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "5px" }}>
+                        {item.categoriaOrigenNombre && (
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              padding: "2px 7px",
+                              borderRadius: "999px",
+                              background: "var(--cf-f2f6f3, #F2F6F3)",
+                              border: "1px solid var(--cb-ceddd3, #CEDDD3)",
+                              color: "var(--ct-2b4a36, #2B4A36)",
+                              fontSize: "0.68rem",
+                              fontWeight: 700,
+                            }}
+                          >
+                            {item.categoriaOrigenNombre}
+                          </span>
+                        )}
+                        {esCondolenciasItem &&
+                          !(item.categoriaOrigenNombre || "").toLowerCase().includes("condol") && (
+                            <span
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                padding: "2px 7px",
+                                borderRadius: "999px",
+                                background: "var(--cf-f4f2ee, #F4F2EE)",
+                                border: "1px solid var(--cb-ddd8ce, #DDD8CE)",
+                                color: "var(--ct-3a3530, #3A3530)",
+                                fontSize: "0.68rem",
+                                fontWeight: 700,
+                              }}
+                            >
+                              Condolencias / Duelo
+                            </span>
+                          )}
                       </div>
                     )}
 
@@ -2158,11 +2955,48 @@ export function ConsolaEntregaInmediata({
                           fontSize: "0.77rem",
                           color: "var(--ct-847d74, #847D74)",
                           lineHeight: 1.38,
-                          flex: 1,
+                          flex: beneficiosCard.length === 0 ? 1 : undefined,
                         }}
                       >
                         {item.descripcion}
                       </p>
+                    )}
+
+                    {beneficiosCard.length > 0 && (
+                      <div
+                        style={{
+                          background: "var(--cf-f8f7f4, #F8F7F4)",
+                          border: "1px solid var(--cb-eae6df, #EAE6DF)",
+                          borderRadius: "8px",
+                          padding: "6px 8px",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "3px",
+                          flex: 1,
+                        }}
+                      >
+                        {beneficiosCard.slice(0, 3).map((b, bIdx) => (
+                          <div
+                            key={bIdx}
+                            style={{
+                              fontSize: "0.7rem",
+                              color: "var(--ct-3a3530, #3A3530)",
+                              display: "flex",
+                              alignItems: "flex-start",
+                              gap: "4px",
+                              lineHeight: 1.3,
+                            }}
+                          >
+                            <CheckCircle2 size={10} color="#2F4737" style={{ flexShrink: 0, marginTop: "2px" }} />
+                            <span>{b}</span>
+                          </div>
+                        ))}
+                        {beneficiosCard.length > 3 && (
+                          <div style={{ fontSize: "0.67rem", fontWeight: 700, color: "var(--ct-847d74, #847D74)" }}>
+                            +{beneficiosCard.length - 3} características más
+                          </div>
+                        )}
+                      </div>
                     )}
 
                     <div
@@ -2176,7 +3010,34 @@ export function ConsolaEntregaInmediata({
                     >
                       <button
                         type="button"
+                        disabled={enProceso}
+                        onClick={() => handleIniciarEdicion(item)}
+                        className="btn-responsive-accion"
+                        title={`Editar "${item.nombre}", rebajar precio o ajustar detalles`}
+                        aria-label="Editar arreglo"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "4px",
+                          padding: "7px 9px",
+                          borderRadius: "8px",
+                          border: "1px solid var(--cb-221e1b, #221E1B)",
+                          background: "#221E1B",
+                          color: "#FFFFFF",
+                          fontSize: "0.75rem",
+                          fontWeight: 700,
+                          cursor: enProceso ? "wait" : "pointer",
+                        }}
+                      >
+                        <Pencil size={12} color="#E5D7BC" />
+                        <span className="btn-texto-responsive">Editar</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => handleCopiarEnlace(item)}
+                        className="btn-responsive-accion"
                         title="Copiar link del producto"
                         aria-label="Copiar link"
                         style={{
@@ -2196,7 +3057,7 @@ export function ConsolaEntregaInmediata({
                         }}
                       >
                         {copiado ? <Check size={13} /> : <Copy size={13} />}
-                        <span>{copiado ? "Copiado" : "Link"}</span>
+                        <span className="btn-texto-responsive">{copiado ? "Copiado" : "Link"}</span>
                       </button>
 
                       <a
@@ -2223,6 +3084,7 @@ export function ConsolaEntregaInmediata({
                         type="button"
                         disabled={enProceso}
                         onClick={() => void handleDarDeBaja(item, "VENDIDO_TIENDA")}
+                        className="btn-responsive-accion"
                         title="Marcar como vendido"
                         aria-label="Vendido"
                         style={{
@@ -2242,15 +3104,15 @@ export function ConsolaEntregaInmediata({
                         }}
                       >
                         <ShoppingBag size={13} />
-                        <span>Vendido</span>
+                        <span className="btn-texto-responsive">Vendido</span>
                       </button>
 
                       <button
                         type="button"
                         disabled={enProceso}
-                        onClick={() => void handleDarDeBaja(item, "DESCARTADO")}
-                        title="Retirar arreglo"
-                        aria-label="Retirar"
+                        onClick={() => handleEliminarDefinitivo(item)}
+                        title="Eliminar arreglo definitivamente"
+                        aria-label="Eliminar arreglo"
                         style={{
                           display: "inline-flex",
                           alignItems: "center",

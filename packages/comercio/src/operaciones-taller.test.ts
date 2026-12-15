@@ -14,6 +14,7 @@ import {
   agruparPendientesExequialesPorSala,
   COORDINADORES_IESS_DEFECTO,
   UBICACION_FIJA_EXEQUIALES,
+  calcularPrecioRebajadoEntregaInmediata,
   combinarUsosConInferidos,
   consolidarFotosInventario,
   construirIsoFechaEcuador,
@@ -39,7 +40,9 @@ import {
   formatearResumenInventarioTexto,
   generarCuadriculaMesCalendario,
   inferirClasificacionPedido,
+  inferirSugerenciasIaDesdeCatalogo,
   inferirUsosEntregaInmediata,
+  normalizarCaracteristicasEntregaInmediata,
   normalizarFranjaHorariaTienda,
   normalizarImagenesEvidenciaEntrega,
   obtenerFechaHoraLocalEcuadorInput,
@@ -910,5 +913,74 @@ describe("operaciones-taller y pdf-informe-iess", () => {
     const doc = await PDFDocument.load(bytes);
     // 40 fichas individuales + al menos 2 páginas de carátula resumen paginada (40 filas > 34 por hoja)
     expect(doc.getPageCount()).toBeGreaterThanOrEqual(42);
+  });
+
+  it("normaliza características, calcula rebajas de precio y sugiere soporte IA al copiar productos del catálogo", () => {
+    expect(
+      normalizarCaracteristicasEntregaInmediata(
+        "• Aprox. 60 rosas\n- Follaje natural de temporada\n• Follaje natural de temporada.\n✓ Trípode/Pedestal de madera"
+      )
+    ).toEqual([
+      "Aprox. 60 rosas",
+      "Follaje natural de temporada",
+      "Trípode/Pedestal de madera",
+    ]);
+
+    // Primera rebaja fija: conserva el precio anterior como Antes ($)
+    expect(
+      calcularPrecioRebajadoEntregaInmediata({
+        precioActual: 55,
+        precioAntes: null,
+        tipo: "monto",
+        valor: 10,
+      })
+    ).toEqual({ nuevoPrecio: 45, nuevoAntes: 55 });
+
+    // Rebaja acumulada fija: mantiene el Antes ($) original (55) y baja el precio actual (45 -> 40)
+    expect(
+      calcularPrecioRebajadoEntregaInmediata({
+        precioActual: 45,
+        precioAntes: 55,
+        tipo: "monto",
+        valor: 5,
+      })
+    ).toEqual({ nuevoPrecio: 40, nuevoAntes: 55 });
+
+    // Rebaja porcentual: aplica el porcentaje sobre Antes ($) (20% de $80 = $64) y respeta piso mínimo $1
+    expect(
+      calcularPrecioRebajadoEntregaInmediata({
+        precioActual: 70,
+        precioAntes: 80,
+        tipo: "porcentaje",
+        valor: 20,
+      })
+    ).toEqual({ nuevoPrecio: 64, nuevoAntes: 80 });
+    expect(
+      calcularPrecioRebajadoEntregaInmediata({
+        precioActual: 3,
+        precioAntes: 10,
+        tipo: "monto",
+        valor: 50,
+      })
+    ).toEqual({ nuevoPrecio: 1, nuevoAntes: 10 });
+
+    // Sugerencias IA desde catálogo
+    expect(
+      inferirSugerenciasIaDesdeCatalogo({
+        nombre: "Corona (L)",
+        categoriaNombre: "Condolencias & Funerarios",
+      })
+    ).toEqual({ tipoSoporteIa: "pedestal", coreanoIa: false });
+    expect(
+      inferirSugerenciasIaDesdeCatalogo({
+        nombre: "Bouquet Mediano",
+        categoriaNombre: "Estilo Coreano",
+      })
+    ).toEqual({ tipoSoporteIa: "mesa", coreanoIa: true });
+    expect(
+      inferirSugerenciasIaDesdeCatalogo({
+        nombre: "Abanico Condolencias XL",
+      })
+    ).toEqual({ tipoSoporteIa: "piso", coreanoIa: false });
   });
 });

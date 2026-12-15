@@ -16,6 +16,7 @@ import {
   normalizarConfigTvTaller,
   normalizarFranjaHorariaTienda,
   normalizarImagenesEvidenciaEntrega,
+  normalizarCaracteristicasEntregaInmediata,
   obtenerFechaHoraLocalEcuadorInput,
   obtenerFechaHoyEcuadorYmd,
   obtenerFechaYmdEcuador,
@@ -1206,7 +1207,7 @@ export async function listarEntregaInmediataAction(
 > {
   try {
     const neg = normalizarNegocio(negocio);
-    const { crearClienteServidor } = await import("@eco/supabase/servidor");
+    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
     const supabase = await crearClienteServidor();
 
     const { data, error } = await invocarRpcComercio(
@@ -1219,7 +1220,7 @@ export async function listarEntregaInmediataAction(
     );
 
     if (!error && data?.ok) {
-      const items = Array.isArray(data.items)
+      const itemsBase = Array.isArray(data.items)
         ? (data.items as ArregloEntregaInmediata[]).map((x) => ({
             ...x,
             precio: Number(x.precio) || 0,
@@ -1232,7 +1233,78 @@ export async function listarEntregaInmediataAction(
               : [],
           }))
         : [];
-      return { ok: true, items };
+
+      if (itemsBase.length > 0) {
+        const ids = itemsBase.map((it) => it.productoId).filter(Boolean);
+        let prodDetallesRows: any[] | null = null;
+        try {
+          const esquema = supabase.schema("comun_comercio") as any;
+          const { data: rowsAuth, error: errAuth } = await esquema
+            .from("com_producto")
+            .select("pro_id, pro_detalle_producto")
+            .in("pro_id", ids);
+          if (!errAuth && Array.isArray(rowsAuth) && rowsAuth.length > 0) {
+            prodDetallesRows = rowsAuth;
+          } else {
+            const adminDb: any = crearClienteAdmin();
+            if (adminDb) {
+              const { data: rowsAdm } = await adminDb
+                .schema("comun_comercio")
+                .from("com_producto")
+                .select("pro_id, pro_detalle_producto")
+                .in("pro_id", ids);
+              if (Array.isArray(rowsAdm)) {
+                prodDetallesRows = rowsAdm;
+              }
+            }
+          }
+        } catch {
+          // Hidratación opcional no bloqueante
+        }
+
+        if (prodDetallesRows && prodDetallesRows.length > 0) {
+          const mapaDetalles = new Map<string, Record<string, any>>();
+          for (const r of prodDetallesRows) {
+            if (r?.pro_id && r?.pro_detalle_producto && typeof r.pro_detalle_producto === "object") {
+              mapaDetalles.set(String(r.pro_id), r.pro_detalle_producto as Record<string, any>);
+            }
+          }
+
+          return {
+            ok: true,
+            items: itemsBase.map((item) => {
+              const det = mapaDetalles.get(item.productoId);
+              if (!det) return item;
+              const beneficios = normalizarCaracteristicasEntregaInmediata(
+                Array.isArray(det.beneficios) ? (det.beneficios as string[]) : []
+              );
+              const usosDet = Array.isArray(det.usos)
+                ? det.usos.map((u: unknown) => String(u || "").trim()).filter(Boolean)
+                : [];
+              const usosMerged = Array.from(new Set([...(item.usos ?? []), ...usosDet]));
+              return {
+                ...item,
+                beneficios: beneficios.length > 0 ? beneficios : undefined,
+                usos: usosMerged,
+                categoriaOrigenId:
+                  typeof det.categoria_origen_id === "string" ? det.categoria_origen_id : null,
+                categoriaOrigenSlug:
+                  typeof det.categoria_origen_slug === "string" ? det.categoria_origen_slug : null,
+                categoriaOrigenNombre:
+                  typeof det.categoria_origen_nombre === "string"
+                    ? det.categoria_origen_nombre
+                    : null,
+                productoOrigenId:
+                  typeof det.producto_origen_id === "string" ? det.producto_origen_id : null,
+                varianteOrigenId:
+                  typeof det.variante_origen_id === "string" ? det.variante_origen_id : null,
+              };
+            }),
+          };
+        }
+      }
+
+      return { ok: true, items: itemsBase };
     }
 
     if (error && !esErrorMigracionPendiente(error.message)) {
@@ -1259,6 +1331,14 @@ export async function publicarEntregaInmediataAction(entrada: {
   precioComparacion?: number | null;
   descripcion?: string;
   productoId?: string | null;
+  categoriaOrigenId?: string | null;
+  categoriaOrigenSlug?: string | null;
+  categoriaOrigenNombre?: string | null;
+  productoOrigenId?: string | null;
+  varianteOrigenId?: string | null;
+  beneficios?: string[] | null;
+  usos?: string[] | null;
+  etiquetas?: string[] | null;
 }): Promise<
   | {
       ok: true;
@@ -1272,7 +1352,7 @@ export async function publicarEntregaInmediataAction(entrada: {
 > {
   try {
     const neg = normalizarNegocio(entrada.negocio);
-    const { crearClienteServidor } = await import("@eco/supabase/servidor");
+    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
     const supabase = await crearClienteServidor();
     const esquema = supabase.schema("comun_comercio") as any;
 
@@ -1314,50 +1394,217 @@ export async function publicarEntregaInmediataAction(entrada: {
     const faltanUsosInferidos = usosInferidos.some(
       (u) => !usosConfirmados.map((x) => x.toLowerCase()).includes(u.toLowerCase())
     );
+    const tieneMetadatosExtendidos =
+      entrada.categoriaOrigenId !== undefined ||
+      entrada.categoriaOrigenSlug !== undefined ||
+      entrada.categoriaOrigenNombre !== undefined ||
+      entrada.productoOrigenId !== undefined ||
+      entrada.varianteOrigenId !== undefined ||
+      entrada.beneficios !== undefined ||
+      entrada.usos !== undefined ||
+      entrada.etiquetas !== undefined;
 
-    // Respaldo resiliente: si el RPC remoto aún no tiene aplicada la migración 20261121000001,
-    // persistir los usos inferidos (ej. "condolencias") directamente en com_producto.
-    if (faltanUsosInferidos) {
-      const { data: prodRow, error: errRead } = await esquema
+    let catSlugRevalidar: string | null = null;
+
+    if (faltanUsosInferidos || tieneMetadatosExtendidos) {
+      let dbEscritura: any = esquema;
+      let { data: prodRow, error: errRead } = await dbEscritura
         .from("com_producto")
-        .select("pro_detalle_producto")
+        .select("pro_categoria_principal_id, pro_detalle_producto")
         .eq("pro_id", productoId)
         .maybeSingle();
 
       if (errRead || !prodRow) {
-        advertenciaUso = `Arreglo publicado, pero no se pudo asignar el uso Condolencias / Duelo (${errRead?.message || "permisos insuficientes en tabla"}). Ejecuta la migración 20261121000001_entrega_inmediata_usos_condolencias.sql.`;
+        const adminDb: any = crearClienteAdmin();
+        if (adminDb) {
+          dbEscritura = adminDb.schema("comun_comercio");
+          const resAdm = await dbEscritura
+            .from("com_producto")
+            .select("pro_categoria_principal_id, pro_detalle_producto")
+            .eq("pro_id", productoId)
+            .maybeSingle();
+          prodRow = resAdm.data;
+          errRead = resAdm.error;
+        }
+      }
+
+      if (errRead || !prodRow) {
+        if (faltanUsosInferidos) {
+          advertenciaUso = `Arreglo publicado, pero no se pudo asignar el uso Condolencias / Duelo (${errRead?.message || "permisos insuficientes en tabla"}). Ejecuta la migración 20261121000001_entrega_inmediata_usos_condolencias.sql.`;
+        }
       } else {
         const detActual =
           prodRow.pro_detalle_producto && typeof prodRow.pro_detalle_producto === "object"
             ? (prodRow.pro_detalle_producto as Record<string, unknown>)
             : {};
-        const usosExistentes = Array.isArray(detActual.usos)
-          ? detActual.usos.map((u) => String(u))
-          : [];
-        const usosCombinados = combinarUsosConInferidos(usosExistentes, entrada.nombre);
 
-        const { data: updRow, error: errUpd } = await esquema
+        const prevCatOrigenId =
+          typeof detActual.categoria_origen_id === "string"
+            ? detActual.categoria_origen_id
+            : null;
+        const catIdFinal =
+          entrada.categoriaOrigenId !== undefined
+            ? entrada.categoriaOrigenId?.trim() || null
+            : prevCatOrigenId;
+        const catSlugFinal =
+          entrada.categoriaOrigenSlug !== undefined
+            ? entrada.categoriaOrigenSlug?.trim() || null
+            : typeof detActual.categoria_origen_slug === "string"
+            ? detActual.categoria_origen_slug
+            : null;
+        const catNombreFinal =
+          entrada.categoriaOrigenNombre !== undefined
+            ? entrada.categoriaOrigenNombre?.trim() || null
+            : typeof detActual.categoria_origen_nombre === "string"
+            ? detActual.categoria_origen_nombre
+            : null;
+
+        catSlugRevalidar = catSlugFinal;
+
+        const usosBase =
+          entrada.usos !== undefined
+            ? Array.isArray(entrada.usos)
+              ? entrada.usos.map((u) => String(u || "").trim()).filter(Boolean)
+              : []
+            : Array.isArray(detActual.usos)
+            ? detActual.usos.map((u) => String(u || "").trim()).filter(Boolean)
+            : [];
+
+        const textoCategoriaCondol = `${catSlugFinal || ""} ${catNombreFinal || ""}`.toLowerCase();
+        const usosConCat = textoCategoriaCondol.includes("condol")
+          ? [...usosBase, "condolencias"]
+          : usosBase;
+        const usosCombinados = combinarUsosConInferidos(usosConCat, entrada.nombre);
+
+        const beneficiosFinal =
+          entrada.beneficios !== undefined
+            ? normalizarCaracteristicasEntregaInmediata(entrada.beneficios ?? [])
+            : Array.isArray(detActual.beneficios)
+            ? (detActual.beneficios as unknown[])
+                .map((b) => String(b || "").trim())
+                .filter(Boolean)
+            : [];
+
+        const etiquetasFinal =
+          Array.isArray(entrada.etiquetas) && entrada.etiquetas.length > 0
+            ? entrada.etiquetas.map((et) => String(et || "").trim()).filter(Boolean)
+            : Array.isArray(detActual.etiquetas)
+            ? (detActual.etiquetas as unknown[])
+                .map((et) => String(et || "").trim())
+                .filter(Boolean)
+            : undefined;
+
+        const personalizacionPrevia =
+          detActual.personalizacion_floral && typeof detActual.personalizacion_floral === "object"
+            ? (detActual.personalizacion_floral as Record<string, unknown>)
+            : {};
+
+        const detActualizado: Record<string, unknown> = {
+          ...detActual,
+          usos: usosCombinados,
+          beneficios: beneficiosFinal,
+          categoria_origen_id: catIdFinal,
+          categoria_origen_slug: catSlugFinal,
+          categoria_origen_nombre: catNombreFinal,
+          categorias_secundarias: catSlugFinal ? [catSlugFinal] : [],
+          producto_origen_id:
+            entrada.productoOrigenId !== undefined
+              ? entrada.productoOrigenId?.trim() || null
+              : detActual.producto_origen_id ?? null,
+          variante_origen_id:
+            entrada.varianteOrigenId !== undefined
+              ? entrada.varianteOrigenId?.trim() || null
+              : detActual.variante_origen_id ?? null,
+          personalizacion_floral: {
+            ...personalizacionPrevia,
+            habilitada: false,
+          },
+          ...(etiquetasFinal && etiquetasFinal.length > 0 ? { etiquetas: etiquetasFinal } : {}),
+        };
+
+        let { data: updRow, error: errUpd } = await dbEscritura
           .from("com_producto")
           .update({
-            pro_detalle_producto: {
-              ...detActual,
-              usos: usosCombinados,
-            },
+            pro_detalle_producto: detActualizado,
             pro_actualizado_en: new Date().toISOString(),
           })
           .eq("pro_id", productoId)
           .select("pro_id")
           .maybeSingle();
 
+        if ((errUpd || !updRow) && dbEscritura === esquema) {
+          const adminDb: any = crearClienteAdmin();
+          if (adminDb) {
+            dbEscritura = adminDb.schema("comun_comercio");
+            const resAdmUpd = await dbEscritura
+              .from("com_producto")
+              .update({
+                pro_detalle_producto: detActualizado,
+                pro_actualizado_en: new Date().toISOString(),
+              })
+              .eq("pro_id", productoId)
+              .select("pro_id")
+              .maybeSingle();
+            updRow = resAdmUpd.data;
+            errUpd = resAdmUpd.error;
+          }
+        }
+
         if (errUpd || !updRow) {
-          advertenciaUso = `Arreglo publicado, pero no se pudo asignar el uso Condolencias / Duelo (${errUpd?.message || "sin permisos de escritura directa"}). Ejecuta la migración 20261121000001_entrega_inmediata_usos_condolencias.sql.`;
+          if (faltanUsosInferidos) {
+            advertenciaUso = `Arreglo publicado, pero no se pudo asignar el uso Condolencias / Duelo (${errUpd?.message || "sin permisos de escritura directa"}). Ejecuta la migración 20261121000001_entrega_inmediata_usos_condolencias.sql.`;
+          }
         } else {
           usosConfirmados = usosCombinados;
+        }
+
+        // Sincronizar categoría secundaria (N:M) sin afectar la categoría principal de Entrega Inmediata
+        const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        const catPrincipalId =
+          typeof prodRow.pro_categoria_principal_id === "string"
+            ? prodRow.pro_categoria_principal_id
+            : null;
+        try {
+          if (
+            prevCatOrigenId &&
+            prevCatOrigenId !== catIdFinal &&
+            prevCatOrigenId !== catPrincipalId &&
+            uuidRegex.test(prevCatOrigenId)
+          ) {
+            await dbEscritura
+              .from("com_producto_categoria")
+              .delete()
+              .eq("pct_producto_id", productoId)
+              .eq("pct_categoria_id", prevCatOrigenId);
+          }
+
+          if (catIdFinal && catIdFinal !== catPrincipalId && uuidRegex.test(catIdFinal)) {
+            await dbEscritura
+              .from("com_producto_categoria")
+              .upsert(
+                {
+                  pct_negocio: neg,
+                  pct_producto_id: productoId,
+                  pct_categoria_id: catIdFinal,
+                  pct_es_principal: false,
+                },
+                { onConflict: "pct_producto_id,pct_categoria_id", ignoreDuplicates: true }
+              );
+          }
+        } catch {
+          // Sincronización N:M complementaria no bloqueante
         }
       }
     }
 
     revalidarRutasTienda(neg);
+    if (catSlugRevalidar) {
+      try {
+        revalidatePath(`/categoria/${catSlugRevalidar}`);
+      } catch {
+        // Ignorar fuera de request Next.js
+      }
+    }
     return {
       ok: true,
       productoId,

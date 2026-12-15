@@ -517,6 +517,12 @@ export interface ArregloEntregaInmediata {
   motivoBaja?: string | null;
   ordenVentaCodigo?: string | null;
   usos?: string[];
+  beneficios?: string[];
+  categoriaOrigenId?: string | null;
+  categoriaOrigenSlug?: string | null;
+  categoriaOrigenNombre?: string | null;
+  productoOrigenId?: string | null;
+  varianteOrigenId?: string | null;
   creadoEn: string;
   actualizadoEn?: string;
 }
@@ -609,6 +615,94 @@ export function resolverPresetEntregaInmediataPorNombre(nombre?: string | null):
     (p) => p.nombre.toLowerCase() === limpio
   );
   return coincidencia ? coincidencia.clave : CLAVE_PRESET_ENTREGA_OTROS;
+}
+
+/**
+ * Normaliza una lista o texto multilínea de características de entrega inmediata,
+ * quitando viñetas iniciales y deduplicando entradas repetidas.
+ */
+export function normalizarCaracteristicasEntregaInmediata(
+  entrada?: string | readonly string[] | null
+): string[] {
+  if (!entrada) return [];
+  const crudas = Array.isArray(entrada)
+    ? entrada
+    : typeof entrada === "string"
+    ? entrada.split(/\r?\n/)
+    : [];
+  const resultado: string[] = [];
+  const vistos = new Set<string>();
+  for (const item of crudas) {
+    const limpio = String(item || "")
+      .replace(/^[•\-*✓✔\s]+/, "")
+      .trim();
+    if (!limpio) continue;
+    const clave = limpio.toLowerCase().replace(/[.]+$/, "").trim();
+    if (!clave || vistos.has(clave)) continue;
+    vistos.add(clave);
+    resultado.push(limpio);
+  }
+  return resultado;
+}
+
+/**
+ * Calcula un precio rebajado por monto fijo o porcentaje conservando el precio normal
+ * en `nuevoAntes` cuando resulta mayor al nuevo precio final (mínimo $1.00).
+ */
+export function calcularPrecioRebajadoEntregaInmediata(params: {
+  precioActual?: number | null;
+  precioAntes?: number | null;
+  tipo: "monto" | "porcentaje";
+  valor: number;
+}): { nuevoPrecio: number; nuevoAntes: number | null } {
+  const actual = Number(params.precioActual);
+  const antes = Number(params.precioAntes);
+  const refActual = Number.isFinite(actual) && actual > 0 ? actual : Number.isFinite(antes) && antes > 0 ? antes : 0;
+  const refAntes = Number.isFinite(antes) && antes > 0 ? antes : refActual;
+  if (refActual <= 0) {
+    return { nuevoPrecio: 0, nuevoAntes: null };
+  }
+
+  const valorSeguro = Math.max(0, Number(params.valor) || 0);
+  let raw = refActual;
+  if (params.tipo === "monto") {
+    raw = refActual - valorSeguro;
+  } else {
+    const pct = Math.min(95, valorSeguro);
+    const basePct = refAntes > 0 ? refAntes : refActual;
+    raw = basePct * (1 - pct / 100);
+  }
+
+  const nuevoPrecio = Math.max(1, Math.round(raw * 100) / 100);
+  const antesFinal = refAntes > nuevoPrecio ? Math.round(refAntes * 100) / 100 : null;
+  return { nuevoPrecio, nuevoAntes: antesFinal };
+}
+
+/**
+ * Sugiere la configuración de Estudio IA (soporte y papel coreano) a partir
+ * del nombre y categoría de un producto copiado del catálogo.
+ */
+export function inferirSugerenciasIaDesdeCatalogo(params: {
+  nombre?: string | null;
+  categoriaNombre?: string | null;
+  categoriaSlug?: string | null;
+}): { tipoSoporteIa: "mesa" | "piso" | "pedestal"; coreanoIa: boolean } {
+  const texto = [params.nombre, params.categoriaNombre, params.categoriaSlug]
+    .filter(Boolean)
+    .join(" ")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+  let tipoSoporteIa: "mesa" | "piso" | "pedestal" = "mesa";
+  if (/(pedestal|tripode|corona)/.test(texto)) {
+    tipoSoporteIa = "pedestal";
+  } else if (texto.includes("abanico")) {
+    tipoSoporteIa = "piso";
+  }
+
+  const coreanoIa = texto.includes("coreano");
+  return { tipoSoporteIa, coreanoIa };
 }
 
 // =============================================================================
