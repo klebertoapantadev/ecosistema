@@ -20,6 +20,7 @@ import {
   obtenerColoresRosasConInventario,
   obtenerEstadoGirasolesInventario,
   obtenerModosFlorDisponibles,
+  obtenerMaxColoresRosasParaModo,
   obtenerOpcionesColorEnvoltorio,
   resolverPersonalizacionFloralEfectiva,
   resumirConfiguracionPersonalizacionAdmin,
@@ -611,18 +612,21 @@ describe("personalizacionFloral", () => {
     });
     expect(valGerb.ok).toBe(true);
 
-    // 3) Receta con rosas (50 rosas, 2 colores) + girasoles (18) -> exige seleccionar 1..2 colores de rosas
+    // 3) Receta con rosas (50 rosas, 3 colores) + girasoles (18) -> girasoles ocupan 1 tono, permite 1..2 colores de rosas (o Solo Girasoles)
     const cfgRosasYGirasoles = normalizarConfiguracionPersonalizacionFloral({
       habilitada: true,
       tipoEnvoltorio: "papel_envoltorio",
       composicionReceta: [
-        { clave: "rosas", nombre: "Rosas", cantidad: 50, aproximado: true, maxColores: 2 },
+        { clave: "rosas", nombre: "Rosas", cantidad: 50, aproximado: true, maxColores: 3 },
         { clave: "girasoles", nombre: "Girasoles", cantidad: 18, aproximado: true },
       ],
     });
-    expect(cfgRosasYGirasoles.maxColoresRosas).toBe(2);
+    expect(cfgRosasYGirasoles.maxColoresRosas).toBe(3);
+    expect(obtenerMaxColoresRosasParaModo(cfgRosasYGirasoles, "girasoles_y_rosas")).toBe(2);
+    expect(obtenerMaxColoresRosasParaModo(cfgRosasYGirasoles, "solo_girasoles")).toBe(0);
     const modosCombo = obtenerModosFlorDisponibles(cfgRosasYGirasoles);
     expect(modosCombo[0]?.id).toBe("girasoles_y_rosas");
+    expect(modosCombo.some((m) => m.id === "solo_girasoles")).toBe(true);
     expect(modoRequiereColoresRosas("girasoles_y_rosas", cfgRosasYGirasoles)).toBe(true);
 
     const sinColorRosas = validarSeleccionPersonalizacionFloral(cfgRosasYGirasoles, {
@@ -640,6 +644,14 @@ describe("personalizacionFloral", () => {
       colorBasePapel: "claros",
     });
     expect(conDosColores.ok).toBe(true);
+
+    const conTresColoresYGirasoles = validarSeleccionPersonalizacionFloral(cfgRosasYGirasoles, {
+      modoFlores: "girasoles_y_rosas",
+      coloresRosas: ["Rojo", "Amarillo", "Rosado"],
+      cantidadOrquideas: 0,
+      colorBasePapel: "claros",
+    });
+    expect(conTresColoresYGirasoles.ok).toBe(false);
 
     // 4) Herencia Master vs Override en Variante: Master tiene rosas, Variante solo girasoles -> Variante NO pide color de rosas
     const varEfectiva = resolverPersonalizacionFloralEfectiva({
@@ -834,7 +846,9 @@ describe("personalizacionFloral", () => {
     const cfgCondolencias = normalizarConfiguracionPersonalizacionFloral(
       {
         habilitada: true,
-        tipoEnvoltorio: "no_aplica",
+        tipoEnvoltorio: "tripode_pedestal_madera",
+        incluyeCintaDedicatoria: true,
+        incluyeCintaCondolencias: true,
         composicionReceta: [{ clave: "rosas", nombre: "Rosas", cantidad: 36, aproximado: true }],
       },
       { esCondolenciasPorDefecto: true }
@@ -842,8 +856,46 @@ describe("personalizacionFloral", () => {
     expect(cfgCondolencias.incluyeTarjetaCondolencias).toBe(true);
     expect(cfgCondolencias.incluyeTarjetaImpresa).toBe(false);
     expect(cfgCondolencias.incluyeTarjetaDigital).toBe(false);
+    // Cinta Dedicatoria y Cinta Condolencias son mutuamente excluyentes
+    expect(cfgCondolencias.incluyeCintaCondolencias).toBe(true);
+    expect(cfgCondolencias.incluyeCintaDedicatoria).toBe(false);
+    // Trípode/Pedestal de madera no requiere seleccionar color de base
+    expect(cfgCondolencias.tipoEnvoltorio).toBe("tripode_pedestal_madera");
+    expect(cfgCondolencias.mostrarColorBase).toBe(false);
     expect(formatearComposicionCompletaCliente(cfgCondolencias)).toBe(
-      "Aprox. 36 rosas, follaje natural de temporada, tarjeta de condolencias"
+      'Aprox. 36 rosas, follaje natural de temporada, Trípode/Pedestal de madera, Incluye tarjeta "Nota de Pesar" personalizada., cinta de condolencias'
     );
+    const carCondol = obtenerCaracteristicasComposicionCliente(cfgCondolencias);
+    expect(carCondol).toContain("Trípode/Pedestal de madera");
+    expect(carCondol).toContain('Incluye tarjeta "Nota de Pesar" personalizada.');
+    expect(carCondol).toContain("Cinta de condolencias");
+    expect(
+      combinarCaracteristicasConBeneficios(carCondol, [
+        'Incluye tarjeta "Nota de Pesar" personalizada.',
+        "Cinta fúnebre.",
+        "Trípode/Pedestal de madera.",
+      ])
+    ).toEqual([...carCondol, "Trípode/Pedestal de madera."].filter((v, i, arr) => arr.findIndex((x) => x.toLowerCase().replace(/[.]+$/, "") === v.toLowerCase().replace(/[.]+$/, "")) === i));
+
+    const sinMensajeCintaCond = validarSeleccionPersonalizacionFloral(cfgCondolencias, {
+      modoFlores: "solo_rosas",
+      coloresRosas: ["Blanco / Crema"],
+      cantidadOrquideas: 0,
+      colorBasePapel: null,
+    });
+    expect(sinMensajeCintaCond.ok).toBe(false);
+
+    const conMensajeCintaCond = validarSeleccionPersonalizacionFloral(cfgCondolencias, {
+      modoFlores: "solo_rosas",
+      coloresRosas: ["Blanco / Crema"],
+      cantidadOrquideas: 0,
+      colorBasePapel: null,
+      mensajeCinta: "DESCANSA EN PAZ",
+      esCintaPersonalizada: false,
+    });
+    expect(conMensajeCintaCond.ok).toBe(true);
+    if (conMensajeCintaCond.ok) {
+      expect(conMensajeCintaCond.seleccionFinal.resumenTexto).toContain('Cinta: "DESCANSA EN PAZ"');
+    }
   });
 });

@@ -36,7 +36,12 @@ export type ColorBaseId = "blanco" | "negro" | "rosado";
 export type OpcionBaseCristalId = "florero_grande_cristal" | "base_tipo_pecera";
 export type ColorBasePapelId = ColorPapelId | ColorBaseId | OpcionBaseCristalId;
 
-export type TipoEnvoltorioFloral = "base" | "base_cristal" | "papel_envoltorio" | "no_aplica";
+export type TipoEnvoltorioFloral =
+  | "base"
+  | "base_cristal"
+  | "papel_envoltorio"
+  | "tripode_pedestal_madera"
+  | "no_aplica";
 export type TipoEnvoltorioSeleccionado = "base" | "base_cristal" | "papel_envoltorio";
 
 export type TipoTarjetaDisponible = "impresa" | "digital" | "condolencias";
@@ -65,6 +70,11 @@ export const OPCIONES_TIPO_ENVOLTORIO_FLORAL: readonly OpcionTipoEnvoltorioFlora
     descripcion: "Para Florero / Estilo Coreano: papel en Colores Claros, Oscuros o Tonos Pastel",
   },
   {
+    id: "tripode_pedestal_madera",
+    etiqueta: "Trípode/Pedestal de madera",
+    descripcion: "Pedestal o trípode de madera para arreglos de condolencias (no requiere elegir color)",
+  },
+  {
     id: "no_aplica",
     etiqueta: "No aplica",
     descripcion: "No muestra la selección de color de base ni papel al cliente",
@@ -75,6 +85,7 @@ export function obtenerEtiquetaTipoEnvoltorio(tipo?: TipoEnvoltorioFloral | null
   if (tipo === "base") return "Base";
   if (tipo === "base_cristal") return "Base de cristal";
   if (tipo === "papel_envoltorio") return "Papel";
+  if (tipo === "tripode_pedestal_madera") return "Trípode/Pedestal de madera";
   if (tipo === "no_aplica") return "No aplica";
   return "Base / Papel";
 }
@@ -103,6 +114,9 @@ export function inferirTipoEnvoltorioPorNombre(
   }
   if (/(box-florales|\bbox(?:es)?\b)/.test(unido)) {
     return "base";
+  }
+  if (/(pedestal|tripode)/.test(unido)) {
+    return "tripode_pedestal_madera";
   }
   return "no_aplica";
 }
@@ -474,8 +488,10 @@ export interface ConfiguracionPersonalizacionFloral {
   extrasModo?: ModoExtrasProducto;
   /** Lista de IDs o slugs de extras habilitados cuando `extrasModo === "seleccionados"`. */
   extrasDisponiblesIds?: string[];
-  /** Indica si incluye cinta dedicatoria en la composición mostrada al cliente (por defecto false). */
+  /** Indica si incluye cinta dedicatoria en la composición mostrada al cliente (por defecto false). Mutuamente excluyente con `incluyeCintaCondolencias`. */
   incluyeCintaDedicatoria?: boolean;
+  /** Indica si incluye cinta de condolencias en la composición mostrada al cliente (por defecto false). Mutuamente excluyente con `incluyeCintaDedicatoria`. */
+  incluyeCintaCondolencias?: boolean;
 }
 
 export interface SeleccionPersonalizacionFloral {
@@ -529,7 +545,8 @@ export function crearConfiguracionPersonalizacionFloralPorDefecto(
     permiteGirasolesYRosas: false,
     orquideasMin: 0,
     orquideasMax: 0,
-    mostrarColorBase: tipoEnvoltorio !== "no_aplica",
+    mostrarColorBase:
+      tipoEnvoltorio !== "no_aplica" && tipoEnvoltorio !== "tripode_pedestal_madera",
     tipoEnvoltorio,
     coloresBaseDisponibles: obtenerColoresPorDefectoEnvoltorio(tipoEnvoltorio),
     permitirIndicacionesAdicionales: true,
@@ -541,6 +558,7 @@ export function crearConfiguracionPersonalizacionFloralPorDefecto(
     extrasModo: "automatico",
     extrasDisponiblesIds: [],
     incluyeCintaDedicatoria: false,
+    incluyeCintaCondolencias: false,
   };
 }
 
@@ -578,7 +596,13 @@ function normalizarColorParaTipoEnvoltorio(
 }
 
 function esTipoEnvoltorioValido(v: unknown): v is TipoEnvoltorioFloral {
-  return v === "base" || v === "base_cristal" || v === "papel_envoltorio" || v === "no_aplica";
+  return (
+    v === "base" ||
+    v === "base_cristal" ||
+    v === "papel_envoltorio" ||
+    v === "tripode_pedestal_madera" ||
+    v === "no_aplica"
+  );
 }
 
 function normalizarEnteroRango(valor: unknown, defecto: number, min: number, max: number): number {
@@ -658,12 +682,12 @@ export function normalizarConfiguracionPersonalizacionFloral(
   }
 
   const mostrarColorBase =
-    tipoEnvoltorio === "no_aplica"
+    tipoEnvoltorio === "no_aplica" || tipoEnvoltorio === "tripode_pedestal_madera"
       ? false
       : typeof mostrarColorBaseRaw === "boolean"
         ? mostrarColorBaseRaw
         : true;
-  if (!mostrarColorBase) {
+  if (!mostrarColorBase && tipoEnvoltorio !== "tripode_pedestal_madera") {
     tipoEnvoltorio = "no_aplica";
   }
 
@@ -678,7 +702,7 @@ export function normalizarConfiguracionPersonalizacionFloral(
     )
   );
   const coloresBaseDisponibles: ColorBasePapelId[] =
-    tipoEnvoltorio === "no_aplica"
+    tipoEnvoltorio === "no_aplica" || tipoEnvoltorio === "tripode_pedestal_madera"
       ? []
       : baseFiltrados.length > 0
         ? baseFiltrados
@@ -739,7 +763,17 @@ export function normalizarConfiguracionPersonalizacionFloral(
   );
 
   const incluyeCintaRaw = r.incluyeCintaDedicatoria ?? r.incluye_cinta_dedicatoria;
-  const incluyeCintaDedicatoria = typeof incluyeCintaRaw === "boolean" ? incluyeCintaRaw : false;
+  const incluyeCintaCondRaw = r.incluyeCintaCondolencias ?? r.incluye_cinta_condolencias;
+  let incluyeCintaDedicatoria = typeof incluyeCintaRaw === "boolean" ? incluyeCintaRaw : false;
+  let incluyeCintaCondolencias =
+    typeof incluyeCintaCondRaw === "boolean" ? incluyeCintaCondRaw : false;
+  if (incluyeCintaDedicatoria && incluyeCintaCondolencias) {
+    if (incluyeTarjetaCondolencias) {
+      incluyeCintaDedicatoria = false;
+    } else {
+      incluyeCintaCondolencias = false;
+    }
+  }
   const resumenReceta = obtenerResumenFloresReceta(composicionReceta);
 
   // Regla de negocio: si el producto/variante tiene receta configurada, la receta gobierna
@@ -805,6 +839,7 @@ export function normalizarConfiguracionPersonalizacionFloral(
     extrasModo,
     extrasDisponiblesIds,
     incluyeCintaDedicatoria,
+    incluyeCintaCondolencias,
   };
 }
 
@@ -846,14 +881,16 @@ export function obtenerModosFlorDisponibles(
   }
 
   // Si la receta incluye girasoles Y rosas, priorizar Girasoles y Rosas como opción inicial
+  // e incluir siempre Solo Girasoles además de Solo Rosas si aplica.
   if (resumenReceta.tieneReceta && resumenReceta.incluyeRosas && resumenReceta.incluyeGirasoles) {
+    const maxCombo = obtenerMaxColoresRosasParaModo(config, "girasoles_y_rosas");
     modos.push({
       id: "girasoles_y_rosas",
       etiqueta: "Girasoles y Rosas",
       descripcion:
-        config.maxColoresRosas <= 1
+        maxCombo <= 1
           ? "Combina girasoles + 1 color de rosas"
-          : `Combina girasoles + hasta ${config.maxColoresRosas} colores de rosas`,
+          : `Combina girasoles + 1 a ${maxCombo} colores de rosas`,
     });
     if (config.permiteSoloRosas) {
       modos.push({
@@ -865,13 +902,11 @@ export function obtenerModosFlorDisponibles(
             : `Hasta ${config.maxColoresRosas} colores de rosas`,
       });
     }
-    if (config.permiteSoloGirasoles) {
-      modos.push({
-        id: "solo_girasoles",
-        etiqueta: "Solo Girasoles",
-        descripcion: "Elaborado con girasoles frescos",
-      });
-    }
+    modos.push({
+      id: "solo_girasoles",
+      etiqueta: "Solo Girasoles",
+      descripcion: "Elaborado con girasoles frescos",
+    });
     return modos;
   }
 
@@ -885,7 +920,7 @@ export function obtenerModosFlorDisponibles(
           : `Hasta ${config.maxColoresRosas} colores de rosas`,
     });
   }
-  if (config.permiteSoloGirasoles) {
+  if (config.permiteSoloGirasoles || config.permiteGirasolesYRosas) {
     modos.push({
       id: "solo_girasoles",
       etiqueta: "Solo Girasoles",
@@ -893,13 +928,14 @@ export function obtenerModosFlorDisponibles(
     });
   }
   if (config.permiteGirasolesYRosas) {
+    const maxCombo = obtenerMaxColoresRosasParaModo(config, "girasoles_y_rosas");
     modos.push({
       id: "girasoles_y_rosas",
       etiqueta: "Girasoles y Rosas",
       descripcion:
-        config.maxColoresRosas <= 1
+        maxCombo <= 1
           ? "Combina girasoles + 1 color de rosas"
-          : `Combina girasoles + hasta ${config.maxColoresRosas} colores de rosas`,
+          : `Combina girasoles + 1 a ${maxCombo} colores de rosas`,
     });
   }
   if (modos.length === 0 && config.orquideasMax > 0) {
@@ -929,6 +965,23 @@ export function modoRequiereColoresRosas(
   }
   if (config.maxColoresRosas <= 0) return false;
   return modo === "solo_rosas" || modo === "girasoles_y_rosas";
+}
+
+/**
+ * Devuelve cuántos colores de rosas puede elegir el cliente según la modalidad elegida.
+ * Cuando combina `girasoles_y_rosas` y el límite configurado `maxColoresRosas > 1` (ej. 3 tonos),
+ * los Girasoles ocupan 1 tono y el cliente elige entre 1 y `N - 1` colores de rosas (ej. 1 o 2).
+ */
+export function obtenerMaxColoresRosasParaModo(
+  config: ConfiguracionPersonalizacionFloral,
+  modo: ModoFlorPersonalizacion
+): number {
+  if (!modoRequiereColoresRosas(modo, config)) return 0;
+  const base = Math.max(0, Math.round(Number(config.maxColoresRosas || 0)));
+  if (modo === "girasoles_y_rosas" && base > 1) {
+    return base - 1;
+  }
+  return base;
 }
 
 export function obtenerColoresRosasHabilitados(
@@ -1463,12 +1516,17 @@ export function validarSeleccionPersonalizacionFloral(
     .replace(/\s+/g, " ");
   const esCintaPersonalizada = Boolean(seleccion.esCintaPersonalizada);
 
-  if (config.incluyeCintaDedicatoria === true) {
+  const requiereCintaProducto =
+    config.incluyeCintaDedicatoria === true || config.incluyeCintaCondolencias === true;
+
+  if (requiereCintaProducto) {
     if (!mensajeCintaLimpio) {
       return {
         ok: false,
         error:
-          "Selecciona el mensaje para la cinta dedicatoria o escribe uno personalizado (máx. 4 palabras).",
+          config.incluyeCintaCondolencias === true
+            ? "Selecciona el mensaje para la cinta de condolencias o escribe uno personalizado (máx. 4 palabras)."
+            : "Selecciona el mensaje para la cinta dedicatoria o escribe uno personalizado (máx. 4 palabras).",
       };
     }
     if (esCintaPersonalizada) {
@@ -1615,22 +1673,31 @@ export function validarSeleccionPersonalizacionFloral(
       ? Math.round(Math.min(80, pctOfertaNum) * 100) / 100
       : undefined;
 
+  const maxColoresPermitido = obtenerMaxColoresRosasParaModo(config, modoValido);
+
   if (requiereRosas && coloresLimpios.length === 0) {
     return {
       ok: false,
       error:
-        config.maxColoresRosas === 1
-          ? 'Selecciona el color de rosas o elige "Mismos colores de la foto".'
-          : `Selecciona al menos 1 color de rosas (máximo ${config.maxColoresRosas}) o elige "Mismos colores de la foto".`,
+        modoValido === "girasoles_y_rosas"
+          ? 'Selecciona al menos 1 color de rosas para combinar con Girasoles, o elige "Solo Girasoles".'
+          : maxColoresPermitido === 1
+            ? 'Selecciona el color de rosas o elige "Mismos colores de la foto".'
+            : `Selecciona al menos 1 color de rosas (máximo ${maxColoresPermitido}) o elige "Mismos colores de la foto".`,
     };
   }
 
-  if (requiereRosas && coloresLimpios.length > config.maxColoresRosas) {
+  if (requiereRosas && coloresLimpios.length > maxColoresPermitido) {
     return {
       ok: false,
-      error: `Este arreglo permite máximo ${config.maxColoresRosas} ${
-        config.maxColoresRosas === 1 ? "color" : "colores"
-      } de rosas.`,
+      error:
+        modoValido === "girasoles_y_rosas" && config.maxColoresRosas > 1
+          ? `Al incluir Girasoles puedes elegir máximo ${maxColoresPermitido} ${
+              maxColoresPermitido === 1 ? "color" : "colores"
+            } de rosas (${config.maxColoresRosas} tonos en total).`
+          : `Este arreglo permite máximo ${maxColoresPermitido} ${
+              maxColoresPermitido === 1 ? "color" : "colores"
+            } de rosas.`,
     };
   }
 
@@ -1639,7 +1706,11 @@ export function validarSeleccionPersonalizacionFloral(
   let colorBasePapel: ColorBasePapelId | null = null;
   let colorBasePapelEtiqueta = "";
 
-  if (config.mostrarColorBase && config.tipoEnvoltorio !== "no_aplica") {
+  if (
+    config.mostrarColorBase &&
+    config.tipoEnvoltorio !== "no_aplica" &&
+    config.tipoEnvoltorio !== "tripode_pedestal_madera"
+  ) {
     tipoEnvoltorioFinal =
       config.tipoEnvoltorio === "base"
         ? "base"
@@ -1773,7 +1844,10 @@ export function resumirConfiguracionPersonalizacionAdmin(
   if (!resumenRec.incluyeOrquideas && config.orquideasMax > 0) {
     partes.push(`${config.orquideasMin}–${config.orquideasMax} orquídeas`);
   }
-  if (config.mostrarColorBase && config.tipoEnvoltorio !== "no_aplica") {
+  if (
+    config.tipoEnvoltorio === "tripode_pedestal_madera" ||
+    (config.mostrarColorBase && config.tipoEnvoltorio !== "no_aplica")
+  ) {
     partes.push(obtenerEtiquetaTipoEnvoltorio(config.tipoEnvoltorio));
   } else {
     partes.push("Envoltorio: No aplica");
@@ -1826,6 +1900,8 @@ export function formatearComposicionCompletaCliente(
     partes.push("envoltorio/wrapping papel coreano");
   } else if (config.tipoEnvoltorio === "base") {
     partes.push("Base de madera");
+  } else if (config.tipoEnvoltorio === "tripode_pedestal_madera") {
+    partes.push("Trípode/Pedestal de madera");
   } else if (config.tipoEnvoltorio === "base_cristal") {
     const opciones = Array.isArray(config.coloresBaseDisponibles)
       ? config.coloresBaseDisponibles
@@ -1838,7 +1914,7 @@ export function formatearComposicionCompletaCliente(
   }
 
   if (config.incluyeTarjetaCondolencias === true) {
-    partes.push("tarjeta de condolencias");
+    partes.push('Incluye tarjeta "Nota de Pesar" personalizada.');
   } else {
     const llevaImpresa = config.incluyeTarjetaImpresa !== false;
     const llevaDigital = config.incluyeTarjetaDigital === true;
@@ -1851,7 +1927,9 @@ export function formatearComposicionCompletaCliente(
     }
   }
 
-  if (config.incluyeCintaDedicatoria === true && !txtFlores.toLowerCase().includes("cinta")) {
+  if (config.incluyeCintaCondolencias === true && !txtFlores.toLowerCase().includes("cinta")) {
+    partes.push("cinta de condolencias");
+  } else if (config.incluyeCintaDedicatoria === true && !txtFlores.toLowerCase().includes("cinta")) {
     partes.push("cinta dedicatoria");
   }
 
@@ -1878,10 +1956,21 @@ export function obtenerCaracteristicasComposicionCliente(
           1,
           Math.round(Number(comp.maxColores ?? config.maxColoresRosas ?? 1)) || 1
         );
+        const tieneGirasolesEnReceta = receta.some(
+          (r) => r.clave === "girasoles" && Number(r.cantidad || 0) > 0
+        );
+        const permiteComboGirasoles =
+          tieneGirasolesEnReceta || config.permiteGirasolesYRosas === true;
+        const maxConGirasoles =
+          permiteComboGirasoles && maxColoresRosas > 1
+            ? maxColoresRosas - 1
+            : maxColoresRosas;
         const detalleColorRosas =
-          maxColoresRosas > 1
-            ? `puedes combinar hasta ${maxColoresRosas} colores de rosas`
-            : "selecciona el color de rosas de tu preferencia";
+          permiteComboGirasoles && maxColoresRosas > 1
+            ? `puedes combinar hasta ${maxColoresRosas} colores de rosas (o hasta ${maxConGirasoles} con girasoles)`
+            : maxColoresRosas > 1
+              ? `puedes combinar hasta ${maxColoresRosas} colores de rosas`
+              : "selecciona el color de rosas de tu preferencia";
         items.push(`${txt} (${detalleColorRosas})`);
       } else {
         items.push(txt);
@@ -1900,6 +1989,8 @@ export function obtenerCaracteristicasComposicionCliente(
     items.push("Envoltorio/wrapping papel coreano");
   } else if (config.tipoEnvoltorio === "base") {
     items.push("Base de madera");
+  } else if (config.tipoEnvoltorio === "tripode_pedestal_madera") {
+    items.push("Trípode/Pedestal de madera");
   } else if (config.tipoEnvoltorio === "base_cristal") {
     const opciones = Array.isArray(config.coloresBaseDisponibles)
       ? config.coloresBaseDisponibles
@@ -1911,13 +2002,15 @@ export function obtenerCaracteristicasComposicionCliente(
     }
   }
 
-  if (config.incluyeCintaDedicatoria === true && !resumenFloresLower.includes("cinta")) {
+  if (config.incluyeCintaCondolencias === true && !resumenFloresLower.includes("cinta")) {
+    items.push("Cinta de condolencias");
+  } else if (config.incluyeCintaDedicatoria === true && !resumenFloresLower.includes("cinta")) {
     items.push("Cinta dedicatoria");
   }
 
   if (!resumenFloresLower.includes("tarjeta")) {
     if (config.incluyeTarjetaCondolencias === true) {
-      items.push("Tarjeta de condolencias");
+      items.push('Incluye tarjeta "Nota de Pesar" personalizada.');
     } else {
       if (config.incluyeTarjetaImpresa !== false && config.incluyeTarjetaDigital === true) {
         items.push("Tarjeta dedicatoria impresa");
@@ -1964,9 +2057,10 @@ export function combinarCaracteristicasConBeneficios(
     const norm = String(ben || "").toLowerCase().trim();
     if (!norm) continue;
     if (
-      textoCombinadoComp.includes("tarjeta") &&
-      norm.includes("tarjeta") &&
-      (norm.includes("dedicatoria") || norm.includes("impresa"))
+      (textoCombinadoComp.includes("tarjeta") || textoCombinadoComp.includes("nota de pesar")) &&
+      ((norm.includes("tarjeta") &&
+        (norm.includes("dedicatoria") || norm.includes("impresa") || norm.includes("condol"))) ||
+        norm.includes("nota de pesar"))
     ) {
       continue;
     }
@@ -1974,9 +2068,12 @@ export function combinarCaracteristicasConBeneficios(
       continue;
     }
     if (
-      textoCombinadoComp.includes("cinta dedicatoria") &&
-      norm.includes("cinta") &&
-      norm.includes("dedicatoria")
+      (textoCombinadoComp.includes("cinta dedicatoria") &&
+        norm.includes("cinta") &&
+        norm.includes("dedicatoria")) ||
+      (textoCombinadoComp.includes("cinta de condolencias") &&
+        norm.includes("cinta") &&
+        (norm.includes("condol") || norm.includes("fúnebre") || norm.includes("funebre")))
     ) {
       continue;
     }

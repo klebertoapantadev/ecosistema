@@ -108,7 +108,7 @@ export function EditorPersonalizacionFloralProducto({
   const [modalCintaAbierto, setModalCintaAbierto] = useState(false);
 
   useEffect(() => {
-    if (valor.incluyeCintaDedicatoria !== true) return;
+    if (valor.incluyeCintaDedicatoria !== true && valor.incluyeCintaCondolencias !== true) return;
     let activo = true;
     obtenerCatalogoMensajesCintaAction(negocio)
       .then((res) => {
@@ -120,7 +120,7 @@ export function EditorPersonalizacionFloralProducto({
     return () => {
       activo = false;
     };
-  }, [valor.incluyeCintaDedicatoria, negocio]);
+  }, [valor.incluyeCintaDedicatoria, valor.incluyeCintaCondolencias, negocio]);
 
   const recetaActual = normalizarComposicionReceta(valor.composicionReceta);
   const resumenReceta = obtenerResumenFloresReceta(recetaActual);
@@ -265,7 +265,8 @@ export function EditorPersonalizacionFloralProducto({
   const cambiarTipoEnvoltorio = (nuevoTipo: TipoEnvoltorioFloral) => {
     actualizar({
       tipoEnvoltorio: nuevoTipo,
-      mostrarColorBase: nuevoTipo !== "no_aplica",
+      mostrarColorBase:
+        nuevoTipo !== "no_aplica" && nuevoTipo !== "tripode_pedestal_madera",
       coloresBaseDisponibles: obtenerColoresPorDefectoEnvoltorio(nuevoTipo),
     });
   };
@@ -838,20 +839,55 @@ export function EditorPersonalizacionFloralProducto({
                 <input
                   type="checkbox"
                   checked={valor.incluyeCintaDedicatoria === true}
-                  onChange={(e) => actualizar({ incluyeCintaDedicatoria: e.target.checked })}
+                  onChange={(e) =>
+                    actualizar({
+                      incluyeCintaDedicatoria: e.target.checked,
+                      ...(e.target.checked ? { incluyeCintaCondolencias: false } : {}),
+                    })
+                  }
                   style={{ accentColor: "#2F4737", cursor: "pointer" }}
                 />
                 <span>🎀 Cinta Dedicatoria</span>
               </label>
+              <label
+                title="Excluyente con Cinta Dedicatoria"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "7px",
+                  cursor: "pointer",
+                  fontSize: "0.73rem",
+                  fontWeight: 700,
+                  color: "var(--ct-221e1b, #221E1B)",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={valor.incluyeCintaCondolencias === true}
+                  onChange={(e) =>
+                    actualizar({
+                      incluyeCintaCondolencias: e.target.checked,
+                      ...(e.target.checked ? { incluyeCintaDedicatoria: false } : {}),
+                    })
+                  }
+                  style={{ accentColor: "#2F4737", cursor: "pointer" }}
+                />
+                <span>🕊️ Cinta Condolencias</span>
+              </label>
             </div>
 
-            {valor.incluyeCintaDedicatoria === true && (
+            {(valor.incluyeCintaDedicatoria === true ||
+              valor.incluyeCintaCondolencias === true) && (
               <div
                 style={{
                   padding: "8px 10px",
                   borderRadius: "8px",
-                  background: "#FDF2F8",
-                  border: "1px solid #FBCFE8",
+                  background:
+                    valor.incluyeCintaCondolencias === true ? "#F4F7F5" : "#FDF2F8",
+                  border:
+                    valor.incluyeCintaCondolencias === true
+                      ? "1px solid #C8DDD0"
+                      : "1px solid #FBCFE8",
                   display: "flex",
                   flexDirection: "column",
                   gap: "6px",
@@ -866,11 +902,17 @@ export function EditorPersonalizacionFloralProducto({
                     flexWrap: "wrap",
                   }}
                 >
-                  <span style={{ fontSize: "0.72rem", fontWeight: 800, color: "#9D174D" }}>
-                    🎀 Frases disponibles para{" "}
-                    {valor.incluyeTarjetaCondolencias === true
-                      ? "Cinta de Condolencias"
-                      : "Cinta Dedicatoria"}
+                  <span
+                    style={{
+                      fontSize: "0.72rem",
+                      fontWeight: 800,
+                      color:
+                        valor.incluyeCintaCondolencias === true ? "#1F3528" : "#9D174D",
+                    }}
+                  >
+                    {valor.incluyeCintaCondolencias === true
+                      ? "🕊️ Frases disponibles para Cinta Condolencias"
+                      : "🎀 Frases disponibles para Cinta Dedicatoria"}
                   </span>
                   <button
                     type="button"
@@ -883,9 +925,13 @@ export function EditorPersonalizacionFloralProducto({
                       gap: "4px",
                       padding: "3px 9px",
                       borderRadius: "999px",
-                      border: "1px solid #F472B6",
+                      border:
+                        valor.incluyeCintaCondolencias === true
+                          ? "1px solid #2F4737"
+                          : "1px solid #F472B6",
                       background: "#FFFFFF",
-                      color: "#9D174D",
+                      color:
+                        valor.incluyeCintaCondolencias === true ? "#1F3528" : "#9D174D",
                       fontSize: "0.69rem",
                       fontWeight: 700,
                       cursor: "pointer",
@@ -896,7 +942,7 @@ export function EditorPersonalizacionFloralProducto({
                   </button>
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
-                  {(valor.incluyeTarjetaCondolencias === true
+                  {(valor.incluyeCintaCondolencias === true
                     ? catalogoCinta.condolencias
                     : catalogoCinta.dedicatoria
                   ).map((frase) => (
@@ -908,8 +954,12 @@ export function EditorPersonalizacionFloralProducto({
                         padding: "2px 8px",
                         borderRadius: "999px",
                         background: "#FFFFFF",
-                        border: "1px solid #FBCFE8",
-                        color: "#831843",
+                        border:
+                          valor.incluyeCintaCondolencias === true
+                            ? "1px solid #C8DDD0"
+                            : "1px solid #FBCFE8",
+                        color:
+                          valor.incluyeCintaCondolencias === true ? "#1F3528" : "#831843",
                       }}
                     >
                       {frase}
@@ -922,8 +972,12 @@ export function EditorPersonalizacionFloralProducto({
                       padding: "2px 8px",
                       borderRadius: "999px",
                       background: "#FAF8F5",
-                      border: "1px dashed #9D174D",
-                      color: "#9D174D",
+                      border:
+                        valor.incluyeCintaCondolencias === true
+                          ? "1px dashed #2F4737"
+                          : "1px dashed #9D174D",
+                      color:
+                        valor.incluyeCintaCondolencias === true ? "#1F3528" : "#9D174D",
                     }}
                   >
                     ✏️ Personalizada (máx. {MAX_PALABRAS_CINTA_PERSONALIZADA} palabras)
@@ -1342,13 +1396,15 @@ export function EditorPersonalizacionFloralProducto({
                   marginBottom: "6px",
                 }}
               >
-                3. Tipo de Envoltorio (Base / Base de cristal / Papel / No aplica)
+                3. Tipo de Envoltorio / Base (Base / Base de cristal / Papel / Trípode-Pedestal / No aplica)
               </span>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "7px" }}>
                 {OPCIONES_TIPO_ENVOLTORIO_FLORAL.map((opEnv) => {
                   const selEnv =
                     valor.tipoEnvoltorio === opEnv.id ||
-                    (!valor.mostrarColorBase && opEnv.id === "no_aplica");
+                    (!valor.mostrarColorBase &&
+                      valor.tipoEnvoltorio !== "tripode_pedestal_madera" &&
+                      opEnv.id === "no_aplica");
                   return (
                     <button
                       key={opEnv.id}
@@ -1385,7 +1441,9 @@ export function EditorPersonalizacionFloralProducto({
                             ? "🏺 "
                             : opEnv.id === "papel_envoltorio"
                               ? "🎀 "
-                              : "🚫 "}
+                              : opEnv.id === "tripode_pedestal_madera"
+                                ? "🪵 "
+                                : "🚫 "}
                         {opEnv.etiqueta}
                       </span>
                     </button>
@@ -1394,7 +1452,22 @@ export function EditorPersonalizacionFloralProducto({
               </div>
             </div>
 
-            {valor.mostrarColorBase && valor.tipoEnvoltorio !== "no_aplica" ? (
+            {valor.tipoEnvoltorio === "tripode_pedestal_madera" ? (
+              <div
+                style={{
+                  fontSize: "0.72rem",
+                  color: "var(--ct-1f3528, #1F3528)",
+                  background: "var(--cf-f4f8f5, #F4F8F5)",
+                  border: "1px solid #C8DDD0",
+                  borderRadius: "8px",
+                  padding: "7px 10px",
+                }}
+              >
+                <strong>🪵 Trípode/Pedestal de madera incluido:</strong> aparecerá en la
+                composición y características del arreglo (el cliente no necesita elegir color de
+                base).
+              </div>
+            ) : valor.mostrarColorBase && valor.tipoEnvoltorio !== "no_aplica" ? (
               <div>
                 <span
                   style={{
@@ -1680,7 +1753,13 @@ export function EditorPersonalizacionFloralProducto({
         onCerrar={() => setModalCintaAbierto(false)}
         negocio={negocio}
         tabInicial={
-          valor.incluyeTarjetaCondolencias === true ? "condolencias" : "dedicatoria"
+          valor.incluyeCintaCondolencias === true
+            ? "condolencias"
+            : valor.incluyeCintaDedicatoria === true
+              ? "dedicatoria"
+              : valor.incluyeTarjetaCondolencias === true
+                ? "condolencias"
+                : "dedicatoria"
         }
         onGuardado={(nuevoCatalogo) => setCatalogoCinta(nuevoCatalogo)}
       />

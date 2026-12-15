@@ -23,6 +23,7 @@ import {
   obtenerColoresRosasConInventario,
   obtenerEstadoGirasolesInventario,
   obtenerEtiquetaTipoEnvoltorio,
+  obtenerMaxColoresRosasParaModo,
   obtenerMensajesCintaPorTipo,
   obtenerModosFlorDisponibles,
   obtenerOpcionesColorEnvoltorio,
@@ -207,9 +208,13 @@ export function ModalDetalleProducto() {
       setColorBasePapelSel(null);
       const catCintaInit =
         configTiendaCheckout?.catalogoMensajesCinta || crearCatalogoMensajesCintaPorDefecto();
+      const usaCintaCondInit = Boolean(
+        cfgPers.incluyeCintaCondolencias === true ||
+          (!cfgPers.incluyeCintaDedicatoria && cfgPers.incluyeTarjetaCondolencias === true)
+      );
       const frasesInit = obtenerMensajesCintaPorTipo(
         catCintaInit,
-        cfgPers.incluyeTarjetaCondolencias === true ? 'condolencias' : 'dedicatoria'
+        usaCintaCondInit ? 'condolencias' : 'dedicatoria'
       );
       setModoMensajeCinta('catalogo');
       setMensajeCintaCatalogo(frasesInit[0] || '');
@@ -854,14 +859,20 @@ export function ModalDetalleProducto() {
   React.useEffect(() => {
     if (!configPersonalizacionFloral) return;
     const modos = obtenerModosFlorDisponibles(configPersonalizacionFloral);
-    if (!modos.some((m) => m.id === modoFloresSel)) {
-      setModoFloresSel(modos[0]?.id ?? 'solo_rosas');
+    const modoEfectivo = modos.some((m) => m.id === modoFloresSel)
+      ? modoFloresSel
+      : (modos[0]?.id ?? 'solo_rosas');
+    if (modoEfectivo !== modoFloresSel) {
+      setModoFloresSel(modoEfectivo);
     }
-    if (
-      configPersonalizacionFloral.maxColoresRosas > 0 &&
-      coloresRosasSel.length > configPersonalizacionFloral.maxColoresRosas
-    ) {
-      setColoresRosasSel((prev) => prev.slice(0, configPersonalizacionFloral.maxColoresRosas));
+    const maxColEfectivo = obtenerMaxColoresRosasParaModo(
+      configPersonalizacionFloral,
+      modoEfectivo
+    );
+    if (maxColEfectivo <= 0 && coloresRosasSel.length > 0) {
+      setColoresRosasSel([]);
+    } else if (maxColEfectivo > 0 && coloresRosasSel.length > maxColEfectivo) {
+      setColoresRosasSel((prev) => prev.slice(0, maxColEfectivo));
     }
     setCantidadOrquideasSel((prev) => {
       if (configPersonalizacionFloral.orquideasMax <= 0) return 0;
@@ -872,6 +883,7 @@ export function ModalDetalleProducto() {
     });
     if (
       configPersonalizacionFloral.tipoEnvoltorio === 'no_aplica' ||
+      configPersonalizacionFloral.tipoEnvoltorio === 'tripode_pedestal_madera' ||
       !configPersonalizacionFloral.mostrarColorBase ||
       (colorBasePapelSel &&
         !configPersonalizacionFloral.coloresBaseDisponibles.includes(colorBasePapelSel))
@@ -924,13 +936,22 @@ export function ModalDetalleProducto() {
     [configTiendaCheckout?.catalogoMensajesCinta]
   );
 
+  const incluyeCintaProducto = Boolean(
+    configPersonalizacionFloral?.incluyeCintaDedicatoria === true ||
+      configPersonalizacionFloral?.incluyeCintaCondolencias === true
+  );
+  const usaCintaCondolenciasProducto = Boolean(
+    configPersonalizacionFloral?.incluyeCintaCondolencias === true ||
+      (!configPersonalizacionFloral?.incluyeCintaDedicatoria && esTarjetaCondolenciasActiva)
+  );
+
   const frasesCintaProducto = React.useMemo(
     () =>
       obtenerMensajesCintaPorTipo(
         catalogoMensajesCinta,
-        esTarjetaCondolenciasActiva ? 'condolencias' : 'dedicatoria'
+        usaCintaCondolenciasProducto ? 'condolencias' : 'dedicatoria'
       ),
-    [catalogoMensajesCinta, esTarjetaCondolenciasActiva]
+    [catalogoMensajesCinta, usaCintaCondolenciasProducto]
   );
 
   React.useEffect(() => {
@@ -1047,7 +1068,11 @@ export function ModalDetalleProducto() {
     if (!configPersonalizacionFloral) return;
     setErrorPersonalizacion(null);
     setMismosColoresFoto(false);
-    const maxCol = Math.max(1, configPersonalizacionFloral.maxColoresRosas);
+    const maxCol = Math.max(
+      1,
+      obtenerMaxColoresRosasParaModo(configPersonalizacionFloral, modoFloresSel) ||
+        configPersonalizacionFloral.maxColoresRosas
+    );
     setColoresRosasSel((prev) => {
       if (prev.includes(etiquetaColor)) {
         return prev.filter((c) => c !== etiquetaColor);
@@ -1137,23 +1162,23 @@ export function ModalDetalleProducto() {
         colorOrquidea: colorOrquideaSel,
         tipoEnvoltorio:
           configPersonalizacionFloral.mostrarColorBase &&
-          configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica'
+          configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica' &&
+          configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera'
             ? configPersonalizacionFloral.tipoEnvoltorio
             : null,
         colorBasePapel:
           configPersonalizacionFloral.mostrarColorBase &&
-          configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica'
+          configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica' &&
+          configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera'
             ? colorBasePapelSel
             : null,
-        mensajeCinta:
-          configPersonalizacionFloral.incluyeCintaDedicatoria === true
-            ? modoMensajeCinta === 'personalizada'
-              ? mensajeCintaPersonalizada
-              : mensajeCintaCatalogo
-            : undefined,
+        mensajeCinta: incluyeCintaProducto
+          ? modoMensajeCinta === 'personalizada'
+            ? mensajeCintaPersonalizada
+            : mensajeCintaCatalogo
+          : undefined,
         esCintaPersonalizada:
-          configPersonalizacionFloral.incluyeCintaDedicatoria === true &&
-          modoMensajeCinta === 'personalizada',
+          incluyeCintaProducto && modoMensajeCinta === 'personalizada',
         indicacionesAdicionales,
       });
       if (!validacion.ok) {
@@ -2827,9 +2852,14 @@ export function ModalDetalleProducto() {
               const pideColoresRosas =
                 !mismosColoresFoto &&
                 modoRequiereColoresRosas(modoFloresSel, configPersonalizacionFloral);
+              const maxColoresRosasEfectivo = obtenerMaxColoresRosasParaModo(
+                configPersonalizacionFloral,
+                modoFloresSel
+              );
               const tipoEnvEfectivo: TipoEnvoltorioSeleccionado | null =
                 configPersonalizacionFloral.mostrarColorBase &&
-                configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica'
+                configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica' &&
+                configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera'
                   ? configPersonalizacionFloral.tipoEnvoltorio
                   : null;
               const opcionesBaseDisponibles = obtenerOpcionesColorEnvoltorio(tipoEnvEfectivo).filter(
@@ -2863,15 +2893,13 @@ export function ModalDetalleProducto() {
                 tipoEnvoltorio: tipoEnvEfectivo,
                 tipoEnvoltorioEtiqueta: tipoEnvEfectivo ? rotuloTipoEnv : undefined,
                 colorBasePapel: tipoEnvEfectivo ? colorBasePapelSel : null,
-                mensajeCinta:
-                  configPersonalizacionFloral.incluyeCintaDedicatoria === true
-                    ? modoMensajeCinta === 'personalizada'
-                      ? mensajeCintaPersonalizada
-                      : mensajeCintaCatalogo
-                    : undefined,
+                mensajeCinta: incluyeCintaProducto
+                  ? modoMensajeCinta === 'personalizada'
+                    ? mensajeCintaPersonalizada
+                    : mensajeCintaCatalogo
+                  : undefined,
                 esCintaPersonalizada:
-                  configPersonalizacionFloral.incluyeCintaDedicatoria === true &&
-                  modoMensajeCinta === 'personalizada',
+                  incluyeCintaProducto && modoMensajeCinta === 'personalizada',
                 indicacionesAdicionales,
               });
 
@@ -3173,7 +3201,18 @@ export function ModalDetalleProducto() {
                                   key={modo.id}
                                   type="button"
                                   onClick={() => {
+                                    const maxModo = obtenerMaxColoresRosasParaModo(
+                                      configPersonalizacionFloral,
+                                      modo.id
+                                    );
                                     setModoFloresSel(modo.id);
+                                    if (maxModo <= 0) {
+                                      setColoresRosasSel([]);
+                                    } else {
+                                      setColoresRosasSel((prev) =>
+                                        prev.length > maxModo ? prev.slice(0, maxModo) : prev
+                                      );
+                                    }
                                     setErrorPersonalizacion(null);
                                   }}
                                   aria-pressed={activo}
@@ -3276,6 +3315,124 @@ export function ModalDetalleProducto() {
                         </>
                       )}
 
+                      {/* Opciones rápidas claras cuando combina Girasoles + Rosas y límite > 1 */}
+                      {pideColoresRosas &&
+                        modoFloresSel === 'girasoles_y_rosas' &&
+                        configPersonalizacionFloral.maxColoresRosas > 1 && (
+                          <div
+                            style={{
+                              padding: '9px 11px',
+                              borderRadius: '10px',
+                              background: '#FEFCE8',
+                              border: '1px solid #FDE047',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '6px',
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: '6px',
+                                flexWrap: 'wrap',
+                              }}
+                            >
+                              <span
+                                style={{
+                                  fontSize: '0.73rem',
+                                  fontWeight: 800,
+                                  color: '#854D0E',
+                                }}
+                              >
+                                🌻 Girasoles incluidos (1/{configPersonalizacionFloral.maxColoresRosas} tonos)
+                              </span>
+                              <span
+                                style={{
+                                  fontSize: '0.69rem',
+                                  fontWeight: 700,
+                                  color: '#A16207',
+                                }}
+                              >
+                                Te quedan {maxColoresRosasEfectivo === 1 ? '1 color' : `1 o ${maxColoresRosasEfectivo} colores`} de rosas
+                              </span>
+                            </div>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setModoFloresSel('solo_girasoles');
+                                  setColoresRosasSel([]);
+                                  setErrorPersonalizacion(null);
+                                }}
+                                style={{
+                                  padding: '4px 10px',
+                                  borderRadius: '999px',
+                                  border: '1px solid #CA8A04',
+                                  background: '#FFFFFF',
+                                  color: '#854D0E',
+                                  fontSize: '0.72rem',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                🌻 Solo Girasoles
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setColoresRosasSel((prev) => prev.slice(0, 1));
+                                  setErrorPersonalizacion(null);
+                                }}
+                                style={{
+                                  padding: '4px 10px',
+                                  borderRadius: '999px',
+                                  border:
+                                    coloresRosasSel.length === 1
+                                      ? '1.5px solid #2F4737'
+                                      : '1px solid #D5CFC4',
+                                  background:
+                                    coloresRosasSel.length === 1 ? '#2F4737' : '#FFFFFF',
+                                  color:
+                                    coloresRosasSel.length === 1 ? '#FFFFFF' : '#221E1B',
+                                  fontSize: '0.72rem',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                🌻 + 1 color de rosas
+                              </button>
+                              {maxColoresRosasEfectivo >= 2 && (
+                                <span
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    padding: '4px 10px',
+                                    borderRadius: '999px',
+                                    border:
+                                      coloresRosasSel.length === maxColoresRosasEfectivo
+                                        ? '1.5px solid #2F4737'
+                                        : '1px solid #E5E0D8',
+                                    background:
+                                      coloresRosasSel.length === maxColoresRosasEfectivo
+                                        ? '#2F4737'
+                                        : '#FFFFFF',
+                                    color:
+                                      coloresRosasSel.length === maxColoresRosasEfectivo
+                                        ? '#FFFFFF'
+                                        : '#57524C',
+                                    fontSize: '0.72rem',
+                                    fontWeight: 700,
+                                  }}
+                                >
+                                  🌻 + {maxColoresRosasEfectivo} colores de rosas
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
                       {/* Selector de Colores de Rosas */}
                       {pideColoresRosas && (
                         <div>
@@ -3295,9 +3452,13 @@ export function ModalDetalleProducto() {
                                 color: '#221E1B',
                               }}
                             >
-                              {configPersonalizacionFloral.maxColoresRosas === 1
-                                ? 'Color de rosas (elige 1 color) *'
-                                : `Colores de rosas (elige hasta ${configPersonalizacionFloral.maxColoresRosas} colores) *`}
+                              {modoFloresSel === 'girasoles_y_rosas'
+                                ? maxColoresRosasEfectivo <= 1
+                                  ? 'Color de rosas con girasoles (elige 1 color) *'
+                                  : `Colores de rosas con girasoles (elige 1 o hasta ${maxColoresRosasEfectivo}) *`
+                                : maxColoresRosasEfectivo <= 1
+                                  ? 'Color de rosas (elige 1 color) *'
+                                  : `Colores de rosas (elige hasta ${maxColoresRosasEfectivo} colores) *`}
                             </span>
                             <span
                               style={{
@@ -3324,15 +3485,18 @@ export function ModalDetalleProducto() {
                                     }}
                                   >
                                     <Check size={11} strokeWidth={3} />
-                                    <span>{coloresRosasSel.join(', ')}</span>
+                                    <span>
+                                      {coloresRosasSel.join(', ')}
+                                      {modoFloresSel === 'girasoles_y_rosas' ? ' + 🌻 Girasoles' : ''}
+                                    </span>
                                   </span>
                                   <span>
-                                    {coloresRosasSel.length}/{configPersonalizacionFloral.maxColoresRosas}
+                                    {coloresRosasSel.length}/{maxColoresRosasEfectivo}
                                   </span>
                                 </>
                               ) : (
                                 <span>
-                                  {coloresRosasSel.length}/{configPersonalizacionFloral.maxColoresRosas}
+                                  {coloresRosasSel.length}/{maxColoresRosasEfectivo}
                                 </span>
                               )}
                             </span>
@@ -4163,7 +4327,7 @@ export function ModalDetalleProducto() {
                   )}
 
                   {/* Mensaje en la Cinta Dedicatoria o Condolencias (cuando el producto/variante incluye cinta) */}
-                  {configPersonalizacionFloral.incluyeCintaDedicatoria === true && (() => {
+                  {incluyeCintaProducto && (() => {
                     const palabrasCustom = contarPalabrasMensajeCinta(mensajeCintaPersonalizada);
                     const excedeCustom =
                       modoMensajeCinta === 'personalizada' &&
@@ -4173,8 +4337,8 @@ export function ModalDetalleProducto() {
                         style={{
                           padding: '10px 12px',
                           borderRadius: '11px',
-                          background: esTarjetaCondolenciasActiva ? '#F4F7F5' : '#FDF2F8',
-                          border: esTarjetaCondolenciasActiva
+                          background: usaCintaCondolenciasProducto ? '#F4F7F5' : '#FDF2F8',
+                          border: usaCintaCondolenciasProducto
                             ? '1px solid #C8DDD0'
                             : '1px solid #FBCFE8',
                           display: 'flex',
@@ -4198,12 +4362,12 @@ export function ModalDetalleProducto() {
                               gap: '6px',
                               fontSize: '0.78rem',
                               fontWeight: 800,
-                              color: esTarjetaCondolenciasActiva ? '#1F3528' : '#9D174D',
+                              color: usaCintaCondolenciasProducto ? '#1F3528' : '#9D174D',
                             }}
                           >
                             <Bookmark size={14} />
                             <span>
-                              {esTarjetaCondolenciasActiva
+                              {usaCintaCondolenciasProducto
                                 ? '🕊️ Mensaje en la Cinta de Condolencias *'
                                 : '🎀 Mensaje en la Cinta Dedicatoria *'}
                             </span>
@@ -4212,9 +4376,9 @@ export function ModalDetalleProducto() {
                             style={{
                               fontSize: '0.67rem',
                               fontWeight: 700,
-                              color: esTarjetaCondolenciasActiva ? '#2F4737' : '#831843',
+                              color: usaCintaCondolenciasProducto ? '#2F4737' : '#831843',
                               background: '#FFFFFF',
-                              border: esTarjetaCondolenciasActiva
+                              border: usaCintaCondolenciasProducto
                                 ? '1px solid #C8DDD0'
                                 : '1px solid #FBCFE8',
                               padding: '2px 7px',
@@ -4247,12 +4411,12 @@ export function ModalDetalleProducto() {
                                   padding: '6px 11px',
                                   borderRadius: '999px',
                                   border: activa
-                                    ? esTarjetaCondolenciasActiva
+                                    ? usaCintaCondolenciasProducto
                                       ? '2px solid #1F3528'
                                       : '2px solid #9D174D'
                                     : '1px solid #DFD7CD',
                                   background: activa
-                                    ? esTarjetaCondolenciasActiva
+                                    ? usaCintaCondolenciasProducto
                                       ? '#2F4737'
                                       : '#BE185D'
                                     : '#FFFFFF',
@@ -4316,7 +4480,7 @@ export function ModalDetalleProducto() {
                                   setErrorPersonalizacion(null);
                                 }}
                                 placeholder={
-                                  esTarjetaCondolenciasActiva
+                                  usaCintaCondolenciasProducto
                                     ? 'Ej. SIEMPRE TE RECORDAREMOS (máx. 4 palabras)'
                                     : 'Ej. Feliz Día Mamá (máx. 4 palabras)'
                                 }
@@ -4425,7 +4589,7 @@ export function ModalDetalleProducto() {
                       modoFloresSel === 'flores_receta' ||
                       Boolean(colorOrquideaSel) ||
                       colorBasePapelSel ||
-                      configPersonalizacionFloral.incluyeCintaDedicatoria === true) && (
+                      incluyeCintaProducto) && (
                       <div
                         style={{
                           fontSize: '0.74rem',
@@ -4466,7 +4630,7 @@ export function ModalDetalleProducto() {
                       <span>
                         {personalizacionFloralActiva ? '2. ' : '1. '}
                         {esTarjetaCondolenciasActiva
-                          ? 'Tarjeta de Condolencias Impresa (Gratis · Opcional)'
+                          ? 'Tarjeta "Nota de Pesar" personalizada (Gratis · Opcional)'
                           : permiteTarjetaImpresa && permiteTarjetaDigital
                             ? 'Tarjeta Dedicatoria Impresa y/o Digital (Gratis · Opcional)'
                             : permiteTarjetaDigital
@@ -5155,14 +5319,23 @@ export function ModalDetalleProducto() {
                       colorOrquidea: colorOrquideaSel,
                       tipoEnvoltorio:
                         configPersonalizacionFloral.mostrarColorBase &&
-                        configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica'
+                        configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica' &&
+                        configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera'
                           ? configPersonalizacionFloral.tipoEnvoltorio
                           : null,
                       colorBasePapel:
                         configPersonalizacionFloral.mostrarColorBase &&
-                        configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica'
+                        configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica' &&
+                        configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera'
                           ? colorBasePapelSel
                           : null,
+                      mensajeCinta: incluyeCintaProducto
+                        ? modoMensajeCinta === 'personalizada'
+                          ? mensajeCintaPersonalizada
+                          : mensajeCintaCatalogo
+                        : undefined,
+                      esCintaPersonalizada:
+                        incluyeCintaProducto && modoMensajeCinta === 'personalizada',
                       indicacionesAdicionales: indicacionesAdicionales.trim() || undefined,
                     });
                     if (resumenPers && resumenPers.trim()) {
