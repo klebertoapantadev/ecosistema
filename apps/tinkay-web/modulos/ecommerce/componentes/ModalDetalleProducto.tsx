@@ -579,13 +579,36 @@ export function ModalDetalleProducto() {
     );
   };
 
+  const obtenerFotosExtraInspeccion = (extra: ProductoEcommerce): string[] => {
+    const fotosVar = (extra.variantes || []).flatMap((v) => {
+      const lista: string[] = [];
+      if (v.foto) lista.push(v.foto);
+      if (Array.isArray(v.fotos)) lista.push(...v.fotos);
+      return lista;
+    });
+    return Array.from(
+      new Set(
+        [
+          ...(extra.fotos || []),
+          ...(extra.fotosModal || []),
+          ...fotosVar,
+        ]
+          .map((u) => String(u || '').trim())
+          .filter(Boolean)
+      )
+    );
+  };
+
   const abrirInspeccionExtra = (extra: ProductoEcommerce, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     setExtraParaInspeccionar(extra);
     const elegidaPrevia = variantesExtrasElegidas[extra.id];
     const def = elegidaPrevia || obtenerVarianteComplemento(extra) || extra.variantes[0] || null;
     setVarianteExtraInspeccion(def);
-    setFotoExtraActivaIdx(0);
+    const fotosUnificadas = obtenerFotosExtraInspeccion(extra);
+    const fotoPreferida = def?.foto || def?.fotos?.[0] || '';
+    const idxPreferido = fotoPreferida ? fotosUnificadas.indexOf(fotoPreferida) : -1;
+    setFotoExtraActivaIdx(idxPreferido >= 0 ? idxPreferido : 0);
     setErrorCintaExtraInspeccion(null);
 
     if (esProductoExtraCinta({ nombre: extra.nombre, slug: extra.slug })) {
@@ -626,8 +649,10 @@ export function ModalDetalleProducto() {
     setVarianteExtraInspeccion(v);
     if (extraParaInspeccionar) {
       setVariantesExtrasElegidas((prev) => ({ ...prev, [extraParaInspeccionar.id]: v }));
-      if (v.foto && extraParaInspeccionar.fotos.includes(v.foto)) {
-        const fIdx = extraParaInspeccionar.fotos.indexOf(v.foto);
+      const fotosUnificadas = obtenerFotosExtraInspeccion(extraParaInspeccionar);
+      const candidato = v.foto || v.fotos?.[0] || '';
+      if (candidato) {
+        const fIdx = fotosUnificadas.indexOf(candidato);
         if (fIdx !== -1) setFotoExtraActivaIdx(fIdx);
       }
     }
@@ -5445,66 +5470,79 @@ export function ModalDetalleProducto() {
               <X size={18} />
             </button>
 
-            {/* Visor de Foto Grande del Extra */}
-            <div className="visor-foto-grande-extra">
-              {extraParaInspeccionar.fotos.length > 0 ? (
-                <img
-                  src={
-                    extraParaInspeccionar.fotos[fotoExtraActivaIdx] ??
-                    extraParaInspeccionar.fotos[0]
-                  }
-                  alt={extraParaInspeccionar.nombre}
-                  className="imagen-grande-extra"
-                />
-              ) : (
-                <div className="placeholder-foto-extra">Sin fotografía disponible</div>
-              )}
+            {/* Galería Completa del Extra */}
+            {(() => {
+              const fotosExtra = obtenerFotosExtraInspeccion(extraParaInspeccionar);
+              const idxSeguroExtra =
+                fotoExtraActivaIdx < fotosExtra.length ? fotoExtraActivaIdx : 0;
+              return (
+                <div className="galeria-preview-extra">
+                  <div className="visor-foto-grande-extra">
+                    {fotosExtra.length > 0 ? (
+                      <img
+                        src={fotosExtra[idxSeguroExtra] ?? fotosExtra[0]}
+                        alt={`${extraParaInspeccionar.nombre} - Foto ${idxSeguroExtra + 1}`}
+                        className="imagen-grande-extra"
+                      />
+                    ) : (
+                      <div className="placeholder-foto-extra">Sin fotografía disponible</div>
+                    )}
 
-              {extraParaInspeccionar.fotos.length > 1 && (
-                <div className="controles-carrusel-extra">
-                  <button
-                    type="button"
-                    className="flecha-galeria-extra flecha-extra-izq"
-                    onClick={() =>
-                      setFotoExtraActivaIdx((prev) =>
-                        prev === 0 ? extraParaInspeccionar.fotos.length - 1 : prev - 1
-                      )
-                    }
-                    aria-label="Foto anterior"
-                  >
-                    <ChevronLeft size={18} />
-                  </button>
-                  <button
-                    type="button"
-                    className="flecha-galeria-extra flecha-extra-der"
-                    onClick={() =>
-                      setFotoExtraActivaIdx((prev) =>
-                        prev === extraParaInspeccionar.fotos.length - 1 ? 0 : prev + 1
-                      )
-                    }
-                    aria-label="Foto siguiente"
-                  >
-                    <ChevronRight size={18} />
-                  </button>
-                </div>
-              )}
+                    {fotosExtra.length > 1 && (
+                      <>
+                        <span className="badge-contador-foto-extra">
+                          Foto {idxSeguroExtra + 1} de {fotosExtra.length}
+                        </span>
+                        <div className="controles-carrusel-extra">
+                          <button
+                            type="button"
+                            className="flecha-galeria-extra flecha-extra-izq"
+                            onClick={() =>
+                              setFotoExtraActivaIdx((prev) =>
+                                prev <= 0 ? fotosExtra.length - 1 : prev - 1
+                              )
+                            }
+                            aria-label="Foto anterior"
+                          >
+                            <ChevronLeft size={18} />
+                          </button>
+                          <button
+                            type="button"
+                            className="flecha-galeria-extra flecha-extra-der"
+                            onClick={() =>
+                              setFotoExtraActivaIdx((prev) =>
+                                prev >= fotosExtra.length - 1 ? 0 : prev + 1
+                              )
+                            }
+                            aria-label="Foto siguiente"
+                          >
+                            <ChevronRight size={18} />
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
 
-              {/* Miniaturas si hay varias fotos */}
-              {extraParaInspeccionar.fotos.length > 1 && (
-                <div className="tira-miniaturas-extra">
-                  {extraParaInspeccionar.fotos.map((f, i) => (
-                    <button
-                      key={i}
-                      type="button"
-                      className={`miniatura-extra-item ${i === fotoExtraActivaIdx ? 'activa' : ''}`}
-                      onClick={() => setFotoExtraActivaIdx(i)}
-                    >
-                      <img src={f} alt={`Miniatura ${i + 1}`} />
-                    </button>
-                  ))}
+                  {/* Tira de miniaturas debajo de la foto (no tapa la imagen) */}
+                  {fotosExtra.length > 1 && (
+                    <div className="tira-miniaturas-extra">
+                      {fotosExtra.map((f, i) => (
+                        <button
+                          key={`${f}-${i}`}
+                          type="button"
+                          className={`miniatura-extra-item ${i === idxSeguroExtra ? 'activa' : ''}`}
+                          onClick={() => setFotoExtraActivaIdx(i)}
+                          title={`Ver foto ${i + 1}`}
+                          aria-label={`Ver foto ${i + 1}`}
+                        >
+                          <img src={f} alt={`Miniatura ${i + 1}`} />
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              );
+            })()}
 
             {/* Información Completa del Producto Extra */}
             <div className="cuerpo-detalle-extra">
