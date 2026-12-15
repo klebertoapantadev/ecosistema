@@ -144,6 +144,7 @@ export interface DatosVentaConversacion {
     | "CONTENIDO_NO_RELACIONADO"
     | "VALIDAR_COMPROBANTE_PAGO"
     | "PAGO_SIN_RESPUESTA_5MIN"
+    | "CONSULTA_BOT_O_IA"
     | null;
   alertaAtencionHumanaMotivo?: string | null;
   alertaAtencionHumanaRevisada?: boolean;
@@ -1554,6 +1555,61 @@ export function esRespuestaBotDuplicada(
   return false;
 }
 
+export const RESPUESTA_CONSULTA_BOT_O_IA =
+  "No, somos un equipo de ventas con herramientas de automatización. Si me permite, le contacto telefónicamente y coordinamos por esa vía.";
+
+/**
+ * Detecta si el cliente pregunta si está hablando con un chatbot, bot, IA, robot,
+ * máquina o respuestas automáticas (tolerando errores como "chatboot", "iA", "chat bot"),
+ * evitando falsos positivos ("día", "podría", "botón", "botella").
+ */
+export function detectarPreguntaSiEsBotOIA(texto?: string | null): boolean {
+  const raw = String(texto || "").trim();
+  if (!raw || raw.length > 260) return false;
+  const norm = raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+  if (
+    /\b(?:chat\s*bo+t|robo+t|inteligencia\s+artificial|asistente\s+virtual|auto\s*respondedor)\b/i.test(
+      norm
+    )
+  ) {
+    return true;
+  }
+
+  if (
+    /\b(?:es|eres|son|eres\s+un|es\s+un|es\s+una|eres\s+una|hablo\s+con|hablando\s+con|contesta|responde|atiende|me\s+atiende|atendido\s+por|un|una|o)\s+(?:bo+t|i\.?\s*a\.?|maquina|sistema\s+automatico|mensaje\s+automatico|respuesta\s+automatica)\b/i.test(
+      norm
+    ) ||
+    /^(?:bo+t|i\.?\s*a\.?)\s*\??$/i.test(norm) ||
+    /\b(?:i\.?\s*a\.?|bo+t)\s*\?+/i.test(norm)
+  ) {
+    return true;
+  }
+
+  if (
+    /\b(?:eres|es|son|hablo\s+con|estoy\s+hablando\s+con)\s+(?:un\s+|una\s+)?(?:persona\s+real|humano|humana|maquina|automatico|automatizado)\b/i.test(
+      norm
+    ) &&
+    (/[?¿]|\b(?:o\s+(?:un\s+|una\s+)?(?:bo+t|robot|ia|maquina|automatico))\b/i.test(norm) ||
+      /\b(?:maquina|automatico|automatizado)\b/i.test(norm))
+  ) {
+    return true;
+  }
+
+  if (
+    /\b(?:respuestas?\s+automaticas?|mensajes?\s+automaticos?|chat\s+automatico|contesta\s+automaticamente|responde\s+automaticamente)\b/i.test(
+      norm
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 export interface EstadoAlertaAtencionHumana {
   requiere: boolean;
   etiquetaCorta: string;
@@ -1610,7 +1666,9 @@ export function evaluarRequiereAtencionHumanaConversacion(
                       ? "🧾 Validar pago"
                       : tipo === "PAGO_SIN_RESPUESTA_5MIN"
                         ? "⏱️ Pago 5m"
-                        : "⚠️ Humano";
+                        : tipo === "CONSULTA_BOT_O_IA"
+                          ? "📞 Bot/IA · Llamar"
+                          : "⚠️ Humano";
     return {
       requiere: true,
       etiquetaCorta,
@@ -1760,7 +1818,7 @@ export function construirReglasHorariosYBotonesParaAria(
     `[HORARIO Y CORTES TINKAY (Hora Ecuador ${horaTexto}): Tienda 09:00-18:00. Cortes para HOY: Rango A (9:00am a 1:00pm) hasta las 12:00; Rango B (1:00pm a 5:00pm) hasta las 16:00; Rango C (5:00pm a 8:00pm) solo hasta las 17:30. Después de las 17:30 NO recibimos pedidos regulares para HOY (excepción: arreglos de condolencias disponibles para entrega inmediata hasta las 20:00). Requerimos mínimo 2 horas para elaboración y coordinación de entrega (arreglos de entrega inmediata: 1 a 2 horas). ${estadoHoy}]\n` +
     `[MENSAJE SIMPLE DE HORARIOS Y BOTONES: Cuando debas pedir el rango horario, NO des explicaciones largas ni repitas la lista en texto. Responde EXACTAMENTE así de simple:\n${encabezadoHor}\nseguido únicamente de los botones vigentes (ej. ${botonesHoy}). Si el cliente insiste en un horario específico/fijo, NO confirmes hora fija; indícale brevemente que una asesora revisará si se puede coordinar. NUNCA repitas una pregunta ni envíes el menú de horarios dos veces en el mismo chat.]\n` +
     `[ENVÍO SIN KILÓMETROS: NUNCA menciones kilómetros ni distancias al cliente (es dato estrictamente interno). PROHIBIDO afirmar que el envío es gratuito o indicar cualquier costo de envío si el cliente AÚN NO ha indicado una dirección, sector o funeraria concreta. Solo cuando ya exista ubicación real confirmada responde: 'A la dirección indicada "<Parroquia/calles/sector>", el servicio de entrega es *gratuito*.' o 'A la dirección indicada "<Parroquia/calles/sector>", el costo de envío es de *$<valor>*.' (tarifa mínima adicional $1).]\n` +
-    `[FLUJO DE CIERRE Y PAGO: 1) Para concretar la venta y pedir el pago SOLO necesitas 4 datos: producto elegido, fecha (cuándo), hora/rango y dirección de entrega. En cuanto tengas esos 4 datos, SOLICITA EL PAGO DE INMEDIATO (transferencia o tarjeta) sin pedir nada más antes de cobrar. PROHIBIDO pedir nombre de la persona fallecida, número de sala, quién recibe ni texto de tarjeta ANTES de confirmar el pago. 2) HASTA tener seleccionado el producto y coordinado el lugar, fecha y hora de entrega, NO ofrezcas ningún extra (ni cinta membretada, globos ni chocolates). 3) Si el cliente pregunta si puede incluir una tarjeta o un mensaje, responde EXACTAMENTE así: "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo: https://www.tinkay.net/tarjeta-ejemplo/dedicatoria" (o https://www.tinkay.net/tarjeta-ejemplo/condolencias si es condolencias), SIN pedir todavía datos de entrega ni texto de tarjeta. 4) Si el cliente envía espontáneamente datos de entrega o mensaje de tarjeta sin haberlos pedido, agradécelo brevemente (ya quedan guardados) y continúa hacia el pago.]`
+    `[FLUJO DE CIERRE Y PAGO: 1) Para concretar la venta y pedir el pago SOLO necesitas 4 datos: producto elegido, fecha (cuándo), hora/rango y dirección de entrega. En cuanto tengas esos 4 datos, SOLICITA EL PAGO DE INMEDIATO (transferencia o tarjeta) sin pedir nada más antes de cobrar. PROHIBIDO pedir nombre de la persona fallecida, número de sala, quién recibe ni texto de tarjeta ANTES de confirmar el pago. 2) HASTA tener seleccionado el producto y coordinado el lugar, fecha y hora de entrega, NO ofrezcas ningún extra (ni cinta membretada, globos ni chocolates). 3) Si el cliente pregunta si puede incluir una tarjeta o un mensaje, responde EXACTAMENTE así: "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo: https://www.tinkay.net/tarjeta-ejemplo/dedicatoria" (o https://www.tinkay.net/tarjeta-ejemplo/condolencias si es condolencias), SIN pedir todavía datos de entrega ni texto de tarjeta. 4) Si el cliente envía espontáneamente datos de entrega o mensaje de tarjeta sin haberlos pedido, agradécelo brevemente (ya quedan guardados) y continúa hacia el pago. 5) Si el cliente pregunta si somos un chatbot, bot o IA, responde EXACTAMENTE: "${RESPUESTA_CONSULTA_BOT_O_IA}"]`
   );
 }
 

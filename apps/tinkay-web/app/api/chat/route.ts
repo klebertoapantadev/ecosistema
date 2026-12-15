@@ -6,7 +6,9 @@ import {
   construirReglasHorariosYBotonesParaAria,
   construirRespuestaEnvioClienteSinKm,
   cotizarEnvioDesdeEntradaAction,
+  detectarPreguntaSiEsBotOIA,
   detectarSolicitudHorarioEspecifico,
+  RESPUESTA_CONSULTA_BOT_O_IA,
   evaluarAlertaDistanciaEntregaKm,
   extraerCoordenadasDeTextoOUrl,
   extraerPrimeraUrlDeTexto,
@@ -510,6 +512,88 @@ export async function POST(req: NextRequest) {
       response: null,
       modoHumano: true,
       asesoraNombre: asesoraNombreActiva ?? "Asesora Tinkay",
+      conversacionOmnicanalId,
+      cotizacionEnvio,
+    });
+  }
+
+  // Si el cliente pregunta si somos un chatbot/IA, responder con el mensaje oficial de equipo
+  // de ventas + propuesta telefónica, activar alerta visual de Atención Humana y escalar a humano.
+  if (detectarPreguntaSiEsBotOIA(textoLimpio)) {
+    const motivoBotIaWeb = `Cliente en Chat Web preguntó si somos un chatbot/IA ("${textoLimpio.slice(
+      0,
+      90
+    )}") — se respondió que somos un equipo de ventas con herramientas de automatización y se ofreció contacto telefónico.`;
+    try {
+      await registrarInteraccionChatWebAction({
+        negocio: NEGOCIO,
+        claveHilo: claveHiloOmnicanal,
+        fase: "RESPUESTA_ARIA",
+        contenido: RESPUESTA_CONSULTA_BOT_O_IA,
+        metadatos: {
+          origen_respuesta: "RESPUESTA_RAPIDA_SISTEMA",
+          escalado_humano: true,
+          tipo_alerta: "CONSULTA_BOT_O_IA",
+        },
+      });
+      if (conversacionOmnicanalId) {
+        const { crearClienteAdmin } = await import("@eco/supabase/servidor");
+        const adminBotWeb: any = crearClienteAdmin();
+        if (adminBotWeb) {
+          const { data: cnvRow } = await adminBotWeb
+            .schema("comun_agentes")
+            .from("agc_conversacion")
+            .select("cnv_detalle_conversacion, cnv_no_leidos_asesora")
+            .eq("cnv_id", conversacionOmnicanalId)
+            .maybeSingle();
+          const detAct =
+            cnvRow?.cnv_detalle_conversacion &&
+            typeof cnvRow.cnv_detalle_conversacion === "object"
+              ? { ...(cnvRow.cnv_detalle_conversacion as Record<string, unknown>) }
+              : {};
+          const dvAct =
+            detAct.datos_venta && typeof detAct.datos_venta === "object"
+              ? { ...(detAct.datos_venta as Record<string, unknown>) }
+              : {};
+          detAct.datos_venta = {
+            ...dvAct,
+            alertaAtencionHumana: true,
+            alertaAtencionHumanaTipo: "CONSULTA_BOT_O_IA",
+            alertaAtencionHumanaMotivo: motivoBotIaWeb,
+            alertaAtencionHumanaRevisada: false,
+          };
+          await adminBotWeb
+            .schema("comun_agentes")
+            .from("agc_conversacion")
+            .update({
+              cnv_estado_atencion: "ESCALADO_HUMANO",
+              cnv_motivo_escalamiento: motivoBotIaWeb,
+              cnv_detalle_conversacion: detAct,
+              cnv_no_leidos_asesora: Math.max(Number(cnvRow?.cnv_no_leidos_asesora || 0), 1),
+              cnv_actualizado_en: new Date().toISOString(),
+            })
+            .eq("cnv_id", conversacionOmnicanalId);
+          await adminBotWeb
+            .schema("comun_agentes")
+            .from("agc_mensaje")
+            .insert({
+              msg_negocio: NEGOCIO,
+              msg_conversacion_id: conversacionOmnicanalId,
+              msg_origen: "NOTA_INTERNA",
+              msg_autor_nombre: "Alerta Atención Humana",
+              msg_contenido: `📞 ${motivoBotIaWeb}`,
+              msg_tipo_contenido: "TEXTO",
+              msg_estado_entrega: "ENTREGADO",
+              msg_detalle_mensaje: { tipo_nota: "ALERTA_CONSULTA_BOT_O_IA", canal: "web" },
+            })
+            .catch(() => {});
+        }
+      }
+    } catch {
+      // Responder al cliente aunque falle la actualización auxiliar
+    }
+    return NextResponse.json({
+      response: RESPUESTA_CONSULTA_BOT_O_IA,
       conversacionOmnicanalId,
       cotizacionEnvio,
     });

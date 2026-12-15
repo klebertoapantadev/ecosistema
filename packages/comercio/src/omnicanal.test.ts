@@ -33,6 +33,8 @@ import {
   detectarPreguntaComoPagar,
   detectarPreguntaIncluirTarjeta,
   detectarPreguntaRepetidaCliente,
+  detectarPreguntaSiEsBotOIA,
+  RESPUESTA_CONSULTA_BOT_O_IA,
   detectarSeleccionMetodoPagoBoton,
   detectarSolicitudHorarioEspecifico,
   eliminarSaludoRedundanteInicio,
@@ -1850,5 +1852,39 @@ describe("priorización de Entrega Inmediata en taller para ARIA", () => {
         [{ origen: "BOT_ARIA" }, { origen: "CLIENTE" }, { origen: "NOTA_INTERNA" }]
       )
     ).toBe(false);
+  });
+
+  it("detecta preguntas sobre chatbot/IA (incluyendo errores tipográficos) y activa etiqueta visual de atención humana", () => {
+    expect(detectarPreguntaSiEsBotOIA("Es un chatboot ?? Quiero hablar con un humano")).toBe(true);
+    expect(detectarPreguntaSiEsBotOIA("¿Eres una IA?")).toBe(true);
+    expect(detectarPreguntaSiEsBotOIA("es un bot?")).toBe(true);
+    expect(detectarPreguntaSiEsBotOIA("¿Estoy hablando con un robot o inteligencia artificial?")).toBe(true);
+    expect(detectarPreguntaSiEsBotOIA("¿Hablo con una persona real?")).toBe(true);
+    expect(detectarPreguntaSiEsBotOIA("¿Son respuestas automáticas?")).toBe(true);
+
+    // Negativos (sin falsos positivos)
+    expect(detectarPreguntaSiEsBotOIA("Hola, busco rosas para hoy")).toBe(false);
+    expect(detectarPreguntaSiEsBotOIA("¿Para qué día tienen disponible?")).toBe(false);
+    expect(detectarPreguntaSiEsBotOIA("¿Podría enviarme fotos del arreglo?")).toBe(false);
+    expect(detectarPreguntaSiEsBotOIA("Quiero incluir una botella de vino")).toBe(false);
+    expect(detectarPreguntaSiEsBotOIA("El botón de comprar no abre")).toBe(false);
+
+    expect(RESPUESTA_CONSULTA_BOT_O_IA).toContain("equipo de ventas con herramientas de automatización");
+    expect(RESPUESTA_CONSULTA_BOT_O_IA).toContain("contacto telefónicamente");
+
+    const alerta = evaluarRequiereAtencionHumanaConversacion({
+      estadoAtencion: "ESCALADO_HUMANO",
+      motivoEscalamiento: "Cliente preguntó si somos un chatbot/IA.",
+      datosVenta: {
+        alertaAtencionHumana: true,
+        alertaAtencionHumanaTipo: "CONSULTA_BOT_O_IA",
+        alertaAtencionHumanaMotivo:
+          "Cliente preguntó si somos chatbot/IA — se ofreció contacto telefónico.",
+        alertaAtencionHumanaRevisada: false,
+      },
+    });
+    expect(alerta.requiere).toBe(true);
+    expect(alerta.tipo).toBe("CONSULTA_BOT_O_IA");
+    expect(alerta.etiquetaCorta).toBe("📞 Bot/IA · Llamar");
   });
 });

@@ -28,6 +28,8 @@ import {
   detectarPreguntaComoPagar,
   detectarPreguntaIncluirTarjeta,
   detectarPreguntaRepetidaCliente,
+  detectarPreguntaSiEsBotOIA,
+  RESPUESTA_CONSULTA_BOT_O_IA,
   detectarSeleccionMetodoPagoBoton,
   detectarSolicitudHorarioEspecifico,
   esSaludoSimpleSinIntencion,
@@ -4320,6 +4322,72 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             }))
           );
 
+          // 00) Consulta si somos un chatbot / IA / robot: responder con el mensaje oficial de
+          //     equipo de ventas + propuesta de contacto telefónico, escalar a humano y generar alerta visual.
+          if (detectarPreguntaSiEsBotOIA(textoCliente)) {
+            const motivoBotIaWa = `Cliente preguntó si somos un chatbot/IA ("${textoCliente.slice(
+              0,
+              90
+            )}") — se respondió que somos un equipo de ventas con herramientas de automatización y se ofreció contacto telefónico.`;
+            const parcialBotIaWa: Partial<DatosVentaConversacion> = {
+              ...(datosUbicacionParcialWa ?? {}),
+              alertaAtencionHumana: true,
+              alertaAtencionHumanaTipo: "CONSULTA_BOT_O_IA",
+              alertaAtencionHumanaMotivo: motivoBotIaWa,
+              alertaAtencionHumanaRevisada: false,
+            };
+            const { data: resBotIa, error: errBotIa } = await esquemaComercio.rpc(
+              "com_fn_omnicanal_responder_y_escalar_sistema_webhook",
+              {
+                p_token: entrada.token,
+                p_conversacion_id: rec.conversacionId,
+                p_texto: RESPUESTA_CONSULTA_BOT_O_IA,
+                p_tipo_alerta: "CONSULTA_BOT_O_IA",
+                p_motivo_alerta: motivoBotIaWa,
+                p_inbound_message_id:
+                  String(inboundWa?.id || inboundWa?.wamid || "").trim() || null,
+              }
+            );
+            if (!errBotIa && resBotIa?.ok) {
+              await emitirBroadcastServidorOmnicanal(
+                supabase,
+                negocio,
+                "actividad_chat_web",
+                {
+                  eventoId: String(resBotIa.mensajeId || `wa-botia-${Date.now()}`),
+                  claveHilo: String(resBotIa.claveHilo || rec.claveHilo || ""),
+                  conversacionId: String(resBotIa.conversacionId || rec.conversacionId),
+                  canal: "whatsapp",
+                  fase: "RESPUESTA_ARIA",
+                  contenido: RESPUESTA_CONSULTA_BOT_O_IA,
+                  autorNombre: String(resBotIa.autorNombre || "Mía · ARIA"),
+                  remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
+                  remitenteTelefono: tel || null,
+                  estadoAtencion: "ESCALADO_HUMANO",
+                  datosVentaParcial: parcialBotIaWa,
+                  creadoEn: new Date().toISOString(),
+                },
+                esChatPrivado
+              );
+              await despacharPushYCampanaStaffOmnicanal({
+                supabase,
+                negocio,
+                tokenWebhook: entrada.token,
+                soloVentas: !esChatPrivado,
+                soloAdmins: visibilidadChat === "SOLO_ADMIN",
+                soloUsuarioId: visibilidadChat === "SOLO_TITULAR" ? titularPrivadoId : null,
+                titulo: `📞 Atender / Llamar · ${String(rec.remitenteNombre || "Cliente WhatsApp")}`,
+                cuerpoPlano: motivoBotIaWa,
+                contenidoHtml: `<p><strong>Atención humana requerida (consulta Bot/IA · ofrecer llamada):</strong> ${motivoBotIaWa}</p>`,
+                tag: `wa-botia-${String(rec.conversacionId)}`,
+                claveRefBase: `alerta-botia-${String(rec.mensajeId || Date.now())}`,
+                resolverUrlPorRol: () =>
+                  `/panel/conversaciones?chat=${encodeURIComponent(String(rec.conversacionId))}`,
+              });
+              return { ok: true, status: 200, accion: "CONSULTA_BOT_O_IA_ESCALADA" };
+            }
+          }
+
           // 0) Botón "Más información" en tarjeta de producto -> enviar detalle de la web + "Ejemplos Reales 📸" (Google Photos)
           if (infoProductoSolicitadaBotonWa) {
             const dominioInfo =
@@ -6207,6 +6275,62 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
             `/panel/conversaciones?chat=${encodeURIComponent(conversacionId)}`,
         });
         continue;
+      }
+
+      // 7.3. Consulta si somos un chatbot / IA / robot en Meta (FB/IG): responder que somos un
+      //      equipo de ventas con herramientas de automatización + propuesta telefónica y alertar humano.
+      if (detectarPreguntaSiEsBotOIA(textoFiltroSpamMeta)) {
+        const motivoBotIaMeta = `Cliente en ${etiquetaCanal} preguntó si somos un chatbot/IA ("${textoFiltroSpamMeta.slice(
+          0,
+          90
+        )}") — se respondió que somos un equipo de ventas con herramientas de automatización y se ofreció contacto telefónico.`;
+        const parcialBotIaMeta: Partial<DatosVentaConversacion> = {
+          alertaAtencionHumana: true,
+          alertaAtencionHumanaTipo: "CONSULTA_BOT_O_IA",
+          alertaAtencionHumanaMotivo: motivoBotIaMeta,
+          alertaAtencionHumanaRevisada: false,
+        };
+        const { data: resBotIaMeta, error: errBotIaMeta } = await esquemaComercio.rpc(
+          "com_fn_omnicanal_responder_y_escalar_sistema_webhook",
+          {
+            p_token: tokenWebhook,
+            p_conversacion_id: conversacionId,
+            p_texto: RESPUESTA_CONSULTA_BOT_O_IA,
+            p_tipo_alerta: "CONSULTA_BOT_O_IA",
+            p_motivo_alerta: motivoBotIaMeta,
+            p_inbound_message_id: null,
+          }
+        );
+        if (!errBotIaMeta && resBotIaMeta?.ok) {
+          await emitirBroadcastServidorOmnicanal(supabase, negocio, "actividad_chat_web", {
+            eventoId: String(resBotIaMeta.mensajeId || `meta-botia-${Date.now()}`),
+            claveHilo: String(resBotIaMeta.claveHilo || claveHilo),
+            conversacionId: String(resBotIaMeta.conversacionId || conversacionId),
+            canal: canalEv,
+            fase: "RESPUESTA_ARIA",
+            contenido: RESPUESTA_CONSULTA_BOT_O_IA,
+            autorNombre: String(resBotIaMeta.autorNombre || "Mía · ARIA"),
+            remitenteNombre,
+            remitenteTelefono: null,
+            estadoAtencion: "ESCALADO_HUMANO",
+            datosVentaParcial: parcialBotIaMeta,
+            creadoEn: new Date().toISOString(),
+          });
+          await despacharPushYCampanaStaffOmnicanal({
+            supabase,
+            negocio,
+            tokenWebhook,
+            soloVentas: true,
+            titulo: `📞 Atender / Llamar · ${remitenteNombre} (${etiquetaCanal})`,
+            cuerpoPlano: motivoBotIaMeta,
+            contenidoHtml: `<p><strong>Atención humana requerida (${etiquetaCanal} · consulta Bot/IA):</strong> ${motivoBotIaMeta}</p>`,
+            tag: `${canalEv}-botia-${conversacionId}`,
+            claveRefBase: `alerta-botia-${canalEv}-${mensajeId || Date.now()}`,
+            resolverUrlPorRol: () =>
+              `/panel/conversaciones?chat=${encodeURIComponent(conversacionId)}`,
+          });
+          continue;
+        }
       }
 
       const nombreCorto = remitenteNombre.slice(0, 48);
