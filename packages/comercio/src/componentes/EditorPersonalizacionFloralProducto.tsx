@@ -1116,14 +1116,16 @@ export function EditorPersonalizacionFloralProducto({
                   <strong>Vista en descripción del producto:</strong> {textoComposicionPreview}
                 </div>
                 <div style={{ fontSize: "0.69rem", color: "var(--ct-15803d, #15803D)" }}>
-                  {resumenReceta.incluyeRosas
-                    ? `✓ Incluye rosas → el cliente podrá elegir hasta ${resumenReceta.maxColoresRosas} color(es) de rosas desde inventario.`
-                    : "✓ Esta receta no lleva rosas → la tienda NO pedirá seleccionar color de rosas al comprar."}
+                  {resumenReceta.tieneReceta
+                    ? resumenReceta.incluyeRosas
+                      ? `✓ Incluye rosas → el cliente podrá elegir hasta ${resumenReceta.maxColoresRosas} color(es) de rosas desde inventario.`
+                      : "✓ Esta receta no lleva rosas → la tienda NO pedirá seleccionar color de rosas al comprar."
+                    : "ℹ️ Sin cantidades numéricas de flores: se mostrarán estos elementos configurados en las características del producto."}
                 </div>
               </div>
             ) : (
               <div style={{ fontSize: "0.7rem", color: "var(--ct-847d74, #847D74)" }}>
-                Sin cantidades cargadas todavía (todos en 0): no se agregará texto automático de composición.
+                Sin cantidades ni base/cinta configuradas todavía: no se agregará texto automático de composición.
               </div>
             )}
           </div>

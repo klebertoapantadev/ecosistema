@@ -1879,6 +1879,21 @@ export function describirConfiguracionPersonalizacionCliente(
   return `Colores y decoración según la ocasión · ${extras.join(" · ")}`;
 }
 
+function tieneConfiguracionComposicionSinReceta(
+  config: Partial<ConfiguracionPersonalizacionFloral>
+): boolean {
+  if (config.habilitada === false) return false;
+  const tieneBaseOEnvoltorio =
+    config.tipoEnvoltorio === "tripode_pedestal_madera" ||
+    config.tipoEnvoltorio === "base_cristal" ||
+    config.tipoEnvoltorio === "base" ||
+    config.tipoEnvoltorio === "papel_envoltorio";
+  const tieneCinta =
+    config.incluyeCintaCondolencias === true || config.incluyeCintaDedicatoria === true;
+  const tieneTarjetaCondolencias = config.incluyeTarjetaCondolencias === true;
+  return tieneBaseOEnvoltorio || tieneCinta || tieneTarjetaCondolencias;
+}
+
 /**
  * Formatea la composición completa que se presenta por defecto al cliente en catálogo y detalle:
  * flores configuradas, follaje natural de temporada (si aplica), envoltorio/base y tarjeta impresa.
@@ -1888,9 +1903,10 @@ export function formatearComposicionCompletaCliente(
 ): string {
   if (!config) return "";
   const txtFlores = formatearDescripcionComposicion(config.composicionReceta);
-  if (!txtFlores) return "";
+  const permiteSinReceta = tieneConfiguracionComposicionSinReceta(config);
+  if (!txtFlores && !permiteSinReceta) return "";
 
-  const partes: string[] = [txtFlores];
+  const partes: string[] = txtFlores ? [txtFlores] : [];
 
   if (config.incluyeFollaje !== false && !txtFlores.toLowerCase().includes("follaje")) {
     partes.push("follaje natural de temporada");
@@ -1933,7 +1949,11 @@ export function formatearComposicionCompletaCliente(
     partes.push("cinta dedicatoria");
   }
 
-  return partes.join(", ");
+  const textoFinal = partes.join(", ");
+  if (!txtFlores && textoFinal.length > 0) {
+    return textoFinal.charAt(0).toUpperCase() + textoFinal.slice(1);
+  }
+  return textoFinal;
 }
 
 /**
@@ -1945,7 +1965,8 @@ export function obtenerCaracteristicasComposicionCliente(
 ): string[] {
   if (!config) return [];
   const receta = normalizarComposicionReceta(config.composicionReceta);
-  if (receta.length === 0) return [];
+  const permiteSinReceta = tieneConfiguracionComposicionSinReceta(config);
+  if (receta.length === 0 && !permiteSinReceta) return [];
 
   const items: string[] = [];
   for (const comp of receta) {
@@ -1977,7 +1998,7 @@ export function obtenerCaracteristicasComposicionCliente(
       }
     }
   }
-  if (items.length === 0) return [];
+  if (items.length === 0 && !permiteSinReceta) return [];
 
   const resumenFloresLower = items.join(" ").toLowerCase();
 
@@ -2056,6 +2077,7 @@ export function combinarCaracteristicasConBeneficios(
   for (const ben of beneficiosExistentes) {
     const norm = String(ben || "").toLowerCase().trim();
     if (!norm) continue;
+    const normSinPunto = norm.replace(/[.]+$/g, "").trim();
     if (
       (textoCombinadoComp.includes("tarjeta") || textoCombinadoComp.includes("nota de pesar")) &&
       ((norm.includes("tarjeta") &&
@@ -2064,7 +2086,22 @@ export function combinarCaracteristicasConBeneficios(
     ) {
       continue;
     }
-    if (textoCombinadoComp.includes("follaje") && norm.includes("follaje")) {
+    const esBulletSoloFollaje =
+      /^(incluye\s+)?follaje(\s+(natural|verde|fresco|variado|de\s+temporada|natural\s+de\s+temporada))?$/.test(
+        normSinPunto
+      );
+    if (textoCombinadoComp.includes("follaje") && esBulletSoloFollaje) {
+      continue;
+    }
+    const esBulletSoloTripode =
+      /^(incluye\s+)?(tr[ií]pode|pedestal|tr[ií]pode\s*\/\s*pedestal)(\s+de\s+madera)?$/.test(
+        normSinPunto
+      );
+    if (
+      (textoCombinadoComp.includes("trípode/pedestal de madera") ||
+        textoCombinadoComp.includes("tripode/pedestal de madera")) &&
+      esBulletSoloTripode
+    ) {
       continue;
     }
     if (

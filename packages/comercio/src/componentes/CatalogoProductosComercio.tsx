@@ -2404,7 +2404,11 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
               return { configEfectiva, recetaEfectiva };
             };
 
+            const permiteComposicionFloral =
+              esFloristeria && !esCodigoOfertaRenta(p.pro_tipo, p.pro_detalle_producto);
+
             const obtenerComposicionTextoVariante = (v?: VarianteCatalogo | null): string => {
+              if (!permiteComposicionFloral) return "";
               const { configEfectiva, recetaEfectiva } = obtenerConfigYRecetaVariante(v);
               return formatearComposicionCompletaCliente({
                 ...configEfectiva,
@@ -2464,10 +2468,12 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
             const currentVarDet = currentVar?.var_detalle_variante || {};
             const { configEfectiva: configFloralVarActual, recetaEfectiva: recetaVarActual } =
               obtenerConfigYRecetaVariante(currentVar);
-            const caracteristicasComposicionActual = obtenerCaracteristicasComposicionCliente({
-              ...configFloralVarActual,
-              composicionReceta: recetaVarActual,
-            });
+            const caracteristicasComposicionActual = permiteComposicionFloral
+              ? obtenerCaracteristicasComposicionCliente({
+                  ...configFloralVarActual,
+                  composicionReceta: recetaVarActual,
+                })
+              : [];
             const beneficiosLista = combinarCaracteristicasConBeneficios(
               caracteristicasComposicionActual,
               beneficiosBaseLista

@@ -898,4 +898,60 @@ describe("personalizacionFloral", () => {
       expect(conMensajeCintaCond.seleccionFinal.resumenTexto).toContain('Cinta: "DESCANSA EN PAZ"');
     }
   });
+
+  it("incluye Trípode/Pedestal de madera, follaje, cinta y tarjeta en características incluso cuando la receta floral está en 0", () => {
+    const cfgCoronaSinReceta = normalizarConfiguracionPersonalizacionFloral(
+      {
+        habilitada: true,
+        tipoEnvoltorio: "tripode_pedestal_madera",
+        incluyeFollaje: true,
+        incluyeCintaCondolencias: true,
+        incluyeTarjetaCondolencias: true,
+        composicionReceta: [],
+      },
+      { esCondolenciasPorDefecto: true }
+    );
+
+    const caracteristicas = obtenerCaracteristicasComposicionCliente(cfgCoronaSinReceta);
+    expect(caracteristicas).toEqual([
+      "Follaje natural de temporada",
+      "Trípode/Pedestal de madera",
+      "Cinta de condolencias",
+      'Incluye tarjeta "Nota de Pesar" personalizada.',
+    ]);
+
+    expect(formatearComposicionCompletaCliente(cfgCoronaSinReceta)).toBe(
+      'Follaje natural de temporada, Trípode/Pedestal de madera, Incluye tarjeta "Nota de Pesar" personalizada., cinta de condolencias'
+    );
+
+    const beneficioCorona =
+      "Corona de crisantemos blancos con detalle de rosas seleccionadas blancas o del color de su preferencia y follaje natural.";
+    expect(
+      combinarCaracteristicasConBeneficios(caracteristicas, [
+        beneficioCorona,
+        "Follaje natural",
+        "Trípode/Pedestal de madera.",
+        "Cinta fúnebre.",
+        'Incluye tarjeta "Nota de Pesar" personalizada.',
+      ])
+    ).toEqual([
+      "Follaje natural de temporada",
+      "Trípode/Pedestal de madera",
+      "Cinta de condolencias",
+      'Incluye tarjeta "Nota de Pesar" personalizada.',
+      beneficioCorona,
+    ]);
+
+    const cfgNoFloralSinReceta = normalizarConfiguracionPersonalizacionFloral({
+      habilitada: true,
+      tipoEnvoltorio: "no_aplica",
+      incluyeFollaje: true,
+      incluyeCintaDedicatoria: false,
+      incluyeCintaCondolencias: false,
+      incluyeTarjetaCondolencias: false,
+      composicionReceta: [],
+    });
+    expect(obtenerCaracteristicasComposicionCliente(cfgNoFloralSinReceta)).toEqual([]);
+    expect(formatearComposicionCompletaCliente(cfgNoFloralSinReceta)).toBe("");
+  });
 });
