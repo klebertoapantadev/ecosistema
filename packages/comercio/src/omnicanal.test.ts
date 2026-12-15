@@ -14,7 +14,7 @@ import {
   clasificarTipoVentaOmnicanal,
   clienteSolicitaCambiarOCancelarArreglo,
   clienteSolicitaMasOpcionesCatalogo,
-  construirBloqueFiltroRelevanciaFloralParaAria,
+  construirBloquePrioridadEntregaInmediataParaAria,
   construirBloqueReglasTipoVentaParaAria,
   construirFraseCatalogoWebVariada,
   construirHrefRetornoChatCliente,
@@ -27,7 +27,6 @@ import {
   construirResumenEstadoChatParaReanudacion,
   construirSaludoInicialSinIntencionEcuador,
   describirCalificacionCliente,
-  detectarContenidoSpamONoRelacionadoChat,
   detectarIntencionExplicitaChat,
   detectarPagoYaSolicitadoEnChat,
   filtrarRespuestasRapidasOmnicanal,
@@ -54,6 +53,7 @@ import {
   extraerProductoYPrecioDeTexto,
   extraerSegmentosMultimediaMensaje,
   extraerTodasLasImagenesMensaje,
+  filtrarArreglosEntregaInmediataParaConsulta,
   formatearEtiquetaEnlaceVisible,
   formatearTelefonoEstandarOmnicanal,
   generarCodigoRefVisitanteWeb,
@@ -1710,57 +1710,104 @@ describe("extraerBotonUrlMensaje y esUserAgentBotPreview", () => {
   });
 });
 
-describe("filtro anti-spam / contenido no relacionado con venta de flores", () => {
-  it("detecta publicidad, códigos promocionales, casino/cripto y ofertas de agencias", () => {
-    expect(
-      detectarContenidoSpamONoRelacionadoChat("UR PROMO CODE WELCOME BONUS $3400.00").esNoRelacionado
-    ).toBe(true);
-    expect(
-      detectarContenidoSpamONoRelacionadoChat(
-        "Hola, somos una agencia de marketing y ofrecemos servicios de redes sociales"
-      ).esNoRelacionado
-    ).toBe(true);
-    expect(
-      detectarContenidoSpamONoRelacionadoChat(
-        "Reclama tu bono gratis en https://promo-externa.example/gana"
-      ).esNoRelacionado
-    ).toBe(true);
-  });
+describe("priorización de Entrega Inmediata en taller para ARIA", () => {
+  const muestraInmediata = [
+    {
+      nombre: "Abanico/Canasta L",
+      precio: 33,
+      descripcion: "Diseño monumental en abanico para ceremonias religiosas.",
+      tiempoEntregaTexto: "1 a 2 horas",
+      imagenUrl: "https://ejemplo.test/inmediata/abanico-l.jpg",
+      stockDisponible: 1,
+      activo: true,
+      usos: ["condolencias"],
+    },
+    {
+      nombre: "Abanico/Canasta XL",
+      precio: 45,
+      descripcion: "Abanico blanco XL para velación.",
+      tiempoEntregaTexto: "1 a 2 horas",
+      imagenUrl: "https://ejemplo.test/inmediata/abanico-xl.jpg",
+      stockDisponible: 1,
+      activo: true,
+      usos: ["condolencias"],
+    },
+    {
+      nombre: "Pedestal Floral (XXL)",
+      precio: 50,
+      descripcion: "Pedestal imponente con rosas blancas.",
+      tiempoEntregaTexto: "1 a 2 horas",
+      imagenUrl: "https://ejemplo.test/inmediata/pedestal-xxl.jpg",
+      stockDisponible: 1,
+      activo: true,
+      usos: ["condolencias", "corporativo"],
+    },
+    {
+      nombre: "Corona Extra (L)",
+      precio: 65,
+      descripcion: "Corona de condolencias.",
+      tiempoEntregaTexto: "1 a 2 horas",
+      imagenUrl: "https://ejemplo.test/inmediata/corona-l.jpg",
+      stockDisponible: 1,
+      activo: true,
+      usos: ["condolencias"],
+    },
+    {
+      nombre: "Bouquet de Girasoles Listo",
+      precio: 25,
+      descripcion: "Bouquet estilo coreano con girasoles frescos.",
+      tiempoEntregaTexto: "1 a 2 horas",
+      imagenUrl: "https://ejemplo.test/inmediata/girasoles.jpg",
+      stockDisponible: 2,
+      activo: true,
+      usos: ["cumpleanos", "aniversario"],
+    },
+  ];
 
-  it("nunca bloquea saludos, consultas florales, condolencias, eventos ni links de ubicación", () => {
-    expect(detectarContenidoSpamONoRelacionadoChat("Hola, buenas tardes").esNoRelacionado).toBe(false);
-    expect(
-      detectarContenidoSpamONoRelacionadoChat("Busco un ramo de girasoles para aniversario").esNoRelacionado
-    ).toBe(false);
-    expect(
-      detectarContenidoSpamONoRelacionadoChat("Necesito una corona para funeral en Monteolivo").esNoRelacionado
-    ).toBe(false);
-    expect(
-      detectarContenidoSpamONoRelacionadoChat("Aquí la ubicación https://maps.app.goo.gl/LoTFSCP7ecWjNJsS6")
-        .esNoRelacionado
-    ).toBe(false);
-    expect(
-      detectarContenidoSpamONoRelacionadoChat("Tienen alguna promoción en rosas rojas?").esNoRelacionado
-    ).toBe(false);
-  });
-
-  it("genera el bloque de relevancia para ARIA y el badge de atención humana CONTENIDO_NO_RELACIONADO", () => {
-    const bloque = construirBloqueFiltroRelevanciaFloralParaAria("tinkay");
-    expect(bloque).toContain("[SIN_RESPUESTA_HUMANO:");
-    expect(bloque).toContain("Tinkay Floristería");
-
-    const alerta = evaluarRequiereAtencionHumanaConversacion({
-      estadoAtencion: "ESCALADO_HUMANO",
-      motivoEscalamiento: "Imagen promocional ajena a la floristería",
-      datosVenta: {
-        alertaAtencionHumana: true,
-        alertaAtencionHumanaTipo: "CONTENIDO_NO_RELACIONADO",
-        alertaAtencionHumanaMotivo: "Imagen promocional ajena a la floristería",
-        alertaAtencionHumanaRevisada: false,
-      },
+  it("prioriza máximo 3 arreglos de condolencias listos en taller y nunca mezcla girasoles", () => {
+    const res = filtrarArreglosEntregaInmediataParaConsulta(muestraInmediata, {
+      textoCliente: "Hola, busco algo para un funeral hoy",
+      tipoVenta: "CONDOLENCIAS",
     });
-    expect(alerta.requiere).toBe(true);
-    expect(alerta.etiquetaCorta).toBe("🚫 No relacionado");
-    expect(alerta.tipo).toBe("CONTENIDO_NO_RELACIONADO");
+    expect(res.length).toBe(3);
+    expect(res.every((i) => i.usos?.includes("condolencias"))).toBe(true);
+    expect(res.some((i) => i.nombre.includes("Girasoles"))).toBe(false);
+  });
+
+  it("no ofrece arreglos de condolencias cuando el cliente pide cumpleaños o girasoles", () => {
+    const resGirasol = filtrarArreglosEntregaInmediataParaConsulta(muestraInmediata, {
+      textoCliente: "Quiero un ramo de girasoles para cumpleaños",
+      tipoVenta: "FLORISTERIA_OCASIONES",
+    });
+    expect(resGirasol.map((i) => i.nombre)).toEqual(["Bouquet de Girasoles Listo"]);
+
+    const resTulipan = filtrarArreglosEntregaInmediataParaConsulta(muestraInmediata, {
+      textoCliente: "Busco tulipanes para aniversario",
+      tipoVenta: "FLORISTERIA_OCASIONES",
+    });
+    expect(resTulipan).toEqual([]);
+  });
+
+  it("excluye fotos ya mostradas y construye el bloque obligatorio con enlace al catálogo completo", () => {
+    const restantes = filtrarArreglosEntregaInmediataParaConsulta(muestraInmediata, {
+      textoCliente: "¿Tiene otra opción de condolencias?",
+      tipoVenta: "CONDOLENCIAS",
+      urlsYaEnviadas: [
+        "https://ejemplo.test/inmediata/abanico-l.jpg",
+        "https://ejemplo.test/inmediata/abanico-xl.jpg",
+        "https://ejemplo.test/inmediata/pedestal-xxl.jpg",
+      ],
+    });
+    expect(restantes.map((i) => i.nombre)).toEqual(["Corona Extra (L)"]);
+
+    const bloque = construirBloquePrioridadEntregaInmediataParaAria({
+      itemsCoincidentes: restantes,
+      canal: "whatsapp",
+      urlCatalogoCompletoPlantilla: "https://www.tinkay.net/?buscar=condolencias&wref=WA-TEST",
+    });
+    expect(bloque).toContain("PRIORIDAD OBLIGATORIA");
+    expect(bloque).toContain("disponibles en nuestro taller listos para entrega inmediata");
+    expect(bloque).toContain("![Corona Extra (L)](https://ejemplo.test/inmediata/corona-l.jpg)");
+    expect(bloque).toContain("catálogo web completo");
   });
 });

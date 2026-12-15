@@ -1127,13 +1127,257 @@ export function construirSaludoInicialSinIntencionEcuador(ahora: Date = new Date
  */
 export function construirFraseCatalogoWebVariada(url: string, indiceVariacion = 0): string {
   const variantes = [
-    `Le comparto nuestro catálogo web en el enlace 🔗👉🏼 ${url}`,
-    `Más ejemplos disponibles aquí 🔗👉🏼 ${url}`,
-    `Encuentre otras opciones en nuestra tienda 🔗👉🏼 ${url}`,
-    `Puede explorar más modelos aquí 🔗👉🏼 ${url}`,
+    `Le comparto nuestro catálogo web completo en el enlace 🔗👉🏼 ${url}`,
+    `Más ejemplos disponibles en nuestro catálogo completo 🔗👉🏼 ${url}`,
+    `Encuentre todas las opciones en nuestra tienda web 🔗👉🏼 ${url}`,
+    `Puede explorar el catálogo completo aquí 🔗👉🏼 ${url}`,
   ];
   const idx = Math.abs(Math.trunc(indiceVariacion)) % variantes.length;
   return variantes[idx]!;
+}
+
+export interface ArregloEntregaInmediataMatchInput {
+  nombre: string;
+  precio: number;
+  precioComparacion?: number | null;
+  descripcion?: string | null;
+  tiempoEntregaTexto?: string | null;
+  imagenUrl?: string | null;
+  stockDisponible?: number;
+  activo?: boolean;
+  usos?: string[];
+  categoriaOrigenNombre?: string | null;
+  categoriaOrigenSlug?: string | null;
+}
+
+const PALABRAS_BUSQUEDA_VACIAS_INMEDIATA = new Set([
+  "hola",
+  "buenos",
+  "buenas",
+  "dias",
+  "tardes",
+  "noches",
+  "saludos",
+  "quiero",
+  "busco",
+  "necesito",
+  "deseo",
+  "algo",
+  "para",
+  "unas",
+  "unos",
+  "tiene",
+  "tienen",
+  "disponible",
+  "disponibles",
+  "arreglo",
+  "arreglos",
+  "flores",
+  "flor",
+  "favor",
+  "precio",
+  "cuanto",
+  "cuesta",
+  "opciones",
+  "catalogo",
+  "hoy",
+  "manana",
+  "entrega",
+  "inmediata",
+  "domicilio",
+]);
+
+function normalizarTextoMatchInmediata(texto: string | null | undefined): string {
+  return String(texto || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function esItemInmediataCondolencias(item: ArregloEntregaInmediataMatchInput): boolean {
+  const usosNorm = (item.usos ?? []).map((u) => normalizarTextoMatchInmediata(u));
+  if (usosNorm.some((u) => /condolencia|funeral|exequial|pesame|velacion/.test(u))) {
+    return true;
+  }
+  const bolsa = normalizarTextoMatchInmediata(
+    [item.nombre, item.categoriaOrigenNombre, item.categoriaOrigenSlug, item.descripcion]
+      .filter(Boolean)
+      .join(" ")
+  );
+  return /\b(?:condolencia|condolencias|funeral|funebre|velorio|velacion|pesame|exequial|corona|pedestal|abanico|ceremonia|sepelio|cruz\s+floral)\b/.test(
+    bolsa
+  );
+}
+
+function esItemInmediataEventos(item: ArregloEntregaInmediataMatchInput): boolean {
+  const usosNorm = (item.usos ?? []).map((u) => normalizarTextoMatchInmediata(u));
+  if (usosNorm.some((u) => /evento|boda|matrimonio|corporativo|inauguracion/.test(u))) {
+    return true;
+  }
+  const bolsa = normalizarTextoMatchInmediata(
+    [item.nombre, item.categoriaOrigenNombre, item.categoriaOrigenSlug, item.descripcion]
+      .filter(Boolean)
+      .join(" ")
+  );
+  return /\b(?:evento|eventos|boda|matrimonio|corporativo|inauguracion|arco\s+floral|centro\s+de\s+mesa)\b/.test(
+    bolsa
+  );
+}
+
+/**
+ * Selecciona hasta 3 arreglos activos de "Entrega Inmediata" (en stock y con foto válida)
+ * que se ajusten a la búsqueda/ocasión del cliente (condolencias, eventos u otros),
+ * excluyendo fotos ya mostradas y evitando mezclar arreglos de condolencias en pedidos
+ * de ocasiones festivas (o viceversa).
+ */
+export function filtrarArreglosEntregaInmediataParaConsulta<
+  T extends ArregloEntregaInmediataMatchInput,
+>(
+  items: T[] | null | undefined,
+  params: {
+    textoCliente?: string | null;
+    tipoVenta?: TipoVentaOmnicanal | null;
+    urlsYaEnviadas?: string[];
+    limite?: number;
+  }
+): T[] {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const limite = Math.max(1, Math.min(3, params.limite ?? 3));
+  const enviadasSet = new Set(
+    (params.urlsYaEnviadas ?? []).map((u) => String(u || "").trim()).filter(Boolean)
+  );
+
+  const textoNorm = normalizarTextoMatchInmediata(params.textoCliente);
+  const intencionExplicita = detectarIntencionExplicitaChat(params.textoCliente);
+  const pideEntregaInmediataExplicita =
+    /\b(?:entrega\s+inmediata|listo\s+para\s+hoy|ya\s+listo|para\s+hoy|urgente|inmediato|disponible\s+ahora|en\s+taller|en\s+tienda)\b/.test(
+      textoNorm
+    );
+
+  // Determinar ocasión buscada: prioridad a la intención explícita del mensaje actual
+  const buscaCondolencias =
+    intencionExplicita === "CONDOLENCIAS" ||
+    (!intencionExplicita && params.tipoVenta === "CONDOLENCIAS");
+  const buscaEventos =
+    intencionExplicita === "EVENTOS" ||
+    (!intencionExplicita && params.tipoVenta === "EVENTOS");
+
+  const tokensCliente = textoNorm
+    .split(" ")
+    .filter((t) => t.length >= 3 && !PALABRAS_BUSQUEDA_VACIAS_INMEDIATA.has(t));
+
+  const candidatos: Array<{ item: T; score: number }> = [];
+
+  for (const item of items) {
+    if (item.activo === false) continue;
+    if (item.stockDisponible != null && Number(item.stockDisponible) <= 0) continue;
+    const img = String(item.imagenUrl || "").trim();
+    if (!img || !/^https?:\/\//i.test(img)) continue;
+    if (enviadasSet.has(img)) continue;
+
+    const esCond = esItemInmediataCondolencias(item);
+    const esEv = esItemInmediataEventos(item);
+
+    // Regla estricta de separación de ocasiones
+    if (buscaCondolencias && !esCond) continue;
+    if (!buscaCondolencias && esCond && !(buscaEventos && esEv)) continue;
+    if (buscaEventos && !esEv) continue;
+
+    const bolsaItem = normalizarTextoMatchInmediata(
+      [
+        item.nombre,
+        item.descripcion,
+        item.categoriaOrigenNombre,
+        item.categoriaOrigenSlug,
+        ...(item.usos ?? []),
+      ]
+        .filter(Boolean)
+        .join(" ")
+    );
+
+    let score = 0;
+    if (buscaCondolencias && esCond) score += 20;
+    if (buscaEventos && esEv) score += 20;
+    if (!buscaCondolencias && !buscaEventos && !esCond) score += 10;
+    if (pideEntregaInmediataExplicita) score += 5;
+
+    let coincidenciasTexto = 0;
+    for (const tok of tokensCliente) {
+      const raiz = tok.endsWith("es") && tok.length > 5
+        ? tok.slice(0, -2)
+        : tok.endsWith("s") && tok.length > 4
+          ? tok.slice(0, -1)
+          : tok;
+      if (bolsaItem.includes(tok) || (raiz.length >= 4 && bolsaItem.includes(raiz))) {
+        coincidenciasTexto += 1;
+        score += 15;
+      }
+    }
+
+    // Si el cliente pidió una flor/producto específico en floristería general (ej. "tulipanes" u "orquídeas")
+    // y el item inmediato es de otra flor completamente distinta, no forzarlo a menos que coincida
+    const floresEspecificas = ["girasol", "tulipan", "orquidea", "lirio", "gerbera", "clavel", "hortensia", "rosa"];
+    const florPedida = floresEspecificas.find((f) => textoNorm.includes(f));
+    if (florPedida && !buscaCondolencias && !bolsaItem.includes(florPedida)) {
+      continue;
+    }
+
+    if (score > 0 || coincidenciasTexto > 0) {
+      candidatos.push({ item, score });
+    }
+  }
+
+  return candidatos
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limite)
+    .map((c) => c.item);
+}
+
+/**
+ * Construye el bloque de prioridad obligatoria para ARIA cuando existen productos
+ * de "Entrega Inmediata" en el taller que coinciden con la búsqueda del cliente.
+ */
+export function construirBloquePrioridadEntregaInmediataParaAria(params: {
+  itemsCoincidentes: ArregloEntregaInmediataMatchInput[];
+  canal: "whatsapp" | "facebook" | "instagram" | "web";
+  urlCatalogoCompletoPlantilla: string;
+}): string {
+  const lista = (params.itemsCoincidentes ?? []).slice(0, 3);
+  if (lista.length === 0) return "";
+
+  const detalleItems = lista
+    .map((it) => {
+      const precioNum = Number(it.precio) || 0;
+      const precioTxt = Number.isInteger(precioNum) ? `${precioNum}.00` : precioNum.toFixed(2);
+      const tiempo = (it.tiempoEntregaTexto || "1 a 2 horas").trim();
+      const descCorta = String(it.descripcion || "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 95);
+      return `- ![${it.nombre}](${it.imagenUrl})\n  ${it.nombre}${
+        descCorta ? `, ${descCorta}` : ""
+      } — $${precioTxt} (listo en taller, entrega en ${tiempo}).`;
+    })
+    .join("\n");
+
+  const cierreCanal =
+    params.canal === "whatsapp"
+      ? `Al finalizar las opciones, en un párrafo aparte comparte el enlace al catálogo web completo: "Le comparto nuestro catálogo web completo en el enlace 🔗👉🏼 ${params.urlCatalogoCompletoPlantilla}" (NO agregues botones ni preguntas de fecha/horario debajo porque el cierre "Quedo pendiente a cualquier consulta." se envía automáticamente en el siguiente mensaje).`
+      : `Al finalizar las opciones, comparte el enlace al catálogo web completo: "Le comparto nuestro catálogo web completo en el enlace 🔗👉🏼 ${params.urlCatalogoCompletoPlantilla}" y cierra indicando "Quedo pendiente a cualquier consulta."`;
+
+  return (
+    `\n[PRIORIDAD OBLIGATORIA — ENTREGA INMEDIATA DISPONIBLE EN TALLER (${lista.length} ${
+      lista.length === 1 ? "opción" : "opciones"
+    })]:\n` +
+    `Tenemos arreglos que coinciden con lo que busca el cliente DISPONIBLES AHORA MISMO EN NUESTRO TALLER listos para entrega inmediata.\n` +
+    `REGLA OBLIGATORIA: DEBES INICIAR presentando PRIMERO estas ${lista.length} opciones de entrega inmediata (NUNCA más de 3 productos en total; NO las reemplaces por catálogo bajo pedido mientras haya stock inmediato aquí).\n` +
+    `Indica claramente en la línea introductoria que estos arreglos están **disponibles en nuestro taller listos para entrega inmediata**.\n` +
+    `Usa EXACTAMENTE estas fotos Markdown y precios:\n${detalleItems}\n` +
+    `${cierreCanal}`
+  );
 }
 
 /**
