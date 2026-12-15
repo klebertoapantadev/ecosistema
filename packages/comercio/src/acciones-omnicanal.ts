@@ -5311,9 +5311,13 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       clientePidioCambiarArregloWa ||
       cambioCategoriaCatalogoWa;
 
+    const cierrePostCatalogoWa =
+      tipoVentaActualWa === "CONDOLENCIAS"
+        ? "¿Me podría indicar en dónde se realizarán los servicios funerarios?"
+        : "Quedo pendiente a cualquier consulta.";
     const reglaLinkTiendaUnicoWa = !permitirNuevoLinkTiendaWa
       ? `3) YA SE COMPARTIÓ EL LINK DE LA TIENDA PARA ESTA BÚSQUEDA: NO repitas el mismo enlace (${dominioWebPublico}) ni frases vacías.`
-      : `3) Al cerrar las opciones, en un párrafo separado usa EXACTAMENTE esta variación natural: "${fraseLinkVariadaWa}" (ej. ?buscar=girasoles+aniversario, ?buscar=rosas+rojas, ?buscar=condolencias). NO agregues ninguna pregunta, NO agregues "¿Para cuándo desea realizar su pedido?" ni botones [Hoy | Deseo Reservar] debajo del enlace porque el cierre "Quedo pendiente a cualquier consulta." se envía en un mensaje separado.`;
+      : `3) Al cerrar las opciones, en un párrafo separado usa EXACTAMENTE esta variación natural: "${fraseLinkVariadaWa}" (ej. ?buscar=girasoles+aniversario, ?buscar=rosas+rojas, ?buscar=condolencias). NO agregues ninguna pregunta, NO agregues "¿Para cuándo desea realizar su pedido?" ni botones [Hoy | Deseo Reservar] debajo del enlace porque el cierre "${cierrePostCatalogoWa}" se envía en un mensaje separado.`;
 
     const itemsInmediataCoincidentesWa = filtrarArreglosEntregaInmediataParaConsulta(
       itemsEntregaInmediataWa,
@@ -5328,6 +5332,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       itemsCoincidentes: itemsInmediataCoincidentesWa,
       canal: "whatsapp",
       urlCatalogoCompletoPlantilla: urlFiltroPlantillaWa,
+      tipoVenta: tipoVentaActualWa,
     });
 
     const bloqueProductosCatalogoWa = permitirCatalogoOpcionesWa
@@ -6445,12 +6450,17 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
         itemsCoincidentes: itemsInmediataCoincidentesMeta,
         canal: canalEv,
         urlCatalogoCompletoPlantilla: `${dominioMetaPublico}/?buscar=<filtros_separados_por_+>`,
+        tipoVenta: tipoVentaMeta,
       });
       const bloqueReferralMeta = construirBloqueReferralWhatsappParaAria(referralMeta, canalEv);
       const bloqueFiltroRelevanciaMeta = construirBloqueFiltroRelevanciaFloralParaAria(negocio);
+      const cierrePostCatalogoMeta =
+        tipoVentaMeta === "CONDOLENCIAS"
+          ? "¿Me podría indicar en dónde se realizarán los servicios funerarios?"
+          : "Quedo pendiente a cualquier consulta.";
       const reglaLinksMeta = yaCompartioLinkTiendaMeta
         ? `[REGLA DE ENLACES: NO incluyas URLs individuales por producto y NO repitas el link de la tienda (ya fue compartido una vez en este chat).]`
-        : `[REGLA DE ENLACES: NO incluyas URL individual por cada producto. Luego de mostrar opciones (solo por ÚNICA VEZ en este chat), comparte al final el link al catálogo web completo con filtros útiles: ${dominioMetaPublico}/?buscar={palabras_clave_con_mas} (ej. ?buscar=girasoles+aniversario, ?buscar=rosas+rojas, ?buscar=condolencias) y cierra con "Quedo pendiente a cualquier consulta."]`;
+        : `[REGLA DE ENLACES: NO incluyas URL individual por cada producto. Luego de mostrar opciones (solo por ÚNICA VEZ en este chat), comparte al final el link al catálogo web completo con filtros útiles: ${dominioMetaPublico}/?buscar={palabras_clave_con_mas} (ej. ?buscar=girasoles+aniversario, ?buscar=rosas+rojas, ?buscar=condolencias) y cierra con "${cierrePostCatalogoMeta}"]`;
       const promptCompleto =
         `${encabezadoUsuario}${bloqueFiltroRelevanciaMeta}${bloqueSaludoMeta}${bloqueReferralMeta}\n${textoCliente}\n\n` +
         `${reglaLinksMeta}` +

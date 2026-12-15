@@ -849,6 +849,65 @@ export const FRASES_RETOMAR_CONVERSACION_IA: FraseRetomarConversacionIa[] = [
   },
 ];
 
+export const FRASES_RETOMAR_CONVERSACION_CONDOLENCIAS_IA: FraseRetomarConversacionIa[] = [
+  {
+    id: "algo_agrado",
+    etiqueta: "¿Alguna opción?",
+    mensaje: "¿Encontró alguna opción de su agrado o le podemos ayudar en algo?",
+  },
+  {
+    id: "servicios_funerarios",
+    etiqueta: "Lugar velación",
+    mensaje: "¿Me podría indicar en dónde se realizarán los servicios funerarios?",
+  },
+  {
+    id: "algo_mas",
+    etiqueta: "¿Algo más?",
+    mensaje: "¿Le podemos ayudar con algo más?",
+  },
+  {
+    id: "continuar_pedido",
+    etiqueta: "Continuar pedido",
+    mensaje: "Seguimos atentos por si desea continuar con su pedido o ver otras opciones.",
+  },
+];
+
+export function obtenerFrasesRetomarConversacionIa(
+  tipoVenta?: TipoVentaOmnicanal | null
+): FraseRetomarConversacionIa[] {
+  return tipoVenta === "CONDOLENCIAS"
+    ? FRASES_RETOMAR_CONVERSACION_CONDOLENCIAS_IA
+    : FRASES_RETOMAR_CONVERSACION_IA;
+}
+
+/**
+ * Indica si una conversación abierta está esperando respuesta de parte del cliente
+ * (último mensaje visible enviado por ARIA o por un asesor humano, o estado EN_ESPERA_CLIENTE).
+ */
+export function estaEsperandoRespuestaClienteChat(
+  conv:
+    | Pick<ConversacionOmnicanal, "estadoAtencion" | "ultimoMensajeOrigen">
+    | null
+    | undefined,
+  mensajes?: Array<Pick<MensajeOmnicanal, "origen">> | null
+): boolean {
+  if (!conv || conv.estadoAtencion === "CERRADO") return false;
+  if (conv.estadoAtencion === "EN_ESPERA_CLIENTE") return true;
+
+  if (Array.isArray(mensajes) && mensajes.length > 0) {
+    for (let i = mensajes.length - 1; i >= 0; i -= 1) {
+      const org = mensajes[i]?.origen;
+      if (org === "CLIENTE") return false;
+      if (org === "BOT_ARIA" || org === "ASESORA_HUMANA") return true;
+    }
+  }
+
+  return (
+    conv.ultimoMensajeOrigen === "BOT_ARIA" ||
+    conv.ultimoMensajeOrigen === "ASESORA_HUMANA"
+  );
+}
+
 export interface ResumenReanudacionIaChat {
   resumenEjecutivo: string;
   productoDetectado: string | null;
@@ -1344,6 +1403,7 @@ export function construirBloquePrioridadEntregaInmediataParaAria(params: {
   itemsCoincidentes: ArregloEntregaInmediataMatchInput[];
   canal: "whatsapp" | "facebook" | "instagram" | "web";
   urlCatalogoCompletoPlantilla: string;
+  tipoVenta?: TipoVentaOmnicanal | null;
 }): string {
   const lista = (params.itemsCoincidentes ?? []).slice(0, 3);
   if (lista.length === 0) return "";
@@ -1363,10 +1423,15 @@ export function construirBloquePrioridadEntregaInmediataParaAria(params: {
     })
     .join("\n");
 
+  const fraseCierre =
+    params.tipoVenta === "CONDOLENCIAS"
+      ? "¿Me podría indicar en dónde se realizarán los servicios funerarios?"
+      : "Quedo pendiente a cualquier consulta.";
+
   const cierreCanal =
     params.canal === "whatsapp"
-      ? `Al finalizar las opciones, en un párrafo aparte comparte el enlace al catálogo web completo: "Le comparto nuestro catálogo web completo en el enlace 🔗👉🏼 ${params.urlCatalogoCompletoPlantilla}" (NO agregues botones ni preguntas de fecha/horario debajo porque el cierre "Quedo pendiente a cualquier consulta." se envía automáticamente en el siguiente mensaje).`
-      : `Al finalizar las opciones, comparte el enlace al catálogo web completo: "Le comparto nuestro catálogo web completo en el enlace 🔗👉🏼 ${params.urlCatalogoCompletoPlantilla}" y cierra indicando "Quedo pendiente a cualquier consulta."`;
+      ? `Al finalizar las opciones, en un párrafo aparte comparte el enlace al catálogo web completo: "Le comparto nuestro catálogo web completo en el enlace 🔗👉🏼 ${params.urlCatalogoCompletoPlantilla}" (NO agregues botones ni preguntas de fecha/horario debajo porque el cierre "${fraseCierre}" se envía automáticamente en el siguiente mensaje).`
+      : `Al finalizar las opciones, comparte el enlace al catálogo web completo: "Le comparto nuestro catálogo web completo en el enlace 🔗👉🏼 ${params.urlCatalogoCompletoPlantilla}" y cierra exactamente con "${fraseCierre}"`;
 
   return (
     `\n[PRIORIDAD OBLIGATORIA — ENTREGA INMEDIATA DISPONIBLE EN TALLER (${lista.length} ${

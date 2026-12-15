@@ -5,11 +5,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ModalConfirmarEliminacion, useVistaPanelQuery, validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import { DataGrid, type ColumnaDataGrid } from "@eco/datagrid";
 import {
-  FRASES_RETOMAR_CONVERSACION_IA,
   coincideBusquedaOmnicanal,
+  estaEsperandoRespuestaClienteChat,
   extraerBotonUrlMensaje,
   filtrarRespuestasRapidasOmnicanal,
+  obtenerFrasesRetomarConversacionIa,
   type ModoAccionReanudacionIa,
+  type TipoVentaOmnicanal,
 } from "../omnicanal";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
 import {
@@ -37,6 +39,7 @@ import {
   Filter,
   Forward,
   FunnelX,
+  Hourglass,
   ImagePlus,
   Inbox,
   Link2,
@@ -1427,6 +1430,7 @@ export function ConsolaVentasOmnicanal({
     resumen: ResumenReanudacionIaChat | null;
     modoAccion: ModoAccionReanudacionIa;
     mensajeRetomar: string;
+    tipoVenta: TipoVentaOmnicanal;
   } | null>(null);
   const [modalResumenAgente, setModalResumenAgente] = useState<{
     conversacionId: string;
@@ -3512,6 +3516,11 @@ export function ConsolaVentasOmnicanal({
       (estadoPrevio === "EN_ATENCION_ASESORA" || estadoPrevio === "ESCALADO_HUMANO") &&
       !convId.startsWith("rt-")
     ) {
+      const tipoVentaInicialModal = clasificarTipoVentaOmnicanal({
+        datosVenta: conversacionActiva.datosVenta ?? null,
+        mensajes: mensajesActivos,
+      });
+      const frasesInicialesModal = obtenerFrasesRetomarConversacionIa(tipoVentaInicialModal);
       setModalReanudarIa({
         conversacionId: convId,
         remitenteNombre: conversacionActiva.remitenteNombre || "Cliente",
@@ -3520,7 +3529,8 @@ export function ConsolaVentasOmnicanal({
         error: null,
         resumen: null,
         modoAccion: "SILENCIOSO",
-        mensajeRetomar: FRASES_RETOMAR_CONVERSACION_IA[0]!.mensaje,
+        mensajeRetomar: frasesInicialesModal[0]!.mensaje,
+        tipoVenta: tipoVentaInicialModal,
       });
       const resPrep = await prepararReanudacionIaOmnicanalAction({
         negocio: negNorm,
@@ -6086,6 +6096,26 @@ export function ConsolaVentasOmnicanal({
                                 flexShrink: 0,
                               }}
                             >
+                              {estaEsperandoRespuestaClienteChat(conv) && (
+                                <span
+                                  title="Esperando respuesta del cliente"
+                                  aria-label="Esperando respuesta del cliente"
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    width: "19px",
+                                    height: "19px",
+                                    borderRadius: "999px",
+                                    background: "#FEF3C7",
+                                    border: "1px solid #FDE68A",
+                                    color: "#B45309",
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  <Hourglass size={11} />
+                                </span>
+                              )}
                               {tieneNoLeidos && (
                                 <span
                                   style={{
@@ -6662,6 +6692,33 @@ export function ConsolaVentasOmnicanal({
                               style={{ color: "var(--ct-847d74, #847D74)", flexShrink: 0 }}
                             />
                           </button>
+
+                          {estaEsperandoRespuestaClienteChat(
+                            conversacionActiva,
+                            mensajesActivos
+                          ) && (
+                            <span
+                              title="Esperando respuesta del cliente"
+                              aria-label="Esperando respuesta del cliente"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                                padding: "2px 7px",
+                                borderRadius: "999px",
+                                border: "1px solid #FDE68A",
+                                background: "#FEF3C7",
+                                color: "#B45309",
+                                fontSize: "0.67rem",
+                                fontWeight: 700,
+                                flexShrink: 0,
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              <Hourglass size={11} />
+                              <span className="btn-texto-responsive">Esperando cliente</span>
+                            </span>
+                          )}
 
                           {conversacionActiva.fichaCliente?.calificacionEstrellas != null &&
                             conversacionActiva.fichaCliente.calificacionEstrellas > 0 && (
@@ -9765,6 +9822,35 @@ export function ConsolaVentasOmnicanal({
                         </div>
                       );
                     })
+                  )}
+                  {estaEsperandoRespuestaClienteChat(conversacionActiva, mensajesActivos) && (
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "center",
+                        padding: "6px 0 2px",
+                      }}
+                    >
+                      <span
+                        title="El último mensaje fue nuestro — esperando respuesta del cliente"
+                        aria-label="Esperando respuesta del cliente"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          padding: "4px 10px",
+                          borderRadius: "999px",
+                          border: "1px solid #FDE68A",
+                          background: "#FFFBEB",
+                          color: "#92400E",
+                          fontSize: "0.71rem",
+                          fontWeight: 700,
+                        }}
+                      >
+                        <Hourglass size={12} />
+                        <span>Esperando respuesta del cliente</span>
+                      </span>
+                    </div>
                   )}
                 </div>
 
@@ -13928,7 +14014,7 @@ export function ConsolaVentasOmnicanal({
                       }}
                     >
                       <div style={{ display: "flex", flexWrap: "wrap", gap: "5px" }}>
-                        {FRASES_RETOMAR_CONVERSACION_IA.map((f) => {
+                        {obtenerFrasesRetomarConversacionIa(modalReanudarIa.tipoVenta).map((f) => {
                           const activa = modalReanudarIa.mensajeRetomar.trim() === f.mensaje;
                           return (
                             <button

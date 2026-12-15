@@ -39,6 +39,7 @@ import {
   emparejarComprasConConversacion,
   esRespuestaBotDuplicada,
   esSaludoSimpleSinIntencion,
+  estaEsperandoRespuestaClienteChat,
   esUserAgentBotPreview,
   etiquetaCanalMensajeria,
   evaluarAlertaDistanciaEntregaKm,
@@ -64,6 +65,7 @@ import {
   normalizarTelefonoOmnicanal,
   obtenerBotonesHorarioVigentesEcuador,
   obtenerDefinicionMotivoCierre,
+  obtenerFrasesRetomarConversacionIa,
   PALABRAS_CLAVE_COMENTARIOS_META_DEFECTO,
   parsearRetornoCompraWebWhatsapp,
   resolverConversacionPorContextoReenvio,
@@ -1804,10 +1806,49 @@ describe("priorización de Entrega Inmediata en taller para ARIA", () => {
       itemsCoincidentes: restantes,
       canal: "whatsapp",
       urlCatalogoCompletoPlantilla: "https://www.tinkay.net/?buscar=condolencias&wref=WA-TEST",
+      tipoVenta: "CONDOLENCIAS",
     });
     expect(bloque).toContain("PRIORIDAD OBLIGATORIA");
     expect(bloque).toContain("disponibles en nuestro taller listos para entrega inmediata");
     expect(bloque).toContain("![Corona Extra (L)](https://ejemplo.test/inmediata/corona-l.jpg)");
     expect(bloque).toContain("catálogo web completo");
+    expect(bloque).toContain("¿Me podría indicar en dónde se realizarán los servicios funerarios?");
+
+    // Frases de reactivación para condolencias NO incluyen "Hola 😊"
+    const frasesCond = obtenerFrasesRetomarConversacionIa("CONDOLENCIAS");
+    expect(frasesCond.every((f) => !f.mensaje.includes("Hola 😊"))).toBe(true);
+    expect(frasesCond.some((f) => f.mensaje.includes("servicios funerarios"))).toBe(true);
+
+    // Indicador de espera de respuesta del cliente
+    expect(
+      estaEsperandoRespuestaClienteChat({
+        estadoAtencion: "BOT_ACTIVO",
+        ultimoMensajeOrigen: "BOT_ARIA",
+      })
+    ).toBe(true);
+    expect(
+      estaEsperandoRespuestaClienteChat({
+        estadoAtencion: "BOT_ACTIVO",
+        ultimoMensajeOrigen: "CLIENTE",
+      })
+    ).toBe(false);
+    expect(
+      estaEsperandoRespuestaClienteChat({
+        estadoAtencion: "CERRADO",
+        ultimoMensajeOrigen: "BOT_ARIA",
+      })
+    ).toBe(false);
+    expect(
+      estaEsperandoRespuestaClienteChat(
+        { estadoAtencion: "BOT_ACTIVO", ultimoMensajeOrigen: "BOT_ARIA" },
+        [{ origen: "BOT_ARIA" }, { origen: "NOTA_INTERNA" }]
+      )
+    ).toBe(true);
+    expect(
+      estaEsperandoRespuestaClienteChat(
+        { estadoAtencion: "BOT_ACTIVO", ultimoMensajeOrigen: "BOT_ARIA" },
+        [{ origen: "BOT_ARIA" }, { origen: "CLIENTE" }, { origen: "NOTA_INTERNA" }]
+      )
+    ).toBe(false);
   });
 });
