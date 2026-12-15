@@ -432,25 +432,11 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
         </h3>
         {esEntregaInmediata && (
           <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '5px',
-              marginTop: '3px',
-              marginBottom: '4px',
-              padding: '4px 8px',
-              borderRadius: '8px',
-              background: '#F2F6F3',
-              border: '1px solid #C8DDD0',
-              color: '#1F4D36',
-              fontSize: '0.71rem',
-              fontWeight: 700,
-              lineHeight: 1.3,
-              maxWidth: '100%',
-            }}
-            title="Disponible en el local, listo para entrega inmediata"
+            className="badge-entrega-inmediata"
+            title="Disponible en el local, listo para entrega inmediata (1 a 2 horas)"
           >
-            <Zap size={12} color="#1F4D36" style={{ flexShrink: 0 }} />
+            <span className="badge-entrega-inmediata-pulso" aria-hidden="true" />
+            <Zap size={13} color="#F5C451" fill="#F5C451" style={{ flexShrink: 0 }} />
             <span>Disponible en el local, listo para entrega inmediata</span>
           </div>
         )}

@@ -14,6 +14,8 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Copy,
   Download,
@@ -217,6 +219,9 @@ export function ConsolaEntregaInmediata({
   // Formulario rápido de publicación (creación, copia temporal desde catálogo y edición)
   const [editandoProductoId, setEditandoProductoId] = useState<string | null>(null);
   const [fotosSubidas, setFotosSubidas] = useState<string[]>([]);
+  const [fotosOmitidas, setFotosOmitidas] = useState<Record<string, boolean>>({});
+  const [etiquetasFotoOrigen, setEtiquetasFotoOrigen] = useState<Record<string, string>>({});
+  const [fotoActivaCard, setFotoActivaCard] = useState<Record<string, number>>({});
   const [presetSeleccionado, setPresetSeleccionado] = useState<string>("");
   const [nombre, setNombre] = useState<string>("");
   const [precio, setPrecio] = useState<string>("");
@@ -264,7 +269,7 @@ export function ConsolaEntregaInmediata({
     estudio: null,
     taller: null,
   });
-  const [reemplazarOriginalIa, setReemplazarOriginalIa] = useState<boolean>(true);
+  const [reemplazarOriginalIa, setReemplazarOriginalIa] = useState<boolean>(false);
   const [aplicandoIa, setAplicandoIa] = useState<boolean>(false);
 
   const recargar = useCallback(async () => {
@@ -455,6 +460,8 @@ export function ConsolaEntregaInmediata({
   const limpiarFormularioPublicacion = useCallback(() => {
     setEditandoProductoId(null);
     setFotosSubidas([]);
+    setFotosOmitidas({});
+    setEtiquetasFotoOrigen({});
     setFotosIa({ estudio: null, taller: null });
     setErroresIa({ estudio: null, taller: null });
     setPresetSeleccionado("");
@@ -609,6 +616,8 @@ export function ConsolaEntregaInmediata({
       )
     );
     setFotosSubidas(fotosItem);
+    setFotosOmitidas({});
+    setEtiquetasFotoOrigen({});
     setFotosIa({ estudio: null, taller: null });
     setErroresIa({ estudio: null, taller: null });
     setNombre(item.nombre || "");
@@ -730,10 +739,25 @@ export function ConsolaEntregaInmediata({
     setSubiendoImagen(false);
     if (urlsNuevas.length > 0) {
       setFotosSubidas((prev) => [...prev, ...urlsNuevas]);
+      setEtiquetasFotoOrigen((prev) => {
+        const next = { ...prev };
+        for (const u of urlsNuevas) {
+          if (!next[u]) next[u] = "Original";
+        }
+        return next;
+      });
     }
   };
 
+  const handleAlternarSeleccionFotoSubida = (url: string) => {
+    setFotosOmitidas((prev) => ({
+      ...prev,
+      [url]: !prev[url],
+    }));
+  };
+
   const handleDefinirPortada = (url: string) => {
+    setFotosOmitidas((prev) => ({ ...prev, [url]: false }));
     setFotosSubidas((prev) => {
       if (!prev.includes(url)) return prev;
       return [url, ...prev.filter((item) => item !== url)];
@@ -741,6 +765,16 @@ export function ConsolaEntregaInmediata({
   };
 
   const handleQuitarFotoSubida = (url: string) => {
+    setFotosOmitidas((prev) => {
+      const next = { ...prev };
+      delete next[url];
+      return next;
+    });
+    setEtiquetasFotoOrigen((prev) => {
+      const next = { ...prev };
+      delete next[url];
+      return next;
+    });
     setFotosSubidas((prev) => {
       const restantes = prev.filter((x) => x !== url);
       if (restantes.length === 0) {
@@ -871,15 +905,24 @@ export function ConsolaEntregaInmediata({
   };
 
   const handleAplicarFotosIa = async () => {
-    const seleccionadas: Array<{ modo: ModoFotoIa; dataUrl: string }> = [];
-    if (fotosIa.estudio?.seleccionada) {
-      seleccionadas.push({ modo: "estudio", dataUrl: fotosIa.estudio.dataUrl });
+    const generadas: Array<{ modo: ModoFotoIa; dataUrl: string; seleccionada: boolean }> = [];
+    if (fotosIa.estudio) {
+      generadas.push({
+        modo: "estudio",
+        dataUrl: fotosIa.estudio.dataUrl,
+        seleccionada: fotosIa.estudio.seleccionada,
+      });
     }
-    if (fotosIa.taller?.seleccionada) {
-      seleccionadas.push({ modo: "taller", dataUrl: fotosIa.taller.dataUrl });
+    if (fotosIa.taller) {
+      generadas.push({
+        modo: "taller",
+        dataUrl: fotosIa.taller.dataUrl,
+        seleccionada: fotosIa.taller.seleccionada,
+      });
     }
-    if (seleccionadas.length === 0) {
-      setErrorMsg("Selecciona al menos una fotografía generada (Estudio o Taller) para aplicarla.");
+    const seleccionadas = generadas.filter((g) => g.seleccionada);
+    if (seleccionadas.length === 0 && reemplazarOriginalIa) {
+      setErrorMsg("Selecciona al menos una fotografía (Original, Estudio o Taller) para publicar.");
       return;
     }
 
@@ -889,9 +932,9 @@ export function ConsolaEntregaInmediata({
 
     try {
       const supabase = crearClienteNavegador();
-      const urlsSubidasIa: string[] = [];
+      const subidasIa: Array<{ url: string; etiqueta: string; seleccionada: boolean }> = [];
 
-      for (const item of seleccionadas) {
+      for (const item of generadas) {
         const blob = await convertirDataUrlAJpegBlob(item.dataUrl);
         const resUp = await subirArchivoOperativoStorage(
           supabase,
@@ -904,18 +947,47 @@ export function ConsolaEntregaInmediata({
         if (!resUp.ok) {
           throw new Error(resUp.error || `No se pudo subir la foto de ${item.modo}`);
         }
-        urlsSubidasIa.push(resUp.publicUrl);
+        subidasIa.push({
+          url: resUp.publicUrl,
+          etiqueta: item.modo === "estudio" ? "IA Estudio" : "IA Taller",
+          seleccionada: item.seleccionada,
+        });
       }
 
-      setFotosSubidas((prev) =>
-        reemplazarOriginalIa ? [...urlsSubidasIa, ...prev.slice(1)] : [...urlsSubidasIa, ...prev]
-      );
+      const fotoOriginalUrl = fotosSubidas[0] ?? null;
+      const urlsIaSeleccionadas = subidasIa.filter((x) => x.seleccionada).map((x) => x.url);
+      const urlsIaOmitidas = subidasIa.filter((x) => !x.seleccionada).map((x) => x.url);
+
+      // Conservar TODAS las fotos visibles (IA + Original) y marcar seleccionadas/omitidas
+      setFotosSubidas((prev) => {
+        const combinadas = [...urlsIaSeleccionadas, ...prev, ...urlsIaOmitidas];
+        return Array.from(new Set(combinadas));
+      });
+      setEtiquetasFotoOrigen((prev) => {
+        const next = { ...prev };
+        if (fotoOriginalUrl && !next[fotoOriginalUrl]) {
+          next[fotoOriginalUrl] = "Original";
+        }
+        for (const s of subidasIa) {
+          next[s.url] = s.etiqueta;
+        }
+        return next;
+      });
+      setFotosOmitidas((prev) => {
+        const next = { ...prev };
+        if (fotoOriginalUrl) {
+          next[fotoOriginalUrl] = reemplazarOriginalIa;
+        }
+        for (const s of subidasIa) {
+          next[s.url] = !s.seleccionada;
+        }
+        return next;
+      });
+
       setFotosIa({ estudio: null, taller: null });
       setErroresIa({ estudio: null, taller: null });
       setMensajeExito(
-        urlsSubidasIa.length === 2
-          ? "Fotos Estudio (portada) y Taller listas. Revisa el precio y pulsa Publicar Ahora."
-          : "Foto IA aplicada a tu publicación. Revisa los datos y pulsa Publicar Ahora."
+        "Fotos agregadas a tu selección (Original + IA). Puedes marcar/desmarcar cuáles publicar o definir la portada."
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "No se pudieron guardar las fotos IA");
@@ -926,10 +998,7 @@ export function ConsolaEntregaInmediata({
 
   const handlePublicar = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (fotosSubidas.length === 0) {
-      setErrorMsg("Toma o adjunta al menos una fotografía real del arreglo listo.");
-      return;
-    }
+
     const precioNum = Number(precio);
     if (!Number.isFinite(precioNum) || precioNum <= 0) {
       setErrorMsg("Ingresa un precio válido en USD para entrega inmediata.");
@@ -939,6 +1008,52 @@ export function ConsolaEntregaInmediata({
     setPublicando(true);
     setErrorMsg(null);
     setMensajeExito(null);
+
+    // Si hay fotos IA generadas y seleccionadas que aún no se aplicaron al listado, subirlas automáticamente
+    let urlsParaPublicar = fotosSubidas.filter((u) => !fotosOmitidas[u]);
+    const pendientesIa: Array<{ modo: ModoFotoIa; dataUrl: string }> = [];
+    if (fotosIa.estudio?.seleccionada) {
+      pendientesIa.push({ modo: "estudio", dataUrl: fotosIa.estudio.dataUrl });
+    }
+    if (fotosIa.taller?.seleccionada) {
+      pendientesIa.push({ modo: "taller", dataUrl: fotosIa.taller.dataUrl });
+    }
+
+    if (pendientesIa.length > 0) {
+      try {
+        const supabase = crearClienteNavegador();
+        const nuevasUrlsIa: string[] = [];
+        for (const item of pendientesIa) {
+          const blob = await convertirDataUrlAJpegBlob(item.dataUrl);
+          const resUp = await subirArchivoOperativoStorage(
+            supabase,
+            "entrega-inmediata",
+            negNorm,
+            blob,
+            "jpg",
+            "image/jpeg"
+          );
+          if (!resUp.ok) {
+            throw new Error(resUp.error || `No se pudo subir la foto de ${item.modo}`);
+          }
+          nuevasUrlsIa.push(resUp.publicUrl);
+        }
+        const baseOriginal = reemplazarOriginalIa
+          ? urlsParaPublicar.slice(1)
+          : urlsParaPublicar;
+        urlsParaPublicar = Array.from(new Set([...nuevasUrlsIa, ...baseOriginal]));
+      } catch (err) {
+        setPublicando(false);
+        setErrorMsg(err instanceof Error ? err.message : "No se pudieron subir las fotos IA seleccionadas.");
+        return;
+      }
+    }
+
+    if (urlsParaPublicar.length === 0) {
+      setPublicando(false);
+      setErrorMsg("Selecciona al menos una fotografía para publicar el arreglo.");
+      return;
+    }
 
     const esEdicion = Boolean(editandoProductoId);
     const nombreFinal =
@@ -953,8 +1068,8 @@ export function ConsolaEntregaInmediata({
       precio: precioNum,
       precioComparacion: precioComparacion ? Number(precioComparacion) : null,
       stock: Math.max(1, Number(stock) || 1),
-      imagenUrl: fotosSubidas[0]!,
-      galeriaUrls: fotosSubidas,
+      imagenUrl: urlsParaPublicar[0]!,
+      galeriaUrls: urlsParaPublicar,
       descripcion:
         descripcion.trim() ||
         "Arreglo recién elaborado en tienda, disponible para envío inmediato en 1 a 2 horas.",
@@ -1963,99 +2078,182 @@ export function ConsolaEntregaInmediata({
           </div>
         </div>
 
-        {fotosSubidas.length > 0 && (
-          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "flex-start" }}>
-            {fotosSubidas.map((url, idx) => (
+        {fotosSubidas.length > 0 && (() => {
+          const fotosSeleccionadasLista = fotosSubidas.filter((u) => !fotosOmitidas[u]);
+          const urlPortadaActiva = fotosSeleccionadasLista[0] ?? null;
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
               <div
-                key={url}
                 style={{
-                  position: "relative",
                   display: "flex",
-                  flexDirection: "column",
                   alignItems: "center",
-                  gap: "4px",
+                  justifyContent: "space-between",
+                  gap: "8px",
+                  flexWrap: "wrap",
+                  fontSize: "0.75rem",
+                  color: "var(--ct-57524c, #57524C)",
+                  fontWeight: 600,
                 }}
               >
-                <img
-                  src={url}
-                  alt={`Vista previa ${idx + 1}`}
-                  style={{
-                    width: "72px",
-                    height: "72px",
-                    objectFit: "cover",
-                    borderRadius: "9px",
-                    border: idx === 0 ? "2px solid #2F4737" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                  }}
-                />
-                {endpointEstudioIa && idx === 0 && (
-                  <span
-                    style={{
-                      position: "absolute",
-                      bottom: "4px",
-                      left: "4px",
-                      padding: "2px 6px",
-                      borderRadius: "999px",
-                      background: "rgba(47, 71, 55, 0.92)",
-                      color: "#FFFFFF",
-                      fontSize: "0.6rem",
-                      fontWeight: 700,
-                      letterSpacing: "0.02em",
-                    }}
-                  >
-                    Portada
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleQuitarFotoSubida(url)}
-                  title="Quitar foto"
-                  aria-label="Quitar foto"
-                  style={{
-                    position: "absolute",
-                    top: "-6px",
-                    right: "-6px",
-                    width: "22px",
-                    height: "22px",
-                    borderRadius: "50%",
-                    border: "none",
-                    background: "#8A2E2E",
-                    color: "#FFFFFF",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    cursor: "pointer",
-                  }}
-                >
-                  <X size={12} />
-                </button>
-                {endpointEstudioIa && idx > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => handleDefinirPortada(url)}
-                    title="Usar esta fotografía como portada principal"
-                    aria-label="Portada"
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "3px",
-                      padding: "3px 7px",
-                      borderRadius: "7px",
-                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                      background: "var(--cf-f8f7f4, #F8F7F4)",
-                      color: "var(--ct-57524c, #57524C)",
-                      fontSize: "0.68rem",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <Star size={10} />
-                    <span>Portada</span>
-                  </button>
-                )}
+                <span>
+                  Imágenes cargadas ({fotosSubidas.length}) ·{" "}
+                  <strong style={{ color: "#2F4737" }}>
+                    Seleccionadas para publicar: {fotosSeleccionadasLista.length}
+                  </strong>
+                </span>
+                <span style={{ fontSize: "0.7rem", color: "var(--ct-847d74, #847D74)" }}>
+                  Marca las fotos que deseas incluir y elige cuál será la portada.
+                </span>
               </div>
-            ))}
-          </div>
-        )}
+
+              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "flex-start" }}>
+                {fotosSubidas.map((url, idx) => {
+                  const incluida = !fotosOmitidas[url];
+                  const esPortada = urlPortadaActiva === url;
+                  const etiquetaOrigen = etiquetasFotoOrigen[url] || (idx === 0 ? "Original" : `Foto ${idx + 1}`);
+                  return (
+                    <div
+                      key={url}
+                      style={{
+                        position: "relative",
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        gap: "5px",
+                        padding: "6px",
+                        borderRadius: "11px",
+                        border: esPortada
+                          ? "2px solid #2F4737"
+                          : incluida
+                            ? "1.5px solid #86EFAC"
+                            : "1px dashed var(--cb-d5cfc4, #D5CFC4)",
+                        background: incluida ? "#FFFFFF" : "var(--cf-f8f7f4, #F8F7F4)",
+                        opacity: incluida ? 1 : 0.62,
+                        width: "106px",
+                      }}
+                    >
+                      <div style={{ position: "relative", width: "92px", height: "92px" }}>
+                        <img
+                          src={url}
+                          alt={`Vista previa ${idx + 1}`}
+                          style={{
+                            width: "100%",
+                            height: "100%",
+                            objectFit: "cover",
+                            borderRadius: "8px",
+                            display: "block",
+                          }}
+                        />
+                        <span
+                          style={{
+                            position: "absolute",
+                            top: "4px",
+                            left: "4px",
+                            padding: "2px 6px",
+                            borderRadius: "999px",
+                            background: etiquetaOrigen.startsWith("IA")
+                              ? "rgba(47, 71, 55, 0.92)"
+                              : "rgba(31, 28, 25, 0.78)",
+                            color: "#FFFFFF",
+                            fontSize: "0.59rem",
+                            fontWeight: 700,
+                          }}
+                        >
+                          {etiquetaOrigen}
+                        </span>
+                        {esPortada && (
+                          <span
+                            style={{
+                              position: "absolute",
+                              bottom: "4px",
+                              left: "4px",
+                              padding: "2px 6px",
+                              borderRadius: "999px",
+                              background: "#2F4737",
+                              color: "#FFFFFF",
+                              fontSize: "0.59rem",
+                              fontWeight: 800,
+                            }}
+                          >
+                            ★ Portada
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleQuitarFotoSubida(url)}
+                          title="Eliminar foto definitivamente"
+                          aria-label="Quitar foto"
+                          style={{
+                            position: "absolute",
+                            top: "-7px",
+                            right: "-7px",
+                            width: "21px",
+                            height: "21px",
+                            borderRadius: "50%",
+                            border: "none",
+                            background: "#8A2E2E",
+                            color: "#FFFFFF",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            cursor: "pointer",
+                          }}
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+
+                      <label
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          fontSize: "0.69rem",
+                          fontWeight: 700,
+                          color: incluida ? "#166534" : "#78716C",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={incluida}
+                          onChange={() => handleAlternarSeleccionFotoSubida(url)}
+                          style={{ accentColor: "#2F4737", width: "13px", height: "13px" }}
+                        />
+                        <span>{incluida ? "Publicar" : "Omitida"}</span>
+                      </label>
+
+                      {!esPortada && fotosSubidas.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleDefinirPortada(url)}
+                          title="Usar esta fotografía como portada principal"
+                          aria-label="Portada"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "3px",
+                            padding: "2px 7px",
+                            borderRadius: "7px",
+                            border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                            background: "var(--cf-f8f7f4, #F8F7F4)",
+                            color: "var(--ct-57524c, #57524C)",
+                            fontSize: "0.65rem",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <Star size={10} />
+                          <span>Portada</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* PANEL ESTUDIO IA (ESTUDIO + TALLER) — SOLO CUANDO endpointEstudioIa ESTÁ CONFIGURADO */}
         {endpointEstudioIa && fotosSubidas.length > 0 && (
@@ -2262,7 +2460,7 @@ export function ConsolaEntregaInmediata({
               </label>
             </div>
 
-            {/* Previsualización en 2 columnas: Estudio y Taller */}
+            {/* Previsualización comparativa: Original + IA Estudio + IA Taller */}
             {(generandoIa.estudio ||
               generandoIa.taller ||
               fotosIa.estudio ||
@@ -2273,19 +2471,116 @@ export function ConsolaEntregaInmediata({
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(195px, 1fr))",
                     gap: "12px",
                   }}
                 >
+                  {fotosSubidas[0] && (
+                    <div
+                      style={{
+                        background: "var(--cf-ffffff, #FFFFFF)",
+                        border: !reemplazarOriginalIa
+                          ? "2px solid #2F4737"
+                          : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                        borderRadius: "12px",
+                        padding: "10px",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "8px",
+                        opacity: !reemplazarOriginalIa ? 1 : 0.72,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "6px",
+                        }}
+                      >
+                        <strong style={{ fontSize: "0.82rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
+                          📷 Foto Original
+                        </strong>
+                        <span
+                          style={{
+                            fontSize: "0.68rem",
+                            fontWeight: 700,
+                            padding: "2px 8px",
+                            borderRadius: "999px",
+                            background: !reemplazarOriginalIa
+                              ? "var(--cf-f2f6f3, #F2F6F3)"
+                              : "var(--cf-f4f2ee, #F4F2EE)",
+                            color: !reemplazarOriginalIa
+                              ? "var(--ct-2b4a36, #2B4A36)"
+                              : "var(--ct-57524c, #57524C)",
+                            border: !reemplazarOriginalIa
+                              ? "1px solid var(--cb-ceddd3, #CEDDD3)"
+                              : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                          }}
+                        >
+                          {!reemplazarOriginalIa ? "Incluida" : "Omitida"}
+                        </span>
+                      </div>
+
+                      <div
+                        style={{
+                          position: "relative",
+                          width: "100%",
+                          aspectRatio: "3 / 4",
+                          borderRadius: "9px",
+                          overflow: "hidden",
+                          background: "var(--cf-f4f2ee, #F4F2EE)",
+                          border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                        }}
+                      >
+                        <img
+                          src={fotosSubidas[0]}
+                          alt="Fotografía original cargada"
+                          style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setReemplazarOriginalIa((v) => !v)}
+                        disabled={aplicandoIa}
+                        title={
+                          !reemplazarOriginalIa
+                            ? "Omitir foto original al publicar"
+                            : "Incluir foto original al publicar"
+                        }
+                        aria-label={!reemplazarOriginalIa ? "Incluida" : "Incluir"}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "5px",
+                          padding: "7px 10px",
+                          borderRadius: "8px",
+                          border: !reemplazarOriginalIa
+                            ? "1px solid #2F4737"
+                            : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          background: !reemplazarOriginalIa ? "#2F4737" : "#FFFFFF",
+                          color: !reemplazarOriginalIa ? "#FFFFFF" : "var(--ct-1f1c19, #1F1C19)",
+                          fontSize: "0.75rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <Check size={13} />
+                        <span>{!reemplazarOriginalIa ? "Incluida" : "Incluir"}</span>
+                      </button>
+                    </div>
+                  )}
                   {(
                     [
                       {
                         modo: "estudio" as const,
-                        titulo: "Estudio",
+                        titulo: "✨ IA · Estudio",
                       },
                       {
                         modo: "taller" as const,
-                        titulo: "Taller",
+                        titulo: "✨ IA · Taller",
                       },
                     ] as const
                   ).map(({ modo, titulo }) => {
@@ -2584,26 +2879,16 @@ export function ConsolaEntregaInmediata({
                       borderTop: "1px solid var(--cb-e5d7bc, #E5D7BC)",
                     }}
                   >
-                    <label
+                    <span
                       style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "7px",
-                        fontSize: "0.79rem",
+                        fontSize: "0.76rem",
+                        color: "var(--ct-57524c, #57524C)",
                         fontWeight: 600,
-                        color: "var(--ct-1f1c19, #1F1C19)",
-                        cursor: "pointer",
                       }}
                     >
-                      <input
-                        type="checkbox"
-                        checked={reemplazarOriginalIa}
-                        onChange={(e) => setReemplazarOriginalIa(e.target.checked)}
-                        disabled={aplicandoIa}
-                        style={{ accentColor: "var(--ct-2f4737, #2F4737)", width: "16px", height: "16px" }}
-                      />
-                      <span>Reemplazar foto original</span>
-                    </label>
+                      Elige arriba entre <strong>Original</strong>, <strong>IA Estudio</strong> y{" "}
+                      <strong>IA Taller</strong> cuáles incluir al publicar.
+                    </span>
 
                     <button
                       type="button"
@@ -2612,10 +2897,12 @@ export function ConsolaEntregaInmediata({
                         aplicandoIa ||
                         generandoIa.estudio ||
                         generandoIa.taller ||
-                        (!fotosIa.estudio?.seleccionada && !fotosIa.taller?.seleccionada)
+                        (reemplazarOriginalIa &&
+                          !fotosIa.estudio?.seleccionada &&
+                          !fotosIa.taller?.seleccionada)
                       }
-                      title="Subir y aplicar las fotos IA seleccionadas al formulario"
-                      aria-label="Usar Fotos"
+                      title="Guardar fotos generadas y aplicar tu selección al formulario"
+                      aria-label="Aplicar Selección"
                       style={{
                         display: "inline-flex",
                         alignItems: "center",
@@ -2632,7 +2919,9 @@ export function ConsolaEntregaInmediata({
                           aplicandoIa ||
                           generandoIa.estudio ||
                           generandoIa.taller ||
-                          (!fotosIa.estudio?.seleccionada && !fotosIa.taller?.seleccionada)
+                          (reemplazarOriginalIa &&
+                            !fotosIa.estudio?.seleccionada &&
+                            !fotosIa.taller?.seleccionada)
                             ? 0.6
                             : 1,
                       }}
@@ -2642,7 +2931,7 @@ export function ConsolaEntregaInmediata({
                       ) : (
                         <CheckCircle2 size={14} />
                       )}
-                      <span>{aplicandoIa ? "Aplicando..." : "Usar Fotos"}</span>
+                      <span>{aplicandoIa ? "Aplicando..." : "Aplicar Selección"}</span>
                     </button>
                   </div>
                 )}
@@ -2811,6 +3100,18 @@ export function ConsolaEntregaInmediata({
                   ? Math.round(((item.precioComparacion - item.precio) / item.precioComparacion) * 100)
                   : 0;
               const beneficiosCard = Array.isArray(item.beneficios) ? item.beneficios : [];
+              const fotosCard = Array.from(
+                new Set(
+                  [item.imagenUrl, ...(item.galeriaUrls || [])]
+                    .map((u) => String(u || "").trim())
+                    .filter(Boolean)
+                )
+              );
+              const idxFotoCard = Math.min(
+                Math.max(0, fotoActivaCard[item.productoId] ?? 0),
+                Math.max(0, fotosCard.length - 1)
+              );
+              const fotoVisibleCard = fotosCard[idxFotoCard] || item.imagenUrl;
 
               return (
                 <div
@@ -2826,8 +3127,8 @@ export function ConsolaEntregaInmediata({
                 >
                   <div style={{ position: "relative", height: "196px", background: "var(--cf-f4f2ee, #F4F2EE)" }}>
                     <img
-                      src={item.imagenUrl}
-                      alt={item.nombre}
+                      src={fotoVisibleCard}
+                      alt={`${item.nombre} (${idxFotoCard + 1}/${Math.max(1, fotosCard.length)})`}
                       style={{ width: "100%", height: "100%", objectFit: "cover" }}
                     />
                     <span
@@ -2868,7 +3169,138 @@ export function ConsolaEntregaInmediata({
                         -{pctDescuentoCard}% OFF
                       </span>
                     )}
+
+                    {fotosCard.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFotoActivaCard((prev) => ({
+                              ...prev,
+                              [item.productoId]:
+                                (idxFotoCard - 1 + fotosCard.length) % fotosCard.length,
+                            }))
+                          }
+                          title="Foto anterior"
+                          aria-label="Foto anterior"
+                          style={{
+                            position: "absolute",
+                            left: "6px",
+                            top: "50%",
+                            transform: "translateY(-50%)",
+                            width: "26px",
+                            height: "26px",
+                            borderRadius: "999px",
+                            border: "none",
+                            background: "rgba(31, 28, 25, 0.72)",
+                            color: "#FFFFFF",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            cursor: "pointer",
+                          }}
+                        >
+                          <ChevronLeft size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFotoActivaCard((prev) => ({
+                              ...prev,
+                              [item.productoId]: (idxFotoCard + 1) % fotosCard.length,
+                            }))
+                          }
+                          title="Siguiente foto"
+                          aria-label="Siguiente foto"
+                          style={{
+                            position: "absolute",
+                            right: "6px",
+                            top: "50%",
+                            transform: "translateY(-50%)",
+                            width: "26px",
+                            height: "26px",
+                            borderRadius: "999px",
+                            border: "none",
+                            background: "rgba(31, 28, 25, 0.72)",
+                            color: "#FFFFFF",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            cursor: "pointer",
+                          }}
+                        >
+                          <ChevronRight size={15} />
+                        </button>
+                        <span
+                          style={{
+                            position: "absolute",
+                            bottom: "7px",
+                            right: "8px",
+                            padding: "2px 7px",
+                            borderRadius: "999px",
+                            background: "rgba(31, 28, 25, 0.78)",
+                            color: "#FFFFFF",
+                            fontSize: "0.66rem",
+                            fontWeight: 700,
+                          }}
+                        >
+                          {idxFotoCard + 1} / {fotosCard.length}
+                        </span>
+                      </>
+                    )}
                   </div>
+
+                  {fotosCard.length > 1 && (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        padding: "6px 10px 2px",
+                        overflowX: "auto",
+                        background: "var(--cf-faf8f4, #FAF8F4)",
+                        borderBottom: "1px solid var(--cb-efebe3, #EFEBE3)",
+                      }}
+                    >
+                      {fotosCard.map((uThumb, iThumb) => {
+                        const activaThumb = iThumb === idxFotoCard;
+                        return (
+                          <button
+                            key={uThumb}
+                            type="button"
+                            onClick={() =>
+                              setFotoActivaCard((prev) => ({
+                                ...prev,
+                                [item.productoId]: iThumb,
+                              }))
+                            }
+                            title={`Ver imagen ${iThumb + 1} de ${fotosCard.length}`}
+                            aria-label={`Imagen ${iThumb + 1}`}
+                            style={{
+                              padding: 0,
+                              width: "40px",
+                              height: "40px",
+                              borderRadius: "7px",
+                              overflow: "hidden",
+                              border: activaThumb
+                                ? "2px solid #2F4737"
+                                : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                              background: "#FFFFFF",
+                              cursor: "pointer",
+                              flexShrink: 0,
+                              opacity: activaThumb ? 1 : 0.75,
+                            }}
+                          >
+                            <img
+                              src={uThumb}
+                              alt={`Miniatura ${iThumb + 1}`}
+                              style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   <div
                     style={{

@@ -1794,23 +1794,11 @@ export function ModalDetalleProducto() {
               <h2 className="titulo-modal-producto">{tituloModal}</h2>
               {esProductoEntregaInmediata(producto) && (
                 <div
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    marginTop: '6px',
-                    marginBottom: '4px',
-                    padding: '5px 10px',
-                    borderRadius: '8px',
-                    background: '#F2F6F3',
-                    border: '1px solid #C8DDD0',
-                    color: '#1F4D36',
-                    fontSize: '0.76rem',
-                    fontWeight: 700,
-                    lineHeight: 1.35,
-                  }}
+                  className="badge-entrega-inmediata badge-entrega-inmediata--modal"
+                  title="Disponible en el local, listo para entrega inmediata (1 a 2 horas)"
                 >
-                  <Zap size={13} color="#1F4D36" style={{ flexShrink: 0 }} />
+                  <span className="badge-entrega-inmediata-pulso" aria-hidden="true" />
+                  <Zap size={14} color="#F5C451" fill="#F5C451" style={{ flexShrink: 0 }} />
                   <span>Disponible en el local, listo para entrega inmediata</span>
                 </div>
               )}

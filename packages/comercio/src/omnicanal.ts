@@ -1413,10 +1413,18 @@ export function construirBloquePrioridadEntregaInmediataParaAria(params: {
       const precioNum = Number(it.precio) || 0;
       const precioTxt = Number.isInteger(precioNum) ? `${precioNum}.00` : precioNum.toFixed(2);
       const tiempo = (it.tiempoEntregaTexto || "1 a 2 horas").trim();
-      const descCorta = String(it.descripcion || "")
+      const descLimpia = String(it.descripcion || "")
         .replace(/\s+/g, " ")
-        .trim()
-        .slice(0, 95);
+        .trim();
+      let descCorta = descLimpia;
+      if (descLimpia.length > 95) {
+        const corte = descLimpia.slice(0, 95);
+        const ultimoEspacio = corte.lastIndexOf(" ");
+        descCorta = (ultimoEspacio > 40 ? corte.slice(0, ultimoEspacio) : corte).replace(
+          /[.,;:\s]+$/,
+          ""
+        );
+      }
       return `- ![${it.nombre}](${it.imagenUrl})\n  ${it.nombre}${
         descCorta ? `, ${descCorta}` : ""
       } — $${precioTxt} (listo en taller, entrega en ${tiempo}).`;
