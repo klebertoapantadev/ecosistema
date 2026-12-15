@@ -2766,12 +2766,6 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
               (typeof p.pro_detalle_producto?.descripcion_corta === "string" &&
                 p.pro_detalle_producto.descripcion_corta.trim()) ||
               "";
-            const urlTiendaPublica = construirEnlaceProductoTienda({
-              negocio,
-              slugProducto: p.pro_slug || p.pro_id,
-              skuVariante: variantesRaw.length > 1 ? currentVar?.var_sku : undefined,
-              baseUrl: URL_TIENDA_POR_NEGOCIO[negocio],
-            });
 
             return (
               <div
@@ -4778,35 +4772,47 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                     )
                   )}
 
-                  {/* Botón de Acción Principal (fiel a la tienda en Vista Cliente) */}
-                  {modoVista === "cliente" && esFloristeria ? (
+                  {/* Botón de Acción Principal (Editar directo en Vista Cliente / Checkout en Admin) */}
+                  {modoVista === "cliente" ? (
                     <div style={{ display: "flex", gap: "8px", marginTop: "12px" }}>
-                      <a
-                        href={urlTiendaPublica}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title={`Abrir ficha interactiva de "${tituloTarjetaMostrar}" en la tienda`}
-                        aria-label={`Ver ${tituloTarjetaMostrar} en tienda`}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (currentVar?.var_id) {
+                            setVarianteSeleccionadaPorProducto((prev) => ({
+                              ...prev,
+                              [p.pro_id]: currentVar.var_id,
+                            }));
+                          }
+                          setProductoAEditar(p);
+                          setVarianteAEditarId(
+                            variantesRaw.length > 1 ? currentVar?.var_id : undefined
+                          );
+                          setModalEditarAbierto(true);
+                        }}
+                        title={`Editar "${tituloTarjetaMostrar}"`}
+                        aria-label={`Editar ${tituloTarjetaMostrar}`}
                         style={{
                           flex: 1,
                           minHeight: "42px",
-                          background: esEventoProd ? "#2D4734" : "#221E1B",
+                          background: "#221E1B",
                           color: "#FFFFFF",
                           border: "none",
                           padding: "10px 14px",
                           borderRadius: "10px",
                           fontSize: "0.84rem",
                           fontWeight: 700,
-                          textDecoration: "none",
+                          cursor: "pointer",
                           display: "inline-flex",
                           alignItems: "center",
                           justifyContent: "center",
                           gap: "7px",
                         }}
                       >
-                        {esEventoProd ? <FileText size={15} /> : <ShoppingBag size={15} />}
-                        <span>{esEventoProd ? "Proforma" : esComboActivo ? "Personalizar / Comprar" : "Comprar"}</span>
-                      </a>
+                        <Pencil size={15} color="#E5D7BC" />
+                        <span>Editar</span>
+                      </button>
                     </div>
                   ) : (
                     <button
