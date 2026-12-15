@@ -871,10 +871,12 @@ export function obtenerModosFlorDisponibles(
         }`,
       });
     } else {
+      const tieneAlgunaFlorEstandar =
+        resumenReceta.incluyeGerberas || resumenReceta.incluyeLirios;
       modos.push({
         id: "flores_receta",
-        etiqueta: "Flores del diseño",
-        descripcion: formatearDescripcionComposicion(config.composicionReceta) || "Composición floral",
+        etiqueta: tieneAlgunaFlorEstandar ? "Flores del diseño" : "Composición del diseño",
+        descripcion: formatearDescripcionComposicion(config.composicionReceta) || "Composición del arreglo",
       });
     }
     return modos;

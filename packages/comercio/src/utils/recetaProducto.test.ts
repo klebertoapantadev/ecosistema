@@ -63,19 +63,24 @@ describe("recetaProducto (composición / receta multinegocio)", () => {
     );
   });
 
-  it("soporta singular/plural, herencia Master -> Variante y las 5 flores estándar de floristería", () => {
+  it("soporta singular/plural, herencia Master -> Variante y los componentes estándar de floristería (incluyendo chocolates)", () => {
     expect(COMPONENTES_RECETA_FLORISTERIA.map((c) => c.clave)).toEqual([
       "rosas",
       "girasoles",
       "orquideas",
       "gerberas",
       "lirios",
+      "chocolates",
     ]);
 
-    const master = [{ clave: "rosas", cantidad: 24, aproximado: true, maxColores: 1 }];
+    const master = [
+      { clave: "rosas", cantidad: 24, aproximado: true, maxColores: 1 },
+      { clave: "chocolate", cantidad: 12 },
+    ];
     const varPersonalizada = [
       { clave: "girasoles", cantidad: 1, aproximado: false },
       { clave: "orquideas", cantidad: 3, aproximado: false },
+      { clave: "chocolates", cantidad: 1 },
     ];
 
     const heredada = resolverComposicionRecetaEfectiva({
@@ -83,14 +88,18 @@ describe("recetaProducto (composición / receta multinegocio)", () => {
       recetaVariante: varPersonalizada,
       modoVariante: "heredar",
     });
-    expect(formatearDescripcionComposicion(heredada)).toBe("Aprox. 24 rosas");
+    expect(formatearDescripcionComposicion(heredada)).toBe("Aprox. 24 rosas, 12 chocolates");
+    const resumenHeredada = obtenerResumenFloresReceta(heredada);
+    expect(resumenHeredada.incluyeChocolates).toBe(true);
+    expect(resumenHeredada.chocolates).toBe(12);
 
     const propia = resolverComposicionRecetaEfectiva({
       recetaMaster: master,
       recetaVariante: varPersonalizada,
       modoVariante: "personalizado",
     });
-    expect(formatearDescripcionComposicion(propia)).toBe("1 girasol, 3 orquídeas");
+    expect(formatearDescripcionComposicion(propia)).toBe("1 girasol, 3 orquídeas, 1 chocolate");
     expect(obtenerResumenFloresReceta(propia).incluyeRosas).toBe(false);
+    expect(obtenerResumenFloresReceta(propia).chocolates).toBe(1);
   });
 });

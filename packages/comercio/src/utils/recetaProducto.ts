@@ -52,12 +52,14 @@ export interface ResumenFloresReceta {
   orquideas: number;
   gerberas: number;
   lirios: number;
+  chocolates: number;
   otrosComponentes: ItemComposicionReceta[];
   incluyeRosas: boolean;
   incluyeGirasoles: boolean;
   incluyeOrquideas: boolean;
   incluyeGerberas: boolean;
   incluyeLirios: boolean;
+  incluyeChocolates: boolean;
 }
 
 export const COMPONENTES_RECETA_FLORISTERIA: readonly DefinicionComponenteReceta[] = [
@@ -113,6 +115,16 @@ export const COMPONENTES_RECETA_FLORISTERIA: readonly DefinicionComponenteReceta
     emoji: "⚜️",
     aproximadoPorDefecto: true,
   },
+  {
+    clave: "chocolates",
+    codigoInsumo: "REC_CHOCOLATE",
+    etiquetaSingular: "chocolate",
+    etiquetaPlural: "chocolates",
+    etiquetaAdmin: "Chocolates",
+    unidadMedida: "UNIDAD",
+    emoji: "🍫",
+    aproximadoPorDefecto: false,
+  },
 ] as const;
 
 const MAPA_FLORISTERIA_POR_CLAVE = new Map<string, DefinicionComponenteReceta>(
@@ -134,6 +146,9 @@ function normalizarClaveReceta(raw: unknown): string {
   if (limpio === "gerbera" || limpio === "gerberas") return "gerberas";
   if (limpio === "lirio" || limpio === "lirios" || limpio === "lilium" || limpio === "liliums") {
     return "lirios";
+  }
+  if (limpio === "chocolate" || limpio === "chocolates") {
+    return "chocolates";
   }
   return limpio;
 }
@@ -244,6 +259,7 @@ export function obtenerResumenFloresReceta(
   let orquideas = 0;
   let gerberas = 0;
   let lirios = 0;
+  let chocolates = 0;
   const otrosComponentes: ItemComposicionReceta[] = [];
 
   for (const it of activos) {
@@ -266,6 +282,9 @@ export function obtenerResumenFloresReceta(
       case "lirios":
         lirios += cant;
         break;
+      case "chocolates":
+        chocolates += cant;
+        break;
       default:
         otrosComponentes.push(it);
         break;
@@ -280,12 +299,14 @@ export function obtenerResumenFloresReceta(
     orquideas,
     gerberas,
     lirios,
+    chocolates,
     otrosComponentes,
     incluyeRosas: rosas > 0,
     incluyeGirasoles: girasoles > 0,
     incluyeOrquideas: orquideas > 0,
     incluyeGerberas: gerberas > 0,
     incluyeLirios: lirios > 0,
+    incluyeChocolates: chocolates > 0,
   };
 }
 

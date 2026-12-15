@@ -392,7 +392,7 @@ export function EditorPersonalizacionFloralProducto({
                     Composición / Receta del Producto
                   </span>
                   <span style={{ fontSize: "0.69rem", color: "var(--ct-57524c, #57524C)" }}>
-                    Indica la cantidad de cada flor (0 = no lleva). Solo los valores mayores a 0 aparecen en la descripción.
+                    Indica la cantidad de cada flor o complemento (0 = no lleva). Solo los valores mayores a 0 aparecen en la descripción.
                   </span>
                 </div>
               </div>
@@ -456,15 +456,41 @@ export function EditorPersonalizacionFloralProducto({
                         gap: "6px",
                       }}
                     >
-                      <span
-                        style={{
-                          fontSize: "0.75rem",
-                          fontWeight: 700,
-                          color: activo ? "var(--ct-1f3528, #1F3528)" : "var(--ct-57524c, #57524C)",
-                        }}
-                      >
-                        {comp.emoji} {comp.etiquetaAdmin}
-                      </span>
+                      {comp.clave === "chocolates" ? (
+                        <label
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "5px",
+                            fontSize: "0.75rem",
+                            fontWeight: 700,
+                            color: activo ? "var(--ct-1f3528, #1F3528)" : "var(--ct-57524c, #57524C)",
+                            cursor: "pointer",
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={activo}
+                            onChange={(e) =>
+                              cambiarCantidadComponente("chocolates", e.target.checked ? Math.max(1, cant || 12) : 0)
+                            }
+                            aria-label="Incluir chocolates en la receta"
+                          />
+                          <span>
+                            {comp.emoji} {comp.etiquetaAdmin}
+                          </span>
+                        </label>
+                      ) : (
+                        <span
+                          style={{
+                            fontSize: "0.75rem",
+                            fontWeight: 700,
+                            color: activo ? "var(--ct-1f3528, #1F3528)" : "var(--ct-57524c, #57524C)",
+                          }}
+                        >
+                          {comp.emoji} {comp.etiquetaAdmin}
+                        </span>
+                      )}
 
                       <div style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
                         <input
@@ -515,6 +541,46 @@ export function EditorPersonalizacionFloralProducto({
                         )}
                       </div>
                     </div>
+
+                    {/* Cantidades rápidas para Chocolates cuando está activo */}
+                    {comp.clave === "chocolates" && activo && (
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "6px",
+                          paddingTop: "4px",
+                          borderTop: "1px dashed var(--cb-ceddd3, #CEDDD3)",
+                        }}
+                      >
+                        <span style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)" }}>
+                          Cantidad rápida:
+                        </span>
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: "4px", flexWrap: "wrap" }}>
+                          {[6, 8, 12, 16, 24].map((n) => (
+                            <button
+                              key={`rc-choc-${n}`}
+                              type="button"
+                              onClick={() => cambiarCantidadComponente("chocolates", n)}
+                              style={{
+                                padding: "2px 7px",
+                                borderRadius: "999px",
+                                border:
+                                  cant === n ? "1.5px solid #2F4737" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                background: cant === n ? "var(--cf-e8f3ec, #E8F3EC)" : "var(--cf-ffffff, #FFFFFF)",
+                                color: cant === n ? "var(--ct-1f3528, #1F3528)" : "var(--ct-57524c, #57524C)",
+                                fontSize: "0.68rem",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                            >
+                              {n}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Colores 1..N y restricción opcional directamente en Rosas cuando cantidad > 0 */}
                     {comp.clave === "rosas" && activo && (
