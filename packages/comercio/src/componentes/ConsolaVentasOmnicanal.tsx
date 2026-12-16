@@ -2636,23 +2636,41 @@ export function ConsolaVentasOmnicanal({
   const marcarAlertaAtencionHumanaRevisada = async () => {
     if (!conversacionActiva) return;
     const convId = conversacionActiva.id;
-    const nuevosDatos: DatosVentaConversacion = {
-      ...(conversacionActiva.datosVenta ?? {}),
-      alertaRevisionHumanaRevisada: true,
-      alertaAtencionHumanaRevisada: true,
-    };
+    const esAlertaMultiWhatsapp =
+      conversacionActiva.datosVenta?.alertaAtencionHumanaTipo === "MULTIPLES_LINEAS_WHATSAPP";
+    const hilosObjetivo = esAlertaMultiWhatsapp && grupoClienteActivo?.conversaciones?.length
+      ? grupoClienteActivo.conversaciones.filter(
+          (h) =>
+            h.id === convId ||
+            h.datosVenta?.alertaAtencionHumanaTipo === "MULTIPLES_LINEAS_WHATSAPP"
+        )
+      : [conversacionActiva];
+
+    const actualizadosPorId = new Map<string, DatosVentaConversacion>();
+    for (const h of hilosObjetivo) {
+      actualizadosPorId.set(h.id, {
+        ...(h.datosVenta ?? {}),
+        alertaRevisionHumanaRevisada: true,
+        alertaAtencionHumanaRevisada: true,
+      });
+    }
+
     setTablero((prev) => ({
       ...prev,
-      conversaciones: prev.conversaciones.map((c) =>
-        c.id === convId ? { ...c, datosVenta: nuevosDatos } : c
-      ),
+      conversaciones: prev.conversaciones.map((c) => {
+        const nd = actualizadosPorId.get(c.id);
+        return nd ? { ...c, datosVenta: nd } : c;
+      }),
     }));
-    if (!convId.startsWith("rt-")) {
-      await guardarDatosVentaOmnicanalAction({
-        negocio: negNorm,
-        conversacionId: convId,
-        datosVenta: nuevosDatos,
-      }).catch(() => {});
+
+    for (const [hiloId, nuevosDatos] of actualizadosPorId.entries()) {
+      if (!hiloId.startsWith("rt-")) {
+        await guardarDatosVentaOmnicanalAction({
+          negocio: negNorm,
+          conversacionId: hiloId,
+          datosVenta: nuevosDatos,
+        }).catch(() => {});
+      }
     }
   };
 

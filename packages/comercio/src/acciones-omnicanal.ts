@@ -3502,6 +3502,79 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           resolverUrlPorRol: () =>
             `/panel/conversaciones?chat=${encodeURIComponent(convIdWa)}&msg=${encodeURIComponent(msgIdWa)}`,
         });
+
+        try {
+          const { data: resMulti } = await esquemaComercio.rpc(
+            "com_fn_omnicanal_detectar_multiples_lineas_whatsapp_webhook",
+            {
+              p_token: entrada.token,
+              p_conversacion_id: convIdWa,
+            }
+          );
+          if (resMulti?.ok && resMulti?.alertaNueva) {
+            const totalLineas = Number(resMulti.totalLineas || 2);
+            const lineasTexto = String(resMulti.lineas || "");
+            const motivoMulti = String(
+              resMulti.motivo ||
+                `Este contacto escribió a ${totalLineas} números de WhatsApp${lineasTexto ? ` (${lineasTexto})` : ""} — coordinar entre asesoras para no duplicar la atención.`
+            );
+            const parcialMulti: Partial<DatosVentaConversacion> = {
+              alertaAtencionHumana: true,
+              alertaAtencionHumanaTipo: "MULTIPLES_LINEAS_WHATSAPP",
+              alertaAtencionHumanaMotivo: motivoMulti,
+              alertaAtencionHumanaRevisada: false,
+            };
+            const idsHermanos: string[] = Array.isArray(resMulti.conversacionesIds)
+              ? resMulti.conversacionesIds.map((x: unknown) => String(x)).filter(Boolean)
+              : [convIdWa];
+
+            for (const cidTarget of idsHermanos) {
+              const esPrincipal = cidTarget === convIdWa;
+              await emitirBroadcastServidorOmnicanal(
+                supabase,
+                negocio,
+                "actividad_chat_web",
+                {
+                  eventoId: `alerta-multi-wa-${cidTarget}-${Date.now()}`,
+                  claveHilo: esPrincipal ? String(rec.claveHilo || "") : "",
+                  conversacionId: cidTarget,
+                  canal: "whatsapp",
+                  fase: esPrincipal ? "NOTA_INTERNA" : "DATOS_VENTA_ACTUALIZADOS",
+                  ...(esPrincipal
+                    ? {
+                        contenido: `⚠️ ${motivoMulti}`,
+                        autorNombre: "Alerta Multi-WhatsApp",
+                      }
+                    : {}),
+                  remitenteNombre: remitenteWa,
+                  remitenteTelefono: rec.remitenteTelefono ? String(rec.remitenteTelefono) : null,
+                  estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+                  datosVentaParcial: parcialMulti,
+                  creadoEn: new Date().toISOString(),
+                },
+                esChatPrivado
+              );
+            }
+
+            await despacharPushYCampanaStaffOmnicanal({
+              supabase,
+              negocio,
+              tokenWebhook: entrada.token,
+              soloVentas: !esChatPrivado,
+              soloAdmins: visibilidadChat === "SOLO_ADMIN",
+              soloUsuarioId: visibilidadChat === "SOLO_TITULAR" ? titularPrivadoId : null,
+              titulo: `📱 Contacto en ${totalLineas} WhatsApp · ${remitenteWa}`,
+              cuerpoPlano: motivoMulti,
+              contenidoHtml: `<p><strong>Múltiples líneas WhatsApp:</strong> ${motivoMulti}</p>`,
+              tag: `wa-multi-${convIdWa}`,
+              claveRefBase: `alerta-multi-${msgIdWa}`,
+              resolverUrlPorRol: () =>
+                `/panel/conversaciones?chat=${encodeURIComponent(convIdWa)}`,
+            });
+          }
+        } catch {
+          // No interrumpir flujo entrante de WhatsApp si la alerta auxiliar falla
+        }
       }
     }
 

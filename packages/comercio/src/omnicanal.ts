@@ -150,6 +150,7 @@ export interface DatosVentaConversacion {
     | "PAGO_SIN_RESPUESTA_5MIN"
     | "CONSULTA_BOT_O_IA"
     | "SEGUIMIENTO_RED_SOCIAL"
+    | "MULTIPLES_LINEAS_WHATSAPP"
     | null;
   alertaAtencionHumanaMotivo?: string | null;
   alertaAtencionHumanaRevisada?: boolean;
@@ -1850,7 +1851,9 @@ export function evaluarRequiereAtencionHumanaConversacion(
                           ? "📞 Bot/IA · Llamar"
                           : tipo === "SEGUIMIENTO_RED_SOCIAL"
                             ? "📱 Red social"
-                            : "⚠️ Humano";
+                            : tipo === "MULTIPLES_LINEAS_WHATSAPP"
+                              ? "📱 +1 WhatsApp"
+                              : "⚠️ Humano";
     return {
       requiere: true,
       etiquetaCorta,

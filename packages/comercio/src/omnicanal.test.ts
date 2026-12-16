@@ -2220,4 +2220,30 @@ describe("priorización de Entrega Inmediata en taller para ARIA", () => {
     expect(alerta.requiere).toBe(true);
     expect(alerta.etiquetaCorta).toBe("📱 Red social");
   });
+
+  it("detecta alerta de atención humana cuando el contacto escribió a más de un número WhatsApp", () => {
+    const alertaMulti = evaluarRequiereAtencionHumanaConversacion({
+      estadoAtencion: "EN_ATENCION_ASESORA",
+      datosVenta: {
+        alertaAtencionHumana: true,
+        alertaAtencionHumanaTipo: "MULTIPLES_LINEAS_WHATSAPP",
+        alertaAtencionHumanaMotivo:
+          "Este contacto escribió a 2 números de WhatsApp (Kleber, Nan) — coordinar entre asesoras para no duplicar la atención.",
+        alertaAtencionHumanaRevisada: false,
+      },
+    });
+    expect(alertaMulti.requiere).toBe(true);
+    expect(alertaMulti.etiquetaCorta).toBe("📱 +1 WhatsApp");
+    expect(alertaMulti.tipo).toBe("MULTIPLES_LINEAS_WHATSAPP");
+
+    const alertaMultiRevisada = evaluarRequiereAtencionHumanaConversacion({
+      estadoAtencion: "EN_ATENCION_ASESORA",
+      datosVenta: {
+        alertaAtencionHumana: true,
+        alertaAtencionHumanaTipo: "MULTIPLES_LINEAS_WHATSAPP",
+        alertaAtencionHumanaRevisada: true,
+      },
+    });
+    expect(alertaMultiRevisada.requiere).toBe(false);
+  });
 });
