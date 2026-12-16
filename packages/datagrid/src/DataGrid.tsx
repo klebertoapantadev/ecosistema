@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   useReactTable,
   getCoreRowModel,
@@ -40,6 +40,43 @@ export interface ColumnaDataGrid<T> {
   ordenable?: boolean;
 }
 
+const LETRAS_INDICE = [
+  "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+  "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "#",
+] as const;
+
+function normalizarTextoBusqueda(txt: string): string {
+  return String(txt || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function coincideTelefonoDigitos(query: string, valor: string): boolean {
+  const digitosQ = query.replace(/\D/g, "");
+  if (digitosQ.length < 4) return false;
+  const digitosVal = valor.replace(/\D/g, "");
+  if (digitosVal.length < 4) return false;
+  const sinPrefijoQ =
+    digitosQ.startsWith("593") && digitosQ.length > 5
+      ? digitosQ.slice(3).replace(/^0+/, "")
+      : digitosQ.startsWith("0") && digitosQ.length >= 9
+        ? digitosQ.replace(/^0+/, "")
+        : query.trim().startsWith("+") && digitosQ.length >= 10
+          ? digitosQ.slice(-9)
+          : digitosQ;
+  if (sinPrefijoQ.length >= 4 && digitosVal.includes(sinPrefijoQ)) return true;
+  return digitosVal.includes(digitosQ);
+}
+
+function obtenerInicialAlfabetica(texto: string): string {
+  const limpio = normalizarTextoBusqueda(texto).trim();
+  if (!limpio) return "#";
+  const c = limpio.charAt(0).toUpperCase();
+  if (c >= "A" && c <= "Z") return c;
+  return "#";
+}
+
 export interface DataGridProps<T> {
   columnas: ColumnaDataGrid<T>[];
   filas: T[];
@@ -49,6 +86,10 @@ export interface DataGridProps<T> {
   busquedaInicial?: string;
   filasExpandidasIniciales?: string[];
   alHacerDobleClickFila?: (fila: T) => void;
+  placeholderBusqueda?: string;
+  tamanoPaginaInicial?: number;
+  campoIndiceAlfabetico?: (fila: T) => string;
+  textoBusquedaExtra?: (fila: T) => string;
 }
 
 function esClickEnControlInteractivo(target: EventTarget | null): boolean {
@@ -65,8 +106,16 @@ export function DataGrid<T>({
   busquedaInicial = "",
   filasExpandidasIniciales,
   alHacerDobleClickFila,
+  placeholderBusqueda = "Buscar en todo lo que ves…",
+  tamanoPaginaInicial = 50,
+  campoIndiceAlfabetico,
+  textoBusquedaExtra,
 }: DataGridProps<T>) {
   const [busqueda, setBusqueda] = useState(busquedaInicial);
+  const busquedaDiferida = useDeferredValue(busqueda);
+  const [letraActiva, setLetraActiva] = useState<string>("TODAS");
+  const [paginaActual, setPaginaActual] = useState<number>(1);
+  const [tamanoPagina, setTamanoPagina] = useState<number>(tamanoPaginaInicial);
   const [orden, setOrden] = useState<SortingState>([]);
   const [agrupamiento, setAgrupamiento] = useState<GroupingState>([]);
   const [ordenColumnas, setOrdenColumnas] = useState<string[]>(columnas.map((c) => c.id));
@@ -78,6 +127,26 @@ export function DataGrid<T>({
   useEffect(() => {
     setBusqueda(busquedaInicial);
   }, [busquedaInicial]);
+
+  useEffect(() => {
+    setPaginaActual(1);
+  }, [busquedaDiferida, letraActiva, filas, orden, agrupamiento, tamanoPagina]);
+
+  const conteoPorLetra = useMemo(() => {
+    const mapa: Record<string, number> = {};
+    if (!campoIndiceAlfabetico) return mapa;
+    for (const f of filas) {
+      const letra = obtenerInicialAlfabetica(campoIndiceAlfabetico(f));
+      mapa[letra] = (mapa[letra] || 0) + 1;
+    }
+    return mapa;
+  }, [filas, campoIndiceAlfabetico]);
+
+  const filasParaTabla = useMemo(() => {
+    if (busquedaDiferida.trim().length > 0) return filas;
+    if (!campoIndiceAlfabetico || letraActiva === "TODAS") return filas;
+    return filas.filter((f) => obtenerInicialAlfabetica(campoIndiceAlfabetico(f)) === letraActiva);
+  }, [filas, busquedaDiferida, campoIndiceAlfabetico, letraActiva]);
 
   useEffect(() => {
     if (filasExpandidasIniciales && filasExpandidasIniciales.length > 0) {
@@ -109,31 +178,22 @@ export function DataGrid<T>({
   );
 
   const tabla = useReactTable({
-    data: filas,
+    data: filasParaTabla,
     columns: definicionColumnas,
-    state: { sorting: orden, grouping: agrupamiento, globalFilter: busqueda, columnOrder: ordenColumnas },
+    state: { sorting: orden, grouping: agrupamiento, globalFilter: busquedaDiferida, columnOrder: ordenColumnas },
     globalFilterFn: (row, columnId, filterValue) => {
-      const q = String(filterValue ?? "").trim().toLowerCase();
-      if (!q) return true;
-      const raw = row.getValue(columnId);
-      const val = String(raw ?? "").toLowerCase();
-      if (val.includes(q)) return true;
+      const qRaw = String(filterValue ?? "").trim();
+      if (!qRaw) return true;
+      const qNorm = normalizarTextoBusqueda(qRaw);
+      const valStr = String(row.getValue(columnId) ?? "");
+      if (normalizarTextoBusqueda(valStr).includes(qNorm)) return true;
+      if (coincideTelefonoDigitos(qRaw, valStr)) return true;
 
-      // Búsqueda tolerante para teléfonos: elimina separadores (+, espacios, guiones, paréntesis)
-      // y remueve prefijo de país (ej. +593 / 593) o 0 inicial local para buscar por el resto del número.
-      const digitosQ = q.replace(/\D/g, "");
-      if (digitosQ.length >= 4) {
-        const digitosVal = val.replace(/\D/g, "");
-        if (digitosVal.length >= 4) {
-          const sinPrefijoQ = digitosQ.startsWith("593") && digitosQ.length > 5
-            ? digitosQ.slice(3).replace(/^0+/, "")
-            : digitosQ.startsWith("0") && digitosQ.length >= 9
-            ? digitosQ.replace(/^0+/, "")
-            : q.trim().startsWith("+") && digitosQ.length >= 10
-            ? digitosQ.slice(-9)
-            : digitosQ;
-          if (sinPrefijoQ.length >= 4 && digitosVal.includes(sinPrefijoQ)) return true;
-          if (digitosVal.includes(digitosQ)) return true;
+      if (textoBusquedaExtra && columnId === columnas[0]?.id) {
+        const extra = textoBusquedaExtra(row.original);
+        if (extra) {
+          if (normalizarTextoBusqueda(extra).includes(qNorm)) return true;
+          if (coincideTelefonoDigitos(qRaw, extra)) return true;
         }
       }
       return false;
@@ -260,13 +320,23 @@ export function DataGrid<T>({
     URL.revokeObjectURL(enlace.href);
   }
 
+  const todasLasFilasVisibles = tabla.getRowModel().rows;
+  const totalPaginas =
+    tamanoPagina > 0 ? Math.max(1, Math.ceil(todasLasFilasVisibles.length / tamanoPagina)) : 1;
+  const paginaSegura = Math.min(paginaActual, totalPaginas);
+  const inicioPagina = tamanoPagina > 0 ? (paginaSegura - 1) * tamanoPagina : 0;
+  const filasPagina =
+    tamanoPagina > 0
+      ? todasLasFilasVisibles.slice(inicioPagina, inicioPagina + tamanoPagina)
+      : todasLasFilasVisibles;
+
   return (
     <div className="datagrid">
       <div className="datagrid-toolbar">
         <input
           type="search"
           className="datagrid-busqueda"
-          placeholder="Buscar en todo lo que ves…"
+          placeholder={placeholderBusqueda}
           value={busqueda}
           onChange={(e) => setBusqueda(e.target.value)}
         />
@@ -279,6 +349,104 @@ export function DataGrid<T>({
           </button>
         </div>
       </div>
+
+      {campoIndiceAlfabetico && filas.length > 0 && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "4px",
+            flexWrap: "wrap",
+            marginBottom: "10px",
+            padding: "6px 8px",
+            borderRadius: "10px",
+            background: "var(--cf-fcfbf9, #FCFBF9)",
+            border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setLetraActiva("TODAS")}
+            title={`Mostrar todas las iniciales (${filas.length})`}
+            aria-label={`Mostrar todos (${filas.length})`}
+            style={{
+              padding: "3px 8px",
+              borderRadius: "6px",
+              border:
+                letraActiva === "TODAS" && busqueda.trim().length === 0
+                  ? "1px solid var(--cb-1f1c19, #1F1C19)"
+                  : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+              background:
+                letraActiva === "TODAS" && busqueda.trim().length === 0
+                  ? "#1F1C19"
+                  : "var(--cf-ffffff, #FFFFFF)",
+              color:
+                letraActiva === "TODAS" && busqueda.trim().length === 0
+                  ? "#FFFFFF"
+                  : "var(--ct-3a3530, #3A3530)",
+              fontSize: "0.72rem",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            Todos ({filas.length})
+          </button>
+
+          {LETRAS_INDICE.map((letra) => {
+            const conteo = conteoPorLetra[letra] || 0;
+            const activa = letraActiva === letra && busqueda.trim().length === 0;
+            return (
+              <button
+                key={letra}
+                type="button"
+                disabled={conteo === 0}
+                onClick={() => {
+                  setLetraActiva((prev) => (prev === letra ? "TODAS" : letra));
+                }}
+                title={`Letra ${letra} (${conteo} registros)`}
+                aria-label={`Filtrar por letra ${letra}`}
+                style={{
+                  minWidth: "24px",
+                  padding: "3px 5px",
+                  borderRadius: "6px",
+                  border: activa
+                    ? "1px solid var(--cb-1f1c19, #1F1C19)"
+                    : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                  background: activa
+                    ? "#1F1C19"
+                    : conteo === 0
+                      ? "transparent"
+                      : "var(--cf-ffffff, #FFFFFF)",
+                  color: activa
+                    ? "#FFFFFF"
+                    : conteo === 0
+                      ? "var(--ct-c2bbb0, #C2BBB0)"
+                      : "var(--ct-3a3530, #3A3530)",
+                  fontSize: "0.71rem",
+                  fontWeight: activa ? 700 : 600,
+                  cursor: conteo === 0 ? "default" : "pointer",
+                  opacity: conteo === 0 ? 0.55 : 1,
+                }}
+              >
+                {letra}
+              </button>
+            );
+          })}
+
+          {busqueda.trim().length > 0 && letraActiva !== "TODAS" && (
+            <span
+              style={{
+                marginLeft: "auto",
+                fontSize: "0.71rem",
+                fontWeight: 600,
+                color: "var(--ct-57524c, #57524C)",
+              }}
+            >
+              Buscando en todo el directorio
+            </span>
+          )}
+        </div>
+      )}
 
       <DndContext id={idDnd} collisionDetection={deteccionColision} onDragEnd={alTerminarArrastre}>
         <ZonaAgrupamiento columnas={columnas} agrupamiento={agrupamiento} onQuitar={quitarAgrupamiento} />
@@ -304,7 +472,7 @@ export function DataGrid<T>({
               </SortableContext>
             </thead>
             <tbody>
-              {tabla.getRowModel().rows.map((fila) => {
+              {filasPagina.map((fila) => {
                 if (fila.getIsGrouped()) {
                   return (
                     <tr key={fila.id} className="datagrid-fila-grupo">
@@ -381,7 +549,109 @@ export function DataGrid<T>({
         </div>
       </DndContext>
 
-      {filas.length === 0 && <p className="historial-fecha">Sin resultados.</p>}
+      {todasLasFilasVisibles.length === 0 && <p className="historial-fecha">Sin resultados.</p>}
+
+      {(todasLasFilasVisibles.length > 25 || (tamanoPagina > 0 && todasLasFilasVisibles.length > tamanoPagina)) && (
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "10px",
+            marginTop: "10px",
+            paddingTop: "10px",
+            borderTop: "1px solid var(--cb-e6e2da, #E6E2DA)",
+            fontSize: "0.76rem",
+            color: "var(--ct-57524c, #57524C)",
+          }}
+        >
+          <span>
+            Mostrando{" "}
+            <strong>
+              {todasLasFilasVisibles.length === 0 ? 0 : inicioPagina + 1}–
+              {tamanoPagina > 0
+                ? Math.min(inicioPagina + tamanoPagina, todasLasFilasVisibles.length)
+                : todasLasFilasVisibles.length}
+            </strong>{" "}
+            de <strong>{todasLasFilasVisibles.length}</strong>
+          </span>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+              <span>Por página:</span>
+              <select
+                value={tamanoPagina}
+                onChange={(e) => setTamanoPagina(Number(e.target.value))}
+                aria-label="Filas por página"
+                style={{
+                  padding: "4px 8px",
+                  borderRadius: "6px",
+                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  background: "var(--cf-ffffff, #FFFFFF)",
+                  color: "var(--ct-1f1c19, #1F1C19)",
+                  fontSize: "0.75rem",
+                  fontWeight: 600,
+                }}
+              >
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+                <option value={200}>200</option>
+                <option value={0}>Todos</option>
+              </select>
+            </label>
+
+            {tamanoPagina > 0 && totalPaginas > 1 && (
+              <div style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                <button
+                  type="button"
+                  className="btn-mini"
+                  disabled={paginaSegura <= 1}
+                  onClick={() => setPaginaActual(1)}
+                  title="Primera página"
+                  aria-label="Primera página"
+                >
+                  «
+                </button>
+                <button
+                  type="button"
+                  className="btn-mini"
+                  disabled={paginaSegura <= 1}
+                  onClick={() => setPaginaActual((p) => Math.max(1, p - 1))}
+                  title="Página anterior"
+                  aria-label="Página anterior"
+                >
+                  ‹ Anterior
+                </button>
+                <span style={{ padding: "0 6px", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
+                  Página {paginaSegura} / {totalPaginas}
+                </span>
+                <button
+                  type="button"
+                  className="btn-mini"
+                  disabled={paginaSegura >= totalPaginas}
+                  onClick={() => setPaginaActual((p) => Math.min(totalPaginas, p + 1))}
+                  title="Página siguiente"
+                  aria-label="Página siguiente"
+                >
+                  Siguiente ›
+                </button>
+                <button
+                  type="button"
+                  className="btn-mini"
+                  disabled={paginaSegura >= totalPaginas}
+                  onClick={() => setPaginaActual(totalPaginas)}
+                  title="Última página"
+                  aria-label="Última página"
+                >
+                  »
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

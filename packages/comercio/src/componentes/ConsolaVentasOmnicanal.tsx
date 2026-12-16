@@ -4544,13 +4544,29 @@ export function ConsolaVentasOmnicanal({
   // =========================================================================
   // COLUMNAS DATAGRID ESTÁNDAR — DIRECTORIO 360° USUARIOS WEB + INVITADOS
   // =========================================================================
+  const usuariosYClientesUnicos = useMemo(() => {
+    const vistos = new Set<string>();
+    const lista: ContactoUnificadoOmnicanal[] = [];
+    for (const u of tablero.usuariosYClientes) {
+      if (!u.claveUnica || vistos.has(u.claveUnica)) continue;
+      vistos.add(u.claveUnica);
+      lista.push(u);
+    }
+    return lista;
+  }, [tablero.usuariosYClientes]);
+
+  const totalRegistradosWebUnicos = useMemo(
+    () => usuariosYClientesUnicos.filter((u) => u.tipoCuenta === "USUARIO_REGISTRADO").length,
+    [usuariosYClientesUnicos]
+  );
+
   const contactosFiltradosTab = useMemo(() => {
-    return tablero.usuariosYClientes.filter((u) => {
+    return usuariosYClientesUnicos.filter((u) => {
       if (filtroTipoUsuarioDir === "registrados") return u.tipoCuenta === "USUARIO_REGISTRADO";
       if (filtroTipoUsuarioDir === "invitados") return u.tipoCuenta !== "USUARIO_REGISTRADO";
       return true;
     });
-  }, [tablero.usuariosYClientes, filtroTipoUsuarioDir]);
+  }, [usuariosYClientesUnicos, filtroTipoUsuarioDir]);
 
   const columnasUsuariosWeb = useMemo<ColumnaDataGrid<ContactoUnificadoOmnicanal>[]>(
     () => [
@@ -12212,22 +12228,32 @@ export function ConsolaVentasOmnicanal({
               </h2>
               <p style={{ margin: "3px 0 0", fontSize: "0.8rem", color: "var(--ct-847d74, #847D74)" }}>
                 Sustituye la base de suscriptores de ManyChat sin cobro por contacto almacenado,
-                cruzando membresías web, autorización LOPDP y compras acumuladas.
+                cruzando membresías web, autorización LOPDP y compras acumuladas.{" "}
+                <a
+                  href="/panel/contactos?tab=directorio"
+                  style={{
+                    color: "#2F4737",
+                    fontWeight: 700,
+                    textDecoration: "underline",
+                  }}
+                >
+                  Ver Contactos WhatsApp / Personales →
+                </a>
               </p>
             </div>
 
             <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
               {(
                 [
-                  { id: "todos", texto: `Todos (${tablero.usuariosYClientes.length})` },
+                  { id: "todos", texto: `Todos (${usuariosYClientesUnicos.length})` },
                   {
                     id: "registrados",
-                    texto: `✅ Registrados Web (${metricas.totalUsuariosRegistradosWeb})`,
+                    texto: `✅ Registrados Web (${totalRegistradosWebUnicos})`,
                   },
                   {
                     id: "invitados",
                     texto: `🛒 Invitados (${
-                      tablero.usuariosYClientes.length - metricas.totalUsuariosRegistradosWeb
+                      usuariosYClientesUnicos.length - totalRegistradosWebUnicos
                     })`,
                   },
                 ] as const
@@ -12259,6 +12285,9 @@ export function ConsolaVentasOmnicanal({
             filas={contactosFiltradosTab}
             idFila={(u) => u.claveUnica}
             nombreExportacion={`clientes-omnicanal-${negNorm}`}
+            tamanoPaginaInicial={50}
+            campoIndiceAlfabetico={(u) => u.nombre || ""}
+            placeholderBusqueda="Buscar por nombre, correo o teléfono (ej. +593 96 320 0897)…"
           />
         </div>
       )}

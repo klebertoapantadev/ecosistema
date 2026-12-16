@@ -2330,6 +2330,20 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
             filas={contactosDirectorioFiltrados}
             idFila={(r) => r.id}
             nombreExportacion={`directorio-contactos-${negNorm}`}
+            tamanoPaginaInicial={50}
+            campoIndiceAlfabetico={(r) => r.nombreConsolidado || ""}
+            placeholderBusqueda="Buscar por nombre, alias o teléfono (ej. +593 96 320 0897)…"
+            textoBusquedaExtra={(r) =>
+              [
+                r.correo,
+                r.telefonoUltimos9,
+                ...(Array.isArray(r.detalle?.alias) ? r.detalle.alias : []),
+                typeof r.detalle?.notas === "string" ? r.detalle.notas : "",
+                typeof r.detalle?.etiquetaGoogle === "string" ? r.detalle.etiquetaGoogle : "",
+              ]
+                .filter(Boolean)
+                .join(" ")
+            }
             contenidoExpandible={(r) => (
               <div
                 style={{
