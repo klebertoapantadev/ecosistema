@@ -18,7 +18,13 @@ import {
   type PagoPluxConsultado,
 } from "../acciones-plux";
 import { leerAtribucionNavegador } from "../marketing-meta";
-import { SCRIPT_JQUERY, SCRIPT_PAYBOX, respuestaExitosa, type PagadorPlux } from "../plux";
+import {
+  SCRIPT_JQUERY,
+  SCRIPT_PAYBOX,
+  respuestaExitosa,
+  sanitizarRespuestaPluxNoPci,
+  type PagadorPlux,
+} from "../plux";
 
 export interface DetalleErrorPlux {
   codigo: string;
@@ -521,11 +527,15 @@ export function BotonPagoPlux({
       setFase("esperando");
 
       try {
+        // Cumplimiento PCI-DSS SAQ-A: limpiamos variables globales del SDK y enviamos
+        // al servidor únicamente metadatos no-PCI de trazabilidad (sin cardInfo/PAN/CVV).
+        delete (window as any).data;
+        const respuestaSanitizada = sanitizarRespuestaPluxNoPci(respuesta);
         const attr = leerAtribucionNavegador(negocio);
         const conf = await confirmarPagoPluxAction({
           negocio,
           identificador: idActual,
-          respuestaPaybox: respuesta,
+          respuestaPaybox: respuestaSanitizada,
           tokenAprobacion,
           pagador,
           modalidadCobro,
@@ -538,6 +548,7 @@ export function BotonPagoPlux({
         });
         if (conf.ok && conf.data.estado === "APROBADO") {
           resuelto.current = true;
+          delete (window as any).onAuthorize;
           setFase("aprobado");
           alPagoAprobado(idActual, conf.data);
           return;

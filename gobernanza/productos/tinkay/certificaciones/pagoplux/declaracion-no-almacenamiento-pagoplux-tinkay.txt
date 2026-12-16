@@ -1,0 +1,83 @@
+================================================================================
+DECLARACION DE NO ALMACENAMIENTO DE INFORMACION DE TARJETAS Y CUMPLIMIENTO PCI
+PROCESO DE CERTIFICACION AMBIENTE DE PRODUCCION — PAGOPLUX (PAYBOX)
+================================================================================
+
+Fecha: Quito, Ecuador — 16 de diciembre de 2026
+Para:  Equipo de Soporte y Operaciones — PagoPlux
+De:    Tinkay Floristeria (https://www.tinkay.net)
+Correo registrado en PagoPlux: [COMPLETAR CORREO DE PRODUCCION ASIGNADO POR PAGOPLUX]
+Razon Social / RUC:            [COMPLETAR RAZON SOCIAL] — RUC: [COMPLETAR RUC]
+
+Estimado equipo de Soporte PagoPlux,
+
+Por medio de la presente, en representacion de Tinkay Floristeria (en adelante,
+"el Comercio"), certificamos formalmente respecto de nuestra integracion web con
+la pasarela de pagos PagoPlux (Paybox) en https://www.tinkay.net lo siguiente:
+
+1. INTEGRACION EXCLUSIVA MEDIANTE PAYBOX HOSTED IFRAME (PCI-DSS SAQ-A)
+   Nuestra plataforma utiliza exclusivamente el script oficial de PagoPlux
+   (https://paybox.pagoplux.com/paybox/index.js). Toda captura de datos de
+   tarjetas de credito o debito ocurre integramente dentro del iframe seguro
+   aislado y cifrado alojado en los servidores de PagoPlux. Los servidores,
+   el codigo fuente y el DOM de nuestra aplicacion nunca reciben, capturan,
+   procesan ni transmiten datos sensibles de tarjeta.
+
+2. NO ALMACENAMIENTO EN EL NAVEGADOR DEL USUARIO
+   Certificamos que nuestra aplicacion NO almacena informacion de tarjetas
+   (numero de tarjeta/PAN completo ni parcial, codigo de seguridad CVV/CVC,
+   fecha de expiracion, marca, tipo ni datos del tarjetahabiente) ni datos de
+   contacto de pago del cliente en el navegador del usuario (localStorage,
+   sessionStorage, cookies, IndexedDB ni registros de consola).
+   Las variables temporales en memoria exigidas por el SDK de Paybox
+   (window.data y window.onAuthorize) son eliminadas de inmediato al completarse
+   la autorizacion o al desmontar el componente de pago.
+
+3. NO ALMACENAMIENTO DE INFORMACION PCI EN BASE DE DATOS NI EN LOGS DEL SISTEMA
+   Certificamos que nuestra base de datos (PostgreSQL 17 sobre Supabase con
+   cifrado en reposo, TLS 1.3 en transito, Row-Level Security y credenciales
+   API cifradas en Supabase Vault) y nuestros registros del servidor (Edge
+   Function plux-webhook y tablas de auditoria) NO almacenan bajo ninguna
+   circunstancia informacion PCI de tarjetas:
+     - NO almacenamos numero completo de tarjeta (PAN) ni digitos parciales
+       (cardInfo / ultimos digitos).
+     - NO almacenamos codigos de seguridad (CVV / CVC / CVV2).
+     - NO almacenamos fechas de vencimiento ni datos de banda magnetica.
+     - NO almacenamos marca ni tipo de tarjeta, ni guardamos el payload crudo
+       devuelto por la pasarela.
+
+   Este cumplimiento esta garantizado tecnicamente mediante cuatro capas de
+   control automatizado:
+     a) Sanitizacion en frontend antes de notificar al backend (lista blanca
+        estricta).
+     b) Lista blanca en el webhook del servidor (supabase/functions/plux-webhook)
+        tanto antes de persistir como en los logs de ejecucion.
+     c) Funcion SQL de lista blanca (comun_comercio.com_fn_sanitizar_notificacion_plux)
+        en la confirmacion transaccional.
+     d) Trigger de base de datos BEFORE INSERT OR UPDATE
+        (com_tr_00_sanitizar_pci_transaccion_pago) que bloquea y anula de forma
+        automatica cualquier campo PCI antes de grabar en tabla o en auditoria.
+
+4. TRAZABILIDAD OPERATIVA NO SENSIBLE CONSERVADA
+   Para fines exclusivos de conciliacion contable, atencion de pedidos y
+   facturacion electronica SRI, nuestra base de datos conserva unicamente datos
+   operativos no-PCI: identificador interno de orden, ID de transaccion y codigo
+   de autorizacion emitidos por PagoPlux, estado de la transaccion, montos e
+   impuestos (USD), fecha/hora de confirmacion y datos comerciales del pedido
+   del cliente autorizados por el usuario.
+
+5. EVIDENCIA ADJUNTA
+   Adjuntamos a esta declaracion el archivo
+   "evidencia-logs-sistema-y-bdd-pagoplux-tinkay.txt" con los registros reales
+   de nuestra base de datos, consulta de auditoria PCI (0 registros con datos
+   de tarjeta), definicion de controles tecnicos y logs del servicio webhook.
+
+Atentamente,
+
+________________________________________________
+Nombre: [COMPLETAR NOMBRE REPRESENTANTE LEGAL / RESPONSABLE TECNICO]
+Cargo:  [COMPLETAR CARGO]
+Cedula: [COMPLETAR CEDULA]
+Comercio: Tinkay Floristeria — https://www.tinkay.net
+Correo:   tinkay.uio@gmail.com
+================================================================================

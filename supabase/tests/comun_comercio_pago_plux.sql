@@ -62,9 +62,10 @@ select is(comun_comercio.com_fn_confirmar_pago_plux('tranqi',
     '{"extras":"TRQ-PLX-000000000001","state":"PAGADO","amount":23,"id_transaccion":"t-1","token":"960744","cardIssuer":"visa","cardType":"credit","cardInfo":"4540 63XX XXXX 8783"}')->>'estado',
   'APROBADO', 'un webhook PAGADO con el monto correcto aprueba');
 
-select is((select pag_tarjeta_ultimos_digitos || '/' || pag_tarjeta_tipo from comun_comercio.com_transaccion_pago
+select is((select coalesce(pag_tarjeta_ultimos_digitos, 'NULL') || '/' || coalesce(pag_tarjeta_marca, 'NULL') || '/' || coalesce(pag_tarjeta_tipo, 'NULL') || '/' || (pag_detalle_transaccion->'webhook' ? 'cardInfo')::text
+           from comun_comercio.com_transaccion_pago
            where pag_identificador_cliente = 'TRQ-PLX-000000000001'),
-  '8783/CREDITO', 'guarda los datos de la tarjeta del webhook');
+  'NULL/NULL/NULL/false', 'omite datos PCI de tarjeta en columnas y webhook preservando trazabilidad');
 
 select is(comun_comercio.com_fn_confirmar_pago_plux('tranqi',
     '{"extras":"TRQ-PLX-000000000001","state":"RECHAZADO","amount":23,"id_transaccion":"t-1"}')->>'repetido',

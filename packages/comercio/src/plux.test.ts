@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { centavosATexto, datosPaybox, montosPaybox, respuestaExitosa } from "./plux";
+import {
+  centavosATexto,
+  datosPaybox,
+  montosPaybox,
+  respuestaExitosa,
+  sanitizarRespuestaPluxNoPci,
+} from "./plux";
 
 describe("centavosATexto", () => {
   it("formatea con dos decimales", () => {
@@ -86,5 +92,46 @@ describe("respuestaExitosa", () => {
   it("el cierre del modal no es un éxito", () => {
     expect(respuestaExitosa({ status: "failed", description: "Paybox cerrado" })).toBe(false);
     expect(respuestaExitosa(null)).toBe(false);
+  });
+});
+
+describe("sanitizarRespuestaPluxNoPci", () => {
+  it("conserva trazabilidad operativa y omite todo dato PCI de tarjeta", () => {
+    const limpio = sanitizarRespuestaPluxNoPci({
+      status: "succeeded",
+      detail: {
+        id_transaccion: "ebe6c39e-77cd-4b63-b3b2-d2399fa8a697",
+        token: "403640-261214-909898",
+        extras: "TNK-PLX-55D53B932DDD",
+        state: "PAGADO",
+        amount: "25.00",
+        fecha: "2026-12-14 22:11:27",
+        acquirer: "DINERS",
+        cardInfo: "4540 63XX XXXX 8783",
+        cardIssuer: "VISA",
+        cardType: "credit",
+        cvv: "123",
+        expDate: "12/29",
+        clientID: "1714898226",
+        clientName: "JOHN DOE",
+      },
+    });
+    expect(limpio).toEqual({
+      status: "succeeded",
+      id_transaccion: "ebe6c39e-77cd-4b63-b3b2-d2399fa8a697",
+      token: "403640-261214-909898",
+      extras: "TNK-PLX-55D53B932DDD",
+      state: "PAGADO",
+      amount: "25.00",
+      fecha: "2026-12-14 22:11:27",
+      acquirer: "DINERS",
+    });
+    expect(limpio).not.toHaveProperty("cardInfo");
+    expect(limpio).not.toHaveProperty("cardIssuer");
+    expect(limpio).not.toHaveProperty("cardType");
+    expect(limpio).not.toHaveProperty("cvv");
+    expect(limpio).not.toHaveProperty("expDate");
+    expect(limpio).not.toHaveProperty("clientID");
+    expect(respuestaExitosa(limpio)).toBe(true);
   });
 });

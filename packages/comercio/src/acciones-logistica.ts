@@ -2727,7 +2727,7 @@ export async function obtenerPedidosTiendaAction(
           modalidadCobro: plx.modalidad_cobro ? String(plx.modalidad_cobro) : null,
           estado: plx.estado ? String(plx.estado) : "APROBADO",
           confirmadoEn: plx.confirmado_en ? String(plx.confirmado_en) : null,
-          respuestaRaw: plx.respuesta_raw ?? null,
+          respuestaRaw: plx.resumen_plux ?? plx.respuesta_raw ?? null,
         };
       })(),
       creadoPor: (() => {
@@ -3078,7 +3078,7 @@ export async function obtenerPedidosTiendaAction(
               modalidadCobro: plxOta.modalidad_cobro ? String(plxOta.modalidad_cobro) : null,
               estado: plxOta.estado ? String(plxOta.estado) : "APROBADO",
               confirmadoEn: plxOta.confirmado_en ? String(plxOta.confirmado_en) : null,
-              respuestaRaw: plxOta.respuesta_raw ?? null,
+              respuestaRaw: plxOta.resumen_plux ?? plxOta.respuesta_raw ?? null,
             };
           }
         }
@@ -3352,7 +3352,7 @@ export async function obtenerPedidosTiendaAction(
             modalidadCobro: plx.modalidad_cobro ? String(plx.modalidad_cobro) : null,
             estado: plx.estado ? String(plx.estado) : "APROBADO",
             confirmadoEn: plx.confirmado_en ? String(plx.confirmado_en) : null,
-            respuestaRaw: plx.respuesta_raw ?? null,
+            respuestaRaw: plx.resumen_plux ?? plx.respuesta_raw ?? null,
           };
         })(),
         creadoPor: (() => {

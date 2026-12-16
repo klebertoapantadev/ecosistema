@@ -95,3 +95,53 @@ export function respuestaExitosa(respuesta: unknown): boolean {
   const status = (respuesta as { status?: unknown } | null)?.status;
   return typeof status === "string" && status.toLowerCase().startsWith("succe");
 }
+
+const CLAVES_PLUX_NO_PCI_PERMITIDAS = [
+  "id_transaccion",
+  "token",
+  "extras",
+  "state",
+  "status",
+  "amount",
+  "amountAuthorized",
+  "amountWoTaxes",
+  "amountWTaxes",
+  "taxesValue",
+  "porcentajeImpuesto",
+  "deferred",
+  "interests",
+  "interestValue",
+  "paymentType",
+  "tipoPago",
+  "acquirer",
+  "mid",
+  "tid",
+  "fecha",
+  "description",
+] as const;
+
+/**
+ * Lista blanca estricta PCI-DSS SAQ-A: conserva únicamente los metadatos de
+ * trazabilidad operativa y conciliación (ID de transacción, autorización,
+ * estado, montos, impuestos y fecha), omitiendo cualquier información de
+ * tarjeta (PAN, cardInfo, CVV/CVC, expiración, marca o tipo).
+ */
+export function sanitizarRespuestaPluxNoPci(respuesta: unknown): Record<string, unknown> {
+  if (!respuesta || typeof respuesta !== "object") return {};
+  const raw = respuesta as Record<string, unknown>;
+  const det =
+    raw.detail && typeof raw.detail === "object"
+      ? { ...raw, ...(raw.detail as Record<string, unknown>) }
+      : raw;
+
+  const salida: Record<string, unknown> = {};
+  for (const clave of CLAVES_PLUX_NO_PCI_PERMITIDAS) {
+    if (det[clave] !== undefined) {
+      salida[clave] = det[clave];
+    }
+  }
+  if (salida.id_transaccion === undefined && det.idTransaction !== undefined) {
+    salida.id_transaccion = det.idTransaction;
+  }
+  return salida;
+}

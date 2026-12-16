@@ -1,0 +1,232 @@
+================================================================================
+EVIDENCIA TECNICA: REGISTROS (LOGS) DE SISTEMA Y BASE DE DATOS
+CERTIFICACION AMBIENTE DE PRODUCCION — PAGOPLUX (TINKAY FLORISTERIA)
+================================================================================
+
+Proyecto:         Ecosistema / Tinkay Floristeria (https://www.tinkay.net)
+Motor BDD:        PostgreSQL 17.6 (Supabase — TLS 1.3, cifrado en reposo, RLS, Vault)
+Webhook URL:      https://oaybbpdxhlxjbpwnoymy.supabase.co/functions/v1/plux-webhook?negocio=tinkay
+Fecha auditoria:  2026-12-16 10:17:49 (America/Guayaquil / UTC-5)
+
+--------------------------------------------------------------------------------
+SECCION 1. CONSULTA DE AUDITORIA PCI GLOBAL EN BASE DE DATOS (RESULTADO REAL)
+--------------------------------------------------------------------------------
+Consulta ejecutada sobre PostgreSQL (proyecto ecosistema):
+
+  SELECT
+    now() AT TIME ZONE 'America/Guayaquil' AS fecha_auditoria_ec,
+    (SELECT count(*) FROM comun_comercio.com_transaccion_pago
+      WHERE pag_negocio = 'tinkay' AND pag_pasarela = 'PLUX') AS total_trx_plux_tinkay,
+    (SELECT count(*) FROM comun_comercio.com_transaccion_pago
+      WHERE pag_tarjeta_tipo IS NOT NULL
+         OR pag_tarjeta_marca IS NOT NULL
+         OR pag_tarjeta_ultimos_digitos IS NOT NULL) AS trx_con_columnas_tarjeta,
+    (SELECT count(*) FROM comun_comercio.com_transaccion_pago
+      WHERE pag_detalle_transaccion::text ~*
+        '(cardInfo|cardIssuer|cardType|cardNumber|cvv|cvc|expDate|expiration|respuesta_raw|\b[3456][0-9]{12,18}\b)')
+      AS trx_con_datos_pci_json,
+    (SELECT count(*) FROM comun_comercio.com_proforma
+      WHERE prf_detalle_proforma::text ~*
+        '(cardInfo|cardIssuer|cardType|cardNumber|ultimos_digitos|marca_tarjeta|respuesta_raw)')
+      AS proformas_con_datos_pci,
+    (SELECT count(*) FROM comun_comercio.com_orden_taller
+      WHERE ota_detalle_orden::text ~*
+        '(cardInfo|cardIssuer|cardType|cardNumber|ultimos_digitos|marca_tarjeta|respuesta_raw)')
+      AS ordenes_taller_con_datos_pci,
+    (SELECT count(*) FROM comun_seguridad.seg_usuario
+      WHERE usu_detalle_usuario::text ~*
+        '(tarjeta_ultimos_digitos|tarjeta_marca|tarjeta_tipo|cardInfo)')
+      AS usuarios_con_datos_pci,
+    (SELECT count(*) FROM comun_auditoria.aud_registro
+      WHERE reg_tabla IN ('com_transaccion_pago','com_proforma','com_orden_taller')
+        AND (coalesce(reg_datos_anteriores::text,'') ~* '(cardInfo|cardIssuer|cardType|cardNumber|respuesta_raw)'
+          OR coalesce(reg_datos_nuevos::text,'') ~* '(cardInfo|cardIssuer|cardType|cardNumber|respuesta_raw)'
+          OR coalesce(reg_datos_nuevos->>'pag_tarjeta_ultimos_digitos','') <> ''
+          OR coalesce(reg_datos_anteriores->>'pag_tarjeta_ultimos_digitos','') <> ''))
+      AS auditoria_con_datos_pci,
+    (SELECT count(*) FROM pg_trigger
+      WHERE tgrelid = 'comun_comercio.com_transaccion_pago'::regclass
+        AND tgname = 'com_tr_00_sanitizar_pci_transaccion_pago'
+        AND NOT tgisinternal) AS trigger_bloqueo_pci_activo;
+
+Resultado real obtenido:
+  fecha_auditoria_ec          : 2026-12-16 10:17:49.311442
+  total_trx_plux_tinkay       : 34
+  trx_con_columnas_tarjeta    : 0
+  trx_con_datos_pci_json      : 0
+  proformas_con_datos_pci     : 0
+  ordenes_taller_con_datos_pci: 0
+  usuarios_con_datos_pci      : 0
+  auditoria_con_datos_pci     : 0
+  trigger_bloqueo_pci_activo  : 1
+
+CONCLUSION SECCION 1:
+  0 registros con datos PCI en toda la base de datos (tablas operativas y
+  auditoria). El trigger BEFORE INSERT OR UPDATE de bloqueo PCI esta activo.
+
+--------------------------------------------------------------------------------
+SECCION 2. ESTRUCTURA DE TABLA DE TRANSACCIONES Y CONTROLES SQL EN BDD
+--------------------------------------------------------------------------------
+Tabla: comun_comercio.com_transaccion_pago (RLS habilitado; sin columnas para
+PAN, CVV/CVC, fecha de vencimiento ni datos de banda):
+
+  pos | column_name                 | data_type                | nullable
+  ----+-----------------------------+--------------------------+---------
+   1  | pag_id                      | uuid                     | NO
+   2  | pag_secuencial              | bigint                   | NO
+   3  | pag_negocio                 | text                     | NO
+   4  | pag_cliente_id              | uuid                     | YES
+   5  | pag_referencia_id           | uuid                     | YES
+   6  | pag_pasarela                | text                     | NO
+   7  | pag_identificador_cliente   | text                     | NO
+   8  | pag_transaccion_pasarela_id | text                     | YES
+   9  | pag_autorizacion_codigo     | text                     | YES
+  10  | pag_estado                  | text                     | NO
+  11  | pag_monto_total             | numeric                  | NO
+  12  | pag_monto_con_iva           | numeric                  | NO
+  13  | pag_monto_sin_iva           | numeric                  | NO
+  14  | pag_monto_iva               | numeric                  | NO
+  15  | pag_moneda                  | text                     | NO
+  16  | pag_tarjeta_tipo            | text (forzado NULL)      | YES
+  17  | pag_tarjeta_marca           | text (forzado NULL)      | YES
+  18  | pag_tarjeta_ultimos_digitos | text (forzado NULL)      | YES
+  19  | pag_titular_email           | text                     | YES
+  20  | pag_titular_telefono        | text                     | YES
+  21  | pag_titular_identificacion  | text                     | YES
+  22  | pag_es_diferido             | boolean                  | NO
+  23  | pag_meses_diferido          | integer                  | YES
+  24  | pag_confirmado_en           | timestamp with time zone | YES
+  25  | pag_detalle_transaccion     | jsonb (lista blanca PCI) | NO
+  26  | pag_creado_en               | timestamp with time zone | NO
+  27  | pag_actualizado_en          | timestamp with time zone | NO
+  28  | pag_eliminado_en            | timestamp with time zone | YES
+
+Control permanente en base de datos (Trigger + Lista Blanca SQL):
+  - Trigger: comun_comercio.com_tr_00_sanitizar_pci_transaccion_pago
+    Evento:  BEFORE INSERT OR UPDATE ON comun_comercio.com_transaccion_pago
+    Accion:  Fuerza pag_tarjeta_tipo = NULL, pag_tarjeta_marca = NULL,
+             pag_tarjeta_ultimos_digitos = NULL y aplica lista blanca estricta
+             (com_fn_sanitizar_notificacion_plux) sobre webhook y
+             paybox_on_authorize ANTES de grabar en tabla y ANTES del trigger
+             de auditoria (aud_fn_auditar_tabla).
+  - Credenciales API PagoPlux (cliente_id y clave_secreta): cifradas con
+    libsodium AEAD en Supabase Vault (vault.secrets), columna
+    psc_credenciales_privadas vaciada a '{}' y revocada para anon/authenticated.
+
+--------------------------------------------------------------------------------
+SECCION 3. REGISTROS REALES DE BASE DE DATOS (PRUEBAS SANDBOX VALIDADAS)
+--------------------------------------------------------------------------------
+Muestra real de las ultimas transacciones PLUX en comun_comercio.com_transaccion_pago
+(incluye la prueba oficial de certificacion Sandbox de PagoPlux del 2026-12-14):
+
+[Registro #62 — RECHAZADO]
+  pag_creado_en               : 2026-12-15 03:16:55.807282+00
+  pag_confirmado_en           : null
+  pag_identificador_cliente   : TNK-PLX-ED25C88714E7
+  pag_transaccion_pasarela_id : d091dc3a-c324-45b8-b7c4-0c0f77910098
+  pag_autorizacion_codigo     : d091dc3a-c324-45b8-b7c4-0c0f77910098
+  pag_estado                  : RECHAZADO
+  pag_monto_total             : 25.0000 USD (sin_iva: 25.0000, con_iva: 0.0000, iva: 0.0000)
+  pag_tarjeta_tipo / marca / ultimos_digitos : null / null / null
+  webhook_sanitizado          : {"state":"ERROR","amount":25,"extras":"TNK-PLX-ED25C88714E7","tipoPago":"TARJETA","id_transaccion":"d091dc3a-c324-45b8-b7c4-0c0f77910098"}
+
+[Registro #61 — APROBADO (Validacion Sandbox PagoPlux 2026-12-14 22:11:27 EC)]
+  pag_creado_en               : 2026-12-15 03:07:22.467487+00
+  pag_confirmado_en           : 2026-12-15 03:11:38.079017+00
+  pag_identificador_cliente   : TNK-PLX-55D53B932DDD
+  pag_transaccion_pasarela_id : ebe6c39e-77cd-4b63-b3b2-d2399fa8a697
+  pag_autorizacion_codigo     : 403640-261214-909898
+  pag_estado                  : APROBADO
+  pag_monto_total             : 25.0000 USD (sin_iva: 25.0000, con_iva: 0.0000, iva: 0.0000)
+  pag_tarjeta_tipo / marca / ultimos_digitos : null / null / null
+  codigo_orden                : TNK-ORD-0047
+  webhook_sanitizado          : {"mid":"00000","tid":"PX010189","fecha":"2026-12-14 22:11:27","state":"PAGADO","token":"403640-261214-909898","amount":"25","extras":"TNK-PLX-55D53B932DDD","acquirer":"DINERS","deferred":0,"tipoPago":"TARJETA","interests":"NO","taxesValue":"0.00","description":"TNK-ORD-0047 - Pago Total 100%","paymentType":"UNIQUE","amountWTaxes":"0.00","amountWoTaxes":"25.00","interestValue":0,"id_transaccion":"ebe6c39e-77cd-4b63-b3b2-d2399fa8a697","amountAuthorized":25,"porcentajeImpuesto":15}
+
+[Registro #60 — RECHAZADO]
+  pag_creado_en               : 2026-12-15 02:48:47.339675+00
+  pag_confirmado_en           : null
+  pag_identificador_cliente   : TNK-PLX-290C4B655EE3
+  pag_transaccion_pasarela_id : 12997764-afcc-4ff0-bdc1-931b2cb07555
+  pag_autorizacion_codigo     : 12997764-afcc-4ff0-bdc1-931b2cb07555
+  pag_estado                  : RECHAZADO
+  pag_monto_total             : 39.5000 USD (sin_iva: 39.5000, con_iva: 0.0000, iva: 0.0000)
+  pag_tarjeta_tipo / marca / ultimos_digitos : null / null / null
+  webhook_sanitizado          : {"state":"ERROR","amount":39.5,"extras":"TNK-PLX-290C4B655EE3","tipoPago":"TARJETA","id_transaccion":"12997764-afcc-4ff0-bdc1-931b2cb07555"}
+
+[Registro #59 — APROBADO]
+  pag_creado_en               : 2026-12-14 13:34:19.522851+00
+  pag_confirmado_en           : 2026-12-14 13:38:35.978456+00
+  pag_identificador_cliente   : TNK-PLX-5316D341A165
+  pag_transaccion_pasarela_id : c50154f3-e5ae-433b-9bbe-4fd3b7911699
+  pag_autorizacion_codigo     : 819812-261214-856317
+  pag_estado                  : APROBADO
+  pag_monto_total             : 40.7500 USD (sin_iva: 40.7500, con_iva: 0.0000, iva: 0.0000)
+  pag_tarjeta_tipo / marca / ultimos_digitos : null / null / null
+  codigo_orden                : TNK-ORD-0045
+  webhook_sanitizado          : {"mid":"00000","tid":"PD100406","fecha":"2026-12-14 08:38:24","state":"PAGADO","token":"819812-261214-856317","amount":"40.75","extras":"TNK-PLX-5316D341A165","acquirer":"GUAYAQUIL","deferred":0,"tipoPago":"TARJETA","interests":"NO","taxesValue":"0.00","description":"TNK-ORD-0045 - Pago Total 100%","paymentType":"UNIQUE","amountWTaxes":"0.00","amountWoTaxes":"40.75","interestValue":0,"id_transaccion":"c50154f3-e5ae-433b-9bbe-4fd3b7911699","amountAuthorized":40.75,"porcentajeImpuesto":15}
+
+[Registro #57 — APROBADO]
+  pag_creado_en               : 2026-12-10 00:03:02.377485+00
+  pag_confirmado_en           : 2026-12-10 00:12:27.177738+00
+  pag_identificador_cliente   : TNK-PLX-24F828C2F7E9
+  pag_transaccion_pasarela_id : 3e9f1457-cd06-49e6-bd20-373d36539576
+  pag_autorizacion_codigo     : 490370-261209-689067
+  pag_estado                  : APROBADO
+  pag_monto_total             : 70.0000 USD (sin_iva: 70.0000, con_iva: 0.0000, iva: 0.0000)
+  pag_tarjeta_tipo / marca / ultimos_digitos : null / null / null
+  codigo_orden                : TNK-LNK-0042
+  webhook_sanitizado          : {"mid":"00000","tid":"PD100406","fecha":"2026-12-09 19:12:15","state":"PAGADO","token":"490370-261209-689067","amount":"70","extras":"TNK-PLX-24F828C2F7E9","acquirer":"GUAYAQUIL","deferred":0,"tipoPago":"TARJETA","interests":"NO","taxesValue":"0.00","description":"TNK-LNK-0042 - Pago Total 100%","paymentType":"UNIQUE","amountWTaxes":"0.00","amountWoTaxes":"70.00","interestValue":0,"id_transaccion":"3e9f1457-cd06-49e6-bd20-373d36539576","amountAuthorized":70,"porcentajeImpuesto":15}
+
+NOTA: Como se observa en todos los registros, existe trazabilidad completa de
+estados, montos, impuestos, identificador interno, id_transaccion, codigo de
+autorizacion y orden del cliente, con 0 campos de tarjeta (sin PAN, sin
+cardInfo, sin CVV, sin fecha de expiracion, sin marca ni tipo de tarjeta).
+
+--------------------------------------------------------------------------------
+SECCION 4. REGISTROS (LOGS) DEL SISTEMA — EDGE FUNCTION plux-webhook (v3)
+--------------------------------------------------------------------------------
+Despliegue activo verificado en Supabase Edge Functions:
+  Funcion:   plux-webhook (version 3, status: ACTIVE, verify_jwt: false)
+  SHA-256:   1d6fc2f6129dcebf97c80c4e70e854a7f4d3cb1bc530f867d7d4fbcb37593f5d
+  Endpoint:  https://oaybbpdxhlxjbpwnoymy.supabase.co/functions/v1/plux-webhook?negocio=tinkay
+
+Registros HTTP reales recibidos en la validacion Sandbox (Supabase function_edge_logs):
+  2026-12-15T03:22:26.926Z | POST | 200 | .../functions/v1/plux-webhook?negocio=tinkay
+    -> plux-webhook: TNK-PLX-ED25C88714E7 {"ok":true,"estado":"RECHAZADO","motivo":"ERROR"}
+  2026-12-15T03:11:59.899Z | POST | 200 | .../functions/v1/plux-webhook?negocio=tinkay
+    -> plux-webhook: TNK-PLX-55D53B932DDD {"ok":true,"estado":"APROBADO","repetido":true}
+  2026-12-15T03:02:06.847Z | POST | 200 | .../functions/v1/plux-webhook?negocio=tinkay
+    -> plux-webhook: TNK-PLX-290C4B655EE3 {"ok":true,"estado":"RECHAZADO","repetido":true}
+  2026-12-15T02:53:24.377Z | POST | 200 | .../functions/v1/plux-webhook?negocio=tinkay
+    -> plux-webhook: TNK-PLX-290C4B655EE3 {"ok":true,"estado":"RECHAZADO","motivo":"ERROR"}
+  2026-12-14T13:38:57.542Z | POST | 200 | .../functions/v1/plux-webhook?negocio=tinkay
+    -> plux-webhook: TNK-PLX-5316D341A165 {"ok":true,"estado":"APROBADO","repetido":true}
+
+Formato de log vigente en plux-webhook v3 (desplegado 2026-12-16):
+  - Antes de invocar la RPC se aplica sanitizarNotificacionNoPci(notificacion)
+    con lista blanca estricta (sin cardInfo, cardIssuer, cardType, PAN, CVV,
+    expiracion ni datos crudos del tarjetahabiente).
+  - console.log registra exclusivamente el resumen operativo sanitizado:
+    { ok, estado, motivo, repetido, id_transaccion, proforma_id, factura_numero }
+    sin imprimir nunca datos de tarjeta ni PII en los logs del servidor.
+
+--------------------------------------------------------------------------------
+SECCION 5. AUDITORIA DE NAVEGADOR (FRONTEND https://www.tinkay.net)
+--------------------------------------------------------------------------------
+  1. Captura de tarjeta: 100% delegada al iframe oficial de PagoPlux
+     (https://paybox.pagoplux.com/paybox/index.js en BotonPagoPlux.tsx).
+     No existe ningun <input> propio de tarjeta, CVV o expiracion en el DOM.
+  2. Variables globales temporales del SDK Paybox (window.data / window.onAuthorize):
+     Se eliminan de memoria de inmediato al recibir respuesta en onAuthorize y
+     en el desmontaje del componente (delete window.data; delete window.onAuthorize).
+  3. Transmision cliente -> servidor:
+     BotonPagoPlux.tsx aplica sanitizarRespuestaPluxNoPci(respuesta) antes de
+     invocar la Server Action confirmarPagoPluxAction (verificado mediante
+     pruebas unitarias automatizadas en packages/comercio/src/plux.test.ts:
+     10/10 pruebas aprobadas).
+  4. Almacenamiento en navegador (localStorage / sessionStorage / cookies):
+     - Cero datos de tarjeta o respuestas de PagoPlux en localStorage,
+       sessionStorage, cookies o IndexedDB.
+     - Se elimino la persistencia de telefono del cliente en localStorage del
+       checkout (tinkay_checkout_whatsapp_v1 se depura automaticamente al abrir).
+================================================================================

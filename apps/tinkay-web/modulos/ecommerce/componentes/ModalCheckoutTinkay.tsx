@@ -416,17 +416,13 @@ export function ModalCheckoutTinkay() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const soloDigitos = datosFactura.telefono.replace(/\D+/g, '');
-    if (soloDigitos.length < 7) return;
+    // Cumplimiento PCI / privacidad: nunca persistir teléfono o datos de tarjeta en localStorage
     try {
-      window.localStorage.setItem(
-        CLAVE_WHATSAPP_CHECKOUT_STORAGE,
-        JSON.stringify({ pais: paisWhatsapp, telefono: datosFactura.telefono.trim() })
-      );
+      window.localStorage.removeItem(CLAVE_WHATSAPP_CHECKOUT_STORAGE);
     } catch {
       // Ignorar modo privado sin localStorage
     }
-  }, [paisWhatsapp, datosFactura.telefono]);
+  }, []);
 
   const handleElegirDesdeContactos = async () => {
     if (typeof navigator === 'undefined') return;
@@ -487,37 +483,9 @@ export function ModalCheckoutTinkay() {
       const prefGuardada = window.localStorage.getItem('tinkay_obsequio_bienvenida_aceptado');
       setAceptoObsequioBienvenida(prefGuardada !== '0');
 
-      // Recuperar último WhatsApp usado en este dispositivo o en el chat web (para invitados recurrentes)
+      // Eliminar cualquier residuo heredado de WhatsApp en localStorage
       try {
-        let paisRec: string | null = null;
-        let telRec = '';
-        const rawWa = window.localStorage.getItem(CLAVE_WHATSAPP_CHECKOUT_STORAGE);
-        if (rawWa) {
-          const parsed = JSON.parse(rawWa) as { pais?: string; telefono?: string };
-          if (parsed?.telefono && parsed.telefono.trim()) {
-            const norm = extraerPaisYTelefonoLocal(
-              parsed.telefono,
-              parsed.pais || PAIS_TELEFONO_DEFECTO
-            );
-            paisRec = norm.pais;
-            telRec = norm.telefonoLocal;
-          }
-        }
-        if (!telRec) {
-          const ctxVis = obtenerContextoVisitanteOmnicanal();
-          if (ctxVis.visitante.telefono && ctxVis.visitante.telefono.trim()) {
-            const normVis = extraerPaisYTelefonoLocal(
-              ctxVis.visitante.telefono,
-              PAIS_TELEFONO_DEFECTO
-            );
-            paisRec = normVis.pais;
-            telRec = normVis.telefonoLocal;
-          }
-        }
-        if (telRec) {
-          if (paisRec) setPaisWhatsapp(paisRec);
-          setDatosFactura((prev) => (prev.telefono ? prev : { ...prev, telefono: telRec }));
-        }
+        window.localStorage.removeItem(CLAVE_WHATSAPP_CHECKOUT_STORAGE);
       } catch {
         // Ignorar errores de almacenamiento local
       }

@@ -11,7 +11,13 @@ import {
   type FacturaElectronicaResumen,
 } from "./acciones";
 import { obtenerEmisorRideNegocioAction } from "./acciones-facturacion-sri";
-import { datosPaybox, respuestaExitosa, type PagadorPlux, type PagoPluxPreparado } from "./plux";
+import {
+  datosPaybox,
+  respuestaExitosa,
+  sanitizarRespuestaPluxNoPci,
+  type PagadorPlux,
+  type PagoPluxPreparado,
+} from "./plux";
 import {
   generarClaveAccesoSri49,
   type ConfiguracionEmisorSri,
@@ -814,15 +820,17 @@ export async function confirmarPagoPluxAction(entrada: {
     return { ok: false, error: "La respuesta de PLUX no indica autorización exitosa." };
   }
 
-  const raw: any = respuestaPaybox ?? {};
-  const det: any = raw?.detail && typeof raw.detail === "object" ? raw.detail : raw;
-
-  const autorizacion = String(det.token || det.id_transaccion || det.idTransaction || det.numAutorizacion || identificador);
-  const idTransaccion = String(det.id_transaccion || det.idTransaction || det.token || identificador);
-  const marcaTarjeta = String(det.cardIssuer || det.marca || "TARJETA").toUpperCase();
-  const cardDigits = String(det.cardInfo || det.tarjeta || "").replace(/\D+/g, "");
-  const ultimosDigitos = cardDigits.length >= 4 ? cardDigits.slice(-4) : String(det.cardInfo || "").trim().slice(-4) || "0000";
-  const tipoTarjeta = String(det.cardType || "").toLowerCase().includes("debit") ? "DEBITO" : "CREDITO";
+  const resumenPluxNoPci = sanitizarRespuestaPluxNoPci(respuestaPaybox);
+  const autorizacion = String(
+    resumenPluxNoPci.token || resumenPluxNoPci.id_transaccion || identificador
+  );
+  const idTransaccion = String(
+    resumenPluxNoPci.id_transaccion || resumenPluxNoPci.token || identificador
+  );
+  // Cumplimiento PCI-DSS SAQ-A: nunca almacenamos número de tarjeta, dígitos parciales,
+  // fecha de expiración, CVV ni marca/tipo de tarjeta en base de datos.
+  const marcaTarjeta: string | null = null;
+  const ultimosDigitos: string | null = null;
 
   const supabase: any = await crearClienteServidor();
   const admin: any = crearClienteAdmin();
@@ -874,17 +882,17 @@ export async function confirmarPagoPluxAction(entrada: {
     };
   }
 
-  const montoNotificado = det.amount !== undefined && det.amount !== null ? det.amount : pago?.pag_monto_total;
+  const montoNotificado =
+    resumenPluxNoPci.amount !== undefined && resumenPluxNoPci.amount !== null
+      ? resumenPluxNoPci.amount
+      : pago?.pag_monto_total;
   const notificacionNormalizada = {
-    ...det,
+    ...resumenPluxNoPci,
     extras: identificador,
     state: "PAGADO",
     amount: String(montoNotificado ?? pago?.pag_monto_total ?? "0"),
     id_transaccion: idTransaccion,
     token: autorizacion,
-    cardIssuer: marcaTarjeta,
-    cardType: tipoTarjeta === "DEBITO" ? "debit" : "credit",
-    cardInfo: ultimosDigitos,
   };
 
   // 2. Intentar confirmar mediante RPC transaccional (cliente o service_role)
@@ -992,9 +1000,9 @@ export async function confirmarPagoPluxAction(entrada: {
           pag_estado: "APROBADO",
           pag_transaccion_pasarela_id: idTransaccion,
           pag_autorizacion_codigo: autorizacion,
-          pag_tarjeta_tipo: tipoTarjeta,
-          pag_tarjeta_marca: marcaTarjeta,
-          pag_tarjeta_ultimos_digitos: ultimosDigitos,
+          pag_tarjeta_tipo: null,
+          pag_tarjeta_marca: null,
+          pag_tarjeta_ultimos_digitos: null,
           pag_confirmado_en: new Date().toISOString(),
           pag_detalle_transaccion: {
             ...detPrevio,
@@ -1069,14 +1077,13 @@ export async function confirmarPagoPluxAction(entrada: {
           const evidenciaPluxCompleta = {
             pago_id: pago.pag_id,
             identificador,
+            id_transaccion: idTransaccion,
             autorizacion,
-            marca_tarjeta: marcaTarjeta,
-            ultimos_digitos: ultimosDigitos,
             monto_usd: Number(pago.pag_monto_total || 0),
             modalidad_cobro: detPrevio.modalidad_cobro || "TOTAL_100",
             estado: "APROBADO",
             confirmado_en: new Date().toISOString(),
-            respuesta_raw: raw,
+            resumen_plux: notificacionNormalizada,
           };
 
           await clienteDb
@@ -1103,13 +1110,12 @@ export async function confirmarPagoPluxAction(entrada: {
                   ...pagosPluxPrevios,
                   {
                     identificador,
+                    id_transaccion: idTransaccion,
                     autorizacion,
-                    marca_tarjeta: marcaTarjeta,
-                    ultimos_digitos: ultimosDigitos,
                     monto_usd: Number(pago.pag_monto_total || 0),
                     modalidad_cobro: detPrevio.modalidad_cobro || "TOTAL_100",
                     fecha: new Date().toISOString(),
-                    respuesta_raw: raw,
+                    resumen_plux: notificacionNormalizada,
                   },
                 ],
                 variacion_aceptada: true,
@@ -1391,9 +1397,6 @@ export async function confirmarPagoPluxAction(entrada: {
         estado: "APROBADO",
         id_transaccion: idTransaccion,
         autorizacion,
-        tarjeta_tipo: tipoTarjeta,
-        tarjeta_marca: marcaTarjeta,
-        tarjeta_ultimos_digitos: ultimosDigitos,
         monto_total: Number(montoNotificado ?? pago?.pag_monto_total ?? 28.75),
         producto_nombre: productoNombre,
         variante_id: varianteId,
@@ -1583,7 +1586,7 @@ export async function confirmarPagoPluxAction(entrada: {
       detPrevio.pagador?.telefono ||
       ordenFirmada?.cmp?.tel ||
       undefined;
-    const metodoEtiqueta = `PLUX (${marcaTarjeta || "Tarjeta"}${ultimosDigitos ? ` •••• ${ultimosDigitos}` : ""})`;
+    const metodoEtiqueta = "PLUX (Tarjeta)";
     const itemsResumenNotif = ordenFirmada?.itm?.length
       ? ordenFirmada.itm.map((i) => `${i.can}x ${i.dsc}${i.var ? ` (${i.var})` : ""}`)
       : [productoNombre];
