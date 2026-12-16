@@ -417,7 +417,13 @@ export function esFirmaVisibleValida(firma?: string | null): boolean {
   const limpia = (firma || "").trim();
   if (!limpia) return false;
   const low = limpia.toLowerCase();
-  return low !== "pendiente" && low !== "cliente" && low !== "cliente tienda";
+  return (
+    low !== "pendiente" &&
+    low !== "cliente" &&
+    low !== "cliente tienda" &&
+    low !== "cliente en tienda" &&
+    low !== "consumidor final"
+  );
 }
 
 async function comprimirImagenTarjetaCliente(file: File): Promise<string> {

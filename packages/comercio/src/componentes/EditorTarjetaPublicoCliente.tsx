@@ -1274,298 +1274,24 @@ export function EditorTarjetaPublicoCliente({
   );
 
   // =========================================================================
-  // FASE 1: VISUALIZACIÓN REAL EN DÍPTICO 3D (MISMO EFECTO QUE /dedicatoria)
-  // =========================================================================
-  // =========================================================================
-  // FASE 1A: VISTA INICIAL BÁSICA (TARJETA IMPRESA INTERIOR — SIN PORTADA EXTERIOR NI AUDIO)
-  // =========================================================================
-  if (modo === "vista" && !esCondolencias && !modoDigitalAvanzado) {
-    return (
-      <div
-        style={{
-          minHeight: "100vh",
-          width: "100%",
-          backgroundColor: "var(--cf-f6f4f0, #F6F4F0)",
-          color: "var(--ct-1f1c19, #1F1C19)",
-          fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          padding: "18px 14px 36px 14px",
-          boxSizing: "border-box",
-        }}
-      >
-        <div
-          style={{
-            width: "100%",
-            maxWidth: "540px",
-            display: "flex",
-            flexDirection: "column",
-            gap: "16px",
-          }}
-        >
-          {/* Barra superior */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "8px",
-              flexWrap: "wrap",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
-                Pedido {datosIniciales.codigo}
-              </span>
-              <span
-                style={{
-                  fontSize: "0.7rem",
-                  fontWeight: 600,
-                  padding: "3px 9px",
-                  borderRadius: "999px",
-                  backgroundColor: "var(--cf-eae5dc, #EAE5DC)",
-                  color: "var(--ct-57524c, #57524C)",
-                }}
-              >
-                Tarjeta impresa
-              </span>
-            </div>
-            <span style={{ fontSize: "0.74rem", color: "var(--ct-78716c, #78716C)" }}>{nombreMarca}</span>
-          </div>
-
-          {exitoMsg && (
-            <div
-              role="status"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "8px",
-                padding: "10px 14px",
-                borderRadius: "12px",
-                backgroundColor: "var(--cf-eef4f0, #EEF4F0)",
-                border: "1px solid var(--cb-c8d5cb, #C8D5CB)",
-                color: "var(--ct-2f4737, #2F4737)",
-                fontSize: "0.82rem",
-                fontWeight: 600,
-              }}
-            >
-              <Check size={16} />
-              <span>{exitoMsg}</span>
-            </div>
-          )}
-
-          {/* Tarjeta interior tal como se imprimirá */}
-          <div
-            style={{
-              backgroundColor: "var(--cf-ffffff, #FFFFFF)",
-              borderRadius: "18px",
-              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-              boxShadow: "0 12px 32px rgba(31, 28, 25, 0.05)",
-              padding: "20px 18px",
-              display: "flex",
-              flexDirection: "column",
-              gap: "14px",
-              alignItems: "center",
-            }}
-          >
-            <div style={{ textAlign: "center" }}>
-              <h1
-                style={{
-                  margin: 0,
-                  fontSize: "1.22rem",
-                  fontWeight: 700,
-                  color: "var(--ct-1f1c19, #1F1C19)",
-                  letterSpacing: "-0.015em",
-                }}
-              >
-                Interior de tu tarjeta impresa
-              </h1>
-              <p style={{ margin: "4px 0 0 0", fontSize: "0.82rem", color: "var(--ct-57524c, #57524C)" }}>
-                En la tarjeta física (11,3 × 16,8 cm abierta) imprimimos la parte interior del díptico.
-              </p>
-              {!datosIniciales.bloqueadoEdicion && (
-                <p
-                  style={{
-                    margin: "6px 0 0 0",
-                    fontSize: "0.75rem",
-                    fontWeight: 600,
-                    color: "#2F4737",
-                  }}
-                >
-                  ✏️ Esta tarjeta es editable hasta momentos antes de coordinar la entrega.
-                </p>
-              )}
-            </div>
-
-            <div style={{ width: "100%" }}>
-              <LienzoDisenadorTarjeta
-                negocio={negNorm}
-                esCondolencias={false}
-                soloQr={false}
-                incluirQrEnEsquina={false}
-                mensaje={mensaje}
-                firma={incluirFirma ? de : ""}
-                diseno={disenoNormalizado}
-                onCambiarDiseno={() => {}}
-                soloLectura={true}
-              />
-            </div>
-
-            {datosIniciales.bloqueadoEdicion ? (
-              <div
-                style={{
-                  padding: "11px 16px",
-                  borderRadius: "12px",
-                  backgroundColor: "var(--cf-fef3c7, #FEF3C7)",
-                  border: "1px solid var(--cb-fde68a, #FDE68A)",
-                  color: "var(--ct-92400e, #92400E)",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  fontSize: "0.8rem",
-                  fontWeight: 600,
-                  width: "100%",
-                  boxSizing: "border-box",
-                }}
-              >
-                <Lock size={16} style={{ flexShrink: 0 }} />
-                <span>Tarjeta impresa en taller. Ya no admite modificaciones.</span>
-              </div>
-            ) : (
-              <div
-                style={{
-                  width: "100%",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "10px",
-                  paddingTop: "4px",
-                }}
-              >
-                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "center" }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setErrorMsg(null);
-                      setExitoMsg(null);
-                      setPasoIdx(0);
-                      setModo("wizard");
-                    }}
-                    title="Editar texto, firma y diseño de tu tarjeta impresa"
-                    aria-label="Editar tarjeta"
-                    style={{
-                      flex: "1 1 170px",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: "7px",
-                      padding: "12px 18px",
-                      borderRadius: "12px",
-                      border: "none",
-                      backgroundColor: "#221E1B",
-                      color: "#FFFFFF",
-                      fontSize: "0.88rem",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <Pencil size={15} />
-                    <span>Editar tarjeta</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setErrorMsg(null);
-                      setExitoMsg(null);
-                      setPasoIdx(2);
-                      setModo("wizard");
-                    }}
-                    title="Ir directo al diseñador visual para ajustar fotos, fuentes y posición"
-                    aria-label="Ir al diseñador"
-                    style={{
-                      flex: "1 1 150px",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: "7px",
-                      padding: "12px 16px",
-                      borderRadius: "12px",
-                      border: "1px solid var(--cb-cfc8bc, #CFC8BC)",
-                      backgroundColor: "var(--cf-faf8f5, #FAF8F5)",
-                      color: "var(--ct-1f1c19, #1F1C19)",
-                      fontSize: "0.86rem",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <Palette size={15} />
-                    <span>Ir al diseñador</span>
-                  </button>
-                </div>
-
-                {/* Opción clara para activar la experiencia Avanzada: Tarjeta Digital + Audio */}
-                <button
-                  type="button"
-                  onClick={() => handleCambiarNivelTarjeta(true, true)}
-                  title="Activar tarjeta digital interactiva 3D con música, letra y QR"
-                  aria-label="Incluir tarjeta digital con audio"
-                  style={{
-                    width: "100%",
-                    padding: "13px 15px",
-                    borderRadius: "12px",
-                    border: "1px solid var(--cb-c8d5cb, #C8D5CB)",
-                    backgroundColor: "var(--cf-eef4f0, #EEF4F0)",
-                    color: "var(--ct-2f4737, #2F4737)",
-                    cursor: "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "10px",
-                    textAlign: "left",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                    <div
-                      style={{
-                        width: "34px",
-                        height: "34px",
-                        borderRadius: "9px",
-                        backgroundColor: "#2F4737",
-                        color: "#FFFFFF",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        flexShrink: 0,
-                      }}
-                    >
-                      <Music size={16} />
-                    </div>
-                    <div>
-                      <strong style={{ display: "block", fontSize: "0.86rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
-                        Incluir tarjeta digital con audio
-                      </strong>
-                      <span style={{ fontSize: "0.75rem", color: "var(--ct-57524c, #57524C)" }}>
-                        Agrega portada animada 3D, canción de fondo, letra y código QR
-                      </span>
-                    </div>
-                  </div>
-                  <ChevronRight size={17} color="#2F4737" style={{ flexShrink: 0 }} />
-                </button>
-              </div>
-            )}
-          </div>
-
-          {bloqueEntregaYDestinatario}
-        </div>
-      </div>
-    );
-  }
-
-  // =========================================================================
-  // FASE 1B: VISUALIZACIÓN REAL EN DÍPTICO 3D (AVANZADA DIGITAL) O CONDOLENCIAS
+  // FASE 1: VISUALIZACIÓN REAL EN DÍPTICO 3D ANIMADO (IMPRESA, DIGITAL Y CONDOLENCIAS)
   // =========================================================================
   if (modo === "vista") {
+    const tieneAudioActivo =
+      !esCondolencias && modoDigitalAvanzado && incluirAudio && Boolean(musicaUrl.trim());
+    const modalidadEtiqueta = esCondolencias
+      ? "Condolencias"
+      : modoDigitalAvanzado
+        ? "Tarjeta digital 3D"
+        : "Tarjeta impresa";
+    const subtituloAccion = !mensaje.trim()
+      ? "Aún sin mensaje personalizado · Pulsa «Editar tarjeta» para escribirlo"
+      : esCondolencias
+        ? "Puedes ajustar el mensaje antes de la impresión en taller"
+        : modoDigitalAvanzado
+          ? "Toca o dobla la tarjeta · Personaliza portada, texto, fotos y música"
+          : "Impresa 11,3 × 16,8 cm · Editable hasta momentos antes de coordinar la entrega";
+
     return (
       <div
         style={{
@@ -1595,9 +1321,10 @@ export function EditorTarjetaPublicoCliente({
             justifyContent: "space-between",
             gap: "10px",
             padding: "4px 2px",
+            flexWrap: "wrap",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
             <span
               style={{
                 fontSize: "0.74rem",
@@ -1608,21 +1335,19 @@ export function EditorTarjetaPublicoCliente({
             >
               Pedido {datosIniciales.codigo}
             </span>
-            {esCondolencias && (
-              <span
-                style={{
-                  fontSize: "0.68rem",
-                  fontWeight: 500,
-                  padding: "2px 8px",
-                  borderRadius: "999px",
-                  backgroundColor: "rgba(255, 255, 255, 0.06)",
-                  color: "rgba(228, 228, 231, 0.7)",
-                  border: "1px solid var(--cb-ffffff-a120, rgba(255, 255, 255, 0.12))",
-                }}
-              >
-                Condolencias
-              </span>
-            )}
+            <span
+              style={{
+                fontSize: "0.68rem",
+                fontWeight: 500,
+                padding: "2px 8px",
+                borderRadius: "999px",
+                backgroundColor: "rgba(255, 255, 255, 0.08)",
+                color: esCondolencias ? "rgba(228, 228, 231, 0.78)" : "rgba(245, 239, 230, 0.86)",
+                border: "1px solid var(--cb-ffffff-a120, rgba(255, 255, 255, 0.14))",
+              }}
+            >
+              {modalidadEtiqueta}
+            </span>
             {cambiosSinGuardar && (
               <span
                 style={{
@@ -1670,9 +1395,13 @@ export function EditorTarjetaPublicoCliente({
         {/* Escenario central: Tarjeta real con apertura 3D en díptico */}
         <div style={{ width: "100%", display: "flex", justifyContent: "center", margin: "auto 0" }}>
           <TarjetaDedicatoriaDigitalInteractiva
+            key={`vista-${esCondolencias ? "condol" : modoDigitalAvanzado ? "dig" : "imp"}-${tieneAudioActivo ? "audio" : "silencio"}`}
             datosIniciales={datosVistaEnVivo}
             token={datosIniciales.tokenVista}
             modoEmbebido={true}
+            mostrarParaEnPortada={!esCondolencias && modoDigitalAvanzado}
+            mostrarPlaceholdersEdicion={true}
+            abrirTrasEntrada={!esCondolencias && !tieneAudioActivo}
             accionesInferiores={
               <div
                 style={{
@@ -1749,59 +1478,154 @@ export function EditorTarjetaPublicoCliente({
                       display: "flex",
                       flexDirection: "column",
                       alignItems: "center",
-                      gap: "7px",
+                      gap: "9px",
                       width: "100%",
                     }}
                   >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setErrorMsg(null);
-                        setExitoMsg(null);
-                        setPasoIdx(0);
-                        setModo("wizard");
-                      }}
-                      title={
-                        esCondolencias
-                          ? "Editar mensaje de condolencias"
-                          : "Personalizar tu tarjeta paso a paso"
-                      }
-                      aria-label={esCondolencias ? "Editar mensaje" : "Editar tarjeta"}
+                    <div
                       style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
+                        display: "flex",
                         gap: "8px",
-                        padding: "12px 26px",
-                        borderRadius: "999px",
-                        border: esCondolencias
-                          ? "1px solid var(--cb-e4e4e7-a250, rgba(228, 228, 231, 0.25))"
-                          : "1px solid var(--cb-f5efe6-a250, rgba(245, 239, 230, 0.25))",
-                        backgroundColor: esCondolencias ? "var(--cf-f4f3ef, #F4F3EF)" : "var(--cf-f5efe6, #F5EFE6)",
-                        color: "var(--ct-1f1c19, #1F1C19)",
-                        fontSize: "0.9rem",
-                        fontWeight: 700,
-                        letterSpacing: "0.01em",
-                        cursor: "pointer",
-                        boxShadow: "0 10px 28px rgba(0, 0, 0, 0.35)",
+                        flexWrap: "wrap",
+                        justifyContent: "center",
+                        width: "100%",
                       }}
                     >
-                      <Pencil size={16} />
-                      <span>{esCondolencias ? "Editar mensaje" : "Editar tarjeta"}</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setErrorMsg(null);
+                          setExitoMsg(null);
+                          setPasoIdx(0);
+                          setModo("wizard");
+                        }}
+                        title={
+                          esCondolencias
+                            ? "Editar mensaje de condolencias"
+                            : "Personalizar tu tarjeta paso a paso"
+                        }
+                        aria-label={esCondolencias ? "Editar mensaje" : "Editar tarjeta"}
+                        style={{
+                          flex: esCondolencias ? "0 1 auto" : "1 1 155px",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "8px",
+                          padding: "12px 22px",
+                          borderRadius: "999px",
+                          border: esCondolencias
+                            ? "1px solid var(--cb-e4e4e7-a250, rgba(228, 228, 231, 0.25))"
+                            : "1px solid var(--cb-f5efe6-a250, rgba(245, 239, 230, 0.25))",
+                          backgroundColor: esCondolencias ? "var(--cf-f4f3ef, #F4F3EF)" : "var(--cf-f5efe6, #F5EFE6)",
+                          color: "var(--ct-1f1c19, #1F1C19)",
+                          fontSize: "0.88rem",
+                          fontWeight: 700,
+                          letterSpacing: "0.01em",
+                          cursor: "pointer",
+                          boxShadow: "0 10px 28px rgba(0, 0, 0, 0.35)",
+                        }}
+                      >
+                        <Pencil size={15} />
+                        <span>{esCondolencias ? "Editar mensaje" : "Editar tarjeta"}</span>
+                      </button>
+
+                      {!esCondolencias && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setErrorMsg(null);
+                            setExitoMsg(null);
+                            const idxDiseno = pasos.findIndex((p) => p.id === "diseno");
+                            setPasoIdx(idxDiseno >= 0 ? idxDiseno : 0);
+                            setModo("wizard");
+                          }}
+                          title="Ir directo al diseñador visual para ajustar fotos, fuentes y posición"
+                          aria-label="Ir al diseñador"
+                          style={{
+                            flex: "1 1 145px",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: "7px",
+                            padding: "12px 18px",
+                            borderRadius: "999px",
+                            border: "1px solid rgba(245, 239, 230, 0.24)",
+                            backgroundColor: "rgba(255, 255, 255, 0.08)",
+                            color: "#F5EFE6",
+                            fontSize: "0.86rem",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <Palette size={15} />
+                          <span>Ir al diseñador</span>
+                        </button>
+                      )}
+                    </div>
+
                     <span
                       style={{
                         fontSize: "0.73rem",
                         color: esCondolencias
-                          ? "rgba(228, 228, 231, 0.52)"
-                          : "rgba(245, 239, 230, 0.56)",
+                          ? "rgba(228, 228, 231, 0.56)"
+                          : "rgba(245, 239, 230, 0.62)",
                         textAlign: "center",
+                        lineHeight: 1.4,
                       }}
                     >
-                      {esCondolencias
-                        ? "Puedes ajustar el mensaje antes de la impresión en taller"
-                        : "Así luce tu tarjeta digital · Personaliza portada, texto, fotos y música"}
+                      {subtituloAccion}
                     </span>
+
+                    {!esCondolencias && !modoDigitalAvanzado && (
+                      <button
+                        type="button"
+                        onClick={() => handleCambiarNivelTarjeta(true, true)}
+                        title="Activar tarjeta digital interactiva 3D con portada, música, letra y QR"
+                        aria-label="Incluir tarjeta digital con audio"
+                        style={{
+                          width: "100%",
+                          padding: "12px 14px",
+                          borderRadius: "14px",
+                          border: "1px solid rgba(134, 239, 172, 0.28)",
+                          backgroundColor: "rgba(47, 71, 55, 0.42)",
+                          color: "#F5EFE6",
+                          cursor: "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "10px",
+                          textAlign: "left",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                          <div
+                            style={{
+                              width: "32px",
+                              height: "32px",
+                              borderRadius: "9px",
+                              backgroundColor: "rgba(134, 239, 172, 0.2)",
+                              color: "#BBF7D0",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              flexShrink: 0,
+                            }}
+                          >
+                            <Music size={15} />
+                          </div>
+                          <div>
+                            <strong style={{ display: "block", fontSize: "0.83rem", color: "#FFFFFF" }}>
+                              Incluir tarjeta digital con audio
+                            </strong>
+                            <span style={{ fontSize: "0.72rem", color: "rgba(226, 232, 240, 0.78)" }}>
+                              Agrega portada con «Para:», música, letra y QR
+                            </span>
+                          </div>
+                        </div>
+                        <ChevronRight size={16} color="#BBF7D0" style={{ flexShrink: 0 }} />
+                      </button>
+                    )}
+
                     {!esCondolencias && modoDigitalAvanzado && (
                       <button
                         type="button"
@@ -1929,6 +1753,8 @@ export function EditorTarjetaPublicoCliente({
               datosIniciales={datosVistaEnVivo}
               token={datosIniciales.tokenVista}
               modoEmbebido={true}
+              mostrarParaEnPortada={false}
+              mostrarPlaceholdersEdicion={true}
             />
           </div>
 
@@ -3525,6 +3351,8 @@ export function EditorTarjetaPublicoCliente({
                   datosIniciales={datosVistaEnVivo}
                   token={datosIniciales.tokenVista}
                   modoEmbebido={true}
+                  mostrarParaEnPortada={!esCondolencias && modoDigitalAvanzado}
+                  mostrarPlaceholdersEdicion={true}
                 />
               </div>
             </>

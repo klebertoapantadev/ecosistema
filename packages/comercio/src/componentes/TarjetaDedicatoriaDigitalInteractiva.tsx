@@ -43,6 +43,10 @@ export interface PropsTarjetaDedicatoriaDigitalInteractiva {
   modoEmbebido?: boolean;
   /** Fuerza mostrar u ocultar "Para:" en portada (ej. oculto en Impresa y visible en Digital) */
   mostrarParaEnPortada?: boolean;
+  /** Muestra <Tu mensaje aquí> y <Att: firma> cuando aún no se ingresan datos (modo edición/vista previa) */
+  mostrarPlaceholdersEdicion?: boolean;
+  /** Abre automáticamente el díptico tras completar el giro 3D de entrada */
+  abrirTrasEntrada?: boolean;
   /** Contenido de acción opcional debajo de la tarjeta (ej. botón "Editar tarjeta" en /tarjeta-editar) */
   accionesInferiores?: React.ReactNode;
 }
@@ -62,7 +66,21 @@ function esDestinatarioVisibleValido(valor?: string | null): boolean {
   const limpio = (valor || "").trim();
   if (!limpio) return false;
   const low = limpio.toLowerCase();
-  return low !== "pendiente" && low !== "para ti" && low !== "cliente" && low !== "destinatario";
+  return (
+    low !== "pendiente" &&
+    low !== "para ti" &&
+    low !== "cliente" &&
+    low !== "destinatario" &&
+    low !== "cliente en tienda" &&
+    low !== "consumidor final"
+  );
+}
+
+function esMensajeVisibleValido(valor?: string | null): boolean {
+  const limpio = (valor || "").trim();
+  if (!limpio) return false;
+  const low = limpio.toLowerCase();
+  return low !== "pendiente" && low !== "por definir" && low !== "sin dedicatoria";
 }
 
 function ContenidoInteriorTarjeta({
@@ -71,15 +89,20 @@ function ContenidoInteriorTarjeta({
   dedicatoria,
   remitente,
   escalaFuente,
+  mostrarPlaceholdersEdicion = false,
 }: {
   esCondolencias: boolean;
   disenoNorm: DisenoVisualNormalizado;
   dedicatoria: string;
   remitente: string;
   escalaFuente: number;
+  mostrarPlaceholdersEdicion?: boolean;
 }) {
   const wMm = esCondolencias ? 168 : 113;
-  const firmaVisible = disenoNorm.mostrarFirma && esFirmaVisibleValida(remitente);
+  const tieneMensajeReal = esMensajeVisibleValido(dedicatoria);
+  const tieneFirmaReal = esFirmaVisibleValida(remitente);
+  const firmaVisible =
+    disenoNorm.mostrarFirma && (tieneFirmaReal || mostrarPlaceholdersEdicion);
   const textoDedicatoriaNorm = (dedicatoria || "").trim().toLowerCase();
   const yaIncluyeSentidasCondolencias = textoDedicatoriaNorm.startsWith(
     "nuestras sentidas condolencias"
@@ -242,17 +265,31 @@ function ContenidoInteriorTarjeta({
       {/* BLOQUES DE TEXTO DISEÑADOS (MENSAJE + FIRMA + EXTRAS EN SUS COORDENADAS EXACTAS) */}
       {disenoNorm.bloquesTexto.map((blk) => {
         if (blk.rol === "firma" && !firmaVisible) return null;
-        const contenidoBase =
-          blk.rol === "mensaje"
-            ? dedicatoria ||
-              (esCondolencias
-                ? "Expresamos nuestras más sentidas condolencias."
-                : "Con todo mi cariño.")
-            : blk.rol === "firma"
-              ? remitente.trim()
-              : (blk.texto || "").trim();
+        let esPlaceholder = false;
+        let contenidoBase = "";
+        if (blk.rol === "mensaje") {
+          if (tieneMensajeReal) {
+            contenidoBase = dedicatoria.trim();
+          } else if (mostrarPlaceholdersEdicion) {
+            contenidoBase = "<Tu mensaje aquí>";
+            esPlaceholder = true;
+          } else {
+            contenidoBase = esCondolencias
+              ? "Expresamos nuestras más sentidas condolencias."
+              : "Con todo mi cariño.";
+          }
+        } else if (blk.rol === "firma") {
+          if (tieneFirmaReal) {
+            contenidoBase = remitente.trim();
+          } else {
+            contenidoBase = "<Att: firma>";
+            esPlaceholder = true;
+          }
+        } else {
+          contenidoBase = (blk.texto || "").trim();
+        }
         const contenido =
-          blk.rol === "mensaje"
+          blk.rol === "mensaje" && !esPlaceholder
             ? ajustarTextoParaDoblezDiptico(
                 contenidoBase,
                 esCondolencias,
@@ -287,7 +324,8 @@ function ContenidoInteriorTarjeta({
               fontFamily: resolverFontFamilyCss(blk.fuente, esCondolencias),
               fontSize: `${fontSizePx.toFixed(1)}px`,
               fontWeight: blk.negrita ? 700 : 400,
-              fontStyle: blk.italica ? "italic" : "normal",
+              fontStyle: esPlaceholder || blk.italica ? "italic" : "normal",
+              opacity: esPlaceholder ? 0.56 : 1,
               textAlign: blk.alineacion || "center",
               lineHeight: esCondolencias ? 1.3 : 1.36,
               color: blk.colorHex || "var(--ct-18181b, #18181B)",
@@ -308,6 +346,8 @@ export function TarjetaDedicatoriaDigitalInteractiva({
   datosIniciales,
   modoEmbebido = false,
   mostrarParaEnPortada,
+  mostrarPlaceholdersEdicion = false,
+  abrirTrasEntrada = false,
   accionesInferiores,
 }: PropsTarjetaDedicatoriaDigitalInteractiva) {
   useEffect(() => {
@@ -369,6 +409,7 @@ export function TarjetaDedicatoriaDigitalInteractiva({
   const dragStartXRef = useRef<number | null>(null);
   const dragStartAngleRef = useRef<number>(0);
   const arrastroRecienteRef = useRef<boolean>(false);
+  const interaccionManualRef = useRef<boolean>(false);
 
   const negNorm = datosIniciales.negocio.trim().toLowerCase();
   const esMargaritas = negNorm.includes("margarita");
@@ -388,11 +429,21 @@ export function TarjetaDedicatoriaDigitalInteractiva({
       },
       esCondolencias ? 1350 : 3150
     );
+    const tAutoAbrir =
+      !esCondolencias && abrirTrasEntrada
+        ? setTimeout(() => {
+            if (!interaccionManualRef.current) {
+              setAnguloY((prev) => Math.round(prev / 360) * 360);
+              setAbierta(true);
+            }
+          }, 3500)
+        : null;
     return () => {
       clearTimeout(tInicio);
       clearTimeout(tFin);
+      if (tAutoAbrir) clearTimeout(tAutoAbrir);
     };
-  }, [esCondolencias]);
+  }, [esCondolencias, abrirTrasEntrada]);
 
   useEffect(() => {
     if (!youtubeId || esCondolencias || typeof window === "undefined") return;
@@ -509,6 +560,7 @@ export function TarjetaDedicatoriaDigitalInteractiva({
 
   const handleAbrirTarjeta = () => {
     if (abierta) return;
+    interaccionManualRef.current = true;
     setEntradaGirando(false);
     setEntradaCompleta(true);
     setAnguloY((prev) => Math.round(prev / 360) * 360);
@@ -540,6 +592,7 @@ export function TarjetaDedicatoriaDigitalInteractiva({
   };
 
   const handleDoblarTarjeta = () => {
+    interaccionManualRef.current = true;
     setEntradaGirando(false);
     setEntradaCompleta(true);
     setAnguloY((prev) => Math.round(prev / 360) * 360);
@@ -549,6 +602,7 @@ export function TarjetaDedicatoriaDigitalInteractiva({
   const handlePointerDownTarjeta = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!esCondolencias && abierta) return;
     if (e.button !== 0 && e.pointerType === "mouse") return;
+    interaccionManualRef.current = true;
     setEntradaGirando(false);
     setEntradaCompleta(true);
     dragStartXRef.current = e.clientX;
@@ -826,6 +880,7 @@ export function TarjetaDedicatoriaDigitalInteractiva({
                     dedicatoria={datosIniciales.dedicatoria}
                     remitente={datosIniciales.remitente}
                     escalaFuente={escalaCondolencias}
+                    mostrarPlaceholdersEdicion={mostrarPlaceholdersEdicion}
                   />
                 </div>
 
@@ -1141,6 +1196,7 @@ export function TarjetaDedicatoriaDigitalInteractiva({
                       dedicatoria={datosIniciales.dedicatoria}
                       remitente={datosIniciales.remitente}
                       escalaFuente={escalaDiptico}
+                      mostrarPlaceholdersEdicion={mostrarPlaceholdersEdicion}
                     />
                   </div>
 
@@ -1321,6 +1377,7 @@ export function TarjetaDedicatoriaDigitalInteractiva({
                       dedicatoria={datosIniciales.dedicatoria}
                       remitente={datosIniciales.remitente}
                       escalaFuente={escalaDiptico}
+                      mostrarPlaceholdersEdicion={mostrarPlaceholdersEdicion}
                     />
                   </div>
 
