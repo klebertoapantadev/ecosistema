@@ -2153,6 +2153,129 @@ export function evaluarRespuestaSimpleRedSocial(entrada: {
 }
 
 /**
+ * Tiempo mínimo de espera (5.5 segundos >= 5 s) antes de responder automáticamente
+ * a mensajes de texto/foto/audio del cliente, para agrupar ráfagas de varios mensajes cortos
+ * ("Hola" -> "busco" -> "girasoles") y evaluarlos en conjunto.
+ */
+export const DEBOUNCE_RAFAGA_CLIENTE_MS = 5500;
+
+export interface MensajeRafagaClienteEntrada {
+  contenido?: string | null;
+  imagenUrl?: string | null;
+  tipoContenido?: string | null;
+}
+
+/**
+ * Consolida una ráfaga de mensajes consecutivos del cliente en un único texto coherente
+ * (eliminando vacíos y duplicados consecutivos exactos) y rescata la imagen principal si existió.
+ */
+export function consolidarRafagaMensajesCliente(
+  mensajes: readonly MensajeRafagaClienteEntrada[]
+): {
+  textoConsolidado: string;
+  imagenUrlPrincipal: string | null;
+  cantidadMensajes: number;
+} {
+  const lineas: string[] = [];
+  let imagenUrlPrincipal: string | null = null;
+
+  for (const m of mensajes) {
+    const img = String(m.imagenUrl || "").trim();
+    if (img && /^https?:\/\//i.test(img)) {
+      imagenUrlPrincipal = img;
+    }
+    const txt = String(m.contenido || "").trim();
+    if (!txt) continue;
+    const prev = lineas[lineas.length - 1];
+    if (prev && prev.toLowerCase() === txt.toLowerCase()) continue;
+    lineas.push(txt);
+  }
+
+  return {
+    textoConsolidado: lineas.join("\n"),
+    imagenUrlPrincipal,
+    cantidadMensajes: mensajes.length,
+  };
+}
+
+/**
+ * Extrae todos los mensajes consecutivos del cliente que quedaron pendientes de respuesta
+ * al final del historial (tras el último mensaje de `BOT_ARIA` o `ASESORA_HUMANA`), junto con
+ * el conteo de respuestas IA previas en la conversación.
+ */
+export function extraerRafagaPendienteClienteDesdeMensajes(
+  mensajes: ReadonlyArray<{
+    origen: string;
+    contenido?: string | null;
+    detalle?: Record<string, unknown> | null;
+    tipoContenido?: string | null;
+  }>
+): {
+  hayPendiente: boolean;
+  textoConsolidado: string;
+  cantidadMensajes: number;
+  mensajesIaPrevios: number;
+  imagenUrlPendiente: string | null;
+} {
+  let mensajesIaPrevios = 0;
+  let idxUltimaRespuesta = -1;
+
+  for (let i = 0; i < mensajes.length; i += 1) {
+    const origen = String(mensajes[i]?.origen || "").toUpperCase();
+    if (origen === "BOT_ARIA") {
+      mensajesIaPrevios += 1;
+      idxUltimaRespuesta = i;
+    } else if (origen === "ASESORA_HUMANA") {
+      idxUltimaRespuesta = i;
+    }
+  }
+
+  const pendientesCliente: MensajeRafagaClienteEntrada[] = [];
+  for (let i = idxUltimaRespuesta + 1; i < mensajes.length; i += 1) {
+    const msg = mensajes[i];
+    if (!msg) continue;
+    if (String(msg.origen || "").toUpperCase() !== "CLIENTE") continue;
+    const det = msg.detalle && typeof msg.detalle === "object" ? msg.detalle : null;
+    const imagenUrl =
+      typeof det?.imagen_url === "string" && det.imagen_url.trim() ? det.imagen_url.trim() : null;
+    pendientesCliente.push({
+      contenido: msg.contenido ?? "",
+      imagenUrl,
+      tipoContenido: msg.tipoContenido ?? null,
+    });
+  }
+
+  const consolidado = consolidarRafagaMensajesCliente(pendientesCliente);
+  return {
+    hayPendiente: pendientesCliente.length > 0,
+    textoConsolidado: consolidado.textoConsolidado,
+    cantidadMensajes: consolidado.cantidadMensajes,
+    mensajesIaPrevios,
+    imagenUrlPendiente: consolidado.imagenUrlPrincipal,
+  };
+}
+
+/**
+ * Determina si una respuesta corta del cliente citando una foto/producto del catálogo
+ * confirma explícitamente esa selección (ej. "Este", "Esta", "Ese", "Quiero este", "👆Comprar $50").
+ */
+export function esSeleccionProductoPorCitaCorta(texto?: string | null): boolean {
+  const limpio = String(texto || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+  if (!limpio) return false;
+  if (/^(?:👆\s*)?comprar\s+\$\s*\d+/i.test(limpio)) return true;
+  if (/^(?:este|esta|ese|esa|si\s+est[ea]|si\s+es[ea]|est[ea]\s+si|es[ea]\s+si)[.!?\s🙏👍👌]*$/i.test(limpio)) {
+    return true;
+  }
+  return /\b(?:quiero\s+est[ea]|quiero\s+es[ea]|mejor\s+(?:quiero\s+)?est[ea]|mejor\s+(?:quiero\s+)?es[ea]|me\s+llevo\s+est[ea]|me\s+llevo\s+es[ea]|est[ea]\s+por\s+favor|es[ea]\s+por\s+favor|elijo\s+est[ea]|elijo\s+es[ea]|prefiero\s+est[ea]|prefiero\s+es[ea]|confirmo\s+est[ea]|confirmo\s+es[ea]|me\s+quedo\s+con\s+est[ea]|me\s+quedo\s+con\s+es[ea]|me\s+gusto\s+est[ea]|me\s+interesa\s+est[ea])\b/i.test(
+    limpio
+  );
+}
+
+/**
  * Construye en tiempo real (zona horaria Ecuador) las reglas de horario de tienda,
  * cortes por rango (A hasta 12:00, B hasta 16:00, C hasta 17:30), tiempos mínimos
  * (2h elaboración/coordinación, 1–2h entrega inmediata), excepción condolencias (hasta 20:00)

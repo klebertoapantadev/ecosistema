@@ -1449,6 +1449,7 @@ export function ConsolaVentasOmnicanal({
   const usuarioCercaDelFondoRef = useRef<boolean>(true);
   const canalLiveRef = useRef<any>(null);
   const liveConectadoRef = useRef<boolean>(false);
+  const confirmandoReanudarRef = useRef<boolean>(false);
   const [realtimeConectado, setRealtimeConectado] = useState<boolean>(false);
   const [modalReanudarIa, setModalReanudarIa] = useState<{
     conversacionId: string;
@@ -3668,6 +3669,7 @@ export function ConsolaVentasOmnicanal({
 
   const handleConfirmarReanudarIa = async () => {
     if (
+      confirmandoReanudarRef.current ||
       !modalReanudarIa ||
       modalReanudarIa.confirmando ||
       !modalReanudarIa.resumen ||
@@ -3685,51 +3687,60 @@ export function ConsolaVentasOmnicanal({
       );
       return;
     }
+    confirmandoReanudarRef.current = true;
     setModalReanudarIa((prev) => (prev ? { ...prev, confirmando: true, error: null } : prev));
-    const ultimoBotMsg = [...mensajesActivos]
-      .reverse()
-      .find((m) => m.origen === "BOT_ARIA" || m.origen === "ASESORA_HUMANA");
-    const res = await confirmarReanudacionIaOmnicanalAction({
-      negocio: negNorm,
-      conversacionId: convId,
-      contextoParaAria: resumenActual.contextoParaAria,
-      resumenEjecutivo: resumenActual.resumenEjecutivo,
-      modoAccion: modoSeleccionado,
-      responderPendiente: modoSeleccionado === "RESPONDER_IA",
-      mensajeRetomar: modoSeleccionado === "MENSAJE_RETOMAR" ? fraseRetomar : null,
-      ultimoMensajeCliente: resumenActual.ultimoMensajeCliente,
-      ultimoMensajeBotEn: ultimoBotMsg?.creadoEn ?? null,
-    });
-    if (!res.ok) {
-      setModalReanudarIa((prev) =>
-        prev ? { ...prev, confirmando: false, error: res.error } : prev
+    try {
+      const ultimoBotMsg = [...mensajesActivos]
+        .reverse()
+        .find((m) => m.origen === "BOT_ARIA" || m.origen === "ASESORA_HUMANA");
+      const res = await confirmarReanudacionIaOmnicanalAction({
+        negocio: negNorm,
+        conversacionId: convId,
+        contextoParaAria: resumenActual.contextoParaAria,
+        resumenEjecutivo: resumenActual.resumenEjecutivo,
+        modoAccion: modoSeleccionado,
+        responderPendiente: modoSeleccionado === "RESPONDER_IA",
+        mensajeRetomar: modoSeleccionado === "MENSAJE_RETOMAR" ? fraseRetomar : null,
+        ultimoMensajeCliente: resumenActual.ultimoMensajeCliente,
+        ultimoMensajeBotEn: ultimoBotMsg?.creadoEn ?? null,
+        canal: conversacionActiva.canal,
+        datosVenta: conversacionActiva.datosVenta ?? null,
+      });
+      if (!res.ok) {
+        setModalReanudarIa((prev) =>
+          prev ? { ...prev, confirmando: false, error: res.error } : prev
+        );
+        return;
+      }
+      setModalReanudarIa(null);
+      setTablero((prev) => ({
+        ...prev,
+        conversaciones: prev.conversaciones.map((c) =>
+          c.id === convId ? { ...c, estadoAtencion: "BOT_ACTIVO", cierre: null } : c
+        ),
+      }));
+      emitirBroadcastAsesor({
+        eventoId: `est-ia-${Date.now()}`,
+        claveHilo: conversacionActiva.claveHilo,
+        conversacionId: convId,
+        estadoAtencion: "BOT_ACTIVO",
+        asesoraAsignadaId: conversacionActiva.asesoraAsignadaId ?? tablero.usuarioActualId,
+        asesoraNombre: conversacionActiva.asesoraNombre ?? tablero.usuarioActualNombre,
+      });
+      setMensajeInfo(
+        res.envioMensajeDirecto
+          ? "▶ Frase enviada para retomar el chat y IA ARIA activa."
+          : res.respondioPendiente
+            ? "▶ IA ARIA reanudada con resumen y respondió lo pendiente."
+            : res.yaRespondido
+              ? "▶ IA ARIA reanudada (el mensaje pendiente ya había sido respondido)."
+              : "▶ IA ARIA reanudada con contexto actualizado del chat."
       );
-      return;
+      void recargarTablero(true);
+      void cargarMensajesConversacion(convId, true);
+    } finally {
+      confirmandoReanudarRef.current = false;
     }
-    setModalReanudarIa(null);
-    setTablero((prev) => ({
-      ...prev,
-      conversaciones: prev.conversaciones.map((c) =>
-        c.id === convId ? { ...c, estadoAtencion: "BOT_ACTIVO", cierre: null } : c
-      ),
-    }));
-    emitirBroadcastAsesor({
-      eventoId: `est-ia-${Date.now()}`,
-      claveHilo: conversacionActiva.claveHilo,
-      conversacionId: convId,
-      estadoAtencion: "BOT_ACTIVO",
-      asesoraAsignadaId: conversacionActiva.asesoraAsignadaId ?? tablero.usuarioActualId,
-      asesoraNombre: conversacionActiva.asesoraNombre ?? tablero.usuarioActualNombre,
-    });
-    setMensajeInfo(
-      res.envioMensajeDirecto
-        ? "▶ Frase enviada para retomar el chat y IA ARIA activa."
-        : res.respondioPendiente
-          ? "▶ IA ARIA reanudada con resumen y respondió lo pendiente."
-          : "▶ IA ARIA reanudada con contexto actualizado del chat."
-    );
-    void recargarTablero(true);
-    void cargarMensajesConversacion(convId, true);
   };
 
   const handleAbrirResumenAgente = async () => {

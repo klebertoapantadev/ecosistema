@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import {
   procesarWebhookMetaOmnicanalAction,
   verificarWebhookMetaOmnicanalAction,
@@ -63,6 +63,9 @@ export async function POST(req: NextRequest) {
     cuerpoRaw,
     payload,
     origenTiendaUrl,
+    ejecutarEnSegundoPlano: (tarea) => {
+      after(tarea);
+    },
   });
 
   return NextResponse.json(

@@ -36,13 +36,17 @@ import {
   RESPUESTA_CONSULTA_BOT_O_IA,
   detectarSeleccionMetodoPagoBoton,
   detectarSolicitudHorarioEspecifico,
+  DEBOUNCE_RAFAGA_CLIENTE_MS,
+  consolidarRafagaMensajesCliente,
   esCanalRedSocialOmnicanal,
   esSaludoSimpleSinIntencion,
+  esSeleccionProductoPorCitaCorta,
   esUserAgentBotPreview,
   evaluarDisponibilidadEntregaHoyEcuador,
   evaluarRespuestaSimpleRedSocial,
   evaluarSaludoRetornoPorInactividad,
   extraerDatosEntregaYTarjetaEspontaneos,
+  extraerRafagaPendienteClienteDesdeMensajes,
   filtrarArreglosEntregaInmediataParaConsulta,
   limpiarNombreProductoConversacional,
   limpiarNombreProductoDesdeBoton,
@@ -3755,6 +3759,52 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       return { ok: true, status: 200, accion: "IGNORADO_UNSUPPORTED_SIN_IA" };
     }
 
+    // 5.9. Debounce obligatorio (>= 5 s) y consolidación de ráfagas de mensajes cortos del cliente
+    //      (ej. "Saludos" -> "busco" -> "algo para cumpleaños"). Los clics de botón interactivo
+    //      se procesan sin demora; texto libre, fotos, audios y ubicaciones esperan 5.5 s.
+    let textoRafagaConsolidadoWa: string | null = null;
+    if (!btnReplyIdEntrante && rec.conversacionId && rec.mensajeId) {
+      await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_RAFAGA_CLIENTE_MS));
+      const { data: resRafagaRaw } = await ejecutarRpcSeguro(
+        esquemaComercio.rpc("com_fn_omnicanal_reclamar_rafaga_cliente_webhook", {
+          p_token: entrada.token,
+          p_conversacion_id: rec.conversacionId,
+          p_mensaje_id: rec.mensajeId,
+          p_espera_minima_seg: 4.5,
+        }),
+        { data: null }
+      );
+      const resRafaga =
+        resRafagaRaw && typeof resRafagaRaw === "object"
+          ? (resRafagaRaw as Record<string, unknown>)
+          : null;
+      if (resRafaga?.ok && resRafaga.debeProcesar === false) {
+        return {
+          ok: true,
+          status: 200,
+          accion: `DEBOUNCE_RAFAGA_${String(resRafaga.motivo || "ESPERANDO")}`,
+        };
+      }
+      if (resRafaga?.ok && resRafaga.debeProcesar === true) {
+        const listaRafaga = Array.isArray(resRafaga.mensajesRafaga)
+          ? (resRafaga.mensajesRafaga as Array<{
+              contenido?: string | null;
+              imagenUrl?: string | null;
+              tipoContenido?: string | null;
+            }>)
+          : [];
+        const cons = consolidarRafagaMensajesCliente(listaRafaga);
+        if (cons.textoConsolidado) {
+          textoRafagaConsolidadoWa = cons.textoConsolidado;
+        } else if (typeof resRafaga.textoConsolidado === "string" && resRafaga.textoConsolidado.trim()) {
+          textoRafagaConsolidadoWa = resRafaga.textoConsolidado.trim();
+        }
+        if (!imagenUrlCliente && cons.imagenUrlPrincipal) {
+          imagenUrlCliente = cons.imagenUrlPrincipal;
+        }
+      }
+    }
+
     // Construir prompt para Mía (ARIA) con el formato exacto de WhatsApp + Entrega Inmediata + Cotización GPS
     const tel = String(rec.remitenteTelefono || "");
     const nombreCorto = String(rec.remitenteNombre || "Cliente").slice(0, 48);
@@ -3762,11 +3812,15 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       ? generarCodigoRefWhatsapp(String(rec.conversacionId))
       : null;
     const sufijoWref = wrefActual ? `?wref=${encodeURIComponent(wrefActual)}` : "";
+    const textoBaseActualWa = String(rec.caption || contenidoCliente || "").trim();
     const textoCliente = transcripcionNotaVoz
-      ? `[NOTA DE VOZ ENVIADA POR EL CLIENTE — TRANSCRIPCIÓN]: ${transcripcionNotaVoz}`
+      ? textoRafagaConsolidadoWa &&
+        !textoRafagaConsolidadoWa.toLowerCase().includes(transcripcionNotaVoz.toLowerCase())
+        ? `${textoRafagaConsolidadoWa}\n[NOTA DE VOZ ENVIADA POR EL CLIENTE — TRANSCRIPCIÓN]: ${transcripcionNotaVoz}`
+        : `[NOTA DE VOZ ENVIADA POR EL CLIENTE — TRANSCRIPCIÓN]: ${transcripcionNotaVoz}`
       : audioUrlCliente
         ? `[SISTEMA: El cliente acaba de enviar una nota de voz de audio por WhatsApp pero la transcripción automática aún no pudo ejecutarse. Pídele con mucha calidez en 1 línea si te puede escribir brevemente su consulta o indícale que una asesora escuchará su audio enseguida.]`
-        : String(rec.caption || contenidoCliente || "");
+        : textoRafagaConsolidadoWa || textoBaseActualWa;
 
     // Ignorar mensajes sueltos de solo puntuación (ej. "?", "??", "!", "...") enviados tras una pregunta ya respondida
     if (
@@ -3783,7 +3837,8 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
 
     // Filtro anti-spam / publicidad / contenido ajeno a la floristería:
     // NO responder automáticamente al remitente; solo alertar al equipo humano.
-    const textoFiltroSpamWa = transcripcionNotaVoz || String(rec.caption || contenidoCliente || "");
+    const textoFiltroSpamWa =
+      transcripcionNotaVoz || textoRafagaConsolidadoWa || String(rec.caption || contenidoCliente || "");
     const evalSpamWa = detectarContenidoSpamONoRelacionadoChat(textoFiltroSpamWa);
     if (evalSpamWa.esNoRelacionado && rec.conversacionId && !btnReplyIdEntrante) {
       const motivoSpamWa =
@@ -5007,10 +5062,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             !retornoCompraWebWa &&
               datosProductoCitadoWa &&
               !productoSeleccionadoBotonWa &&
-              (/^(?:👆\s*)?comprar\s+\$\s*\d+/i.test(txtLimpioPaso) ||
-                /\b(?:quiero\s+este|mejor\s+(?:quiero\s+)?este|me\s+llevo\s+este|ese|este\s+por\s+favor|elijo\s+este|prefiero\s+este)\b/i.test(
-                  txtLimpioPaso
-                ))
+              esSeleccionProductoPorCitaCorta(txtLimpioPaso)
           );
 
           const esUbicacionReconocidaFlujoWa = Boolean(
@@ -5316,9 +5368,13 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
 
                 if (urlPagoGenerada) {
                   const refCodigo = codigoLinkGenerado ? ` · Ref. ${codigoLinkGenerado}` : "";
+                  const cierreLinkTarjeta =
+                    tipoVentaActualWa === "CONDOLENCIAS"
+                      ? "Apenas se confirme el pago avanzamos con los datos del servicio funerario y la tarjeta de condolencias. 🤍"
+                      : "Apenas se confirme el pago avanzamos con los detalles de su dedicatoria y preparación. 🌿";
                   const msgLinkTarjeta = `💳 ¡Con gusto! Aquí tiene su enlace seguro para pagar con tarjeta de crédito/débito por *$${totalAct.toFixed(
                     2
-                  )} USD* (${conceptoPago}${refCodigo}):\n\n${urlPagoGenerada}\n\nApenas se confirme el pago avanzamos con los detalles de su dedicatoria y preparación. 🌿`;
+                  )} USD* (${conceptoPago}${refCodigo}):\n\n${urlPagoGenerada}\n\n${cierreLinkTarjeta}`;
                   const enviado = await despacharRespuestaRapidaSistemaWa(msgLinkTarjeta);
                   if (enviado) {
                     return { ok: true, status: 200, accion: "RESPUESTA_RAPIDA_LINK_TARJETA" };
@@ -5845,13 +5901,37 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     }
 
     if (resAria?.ok && !resAria?.silenciado && resAria?.respuestaAria) {
+      const respTextoAria = String(resAria.respuestaAria);
+      let datosBroadcastConPago = datosParcialesBroadcastWa;
+      if (
+        rec.conversacionId &&
+        !datosVentaActualesWa.pagoSolicitadoEn &&
+        datosVentaActualesWa.estadoCobro !== "PAGADO" &&
+        detectarPagoYaSolicitadoEnChat(datosVentaActualesWa, [
+          { origen: "BOT_ARIA", contenido: respTextoAria },
+        ]) === "SOLICITADO"
+      ) {
+        const parcialPagoAria: Partial<DatosVentaConversacion> = {
+          estadoCobro: "PAGO_SOLICITADO",
+          pagoSolicitadoEn: new Date().toISOString(),
+        };
+        await ejecutarRpcSeguro(
+          esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+            p_token: entrada.token,
+            p_conversacion_id: rec.conversacionId,
+            p_parcial: parcialPagoAria,
+          })
+        );
+        datosBroadcastConPago = { ...(datosBroadcastConPago ?? {}), ...parcialPagoAria };
+      }
+
       const eventoBot: EventoBroadcastChatWeb = {
         eventoId: String(resAria.mensajeId || `wa-bot-${Date.now()}`),
         claveHilo: String(resAria.claveHilo || rec.claveHilo || ""),
         conversacionId: String(resAria.conversacionId || rec.conversacionId),
         canal: "whatsapp",
         fase: "RESPUESTA_ARIA",
-        contenido: String(resAria.respuestaAria),
+        contenido: respTextoAria,
         imagenesUrls: Array.isArray(resAria.imagenesUrls)
           ? resAria.imagenesUrls.map((u: unknown) => String(u))
           : undefined,
@@ -5859,7 +5939,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
         remitenteTelefono: tel || null,
         estadoAtencion: (resAria.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
-        ...(datosParcialesBroadcastWa ? { datosVentaParcial: datosParcialesBroadcastWa } : {}),
+        ...(datosBroadcastConPago ? { datosVentaParcial: datosBroadcastConPago } : {}),
         creadoEn: new Date().toISOString(),
       };
       await emitirBroadcastServidorOmnicanal(
@@ -5974,6 +6054,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
   cuerpoRaw: string;
   payload: Record<string, unknown>;
   origenTiendaUrl?: string;
+  ejecutarEnSegundoPlano?: (tarea: () => Promise<void>) => void;
 }): Promise<{
   ok: boolean;
   status: number;
@@ -6345,6 +6426,51 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
         continue;
       }
 
+      const procesarRespuestaMetaEvento = async () => {
+      // 7.0. Debounce obligatorio (>= 5 s) y consolidación de ráfagas en Facebook/Instagram
+      let textoRafagaConsolidadoMeta: string | null = null;
+      let imagenUrlEfectivaMeta = imagenUrlCliente;
+      if (mensajeId) {
+        await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_RAFAGA_CLIENTE_MS));
+        const { data: resRafagaMetaRaw } = await ejecutarRpcSeguro(
+          esquemaComercio.rpc("com_fn_omnicanal_reclamar_rafaga_cliente_webhook", {
+            p_token: tokenWebhook,
+            p_conversacion_id: conversacionId,
+            p_mensaje_id: mensajeId,
+            p_espera_minima_seg: 4.5,
+          }),
+          { data: null }
+        );
+        const resRafagaMeta =
+          resRafagaMetaRaw && typeof resRafagaMetaRaw === "object"
+            ? (resRafagaMetaRaw as Record<string, unknown>)
+            : null;
+        if (resRafagaMeta?.ok && resRafagaMeta.debeProcesar === false) {
+          return;
+        }
+        if (resRafagaMeta?.ok && resRafagaMeta.debeProcesar === true) {
+          const listaRafagaMeta = Array.isArray(resRafagaMeta.mensajesRafaga)
+            ? (resRafagaMeta.mensajesRafaga as Array<{
+                contenido?: string | null;
+                imagenUrl?: string | null;
+                tipoContenido?: string | null;
+              }>)
+            : [];
+          const consMeta = consolidarRafagaMensajesCliente(listaRafagaMeta);
+          if (consMeta.textoConsolidado) {
+            textoRafagaConsolidadoMeta = consMeta.textoConsolidado;
+          } else if (
+            typeof resRafagaMeta.textoConsolidado === "string" &&
+            resRafagaMeta.textoConsolidado.trim()
+          ) {
+            textoRafagaConsolidadoMeta = resRafagaMeta.textoConsolidado.trim();
+          }
+          if (!imagenUrlEfectivaMeta && consMeta.imagenUrlPrincipal) {
+            imagenUrlEfectivaMeta = consMeta.imagenUrlPrincipal;
+          }
+        }
+      }
+
       // 7.1. Audio recibido sin transcripción clara en Meta (FB/IG): NO responder automáticamente;
       //      alertar al equipo humano para que escuche la nota de voz.
       if (audioUrlCliente && !esTranscripcionAudioClara(transcripcionNotaVoz)) {
@@ -6403,11 +6529,12 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
           resolverUrlPorRol: () =>
             `/panel/conversaciones?chat=${encodeURIComponent(conversacionId)}`,
         });
-        continue;
+        return;
       }
 
       // 7.2. Filtro determinístico anti-spam / publicidad / contenido ajeno en Meta (FB/IG)
-      const textoFiltroSpamMeta = transcripcionNotaVoz || contenidoCliente;
+      const textoFiltroSpamMeta =
+        transcripcionNotaVoz || textoRafagaConsolidadoMeta || contenidoCliente;
       const evalSpamMeta = detectarContenidoSpamONoRelacionadoChat(textoFiltroSpamMeta);
       if (evalSpamMeta.esNoRelacionado) {
         const motivoSpamMeta =
@@ -6466,7 +6593,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
           resolverUrlPorRol: () =>
             `/panel/conversaciones?chat=${encodeURIComponent(conversacionId)}`,
         });
-        continue;
+        return;
       }
 
       // 7.3. Consulta si somos un chatbot / IA / robot en Meta (FB/IG): responder que somos un
@@ -6521,7 +6648,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
             resolverUrlPorRol: () =>
               `/panel/conversaciones?chat=${encodeURIComponent(conversacionId)}`,
           });
-          continue;
+          return;
         }
       }
 
@@ -6564,7 +6691,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
             ? (conteosSocial as Record<string, unknown>)
             : null;
         const respuestasPreviasIaSocial = Number(conteosSocialObj?.mensajesIaConteo || 0);
-        const tieneAdjuntoVisualSocial = Boolean(imagenUrlCliente || documentoUrlCliente);
+        const tieneAdjuntoVisualSocial = Boolean(imagenUrlEfectivaMeta || documentoUrlCliente);
         const evalSocial = evaluarRespuestaSimpleRedSocial({
           canal: canalEv,
           texto: textoFiltroSpamMeta,
@@ -6601,7 +6728,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
               creadoEn: new Date().toISOString(),
             });
           }
-          continue;
+          return;
         }
 
         // Escalamiento silencioso con alerta visual para que atienda un humano
@@ -6649,14 +6776,14 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
           resolverUrlPorRol: () =>
             `/panel/conversaciones?chat=${encodeURIComponent(conversacionId)}`,
         });
-        continue;
+        return;
       }
 
       const nombreCorto = remitenteNombre.slice(0, 48);
       const remitenteExtId = String(ev.remitenteId || claveHilo);
       const textoCliente = transcripcionNotaVoz
         ? `[NOTA DE VOZ ENVIADA POR EL CLIENTE — TRANSCRIPCIÓN]: ${transcripcionNotaVoz}`
-        : contenidoCliente;
+        : textoRafagaConsolidadoMeta || contenidoCliente;
 
       const encabezadoUsuario = `[USUARIO ACTUAL: chat_id=${remitenteExtId} | canal=${canalEv} | nombre_corto=${nombreCorto}]`;
 
@@ -6921,7 +7048,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
           p_token: tokenWebhook,
           p_conversacion_id: conversacionId,
           p_prompt: promptCompleto,
-          p_imagen_url: imagenUrlCliente,
+          p_imagen_url: imagenUrlEfectivaMeta,
         }
       );
 
@@ -6977,7 +7104,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
           resolverUrlPorRol: () =>
             `/panel/conversaciones?chat=${encodeURIComponent(conversacionId)}`,
         });
-        continue;
+        return;
       }
 
       if (resAria?.ok && !resAria?.silenciado && resAria?.respuestaAria) {
@@ -7004,6 +7131,19 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
           "actividad_chat_web",
           eventoBot as unknown as Record<string, unknown>
         );
+      }
+      };
+
+      if (entrada.ejecutarEnSegundoPlano) {
+        entrada.ejecutarEnSegundoPlano(async () => {
+          try {
+            await procesarRespuestaMetaEvento();
+          } catch (errBg) {
+            console.error("[webhook-meta-after] Error en post-procesamiento:", errBg);
+          }
+        });
+      } else {
+        await procesarRespuestaMetaEvento();
       }
     }
 
@@ -9961,11 +10101,14 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
   mensajeRetomar?: string | null;
   ultimoMensajeCliente?: string | null;
   ultimoMensajeBotEn?: string | null;
+  canal?: string | null;
+  datosVenta?: DatosVentaConversacion | null;
 }): Promise<
   | {
       ok: true;
       respondioPendiente: boolean;
       envioMensajeDirecto?: boolean;
+      yaRespondido?: boolean;
       respuestaAria?: string | null;
     }
   | { ok: false; error: string }
@@ -9989,7 +10132,7 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
           ? "RESPONDER_IA"
           : "SILENCIOSO");
 
-    const mensajeDirectoLimpio =
+    let mensajeDirectoLimpio =
       modoEfectivo === "MENSAJE_RETOMAR" ? String(entrada.mensajeRetomar || "").trim() : "";
 
     if (modoEfectivo === "MENSAJE_RETOMAR" && !mensajeDirectoLimpio) {
@@ -10001,32 +10144,234 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
 
     const esquemaComercio = supabase.schema("comun_comercio") as any;
     const ahoraRean = new Date();
-    const reglasWa = construirReglasHorariosYBotonesParaAria(ahoraRean, "whatsapp");
-    const saludoRetornoRean = evaluarSaludoRetornoPorInactividad({
-      ultimoMensajeBotEn: entrada.ultimoMensajeBotEn,
-      ahora: ahoraRean,
-      umbralHoras: 3,
-    });
-    const instruccionSaludoRean = saludoRetornoRean.debeSaludarRetorno
-      ? `OBLIGATORIO: pasaron ${Math.round(
-          saludoRetornoRean.horasInactivo
-        )} horas o cambió el día desde nuestra última respuesta — inicia SIEMPRE tu mensaje con "${
-          saludoRetornoRean.saludoCorto
-        }" en la primera línea antes de continuar (sin presentarte de nuevo desde cero ni reenviar catálogo).`
-      : `Responde con naturalidad continuando exactamente desde el punto actual (sin saludar desde cero ni reenviar catálogo ya mostrado).`;
+    const canalEntrada = String(entrada.canal || "whatsapp").trim().toLowerCase();
+    let debeInvocarAriaAhora = modoEfectivo === "RESPONDER_IA";
+    let promptRean: string | null = null;
 
-    const debeInvocarAriaAhora = modoEfectivo === "RESPONDER_IA";
-    const detalleObjetivoRean = entrada.ultimoMensajeCliente
-      ? `respondas el mensaje o consulta pendiente del cliente: "${String(
-          entrada.ultimoMensajeCliente
-        ).slice(0, 300)}"`
-      : `retomes la conversación de forma cordial y breve (preguntando en qué le podemos servir o avanzando con el dato que falte para su pedido)`;
+    if (debeInvocarAriaAhora) {
+      // Re-leer el historial en vivo para consolidar ráfagas de mensajes pendientes del cliente
+      // (ej. "Saludos" + "Busco algo para un cumpleaños") y detectar si es primer contacto real.
+      let mensajesHistRean: Array<{
+        origen: string;
+        contenido: string;
+        detalle?: Record<string, unknown>;
+        creadoEn?: string;
+      }> = [];
+      try {
+        const { data: rpcMsgsRean } = await esquemaComercio.rpc(
+          "com_fn_omnicanal_obtener_mensajes",
+          {
+            p_negocio: neg,
+            p_conversacion_id: entrada.conversacionId,
+          }
+        );
+        if (rpcMsgsRean?.ok && Array.isArray(rpcMsgsRean.mensajes)) {
+          mensajesHistRean = rpcMsgsRean.mensajes.map((r: any) => ({
+            origen: String(r.origen || "CLIENTE"),
+            contenido: String(r.contenido || ""),
+            detalle: r.detalle && typeof r.detalle === "object" ? r.detalle : undefined,
+            creadoEn: r.creadoEn ? String(r.creadoEn) : undefined,
+          }));
+        }
+      } catch {
+        // Continuar con fallback de entrada
+      }
 
-    const promptRean = debeInvocarAriaAhora
-      ? `${entrada.contextoParaAria}\n\n` +
-        `[INSTRUCCIÓN DE REANUDACIÓN: Un vendedor acaba de confirmar que retomes este chat y ${detalleObjetivoRean}. ${instruccionSaludoRean} Si incluyes [BOTONES: ...], NO agregues texto ni preguntas debajo de la línea de botones.]\n\n` +
-        reglasWa
-      : null;
+      const rafagaPendiente = extraerRafagaPendienteClienteDesdeMensajes(mensajesHistRean);
+      const textoPendienteConsolidado =
+        rafagaPendiente.textoConsolidado || String(entrada.ultimoMensajeCliente || "").trim();
+      const esPrimerContactoBot =
+        mensajesHistRean.length > 0
+          ? rafagaPendiente.mensajesIaPrevios === 0
+          : !entrada.ultimoMensajeBotEn;
+
+      // 1) Redes sociales (FB/IG/TikTok): aplicar la política ligera de FAQ + Web + WhatsApp
+      if (esCanalRedSocialOmnicanal(canalEntrada) && textoPendienteConsolidado) {
+        const [cfgLogRean, cfgChkRean] = await Promise.all([
+          (async () => {
+            try {
+              const { obtenerConfiguracionLogisticaAction } = await import("./acciones-logistica");
+              return await obtenerConfiguracionLogisticaAction(neg);
+            } catch {
+              return null;
+            }
+          })(),
+          (async () => {
+            try {
+              const { obtenerConfiguracionTiendaCheckoutAction } = await import(
+                "./acciones-tienda-checkout"
+              );
+              return await obtenerConfiguracionTiendaCheckoutAction(neg);
+            } catch {
+              return null;
+            }
+          })(),
+        ]);
+        const evalSocRean = evaluarRespuestaSimpleRedSocial({
+          canal: canalEntrada,
+          texto: textoPendienteConsolidado,
+          tieneAdjuntoVisual: Boolean(rafagaPendiente.imagenUrlPendiente),
+          respuestasPreviasIa: rafagaPendiente.mensajesIaPrevios,
+          direccionTienda: cfgLogRean?.origenDireccion || undefined,
+          mapaUrl: cfgLogRean?.origenMapaUrl || undefined,
+          urlWeb: neg === "tinkay" ? "https://www.tinkay.net" : undefined,
+          whatsappNumero: cfgChkRean?.whatsappTienda || "+593 99 292 2343",
+          ahora: ahoraRean,
+        });
+        if (evalSocRean.accion === "RESPONDER_SIMPLE" && evalSocRean.respuesta) {
+          mensajeDirectoLimpio = evalSocRean.respuesta;
+          debeInvocarAriaAhora = false;
+        }
+      }
+
+      // 2) Consulta sobre si somos un chatbot/IA -> respuesta oficial exacta
+      if (debeInvocarAriaAhora && detectarPreguntaSiEsBotOIA(textoPendienteConsolidado)) {
+        mensajeDirectoLimpio = RESPUESTA_CONSULTA_BOT_O_IA;
+        debeInvocarAriaAhora = false;
+      }
+
+      // 3) Primer contacto y el cliente solo envió un saludo simple sin intención
+      if (
+        debeInvocarAriaAhora &&
+        esPrimerContactoBot &&
+        textoPendienteConsolidado &&
+        esSaludoSimpleSinIntencion(textoPendienteConsolidado)
+      ) {
+        mensajeDirectoLimpio = construirSaludoInicialSinIntencionEcuador(ahoraRean);
+        debeInvocarAriaAhora = false;
+      }
+
+      // 4) Flujo comercial completo hacia ARIA con el mismo contexto del webhook en vivo
+      //    (Entrega Inmediata, tipo de venta, enlace de catálogo filtrado y formato foto+precio)
+      if (debeInvocarAriaAhora) {
+        const tipoVentaRean = clasificarTipoVentaOmnicanal({
+          datosVenta: entrada.datosVenta ?? null,
+          mensajes: mensajesHistRean.map((m) => ({
+            origen: m.origen as MensajeOmnicanal["origen"],
+            contenido: m.contenido,
+          })),
+          textoAdicional: textoPendienteConsolidado,
+        });
+
+        const msgsBotPrevRean = mensajesHistRean
+          .filter((m) => m.origen === "BOT_ARIA")
+          .map((m) => m.contenido);
+        const imgsYaEnviadasRean: string[] = [];
+        for (const m of mensajesHistRean) {
+          if (m.origen !== "BOT_ARIA") continue;
+          const urlsDet = Array.isArray(m.detalle?.imagenes_urls)
+            ? (m.detalle?.imagenes_urls as unknown[])
+            : [];
+          for (const u of urlsDet) {
+            if (typeof u === "string" && u.trim()) imgsYaEnviadasRean.push(u.trim());
+          }
+          const matchesImg = m.contenido.match(/!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/g) ?? [];
+          for (const tag of matchesImg) {
+            const urlM = tag.match(/\((https?:\/\/[^)\s]+)\)/)?.[1];
+            if (urlM) imgsYaEnviadasRean.push(urlM);
+          }
+        }
+
+        const ctxCatRean = analizarContextoCatalogoEnChat(
+          msgsBotPrevRean,
+          entrada.datosVenta?.producto ?? null
+        );
+        const esCatalogoInicialRean =
+          (esPrimerContactoBot || !ctxCatRean.yaMostroCatalogoOpciones) &&
+          !entrada.datosVenta?.producto;
+
+        const dominioRean =
+          neg === "tinkay" ? "https://www.tinkay.net" : "https://www.tinkay.net";
+        const wrefRean = generarCodigoRefWhatsapp(entrada.conversacionId);
+        const urlCatalogoExactaRean = construirUrlCatalogoFiltradaPorConsulta({
+          dominioWeb: dominioRean,
+          textoCliente: textoPendienteConsolidado,
+          tipoVenta: tipoVentaRean,
+          wref: canalEntrada === "whatsapp" ? wrefRean : undefined,
+        });
+
+        const canalInmediataRean: "whatsapp" | "instagram" | "facebook" | "web" =
+          canalEntrada === "facebook" || canalEntrada === "instagram" || canalEntrada === "web"
+            ? canalEntrada
+            : "whatsapp";
+
+        let bloqueInmediataRean = "";
+        if (esCatalogoInicialRean || clienteSolicitaMasOpcionesCatalogo(textoPendienteConsolidado)) {
+          try {
+            const { listarEntregaInmediataAction } = await import("./acciones-operaciones-taller");
+            const resInmRean = await listarEntregaInmediataAction(neg, false);
+            if (resInmRean.ok && resInmRean.items.length > 0) {
+              const itemsMatchRean = filtrarArreglosEntregaInmediataParaConsulta(resInmRean.items, {
+                textoCliente: textoPendienteConsolidado,
+                tipoVenta: tipoVentaRean,
+                urlsYaEnviadas: imgsYaEnviadasRean,
+                limite: 3,
+              });
+              bloqueInmediataRean = construirBloquePrioridadEntregaInmediataParaAria({
+                itemsCoincidentes: itemsMatchRean,
+                canal: canalInmediataRean,
+                urlCatalogoCompletoPlantilla: urlCatalogoExactaRean,
+                tipoVenta: tipoVentaRean,
+              });
+            }
+          } catch {
+            // Continuar sin bloquear si falla Entrega Inmediata
+          }
+        }
+
+        const bloqueTipoVentaRean = construirBloqueReglasTipoVentaParaAria({
+          tipoVenta: tipoVentaRean,
+          estadoCobro: entrada.datosVenta?.estadoCobro,
+          urlTarjetaVirtual: entrada.datosVenta?.urlTarjetaVirtual,
+          dominioWeb: dominioRean,
+        });
+        const reglasWa = construirReglasHorariosYBotonesParaAria(ahoraRean, "whatsapp", {
+          yaPagado: entrada.datosVenta?.estadoCobro === "PAGADO",
+          esCatalogoInicial: esCatalogoInicialRean,
+          tipoVenta: tipoVentaRean,
+        });
+
+        const cierrePostCatalogoRean =
+          tipoVentaRean === "CONDOLENCIAS"
+            ? "¿Me podría indicar en dónde se realizarán los servicios funerarios?"
+            : "Quedo pendiente a cualquier consulta.";
+
+        const reglaCatalogoYFotosRean = esCatalogoInicialRean
+          ? `[INICIO DE CONVERSACIÓN — PRIMER CONTACTO REAL]: El chat inició en modo manual y todavía NO se ha saludado ni mostrado catálogo al cliente. ` +
+            `1) Inicia saludando brevemente según hora de Ecuador ("¡Hola, buenos días/tardes/noches! Soy Carolina de Tinkay Floristería en Quito"). ` +
+            `2) Muestra MÁXIMO 3 opciones relevantes y OBLIGATORIAMENTE incluye la fotografía real de CADA producto en formato Markdown \`![Nombre exacto](URL_de_la_foto)\` seguido de una línea breve con su nombre y precio en USD (PROHIBIDO responder solo lista de texto con guiones sin fotos). ` +
+            `3) Al final, en un bloque separado, comparte EXACTAMENTE este enlace de catálogo: "Le comparto nuestro catálogo web en el enlace 🔗👉🏼 ${urlCatalogoExactaRean}". ` +
+            `4) Cierra con "${cierrePostCatalogoRean}" y NO incluyas todavía botones de fecha/horario ([BOTONES: Hoy | Deseo Reservar]) junto con las fotos del catálogo.`
+          : (() => {
+              const saludoRetornoRean = evaluarSaludoRetornoPorInactividad({
+                ultimoMensajeBotEn: entrada.ultimoMensajeBotEn,
+                ahora: ahoraRean,
+                umbralHoras: 3,
+              });
+              return saludoRetornoRean.debeSaludarRetorno
+                ? `OBLIGATORIO: pasaron ${Math.round(
+                    saludoRetornoRean.horasInactivo
+                  )} horas o cambió el día desde nuestra última respuesta — inicia SIEMPRE tu mensaje con "${
+                    saludoRetornoRean.saludoCorto
+                  }" en la primera línea antes de continuar (sin presentarte de nuevo desde cero ni reenviar catálogo).`
+                : `Responde con naturalidad continuando exactamente desde el punto actual (sin saludar desde cero ni reenviar catálogo ya mostrado).`;
+            })();
+
+        const detalleObjetivoRean = textoPendienteConsolidado
+          ? `respondas en conjunto los mensajes pendientes del cliente:\n"${textoPendienteConsolidado.slice(
+              0,
+              600
+            )}"`
+          : `retomes la conversación de forma cordial y breve (preguntando en qué le podemos servir o avanzando con el dato que falte para su pedido)`;
+
+        promptRean =
+          `${entrada.contextoParaAria}\n\n` +
+          `[INSTRUCCIÓN DE REANUDACIÓN: Un vendedor acaba de confirmar que retomes este chat y ${detalleObjetivoRean}. ${reglaCatalogoYFotosRean} Si incluyes [BOTONES: ...], NO agregues texto ni preguntas debajo de la línea de botones.]` +
+          bloqueTipoVentaRean +
+          bloqueInmediataRean +
+          `\n\n${reglasWa}`;
+      }
+    }
 
     const { data: rpcRean, error: errRean } = await esquemaComercio.rpc(
       "com_fn_omnicanal_reanudar_ia_con_resumen",
@@ -10103,6 +10448,7 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
 
     const respondioPendiente = Boolean(rpcRean.respondioPendiente);
     const envioMensajeDirecto = Boolean(rpcRean.envioMensajeDirecto);
+    const yaRespondido = Boolean(rpcRean.yaRespondido);
     const respuestaAria = rpcRean.respuestaAria ? String(rpcRean.respuestaAria) : null;
 
     if (respondioPendiente && respuestaAria) {
@@ -10127,7 +10473,7 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
       );
     }
 
-    return { ok: true, respondioPendiente, envioMensajeDirecto, respuestaAria };
+    return { ok: true, respondioPendiente, envioMensajeDirecto, yaRespondido, respuestaAria };
   } catch (err) {
     return {
       ok: false,

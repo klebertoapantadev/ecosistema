@@ -43,9 +43,12 @@ import {
   detectarSolicitudHorarioEspecifico,
   eliminarSaludoRedundanteInicio,
   emparejarComprasConConversacion,
+  DEBOUNCE_RAFAGA_CLIENTE_MS,
+  consolidarRafagaMensajesCliente,
   esCanalRedSocialOmnicanal,
   esRespuestaBotDuplicada,
   esSaludoSimpleSinIntencion,
+  esSeleccionProductoPorCitaCorta,
   estaEsperandoRespuestaClienteChat,
   esUserAgentBotPreview,
   etiquetaCanalMensajeria,
@@ -60,6 +63,7 @@ import {
   extraerCodigoRefWhatsappDeUrl,
   extraerDatosEntregaYTarjetaEspontaneos,
   extraerProductoYPrecioDeTexto,
+  extraerRafagaPendienteClienteDesdeMensajes,
   extraerSegmentosMultimediaMensaje,
   extraerTodasLasImagenesMensaje,
   filtrarArreglosEntregaInmediataParaConsulta,
@@ -2245,5 +2249,46 @@ describe("priorización de Entrega Inmediata en taller para ARIA", () => {
       },
     });
     expect(alertaMultiRevisada.requiere).toBe(false);
+  });
+
+  it("consolida ráfagas de mensajes cortos del cliente (>= 5s), detecta primer contacto pausado y reconoce 'Este' citando producto", () => {
+    expect(DEBOUNCE_RAFAGA_CLIENTE_MS).toBeGreaterThanOrEqual(5000);
+
+    // 1. Consolidar ráfaga fragmentada ("Saludos" -> "busco" -> "algo para un cumpleaños")
+    const rafaga = consolidarRafagaMensajesCliente([
+      { contenido: "Saludos" },
+      { contenido: "busco" },
+      { contenido: "busco" }, // duplicado consecutivo
+      { contenido: "algo para un cumpleaños" },
+    ]);
+    expect(rafaga.cantidadMensajes).toBe(4);
+    expect(rafaga.textoConsolidado).toBe("Saludos\nbusco\nalgo para un cumpleaños");
+
+    // 2. Extraer ráfaga pendiente desde historial de chat que inició pausado (mensajesIaPrevios === 0)
+    const pendPausado = extraerRafagaPendienteClienteDesdeMensajes([
+      { origen: "CLIENTE", contenido: "Saludos" },
+      { origen: "NOTA_INTERNA", contenido: "⚠️ Multi-WhatsApp" },
+      { origen: "CLIENTE", contenido: "Busco algo para un cumpleaños" },
+    ]);
+    expect(pendPausado.hayPendiente).toBe(true);
+    expect(pendPausado.mensajesIaPrevios).toBe(0);
+    expect(pendPausado.cantidadMensajes).toBe(2);
+    expect(pendPausado.textoConsolidado).toBe("Saludos\nBusco algo para un cumpleaños");
+
+    // 3. Si el bot ya respondió después, NO hay pendiente (previene doble disparo al reanudar)
+    const yaRespondido = extraerRafagaPendienteClienteDesdeMensajes([
+      { origen: "CLIENTE", contenido: "Busco algo para funeral" },
+      { origen: "BOT_ARIA", contenido: "Aquí tiene opciones..." },
+    ]);
+    expect(yaRespondido.hayPendiente).toBe(false);
+    expect(yaRespondido.mensajesIaPrevios).toBe(1);
+
+    // 4. Confirmaciones cortas citando foto de producto ("Este", "Esta", "Ese", "Quiero este")
+    expect(esSeleccionProductoPorCitaCorta("Este")).toBe(true);
+    expect(esSeleccionProductoPorCitaCorta("Esta!")).toBe(true);
+    expect(esSeleccionProductoPorCitaCorta("ese")).toBe(true);
+    expect(esSeleccionProductoPorCitaCorta("Quiero este")).toBe(true);
+    expect(esSeleccionProductoPorCitaCorta("👆Comprar $50")).toBe(true);
+    expect(esSeleccionProductoPorCitaCorta("¿Cuánto mide este arreglo?")).toBe(false);
   });
 });
