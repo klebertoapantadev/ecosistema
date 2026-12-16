@@ -31,25 +31,26 @@ export async function POST(request: Request) {
       body.direccion === "WHATSAPP_A_WEB" ? "WHATSAPP_A_WEB" : "WEB_A_WHATSAPP";
     const wref = typeof body.wref === "string" ? body.wref : null;
 
-    const [resPuente, resLinea] = await Promise.all([
-      registrarEventoPuenteOmnicanalPublicoAction({
-        negocio,
-        direccion,
-        refWeb: typeof body.refWeb === "string" ? body.refWeb : null,
-        wref,
-        claveHiloWeb: typeof body.claveHiloWeb === "string" ? body.claveHiloWeb : null,
-        productoNombre: typeof body.productoNombre === "string" ? body.productoNombre : null,
-        productoSlug: typeof body.productoSlug === "string" ? body.productoSlug : null,
-        varianteNombre: typeof body.varianteNombre === "string" ? body.varianteNombre : null,
-        pvp: typeof body.pvp === "number" ? body.pvp : null,
-        urlPagina: typeof body.urlPagina === "string" ? body.urlPagina : null,
-        visitanteNombre: typeof body.visitanteNombre === "string" ? body.visitanteNombre : null,
-        visitanteCorreo: typeof body.visitanteCorreo === "string" ? body.visitanteCorreo : null,
-        visitanteTelefono:
-          typeof body.visitanteTelefono === "string" ? body.visitanteTelefono : null,
-      }),
+    const resPuente = await registrarEventoPuenteOmnicanalPublicoAction({
+      negocio,
+      direccion,
+      refWeb: typeof body.refWeb === "string" ? body.refWeb : null,
+      wref,
+      claveHiloWeb: typeof body.claveHiloWeb === "string" ? body.claveHiloWeb : null,
+      productoNombre: typeof body.productoNombre === "string" ? body.productoNombre : null,
+      productoSlug: typeof body.productoSlug === "string" ? body.productoSlug : null,
+      varianteNombre: typeof body.varianteNombre === "string" ? body.varianteNombre : null,
+      pvp: typeof body.pvp === "number" ? body.pvp : null,
+      urlPagina: typeof body.urlPagina === "string" ? body.urlPagina : null,
+      visitanteNombre: typeof body.visitanteNombre === "string" ? body.visitanteNombre : null,
+      visitanteCorreo: typeof body.visitanteCorreo === "string" ? body.visitanteCorreo : null,
+      visitanteTelefono:
+        typeof body.visitanteTelefono === "string" ? body.visitanteTelefono : null,
+    });
+
+    const resLinea =
       wref && /^WA-[A-Z0-9]{4,10}$/i.test(wref.trim())
-        ? resolverLineaWhatsappPorWrefPublicoAction({
+        ? await resolverLineaWhatsappPorWrefPublicoAction({
             negocio,
             wref,
             visita:
@@ -67,8 +68,7 @@ export async function POST(request: Request) {
                   }
                 : null,
           })
-        : Promise.resolve(null),
-    ]);
+        : null;
 
     return NextResponse.json({
       ok: Boolean(resPuente.ok || resLinea?.ok),

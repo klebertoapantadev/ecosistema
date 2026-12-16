@@ -17,6 +17,7 @@ import {
   construirFraseCatalogoWebVariada,
   construirLineasLogDatosPedido,
   construirMemoriaVisualChat,
+  construirNotaVisitaWebDesdeWhatsapp,
   construirReglasHorariosYBotonesParaAria,
   construirRespuestaEnvioClienteSinKm,
   construirRespuestaIncluirTarjetaChat,
@@ -8592,10 +8593,15 @@ export async function registrarEventoPuenteOmnicanalPublicoAction(entrada: {
         .eq("cnv_canal", "whatsapp")
         .is("cnv_eliminado_en", null)
         .order("cnv_ultimo_mensaje_en", { ascending: false })
-        .limit(250);
+        .limit(400);
 
       const convWa = Array.isArray(convsWa)
-        ? convsWa.find((c: any) => generarCodigoRefWhatsapp(String(c.cnv_id)) === wref)
+        ? convsWa.find(
+            (c: any) =>
+              String(c.cnv_detalle_conversacion?.puente_omnicanal?.wref || "")
+                .trim()
+                .toUpperCase() === wref || generarCodigoRefWhatsapp(String(c.cnv_id)) === wref
+          )
         : null;
 
       if (convWa?.cnv_id) {
@@ -8643,48 +8649,65 @@ export async function registrarEventoPuenteOmnicanalPublicoAction(entrada: {
           })
           .eq("cnv_id", convWa.cnv_id);
 
-        // Si el cliente abrió un producto específico en la web, dejar rastro en vivo en la consola
-        if (visitaActual?.productoNombre && !yaVioMismoProductoReciente) {
-          const notaVisita = `🛍️ El cliente abrió en la Tienda Web: ${visitaActual.productoNombre}${
-            visitaActual.varianteNombre ? ` (${visitaActual.varianteNombre})` : ""
-          }${visitaActual.pvp != null ? ` — $${Number(visitaActual.pvp).toFixed(2)}` : ""}`;
+        // Registrar trazabilidad en vivo cuando el cliente abre el catálogo o inspecciona un producto desde `?wref=`
+        if (visitaActual && (!visitaActual.productoSlug || !yaVioMismoProductoReciente)) {
+          const notaVisita = construirNotaVisitaWebDesdeWhatsapp(visitaActual);
+          const hace10MinIso = new Date(Date.now() - 10 * 60_000).toISOString();
 
           try {
-            await supabase
+            const { data: notaReciente } = await supabase
               .schema("comun_agentes")
               .from("agc_mensaje")
-              .insert({
-                msg_conversacion_id: convWa.cnv_id,
-                msg_negocio: neg,
-                msg_origen: "SISTEMA",
-                msg_autor_nombre: "Actividad Tienda Web",
-                msg_contenido: notaVisita,
-                msg_es_nota_interna: true,
-                msg_detalle_mensaje: {
-                  tipo: "visita_web_desde_whatsapp",
-                  wref,
-                  producto: visitaActual,
-                },
-              });
-          } catch {
-            // Ignorar si esquema varía
-          }
+              .select("msg_id")
+              .eq("msg_conversacion_id", convWa.cnv_id)
+              .eq("msg_origen", "NOTA_INTERNA")
+              .eq("msg_contenido", notaVisita)
+              .gte("msg_creado_en", hace10MinIso)
+              .is("msg_eliminado_en", null)
+              .limit(1)
+              .maybeSingle();
 
-          await emitirBroadcastServidorOmnicanal(supabase, neg, "actividad_chat_web", {
-            eventoId: `wref-visita-${wref}-${Date.now()}`,
-            claveHilo: String(convWa.cnv_clave_hilo || ""),
-            conversacionId: String(convWa.cnv_id),
-            canal: "whatsapp",
-            fase: "NOTA_INTERNA",
-            contenido: notaVisita,
-            autorNombre: "Actividad Tienda Web",
-            remitenteNombre: String(convWa.cnv_remitente_nombre || "Cliente WhatsApp"),
-            remitenteTelefono: convWa.cnv_remitente_telefono
-              ? String(convWa.cnv_remitente_telefono)
-              : null,
-            estadoAtencion: (convWa.cnv_estado_atencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
-            creadoEn: ahoraIso,
-          });
+            if (!notaReciente?.msg_id) {
+              await supabase
+                .schema("comun_agentes")
+                .from("agc_mensaje")
+                .insert({
+                  msg_conversacion_id: convWa.cnv_id,
+                  msg_negocio: neg,
+                  msg_origen: "NOTA_INTERNA",
+                  msg_autor_nombre: "Enlace",
+                  msg_contenido: notaVisita,
+                  msg_tipo_contenido: "TEXTO",
+                  msg_estado_entrega: "ENTREGADO",
+                  msg_detalle_mensaje: {
+                    tipo_nota: "CLIC_ENLACE",
+                    tipo: "visita_web_desde_whatsapp",
+                    wref,
+                    url_destino: visitaActual.urlPagina ?? null,
+                    producto: visitaActual.productoNombre ? visitaActual : null,
+                  },
+                });
+
+              await emitirBroadcastServidorOmnicanal(supabase, neg, "actividad_chat_web", {
+                eventoId: `wref-visita-${wref}-${Date.now()}`,
+                claveHilo: String(convWa.cnv_clave_hilo || ""),
+                conversacionId: String(convWa.cnv_id),
+                canal: "whatsapp",
+                fase: "NOTA_INTERNA",
+                contenido: notaVisita,
+                autorNombre: "Enlace",
+                remitenteNombre: String(convWa.cnv_remitente_nombre || "Cliente WhatsApp"),
+                remitenteTelefono: convWa.cnv_remitente_telefono
+                  ? String(convWa.cnv_remitente_telefono)
+                  : null,
+                estadoAtencion:
+                  (convWa.cnv_estado_atencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+                creadoEn: ahoraIso,
+              });
+            }
+          } catch {
+            // No bloquear retorno del puente web si falla inserción de trazabilidad
+          }
         }
       }
     }

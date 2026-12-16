@@ -4863,12 +4863,22 @@ export function parsearRetornoCompraWebWhatsapp(
   const raw = String(texto || "").trim();
   if (!raw) return null;
 
-  const matchPrincipal = raw.match(
-    /(?:hola,?\s*)?deseo\s+comprar\s*:\s*\*?([^*\n—–$]{2,140}?)\*?(?:\s*[—–-]\s*\$\s*([0-9]+(?:[.,][0-9]{1,2})?)(?:\s*usd)?)?(?:\s*💐|\s*🌸|\s*🌿)?(?:\r?\n|$)/i
+  const matchConAsteriscos = raw.match(
+    /(?:hola,?\s*)?deseo\s+comprar\s*:\s*\*([^*\n]{2,160}?)\*(?:\s*[—–-]\s*\$\s*([0-9]+(?:[.,][0-9]{1,2})?)(?:\s*usd)?)?(?:\s*[💐🌸🌿✨🎁])*\s*(?:\r?\n|$)/i
   );
+  const matchSinAsteriscos = !matchConAsteriscos
+    ? raw.match(
+        /(?:hola,?\s*)?deseo\s+comprar\s*:\s*([^\n$]{2,160}?)(?:\s*[—–-]\s*\$\s*([0-9]+(?:[.,][0-9]{1,2})?)(?:\s*usd)?)?(?:\s*[💐🌸🌿✨🎁])*\s*(?:\r?\n|$)/i
+      )
+    : null;
+  const matchPrincipal = matchConAsteriscos ?? matchSinAsteriscos;
   if (!matchPrincipal?.[1]) return null;
 
-  const producto = matchPrincipal[1].replace(/\*/g, "").trim().slice(0, 140);
+  const producto = matchPrincipal[1]
+    .replace(/\*/g, "")
+    .replace(/[\s—–-]+$/g, "")
+    .trim()
+    .slice(0, 140);
   if (!producto || esTextoOperativoNoProducto(producto)) return null;
 
   const totalDeclarado = matchPrincipal[2]
@@ -4910,6 +4920,60 @@ export function parsearRetornoCompraWebWhatsapp(
     ...(extras ? { extras } : {}),
     ...(precioExtras > 0 ? { precioExtras } : {}),
   };
+}
+
+/**
+ * Construye una nota interna legible para mostrar en el chat en vivo cuando el cliente
+ * abre el enlace del catálogo web o inspecciona un arreglo desde WhatsApp (`?wref=`).
+ */
+export function construirNotaVisitaWebDesdeWhatsapp(visita: {
+  productoNombre?: string | null;
+  varianteNombre?: string | null;
+  pvp?: number | null;
+  urlPagina?: string | null;
+}): string {
+  const prodNom = String(visita.productoNombre || "").trim();
+  if (prodNom) {
+    const varNom = String(visita.varianteNombre || "").trim();
+    const sufVar =
+      varNom && !prodNom.toLowerCase().includes(varNom.toLowerCase()) ? ` (${varNom})` : "";
+    const sufPvp =
+      visita.pvp != null && Number.isFinite(Number(visita.pvp))
+        ? ` — $${Number(visita.pvp).toFixed(2)}`
+        : "";
+    return `🛍️ El cliente vio en la Tienda Web: ${prodNom}${sufVar}${sufPvp}`;
+  }
+
+  const urlRaw = String(visita.urlPagina || "").trim();
+  if (urlRaw) {
+    try {
+      const parsed = new URL(urlRaw, "https://www.tinkay.net");
+      const buscar = String(parsed.searchParams.get("buscar") || "")
+        .replace(/\+/g, " ")
+        .trim();
+      if (buscar) {
+        return `🔗 El cliente abrió el catálogo web (búsqueda: "${buscar}")`;
+      }
+      const matchCat = parsed.pathname.match(/\/categoria\/([^/?#]+)/i);
+      if (matchCat?.[1]) {
+        const cat = decodeURIComponent(matchCat[1]).replace(/[-_]+/g, " ").trim();
+        if (cat) {
+          return `🔗 El cliente abrió el catálogo web (categoría: ${cat})`;
+        }
+      }
+      const matchProd = parsed.pathname.match(/\/producto\/([^/?#]+)/i);
+      if (matchProd?.[1]) {
+        const slug = decodeURIComponent(matchProd[1]).replace(/[-_]+/g, " ").trim();
+        if (slug) {
+          return `🛍️ El cliente abrió un arreglo en la Tienda Web (${slug})`;
+        }
+      }
+    } catch {
+      // Continuar con etiqueta genérica
+    }
+  }
+
+  return "🔗 El cliente abrió el catálogo web";
 }
 
 /**

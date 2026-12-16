@@ -17,6 +17,7 @@ import {
   construirBloquePrioridadEntregaInmediataParaAria,
   construirBloqueReglasTipoVentaParaAria,
   construirFraseCatalogoWebVariada,
+  construirNotaVisitaWebDesdeWhatsapp,
   construirHrefRetornoChatCliente,
   construirLineasLogDatosPedido,
   construirMemoriaVisualChat,
@@ -490,7 +491,46 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
       producto: "Bouquet de Girasoles",
       precioProducto: 25,
     });
+    expect(
+      parsearRetornoCompraWebWhatsapp(
+        "Hola, deseo comprar: *Bouquet Coreano — Mediano (M) — Disponible Hoy (1–2h)* — $27 💐\n🔗 https://www.tinkay.net/producto/inmediato-bouquet-coreano-mediano-m-7ea959?ref=TNK-1EKOYR"
+      )
+    ).toEqual({
+      producto: "Bouquet Coreano — Mediano (M) — Disponible Hoy (1–2h)",
+      precioProducto: 27,
+    });
+    expect(
+      parsearRetornoCompraWebWhatsapp("Hola, deseo comprar: Box Floral (L) — $50")
+    ).toEqual({
+      producto: "Box Floral (L)",
+      precioProducto: 50,
+    });
     expect(parsearRetornoCompraWebWhatsapp("Hola, quiero ver precios")).toBeNull();
+
+    // Trazabilidad legible cuando cliente de WhatsApp abre el catálogo o inspecciona un producto via ?wref=
+    expect(
+      construirNotaVisitaWebDesdeWhatsapp({
+        urlPagina: "https://www.tinkay.net/?buscar=cumpleanos&wref=WA-2R33RG",
+      })
+    ).toBe('🔗 El cliente abrió el catálogo web (búsqueda: "cumpleanos")');
+    expect(
+      construirNotaVisitaWebDesdeWhatsapp({
+        urlPagina: "https://www.tinkay.net/categoria/condolencias?wref=WA-2R33RG",
+      })
+    ).toBe("🔗 El cliente abrió el catálogo web (categoría: condolencias)");
+    expect(
+      construirNotaVisitaWebDesdeWhatsapp({
+        urlPagina: "https://www.tinkay.net/?wref=WA-2R33RG",
+      })
+    ).toBe("🔗 El cliente abrió el catálogo web");
+    expect(
+      construirNotaVisitaWebDesdeWhatsapp({
+        productoNombre: "Bouquet Coreano",
+        varianteNombre: "Mediano (M)",
+        pvp: 27,
+        urlPagina: "https://www.tinkay.net/producto/bouquet-coreano",
+      })
+    ).toBe("🛍️ El cliente vio en la Tienda Web: Bouquet Coreano (Mediano (M)) — $27.00");
 
     expect(describirCalificacionCliente(5)).toContain("VIP");
     expect(describirCalificacionCliente(1)).toContain("alerta");
