@@ -3021,14 +3021,16 @@
   border-top: 1px solid var(--linea);
 }
 
+.btn.btn-proceder-pago,
 .btn-proceder-pago {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
   width: 100%;
   padding: 16px;
   font-size: 1.05rem;
+  line-height: 1;
 }
 
 /* ==============================================================================

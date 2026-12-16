@@ -119,7 +119,8 @@ h1, h2, h3, .fuente-display { font-family: var(--font-fraunces), Georgia, serif;
 .enlace-auth a { color: var(--rosa-oscuro); font-weight: 700; }
 
 .btn {
-  display: inline-block; font-weight: 700; font-size: 1.02rem; text-decoration: none;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  font-weight: 700; font-size: 1.02rem; line-height: 1.2; text-decoration: none;
   padding: 14px 28px; border-radius: 999px; cursor: pointer; border: none;
   transition: background 0.15s, color 0.15s;
 }

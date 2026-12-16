@@ -983,10 +983,18 @@ export function DrawerCarritoFloristeria() {
               onClick={handleIrAlPago}
               title="Proceder al pago seguro en línea"
               aria-label="Proceder al pago seguro en línea"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '10px',
+                width: '100%',
+                lineHeight: 1,
+              }}
             >
-              <CreditCard size={18} />
+              <CreditCard size={18} style={{ flexShrink: 0 }} />
               <span>Ir a Pagar</span>
-              <ArrowRight size={18} />
+              <ArrowRight size={18} style={{ flexShrink: 0 }} />
             </button>
           </div>
         )}
