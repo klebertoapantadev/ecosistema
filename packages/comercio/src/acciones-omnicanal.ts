@@ -9352,6 +9352,178 @@ export async function verificarRespuestasDeliveryCascadaAction(entrada: {
   }
 }
 
+export interface DeliveryRegistradoCascadaItem {
+  clave: string;
+  nombre: string;
+  telefono: string;
+  tipo: "DELIVERY_AUTO" | "DELIVERY_MOTO";
+  prioridad: number;
+  conversacionId: string | null;
+}
+
+/**
+ * Carga el catálogo de repartidores configurados (`DELIVERY_AUTO` y `DELIVERY_MOTO`)
+ * con su prioridad de despacho en cascada y su última conversación de WhatsApp si existe,
+ * para poder despachar directamente desde un pedido confirmado sin depender del inbox.
+ */
+export async function obtenerDeliveriesRegistradosCascadaAction(
+  negocio: string
+): Promise<
+  | { ok: true; deliveries: DeliveryRegistradoCascadaItem[] }
+  | { ok: false; error: string }
+> {
+  try {
+    const neg = normalizarNegocioComercio(negocio);
+    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return { ok: false, error: "Sesión expirada. Vuelve a iniciar sesión." };
+    }
+
+    const adminDb: any = crearClienteAdmin() ?? supabase;
+    const porClave = new Map<string, DeliveryRegistradoCascadaItem>();
+
+    const registrar = (item: {
+      nombre: string;
+      telefono?: string | null;
+      clasif?: string | null;
+      prioridad?: number | null;
+      conversacionId?: string | null;
+    }) => {
+      const c = String(item.clasif || "").trim().toUpperCase();
+      if (c !== "DELIVERY_AUTO" && c !== "DELIVERY_MOTO") return;
+      const tel = String(item.telefono || "").trim();
+      const telNorm = normalizarTelefonoOmnicanal(tel);
+      const clave = telNorm.length >= 8 ? telNorm.slice(-9) : item.conversacionId || item.nombre;
+      if (!clave) return;
+
+      const prioridadNum = Math.max(1, Number(item.prioridad ?? 1) || 1);
+      const existente = porClave.get(clave);
+      if (!existente) {
+        porClave.set(clave, {
+          clave,
+          nombre: item.nombre || tel || "Delivery",
+          telefono: tel,
+          tipo: c,
+          prioridad: prioridadNum,
+          conversacionId: item.conversacionId ?? null,
+        });
+      } else {
+        porClave.set(clave, {
+          ...existente,
+          nombre: item.nombre || existente.nombre,
+          telefono: tel || existente.telefono,
+          tipo: c,
+          prioridad: Math.min(existente.prioridad, prioridadNum),
+          conversacionId: item.conversacionId || existente.conversacionId,
+        });
+      }
+    };
+
+    const [resConvs, resDir, resCli, almacenRespaldo] = await Promise.all([
+      adminDb
+        .schema("comun_agentes")
+        .from("agc_conversacion")
+        .select(
+          "cnv_id, cnv_canal, cnv_remitente_nombre, cnv_remitente_telefono, cnv_detalle_conversacion, cnv_ultimo_mensaje_en"
+        )
+        .eq("cnv_negocio", neg)
+        .is("cnv_eliminado_en", null)
+        .order("cnv_ultimo_mensaje_en", { ascending: false })
+        .limit(600),
+      adminDb
+        .schema("comun_agentes")
+        .from("agc_contacto_directorio")
+        .select("cdo_nombre_consolidado, cdo_telefono_e164, cdo_clasificacion, cdo_detalle_contacto")
+        .eq("cdo_negocio", neg)
+        .is("cdo_eliminado_en", null)
+        .limit(400),
+      adminDb
+        .schema("comun_comercio")
+        .from("com_cliente")
+        .select("cli_nombre, cli_telefono, cli_detalle_cliente")
+        .eq("cli_negocio", neg)
+        .is("cli_eliminado_en", null)
+        .limit(400),
+      leerAlmacenRespaldoCfg(neg).catch(() => ({ conversaciones: [] as ConversacionOmnicanal[] })),
+    ]);
+
+    for (const row of Array.isArray(resConvs?.data) ? resConvs.data : []) {
+      const det = (row.cnv_detalle_conversacion ?? {}) as Record<string, any>;
+      const fc = (det.ficha_cliente ?? det.fichaCliente ?? {}) as Record<string, any>;
+      const clasif = fc.clasificacionContacto ?? det.contactoClasificacion ?? det.contacto_clasificacion;
+      registrar({
+        nombre: String(fc.nombrePersonalizado || row.cnv_remitente_nombre || "Delivery"),
+        telefono: row.cnv_remitente_telefono ? String(row.cnv_remitente_telefono) : null,
+        clasif: clasif ? String(clasif) : null,
+        prioridad: fc.prioridadDelivery != null ? Number(fc.prioridadDelivery) : null,
+        conversacionId:
+          String(row.cnv_canal || "").toLowerCase() === "whatsapp" ? String(row.cnv_id) : null,
+      });
+    }
+
+    for (const row of Array.isArray(resDir?.data) ? resDir.data : []) {
+      const det = (row.cdo_detalle_contacto ?? {}) as Record<string, any>;
+      const fc = (det.ficha_cliente ?? det.fichaCliente ?? {}) as Record<string, any>;
+      const clasif =
+        fc.clasificacionContacto ??
+        det.clasificacionContacto ??
+        det.clasificacion_contacto ??
+        row.cdo_clasificacion;
+      const prio = fc.prioridadDelivery ?? det.prioridadDelivery ?? det.prioridad_delivery ?? null;
+      registrar({
+        nombre: String(fc.nombrePersonalizado || row.cdo_nombre_consolidado || "Delivery"),
+        telefono: row.cdo_telefono_e164 ? String(row.cdo_telefono_e164) : null,
+        clasif: clasif ? String(clasif) : null,
+        prioridad: prio != null ? Number(prio) : null,
+        conversacionId: null,
+      });
+    }
+
+    for (const row of Array.isArray(resCli?.data) ? resCli.data : []) {
+      const det = (row.cli_detalle_cliente ?? {}) as Record<string, any>;
+      const fc = (det.ficha_cliente ?? det.fichaCliente ?? {}) as Record<string, any>;
+      const clasif = fc.clasificacionContacto ?? det.clasificacionContacto;
+      const prio = fc.prioridadDelivery ?? null;
+      registrar({
+        nombre: String(fc.nombrePersonalizado || row.cli_nombre || "Delivery"),
+        telefono: row.cli_telefono ? String(row.cli_telefono) : null,
+        clasif: clasif ? String(clasif) : null,
+        prioridad: prio != null ? Number(prio) : null,
+        conversacionId: null,
+      });
+    }
+
+    for (const conv of almacenRespaldo?.conversaciones ?? []) {
+      registrar({
+        nombre: conv.fichaCliente?.nombrePersonalizado || conv.remitenteNombre,
+        telefono: conv.remitenteTelefono,
+        clasif: conv.fichaCliente?.clasificacionContacto ?? conv.contactoClasificacion ?? null,
+        prioridad: conv.fichaCliente?.prioridadDelivery ?? null,
+        conversacionId: conv.canal === "whatsapp" ? conv.id : null,
+      });
+    }
+
+    const deliveries = Array.from(porClave.values()).sort((a, b) => {
+      if (a.prioridad !== b.prioridad) return a.prioridad - b.prioridad;
+      return a.nombre.localeCompare(b.nombre, "es");
+    });
+
+    return { ok: true, deliveries };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "No se pudieron cargar los repartidores configurados.",
+    };
+  }
+}
+
 /**
  * Actualiza progresivamente los campos útiles de venta/entrega de una conversación
  * desde el servidor MCP de Carolina (ARIA) para que las asesoras los vean en vivo
@@ -10074,6 +10246,173 @@ export async function emitirBroadcastNotaClicEnlace(datos: {
     // Silencioso para no afectar la redirección pública
   }
 }
+
+export interface EnlaceCompartidoChatInfo {
+  id: string;
+  token: string;
+  incluirNotasInternas: boolean;
+  ocultarTelefono: boolean;
+  expiraEn: string | null;
+  creadoEn: string;
+  creadoPorNombre: string | null;
+  accesosConteo: number;
+  ultimoAccesoEn: string | null;
+}
+
+export interface MensajeChatCompartidoPublico {
+  id: string;
+  origen: "CLIENTE" | "BOT_ARIA" | "ASESORA_HUMANA" | "NOTA_INTERNA" | string;
+  autorNombre: string;
+  contenido: string;
+  tipoContenido: string;
+  estadoEntrega: string;
+  creadoEn: string;
+  imagenUrl: string | null;
+  imagenesUrls: string[];
+  audioUrl: string | null;
+  documentoUrl: string | null;
+  documentoNombre: string | null;
+}
+
+export interface DatosChatCompartidoPublico {
+  enlace: {
+    expiraEn: string | null;
+    creadoEn: string;
+    creadoPorNombre: string | null;
+    incluirNotasInternas: boolean;
+    ocultarTelefono: boolean;
+  };
+  conversacion: {
+    id: string;
+    negocio: string;
+    canal: string;
+    remitenteNombre: string;
+    remitenteTelefono: string | null;
+    estadoAtencion: string;
+    creadoEn: string;
+    ultimoMensajeEn: string | null;
+    resumenPedido?: {
+      producto?: string;
+      fechaEntrega?: string;
+      franjaHora?: string;
+      sector?: string;
+      estadoCobro?: string;
+      codigoPedido?: string;
+    };
+  };
+  mensajes: MensajeChatCompartidoPublico[];
+}
+
+export async function gestionarEnlaceCompartidoChatAction(entrada: {
+  negocio: string;
+  conversacionId: string;
+  accion: "OBTENER" | "CREAR_O_RENOVAR" | "REVOCAR";
+  expiraHoras?: number | null;
+  incluirNotasInternas?: boolean;
+  ocultarTelefono?: boolean;
+}): Promise<
+  | { ok: true; enlace: EnlaceCompartidoChatInfo | null; revocado?: boolean }
+  | { ok: false; error: string }
+> {
+  try {
+    const neg = normalizarNegocioComercio(entrada.negocio);
+    const { crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const esquemaComercio = supabase.schema("comun_comercio") as any;
+
+    const { data, error } = await esquemaComercio.rpc(
+      "com_fn_omnicanal_gestionar_enlace_compartido",
+      {
+        p_negocio: neg,
+        p_conversacion_id: entrada.conversacionId,
+        p_accion: entrada.accion,
+        p_expira_horas:
+          entrada.expiraHoras === undefined ? 168 : entrada.expiraHoras,
+        p_incluir_notas_internas: Boolean(entrada.incluirNotasInternas),
+        p_ocultar_telefono: Boolean(entrada.ocultarTelefono),
+      }
+    );
+
+    if (error || !data?.ok) {
+      return {
+        ok: false,
+        error: error?.message || data?.error || "No se pudo gestionar el enlace compartido.",
+      };
+    }
+
+    return {
+      ok: true,
+      enlace: (data.enlace as EnlaceCompartidoChatInfo | null) ?? null,
+      revocado: Boolean(data.revocado),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Error al gestionar el enlace compartido.",
+    };
+  }
+}
+
+export async function obtenerChatCompartidoPublicoAction(
+  token: string
+): Promise<{ ok: true; datos: DatosChatCompartidoPublico } | { ok: false; error: string }> {
+  try {
+    const tokenLimpio = String(token || "").trim();
+    if (tokenLimpio.length < 24) {
+      return { ok: false, error: "Enlace de chat no válido." };
+    }
+    const { crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const esquemaComercio = supabase.schema("comun_comercio") as any;
+
+    const { data, error } = await esquemaComercio.rpc(
+      "com_fn_omnicanal_obtener_chat_compartido_publico",
+      {
+        p_token: tokenLimpio,
+      }
+    );
+
+    if (error || !data?.ok) {
+      return {
+        ok: false,
+        error: data?.error || error?.message || "Este enlace compartido no está disponible.",
+      };
+    }
+
+    const mensajesRaw = Array.isArray(data.mensajes) ? data.mensajes : [];
+    const mensajes: MensajeChatCompartidoPublico[] = mensajesRaw.map((m: any) => ({
+      id: String(m.id || ""),
+      origen: String(m.origen || "CLIENTE"),
+      autorNombre: String(m.autorNombre || ""),
+      contenido: String(m.contenido || ""),
+      tipoContenido: String(m.tipoContenido || "TEXTO"),
+      estadoEntrega: String(m.estadoEntrega || "ENTREGADO"),
+      creadoEn: String(m.creadoEn || ""),
+      imagenUrl: m.imagenUrl ? String(m.imagenUrl) : null,
+      imagenesUrls: Array.isArray(m.imagenesUrls)
+        ? m.imagenesUrls.map((u: unknown) => String(u)).filter(Boolean)
+        : [],
+      audioUrl: m.audioUrl ? String(m.audioUrl) : null,
+      documentoUrl: m.documentoUrl ? String(m.documentoUrl) : null,
+      documentoNombre: m.documentoNombre ? String(m.documentoNombre) : null,
+    }));
+
+    return {
+      ok: true,
+      datos: {
+        enlace: data.enlace,
+        conversacion: data.conversacion,
+        mensajes,
+      },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "No se pudo cargar el chat compartido.",
+    };
+  }
+}
+
 
 
 

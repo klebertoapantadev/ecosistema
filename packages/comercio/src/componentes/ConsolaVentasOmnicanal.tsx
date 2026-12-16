@@ -177,6 +177,7 @@ import { ModalCierreVentaComision } from "./ModalCierreVentaComision";
 import { ModalDespachoDeliveryCascada } from "./ModalDespachoDeliveryCascada";
 import { ModalFichaClienteOmnicanal } from "./ModalFichaClienteOmnicanal";
 import { ModalLinkPagoChat } from "./ModalLinkPagoChat";
+import { ModalCompartirChat } from "./ModalCompartirChat";
 import { TableroVentasComisiones } from "./TableroVentasComisiones";
 import { calcularParticipacionChatOmnicanal } from "../comisiones";
 import { obtenerTableroComisionesAction } from "../acciones-comisiones";
@@ -1174,6 +1175,7 @@ export function ConsolaVentasOmnicanal({
   const [modalLinkPagoAbierto, setModalLinkPagoAbierto] = useState<boolean>(false);
   const [modalCierreVentaAbierto, setModalCierreVentaAbierto] = useState<boolean>(false);
   const [modalDeliveryCascadaAbierto, setModalDeliveryCascadaAbierto] = useState<boolean>(false);
+  const [modalCompartirChatAbierto, setModalCompartirChatAbierto] = useState<boolean>(false);
   const [jsonCopiadoReciente, setJsonCopiadoReciente] = useState<boolean>(false);
   const [tasasComisionMapa, setTasasComisionMapa] = useState<Record<string, number>>({});
   const [tasaComisionDefectoPct, setTasaComisionDefectoPct] = useState<number>(5);
@@ -9213,6 +9215,29 @@ export function ConsolaVentasOmnicanal({
 
                       <button
                         type="button"
+                        onClick={() => setModalCompartirChatAbierto(true)}
+                        title="Compartir chat (link directo del equipo o link externo de solo lectura)"
+                        aria-label="Compartir chat"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          width: "30px",
+                          height: "28px",
+                          padding: 0,
+                          borderRadius: "8px",
+                          border: "1px solid #BAE6FD",
+                          background: "#F0F9FF",
+                          color: "#0369A1",
+                          cursor: "pointer",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Share2 size={14} />
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => void handleCopiarChatJson()}
                         title="Copiar conversación completa en formato JSON al portapapeles"
                         aria-label="Copiar chat JSON"
@@ -12850,6 +12875,20 @@ export function ConsolaVentasOmnicanal({
         }}
         onEnviarLinkAlChat={handleEnviarLinkPagoDesdeModal}
         onInsertarEnCompositor={handleInsertarLinkPagoEnCompositor}
+      />
+
+      {/* Modal Compartir Chat (Link directo del equipo + Link externo con token seguro) */}
+      <ModalCompartirChat
+        abierto={modalCompartirChatAbierto}
+        negocio={negNorm}
+        conversacion={conversacionActiva}
+        esMovil={modoLayoutInbox === "movil"}
+        onCerrar={() => setModalCompartirChatAbierto(false)}
+        onCompartirAlEquipo={handleCompartirChatAlEquipo}
+        onNotificar={(msg) => {
+          setMensajeInfo(msg);
+          window.setTimeout(() => setMensajeInfo((prev) => (prev === msg ? null : prev)), 3200);
+        }}
       />
 
       {/* Modal de administración de etiquetas (restringido a Admin y Operador de la tienda) */}
