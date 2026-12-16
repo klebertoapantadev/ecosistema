@@ -687,16 +687,18 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
               </button>
             )}
 
-            <button
-              type="button"
-              className="btn-whatsapp-info-tarjeta btn-responsive-accion"
-              onClick={handleMasInfoWhatsapp}
-              title={`Pedir más información por WhatsApp sobre ${producto.nombre}`}
-              aria-label={`Pedir más información por WhatsApp sobre ${producto.nombre}`}
-            >
-              <IconoWhatsappVector size={15} color="#16A34A" />
-              <span className="btn-texto-responsive">Más info</span>
-            </button>
+            {!modoWhatsapp.activo && (
+              <button
+                type="button"
+                className="btn-whatsapp-info-tarjeta btn-responsive-accion"
+                onClick={handleMasInfoWhatsapp}
+                title={`Pedir más información por WhatsApp sobre ${producto.nombre}`}
+                aria-label={`Pedir más información por WhatsApp sobre ${producto.nombre}`}
+              >
+                <IconoWhatsappVector size={15} color="#16A34A" />
+                <span className="btn-texto-responsive">Más info</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
