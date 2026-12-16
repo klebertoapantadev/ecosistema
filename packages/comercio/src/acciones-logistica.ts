@@ -1560,8 +1560,10 @@ export async function registrarPedidoTiendaAction(
   };
 
   const metodoPagoNorm = entrada.metodoPago.trim().toLowerCase();
+  const esPagoPorValidarComprobante =
+    metodoPagoNorm === "transferencia" || metodoPagoNorm === "tarjeta_link_unico";
   const estadoInicial =
-    metodoPagoNorm === "transferencia"
+    esPagoPorValidarComprobante
       ? "NUEVO_POR_CONFIRMAR"
       : metodoPagoNorm === "plux"
         ? "PENDIENTE_PAGO"
@@ -1658,11 +1660,13 @@ export async function registrarPedidoTiendaAction(
     };
   }
 
-  if (metodoPagoNorm === "transferencia" && !entrada.comprobanteTransferencia?.url) {
+  if (esPagoPorValidarComprobante && !entrada.comprobanteTransferencia?.url) {
     return {
       ok: false,
       error:
-        "Por favor sube el comprobante de transferencia o pago QR DeUna (imagen o PDF) para registrar tu pedido.",
+        metodoPagoNorm === "tarjeta_link_unico"
+          ? "Por favor adjunta (sube) el comprobante de tu pago con tarjeta para registrar tu orden."
+          : "Por favor sube el comprobante de transferencia o pago QR DeUna (imagen o PDF) para registrar tu pedido.",
     };
   }
 
@@ -1966,7 +1970,7 @@ export async function registrarPedidoTiendaAction(
             clienteCorreo: compradorEfectivo.correo || null,
             montoUsd: entrada.totalPagar,
             metodoPago: metodoPagoNorm.toUpperCase(),
-            esTransferenciaPendiente: metodoPagoNorm === "transferencia",
+            esTransferenciaPendiente: esPagoPorValidarComprobante,
             modalidadEntrega: tipoEntregaTexto,
             direccionEntrega: logisticaPrincipal.direccion,
             fechaEntrega: logisticaPrincipal.fecha_entrega,

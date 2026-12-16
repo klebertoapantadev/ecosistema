@@ -22,6 +22,11 @@ import {
 import { guardarDatosVentaOmnicanalAction } from "../acciones-omnicanal";
 import { obtenerConfiguracionTiendaCheckoutAction } from "../acciones-tienda-checkout";
 import {
+  construirMensajeLinkUnicoPagoChat,
+  construirUrlGuiaLinkUnicoPago,
+  esLinkUnicoPagoTarjetaActivo,
+} from "../configuracion-tienda-checkout";
+import {
   autoCompletarDatosVentaDesdeMensajes,
   calcularTotalDatosVenta,
   type ConversacionOmnicanal,
@@ -40,7 +45,8 @@ export interface PropsModalLinkPagoChat {
   onCerrar: () => void;
   onEnviarLinkAlChat: (
     textoMensaje: string,
-    datosVentaActualizados?: DatosVentaConversacion
+    datosVentaActualizados?: DatosVentaConversacion,
+    imagenUrl?: string | null
   ) => Promise<void>;
   onInsertarEnCompositor: (
     textoMensaje: string,
@@ -112,6 +118,7 @@ export function ModalLinkPagoChat({
   const [clienteNombre, setClienteNombre] = useState("");
   const [notaAdicional, setNotaAdicional] = useState("");
   const [tarjetaActiva, setTarjetaActiva] = useState<boolean | null>(null);
+  const [linkUnicoUrl, setLinkUnicoUrl] = useState<string | null>(null);
   const [ambientePlux, setAmbientePlux] = useState<string>("PRUEBAS");
   const [cargandoEstado, setCargandoEstado] = useState(false);
   const [generando, setGenerando] = useState(false);
@@ -209,8 +216,12 @@ export function ModalLinkPagoChat({
           ? pasRes.data.find((p) => p.pasarela === "PLUX")
           : undefined;
         const habilitada =
-          cfg?.tarjetaCreditoHabilitada !== false && Boolean(plux);
+          cfg?.tarjetaCreditoHabilitada !== false &&
+          (Boolean(plux) || esLinkUnicoPagoTarjetaActivo(cfg));
         setTarjetaActiva(habilitada);
+        setLinkUnicoUrl(
+          esLinkUnicoPagoTarjetaActivo(cfg) ? String(cfg!.linkUnicoPagoTarjeta!.url).trim() : null
+        );
         if (plux?.ambiente) setAmbientePlux(plux.ambiente);
       })
       .finally(() => {
@@ -733,6 +744,103 @@ export function ModalLinkPagoChat({
                 }}
               >
                 {errorMsg}
+              </div>
+            )}
+
+            {/* Acceso rápido al Link Único PagoPlux editable (cuando está habilitado en /panel/pasarelas) */}
+            {linkUnicoUrl && (
+              <div
+                style={{
+                  padding: "11px 12px",
+                  borderRadius: "11px",
+                  background: "var(--cf-f0f9ff, #F0F9FF)",
+                  border: "1.5px solid #0B94D3",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "8px",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                  <span style={{ fontSize: "0.77rem", fontWeight: 800, color: "#0C4A6E" }}>
+                    💳 Link Único PagoPlux (Monto Editable) activo
+                  </span>
+                </div>
+                <span style={{ fontSize: "0.73rem", color: "#334155", lineHeight: 1.4 }}>
+                  Envía el enlace único junto con la imagen guía mostrando el monto exacto en{" "}
+                  <strong>&quot;Valor con impuestos&quot;</strong> y solicitud de comprobante.
+                </span>
+                <button
+                  type="button"
+                  disabled={generando || enviandoChat || !montoValido}
+                  onClick={async () => {
+                    if (!montoValido || !linkUnicoUrl) return;
+                    setErrorMsg(null);
+                    const montoRed = Math.round(montoNumerico * 100) / 100;
+                    const dominioBase =
+                      negocio.toLowerCase().includes("tinkay")
+                        ? "https://www.tinkay.net"
+                        : typeof window !== "undefined" && window.location?.origin
+                          ? window.location.origin
+                          : "https://www.tinkay.net";
+                    const msgUnico = construirMensajeLinkUnicoPagoChat({
+                      urlLinkUnico: linkUnicoUrl,
+                      montoTotal: montoRed,
+                      concepto: concepto.trim() || undefined,
+                      notaAdicional: notaAdicional.trim() || undefined,
+                    });
+                    const guiaImg = construirUrlGuiaLinkUnicoPago(dominioBase, montoRed);
+                    const baseDatos: DatosVentaConversacion = {
+                      ...(datosSugeridos ?? conversacion.datosVenta ?? {}),
+                      producto:
+                        (datosSugeridos?.producto || "").trim() ||
+                        concepto.trim() ||
+                        undefined,
+                      nombreCliente:
+                        clienteNombre.trim() || datosSugeridos?.nombreCliente || undefined,
+                      estadoCobro: "PAGO_SOLICITADO",
+                      pagoSolicitadoEn: new Date().toISOString(),
+                    };
+                    const totalPrev = calcularTotalDatosVenta(datosSugeridos);
+                    if (totalPrev <= 0 || Math.abs(totalPrev - montoRed) >= 0.01) {
+                      baseDatos.totalManual = montoRed;
+                    }
+                    try {
+                      await guardarDatosVentaOmnicanalAction({
+                        negocio,
+                        conversacionId: conversacion.id,
+                        datosVenta: baseDatos,
+                      });
+                    } catch {
+                      // No bloquear el envío
+                    }
+                    await onEnviarLinkAlChat(msgUnico, baseDatos, guiaImg);
+                    onCerrar();
+                  }}
+                  title="Enviar el Link Único de Pago editable y la guía visual con el monto exacto al chat"
+                  aria-label="Enviar Link Único"
+                  style={{
+                    width: "100%",
+                    minHeight: "40px",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "7px",
+                    padding: "9px 14px",
+                    borderRadius: "9px",
+                    border: "none",
+                    background: "#0B94D3",
+                    color: "#FFFFFF",
+                    fontSize: "0.82rem",
+                    fontWeight: 800,
+                    cursor: generando || enviandoChat || !montoValido ? "not-allowed" : "pointer",
+                    opacity: generando || enviandoChat || !montoValido ? 0.55 : 1,
+                  }}
+                >
+                  {enviandoChat ? <Loader2 size={15} /> : <Send size={15} />}
+                  <span>
+                    Enviar Link Único + Guía (${montoValido ? montoNumerico.toFixed(2) : "0.00"})
+                  </span>
+                </button>
               </div>
             )}
 

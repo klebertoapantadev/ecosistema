@@ -15,6 +15,9 @@ import {
   Building2,
   Plus,
   Trash2,
+  Link2,
+  ExternalLink,
+  Eye,
 } from "lucide-react";
 import {
   ConfiguracionPasarela,
@@ -25,9 +28,11 @@ import {
 } from "../acciones";
 import {
   crearConfiguracionTiendaCheckoutPorDefecto,
+  URL_LINK_UNICO_PAGO_PLUX_TINKAY_DEFECTO,
   type ConfiguracionTiendaCheckout,
   type CuentaBancariaTransferencia,
 } from "../configuracion-tienda-checkout";
+import { GuiaAnimadaLinkUnicoPago } from "./GuiaAnimadaLinkUnicoPago";
 import {
   guardarConfiguracionTiendaCheckoutAction,
   obtenerConfiguracionTiendaCheckoutAction,
@@ -95,6 +100,8 @@ export function ConfiguracionPasarelaPayphone({
   const [cambiandoTarjeta, setCambiandoTarjeta] = useState(false);
   const [guardandoCheckout, setGuardandoCheckout] = useState(false);
   const [subiendoQr, setSubiendoQr] = useState(false);
+  const [guardandoLinkUnico, setGuardandoLinkUnico] = useState(false);
+  const [mostrarPreviewLinkUnico, setMostrarPreviewLinkUnico] = useState(false);
 
   const cargarConfig = async (pasarelaObjetivo?: "PLUX" | "PAYPHONE") => {
     setCargando(true);
@@ -143,6 +150,47 @@ export function ConfiguracionPasarelaPayphone({
   const cambiarProcesador = async (nueva: "PLUX" | "PAYPHONE") => {
     setPasarelaSeleccionada(nueva);
     await cargarConfig(nueva);
+  };
+
+  const linkUnicoConfig = configCheckout.linkUnicoPagoTarjeta ?? {
+    habilitado: false,
+    url: prefierePluxPorDefecto ? URL_LINK_UNICO_PAGO_PLUX_TINKAY_DEFECTO : "",
+  };
+
+  const guardarLinkUnicoPago = async (nuevoEstado: { habilitado: boolean; url: string }) => {
+    const urlLimpia = nuevoEstado.url.trim();
+    if (nuevoEstado.habilitado && !/^https?:\/\//i.test(urlLimpia)) {
+      setErrorMsg("Ingresa un enlace válido (https://...) antes de habilitar el Link Único de Pago.");
+      return;
+    }
+    setGuardandoLinkUnico(true);
+    setErrorMsg(null);
+    setMensajeExito(null);
+    try {
+      const siguienteConfig: ConfiguracionTiendaCheckout = {
+        ...configCheckout,
+        linkUnicoPagoTarjeta: {
+          habilitado: nuevoEstado.habilitado,
+          url: urlLimpia,
+        },
+      };
+      const res = await guardarConfiguracionTiendaCheckoutAction(negocio, siguienteConfig);
+      if (!res.ok) {
+        setErrorMsg(res.error || "No se pudo guardar la configuración del Link Único de Pago.");
+      } else {
+        setConfigCheckout(res.data);
+        setMensajeExito(
+          nuevoEstado.habilitado
+            ? "Link Único de Pago con Tarjeta (monto editable) HABILITADO en tienda web y chats."
+            : "Link Único de Pago deshabilitado. Se usará el botón integrado de tarjeta."
+        );
+        setTimeout(() => setMensajeExito(null), 4500);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || "No se pudo guardar el Link Único de Pago.");
+    } finally {
+      setGuardandoLinkUnico(false);
+    }
   };
 
   const alternarTarjetaMaestro = async () => {
@@ -502,6 +550,230 @@ export function ConfiguracionPasarelaPayphone({
               : "Habilitar Tarjeta"}
           </span>
         </button>
+      </div>
+
+      {/* Alternativa: Link Único de Pago con Tarjeta (Monto Editable) */}
+      <div
+        style={{
+          background: linkUnicoConfig.habilitado ? "var(--cf-f0f9ff, #F0F9FF)" : "var(--cf-ffffff, #FFFFFF)",
+          border: linkUnicoConfig.habilitado
+            ? "1.5px solid #0B94D3"
+            : "1px solid var(--cb-e6e2da, #E6E2DA)",
+          borderRadius: "14px",
+          padding: "18px 20px",
+          marginBottom: "20px",
+          display: "flex",
+          flexDirection: "column",
+          gap: "12px",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: "12px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "flex-start", gap: "12px", flex: "1 1 280px" }}>
+            <div
+              style={{
+                width: "40px",
+                height: "40px",
+                borderRadius: "10px",
+                background: linkUnicoConfig.habilitado ? "#0B94D3" : "#475569",
+                color: "#FFFFFF",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexShrink: 0,
+              }}
+            >
+              <Link2 size={20} />
+            </div>
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                <strong style={{ fontSize: "0.94rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
+                  Link Único de Pago con Tarjeta (Monto Editable)
+                </strong>
+                <span
+                  style={{
+                    background: linkUnicoConfig.habilitado ? "#0B94D3" : "#64748B",
+                    color: "#FFFFFF",
+                    padding: "2px 9px",
+                    borderRadius: "999px",
+                    fontSize: "0.69rem",
+                    fontWeight: 800,
+                    letterSpacing: "0.03em",
+                  }}
+                >
+                  {linkUnicoConfig.habilitado ? "ACTIVO (ALTERNATIVA)" : "DESHABILITADO"}
+                </span>
+              </div>
+              <p style={{ margin: "4px 0 0", fontSize: "0.8rem", color: "var(--ct-57524c, #57524C)", lineHeight: 1.45 }}>
+                {linkUnicoConfig.habilitado
+                  ? "Al seleccionar pago con tarjeta en la web, /pagar y chats, se presenta este link de producción con la guía animada (ingresar monto en «Valor con impuestos») y solicitud de comprobante para validar la orden."
+                  : "Actívalo como alternativa temporal mientras se aprueba el botón integrado en producción. Al deshabilitarlo, vuelve automáticamente el botón Paybox."}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={guardandoLinkUnico}
+            onClick={() =>
+              void guardarLinkUnicoPago({
+                habilitado: !linkUnicoConfig.habilitado,
+                url: linkUnicoConfig.url,
+              })
+            }
+            title={
+              linkUnicoConfig.habilitado
+                ? "Deshabilitar el Link Único de Pago editable y volver al botón integrado"
+                : "Habilitar el Link Único de Pago editable en tienda y chats"
+            }
+            aria-label={linkUnicoConfig.habilitado ? "Deshabilitar Link Único" : "Habilitar Link Único"}
+            style={{
+              background: linkUnicoConfig.habilitado ? "#8A2E2E" : "#0B94D3",
+              color: "#FFFFFF",
+              border: "none",
+              padding: "10px 16px",
+              borderRadius: "9px",
+              fontSize: "0.82rem",
+              fontWeight: 700,
+              cursor: guardandoLinkUnico ? "wait" : "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "7px",
+              flexShrink: 0,
+            }}
+          >
+            {guardandoLinkUnico ? <RefreshCw size={15} className="eco-spin" /> : <Link2 size={15} />}
+            <span>
+              {guardandoLinkUnico
+                ? "Guardando..."
+                : linkUnicoConfig.habilitado
+                ? "Deshabilitar Link"
+                : "Habilitar Link"}
+            </span>
+          </button>
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+          <label
+            htmlFor="input-link-unico-pago-tarjeta"
+            style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--ct-3f3a35, #3F3A35)" }}
+          >
+            URL del Link Único de Pago (PagoPlux monto editable)
+          </label>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <input
+              id="input-link-unico-pago-tarjeta"
+              type="url"
+              value={linkUnicoConfig.url}
+              onChange={(e) =>
+                setConfigCheckout((prev) => ({
+                  ...prev,
+                  linkUnicoPagoTarjeta: {
+                    habilitado: prev.linkUnicoPagoTarjeta?.habilitado ?? false,
+                    url: e.target.value,
+                  },
+                }))
+              }
+              placeholder="https://app.pagoplux.com/paybox/qr-mod/..."
+              style={{
+                flex: "1 1 280px",
+                padding: "9px 12px",
+                borderRadius: "9px",
+                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                background: "var(--cf-ffffff, #FFFFFF)",
+                fontSize: "0.83rem",
+                color: "var(--ct-1f1c19, #1F1C19)",
+              }}
+            />
+            <button
+              type="button"
+              disabled={guardandoLinkUnico}
+              onClick={() => void guardarLinkUnicoPago(linkUnicoConfig)}
+              title="Guardar URL del link único de pago"
+              aria-label="Guardar Link"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "9px 14px",
+                borderRadius: "9px",
+                border: "none",
+                background: "#2F4737",
+                color: "#FFFFFF",
+                fontSize: "0.82rem",
+                fontWeight: 700,
+                cursor: guardandoLinkUnico ? "wait" : "pointer",
+              }}
+            >
+              <Save size={14} />
+              <span>Guardar Link</span>
+            </button>
+            {/^https?:\/\//i.test(linkUnicoConfig.url.trim()) && (
+              <a
+                href={linkUnicoConfig.url.trim()}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Abrir link de pago en nueva pestaña"
+                aria-label="Probar link"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "5px",
+                  padding: "9px 12px",
+                  borderRadius: "9px",
+                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  background: "var(--cf-ffffff, #FFFFFF)",
+                  color: "var(--ct-3f3a35, #3F3A35)",
+                  fontSize: "0.8rem",
+                  fontWeight: 700,
+                  textDecoration: "none",
+                }}
+              >
+                <ExternalLink size={14} />
+                <span>Probar</span>
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => setMostrarPreviewLinkUnico((v) => !v)}
+              title="Previsualizar la guía animada que verá el cliente"
+              aria-label="Ver guía"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "5px",
+                padding: "9px 12px",
+                borderRadius: "9px",
+                border: "1px solid #0B94D3",
+                background: mostrarPreviewLinkUnico ? "#0B94D3" : "#FFFFFF",
+                color: mostrarPreviewLinkUnico ? "#FFFFFF" : "#0369A1",
+                fontSize: "0.8rem",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              <Eye size={14} />
+              <span>{mostrarPreviewLinkUnico ? "Ocultar guía" : "Ver guía"}</span>
+            </button>
+          </div>
+        </div>
+
+        {mostrarPreviewLinkUnico && (
+          <div style={{ maxWidth: "430px", marginTop: "4px" }}>
+            <GuiaAnimadaLinkUnicoPago
+              montoUsd={35}
+              urlLinkUnico={linkUnicoConfig.url || URL_LINK_UNICO_PAGO_PLUX_TINKAY_DEFECTO}
+              soloVistaPrevia={true}
+            />
+          </div>
+        )}
       </div>
 
       {/* Tarjeta de Formulario */}

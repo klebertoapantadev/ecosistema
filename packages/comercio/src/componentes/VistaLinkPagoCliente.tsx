@@ -33,9 +33,11 @@ import { type FacturaElectronicaResumen } from "../acciones";
 import {
   construirUrlWhatsappTienda,
   crearConfiguracionTiendaCheckoutPorDefecto,
+  esLinkUnicoPagoTarjetaActivo,
   type ComprobanteTransferenciaSubido,
   type ConfiguracionTiendaCheckout,
 } from "../configuracion-tienda-checkout";
+import { GuiaAnimadaLinkUnicoPago } from "./GuiaAnimadaLinkUnicoPago";
 import {
   descargarArchivoFacturaRideSri,
   imprimirFacturaRideSri,
@@ -78,8 +80,10 @@ export function VistaLinkPagoCliente({
     () => configCheckoutInicial ?? crearConfiguracionTiendaCheckoutPorDefecto(proformaInicial.negocio)
   );
 
+  const linkUnicoActivo = esLinkUnicoPagoTarjetaActivo(configCheckout);
+  const urlLinkUnicoTarjeta = (configCheckout.linkUnicoPagoTarjeta?.url || "").trim();
   const tarjetaDisponible =
-    tarjetaHabilitada && configCheckout.tarjetaCreditoHabilitada !== false;
+    (tarjetaHabilitada || linkUnicoActivo) && configCheckout.tarjetaCreditoHabilitada !== false;
   const transferenciaDisponible = configCheckout.transferencia.habilitada !== false;
 
   const [mostrarPagoTarjeta, setMostrarPagoTarjeta] = useState<boolean>(
@@ -1032,53 +1036,204 @@ export function VistaLinkPagoCliente({
                     )}
 
                     {mostrarPagoTarjeta && (
-                      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                        {!tieneTelefonoInicial && (
-                          <input
-                            type="tel"
-                            placeholder="Tu teléfono / WhatsApp (opcional)"
-                            value={telefonoOpcionalInput}
-                            onChange={(e) => setTelefonoOpcionalInput(e.target.value)}
-                            onBlur={() => setTelefonoConfirmadoPlux(telefonoOpcionalInput.trim())}
-                            style={estiloInput}
-                          />
+                      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                        {linkUnicoActivo ? (
+                          <>
+                            <GuiaAnimadaLinkUnicoPago
+                              montoUsd={proforma.total}
+                              urlLinkUnico={urlLinkUnicoTarjeta}
+                              notaValidacion="Una vez completado el pago con tu tarjeta, adjunta (sube) tu comprobante aquí abajo. Procederemos con tu orden apenas validemos el pago."
+                            />
+
+                            {/* Carga de comprobante del pago con tarjeta vía Link Único */}
+                            <div
+                              style={{
+                                padding: "14px",
+                                borderRadius: "12px",
+                                background: "var(--cf-faf8f5, #FAF8F5)",
+                                border: "1px solid var(--cb-e7e5e4, #E7E5E4)",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: "10px",
+                              }}
+                            >
+                              <strong style={{ fontSize: "0.84rem", color: "var(--ct-1c1917, #1C1917)" }}>
+                                Adjuntar comprobante de pago con tarjeta
+                              </strong>
+                              <label
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  gap: "8px",
+                                  padding: "11px 14px",
+                                  borderRadius: "10px",
+                                  border: "1.5px dashed #0B94D3",
+                                  background: "#FFFFFF",
+                                  color: "#0369A1",
+                                  fontWeight: 700,
+                                  fontSize: "0.82rem",
+                                  cursor: subiendoComprobante ? "wait" : "pointer",
+                                }}
+                              >
+                                <input
+                                  type="file"
+                                  accept="image/*,application/pdf"
+                                  disabled={subiendoComprobante}
+                                  onChange={(e) => void handleSubirComprobante(e)}
+                                  style={{ display: "none" }}
+                                />
+                                {subiendoComprobante ? (
+                                  <>
+                                    <Loader2 size={16} />
+                                    <span>Subiendo comprobante…</span>
+                                  </>
+                                ) : comprobanteSubido ? (
+                                  <>
+                                    <CheckCircle2 size={16} color="#16A34A" />
+                                    <span>Comprobante cargado: {comprobanteSubido.nombreArchivo}</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Upload size={16} />
+                                    <span>Subir comprobante (JPG, PNG o PDF)</span>
+                                  </>
+                                )}
+                              </label>
+
+                              <input
+                                type="text"
+                                placeholder="Número de autorización o nota (opcional)"
+                                value={notaTransferencia}
+                                onChange={(e) => setNotaTransferencia(e.target.value)}
+                                style={estiloInput}
+                              />
+
+                              <button
+                                type="button"
+                                disabled={!comprobanteSubido || confirmandoTransferencia}
+                                onClick={async () => {
+                                  if (!comprobanteSubido) {
+                                    setFeedback({
+                                      tipo: "error",
+                                      texto: "Adjunta la foto o PDF de tu comprobante de pago antes de confirmar.",
+                                    });
+                                    return;
+                                  }
+                                  setConfirmandoTransferencia(true);
+                                  setFeedback(null);
+                                  try {
+                                    const res = await confirmarOrdenTransferenciaProformaAction({
+                                      tokenAprobacion: proforma.tokenAprobacion,
+                                      modalidadCobro: "TOTAL_100",
+                                      notaTransferencia:
+                                        `Pago con tarjeta vía Link Único PagoPlux${
+                                          notaTransferencia.trim() ? ` · ${notaTransferencia.trim()}` : ""
+                                        }`,
+                                      comprobanteTransferencia: comprobanteSubido,
+                                    });
+                                    if (!res.ok) {
+                                      setFeedback({ tipo: "error", texto: res.error });
+                                    } else {
+                                      setProforma((prev) => ({
+                                        ...prev,
+                                        estado: "ORDEN_CONFIRMADA",
+                                      }));
+                                      setFeedback({
+                                        tipo: "ok",
+                                        texto:
+                                          "¡Comprobante recibido! Validaremos tu pago con tarjeta y procederemos con tu orden de inmediato.",
+                                      });
+                                    }
+                                  } catch {
+                                    setFeedback({
+                                      tipo: "error",
+                                      texto: "No se pudo registrar tu comprobante. Intenta nuevamente.",
+                                    });
+                                  } finally {
+                                    setConfirmandoTransferencia(false);
+                                  }
+                                }}
+                                title="Enviar comprobante de pago con tarjeta para validación"
+                                aria-label="Confirmar Pago"
+                                style={{
+                                  width: "100%",
+                                  padding: "13px 16px",
+                                  borderRadius: "12px",
+                                  border: "none",
+                                  background: comprobanteSubido ? "#2D4734" : "var(--cf-a8a29e, #A8A29E)",
+                                  color: "#FFFFFF",
+                                  fontWeight: 700,
+                                  fontSize: "0.92rem",
+                                  cursor:
+                                    !comprobanteSubido || confirmandoTransferencia
+                                      ? "not-allowed"
+                                      : "pointer",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  gap: "8px",
+                                }}
+                              >
+                                {confirmandoTransferencia ? (
+                                  <Loader2 size={17} />
+                                ) : (
+                                  <CheckCircle2 size={17} />
+                                )}
+                                <span>Enviar Comprobante</span>
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            {!tieneTelefonoInicial && (
+                              <input
+                                type="tel"
+                                placeholder="Tu teléfono / WhatsApp (opcional)"
+                                value={telefonoOpcionalInput}
+                                onChange={(e) => setTelefonoOpcionalInput(e.target.value)}
+                                onBlur={() => setTelefonoConfirmadoPlux(telefonoOpcionalInput.trim())}
+                                style={estiloInput}
+                              />
+                            )}
+
+                            <input
+                              type="email"
+                              placeholder="Correo electrónico (opcional, para recibo)"
+                              value={emailOpcionalInput}
+                              onChange={(e) => setEmailOpcionalInput(e.target.value)}
+                              onBlur={() => setEmailConfirmadoPlux(emailOpcionalInput.trim())}
+                              style={estiloInput}
+                            />
+
+                            <BotonPagoPlux
+                              negocio={proforma.negocio}
+                              proformaId={proforma.id}
+                              tokenAprobacion={proforma.tokenAprobacion}
+                              modalidadCobro="TOTAL_100"
+                              pagador={pagadorPlux}
+                              ambiente={ambientePlux}
+                              autoIniciar={true}
+                              omitirFacturaAutomatica={true}
+                              etiqueta={`Pagar $${proforma.total.toFixed(2)} con Tarjeta`}
+                              alPagoAprobado={handlePagoPluxAprobado}
+                            />
+
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                gap: "6px",
+                                fontSize: "0.75rem",
+                                color: "var(--ct-78716c, #78716C)",
+                              }}
+                            >
+                              <ShieldCheck size={14} color="#2D4734" />
+                              <span>Pago encriptado procesado por PLUX · Visa, Mastercard, Diners</span>
+                            </div>
+                          </>
                         )}
-
-                        <input
-                          type="email"
-                          placeholder="Correo electrónico (opcional, para recibo)"
-                          value={emailOpcionalInput}
-                          onChange={(e) => setEmailOpcionalInput(e.target.value)}
-                          onBlur={() => setEmailConfirmadoPlux(emailOpcionalInput.trim())}
-                          style={estiloInput}
-                        />
-
-                        <BotonPagoPlux
-                          negocio={proforma.negocio}
-                          proformaId={proforma.id}
-                          tokenAprobacion={proforma.tokenAprobacion}
-                          modalidadCobro="TOTAL_100"
-                          pagador={pagadorPlux}
-                          ambiente={ambientePlux}
-                          autoIniciar={true}
-                          omitirFacturaAutomatica={true}
-                          etiqueta={`Pagar $${proforma.total.toFixed(2)} con Tarjeta`}
-                          alPagoAprobado={handlePagoPluxAprobado}
-                        />
-
-                        <div
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            gap: "6px",
-                            fontSize: "0.75rem",
-                            color: "var(--ct-78716c, #78716C)",
-                          }}
-                        >
-                          <ShieldCheck size={14} color="#2D4734" />
-                          <span>Pago encriptado procesado por PLUX · Visa, Mastercard, Diners</span>
-                        </div>
                       </div>
                     )}
                   </div>

@@ -33,6 +33,16 @@ export interface ComprobanteTransferenciaSubido {
   referenciaOpcional?: string;
 }
 
+export const URL_LINK_UNICO_PAGO_PLUX_TINKAY_DEFECTO =
+  "https://app.pagoplux.com/paybox/qr-mod/MTAxODY%3D/UGFnbyBUaW5rYXkgRmxvcmlzdGVy7WEg";
+
+export interface ConfiguracionLinkUnicoPagoTarjeta {
+  /** Si es true, reemplaza el botón integrado de tarjeta por el Link Único de Pago editable (alternativa temporal o permanente) */
+  habilitado: boolean;
+  /** URL del link único de pago con monto editable por el cliente (ej. PagoPlux QR-Mod) */
+  url: string;
+}
+
 export interface ConfiguracionTiendaCheckout {
   negocio: string;
   /** Número oficial de WhatsApp de la tienda (ej. "+593 99 292 2343") */
@@ -41,6 +51,8 @@ export interface ConfiguracionTiendaCheckout {
   montoMaximoPagoSinDatosUsd: number;
   /** Interruptor maestro de procesamiento con tarjeta de crédito / débito (PLUX / Payphone) */
   tarjetaCreditoHabilitada: boolean;
+  /** Alternativa de pago con tarjeta mediante link único editable (ej. PagoPlux QR-Mod) con guía visual y comprobante */
+  linkUnicoPagoTarjeta?: ConfiguracionLinkUnicoPagoTarjeta;
   /** Datos bancarios, titular y código QR DeUna configurados para el negocio */
   transferencia: DatosTransferenciaTienda;
   /** Catálogo de frases configuradas para cintas dedicatorias y de condolencias */
@@ -79,6 +91,10 @@ export function crearConfiguracionTiendaCheckoutPorDefecto(
       whatsappTienda: "+593 99 292 2343",
       montoMaximoPagoSinDatosUsd: 0,
       tarjetaCreditoHabilitada: true,
+      linkUnicoPagoTarjeta: {
+        habilitado: false,
+        url: URL_LINK_UNICO_PAGO_PLUX_TINKAY_DEFECTO,
+      },
       transferencia: {
         habilitada: true,
         nombreTitular: "Kleber Toapanta",
@@ -113,6 +129,10 @@ export function crearConfiguracionTiendaCheckoutPorDefecto(
     whatsappTienda: "+593 99 292 2343",
     montoMaximoPagoSinDatosUsd: 0,
     tarjetaCreditoHabilitada: true,
+    linkUnicoPagoTarjeta: {
+      habilitado: false,
+      url: "",
+    },
     transferencia: {
       habilitada: true,
       nombreTitular: neg.includes("margarita")
@@ -249,11 +269,35 @@ export function normalizarConfiguracionTiendaCheckout(
       ? raw.tarjetaHabilitada
       : base.tarjetaCreditoHabilitada;
 
+  const linkUnicoRaw =
+    raw.linkUnicoPagoTarjeta && typeof raw.linkUnicoPagoTarjeta === "object"
+      ? (raw.linkUnicoPagoTarjeta as Record<string, unknown>)
+      : raw.link_unico_pago_tarjeta && typeof raw.link_unico_pago_tarjeta === "object"
+      ? (raw.link_unico_pago_tarjeta as Record<string, unknown>)
+      : null;
+
+  const linkUnicoBase = base.linkUnicoPagoTarjeta ?? {
+    habilitado: false,
+    url: "",
+  };
+  const linkUnicoUrlRaw =
+    linkUnicoRaw && typeof linkUnicoRaw.url === "string"
+      ? linkUnicoRaw.url.trim()
+      : linkUnicoBase.url;
+  const linkUnicoHabilitadoRaw =
+    linkUnicoRaw && typeof linkUnicoRaw.habilitado === "boolean"
+      ? linkUnicoRaw.habilitado
+      : linkUnicoBase.habilitado;
+
   return {
     negocio: base.negocio,
     whatsappTienda: whatsappRaw,
     montoMaximoPagoSinDatosUsd,
     tarjetaCreditoHabilitada: tarjetaHabilitadaRaw,
+    linkUnicoPagoTarjeta: {
+      habilitado: linkUnicoHabilitadoRaw,
+      url: linkUnicoUrlRaw || linkUnicoBase.url,
+    },
     transferencia: {
       habilitada: habilitadaRaw,
       nombreTitular: nombreTitularRaw,
@@ -279,6 +323,70 @@ export function normalizarConfiguracionTiendaCheckout(
     actualizadoEn:
       typeof raw.actualizadoEn === "string" ? raw.actualizadoEn : base.actualizadoEn,
   };
+}
+
+export function esLinkUnicoPagoTarjetaActivo(
+  config?: ConfiguracionTiendaCheckout | null
+): boolean {
+  if (!config || config.tarjetaCreditoHabilitada === false) return false;
+  const lu = config.linkUnicoPagoTarjeta;
+  return Boolean(lu?.habilitado && /^https?:\/\//i.test(String(lu.url || "").trim()));
+}
+
+export function construirUrlGuiaLinkUnicoPago(
+  dominioWeb: string,
+  montoUsd?: number | null
+): string {
+  const base = String(dominioWeb || "https://www.tinkay.net").replace(/\/+$/, "");
+  const n = Number(montoUsd);
+  const qs = Number.isFinite(n) && n > 0 ? `?monto=${encodeURIComponent(n.toFixed(2))}` : "";
+  return `${base}/api/pago-link-unico/guia${qs}`;
+}
+
+export function construirMensajeLinkUnicoPagoChat(opciones: {
+  urlLinkUnico: string;
+  montoTotal?: number | null;
+  concepto?: string | null;
+  codigo?: string | null;
+  notaAdicional?: string | null;
+}): string {
+  const monto = Number(opciones.montoTotal);
+  const tieneMonto = Number.isFinite(monto) && monto > 0;
+  const montoTxt = tieneMonto ? `$${monto.toFixed(2)}` : null;
+  const conceptoLimpio = String(opciones.concepto || "").trim();
+  const codigoLimpio = String(opciones.codigo || "").trim();
+  const notaLimpia = String(opciones.notaAdicional || "").trim();
+
+  const lineas: string[] = [
+    "💳 *Pago con Tarjeta de Crédito / Débito (Link Seguro PagoPlux)*",
+  ];
+
+  if (montoTxt) {
+    lineas.push(
+      `• *Valor a pagar:* *${montoTxt} USD*${conceptoLimpio ? ` (${conceptoLimpio})` : ""}${codigoLimpio ? ` · Ref. ${codigoLimpio}` : ""}`
+    );
+  } else if (conceptoLimpio) {
+    lineas.push(`• *Pedido:* ${conceptoLimpio}`);
+  }
+
+  lineas.push(
+    "",
+    "🔗 *Enlace de pago con tarjeta:*",
+    opciones.urlLinkUnico.trim(),
+    "",
+    "📝 *¿Cómo realizar el pago?*",
+    montoTxt
+      ? `1️⃣ Abre el enlace e ingresa *${montoTxt}* en el campo *"Valor con impuestos"* (deja *"Valor sin impuestos"* en $0.00).`
+      : `1️⃣ Abre el enlace e ingresa el valor total a pagar en el campo *"Valor con impuestos"* (deja *"Valor sin impuestos"* en $0.00).`,
+    "2️⃣ Pulsa *Aceptar* y completa los datos de tu tarjeta.",
+    "3️⃣ *Adjunta (envía) el comprobante de pago* por este chat. Procederemos con tu orden una vez validemos el pago. 🌿"
+  );
+
+  if (notaLimpia) {
+    lineas.push("", `ℹ️ ${notaLimpia}`);
+  }
+
+  return lineas.join("\n");
 }
 
 export interface OpcionesMensajeDatosPagoChat {

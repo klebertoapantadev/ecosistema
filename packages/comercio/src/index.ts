@@ -109,6 +109,7 @@ export * from "./componentes/ModalSelectorCatalogoChat";
 export * from "./componentes/ModalFichaClienteOmnicanal";
 export * from "./componentes/ModalLinkPagoChat";
 export * from "./componentes/VistaLinkPagoCliente";
+export * from "./componentes/GuiaAnimadaLinkUnicoPago";
 export * from "./componentes/GestorPushChatsOmnicanal";
 export * from "./marketing-meta";
 export * from "./acciones-marketing-meta";

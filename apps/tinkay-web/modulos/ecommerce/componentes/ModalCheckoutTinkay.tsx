@@ -5,11 +5,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   BotonPagoPlux,
+  GuiaAnimadaLinkUnicoPago,
   SelectorUbicacionEntrega,
   actualizarDatosEntregaPostPagoAction,
   construirUrlWhatsappTienda,
   descargarArchivoFacturaRideSri,
   dispararEventoPixelNavegador,
+  esLinkUnicoPagoTarjetaActivo,
   imprimirFacturaRideSri,
   leerAtribucionNavegador,
   obtenerConfiguracionTiendaCheckoutAction,
@@ -453,8 +455,11 @@ export function ModalCheckoutTinkay() {
     }
   };
 
+  const linkUnicoTarjetaActivo = esLinkUnicoPagoTarjetaActivo(configCheckoutLocal);
+  const urlLinkUnicoTarjeta = (configCheckoutLocal.linkUnicoPagoTarjeta?.url || '').trim();
   const tarjetaHabilitada =
-    pasarelaPluxActiva && configCheckoutLocal.tarjetaCreditoHabilitada !== false;
+    (pasarelaPluxActiva || linkUnicoTarjetaActivo) &&
+    configCheckoutLocal.tarjetaCreditoHabilitada !== false;
 
   useEffect(() => {
     setConfigCheckoutLocal(configTiendaCheckout);
@@ -794,6 +799,7 @@ export function ModalCheckoutTinkay() {
       verificandoEstadoCuenta ||
       pasoWizard !== 4 ||
       metodoPago !== 'plux' ||
+      linkUnicoTarjetaActivo ||
       !tarjetaHabilitada ||
       ordenPluxPreparada ||
       preparandoOrdenPlux ||
@@ -811,6 +817,7 @@ export function ModalCheckoutTinkay() {
     verificandoEstadoCuenta,
     pasoWizard,
     metodoPago,
+    linkUnicoTarjetaActivo,
     tarjetaHabilitada,
     ordenPluxPreparada,
     preparandoOrdenPlux,
@@ -842,7 +849,7 @@ export function ModalCheckoutTinkay() {
         : `${entregaUnificada.zonaDetectadaNombre || entregaUnificada.ciudad || 'Domicilio'} — ${entregaUnificada.fechaEntrega} (${entregaUnificada.franjaHoraria})`
       : 'Multidestino individual';
 
-  const construirPayloadPedido = (metodo: 'plux' | 'transferencia') => {
+  const construirPayloadPedido = (metodo: 'plux' | 'transferencia' | 'tarjeta_link_unico') => {
     const nombreEfectivo = datosFactura.nombreCompleto.trim();
     const idEfectiva = '';
     const correoCandidato = datosFactura.correo.trim();
@@ -860,7 +867,8 @@ export function ModalCheckoutTinkay() {
         correo: correoEfectivo,
         telefono: telEfectivo,
       },
-      comprobanteTransferencia: metodo === 'transferencia' ? comprobanteSubido : null,
+      comprobanteTransferencia:
+        metodo === 'transferencia' || metodo === 'tarjeta_link_unico' ? comprobanteSubido : null,
       modalidadEntrega,
       entregaUnificada:
         modalidadEntrega === 'unificada'
@@ -1179,7 +1187,9 @@ export function ModalCheckoutTinkay() {
     e.preventDefault();
     setErrorPago(null);
 
-    if (metodoPago === 'plux') {
+    const esPagoLinkUnicoConComprobante = metodoPago === 'plux' && linkUnicoTarjetaActivo;
+
+    if (metodoPago === 'plux' && !linkUnicoTarjetaActivo) {
       await handlePrepararOrdenPlux();
       return;
     }
@@ -1191,7 +1201,9 @@ export function ModalCheckoutTinkay() {
     }
 
     setPaso('procesando');
-    const resultado = await registrarPedidoTiendaAction(construirPayloadPedido('transferencia'));
+    const resultado = await registrarPedidoTiendaAction(
+      construirPayloadPedido(esPagoLinkUnicoConComprobante ? 'tarjeta_link_unico' : 'transferencia')
+    );
 
     if (!resultado.ok) {
       setErrorPago(resultado.error);
@@ -1262,7 +1274,9 @@ export function ModalCheckoutTinkay() {
           : undefined,
       esTransferencia: true,
       estadoEtiqueta: 'En verificación',
-      metodoPagoEtiqueta: 'Transferencia / QR DeUna',
+      metodoPagoEtiqueta: esPagoLinkUnicoConComprobante
+        ? 'Tarjeta (Link PagoPlux · por validar)'
+        : 'Transferencia / QR DeUna',
       nombreCliente: datosFactura.nombreCompleto?.trim() || 'Cliente',
       whatsappCliente: telefonoNormalizado || datosFactura.telefono || '',
       correoCliente: datosFactura.correo?.trim() || undefined,
@@ -3808,6 +3822,97 @@ export function ModalCheckoutTinkay() {
                     <label className="titulo-seccion-form" style={{ marginBottom: 0 }}>
                       Pago con Tarjeta (PagoPlux)
                     </label>
+
+                    {linkUnicoTarjetaActivo ? (
+                      <>
+                        <GuiaAnimadaLinkUnicoPago
+                          montoUsd={totalPagar}
+                          urlLinkUnico={urlLinkUnicoTarjeta}
+                          notaValidacion="Al completar el pago con tu tarjeta, adjunta (sube) tu comprobante aquí abajo. Procederemos con tu orden una vez validemos el pago."
+                        />
+
+                        {/* Adjuntar comprobante de pago con tarjeta */}
+                        <div
+                          style={{
+                            border: comprobanteSubido ? '1.5px solid #10B981' : '1.5px dashed #0B94D3',
+                            background: comprobanteSubido ? '#ECFDF5' : '#FFFFFF',
+                            borderRadius: '11px',
+                            padding: '12px',
+                          }}
+                        >
+                          <div
+                            style={{
+                              fontSize: '0.8rem',
+                              fontWeight: 700,
+                              color: '#0F172A',
+                              marginBottom: '6px',
+                            }}
+                          >
+                            Adjuntar Comprobante de Pago con Tarjeta (Imagen o PDF) *
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                            <label
+                              title="Seleccionar imagen o PDF del comprobante de pago con tarjeta"
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                padding: '8px 14px',
+                                borderRadius: '8px',
+                                background: '#2D4734',
+                                color: '#FFFFFF',
+                                fontSize: '0.79rem',
+                                fontWeight: 700,
+                                cursor: subiendoComprobante ? 'wait' : 'pointer',
+                              }}
+                            >
+                              {subiendoComprobante ? <Loader2 size={15} /> : <Upload size={15} />}
+                              <span>
+                                {subiendoComprobante
+                                  ? 'Subiendo...'
+                                  : comprobanteSubido
+                                  ? 'Cambiar Archivo'
+                                  : 'Subir Comprobante'}
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/*,application/pdf"
+                                disabled={subiendoComprobante}
+                                onChange={handleSubirArchivoComprobante}
+                                style={{ display: 'none' }}
+                              />
+                            </label>
+
+                            {comprobanteSubido && (
+                              <span
+                                style={{
+                                  fontSize: '0.76rem',
+                                  fontWeight: 700,
+                                  color: '#065F46',
+                                }}
+                              >
+                                ✓ {comprobanteSubido.nombreArchivo}
+                              </span>
+                            )}
+                          </div>
+
+                          {comprobanteSubido?.mimeType.startsWith('image/') && (
+                            <img
+                              src={comprobanteSubido.url}
+                              alt="Vista previa del comprobante de tarjeta"
+                              style={{
+                                marginTop: '8px',
+                                maxHeight: '110px',
+                                borderRadius: '8px',
+                                border: '1px solid #A7F3D0',
+                              }}
+                            />
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <>
                     <p
                       style={{
                         margin: 0,
@@ -4150,6 +4255,8 @@ export function ModalCheckoutTinkay() {
                         </button>
                       </div>
                     )}
+                      </>
+                    )}
                   </div>
                 ) : (
                   <div
@@ -4453,7 +4560,7 @@ export function ModalCheckoutTinkay() {
                     </div>
                   )}
 
-                  {metodoPago === 'transferencia' && (
+                  {(metodoPago === 'transferencia' || (metodoPago === 'plux' && linkUnicoTarjetaActivo)) && (
                     <button
                       type="submit"
                       disabled={subiendoComprobante}

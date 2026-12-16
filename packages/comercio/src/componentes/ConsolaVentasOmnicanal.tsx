@@ -3273,7 +3273,8 @@ export function ConsolaVentasOmnicanal({
 
   const handleEnviarLinkPagoDesdeModal = async (
     textoMensaje: string,
-    datosActualizados?: DatosVentaConversacion
+    datosActualizados?: DatosVentaConversacion,
+    imagenUrl?: string | null
   ) => {
     if (!conversacionActiva || enviandoMensaje) return;
     setEnviandoMensaje(true);
@@ -3283,6 +3284,7 @@ export function ConsolaVentasOmnicanal({
       conversacionId: conversacionActiva.id,
       contenido: textoMensaje,
       esNotaInterna: false,
+      ...(imagenUrl ? { imagenUrl } : {}),
     });
     setEnviandoMensaje(false);
 

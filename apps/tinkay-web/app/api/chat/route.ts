@@ -5,15 +5,18 @@ import {
   construirBloqueAtribucionParaAria,
   construirReglasHorariosYBotonesParaAria,
   construirRespuestaEnvioClienteSinKm,
+  construirUrlGuiaLinkUnicoPago,
   cotizarEnvioDesdeEntradaAction,
   detectarPreguntaSiEsBotOIA,
   detectarSolicitudHorarioEspecifico,
+  esLinkUnicoPagoTarjetaActivo,
   RESPUESTA_CONSULTA_BOT_O_IA,
   evaluarAlertaDistanciaEntregaKm,
   extraerCoordenadasDeTextoOUrl,
   extraerPrimeraUrlDeTexto,
   listarEntregaInmediataAction,
   obtenerConfiguracionLogisticaAction,
+  obtenerConfiguracionTiendaCheckoutAction,
   registrarInteraccionChatWebAction,
   sincronizarHiloPublicoChatWebAction,
   UMBRAL_ALERTA_DISTANCIA_HUMANA_KM,
@@ -334,10 +337,15 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  const cfgCheckoutWeb = await obtenerConfiguracionTiendaCheckoutAction(NEGOCIO).catch(() => null);
+  const bloqueLinkUnicoWeb = esLinkUnicoPagoTarjetaActivo(cfgCheckoutWeb)
+    ? `\n[PAGO CON TARJETA — LINK ÚNICO PAGOPLUX ACTIVO: Si el cliente elige o pregunta cómo pagar con tarjeta de crédito/débito, presenta el siguiente enlace único de producción (monto editable): ${cfgCheckoutWeb!.linkUnicoPagoTarjeta!.url.trim()} junto con la guía visual ![Guía pago con tarjeta](${construirUrlGuiaLinkUnicoPago("https://www.tinkay.net")}). Indícale claramente el valor a pagar, que debe ingresar ese monto en el campo "Valor con impuestos" (dejando "Valor sin impuestos" en $0.00), pulsar Aceptar y adjuntar/enviar su comprobante de pago para validar y proceder con su orden.]`
+    : "";
+
   const promptParaAria = construirPromptAcotadoParaAria({
     textoCliente: textoLimpio,
     bloqueEnvio: bloqueEnvioAria,
-    bloqueHorarios: construirReglasHorariosYBotonesParaAria(new Date(), "web"),
+    bloqueHorarios: `${construirReglasHorariosYBotonesParaAria(new Date(), "web")}${bloqueLinkUnicoWeb}`,
     bloqueEntregaInmediata,
     guiaEnlaces: guiaEnlacesTienda,
     bloqueAtribucion,

@@ -5055,14 +5055,51 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             }
           } else if (seleccionPago === "TARJETA") {
             const totalAct = calcularTotalDatosVenta(datosVentaActualesWa);
+            const dominioPago =
+              negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda;
+            const conceptoPago =
+              datosVentaActualesWa.producto ||
+              productoYaIdentificadoWa ||
+              "Pedido Floral Tinkay";
+
+            // Verificar si el negocio tiene activo el Link Único de Pago editable (alternativa al botón integrado)
+            try {
+              const {
+                construirMensajeLinkUnicoPagoChat,
+                construirUrlGuiaLinkUnicoPago,
+                esLinkUnicoPagoTarjetaActivo,
+              } = await import("./configuracion-tienda-checkout");
+              const { obtenerConfiguracionTiendaCheckoutAction } = await import(
+                "./acciones-tienda-checkout"
+              );
+              const cfgCheckoutTarj = await obtenerConfiguracionTiendaCheckoutAction(negocio).catch(
+                () => null
+              );
+              if (esLinkUnicoPagoTarjetaActivo(cfgCheckoutTarj)) {
+                const urlLinkUnico = String(cfgCheckoutTarj!.linkUnicoPagoTarjeta!.url).trim();
+                const msgLinkUnico = construirMensajeLinkUnicoPagoChat({
+                  urlLinkUnico,
+                  montoTotal: totalAct > 0 ? totalAct : null,
+                  concepto: conceptoPago,
+                });
+                const imgGuiaUrl = construirUrlGuiaLinkUnicoPago(
+                  dominioPago,
+                  totalAct > 0 ? totalAct : null
+                );
+                const enviadoUnico = await despacharRespuestaRapidaSistemaWa(
+                  msgLinkUnico,
+                  imgGuiaUrl
+                );
+                if (enviadoUnico) {
+                  return { ok: true, status: 200, accion: "RESPUESTA_RAPIDA_LINK_UNICO_TARJETA" };
+                }
+              }
+            } catch {
+              // Continuar con flujo estándar si falla consulta auxiliar
+            }
+
             if (totalAct > 0) {
               try {
-                const dominioPago =
-                  negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda;
-                const conceptoPago =
-                  datosVentaActualesWa.producto ||
-                  productoYaIdentificadoWa ||
-                  "Pedido Floral Tinkay";
                 const direccionEntregaPago =
                   [
                     datosVentaActualesWa.sector,

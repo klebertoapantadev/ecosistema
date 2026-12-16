@@ -3,14 +3,18 @@ import {
   construirMensajeComoPagarConBotonesChat,
   construirMensajeConfianzaChat,
   construirMensajeDatosPagoChat,
+  construirMensajeLinkUnicoPagoChat,
   construirMensajeTarjetaCondolenciasChat,
   construirMensajeTarjetaDedicatoriaChat,
   construirMensajeTarjetaVirtualChat,
+  construirUrlGuiaLinkUnicoPago,
   construirUrlWhatsappTienda,
   crearConfiguracionTiendaCheckoutPorDefecto,
   detectarSolicitudPagoTarjetaEnMensaje,
+  esLinkUnicoPagoTarjetaActivo,
   normalizarConfiguracionTiendaCheckout,
   parsearComandoChatPago,
+  URL_LINK_UNICO_PAGO_PLUX_TINKAY_DEFECTO,
 } from "./configuracion-tienda-checkout";
 
 describe("configuracion-tienda-checkout", () => {
@@ -114,6 +118,46 @@ describe("configuracion-tienda-checkout", () => {
     const msgSinTarjeta = construirMensajeDatosPagoChat(cfgSinTarjeta);
     expect(msgSinTarjeta).not.toContain('*"TARJETA"*');
     expect(msgSinTarjeta).toContain("código QR");
+  });
+
+  it("normaliza linkUnicoPagoTarjeta editable, construye URL de guía y mensaje con instrucciones claras", () => {
+    const def = crearConfiguracionTiendaCheckoutPorDefecto("tinkay");
+    expect(def.linkUnicoPagoTarjeta?.habilitado).toBe(false);
+    expect(def.linkUnicoPagoTarjeta?.url).toBe(URL_LINK_UNICO_PAGO_PLUX_TINKAY_DEFECTO);
+    expect(esLinkUnicoPagoTarjetaActivo(def)).toBe(false);
+
+    const activo = normalizarConfiguracionTiendaCheckout("tinkay", {
+      tarjetaCreditoHabilitada: true,
+      linkUnicoPagoTarjeta: {
+        habilitado: true,
+        url: URL_LINK_UNICO_PAGO_PLUX_TINKAY_DEFECTO,
+      },
+    });
+    expect(esLinkUnicoPagoTarjetaActivo(activo)).toBe(true);
+
+    const maestroApagado = normalizarConfiguracionTiendaCheckout("tinkay", {
+      tarjetaCreditoHabilitada: false,
+      linkUnicoPagoTarjeta: {
+        habilitado: true,
+        url: URL_LINK_UNICO_PAGO_PLUX_TINKAY_DEFECTO,
+      },
+    });
+    expect(esLinkUnicoPagoTarjetaActivo(maestroApagado)).toBe(false);
+
+    expect(construirUrlGuiaLinkUnicoPago("https://www.tinkay.net", 72.25)).toBe(
+      "https://www.tinkay.net/api/pago-link-unico/guia?monto=72.25"
+    );
+
+    const msg = construirMensajeLinkUnicoPagoChat({
+      urlLinkUnico: URL_LINK_UNICO_PAGO_PLUX_TINKAY_DEFECTO,
+      montoTotal: 45,
+      concepto: "Abanico/Canasta XL",
+    });
+    expect(msg).toContain("*$45.00 USD*");
+    expect(msg).toContain("Valor con impuestos");
+    expect(msg).toContain(URL_LINK_UNICO_PAGO_PLUX_TINKAY_DEFECTO);
+    expect(msg).toContain("comprobante de pago");
+    expect(msg).toContain("validemos el pago");
   });
 
   it("parsea comandos /LinkPago (con monto opcional) y /DatosPago", () => {
