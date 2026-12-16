@@ -38,7 +38,7 @@ const MENSAJES_INICIALES: MensajeChat[] = [
     id: 'msg-init-1',
     remitente: 'aria',
     texto:
-      '¡Hola! Soy Mía 🌿, sommelier floral de Tinkay. ¿Para qué ocasión o evento especial buscamos flores hoy? Si prefieres hablar directo por WhatsApp, toca el ícono verde de WhatsApp abajo a la izquierda.',
+      '¡Hola! Soy Carolina 🌿, asesora floral de Tinkay. ¿Para qué ocasión o evento especial buscamos flores hoy? Si prefieres hablar directo por WhatsApp, toca el ícono verde de WhatsApp abajo a la izquierda.',
     timestamp: 'Ahora',
   },
 ];
@@ -800,7 +800,7 @@ export function ChatAriaFlotante() {
       varianteSku: productoSeleccionadoModal?.variantes?.[0]?.sku || undefined,
     });
     const saludoContextual = obtenerSaludoInicialChatPorIntencion(attr.intencionDetectada, {
-      nombreAgente: 'Mía',
+      nombreAgente: 'Carolina',
       nombreNegocio: 'Tinkay',
       productoNombre: attr.productoVistoNombre,
     });
@@ -1065,7 +1065,7 @@ export function ChatAriaFlotante() {
           resultado.estado === 'ok' ? resultado.conversacionOmnicanalId ?? null : null,
         fase: 'RESPUESTA_ARIA',
         contenido: nuevoMensajeAria.texto,
-        autorNombre: 'Mía (ARIA IA)',
+        autorNombre: 'Carolina — Asesora Floral',
         creadoEn: new Date().toISOString(),
       });
     }
@@ -1242,8 +1242,8 @@ export function ChatAriaFlotante() {
           className={`btn-flotante-chat-tinkay ${arrastrandoFlotante ? 'arrastrando' : ''}`}
           role="button"
           tabIndex={0}
-          aria-label="Abrir chat con Mía — Asesora Floral (arrastra para mover)"
-          title="Hablar con Mía (arrastra para mover)"
+          aria-label="Abrir chat con Carolina — Asesora Floral (arrastra para mover)"
+          title="Hablar con Carolina (arrastra para mover)"
           onPointerDown={iniciarArrastreFlotante}
           onPointerMove={moverArrastreFlotante}
           onPointerUp={finalizarArrastreFlotante}
@@ -1283,12 +1283,12 @@ export function ChatAriaFlotante() {
             <X size={11} strokeWidth={2.6} />
           </button>
           <div className="icono-avatar-chat" style={{ position: 'relative' }}>
-            <span role="img" aria-label="Mía Asesora Floral">
+            <span role="img" aria-label="Carolina Asesora Floral">
               🌹
             </span>
             {tieneAlertaPagoMia && (
               <span
-                aria-label="Mía tiene un mensaje de ayuda para tu pago"
+                aria-label="Carolina tiene un mensaje de ayuda para tu pago"
                 style={{
                   position: 'absolute',
                   top: '-3px',
@@ -1308,7 +1308,7 @@ export function ChatAriaFlotante() {
 
       {/* Ventana de Chat de ARIA */}
       {abierto && (
-        <div className="ventana-chat-flotante" role="dialog" aria-label="Chat con Mía">
+        <div className="ventana-chat-flotante" role="dialog" aria-label="Chat con Carolina">
           {/* Cabecera del Chat */}
           <div className="cabecera-chat-aria">
             <div className="info-agente-cabecera">
@@ -1320,7 +1320,7 @@ export function ChatAriaFlotante() {
                 <strong>
                   {asesoraHumanaActiva
                     ? `${asesoraHumanaActiva} | Tinkay en Vivo`
-                    : 'Mía | Tinkay Floristería'}
+                    : 'Carolina | Tinkay Floristería'}
                 </strong>
                 <span>
                   {asesoraHumanaActiva
@@ -1708,8 +1708,8 @@ export function ChatAriaFlotante() {
                         disabled={escribiendo}
                         onClick={() => void handleEnviar(m.reintentarTexto, true)}
                         className="btn-responsive-accion"
-                        title="Reintentar envío a Mía"
-                        aria-label="Reintentar envío a Mía"
+                        title="Reintentar envío a Carolina"
+                        aria-label="Reintentar envío a Carolina"
                         style={{
                           display: 'inline-flex',
                           alignItems: 'center',
@@ -2112,7 +2112,7 @@ export function ChatAriaFlotante() {
             </button>
             <input
               type="text"
-              placeholder="Pregúntale a Mía o escribe aquí..."
+              placeholder="Pregúntale a Carolina o escribe aquí..."
               value={inputTexto}
               onChange={(e) => setInputTexto(e.target.value)}
               className="input-texto-chat"

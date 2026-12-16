@@ -20,6 +20,7 @@ import {
   construirReglasHorariosYBotonesParaAria,
   construirRespuestaEnvioClienteSinKm,
   construirRespuestaIncluirTarjetaChat,
+  construirRespuestaServicioDomicilioChat,
   construirResumenEstadoChatParaReanudacion,
   construirSaludoInicialSinIntencionEcuador,
   detectarContenidoSpamONoRelacionadoChat,
@@ -28,6 +29,7 @@ import {
   detectarPreguntaComoPagar,
   detectarPreguntaIncluirTarjeta,
   detectarPreguntaRepetidaCliente,
+  detectarPreguntaServicioDomicilio,
   detectarPreguntaSiEsBotOIA,
   RESPUESTA_CONSULTA_BOT_O_IA,
   detectarSeleccionMetodoPagoBoton,
@@ -1313,6 +1315,9 @@ export async function obtenerTableroOmnicanalAction(
             botonUrl: r.rrp_detalle_respuesta?.boton_url
               ? String(r.rrp_detalle_respuesta.boton_url)
               : null,
+            imagenUrl: r.rrp_detalle_respuesta?.imagen_url
+              ? String(r.rrp_detalle_respuesta.imagen_url)
+              : null,
             clicsConteo: 0,
           }))
         : almacen.respuestasRapidas;
@@ -1634,7 +1639,7 @@ export async function obtenerMensajesConversacionAction(
           msgs.push({
             id: `cmm-out-${encontrado.id}`,
             origen: "BOT_ARIA",
-            autorNombre: `Mía · Respuesta en ${etiquetaRed}`,
+            autorNombre: `Carolina · Respuesta en ${etiquetaRed}`,
             contenido: encontrado.respuestaPublica.trim(),
             tipoContenido: "TEXTO",
             estadoEntrega: encontrado.estado === "RESPONDIDO" ? "ENVIADO" : "FALLIDO",
@@ -2423,6 +2428,7 @@ export async function guardarRespuestaRapidaOmnicanalAction(entrada: {
   contenido: string;
   botonTexto?: string | null;
   botonUrl?: string | null;
+  imagenUrl?: string | null;
 }): Promise<{ ok: true; respuesta: RespuestaRapidaOmnicanal } | { ok: false; error: string }> {
   const neg = normalizarNegocioComercio(entrada.negocio);
   const { crearClienteServidor } = await import("@eco/supabase/servidor");
@@ -2438,6 +2444,7 @@ export async function guardarRespuestaRapidaOmnicanalAction(entrada: {
     p_id: entrada.id && /^[0-9a-f-]{36}$/i.test(entrada.id) ? entrada.id : null,
     p_boton_texto: entrada.botonTexto?.trim() || null,
     p_boton_url: entrada.botonUrl?.trim() || null,
+    p_imagen_url: entrada.imagenUrl?.trim() || null,
   });
 
   if (error && esFuncionRpcPendienteMigracion(error.message)) {
@@ -2473,6 +2480,7 @@ export async function guardarRespuestaRapidaOmnicanalAction(entrada: {
     usoConteo: 0,
     botonTexto: entrada.botonTexto?.trim() || null,
     botonUrl: entrada.botonUrl?.trim() || null,
+    imagenUrl: entrada.imagenUrl?.trim() || null,
     clicsConteo: 0,
   };
   const idx = almacen.respuestasRapidas.findIndex(
@@ -4117,7 +4125,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           fase: "RESPUESTA_ARIA",
           contenido: textoRespuesta,
           ...(imagenUrlResp ? { imagenUrl: imagenUrlResp } : {}),
-          autorNombre: String(resSys.autorNombre || "Mía · ARIA"),
+          autorNombre: String(resSys.autorNombre || "Carolina · ARIA"),
           remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
           remitenteTelefono: tel || null,
           estadoAtencion: (resSys.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
@@ -4360,7 +4368,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                   canal: "whatsapp",
                   fase: "RESPUESTA_ARIA",
                   contenido: RESPUESTA_CONSULTA_BOT_O_IA,
-                  autorNombre: String(resBotIa.autorNombre || "Mía · ARIA"),
+                  autorNombre: String(resBotIa.autorNombre || "Carolina · ARIA"),
                   remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
                   remitenteTelefono: tel || null,
                   estadoAtencion: "ESCALADO_HUMANO",
@@ -5004,6 +5012,49 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             }
           }
 
+          // 4b) Pregunta sobre servicio a domicilio / envíos: respuesta rápida reutilizable
+          // con foto del auto de reparto (pedestal en condolencias, box en resto de productos)
+          if (
+            negocio === "tinkay" &&
+            detectarPreguntaServicioDomicilio(textoCliente) &&
+            !datosUbicacionParcialWa
+          ) {
+            const atajoDom =
+              tipoVentaActualWa === "CONDOLENCIAS"
+                ? "/DomicilioCondolencias"
+                : "/Domicilio";
+            let rrpGuardadaDom: { contenido: string; imagenUrl?: string | null } | null = null;
+            try {
+              const { data: resRrpDom } = await esquemaComercio.rpc(
+                "com_fn_omnicanal_obtener_respuesta_rapida_webhook",
+                {
+                  p_token: entrada.token,
+                  p_atajo: atajoDom,
+                }
+              );
+              if (resRrpDom?.ok && resRrpDom?.encontrada && resRrpDom?.contenido) {
+                rrpGuardadaDom = {
+                  contenido: String(resRrpDom.contenido),
+                  imagenUrl: resRrpDom.imagenUrl ? String(resRrpDom.imagenUrl) : null,
+                };
+              }
+            } catch {
+              // Usar plantilla por defecto si aún no aplica el RPC
+            }
+            const domRes = construirRespuestaServicioDomicilioChat({
+              tipoVenta: tipoVentaActualWa,
+              respuestaGuardada: rrpGuardadaDom,
+              dominioWeb: "https://www.tinkay.net",
+            });
+            const msgDomFinal = saludoRetornoWa.debeSaludarRetorno
+              ? `${saludoRetornoWa.saludoCorto}\n\n${domRes.texto}`
+              : domRes.texto;
+            const envDom = await despacharRespuestaRapidaSistemaWa(msgDomFinal, domRes.imagenUrl);
+            if (envDom) {
+              return { ok: true, status: 200, accion: "RESPUESTA_RAPIDA_SERVICIO_DOMICILIO" };
+            }
+          }
+
           // Flujo automático de pago con 2 botones:
           // A) "¿Cómo pago / cómo realizo el pago?" -> 2 botones: Vía Transferencia | Tarjeta Crédito
           const preguntaComoPagar = detectarPreguntaComoPagar(textoCliente);
@@ -5495,7 +5546,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         .filter(Boolean)
         .join(" · ");
       lineasDatosConfirmadosWa.push(
-        `- Ubicación / Funeraria YA CONFIRMADA: ${ubiConf || datosVentaActualesWa.ubicacionUrl}`
+        `- Ubicación de entrega YA CONFIRMADA: ${ubiConf || datosVentaActualesWa.ubicacionUrl}`
       );
       if (datosVentaActualesWa.costoEnvio != null) {
         const cEnv = Number(datosVentaActualesWa.costoEnvio);
@@ -5526,7 +5577,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       lineasDatosConfirmadosWa.length > 0
         ? `\n[DATOS YA CONFIRMADOS EN ESTE CHAT — PROHIBIDO VOLVER A PEDIR CUALQUIER DATO QUE YA FIGURE AQUÍ:\n${lineasDatosConfirmadosWa.join(
             "\n"
-          )}\nINSTRUCCIÓN ESTRICTA: Si la Ubicación/Funeraria y el costo de envío ya figuran arriba, NUNCA vuelvas a pedir la dirección ni el enlace de ubicación ni vuelvas a cotizar envío. Solicita ÚNICAMENTE los datos que todavía falten.]`
+          )}\nINSTRUCCIÓN ESTRICTA: Si la Ubicación de entrega y el costo de envío ya figuran arriba, NUNCA vuelvas a pedir la dirección ni el enlace de ubicación ni vuelvas a cotizar envío. Solicita ÚNICAMENTE los datos que todavía falten.]`
         : "";
 
     const tieneProductoConfWa = Boolean(
@@ -5554,7 +5605,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     }
     if (!tieneUbicacionConfWa) {
       lineasDatosFaltantesWa.push(
-        "- Ubicación / funeraria de entrega: AÚN NO ENTREGADA POR EL CLIENTE (PROHIBIDO decir que el envío es gratuito o indicar tarifa de envío; PROHIBIDO pedir pago hasta recibir la dirección, sector o funeraria real)."
+        "- Ubicación de entrega: AÚN NO ENTREGADA POR EL CLIENTE (si pregunta por servicio a domicilio, confirma que sí contamos con domicilio gratuito en el Centro-Norte de Quito y pídele su ubicación de entrega — dirección, sector o enlace de Google Maps; PROHIBIDO afirmar que su dirección específica es gratuita, indicar tarifa exacta o pedir pago hasta recibir la ubicación real)."
       );
     }
     const bloqueDatosFaltantesWa =
@@ -5700,7 +5751,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         imagenesUrls: Array.isArray(resAria.imagenesUrls)
           ? resAria.imagenesUrls.map((u: unknown) => String(u))
           : undefined,
-        autorNombre: String(resAria.autorNombre || "Mía · ARIA"),
+        autorNombre: String(resAria.autorNombre || "Carolina · ARIA"),
         remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
         remitenteTelefono: tel || null,
         estadoAtencion: (resAria.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
@@ -6346,7 +6397,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
             canal: canalEv,
             fase: "RESPUESTA_ARIA",
             contenido: RESPUESTA_CONSULTA_BOT_O_IA,
-            autorNombre: String(resBotIaMeta.autorNombre || "Mía · ARIA"),
+            autorNombre: String(resBotIaMeta.autorNombre || "Carolina · ARIA"),
             remitenteNombre,
             remitenteTelefono: null,
             estadoAtencion: "ESCALADO_HUMANO",
@@ -6704,7 +6755,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
           imagenesUrls: Array.isArray(resAria.imagenesUrls)
             ? resAria.imagenesUrls.map((u: unknown) => String(u))
             : undefined,
-          autorNombre: String(resAria.autorNombre || "Mía · ARIA"),
+          autorNombre: String(resAria.autorNombre || "Carolina · ARIA"),
           remitenteNombre,
           remitenteTelefono: null,
           ...(datosUbicacionParcialMeta ? { datosVentaParcial: datosUbicacionParcialMeta } : {}),
@@ -6943,7 +6994,7 @@ export async function simularTurnoChatAriaAction(entrada: {
       ok: true,
       sesionId: String(data.sesionId || sesion),
       respuesta: String(data.respuesta || ""),
-      agenteNombre: String(data.agenteNombre || "Mía · ARIA"),
+      agenteNombre: String(data.agenteNombre || "Carolina · ARIA"),
       agenteOrigen: String(data.agenteOrigen || "principal"),
       runId: data.runId ? String(data.runId) : null,
       latenciaMs: Number(data.latenciaMs) || 0,
@@ -7154,7 +7205,7 @@ export async function transcribirYResponderNotaVozOmnicanalAction(entrada: {
           conversacionId: entrada.conversacionId,
           fase: "RESPUESTA_ARIA",
           contenido: mensajeAria.contenido,
-          autorNombre: mensajeAria.autorNombre || "Mía · ARIA",
+          autorNombre: mensajeAria.autorNombre || "Carolina · ARIA",
           creadoEn: mensajeAria.creadoEn,
         });
       } else if (errAriaPanel && esFuncionRpcPendienteMigracion(errAriaPanel.message)) {
@@ -9610,7 +9661,7 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
           canal: canalReal,
           fase: "RESPUESTA_ARIA",
           contenido: respuestaAria,
-          autorNombre: String(rpcRean.autorAria || "Mía · ARIA"),
+          autorNombre: String(rpcRean.autorAria || "Carolina · ARIA"),
           remitenteNombre: String(rpcRean.remitenteNombre || "Cliente"),
           remitenteTelefono: rpcRean.remitenteTelefono ? String(rpcRean.remitenteTelefono) : null,
           estadoAtencion: "BOT_ACTIVO",

@@ -1312,7 +1312,16 @@ export function ConsolaVentasOmnicanal({
     contenido: string;
     botonTexto?: string;
     botonUrl?: string;
-  }>({ atajo: "", titulo: "", categoria: "Ventas", contenido: "", botonTexto: "", botonUrl: "" });
+    imagenUrl?: string;
+  }>({
+    atajo: "",
+    titulo: "",
+    categoria: "Ventas",
+    contenido: "",
+    botonTexto: "",
+    botonUrl: "",
+    imagenUrl: "",
+  });
   const [guardandoRespuesta, setGuardandoRespuesta] = useState<boolean>(false);
 
   // Filtros en pestañas Compras Web y Usuarios Web
@@ -1934,7 +1943,7 @@ export function ConsolaVentasOmnicanal({
             autorNombre:
               payload.autorNombre ||
               (origenMsg === "BOT_ARIA"
-                ? "Mía · ARIA"
+                ? "Carolina · ARIA"
                 : origenMsg === "NOTA_INTERNA"
                   ? "ARIA · Transcripción de Voz"
                   : origenMsg === "ASESORA_HUMANA"
@@ -2889,6 +2898,9 @@ export function ConsolaVentasOmnicanal({
       setTextoRespuesta(interpolado);
       setBotonUrlAdjunto(null);
     }
+    if (r.imagenUrl) {
+      setImagenAdjuntaAsesorUrl(r.imagenUrl);
+    }
     setRespuestaSeleccionadaId(r.id.startsWith("rrp-") ? null : r.id);
     setMostrarMenuRespuestas(false);
   };
@@ -2932,6 +2944,9 @@ export function ConsolaVentasOmnicanal({
       setTextoRespuesta(interpolado);
       setBotonUrlAdjunto(null);
     }
+    if (plantilla.imagenUrl) {
+      setImagenAdjuntaAsesorUrl(plantilla.imagenUrl);
+    }
     setRespuestaSeleccionadaId(plantilla.id.startsWith("rrp-") ? null : plantilla.id);
     setMostrarMenuRespuestas(false);
     setMostrarFichaTablet(false);
@@ -2954,6 +2969,7 @@ export function ConsolaVentasOmnicanal({
           contenido: encontrada.contenido,
           botonTexto: encontrada.botonTexto ?? "",
           botonUrl: encontrada.botonUrl ?? "",
+          imagenUrl: encontrada.imagenUrl ?? "",
         });
       }
     }
@@ -4325,13 +4341,22 @@ export function ConsolaVentasOmnicanal({
       contenido: formRespuesta.contenido,
       botonTexto: formRespuesta.botonTexto?.trim() || null,
       botonUrl: formRespuesta.botonUrl?.trim() || null,
+      imagenUrl: formRespuesta.imagenUrl?.trim() || null,
     });
     setGuardandoRespuesta(false);
     if (!res.ok) {
       setErrorMsg(res.error);
       return;
     }
-    setFormRespuesta({ atajo: "", titulo: "", categoria: "Ventas", contenido: "", botonTexto: "", botonUrl: "" });
+    setFormRespuesta({
+      atajo: "",
+      titulo: "",
+      categoria: "Ventas",
+      contenido: "",
+      botonTexto: "",
+      botonUrl: "",
+      imagenUrl: "",
+    });
     setMensajeInfo(`✅ Respuesta rápida ${formRespuesta.atajo} guardada.`);
     void recargarTablero(true);
   };
@@ -7550,7 +7575,7 @@ export function ConsolaVentasOmnicanal({
                             type="button"
                             className="btn-responsive-accion"
                             onClick={() => void handleCambiarEstado("EN_ATENCION_ASESORA")}
-                            title="Pausar respuestas automáticas de Mía (ARIA) y atender manualmente"
+                            title="Pausar respuestas automáticas de Carolina (ARIA) y atender manualmente"
                             aria-label="Pausar IA"
                             style={{
                               display: "inline-flex",
@@ -7577,7 +7602,7 @@ export function ConsolaVentasOmnicanal({
                             type="button"
                             className="btn-responsive-accion"
                             onClick={() => void handleCambiarEstado("BOT_ACTIVO")}
-                            title="Reactivar respuestas automáticas de Mía (ARIA)"
+                            title="Reactivar respuestas automáticas de Carolina (ARIA)"
                             aria-label="Activar IA"
                             style={{
                               display: "inline-flex",
@@ -10052,6 +10077,22 @@ export function ConsolaVentasOmnicanal({
                                 <code style={{ color: "var(--ct-2f4737, #2F4737)" }}>{r.atajo}</code> · {r.titulo}
                               </strong>
                               <div style={{ display: "inline-flex", alignItems: "center", gap: "5px", flexShrink: 0 }}>
+                                {r.imagenUrl && (
+                                  <span
+                                    title="Adjunta fotografía automáticamente"
+                                    style={{
+                                      fontSize: "0.64rem",
+                                      fontWeight: 700,
+                                      padding: "1px 6px",
+                                      borderRadius: "999px",
+                                      background: "#EFF6FF",
+                                      border: "1px solid #BFDBFE",
+                                      color: "#1D4ED8",
+                                    }}
+                                  >
+                                    📷 Foto
+                                  </span>
+                                )}
                                 {r.botonUrl && (
                                   <span
                                     style={{
@@ -12070,7 +12111,15 @@ export function ConsolaVentasOmnicanal({
                   <button
                     type="button"
                     onClick={() =>
-                      setFormRespuesta({ atajo: "", titulo: "", categoria: "Ventas", contenido: "", botonTexto: "", botonUrl: "" })
+                      setFormRespuesta({
+                        atajo: "",
+                        titulo: "",
+                        categoria: "Ventas",
+                        contenido: "",
+                        botonTexto: "",
+                        botonUrl: "",
+                        imagenUrl: "",
+                      })
                     }
                     title="Limpiar formulario"
                     aria-label="Cancelar"
@@ -12131,6 +12180,45 @@ export function ConsolaVentasOmnicanal({
                   background: "#FFFFFF",
                 }}
               />
+              <div
+                style={{
+                  gridColumn: "1 / -1",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <input
+                  type="url"
+                  value={formRespuesta.imagenUrl ?? ""}
+                  onChange={(e) => setFormRespuesta((p) => ({ ...p, imagenUrl: e.target.value }))}
+                  placeholder="URL de imagen adjunta (opcional, ej. https://www.tinkay.net/img/entregas/auto-reparto-arreglos.jpg)"
+                  aria-label="URL de imagen adjunta"
+                  style={{
+                    flex: 1,
+                    minWidth: "220px",
+                    padding: "8px 10px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    fontSize: "0.8rem",
+                    background: "#FFFFFF",
+                  }}
+                />
+                {formRespuesta.imagenUrl?.trim() && (
+                  <img
+                    src={formRespuesta.imagenUrl.trim()}
+                    alt="Vista previa adjunto"
+                    style={{
+                      width: "44px",
+                      height: "36px",
+                      objectFit: "cover",
+                      borderRadius: "6px",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    }}
+                  />
+                )}
+              </div>
             </form>
 
             <div
@@ -12394,6 +12482,22 @@ export function ConsolaVentasOmnicanal({
                                 </span>
                               </>
                             )}
+                            {r.imagenUrl && (
+                              <span
+                                title={r.imagenUrl}
+                                style={{
+                                  fontSize: "0.64rem",
+                                  fontWeight: 700,
+                                  padding: "1px 6px",
+                                  borderRadius: "999px",
+                                  background: "#EFF6FF",
+                                  border: "1px solid #BFDBFE",
+                                  color: "#1D4ED8",
+                                }}
+                              >
+                                📷 Con imagen
+                              </span>
+                            )}
                           </div>
                         </div>
                         <div style={{ display: "inline-flex", alignItems: "center", gap: "4px", flexShrink: 0 }}>
@@ -12408,6 +12512,7 @@ export function ConsolaVentasOmnicanal({
                                 contenido: r.contenido,
                                 botonTexto: r.botonTexto ?? "",
                                 botonUrl: r.botonUrl ?? "",
+                                imagenUrl: r.imagenUrl ?? "",
                               });
                             }}
                             title={`Editar ${r.atajo}`}
@@ -12468,6 +12573,24 @@ export function ConsolaVentasOmnicanal({
                       >
                         {r.contenido}
                       </p>
+                      {r.imagenUrl && (
+                        <div style={{ marginTop: "8px", display: "flex", alignItems: "center", gap: "8px" }}>
+                          <img
+                            src={r.imagenUrl}
+                            alt={r.titulo}
+                            style={{
+                              width: "64px",
+                              height: "44px",
+                              objectFit: "cover",
+                              borderRadius: "8px",
+                              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                            }}
+                          />
+                          <span style={{ fontSize: "0.7rem", color: "#57524C" }}>
+                            Imagen adjunta lista para envío
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -13032,7 +13155,15 @@ export function ConsolaVentasOmnicanal({
                 <button
                   type="button"
                   onClick={() =>
-                    setFormRespuesta({ atajo: "/", titulo: "", categoria: "Ventas", contenido: "", botonTexto: "", botonUrl: "" })
+                    setFormRespuesta({
+                      atajo: "/",
+                      titulo: "",
+                      categoria: "Ventas",
+                      contenido: "",
+                      botonTexto: "",
+                      botonUrl: "",
+                      imagenUrl: "",
+                    })
                   }
                   style={{
                     padding: "7px 10px",
@@ -13076,6 +13207,7 @@ export function ConsolaVentasOmnicanal({
                             contenido: r.contenido,
                             botonTexto: r.botonTexto ?? "",
                             botonUrl: r.botonUrl ?? "",
+                            imagenUrl: r.imagenUrl ?? "",
                           })
                         }
                         style={{
@@ -13267,6 +13399,40 @@ export function ConsolaVentasOmnicanal({
                     />
                   </label>
                 </div>
+
+                <label style={{ display: "flex", flexDirection: "column", gap: "3px", fontSize: "0.72rem", fontWeight: 700 }}>
+                  <span>URL de imagen adjunta (opcional)</span>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <input
+                      type="url"
+                      value={formRespuesta.imagenUrl ?? ""}
+                      onChange={(e) =>
+                        setFormRespuesta((prev) => ({ ...prev, imagenUrl: e.target.value }))
+                      }
+                      placeholder="https://www.tinkay.net/img/entregas/auto-reparto-arreglos.jpg"
+                      style={{
+                        flex: 1,
+                        padding: "7px 9px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        fontSize: "0.8rem",
+                      }}
+                    />
+                    {formRespuesta.imagenUrl?.trim() && (
+                      <img
+                        src={formRespuesta.imagenUrl.trim()}
+                        alt="Vista previa adjunto"
+                        style={{
+                          width: "44px",
+                          height: "36px",
+                          objectFit: "cover",
+                          borderRadius: "6px",
+                          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        }}
+                      />
+                    )}
+                  </div>
+                </label>
 
                 <div style={{ fontSize: "0.7rem", color: "var(--ct-716c66, #716C66)" }}>
                   Variables disponibles: <code>{"{{total}}"}</code>, <code>{"{{producto}}"}</code>,{" "}

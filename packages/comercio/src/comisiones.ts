@@ -261,7 +261,7 @@ export function calcularParticipacionChatOmnicanal(
     participantes.push({
       clave: "ia:aria",
       usuarioId: null,
-      nombre: "IA (Mía)",
+      nombre: "IA (Carolina)",
       esIa: true,
       mensajesConteo: mensajesIa,
       porcentajeReal: total > 0 ? redondear1((mensajesIa / total) * 100) : 0,

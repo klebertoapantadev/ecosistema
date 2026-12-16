@@ -2,11 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { ErrorSinConfiguracionAria, invocarAgentePorNegocio } from "@eco/agentes-ia";
 import {
   aplicarTarifaMinimaAdicionalEnvio,
+  clasificarTipoVentaOmnicanal,
   construirBloqueAtribucionParaAria,
   construirReglasHorariosYBotonesParaAria,
   construirRespuestaEnvioClienteSinKm,
+  construirRespuestaServicioDomicilioChat,
   construirUrlGuiaLinkUnicoPago,
   cotizarEnvioDesdeEntradaAction,
+  detectarPreguntaServicioDomicilio,
   detectarPreguntaSiEsBotOIA,
   detectarSolicitudHorarioEspecifico,
   esLinkUnicoPagoTarjetaActivo,
@@ -23,11 +26,11 @@ import {
   type AtribucionPublicitariaVisitante,
 } from "@eco/comercio";
 
-// Chat publico de la tienda (Mía). Pasa por packages/agentes-ia como exige el
+// Chat publico de la tienda (Carolina). Pasa por packages/agentes-ia como exige el
 // ADR-0002: la API key del agente vive cifrada en Supabase Vault (cfg_aria +
 // Edge Function invocar-aria) con respaldo a variables de entorno del servidor.
 //
-// El prompt de Mía NO esta aqui: se edita en el panel de ARIA, en la identidad
+// El prompt de Carolina NO esta aqui: se edita en el panel de ARIA, en la identidad
 // del agente cuyo id se administra en /panel/aria (o ARIA_AGENT_ID).
 
 export const maxDuration = 60;
@@ -198,7 +201,7 @@ export async function POST(req: NextRequest) {
         fase: "RESPUESTA_ARIA",
         contenido: textoRespuestaMia,
         metadatos: {
-          nombre_agente: "Mía (Asistente Web)",
+          nombre_agente: "Carolina (Asistente Web)",
           tipo_evento: "alerta_error_pago_plux",
         },
       });
@@ -216,7 +219,7 @@ export async function POST(req: NextRequest) {
         fase: "RESPUESTA_ARIA",
         contenido: respuestaRespaldo.trim().slice(0, LARGO_MAXIMO_PROMPT),
         metadatos: {
-          nombre_agente: "Mía (Catálogo Web)",
+          nombre_agente: "Carolina (Catálogo Web)",
         },
       });
     } catch {
@@ -607,6 +610,38 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  // Si el cliente consulta por servicio a domicilio o costos generales de envío en Web Chat,
+  // responder con la plantilla reutilizable (envío gratuito Centro-Norte + solicitud de ubicación)
+  // adjuntando la foto del auto de reparto acorde al tipo de arreglo.
+  if (detectarPreguntaServicioDomicilio(textoLimpio) && !tieneUbicacionMapa) {
+    const tipoVentaWeb = clasificarTipoVentaOmnicanal({ textoAdicional: textoLimpio });
+    const domWeb = construirRespuestaServicioDomicilioChat({
+      tipoVenta: tipoVentaWeb,
+      dominioWeb: origenTienda,
+    });
+    const respuestaConFoto = `${domWeb.texto}\n\n![Servicio a domicilio Tinkay](${domWeb.imagenUrl})`;
+    try {
+      await registrarInteraccionChatWebAction({
+        negocio: NEGOCIO,
+        claveHilo: claveHiloOmnicanal,
+        fase: "RESPUESTA_ARIA",
+        contenido: respuestaConFoto,
+        metadatos: {
+          nombre_agente: "Carolina — Asesora Floral",
+          origen_respuesta: "RESPUESTA_RAPIDA_SISTEMA",
+          imagen_url: domWeb.imagenUrl,
+        },
+      });
+    } catch {
+      // No interrumpir respuesta pública
+    }
+    return NextResponse.json({
+      response: respuestaConFoto,
+      conversacionOmnicanalId,
+      cotizacionEnvio,
+    });
+  }
+
   try {
     const inicioAriaMs = Date.now();
     const data = await invocarAgentePorNegocio(NEGOCIO, promptParaAria, {
@@ -631,7 +666,7 @@ export async function POST(req: NextRequest) {
           fase: "RESPUESTA_ARIA",
           contenido: data.response,
           metadatos: {
-            nombre_agente: "Mía (ARIA IA)",
+            nombre_agente: "Carolina — Asesora Floral",
             ...(cotizacionEnvio ? { cotizacion_envio: cotizacionEnvio } : {}),
           },
         });

@@ -76,6 +76,9 @@ export interface EstadisticasRespuestasYClicsOmnicanal {
   }>;
 }
 
+export const RUTA_IMAGEN_AUTO_REPARTO_ARREGLOS = "/img/entregas/auto-reparto-arreglos.jpg";
+export const RUTA_IMAGEN_AUTO_REPARTO_CONDOLENCIAS = "/img/entregas/auto-reparto-condolencias.jpg";
+
 export interface RespuestaRapidaOmnicanal {
   id: string;
   atajo: string;
@@ -85,6 +88,7 @@ export interface RespuestaRapidaOmnicanal {
   usoConteo: number;
   botonTexto?: string | null;
   botonUrl?: string | null;
+  imagenUrl?: string | null;
   clicsConteo?: number;
 }
 
@@ -1791,7 +1795,7 @@ export function construirReglasHorariosYBotonesParaAria(
             : minAhora < 20 * 60
               ? "CORTE 17:30 ALCANZADO: NO regulares HOY (agendar mañana). EXCEPCIÓN CONDOLENCIAS: stock listo 1-2h hasta 20:00."
               : "ENTREGAS HOY CERRADAS (20:00). Agendar mañana.";
-    return `[HORARIO TINKAY Quito ${horaTexto} | ${estadoCorto} Prep mín 2h (inmediata 1-2h). Sin km al cliente; sin URL por producto; link tienda 1 vez. Para cobrar: producto, fecha, hora y dirección.]`;
+    return `[IDENTIDAD: Siempre eres Carolina de Tinkay Floristería (NUNCA uses "Mía").] [HORARIO TINKAY Quito ${horaTexto} | ${estadoCorto} Prep mín 2h (inmediata 1-2h). Sin km al cliente; sin URL por producto; link tienda 1 vez. Para cobrar: producto, fecha, hora y dirección.]`;
   }
 
   const esCond = opciones?.tipoVenta === "CONDOLENCIAS";
@@ -1801,6 +1805,7 @@ export function construirReglasHorariosYBotonesParaAria(
 
   if (opciones?.yaPagado) {
     return (
+      `[IDENTIDAD OBLIGATORIA: Siempre eres Carolina de Tinkay Floristería (NUNCA uses "Mía").]\n` +
       `[HORARIO Y CORTES TINKAY (Hora Ecuador ${horaTexto}): ${estadoHoy}]\n` +
       `[PEDIDO YA PAGADO Y CONFIRMADO — PROHIBIDO VOLVER A COBRAR: El cliente YA realizó y confirmó el pago de este pedido. QUEDA ESTRICTAMENTE PROHIBIDO volver a solicitar pago, preguntar cómo desea pagar, mencionar transferencia/tarjeta de crédito o incluir botones [BOTONES: Vía Transferencia | Tarjeta Crédito]. Limítate a confirmar con calidez los detalles de entrega/tarjeta o responder su consulta puntual.]`
     );
@@ -1808,16 +1813,18 @@ export function construirReglasHorariosYBotonesParaAria(
 
   if (opciones?.esCatalogoInicial) {
     return (
+      `[IDENTIDAD OBLIGATORIA: Siempre eres Carolina de Tinkay Floristería (NUNCA uses "Mía").]\n` +
       `[HORARIO Y CORTES TINKAY (Hora Ecuador ${horaTexto}): ${estadoHoy}]\n` +
-      `[ENVÍO SIN KILÓMETROS: NUNCA menciones kilómetros ni distancias al cliente. PROHIBIDO afirmar que el envío es gratuito o indicar cualquier costo de envío si el cliente aún no dio dirección o funeraria.]\n` +
+      `[ENVÍO SIN KILÓMETROS: NUNCA menciones kilómetros ni distancias al cliente. Si preguntan por domicilio, indica que contamos con servicio a domicilio con envío gratuito en el Centro-Norte de Quito y solicita la ubicación de entrega (dirección, sector o enlace de Google Maps). NO indiques tarifa de una dirección específica hasta recibir la ubicación real.]\n` +
       `[REGLA DE CATÁLOGO INICIAL: En esta respuesta SOLO muestra las opciones de productos y el enlace de catálogo web. QUEDA ESTRICTAMENTE PROHIBIDO añadir botones [BOTONES: ...], preguntar "¿Para cuándo desea realizar su pedido?" o mencionar "No manejamos horarios fijos" en este mismo mensaje.]`
     );
   }
 
   return (
+    `[IDENTIDAD OBLIGATORIA: Siempre eres Carolina de Tinkay Floristería en Quito (NUNCA uses "Mía" ni otro nombre).]\n` +
     `[HORARIO Y CORTES TINKAY (Hora Ecuador ${horaTexto}): Tienda 09:00-18:00. Cortes para HOY: Rango A (9:00am a 1:00pm) hasta las 12:00; Rango B (1:00pm a 5:00pm) hasta las 16:00; Rango C (5:00pm a 8:00pm) solo hasta las 17:30. Después de las 17:30 NO recibimos pedidos regulares para HOY (excepción: arreglos de condolencias disponibles para entrega inmediata hasta las 20:00). Requerimos mínimo 2 horas para elaboración y coordinación de entrega (arreglos de entrega inmediata: 1 a 2 horas). ${estadoHoy}]\n` +
     `[MENSAJE SIMPLE DE HORARIOS Y BOTONES: Cuando debas pedir el rango horario, NO des explicaciones largas ni repitas la lista en texto. Responde EXACTAMENTE así de simple:\n${encabezadoHor}\nseguido únicamente de los botones vigentes (ej. ${botonesHoy}). Si el cliente insiste en un horario específico/fijo, NO confirmes hora fija; indícale brevemente que una asesora revisará si se puede coordinar. NUNCA repitas una pregunta ni envíes el menú de horarios dos veces en el mismo chat.]\n` +
-    `[ENVÍO SIN KILÓMETROS: NUNCA menciones kilómetros ni distancias al cliente (es dato estrictamente interno). PROHIBIDO afirmar que el envío es gratuito o indicar cualquier costo de envío si el cliente AÚN NO ha indicado una dirección, sector o funeraria concreta. Solo cuando ya exista ubicación real confirmada responde: 'A la dirección indicada "<Parroquia/calles/sector>", el servicio de entrega es *gratuito*.' o 'A la dirección indicada "<Parroquia/calles/sector>", el costo de envío es de *$<valor>*.' (tarifa mínima adicional $1).]\n` +
+    `[ENVÍO SIN KILÓMETROS: NUNCA menciones kilómetros ni distancias al cliente (dato interno). Si el cliente consulta sobre servicio a domicilio, indícale que sí contamos con servicio a domicilio y que el envío es gratuito en el Centro-Norte de Quito, y pídele la ubicación de entrega (dirección, sector o enlace de Google Maps) para confirmar cobertura o tarifa exacta. NO afirmes que su dirección específica es gratuita ni indiques un valor exacto hasta recibir la ubicación real. Solo cuando ya exista ubicación real confirmada responde: 'A la dirección indicada "<Parroquia/calles/sector>", el servicio de entrega es *gratuito*.' o 'A la dirección indicada "<Parroquia/calles/sector>", el costo de envío es de *$<valor>*.' (tarifa mínima adicional $1).]\n` +
     `[FLUJO DE CIERRE Y PAGO: 1) Para concretar la venta y pedir el pago SOLO necesitas 4 datos: producto elegido, fecha (cuándo), hora/rango y dirección de entrega. En cuanto tengas esos 4 datos, SOLICITA EL PAGO DE INMEDIATO (transferencia o tarjeta) sin pedir nada más antes de cobrar. PROHIBIDO pedir nombre de la persona fallecida, número de sala, quién recibe ni texto de tarjeta ANTES de confirmar el pago. 2) HASTA tener seleccionado el producto y coordinado el lugar, fecha y hora de entrega, NO ofrezcas ningún extra (ni cinta membretada, globos ni chocolates). 3) Si el cliente pregunta si puede incluir una tarjeta o un mensaje, responde EXACTAMENTE así: "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo: https://www.tinkay.net/tarjeta-ejemplo/dedicatoria" (o https://www.tinkay.net/tarjeta-ejemplo/condolencias si es condolencias), SIN pedir todavía datos de entrega ni texto de tarjeta. 4) Si el cliente envía espontáneamente datos de entrega o mensaje de tarjeta sin haberlos pedido, agradécelo brevemente (ya quedan guardados) y continúa hacia el pago. 5) Si el cliente pregunta si somos un chatbot, bot o IA, responde EXACTAMENTE: "${RESPUESTA_CONSULTA_BOT_O_IA}"]`
   );
 }
@@ -2216,7 +2223,7 @@ export function construirBloqueReglasTipoVentaParaAria(params: {
     const urlEditableCond = urlEditableReal || urlEjemploCond;
     return (
       `[TIPO DE VENTA CLASIFICADO: CONDOLENCIAS / SERVICIOS EXEQUIALES${yaPagado ? " (PAGO YA CONFIRMADO)" : " (PAGO AÚN PENDIENTE)"}: ` +
-      `1) Lugar de entrega: corresponde al lugar donde se realizarán los servicios exequiales (funeraria, camposanto o dirección). ` +
+      `1) Lugar de entrega: corresponde a la ubicación donde se realizará la entrega (dirección, sector, capilla o enlace de Google Maps). ` +
       `2) Si el cliente pregunta si puede incluir una tarjeta o un mensaje, responde EXACTAMENTE: "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo: ${urlEjemploCond}" (SIN pedir todavía fallecido, sala ni texto de tarjeta). ` +
       (yaPagado
         ? `3) PAGO CONFIRMADO: solicita los datos de entrega DE FORMA INDIVIDUAL (UNO A LA VEZ), omitiendo cualquier dato que ya esté guardado: primero el nombre de la persona fallecida y luego el número/nombre de la sala. Comparte su enlace para ver/editar la tarjeta de condolencias (${urlEditableCond}, editable hasta momentos antes de coordinar la entrega). `
@@ -2390,10 +2397,10 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
   if (!ubicacion) {
     const msgUbicacion =
       tipoVenta === "CONDOLENCIAS"
-        ? "Entendido. 📍 Por favor compártenos el lugar donde se realizarán los servicios exequiales (nombre de la funeraria o enlace de Google Maps) para confirmar el envío y coordinar su pedido."
+        ? "Entendido. 📍 Por favor compárteme la ubicación de entrega (enlace de Google Maps, dirección o sector) para confirmar el envío y coordinar oportunamente su pedido."
         : tipoVenta === "EVENTOS"
           ? "¡Perfecto! 📍 Por favor compártenos el lugar donde se realizará el evento (enlace de Google Maps o sector) para confirmar la logística y agendar."
-          : "¡Perfecto! 📍 Por favor compártenos la ubicación de entrega (enlace de Google Maps o sector) para confirmar el envío y agendar su pedido.";
+          : "¡Perfecto! 📍 Por favor compárteme la ubicación de entrega (enlace de Google Maps, dirección o sector) para confirmar el envío y agendar su pedido.";
     return {
       paso: "PEDIR_UBICACION",
       mensaje: `${prefijo}${msgUbicacion}`,
@@ -2501,6 +2508,97 @@ export function construirRespuestaIncluirTarjetaChat(params: {
       ? `${dominio}/tarjeta-ejemplo/condolencias`
       : `${dominio}/tarjeta-ejemplo/dedicatoria`;
   return `Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo:\n${rutaEjemplo}`;
+}
+
+/**
+ * Detecta cuando el cliente pregunta si contamos con servicio a domicilio o cuál es
+ * el costo general de envío, descartando consultas de dirección de tienda física o pagos.
+ */
+export function detectarPreguntaServicioDomicilio(texto: string | null | undefined): boolean {
+  const raw = String(texto || "").trim();
+  if (!raw || raw.length > 260) return false;
+  if (/^https?:\/\//i.test(raw)) return false;
+
+  const norm = raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+
+  if (
+    /\b(?:pagar|pago|cobro|transferencia|tarjeta\s+de\s+(?:credito|debito)|visa|mastercard|diners|plux|payphone|link\s+de\s+pago)\b/.test(
+      norm
+    )
+  ) {
+    return false;
+  }
+
+  if (
+    /\b(?:donde\s+(?:estan|quedan|es\s+el\s+local)|direccion\s+del\s+local|ubicacion\s+de\s+la\s+tienda|ir\s+a\s+retirar|retiro\s+en\s+tienda)\b/.test(
+      norm
+    )
+  ) {
+    return false;
+  }
+
+  return (
+    /\b(?:servicio\s+(?:a\s+)?domicilio|a\s+domicilio)\b/.test(norm) ||
+    /\b(?:tienen?|hacen|cuentan\s+con|manejan|ofrecen|realizan)\s+(?:envios?|entregas?(?:\s+a\s+domicilio)?|delivery|reparto)\b/.test(
+      norm
+    ) ||
+    /\b(?:envian|entregan)\s+(?:a\s+)?(?:domicilio|casa|oficina|todo\s+quito|quito)\b/.test(norm) ||
+    /\b(?:cuanto\s+(?:cuesta|vale|cobran\s+por)\s+(?:el\s+)?(?:envio|domicilio|delivery)|(?:cual\s+es\s+el\s+)?(?:costo|valor|tarifa|precio)\s+(?:de|del)\s+(?:envio|domicilio|delivery)|el\s+envio\s+(?:es\s+gratis|es\s+gratuito|tiene\s+costo)|cobran\s+(?:el\s+)?envio)\b/.test(
+      norm
+    ) ||
+    /\bdelivery\b/.test(norm)
+  );
+}
+
+/**
+ * Resuelve la respuesta rápida reutilizable de servicio a domicilio (texto genérico con
+ * envío gratuito en el Centro-Norte de Quito y solicitud de ubicación, sin mencionar "funeraria")
+ * y selecciona la foto del auto de reparto correspondiente:
+ * - Pedestal + auto para `CONDOLENCIAS` (`/DomicilioCondolencias`)
+ * - Box de rosas + auto para el resto de productos (`/Domicilio`)
+ */
+export function construirRespuestaServicioDomicilioChat(params: {
+  tipoVenta: TipoVentaOmnicanal;
+  respuestaGuardada?: Pick<RespuestaRapidaOmnicanal, "contenido" | "imagenUrl"> | null;
+  dominioWeb?: string;
+}): {
+  atajo: "/Domicilio" | "/DomicilioCondolencias";
+  texto: string;
+  imagenUrl: string;
+} {
+  const dominio = (params.dominioWeb || "https://www.tinkay.net").replace(/\/+$/, "");
+  const esCondolencias = params.tipoVenta === "CONDOLENCIAS";
+  const atajo = esCondolencias ? "/DomicilioCondolencias" : "/Domicilio";
+  const rutaImagenDefecto = esCondolencias
+    ? RUTA_IMAGEN_AUTO_REPARTO_CONDOLENCIAS
+    : RUTA_IMAGEN_AUTO_REPARTO_ARREGLOS;
+  const imagenDefecto = `${dominio}${rutaImagenDefecto}`;
+
+  const plantillaDefecto =
+    RESPUESTAS_RAPIDAS_POR_DEFECTO.find(
+      (r) => r.atajo.toLowerCase() === atajo.toLowerCase()
+    )?.contenido ||
+    (esCondolencias
+      ? "Sí, contamos con servicio a domicilio propio en Quito y alrededores 🤍. El envío es *gratuito* en el Centro-Norte de la ciudad (para otros sectores se calcula según la ubicación).\n\nPor favor compárteme la ubicación de entrega (enlace de Google Maps, dirección o sector) para coordinar oportunamente su pedido. 📍"
+      : "¡Sí! Contamos con servicio a domicilio propio en Quito y alrededores 🚐💐. El envío es *gratuito* en el Centro-Norte de la ciudad (para otros sectores se calcula según la ubicación).\n\n¿Podría compartirme la ubicación de entrega (enlace de Google Maps, dirección o sector) para coordinar su pedido? 📍😊");
+
+  const textoCustom = String(params.respuestaGuardada?.contenido || "").trim();
+  const imgCustom = String(params.respuestaGuardada?.imagenUrl || "").trim();
+  const imagenFinal = imgCustom
+    ? /^https?:\/\//i.test(imgCustom)
+      ? imgCustom
+      : `${dominio}${imgCustom.startsWith("/") ? imgCustom : `/${imgCustom}`}`
+    : imagenDefecto;
+
+  return {
+    atajo,
+    texto: textoCustom || plantillaDefecto,
+    imagenUrl: imagenFinal,
+  };
 }
 
 /**
@@ -3284,6 +3382,8 @@ export const USO_SISTEMA_RESPUESTAS_RAPIDAS: Record<string, string> = {
   confirmardireccion: 'Botón "Confirmar Dir."',
   quienrecibe: 'Botón "Pedir Receptor"',
   datostarjeta: 'Botón "Pedir Tarjeta"',
+  domicilio: 'Auto-respuesta "Servicio a domicilio" (General)',
+  domiciliocondolencias: 'Auto-respuesta "Servicio a domicilio" (Condolencias)',
 };
 
 export function obtenerUsoSistemaRespuestaRapida(
@@ -3372,6 +3472,26 @@ export const RESPUESTAS_RAPIDAS_POR_DEFECTO: RespuestaRapidaOmnicanal[] = [
     categoria: "Tarjeta y Entrega",
     contenido:
       "¿Qué mensaje desea incluir en la tarjeta de dedicatoria y cómo desea firmarla? 💌✨\n\nSi prefiere, también puede redactar y personalizar su tarjeta directamente aquí:\n{{link_datos}}",
+    usoConteo: 0,
+  },
+  {
+    id: "rrp-domicilio",
+    atajo: "/Domicilio",
+    titulo: "Servicio a Domicilio — Arreglos y Box",
+    categoria: "Logística",
+    contenido:
+      "¡Sí! Contamos con servicio a domicilio propio en Quito y alrededores 🚐💐. El envío es *gratuito* en el Centro-Norte de la ciudad (para otros sectores se calcula según la ubicación).\n\n¿Podría compartirme la ubicación de entrega (enlace de Google Maps, dirección o sector) para coordinar su pedido? 📍😊",
+    imagenUrl: "https://www.tinkay.net/img/entregas/auto-reparto-arreglos.jpg",
+    usoConteo: 0,
+  },
+  {
+    id: "rrp-domicilio-condolencias",
+    atajo: "/DomicilioCondolencias",
+    titulo: "Servicio a Domicilio — Condolencias",
+    categoria: "Logística",
+    contenido:
+      "Sí, contamos con servicio a domicilio propio en Quito y alrededores 🤍. El envío es *gratuito* en el Centro-Norte de la ciudad (para otros sectores se calcula según la ubicación).\n\nPor favor compárteme la ubicación de entrega (enlace de Google Maps, dirección o sector) para coordinar oportunamente su pedido. 📍",
+    imagenUrl: "https://www.tinkay.net/img/entregas/auto-reparto-condolencias.jpg",
     usoConteo: 0,
   },
 ];

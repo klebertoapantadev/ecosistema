@@ -232,7 +232,7 @@ export function SimuladorChatAriaPanel({
               Simulador de Chat IA ARIA (Pruebas sin clientes reales)
             </div>
             <div style={{ fontSize: "0.78rem", color: "var(--ct-847d74, #847D74)", marginTop: "2px" }}>
-              Conversa varios turnos con Mía usando el catálogo real, entregas inmediatas y cotización GPS. Pulsa <strong>Reiniciar</strong> para probar desde cero.
+              Conversa varios turnos con Carolina usando el catálogo real, entregas inmediatas y cotización GPS. Pulsa <strong>Reiniciar</strong> para probar desde cero.
             </div>
           </div>
         </div>
@@ -470,7 +470,7 @@ export function SimuladorChatAriaPanel({
           >
             <Sparkles size={22} style={{ color: "var(--ct-2f4737, #2F4737)", marginBottom: "8px" }} />
             <div style={{ fontSize: "0.9rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
-              Sandbox listo para probar a Mía (ARIA)
+              Sandbox listo para probar a Carolina (ARIA)
             </div>
             <div style={{ fontSize: "0.79rem", color: "var(--ct-847d74, #847D74)", marginTop: "6px", lineHeight: 1.5 }}>
               Escribe cualquier pregunta abajo o elige una prueba rápida. La memoria de conversación se mantiene turno a turno hasta que pulses <strong>Reiniciar Chat</strong>.
@@ -534,7 +534,7 @@ export function SimuladorChatAriaPanel({
                       ? `${nombreSimulado} (${canal})`
                       : esError
                         ? "Error al consultar ARIA"
-                        : m.agenteNombre || "Mía · ARIA"}
+                        : m.agenteNombre || "Carolina · ARIA"}
                   </span>
                   {typeof m.latenciaMs === "number" && m.latenciaMs > 0 && (
                     <span
@@ -691,7 +691,7 @@ export function SimuladorChatAriaPanel({
               }}
             >
               <Loader2 size={14} style={{ animation: "spin 1s linear infinite" }} />
-              <span>Mía (ARIA) está escribiendo respuesta simulada…</span>
+              <span>Carolina (ARIA) está escribiendo respuesta simulada…</span>
             </div>
           </div>
         )}

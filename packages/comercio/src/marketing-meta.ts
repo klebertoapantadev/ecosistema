@@ -459,7 +459,7 @@ export function obtenerSaludoInicialChatPorIntencion(
   intencion: IntencionPublicitaria,
   opciones?: { nombreAgente?: string; nombreNegocio?: string; productoNombre?: string }
 ): string {
-  const agente = opciones?.nombreAgente || "Mía";
+  const agente = opciones?.nombreAgente || "Carolina";
   const negocio = opciones?.nombreNegocio || "Tinkay";
 
   switch (intencion) {

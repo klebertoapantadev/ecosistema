@@ -24,6 +24,7 @@ import {
   construirReglasHorariosYBotonesParaAria,
   construirRespuestaEnvioClienteSinKm,
   construirRespuestaIncluirTarjetaChat,
+  construirRespuestaServicioDomicilioChat,
   construirResumenEstadoChatParaReanudacion,
   construirSaludoInicialSinIntencionEcuador,
   describirCalificacionCliente,
@@ -33,6 +34,7 @@ import {
   detectarPreguntaComoPagar,
   detectarPreguntaIncluirTarjeta,
   detectarPreguntaRepetidaCliente,
+  detectarPreguntaServicioDomicilio,
   detectarPreguntaSiEsBotOIA,
   RESPUESTA_CONSULTA_BOT_O_IA,
   detectarSeleccionMetodoPagoBoton,
@@ -1199,7 +1201,8 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
       ahora: new Date("2026-12-10T19:18:00.000Z"),
     });
     expect(pasoSinProdTrasHora?.paso).toBe("PEDIR_UBICACION");
-    expect(pasoSinProdTrasHora?.mensaje).toContain("servicios exequiales");
+    expect(pasoSinProdTrasHora?.mensaje).toContain("ubicación de entrega");
+    expect(pasoSinProdTrasHora?.mensaje.toLowerCase()).not.toContain("funeraria");
     expect(pasoSinProdTrasHora?.mensaje.toLowerCase()).not.toContain("gratuito");
     expect(pasoSinProdTrasHora?.mensaje.toLowerCase()).not.toContain("transferencia");
 
@@ -1886,5 +1889,69 @@ describe("priorización de Entrega Inmediata en taller para ARIA", () => {
     expect(alerta.requiere).toBe(true);
     expect(alerta.tipo).toBe("CONSULTA_BOT_O_IA");
     expect(alerta.etiquetaCorta).toBe("📞 Bot/IA · Llamar");
+  });
+
+  it("detecta preguntas de servicio a domicilio, responde sin mencionar funeraria adjuntando la foto del auto acorde al tipo y exige identidad Carolina", () => {
+    // Positivos
+    expect(detectarPreguntaServicioDomicilio("Tiene servicio domicilio ?")).toBe(true);
+    expect(detectarPreguntaServicioDomicilio("¿Hacen envíos a domicilio?")).toBe(true);
+    expect(detectarPreguntaServicioDomicilio("¿Cuánto cuesta el envío?")).toBe(true);
+    expect(detectarPreguntaServicioDomicilio("¿Tienen delivery?")).toBe(true);
+
+    // Negativos
+    expect(detectarPreguntaServicioDomicilio("¿Cómo puedo pagar con tarjeta?")).toBe(false);
+    expect(detectarPreguntaServicioDomicilio("¿Dónde queda el local?")).toBe(false);
+    expect(detectarPreguntaServicioDomicilio("https://www.google.com/maps?q=-0.18,-78.48")).toBe(false);
+
+    // Arreglo general / Box -> auto con box de rosas + balloon
+    const respGeneral = construirRespuestaServicioDomicilioChat({
+      tipoVenta: "FLORISTERIA_OCASIONES",
+    });
+    expect(respGeneral.atajo).toBe("/Domicilio");
+    expect(respGeneral.imagenUrl).toBe(
+      "https://www.tinkay.net/img/entregas/auto-reparto-arreglos.jpg"
+    );
+    expect(respGeneral.texto.toLowerCase()).toContain("centro-norte");
+    expect(respGeneral.texto.toLowerCase()).toContain("gratuito");
+    expect(respGeneral.texto.toLowerCase()).toContain("ubicación de entrega");
+    expect(respGeneral.texto.toLowerCase()).not.toContain("funeraria");
+
+    // Condolencias -> auto con pedestal fúnebre, sin mencionar "funeraria"
+    const respCond = construirRespuestaServicioDomicilioChat({
+      tipoVenta: "CONDOLENCIAS",
+    });
+    expect(respCond.atajo).toBe("/DomicilioCondolencias");
+    expect(respCond.imagenUrl).toBe(
+      "https://www.tinkay.net/img/entregas/auto-reparto-condolencias.jpg"
+    );
+    expect(respCond.texto.toLowerCase()).toContain("centro-norte");
+    expect(respCond.texto.toLowerCase()).toContain("gratuito");
+    expect(respCond.texto.toLowerCase()).toContain("ubicación de entrega");
+    expect(respCond.texto.toLowerCase()).not.toContain("funeraria");
+
+    // Respeta ediciones guardadas en BD / Consola de Respuestas Rápidas
+    const respCustom = construirRespuestaServicioDomicilioChat({
+      tipoVenta: "FLORISTERIA_OCASIONES",
+      respuestaGuardada: {
+        contenido: "Texto personalizado de domicilio",
+        imagenUrl: "https://cdn.tinkay.net/custom-van.jpg",
+      },
+    });
+    expect(respCustom.texto).toBe("Texto personalizado de domicilio");
+    expect(respCustom.imagenUrl).toBe("https://cdn.tinkay.net/custom-van.jpg");
+
+    // Reglas dinámicas: sin "funeraria" y siempre con identidad Carolina
+    const reglasWa = construirReglasHorariosYBotonesParaAria(
+      new Date("2026-12-16T15:00:00.000Z"),
+      "whatsapp"
+    );
+    expect(reglasWa.toLowerCase()).not.toContain("funeraria");
+    expect(reglasWa).toContain("Carolina");
+
+    const reglasWeb = construirReglasHorariosYBotonesParaAria(
+      new Date("2026-12-16T15:00:00.000Z"),
+      "web"
+    );
+    expect(reglasWeb).toContain("Carolina");
   });
 });
