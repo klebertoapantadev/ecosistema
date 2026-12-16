@@ -23,6 +23,7 @@ import {
   construirRespuestaServicioDomicilioChat,
   construirResumenEstadoChatParaReanudacion,
   construirSaludoInicialSinIntencionEcuador,
+  construirUrlCatalogoFiltradaPorConsulta,
   detectarContenidoSpamONoRelacionadoChat,
   detectarIntencionExplicitaChat,
   detectarPagoYaSolicitadoEnChat,
@@ -40,6 +41,7 @@ import {
   evaluarSaludoRetornoPorInactividad,
   extraerDatosEntregaYTarjetaEspontaneos,
   filtrarArreglosEntregaInmediataParaConsulta,
+  limpiarNombreProductoDesdeBoton,
   resolverSiguientePasoFlujoGuiadoChat,
   ultimoMensajeBotYaPidioPaso,
   esPedidoUsuarioRegistrado,
@@ -3315,7 +3317,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     ).trim();
     if (btnReplyIdEntrante.startsWith("info_prod::")) {
       const partesInfo = btnReplyIdEntrante.split("::");
-      const nombreInfo = String(partesInfo[1] || "").trim();
+      const nombreInfo = limpiarNombreProductoDesdeBoton(partesInfo[1]);
       const precioInfo = Number(String(partesInfo[2] || "").replace(",", "."));
       if (nombreInfo) {
         infoProductoSolicitadaBotonWa = {
@@ -3325,7 +3327,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       }
     } else if (btnReplyIdEntrante.startsWith("sel_prod::")) {
       const partesBtn = btnReplyIdEntrante.split("::");
-      const nombreBtn = String(partesBtn[1] || "").trim();
+      const nombreBtn = limpiarNombreProductoDesdeBoton(partesBtn[1]);
       const precioBtn = Number(String(partesBtn[2] || "").replace(",", "."));
       if (nombreBtn) {
         productoSeleccionadoBotonWa = {
@@ -5453,9 +5455,12 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       }
     );
 
-    const urlFiltroPlantillaWa = `${dominioWebPublico}/?buscar=<filtros_separados_por_+>${
-      sufijoWref ? `&wref=${encodeURIComponent(wrefActual || "")}` : ""
-    }`;
+    const urlFiltroPlantillaWa = construirUrlCatalogoFiltradaPorConsulta({
+      dominioWeb: dominioWebPublico,
+      textoCliente,
+      tipoVenta: tipoVentaActualWa,
+      wref: sufijoWref ? wrefActual : null,
+    });
     const fraseLinkVariadaWa = construirFraseCatalogoWebVariada(
       urlFiltroPlantillaWa,
       conteoLinksTiendaPreviosWa
@@ -5473,7 +5478,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         : "Quedo pendiente a cualquier consulta.";
     const reglaLinkTiendaUnicoWa = !permitirNuevoLinkTiendaWa
       ? `3) YA SE COMPARTIÓ EL LINK DE LA TIENDA PARA ESTA BÚSQUEDA: NO repitas el mismo enlace (${dominioWebPublico}) ni frases vacías.`
-      : `3) Al cerrar las opciones, en un párrafo separado usa EXACTAMENTE esta variación natural: "${fraseLinkVariadaWa}" (ej. ?buscar=girasoles+aniversario, ?buscar=rosas+rojas, ?buscar=condolencias). NO agregues ninguna pregunta, NO agregues "¿Para cuándo desea realizar su pedido?" ni botones [Hoy | Deseo Reservar] debajo del enlace porque el cierre "${cierrePostCatalogoWa}" se envía en un mensaje separado.`;
+      : `3) Al cerrar las opciones, en un párrafo separado usa EXACTAMENTE este texto y enlace sin modificar ni agregar palabras de filtro en la URL: "${fraseLinkVariadaWa}". NO agregues ninguna pregunta, NO agregues "¿Para cuándo desea realizar su pedido?" ni botones [Hoy | Deseo Reservar] debajo del enlace porque el cierre "${cierrePostCatalogoWa}" se envía en un mensaje separado.`;
 
     const itemsInmediataCoincidentesWa = filtrarArreglosEntregaInmediataParaConsulta(
       itemsEntregaInmediataWa,
@@ -5496,7 +5501,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           pideMasOpcionesWa || clientePidioCambiarArregloWa || cambioCategoriaCatalogoWa
             ? "[PERMITIR_NUEVAS_OPCIONES_CATALOGO: El cliente pidió ver opciones de otra categoría/ocasión o cambiar de arreglo. Muestra hasta 3 opciones NUEVAS acordes a lo que acaba de pedir.]\n"
             : ""
-        }${bloqueInmediataPrioritarioWa}\n[FORMATO OBLIGATORIO AL MOSTRAR OPCIONES DE PRODUCTOS EN WHATSAPP: 1) Primero confirma que entiendes la intención del cliente (Eventos, Condolencias u Otros pedidos); si el cliente aún no expresó qué busca, NO muestres catálogo y pregunta primero en qué le puedes servir. 2) Cuando sí pidió opciones/arreglos, escribe una breve línea introductoria y muestra NUNCA MÁS DE 3 PRODUCTOS, SIN numerar ("1.", "2.", "3.") y SIN incluir URL individual por cada producto (PROHIBIDO poner links /producto/... en cada opción). Para cada producto escribe exactamente ![Nombre](url_foto) seguido en la siguiente línea de su texto descriptivo breve y precio únicamente (ej. "Bouquet de Girasoles con flores blancas y follaje natural, $25.00."). NO menciones "con entrega incluida" ni "entrega a domicilio" en las opciones de productos (solo indica "listo en taller, entrega en 1 a 2 horas" si es un Arreglo Listo de entrega inmediata). ${reglaLinkTiendaUnicoWa}]`
+        }${bloqueInmediataPrioritarioWa}\n[FORMATO OBLIGATORIO AL MOSTRAR OPCIONES DE PRODUCTOS EN WHATSAPP: 1) Primero confirma que entiendes la intención del cliente (Eventos, Condolencias u Otros pedidos); si el cliente aún no expresó qué busca, NO muestres catálogo y pregunta primero en qué le puedes servir. 2) Cuando sí pidió opciones/arreglos, escribe una breve línea introductoria y muestra NUNCA MÁS DE 3 PRODUCTOS, SIN numerar ("1.", "2.", "3.") y SIN incluir URL individual por cada producto (PROHIBIDO poner links /producto/... en cada opción). Para cada producto escribe exactamente ![Nombre del arreglo](url_foto) seguido en la siguiente línea de *Nombre del arreglo* — $XX.XX y opcionalmente una breve descripción aparte en la línea siguiente (ej. "*Bouquet de Girasoles* — $25.00\nCon flores blancas y follaje natural."). NO menciones "con entrega incluida" ni "entrega a domicilio" en las opciones de productos (solo indica "listo en taller, entrega en 1 a 2 horas" si es un Arreglo Listo de entrega inmediata). ${reglaLinkTiendaUnicoWa}]`
       : `[PROHIBIDO REENVIAR CATÁLOGO O FOTOS: Ya mostraste opciones del catálogo anteriormente en este chat${
           productoYaIdentificadoWa
             ? ` y el cliente ya consultó/eligió "${productoYaIdentificadoWa}"`
@@ -6658,10 +6663,15 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
           limite: 3,
         }
       );
+      const urlCatalogoExactaMeta = construirUrlCatalogoFiltradaPorConsulta({
+        dominioWeb: dominioMetaPublico,
+        textoCliente,
+        tipoVenta: tipoVentaMeta,
+      });
       const bloqueInmediata = construirBloquePrioridadEntregaInmediataParaAria({
         itemsCoincidentes: itemsInmediataCoincidentesMeta,
         canal: canalEv,
-        urlCatalogoCompletoPlantilla: `${dominioMetaPublico}/?buscar=<filtros_separados_por_+>`,
+        urlCatalogoCompletoPlantilla: urlCatalogoExactaMeta,
         tipoVenta: tipoVentaMeta,
       });
       const bloqueReferralMeta = construirBloqueReferralWhatsappParaAria(referralMeta, canalEv);
@@ -6672,7 +6682,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
           : "Quedo pendiente a cualquier consulta.";
       const reglaLinksMeta = yaCompartioLinkTiendaMeta
         ? `[REGLA DE ENLACES: NO incluyas URLs individuales por producto y NO repitas el link de la tienda (ya fue compartido una vez en este chat).]`
-        : `[REGLA DE ENLACES: NO incluyas URL individual por cada producto. Luego de mostrar opciones (solo por ÚNICA VEZ en este chat), comparte al final el link al catálogo web completo con filtros útiles: ${dominioMetaPublico}/?buscar={palabras_clave_con_mas} (ej. ?buscar=girasoles+aniversario, ?buscar=rosas+rojas, ?buscar=condolencias) y cierra con "${cierrePostCatalogoMeta}"]`;
+        : `[REGLA DE ENLACES: NO incluyas URL individual por cada producto. Luego de mostrar opciones (solo por ÚNICA VEZ en este chat), comparte al final EXACTAMENTE este enlace sin modificar filtros: ${urlCatalogoExactaMeta} y cierra con "${cierrePostCatalogoMeta}"]`;
       const promptCompleto =
         `${encabezadoUsuario}${bloqueFiltroRelevanciaMeta}${bloqueSaludoMeta}${bloqueReferralMeta}\n${textoCliente}\n\n` +
         `${reglaLinksMeta}` +
@@ -6954,10 +6964,15 @@ export async function simularTurnoChatAriaAction(entrada: {
       // Continuar sin bloquear simulador
     }
 
+    const urlCatalogoExactaSim = construirUrlCatalogoFiltradaPorConsulta({
+      dominioWeb: origenTienda,
+      textoCliente: texto,
+      tipoVenta: clasificarTipoVentaOmnicanal({ textoAdicional: texto }),
+    });
     const encabezadoUsuario = `[USUARIO ACTUAL: chat_id=sim-${sesion} | canal=${canal} | nombre_corto=${nombreCorto}]`;
     const promptCompleto =
       `${encabezadoUsuario}${bloqueAnuncio}\n${texto}\n\n` +
-      `[REGLA DE ENLACES: NO incluyas URL individual por producto. Comparte el link de tienda con filtros de búsqueda (${origenTienda}/?buscar=girasoles+aniversario, ?buscar=rosas+rojas, ?buscar=condolencias) SOLO UNA VEZ en la conversación tras mostrar opciones.]` +
+      `[REGLA DE ENLACES: NO incluyas URL individual por producto. Comparte EXACTAMENTE este enlace (${urlCatalogoExactaSim}) SOLO UNA VEZ en la conversación tras mostrar opciones, sin inventar ni agregar otros parámetros de filtro.]` +
       bloqueInmediata +
       bloqueCotizacionGps;
 

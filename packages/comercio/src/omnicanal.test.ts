@@ -27,6 +27,7 @@ import {
   construirRespuestaServicioDomicilioChat,
   construirResumenEstadoChatParaReanudacion,
   construirSaludoInicialSinIntencionEcuador,
+  construirUrlCatalogoFiltradaPorConsulta,
   describirCalificacionCliente,
   detectarIntencionExplicitaChat,
   detectarPagoYaSolicitadoEnChat,
@@ -61,6 +62,7 @@ import {
   filtrarArreglosEntregaInmediataParaConsulta,
   formatearEtiquetaEnlaceVisible,
   formatearTelefonoEstandarOmnicanal,
+  limpiarNombreProductoDesdeBoton,
   generarCodigoRefVisitanteWeb,
   generarCodigoRefWhatsapp,
   interpolarRespuestaRapida,
@@ -1816,7 +1818,9 @@ describe("priorización de Entrega Inmediata en taller para ARIA", () => {
     expect(bloque).toContain("PRIORIDAD OBLIGATORIA");
     expect(bloque).toContain("disponibles en nuestro taller listos para entrega inmediata");
     expect(bloque).toContain("![Corona Extra (L)](https://ejemplo.test/inmediata/corona-l.jpg)");
-    expect(bloque).toContain("catálogo web completo");
+    expect(bloque).toContain("*Corona Extra (L)* — $65.00");
+    expect(bloque).toContain("sin modificar ni agregar filtros");
+    expect(bloque).toContain("catálogo web");
     expect(bloque).toContain("¿Me podría indicar en dónde se realizarán los servicios funerarios?");
 
     // Frases de reactivación para condolencias NO incluyen "Hola 😊"
@@ -1953,5 +1957,79 @@ describe("priorización de Entrega Inmediata en taller para ARIA", () => {
       "web"
     );
     expect(reglasWeb).toContain("Carolina");
+  });
+
+  it("construye URL exacta del catálogo sin inventar filtros y limpia nombres en buttonId WhatsApp", () => {
+    // Caso real cumpleaños: NO inventa `bouquet`, filtra únicamente `cumpleanos`
+    expect(
+      construirUrlCatalogoFiltradaPorConsulta({
+        dominioWeb: "https://www.tinkay.net",
+        textoCliente: "Necesito algo para cumpleaños",
+        tipoVenta: "FLORISTERIA_OCASIONES",
+        wref: "WA-1E9CF9",
+      })
+    ).toBe("https://www.tinkay.net/?buscar=cumpleanos&wref=WA-1E9CF9");
+
+    expect(
+      construirUrlCatalogoFiltradaPorConsulta({
+        dominioWeb: "https://www.tinkay.net",
+        textoCliente: "Busco girasoles para aniversario",
+        tipoVenta: "FLORISTERIA_OCASIONES",
+        wref: "WA-1E9CF9",
+      })
+    ).toBe("https://www.tinkay.net/?buscar=girasoles+aniversario&wref=WA-1E9CF9");
+
+    expect(
+      construirUrlCatalogoFiltradaPorConsulta({
+        dominioWeb: "https://www.tinkay.net",
+        textoCliente: "Quiero un box de rosas rojas",
+        tipoVenta: "FLORISTERIA_OCASIONES",
+        wref: "WA-1E9CF9",
+      })
+    ).toBe("https://www.tinkay.net/?buscar=box+rosas+rojas&wref=WA-1E9CF9");
+
+    expect(
+      construirUrlCatalogoFiltradaPorConsulta({
+        dominioWeb: "https://www.tinkay.net",
+        textoCliente: "Necesito un arreglo de condolencias",
+        tipoVenta: "CONDOLENCIAS",
+        wref: "WA-1E9CF9",
+      })
+    ).toBe("https://www.tinkay.net/categoria/condolencias?wref=WA-1E9CF9");
+
+    expect(
+      construirUrlCatalogoFiltradaPorConsulta({
+        dominioWeb: "https://www.tinkay.net",
+        textoCliente: "Quiero una corona de condolencias",
+        tipoVenta: "CONDOLENCIAS",
+        wref: "WA-1E9CF9",
+      })
+    ).toBe("https://www.tinkay.net/?buscar=condolencias+corona&wref=WA-1E9CF9");
+
+    expect(
+      construirUrlCatalogoFiltradaPorConsulta({
+        dominioWeb: "https://www.tinkay.net",
+        textoCliente: "Necesito decoración para una boda",
+        tipoVenta: "EVENTOS",
+        wref: "WA-1E9CF9",
+      })
+    ).toBe("https://www.tinkay.net/?buscar=eventos+boda&wref=WA-1E9CF9");
+
+    expect(
+      construirUrlCatalogoFiltradaPorConsulta({
+        dominioWeb: "https://www.tinkay.net",
+        textoCliente: "Muéstrame opciones",
+        tipoVenta: "FLORISTERIA_OCASIONES",
+        wref: "WA-1E9CF9",
+      })
+    ).toBe("https://www.tinkay.net/categoria/arreglos-florales?wref=WA-1E9CF9");
+
+    // Limpieza defensiva de `buttonId` heredado con descripción truncada
+    expect(
+      limpiarNombreProductoDesdeBoton(
+        "Bouquet Coreano — Mediano (M), No requiere florero; incluye base y espuma floral para un fácil cuidado de tus "
+      )
+    ).toBe("Bouquet Coreano — Mediano (M)");
+    expect(limpiarNombreProductoDesdeBoton("Box Floral (L)")).toBe("Box Floral (L)");
   });
 });

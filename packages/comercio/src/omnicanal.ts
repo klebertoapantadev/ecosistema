@@ -1200,6 +1200,161 @@ export function construirFraseCatalogoWebVariada(url: string, indiceVariacion = 
   return variantes[idx]!;
 }
 
+/**
+ * Limpia el nombre del producto extraído desde un `buttonId` (`sel_prod::Nombre::Precio`
+ * o `info_prod::Nombre::Precio`), removiendo descripciones largas tras coma, saltos de línea
+ * o truncamientos heredados.
+ */
+export function limpiarNombreProductoDesdeBoton(nombreRaw: string | null | undefined): string {
+  const primeraLinea = String(nombreRaw || "")
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((l) => l.trim())
+    .find((l) => l.length > 0);
+  if (!primeraLinea) return "";
+
+  let limpio = primeraLinea.replace(/\*+/g, "").replace(/\s+/g, " ").trim();
+  const idxComa = limpio.indexOf(",");
+  if (idxComa >= 3) {
+    const antes = limpio.slice(0, idxComa).trim();
+    const despues = limpio.slice(idxComa + 1).trim();
+    if (despues.length >= 12 || antes.length >= 14 || limpio.length > 48) {
+      limpio = antes;
+    }
+  }
+  limpio = limpio
+    .replace(/^[\s•\-–—*]+/, "")
+    .replace(/[,;:—–\-\s]+$/, "")
+    .trim();
+
+  if (limpio.length > 80) {
+    const corte = limpio.slice(0, 80);
+    const ultimoEspacio = corte.lastIndexOf(" ");
+    limpio = (ultimoEspacio > 35 ? corte.slice(0, ultimoEspacio) : corte).replace(
+      /[,;:—–\-\s]+$/,
+      ""
+    );
+  }
+  return limpio;
+}
+
+/**
+ * Construye el enlace exacto al catálogo web filtrando ÚNICAMENTE por categorías/palabras
+ * clave explícitamente mencionadas por el cliente (nunca inventa formatos como `bouquet`
+ * si el cliente solo pidió ocasión, p. ej. cumpleaños).
+ */
+export function construirUrlCatalogoFiltradaPorConsulta(params: {
+  dominioWeb: string;
+  textoCliente?: string | null;
+  tipoVenta?: TipoVentaOmnicanal | null;
+  wref?: string | null;
+}): string {
+  const dominio = (params.dominioWeb || "https://www.tinkay.net").replace(/\/+$/, "");
+  const wrefTrim = String(params.wref || "").trim();
+  const anexarWref = (url: string): string => {
+    if (!wrefTrim) return url;
+    return `${url}${url.includes("?") ? "&" : "?"}wref=${encodeURIComponent(wrefTrim)}`;
+  };
+
+  const norm = String(params.textoCliente || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const intencion = detectarIntencionExplicitaChat(params.textoCliente);
+  const tipoVentaEfectivo = params.tipoVenta ?? intencion;
+
+  if (tipoVentaEfectivo === "CONDOLENCIAS") {
+    const matchFormatoCond: Array<{ token: string; patron: RegExp }> = [
+      { token: "corona", patron: /\bcoronas?\b/ },
+      { token: "pedestal", patron: /\bpedestal(?:es)?\b/ },
+      { token: "abanico", patron: /\babanicos?\b/ },
+      { token: "canasta", patron: /\bcanastas?\b/ },
+      { token: "cruz", patron: /\bcru(?:z|ces)\b/ },
+    ];
+    const formato = matchFormatoCond.find((m) => m.patron.test(norm))?.token;
+    return anexarWref(
+      formato
+        ? `${dominio}/?buscar=${encodeURIComponent(`condolencias ${formato}`).replace(/%20/g, "+")}`
+        : `${dominio}/categoria/condolencias`
+    );
+  }
+
+  if (tipoVentaEfectivo === "EVENTOS") {
+    if (/\b(?:bodas?|matrimonios?)\b/.test(norm)) {
+      return anexarWref(`${dominio}/?buscar=eventos+boda`);
+    }
+    if (/\b(?:corporativ[oa]s?|empresas?|empresarial)\b/.test(norm)) {
+      return anexarWref(`${dominio}/?buscar=eventos+corporativo`);
+    }
+    if (/\b(?:mobiliarios?|rentas?|alquiler(?:es)?)\b/.test(norm)) {
+      return anexarWref(`${dominio}/?buscar=mobiliario`);
+    }
+    return anexarWref(`${dominio}/categoria/eventos`);
+  }
+
+  const reglasTokens: Array<{ token: string; patron: RegExp }> = [
+    // Formato (solo si el cliente lo menciona explícitamente)
+    { token: "bouquet", patron: /\b(?:bouquets?|ramos?)\b/ },
+    { token: "box", patron: /\b(?:box|boxes|cajas?)\b/ },
+    { token: "florero", patron: /\b(?:floreros?|base\s+de\s+cristal|pecera)\b/ },
+    { token: "corazon", patron: /\bcorazon(?:es)?\b/ },
+    { token: "coreano", patron: /\bcorean[oa]s?\b/ },
+    { token: "canasta", patron: /\bcanastas?\b/ },
+    // Flor
+    { token: "rosas", patron: /\brosas?\b/ },
+    { token: "girasoles", patron: /\bgirasol(?:es)?\b/ },
+    { token: "orquideas", patron: /\borquideas?\b/ },
+    { token: "tulipanes", patron: /\btulipan(?:es)?\b/ },
+    { token: "lirios", patron: /\blirios?\b/ },
+    { token: "gerberas", patron: /\bgerberas?\b/ },
+    { token: "claveles", patron: /\bclavel(?:es)?\b/ },
+    { token: "hortensias", patron: /\bhortensias?\b/ },
+    // Color
+    { token: "rojas", patron: /\broj[oa]s?\b/ },
+    { token: "blancas", patron: /\bblanc[oa]s?\b/ },
+    { token: "rosadas", patron: /\brosad[oa]s?\b/ },
+    { token: "amarillas", patron: /\bamarill[oa]s?\b/ },
+    { token: "azules", patron: /\bazul(?:es)?\b/ },
+    { token: "lilas", patron: /\b(?:lilas?|morad[oa]s?)\b/ },
+    { token: "fucsia", patron: /\bfucsias?\b/ },
+    { token: "durazno", patron: /\b(?:durazno|melocoton)\b/ },
+    // Ocasión
+    { token: "cumpleanos", patron: /\bcumple(?:anos)?\b/ },
+    { token: "aniversario", patron: /\baniversarios?\b/ },
+    { token: "amor", patron: /\b(?:amor|romance|romantic[oa]|enamorados|san\s+valentin|novia|esposa)\b/ },
+    { token: "graduacion", patron: /\b(?:graduacion|graduad[oa]s?|grado)\b/ },
+    { token: "nacimiento", patron: /\b(?:nacimiento|bebes?|baby\s+shower|maternidad)\b/ },
+    { token: "agradecimiento", patron: /\b(?:agradecimiento|gracias)\b/ },
+    { token: "recuperate", patron: /\b(?:recuperate|salud|hospital|mejoria)\b/ },
+    { token: "madre", patron: /\b(?:mamas?|madres?)\b/ },
+    { token: "mujer", patron: /\bmujer(?:es)?\b/ },
+    { token: "pedida", patron: /\b(?:pedida\s+de\s+mano|compromiso)\b/ },
+  ];
+
+  const tokensUnicos: string[] = [];
+  for (const regla of reglasTokens) {
+    if (regla.patron.test(norm) && !tokensUnicos.includes(regla.token)) {
+      tokensUnicos.push(regla.token);
+      if (tokensUnicos.length >= 3) break;
+    }
+  }
+
+  if (tokensUnicos.length > 0) {
+    return anexarWref(`${dominio}/?buscar=${tokensUnicos.join("+")}`);
+  }
+
+  if (
+    /\b(?:entrega\s+inmediata|listo\s+para\s+hoy|ya\s+listo|disponible\s+ahora)\b/.test(norm)
+  ) {
+    return anexarWref(`${dominio}/categoria/entrega-inmediata`);
+  }
+
+  return anexarWref(`${dominio}/categoria/arreglos-florales`);
+}
+
 export interface ArregloEntregaInmediataMatchInput {
   nombre: string;
   precio: number;
@@ -1430,9 +1585,9 @@ export function construirBloquePrioridadEntregaInmediataParaAria(params: {
           ""
         );
       }
-      return `- ![${it.nombre}](${it.imagenUrl})\n  ${it.nombre}${
-        descCorta ? `, ${descCorta}` : ""
-      } — $${precioTxt} (listo en taller, entrega en ${tiempo}).`;
+      return `- ![${it.nombre}](${it.imagenUrl})\n  *${it.nombre}* — $${precioTxt} (listo en taller, entrega en ${tiempo})${
+        descCorta ? `\n  ${descCorta}.` : "."
+      }`;
     })
     .join("\n");
 
@@ -1443,8 +1598,8 @@ export function construirBloquePrioridadEntregaInmediataParaAria(params: {
 
   const cierreCanal =
     params.canal === "whatsapp"
-      ? `Al finalizar las opciones, en un párrafo aparte comparte el enlace al catálogo web completo: "Le comparto nuestro catálogo web completo en el enlace 🔗👉🏼 ${params.urlCatalogoCompletoPlantilla}" (NO agregues botones ni preguntas de fecha/horario debajo porque el cierre "${fraseCierre}" se envía automáticamente en el siguiente mensaje).`
-      : `Al finalizar las opciones, comparte el enlace al catálogo web completo: "Le comparto nuestro catálogo web completo en el enlace 🔗👉🏼 ${params.urlCatalogoCompletoPlantilla}" y cierra exactamente con "${fraseCierre}"`;
+      ? `Al finalizar las opciones, en un párrafo aparte comparte EXACTAMENTE este enlace al catálogo web (sin modificar ni agregar filtros): "Le comparto nuestro catálogo web completo en el enlace 🔗👉🏼 ${params.urlCatalogoCompletoPlantilla}" (NO agregues botones ni preguntas de fecha/horario debajo porque el cierre "${fraseCierre}" se envía automáticamente en el siguiente mensaje).`
+      : `Al finalizar las opciones, comparte EXACTAMENTE este enlace al catálogo web (sin modificar ni agregar filtros): "Le comparto nuestro catálogo web completo en el enlace 🔗👉🏼 ${params.urlCatalogoCompletoPlantilla}" y cierra exactamente con "${fraseCierre}"`;
 
   return (
     `\n[PRIORIDAD OBLIGATORIA — ENTREGA INMEDIATA DISPONIBLE EN TALLER (${lista.length} ${
@@ -3169,7 +3324,7 @@ export function autoCompletarDatosVentaDesdeMensajes(
     const btnReplyId = typeof det.button_reply_id === "string" ? det.button_reply_id.trim() : "";
     if (m.origen === "CLIENTE" && btnReplyId.startsWith("sel_prod::")) {
       const partesSel = btnReplyId.split("::");
-      const nombreSel = String(partesSel[1] || "").trim();
+      const nombreSel = limpiarNombreProductoDesdeBoton(partesSel[1]);
       const precioSel = Number(String(partesSel[2] || "").replace(",", "."));
       if (nombreSel) {
         ultimoProductoBoton = {
