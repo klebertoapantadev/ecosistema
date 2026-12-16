@@ -4766,6 +4766,9 @@ export function limpiarVistaPreviaMensajeOmnicanal(texto?: string | null): strin
   if (/^mensaje\s*\(\s*unsupported\s*\)$/i.test(texto.trim())) {
     return "⚠️ Aviso no compatible (ver en celular)";
   }
+  if (/^mensaje\s*\(\s*sticker\s*\)$/i.test(texto.trim())) {
+    return "🏷️ Sticker";
+  }
   const tokens = escanearEnlacesMarkdownLineal(texto);
   let reconstruido = "";
   let cursor = 0;
@@ -4775,7 +4778,11 @@ export function limpiarVistaPreviaMensajeOmnicanal(texto?: string | null): strin
       reconstruido += texto.slice(cursor, tk.inicio);
     }
     if (tk.esImagen) {
-      reconstruido += tk.alt ? ` 📷 ${tk.alt} ` : " 📷 Foto ";
+      if (/^sticker$/i.test((tk.alt || "").trim())) {
+        reconstruido += " 🏷️ Sticker ";
+      } else {
+        reconstruido += tk.alt ? ` 📷 ${tk.alt} ` : " 📷 Foto ";
+      }
     } else {
       reconstruido += tk.alt || tk.url;
     }

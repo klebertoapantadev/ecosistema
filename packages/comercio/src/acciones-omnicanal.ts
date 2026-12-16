@@ -4559,7 +4559,12 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               contenido: String(r?.msg_contenido || ""),
             }))
           );
+          const esStickerWa =
+            /!\[Sticker\]\(/i.test(contenidoCliente) ||
+            /^🏷️\s*Sticker$/i.test(contenidoCliente.trim()) ||
+            /^mensaje\s*\(\s*sticker\s*\)$/i.test(contenidoCliente.trim());
           const esAdjuntoPagoTransferencia =
+            !esStickerWa &&
             (Boolean(imagenUrlCliente) || Boolean(rec.documentoUrl)) &&
             (estadoPagoPrevioWa === "SOLICITADO" ||
               /\b(?:comprobante|transferencia|deuna|recibo|pagado|ya\s+pague|ya\s+pagu[eé]|baucher|voucher)\b/i.test(

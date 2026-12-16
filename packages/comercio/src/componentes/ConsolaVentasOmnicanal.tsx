@@ -408,15 +408,26 @@ function TarjetaImagenBurbujaOmnicanal({
           }}
           title={alt ? `Ampliar imagen: ${alt}` : "Toca para ampliar imagen"}
           aria-label="Ampliar imagen"
-          style={{
-            cursor: "zoom-in",
-            borderRadius: "10px",
-            overflow: "hidden",
-            border: esFondoOscuro
-              ? "1px solid var(--cb-ffffff-a240, rgba(255,255,255,0.24))"
-              : "1px solid var(--cb-e6e2da, #E6E2DA)",
-            background: "var(--cf-ffffff, #FFFFFF)",
-          }}
+          style={
+            /^sticker$/i.test((alt || "").trim())
+              ? {
+                  cursor: "zoom-in",
+                  borderRadius: "10px",
+                  overflow: "hidden",
+                  background: "transparent",
+                  display: "inline-flex",
+                  padding: "2px",
+                }
+              : {
+                  cursor: "zoom-in",
+                  borderRadius: "10px",
+                  overflow: "hidden",
+                  border: esFondoOscuro
+                    ? "1px solid var(--cb-ffffff-a240, rgba(255,255,255,0.24))"
+                    : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                  background: "var(--cf-ffffff, #FFFFFF)",
+                }
+          }
         >
           <img
             src={srcEfectivo}
@@ -429,12 +440,22 @@ function TarjetaImagenBurbujaOmnicanal({
                 setFalloCarga(true);
               }
             }}
-            style={{
-              display: "block",
-              width: "100%",
-              maxHeight: "265px",
-              objectFit: "cover",
-            }}
+            style={
+              /^sticker$/i.test((alt || "").trim())
+                ? {
+                    display: "block",
+                    width: "auto",
+                    maxWidth: "148px",
+                    maxHeight: "148px",
+                    objectFit: "contain",
+                  }
+                : {
+                    display: "block",
+                    width: "100%",
+                    maxHeight: "265px",
+                    objectFit: "cover",
+                  }
+            }
           />
         </div>
       )}
@@ -447,12 +468,12 @@ function TarjetaImagenBurbujaOmnicanal({
             color: esFondoOscuro ? "#E6E2DA" : "var(--ct-6e6861, #6E6861)",
           }}
         >
-          {alt}
+          {/^sticker$/i.test(alt.trim()) ? "🏷️ Sticker" : alt}
         </span>
       )}
 
-      {/* Acciones directas sobrias: Ampliar, Descargar, Reenviar */}
-      {!falloCarga && (
+      {/* Acciones directas sobrias: Ampliar, Descargar, Reenviar (omitidas en stickers para mantenerlos livianos) */}
+      {!falloCarga && !/^sticker$/i.test((alt || "").trim()) && (
         <div style={{ display: "flex", gap: "5px", flexWrap: "wrap" }}>
           <button
             type="button"
@@ -955,10 +976,12 @@ function renderContenidoMensajeOmnicanal(
         if (esMensajeVozSinUrl && /^🎤\s*Nota de voz recibida por WhatsApp$/i.test(seg.texto.trim())) {
           return null;
         }
-        const textoNormalizado = seg.texto.replace(
-          /🎙️\s*Transcripción de nota de voz\s*:/gi,
-          "🎙️ Audio:"
-        );
+        const textoNormalizado = /^mensaje\s*\(\s*sticker\s*\)$/i.test(seg.texto.trim())
+          ? "🏷️ Sticker (recibido antes de activar vista de stickers)"
+          : seg.texto.replace(
+              /🎙️\s*Transcripción de nota de voz\s*:/gi,
+              "🎙️ Audio:"
+            );
         const { textoLimpio: textoSinBtns, botones } = extraerBotonesInteractivosMensaje(textoNormalizado);
         const { textoLimpio, botonUrl: botonUrlInline } = extraerBotonUrlMensaje(textoSinBtns);
         return (
@@ -5490,6 +5513,13 @@ export function ConsolaVentasOmnicanal({
                     !esCerradasActiva &&
                     estadoAperturaFiltro === "abiertos";
 
+                  const mostrarAlertadas = cantAlertadas > 0 || esAlertadasActiva;
+                  const mostrarAbiertas = cantAbiertas > 0 || esAbiertasActiva;
+                  const mostrarCerradas = cantCerradas > 0 || esCerradasActiva;
+                  if (!mostrarAlertadas && !mostrarAbiertas && !mostrarCerradas && !hayFiltrosInboxActivos) {
+                    return null;
+                  }
+
                   return (
                     <div
                       role="tablist"
@@ -5506,6 +5536,7 @@ export function ConsolaVentasOmnicanal({
                         paddingBottom: "2px",
                       }}
                     >
+                      {mostrarAlertadas && (
                       <button
                         type="button"
                         role="tab"
@@ -5573,7 +5604,9 @@ export function ConsolaVentasOmnicanal({
                           {cantAlertadas}
                         </span>
                       </button>
+                      )}
 
+                      {mostrarAbiertas && (
                       <button
                         type="button"
                         role="tab"
@@ -5621,7 +5654,9 @@ export function ConsolaVentasOmnicanal({
                           {cantAbiertas}
                         </span>
                       </button>
+                      )}
 
+                      {mostrarCerradas && (
                       <button
                         type="button"
                         role="tab"
@@ -5670,6 +5705,7 @@ export function ConsolaVentasOmnicanal({
                           {cantCerradas}
                         </span>
                       </button>
+                      )}
 
                       {hayFiltrosInboxActivos && (
                         <button
