@@ -315,6 +315,42 @@ export function capturarWrefEntranteNavegador(): string | null {
   return wref;
 }
 
+const registroEventosWrefEnviados = new Map<string, number>();
+
+function debeEmitirEventoWref(claveEvento: string, ventanaMs = 90_000): boolean {
+  const ahora = Date.now();
+  const prev = registroEventosWrefEnviados.get(claveEvento);
+  if (prev && ahora - prev < ventanaMs) return false;
+  registroEventosWrefEnviados.set(claveEvento, ahora);
+  if (registroEventosWrefEnviados.size > 60) {
+    const primera = registroEventosWrefEnviados.keys().next().value;
+    if (primera) registroEventosWrefEnviados.delete(primera);
+  }
+  return true;
+}
+
+function despacharActividadWref(
+  claveDedupe: string,
+  payload: Record<string, unknown>
+): void {
+  if (typeof window === 'undefined') return;
+  const ctx = obtenerContextoVisitanteOmnicanal();
+  if (!ctx.wrefActivo) return;
+  if (!debeEmitirEventoWref(`${ctx.wrefActivo}:${claveDedupe}`)) return;
+
+  despacharBeaconPuente({
+    direccion: 'WHATSAPP_A_WEB',
+    wref: ctx.wrefActivo,
+    refWeb: ctx.refWeb,
+    claveHiloWeb: ctx.claveHiloWeb,
+    urlPagina: window.location.href,
+    visitanteNombre: ctx.visitante.nombre || null,
+    visitanteCorreo: ctx.visitante.correo || null,
+    visitanteTelefono: ctx.visitante.telefono || null,
+    ...payload,
+  });
+}
+
 /**
  * Cuando un cliente que vino desde WhatsApp abre la ficha de un producto en la web,
  * notifica en tiempo real al hilo de WhatsApp qué arreglo está viendo.
@@ -326,24 +362,89 @@ export function notificarVisitaProductoDesdeWhatsapp(params: {
   pvp?: number | null;
   urlPagina?: string | null;
 }): void {
-  if (typeof window === 'undefined') return;
-  const ctx = obtenerContextoVisitanteOmnicanal();
-  if (!ctx.wrefActivo) return;
+  despacharActividadWref(
+    `prod:${params.productoSlug || params.productoNombre}:${params.varianteNombre || ''}`,
+    {
+      tipoEvento: 'PRODUCTO_VISTO',
+      productoNombre: params.productoNombre,
+      productoSlug: params.productoSlug || null,
+      varianteNombre: params.varianteNombre || null,
+      pvp: params.pvp ?? null,
+      urlPagina:
+        params.urlPagina || (typeof window !== 'undefined' ? window.location.href : null),
+    }
+  );
+}
 
-  despacharBeaconPuente({
-    direccion: 'WHATSAPP_A_WEB',
-    wref: ctx.wrefActivo,
-    refWeb: ctx.refWeb,
-    claveHiloWeb: ctx.claveHiloWeb,
-    productoNombre: params.productoNombre,
-    productoSlug: params.productoSlug || null,
-    varianteNombre: params.varianteNombre || null,
-    pvp: params.pvp ?? null,
-    urlPagina: params.urlPagina || window.location.href,
-    visitanteNombre: ctx.visitante.nombre || null,
-    visitanteCorreo: ctx.visitante.correo || null,
-    visitanteTelefono: ctx.visitante.telefono || null,
+export function notificarNavegacionCategoriaDesdeWhatsapp(params: {
+  categoriaId: string;
+  categoriaNombre: string;
+  urlPagina?: string | null;
+}): void {
+  const nombre = String(params.categoriaNombre || '').trim();
+  if (!nombre) return;
+  despacharActividadWref(`cat:${params.categoriaId || nombre}`, {
+    tipoEvento: 'NAVEGACION_CATEGORIA',
+    categoriaNombre: nombre,
+    urlPagina:
+      params.urlPagina || (typeof window !== 'undefined' ? window.location.href : null),
   });
+}
+
+export function notificarBusquedaCatalogoDesdeWhatsapp(params: {
+  termino: string;
+  urlPagina?: string | null;
+}): void {
+  const limpio = String(params.termino || '').trim();
+  if (limpio.length < 3) return;
+  despacharActividadWref(`busq:${limpio.toLowerCase()}`, {
+    tipoEvento: 'BUSQUEDA_WEB',
+    terminoBusqueda: limpio,
+    urlPagina:
+      params.urlPagina || (typeof window !== 'undefined' ? window.location.href : null),
+  });
+}
+
+export function notificarMeGustaDesdeWhatsapp(params: {
+  productoNombre: string;
+  productoSlug?: string | null;
+  varianteNombre?: string | null;
+  pvp?: number | null;
+  urlPagina?: string | null;
+}): void {
+  despacharActividadWref(
+    `like:${params.productoSlug || params.productoNombre}:${params.varianteNombre || ''}`,
+    {
+      tipoEvento: 'ME_GUSTA',
+      productoNombre: params.productoNombre,
+      productoSlug: params.productoSlug || null,
+      varianteNombre: params.varianteNombre || null,
+      pvp: params.pvp ?? null,
+      urlPagina:
+        params.urlPagina || (typeof window !== 'undefined' ? window.location.href : null),
+    }
+  );
+}
+
+export function notificarAgregarCarritoDesdeWhatsapp(params: {
+  productoNombre: string;
+  productoSlug?: string | null;
+  varianteNombre?: string | null;
+  pvp?: number | null;
+  urlPagina?: string | null;
+}): void {
+  despacharActividadWref(
+    `cart:${params.productoSlug || params.productoNombre}:${params.varianteNombre || ''}`,
+    {
+      tipoEvento: 'AGREGAR_CARRITO',
+      productoNombre: params.productoNombre,
+      productoSlug: params.productoSlug || null,
+      varianteNombre: params.varianteNombre || null,
+      pvp: params.pvp ?? null,
+      urlPagina:
+        params.urlPagina || (typeof window !== 'undefined' ? window.location.href : null),
+    }
+  );
 }
 
 function abrirEnlaceWhatsappNavegador(hrefWa: string): void {

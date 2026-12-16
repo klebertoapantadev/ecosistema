@@ -1,7 +1,11 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useCarrito } from '../contexto-carrito';
+import {
+  notificarBusquedaCatalogoDesdeWhatsapp,
+  notificarNavegacionCategoriaDesdeWhatsapp,
+} from '../puente-omnicanal-cliente';
 import { CATEGORIAS_TINKAY, PRODUCTOS_TINKAY } from '../datos-catalogo';
 import {
   calcularRelevanciaBusquedaProducto,
@@ -223,6 +227,41 @@ export function VitrinaCatalogoTinkay() {
   const clasifPrincipalObj = obtenerClasificacionPrincipalPorId(categoriaActiva);
   const subcategoriaActivaObj = subcategoriasActivas.find((s) => s.id === categoriaActiva);
   const categoriaActivaObj = categoriasVisibles.find((c) => c.id === categoriaActiva);
+
+  const catInicializadaRef = useRef(false);
+  const busquedaInicializadaRef = useRef(false);
+
+  useEffect(() => {
+    if (!catInicializadaRef.current) {
+      catInicializadaRef.current = true;
+      return;
+    }
+    let etiquetaCat = '';
+    if (categoriaActiva === 'cat-todos') etiquetaCat = 'Todo el catálogo';
+    else if (categoriaActiva === 'grupo-favoritos') etiquetaCat = 'Mis Me gusta';
+    else if (categoriaActiva === 'grupo-ofertas') etiquetaCat = 'Ofertas';
+    else if (categoriaActiva === 'grupo-entrega-inmediata') etiquetaCat = 'Entrega Inmediata';
+    else etiquetaCat = clasifPrincipalObj?.nombre || categoriaActivaObj?.nombre || categoriaActiva;
+
+    notificarNavegacionCategoriaDesdeWhatsapp({
+      categoriaId: categoriaActiva,
+      categoriaNombre: etiquetaCat,
+      urlPagina: obtenerEnlaceCategoriaActual(categoriaActiva),
+    });
+  }, [categoriaActiva, clasifPrincipalObj?.nombre, categoriaActivaObj?.nombre, obtenerEnlaceCategoriaActual]);
+
+  useEffect(() => {
+    if (!busquedaInicializadaRef.current) {
+      busquedaInicializadaRef.current = true;
+      return;
+    }
+    const limpio = terminoBusqueda.trim();
+    if (limpio.length < 3) return;
+    const timer = window.setTimeout(() => {
+      notificarBusquedaCatalogoDesdeWhatsapp({ termino: limpio });
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [terminoBusqueda]);
   const esModoCondolencias =
     clasificacionActiva === 'grupo-condolencias' ||
     Boolean(categoriaActivaObj?.modoVisualSobrio) ||

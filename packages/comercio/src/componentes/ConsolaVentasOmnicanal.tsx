@@ -1181,6 +1181,7 @@ export function ConsolaVentasOmnicanal({
     datosIniciales?.conversaciones[0]?.id ?? null
   );
   const [mensajesActivos, setMensajesActivos] = useState<MensajeOmnicanal[]>([]);
+  const [mensajesConversacionId, setMensajesConversacionId] = useState<string | null>(null);
   const [cargandoMensajes, setCargandoMensajes] = useState<boolean>(false);
 
   // Compositor de respuesta humana / nota interna / menú Opciones unificado
@@ -1587,6 +1588,7 @@ export function ConsolaVentasOmnicanal({
         const hilo = convId.slice(3);
         if (conversacionActivaIdRef.current !== convId) return;
         setMensajesActivos(mensajesBufferLiveRef.current[hilo] ?? []);
+        setMensajesConversacionId(convId);
         return;
       }
       if (!silencioso) setCargandoMensajes(true);
@@ -1598,6 +1600,7 @@ export function ConsolaVentasOmnicanal({
       if (res.ok) {
         if (res.mensajes.length > 0 || !silencioso) {
           setMensajesActivos(res.mensajes);
+          setMensajesConversacionId(convId);
         }
         setTablero((prev) => ({
           ...prev,
@@ -1682,6 +1685,7 @@ export function ConsolaVentasOmnicanal({
     setVistaMenuOpciones("principal");
     setMostrarMenuRespuestas(false);
     setNotaCierreInput("");
+    setMensajesConversacionId(null);
     setMensajesActivos([]);
     if (!conversacionActivaId) {
       return;
@@ -11742,9 +11746,14 @@ export function ConsolaVentasOmnicanal({
                 <>
                   {/* SECCIÓN PRINCIPAL: CAMPOS DE VENTA DEPURADOS (PEDIDO / ENTREGA / TARJETA + ENVÍO A TALLER) */}
                   <PanelCamposVentaChat
+                    key={conversacionActiva.id}
                     negocio={negNorm}
                     conversacion={conversacionActiva}
-                    mensajes={mensajesActivos}
+                    mensajes={
+                      mensajesConversacionId === conversacionActiva.id
+                        ? mensajesActivos
+                        : mensajesActivos.filter((m) => m.conversacionId === conversacionActiva.id)
+                    }
                     onGuardado={(datosActualizados, nuevoNombreCliente) => {
                       setTablero((prev) => ({
                         ...prev,

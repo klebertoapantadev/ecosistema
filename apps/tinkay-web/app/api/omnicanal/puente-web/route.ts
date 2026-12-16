@@ -30,6 +30,38 @@ export async function POST(request: Request) {
     const direccion =
       body.direccion === "WHATSAPP_A_WEB" ? "WHATSAPP_A_WEB" : "WEB_A_WHATSAPP";
     const wref = typeof body.wref === "string" ? body.wref : null;
+    const tieneWrefValido = Boolean(wref && /^WA-[A-Z0-9]{4,10}$/i.test(wref.trim()));
+
+    if (direccion === "WHATSAPP_A_WEB" && tieneWrefValido && wref) {
+      const resLinea = await resolverLineaWhatsappPorWrefPublicoAction({
+        negocio,
+        wref,
+        visita: {
+          tipoEvento:
+            typeof body.tipoEvento === "string" ? body.tipoEvento : "VISITA_CATALOGO",
+          categoriaNombre:
+            typeof body.categoriaNombre === "string" ? body.categoriaNombre : null,
+          terminoBusqueda:
+            typeof body.terminoBusqueda === "string" ? body.terminoBusqueda : null,
+          refWeb: typeof body.refWeb === "string" ? body.refWeb : null,
+          productoNombre:
+            typeof body.productoNombre === "string" ? body.productoNombre : null,
+          productoSlug:
+            typeof body.productoSlug === "string" ? body.productoSlug : null,
+          varianteNombre:
+            typeof body.varianteNombre === "string" ? body.varianteNombre : null,
+          pvp: typeof body.pvp === "number" ? body.pvp : null,
+          urlPagina: typeof body.urlPagina === "string" ? body.urlPagina : null,
+        },
+      });
+
+      return NextResponse.json({
+        ok: Boolean(resLinea?.ok),
+        lineaTelefono: resLinea?.lineaTelefono ?? null,
+        lineaNombre: resLinea?.lineaNombre ?? null,
+        lineaCodigo: resLinea?.lineaCodigo ?? null,
+      });
+    }
 
     const resPuente = await registrarEventoPuenteOmnicanalPublicoAction({
       negocio,
@@ -49,24 +81,11 @@ export async function POST(request: Request) {
     });
 
     const resLinea =
-      wref && /^WA-[A-Z0-9]{4,10}$/i.test(wref.trim())
+      tieneWrefValido && wref
         ? await resolverLineaWhatsappPorWrefPublicoAction({
             negocio,
             wref,
-            visita:
-              direccion === "WHATSAPP_A_WEB"
-                ? {
-                    refWeb: typeof body.refWeb === "string" ? body.refWeb : null,
-                    productoNombre:
-                      typeof body.productoNombre === "string" ? body.productoNombre : null,
-                    productoSlug:
-                      typeof body.productoSlug === "string" ? body.productoSlug : null,
-                    varianteNombre:
-                      typeof body.varianteNombre === "string" ? body.varianteNombre : null,
-                    pvp: typeof body.pvp === "number" ? body.pvp : null,
-                    urlPagina: typeof body.urlPagina === "string" ? body.urlPagina : null,
-                  }
-                : null,
+            visita: null,
           })
         : null;
 

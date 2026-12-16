@@ -8618,6 +8618,27 @@ export async function resolverLineaWhatsappPorWrefPublicoAction(entrada: {
       return { ok: false };
     }
 
+    if (data?.notaInsertada === true && data?.conversacionId && data?.notaTexto) {
+      try {
+        await emitirBroadcastServidorOmnicanal(supabase, neg, "actividad_chat_web", {
+          eventoId: `wref-actividad-${wrefLimpio}-${Date.now()}`,
+          claveHilo: String(data.claveHilo || ""),
+          conversacionId: String(data.conversacionId),
+          canal: "whatsapp",
+          fase: "NOTA_INTERNA",
+          contenido: String(data.notaTexto),
+          autorNombre: String(data.notaAutor || "Actividad Web"),
+          remitenteNombre: String(data.remitenteNombre || "Cliente WhatsApp"),
+          remitenteTelefono: data.remitenteTelefono ? String(data.remitenteTelefono) : null,
+          estadoAtencion:
+            (data.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+          creadoEn: new Date().toISOString(),
+        });
+      } catch {
+        // No bloquear si falla broadcast en vivo
+      }
+    }
+
     return {
       ok: true,
       encontrado: Boolean(data.encontrado),

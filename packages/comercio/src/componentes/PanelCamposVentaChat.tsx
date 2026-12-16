@@ -1,7 +1,7 @@
 "use client";
 import { SelectConBuscador } from "@eco/datagrid";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -108,8 +108,12 @@ export function PanelCamposVentaChat({
   onAbrirEditorRespuestasRapidas,
 }: PropsPanelCamposVentaChat) {
   const [seccion, setSeccion] = useState<"pedido" | "entrega" | "tarjeta">("pedido");
+  const mensajesPropios = useMemo(
+    () => mensajes.filter((m) => !m.conversacionId || m.conversacionId === conversacion.id),
+    [mensajes, conversacion.id]
+  );
   const [form, setForm] = useState<DatosVentaConversacion>(() =>
-    autoCompletarDatosVentaDesdeMensajes(conversacion.datosVenta, mensajes, conversacion)
+    autoCompletarDatosVentaDesdeMensajes(conversacion.datosVenta, mensajesPropios, conversacion)
   );
   const [guardando, setGuardando] = useState<boolean>(false);
   const [cotizandoGps, setCotizandoGps] = useState<boolean>(false);
@@ -140,7 +144,7 @@ export function PanelCamposVentaChat({
   // Sincronizar cuando cambia de conversación
   useEffect(() => {
     setForm(
-      autoCompletarDatosVentaDesdeMensajes(conversacion.datosVenta, mensajes, conversacion)
+      autoCompletarDatosVentaDesdeMensajes(conversacion.datosVenta, mensajesPropios, conversacion)
     );
     setErrorLocal(null);
     setGuardadoReciente(false);
@@ -197,7 +201,11 @@ export function PanelCamposVentaChat({
         ...(!prev.precioProducto && srv.precioProducto ? { precioProducto: srv.precioProducto } : {}),
         ...(!prev.codigoPedido && srv.codigoPedido ? { codigoPedido: srv.codigoPedido } : {}),
       };
-      const sugerido = autoCompletarDatosVentaDesdeMensajes(combinado, mensajes, conversacion);
+      const sugerido = autoCompletarDatosVentaDesdeMensajes(
+        combinado,
+        mensajesPropios,
+        conversacion
+      );
       if (
         sugerido.clasificacionPedido !== prev.clasificacionPedido ||
         sugerido.salaServicio !== prev.salaServicio ||
@@ -217,7 +225,7 @@ export function PanelCamposVentaChat({
       }
       return prev;
     });
-  }, [mensajes.length, firmaDatosServidor]);
+  }, [mensajesPropios.length, firmaDatosServidor]);
 
   const totalCalculado = calcularTotalDatosVenta(form);
   const progreso = calcularProgresoDatosVenta(form);

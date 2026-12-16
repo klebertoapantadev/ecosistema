@@ -24,6 +24,10 @@ import {
   resolverProductoPorIdentificador,
 } from './filtrado-catalogo';
 import {
+  notificarAgregarCarritoDesdeWhatsapp,
+  notificarMeGustaDesdeWhatsapp,
+} from './puente-omnicanal-cliente';
+import {
   calcularPrecioPorVolumen,
   capturarYPersistirAtribucionNavegador,
   construirEnlaceCategoriaTienda,
@@ -944,6 +948,13 @@ export function ProveedorCarrito({
         currency: 'USD',
         num_items: cantAgregar,
       });
+      notificarAgregarCarritoDesdeWhatsapp({
+        productoNombre: producto.nombre,
+        productoSlug: producto.slug || producto.id,
+        varianteNombre: varianteCalculada.nombre,
+        pvp: varianteCalculada.pvp,
+        urlPagina: obtenerEnlaceProducto(producto, varianteCalculada.sku),
+      });
     }
   };
 
@@ -1399,6 +1410,18 @@ export function ProveedorCarrito({
 
         setLikesRegistradosIds((prev) => (prev.includes(idLimpio) ? prev : [...prev, idLimpio]));
         aplicarLikesAProductos(producto, skuObjetivo, { delta: 1 });
+
+        const varianteLike =
+          (skuObjetivo
+            ? producto.variantes?.find((v) => v.sku === skuObjetivo)
+            : producto.variantes?.[0]) || producto.variantes?.[0];
+        notificarMeGustaDesdeWhatsapp({
+          productoNombre: producto.nombre,
+          productoSlug: idRaiz,
+          varianteNombre: varianteLike?.nombre || null,
+          pvp: varianteLike?.pvp ?? null,
+          urlPagina: obtenerEnlaceProducto(producto, skuObjetivo),
+        });
 
         registrarMeGustaProductoAction({
           negocio: 'tinkay',
