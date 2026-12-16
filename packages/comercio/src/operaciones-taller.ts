@@ -2435,6 +2435,61 @@ export function esEstadoVisibleEnTaller(
   return estadoVisibleEnTallerPorDefecto(cod);
 }
 
+const ESTADOS_PEDIDO_NO_CONFIRMADO = new Set<string>([
+  "NUEVO_POR_CONFIRMAR",
+  "ENVIADA",
+  "PENDIENTE_PAGO",
+  "NO_ACEPTADA",
+  "CANCELADO",
+  "CANCELADA",
+  "ANULADO",
+  "ANULADA",
+  "RECHAZADO",
+  "RECHAZADA",
+  "BORRADOR",
+  "COTIZANDO",
+]);
+
+const ESTADOS_PEDIDO_CONFIRMADO = new Set<string>([
+  "NUEVO_CONFIRMADO",
+  "ORDEN_CONFIRMADA",
+  "RESERVADA_70",
+  "APROBADA",
+  "APROBADO",
+  "CONFIRMADO",
+  "CONFIRMADA",
+  "PAGADO",
+  "PAGADA",
+  "ABONADO",
+  "VALIDADO",
+  "CONVENIO_IESS",
+  "EN_PREPARACION",
+  "LISTO_TALLER",
+  "EN_RUTA",
+  "DESPACHADO",
+  "ENTREGADO",
+  "ENTREGADA",
+  "COMPLETADO",
+  "COMPLETADA",
+]);
+
+/**
+ * Determina si un pedido ya se encuentra confirmado/pagado para habilitar acciones
+ * operativas posteriores (asignar delivery y registrar/revisar comisiones).
+ */
+export function esEstadoPedidoConfirmado(
+  estadoPedido?: string | null,
+  estadosConfig?: EstadoPedidoConfig[] | null
+): boolean {
+  const cod = String(estadoPedido || "").trim().toUpperCase();
+  if (!cod) return false;
+  if (ESTADOS_PEDIDO_NO_CONFIRMADO.has(cod)) return false;
+  if (ESTADOS_PEDIDO_CONFIRMADO.has(cod)) return true;
+  const lista = estadosConfig && estadosConfig.length > 0 ? estadosConfig : ESTADOS_PEDIDO_DEFECTO;
+  const encontrado = lista.find((e) => e.valor === cod);
+  return encontrado ? encontrado.visibleEnTaller !== false : false;
+}
+
 // =============================================================================
 // MÓDULO 6: CONTROL DIARIO DE SALAS EXEQUIALES, FECHAS RETROACTIVAS Y PENDIENTES
 // =============================================================================

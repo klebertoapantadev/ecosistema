@@ -32,6 +32,7 @@ export interface PropiedadesModalCierreVentaComision {
   esAdmin: boolean;
   esMovil?: boolean;
   conversacion?: ConversacionOmnicanal | null;
+  conversacionIdVinculada?: string | null;
   mensajes?: MensajeOmnicanal[];
   equipo: MiembroEquipoOmnicanal[];
   comprasVinculadas?: PedidoTiendaRegistrado[];
@@ -50,6 +51,7 @@ export function ModalCierreVentaComision({
   esAdmin,
   esMovil = false,
   conversacion = null,
+  conversacionIdVinculada = null,
   mensajes = [],
   equipo,
   comprasVinculadas = [],
@@ -219,7 +221,7 @@ export function ModalCierreVentaComision({
       manualInit[h.clave] = h.porcentajeReal;
     }
     setPorcentajesManuales(manualInit);
-  }, [abierto, ventaExistente?.id, conversacion?.id]);
+  }, [abierto, ventaExistente?.id, conversacion?.id, comprasVinculadas[0]?.id, mensajes.length]);
 
   const desgloseCalculado = useMemo(() => {
     const prod = Number(valorProducto) || 0;
@@ -307,13 +309,25 @@ export function ModalCierreVentaComision({
     const res = await registrarVentaComisionAction({
       negocio,
       id: ventaExistente?.id ?? null,
-      conversacionId: ventaExistente?.conversacionId ?? conversacion?.id ?? null,
+      conversacionId:
+        ventaExistente?.conversacionId ??
+        conversacion?.id ??
+        conversacionIdVinculada ??
+        null,
       proformaId: ventaExistente?.proformaId ?? comprasVinculadas[0]?.id ?? null,
       codigoPedido: codigoPedido.trim() || null,
       clienteNombre: clienteNombre.trim() || "Cliente",
       clienteTelefono:
-        ventaExistente?.clienteTelefono ?? conversacion?.remitenteTelefono ?? null,
-      canal: ventaExistente?.canal ?? conversacion?.canal ?? "whatsapp",
+        ventaExistente?.clienteTelefono ??
+        conversacion?.remitenteTelefono ??
+        comprasVinculadas[0]?.compradorTelefono ??
+        null,
+      canal:
+        ventaExistente?.canal ??
+        conversacion?.canal ??
+        (conversacionIdVinculada || comprasVinculadas[0]?.conversacionWebId
+          ? "whatsapp"
+          : "tienda_web"),
       productoResumen: productoResumen.trim() || null,
       desglose: desgloseCalculado,
       porcentajeIaChat: porcentajeIaEfectivo,

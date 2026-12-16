@@ -24,6 +24,7 @@ import {
   type ContactoUnificadoOmnicanal,
   type ConversacionOmnicanal,
 } from "../omnicanal";
+import type { PedidoTiendaRegistrado } from "../acciones-logistica";
 import {
   enviarMensajeDeliveryCascadaAction,
   verificarRespuestasDeliveryCascadaAction,
@@ -87,10 +88,12 @@ export interface PropsModalDespachoDeliveryCascada {
   abierto: boolean;
   negocio: string;
   esMovil?: boolean;
-  conversacionCliente: ConversacionOmnicanal | null;
+  conversacionCliente?: ConversacionOmnicanal | null;
+  pedidoConfirmado?: PedidoTiendaRegistrado | null;
+  deliveriesCatalogo?: DeliveryCandidatoCascada[];
   comprasVinculadas?: Array<{ codigoOrden?: string | null }>;
-  todasConversaciones: ConversacionOmnicanal[];
-  contactosDirectorio: ContactoUnificadoOmnicanal[];
+  todasConversaciones?: ConversacionOmnicanal[];
+  contactosDirectorio?: ContactoUnificadoOmnicanal[];
   onCerrar: () => void;
   onDeliveryAsignado?: (info: {
     codigoPedido: string;
@@ -126,17 +129,24 @@ export function ModalDespachoDeliveryCascada({
   abierto,
   negocio,
   esMovil = false,
-  conversacionCliente,
+  conversacionCliente = null,
+  pedidoConfirmado = null,
+  deliveriesCatalogo = [],
   comprasVinculadas = [],
-  todasConversaciones,
-  contactosDirectorio,
+  todasConversaciones = [],
+  contactosDirectorio = [],
   onCerrar,
   onDeliveryAsignado,
   onEntregaCancelada,
   onAbrirChatDelivery,
 }: PropsModalDespachoDeliveryCascada) {
-  const indexStorageKey = conversacionCliente
-    ? `eco_delivery_cascada_idx_${negocio}_${conversacionCliente.id}`
+  const contextoStorageId = pedidoConfirmado
+    ? `ord_${pedidoConfirmado.id}`
+    : conversacionCliente
+      ? conversacionCliente.id
+      : "";
+  const indexStorageKey = contextoStorageId
+    ? `eco_delivery_cascada_idx_${negocio}_${contextoStorageId}`
     : "";
 
   const [codigoPedido, setCodigoPedido] = useState<string>("");
@@ -166,8 +176,8 @@ export function ModalDespachoDeliveryCascada({
     [codigoPedido]
   );
 
-  const storageKeyPedido = conversacionCliente
-    ? `eco_delivery_cascada_${negocio}_${conversacionCliente.id}__${codigoPedidoNorm}`
+  const storageKeyPedido = contextoStorageId
+    ? `eco_delivery_cascada_${negocio}_${contextoStorageId}__${codigoPedidoNorm}`
     : "";
 
   // Construir catálogo de deliveries registrados ordenados por prioridad (1 = mayor prioridad)
@@ -211,6 +221,16 @@ export function ModalDespachoDeliveryCascada({
       }
     };
 
+    for (const del of deliveriesCatalogo) {
+      registrar({
+        nombre: del.nombre,
+        telefono: del.telefono,
+        clasif: del.tipo,
+        prioridad: del.prioridad,
+        conversacionId: del.conversacionId ?? null,
+      });
+    }
+
     for (const conv of todasConversaciones) {
       const clasif =
         conv.fichaCliente?.clasificacionContacto ?? conv.contactoClasificacion ?? null;
@@ -238,7 +258,7 @@ export function ModalDespachoDeliveryCascada({
       if (a.prioridad !== b.prioridad) return a.prioridad - b.prioridad;
       return a.nombre.localeCompare(b.nombre, "es");
     });
-  }, [todasConversaciones, contactosDirectorio]);
+  }, [deliveriesCatalogo, todasConversaciones, contactosDirectorio]);
 
   const deliveriesFiltrados = useMemo(() => {
     if (vehiculoFiltro === "TODOS") return deliveriesRegistrados;
@@ -265,6 +285,15 @@ export function ModalDespachoDeliveryCascada({
       } catch {
         // Ignorar
       }
+    }
+
+    const codOrden = normalizarCodigoPedidoClave(pedidoConfirmado?.codigoOrden || "");
+    if (codOrden && !mapa.has(codOrden)) {
+      mapa.set(codOrden, {
+        codigoPedido: codOrden,
+        estadoPedido: "PENDIENTE",
+        actualizadoEn: ahora,
+      });
     }
 
     const codVenta = normalizarCodigoPedidoClave(
@@ -298,7 +327,12 @@ export function ModalDespachoDeliveryCascada({
     }
 
     return Array.from(mapa.values());
-  }, [indexStorageKey, conversacionCliente?.datosVenta?.codigoPedido, comprasVinculadas]);
+  }, [
+    indexStorageKey,
+    pedidoConfirmado?.codigoOrden,
+    conversacionCliente?.datosVenta?.codigoPedido,
+    comprasVinculadas,
+  ]);
 
   const actualizarIndicePedido = useCallback(
     (cod: string, estado: EstadoDespachoPedido, deliveryNombre?: string | null) => {
@@ -326,37 +360,77 @@ export function ModalDespachoDeliveryCascada({
     [indexStorageKey]
   );
 
-  // Cargar un pedido específico (desde localStorage o valores base del chat/compra)
+  // Cargar un pedido específico (desde localStorage o valores base del pedido/chat)
   const cargarEstadoDePedido = useCallback(
     (codDestino: string) => {
-      if (!conversacionCliente) return;
+      if (!conversacionCliente && !pedidoConfirmado) return;
       const k = normalizarCodigoPedidoClave(codDestino) || "PED-1";
       setCodigoPedido(k);
       setErrorBanner(null);
       setInfoBanner(null);
 
-      const dv = conversacionCliente.datosVenta;
+      const dv = conversacionCliente?.datosVenta;
       const compraMatch = comprasVinculadas.find(
         (c) => normalizarCodigoPedidoClave(c.codigoOrden || "") === k
       );
-      const horaDefault = [
-        dv?.fechaEntrega,
-        dv?.franjaHora === "HORA_EXACTA" && dv?.horaExacta
-          ? `Hora exacta: ${dv.horaExacta}`
-          : dv?.franjaHora || "",
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      const ubicacionDefault = [dv?.sector, dv?.direccionReferencia]
-        .filter(Boolean)
-        .join(" — ");
-      const mapaDefault = dv?.ubicacionUrl || "";
-      const detalleDefault =
-        [dv?.producto, dv?.extras ? `+ ${dv.extras}` : ""].filter(Boolean).join(" ") ||
-        (compraMatch ? `Orden ${compraMatch.codigoOrden}` : "");
+      const pedActivo =
+        pedidoConfirmado &&
+        (!codDestino ||
+          normalizarCodigoPedidoClave(pedidoConfirmado.codigoOrden) === k)
+          ? pedidoConfirmado
+          : null;
 
-      const keyDestino = `eco_delivery_cascada_${negocio}_${conversacionCliente.id}__${k}`;
-      if (typeof window !== "undefined") {
+      const horaDefault = pedActivo
+        ? [
+            pedActivo.logistica.fechaEntrega,
+            pedActivo.logistica.horaExacta
+              ? `Hora exacta: ${pedActivo.logistica.horaExacta}`
+              : pedActivo.logistica.franjaHoraria || "",
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : [
+            dv?.fechaEntrega,
+            dv?.franjaHora === "HORA_EXACTA" && dv?.horaExacta
+              ? `Hora exacta: ${dv.horaExacta}`
+              : dv?.franjaHora || "",
+          ]
+            .filter(Boolean)
+            .join(" · ");
+
+      const ubicacionDefault = pedActivo
+        ? [
+            pedActivo.logistica.zonaDetectada,
+            pedActivo.logistica.direccion,
+            pedActivo.logistica.referencia,
+          ]
+            .filter(Boolean)
+            .join(" — ")
+        : [dv?.sector, dv?.direccionReferencia].filter(Boolean).join(" — ");
+
+      const mapaDefault = pedActivo
+        ? pedActivo.logistica.enlaceMapa ||
+          (pedActivo.logistica.lat != null && pedActivo.logistica.lng != null
+            ? `https://www.google.com/maps?q=${pedActivo.logistica.lat},${pedActivo.logistica.lng}`
+            : "")
+        : dv?.ubicacionUrl || "";
+
+      const detalleDefault = pedActivo
+        ? pedActivo.items
+            .map(
+              (it) =>
+                `${it.cantidad}x ${it.descripcion}${
+                  it.varianteNombre ? ` (${it.varianteNombre})` : ""
+                }`
+            )
+            .join(" + ") || `Orden ${pedActivo.codigoOrden}`
+        : [dv?.producto, dv?.extras ? `+ ${dv.extras}` : ""].filter(Boolean).join(" ") ||
+          (compraMatch ? `Orden ${compraMatch.codigoOrden}` : "");
+
+      const keyDestino = contextoStorageId
+        ? `eco_delivery_cascada_${negocio}_${contextoStorageId}__${k}`
+        : "";
+      if (typeof window !== "undefined" && keyDestino) {
         try {
           const guardado = window.localStorage.getItem(keyDestino);
           if (guardado) {
@@ -389,20 +463,21 @@ export function ModalDespachoDeliveryCascada({
       setIntentos({});
       setAceptadoClave(null);
     },
-    [conversacionCliente, comprasVinculadas, negocio]
+    [conversacionCliente, pedidoConfirmado, comprasVinculadas, negocio, contextoStorageId]
   );
 
-  // Al abrir el modal, cargar índice de pedidos y seleccionar el pedido activo del chat
+  // Al abrir el modal, cargar índice de pedidos y seleccionar el pedido activo
   useEffect(() => {
-    if (!abierto || !conversacionCliente) return;
+    if (!abierto || (!conversacionCliente && !pedidoConfirmado)) return;
     const indice = leerIndicePedidos();
     setPedidosRegistradosChat(indice);
     const preferido =
-      normalizarCodigoPedidoClave(conversacionCliente.datosVenta?.codigoPedido || "") ||
+      normalizarCodigoPedidoClave(pedidoConfirmado?.codigoOrden || "") ||
+      normalizarCodigoPedidoClave(conversacionCliente?.datosVenta?.codigoPedido || "") ||
       indice[indice.length - 1]?.codigoPedido ||
       "PED-1";
     cargarEstadoDePedido(preferido);
-  }, [abierto, conversacionCliente?.id]);
+  }, [abierto, conversacionCliente?.id, pedidoConfirmado?.id]);
 
   // Guardar estado del pedido actual en localStorage
   useEffect(() => {
@@ -808,7 +883,7 @@ export function ModalDespachoDeliveryCascada({
     }
   };
 
-  if (!abierto || !conversacionCliente) return null;
+  if (!abierto || (!conversacionCliente && !pedidoConfirmado)) return null;
 
   const tieneContactados = Object.values(intentos).some(
     (r) =>

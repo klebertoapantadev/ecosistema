@@ -14,6 +14,12 @@ import {
   type TasaComisionAsesor,
   type VentaComisionRegistrada,
 } from "./comisiones";
+import {
+  normalizarTelefonoOmnicanal,
+  type MensajeOmnicanal,
+  type MiembroEquipoOmnicanal,
+  type OrigenMensajeOmnicanal,
+} from "./omnicanal";
 import { normalizarIdentificadorNegocio } from "./utils/negocio";
 
 function normalizarNegocioComisiones(negocio?: string): string {
@@ -672,6 +678,298 @@ export async function actualizarEstadoLiquidacionComisionAction(entrada: {
     return {
       ok: false,
       error: err instanceof Error ? err.message : "Error actualizando estado de liquidación.",
+    };
+  }
+}
+
+export interface ContextoComisionPedido {
+  esAdmin: boolean;
+  equipo: MiembroEquipoOmnicanal[];
+  tasasPorUsuarioId: Record<string, number>;
+  tasaPorDefectoPct: number;
+  ventaExistente: VentaComisionRegistrada | null;
+  conversacionIdVinculada: string | null;
+  mensajesChat: MensajeOmnicanal[];
+}
+
+function mapearFilaVentaSql(
+  neg: string,
+  r: any
+): VentaComisionRegistrada {
+  const parts = Array.isArray(r.participaciones)
+    ? r.participaciones
+        .filter((p: any) => !p.vcp_eliminado_en)
+        .map(
+          (p: any): AsignacionComisionAsesor => ({
+            clave: p.vcp_usuario_id
+              ? `usu:${p.vcp_usuario_id}`
+              : `nom:${String(p.vcp_asesor_nombre || "").toLowerCase()}`,
+            usuarioId: p.vcp_usuario_id ? String(p.vcp_usuario_id) : null,
+            asesorNombre: String(p.vcp_asesor_nombre || "Equipo"),
+            porcentajeParticipacionChat: Number(p.vcp_porcentaje_chat || 0),
+            porcentajeComisionAsignado: Number(p.vcp_porcentaje_asignado || 0),
+            tasaComisionAsesorPct: Number(p.vcp_tasa_asesor || 0),
+            montoComisionUsd: Number(p.vcp_monto_comision || 0),
+          })
+        )
+    : [];
+
+  return {
+    id: String(r.vco_id),
+    negocio: neg,
+    conversacionId: r.vco_conversacion_id ? String(r.vco_conversacion_id) : null,
+    proformaId: r.vco_proforma_id ? String(r.vco_proforma_id) : null,
+    codigoPedido: r.vco_codigo_pedido || null,
+    clienteNombre: String(r.vco_cliente_nombre || "Cliente"),
+    clienteTelefono: r.vco_cliente_telefono || null,
+    canal: String(r.vco_canal || "tienda_web"),
+    productoResumen: r.vco_producto_resumen || null,
+    desglose: {
+      ventaTotalUsd: Number(r.vco_venta_total || 0),
+      valorProductoUsd: Number(r.vco_valor_producto || 0),
+      valorExtrasUsd: Number(r.vco_valor_extras || 0),
+      extrasComisionan: r.vco_extras_comisionan !== false,
+      deliveryFijoUsd: Number(r.vco_delivery_fijo || 0),
+      deliveryExtraUsd: Number(r.vco_delivery_extra || 0),
+      descuentosUsd: Number(r.vco_descuentos || 0),
+      comisionPasarelaUsd: Number(r.vco_comision_pasarela || 0),
+      baseComisionableUsd: Number(r.vco_base_comisionable || 0),
+    },
+    porcentajeIaChat: Number(r.vco_porcentaje_ia || 0),
+    reglaReparto: (r.vco_regla_reparto || "GANADOR_UNICO") as ReglaRepartoComision,
+    liderHumanoNombre: r.vco_lider_humano_nombre || null,
+    asignaciones: parts,
+    totalComisionUsd: Number(r.vco_total_comision || 0),
+    estadoLiquidacion: (r.vco_estado_liquidacion || "PENDIENTE") as EstadoLiquidacionComision,
+    notaAdmin: r.vco_nota_admin || null,
+    cerradoPorId: r.vco_cerrado_por_id ? String(r.vco_cerrado_por_id) : null,
+    cerradoPorNombre: r.vco_cerrado_por_nombre || null,
+    cerradoEn: String(r.vco_cerrado_en || r.vco_creado_en),
+    fechaDiaEc: String(r.vco_fecha_dia_ec || obtenerFechaDiaEcuador(r.vco_cerrado_en)),
+  };
+}
+
+/**
+ * Carga todo el contexto necesario para registrar o editar la comisión directamente
+ * desde un pedido confirmado: equipo elegible, tasas, venta previa del pedido (si existe)
+ * y participación real del chat vinculado (por ID o por teléfono del comprador).
+ */
+export async function obtenerContextoComisionPedidoAction(entrada: {
+  negocio: string;
+  proformaId: string;
+  codigoOrden?: string | null;
+  conversacionId?: string | null;
+  compradorTelefono?: string | null;
+}): Promise<
+  | { ok: true; datos: ContextoComisionPedido }
+  | { ok: false; error: string }
+> {
+  try {
+    const neg = normalizarNegocioComisiones(entrada.negocio);
+    const ctx = await verificarActorComisiones(neg);
+    if (!ctx.ok) return ctx;
+
+    const { adminDb, esAdmin } = ctx;
+    const codigosNeg = variantesNegocio(neg);
+
+    // 1. Equipo comercial y tasas
+    const [resMems, almacenCfg] = await Promise.all([
+      adminDb
+        .schema("comun_seguridad")
+        .from("seg_membresia")
+        .select(
+          "mem_usuario_id, mem_rol, seg_usuario(usu_id, usu_nombres, usu_apellidos, usu_correo, usu_superadmin_plataforma), seg_membresia_perfil(seg_perfil(per_clave))"
+        )
+        .eq("mem_estado", "ACTIVO")
+        .in("mem_negocio", codigosNeg),
+      leerAlmacenComisionesCfg(adminDb, neg),
+    ]);
+
+    const rolesComerciales = new Set([
+      "SUPERADMIN",
+      "ADMINISTRADOR",
+      "ADMIN",
+      "VENTAS",
+      "VENDEDOR",
+      "ASESOR",
+      "OPERADOR",
+    ]);
+    const equipoMap = new Map<string, MiembroEquipoOmnicanal>();
+    for (const m of Array.isArray(resMems?.data) ? resMems.data : []) {
+      const u = m?.seg_usuario;
+      if (!u?.usu_id) continue;
+      const perfiles = Array.isArray(m?.seg_membresia_perfil) ? m.seg_membresia_perfil : [];
+      const rolPerfil = perfiles
+        .map((p: any) => String(p?.seg_perfil?.per_clave || "").toUpperCase())
+        .find((r: string) => rolesComerciales.has(r));
+      const rolMem = String(m?.mem_rol || "").toUpperCase();
+      const rol = u.usu_superadmin_plataforma
+        ? "SUPERADMIN"
+        : rolPerfil || (rolesComerciales.has(rolMem) ? rolMem : "");
+      if (!rol) continue;
+      const uid = String(u.usu_id);
+      if (!equipoMap.has(uid)) {
+        const nombre =
+          [u.usu_nombres, u.usu_apellidos].filter(Boolean).join(" ").trim() ||
+          u.usu_correo ||
+          "Equipo";
+        equipoMap.set(uid, {
+          usuarioId: uid,
+          nombre,
+          correo: String(u.usu_correo || ""),
+          rol,
+          chatsActivos: 0,
+        });
+      }
+    }
+
+    const tasasPorUsuarioId: Record<string, number> = {};
+    for (const [uid, info] of Object.entries(almacenCfg.tasasPorUsuarioId)) {
+      tasasPorUsuarioId[uid] = Number(info.tasaPorcentaje ?? almacenCfg.tasaPorDefectoPct);
+    }
+    try {
+      const { data: tasasSql } = await adminDb
+        .schema("comun_comercio")
+        .from("com_comision_asesor_tasa")
+        .select("cat_usuario_id, cat_tasa_porcentaje")
+        .eq("cat_negocio", neg)
+        .is("cat_eliminado_en", null);
+      if (Array.isArray(tasasSql)) {
+        for (const t of tasasSql) {
+          tasasPorUsuarioId[String(t.cat_usuario_id)] = Number(t.cat_tasa_porcentaje ?? 5);
+        }
+      }
+    } catch {
+      // Usar respaldo cfg_negocio
+    }
+
+    // 2. Buscar si este pedido ya tiene una comisión registrada (cualquier fecha)
+    const proformaIdLimpio = String(entrada.proformaId || "").trim();
+    const codigoLimpio = String(entrada.codigoOrden || "").trim().toUpperCase();
+
+    let ventaExistente: VentaComisionRegistrada | null = null;
+    try {
+      const orFiltros: string[] = [];
+      if (/^[0-9a-f-]{36}$/i.test(proformaIdLimpio)) {
+        orFiltros.push(`vco_proforma_id.eq.${proformaIdLimpio}`);
+      }
+      if (codigoLimpio) {
+        orFiltros.push(`vco_codigo_pedido.ilike.${codigoLimpio}`);
+      }
+      if (orFiltros.length > 0) {
+        const { data: ventasSql } = await adminDb
+          .schema("comun_comercio")
+          .from("com_venta_comision")
+          .select(
+            "*, participaciones:com_venta_comision_participacion(vcp_id, vcp_usuario_id, vcp_asesor_nombre, vcp_porcentaje_chat, vcp_porcentaje_asignado, vcp_tasa_asesor, vcp_monto_comision, vcp_eliminado_en)"
+          )
+          .eq("vco_negocio", neg)
+          .is("vco_eliminado_en", null)
+          .or(orFiltros.join(","))
+          .order("vco_cerrado_en", { ascending: false })
+          .limit(1);
+
+        if (Array.isArray(ventasSql) && ventasSql[0]) {
+          ventaExistente = mapearFilaVentaSql(neg, ventasSql[0]);
+        }
+      }
+    } catch {
+      // Continuar buscando en respaldo cfg_negocio
+    }
+
+    if (!ventaExistente) {
+      ventaExistente =
+        almacenCfg.ventas.find((v) => {
+          if (v.estadoLiquidacion === "ANULADA") return false;
+          if (proformaIdLimpio && v.proformaId === proformaIdLimpio) return true;
+          if (
+            codigoLimpio &&
+            String(v.codigoPedido || "").trim().toUpperCase() === codigoLimpio
+          ) {
+            return true;
+          }
+          return false;
+        }) ?? null;
+    }
+
+    // 3. Resolver conversación vinculada (si existe) para calcular participación del chat
+    let conversacionIdVinculada: string | null =
+      entrada.conversacionId && /^[0-9a-f-]{36}$/i.test(entrada.conversacionId)
+        ? entrada.conversacionId
+        : ventaExistente?.conversacionId &&
+            /^[0-9a-f-]{36}$/i.test(ventaExistente.conversacionId)
+          ? ventaExistente.conversacionId
+          : null;
+
+    if (!conversacionIdVinculada && entrada.compradorTelefono) {
+      const telNorm = normalizarTelefonoOmnicanal(entrada.compradorTelefono);
+      const ult9 = telNorm.length >= 9 ? telNorm.slice(-9) : "";
+      if (ult9) {
+        const { data: convsTel } = await adminDb
+          .schema("comun_agentes")
+          .from("agc_conversacion")
+          .select("cnv_id, cnv_remitente_telefono, cnv_ultimo_mensaje_en")
+          .eq("cnv_negocio", neg)
+          .is("cnv_eliminado_en", null)
+          .order("cnv_ultimo_mensaje_en", { ascending: false })
+          .limit(200);
+
+        const match = (Array.isArray(convsTel) ? convsTel : []).find((c: any) => {
+          const t = normalizarTelefonoOmnicanal(c.cnv_remitente_telefono);
+          return t.length >= 9 && t.slice(-9) === ult9;
+        });
+        if (match?.cnv_id) {
+          conversacionIdVinculada = String(match.cnv_id);
+        }
+      }
+    }
+
+    let mensajesChat: MensajeOmnicanal[] = [];
+    if (conversacionIdVinculada) {
+      const { data: msgsSql } = await adminDb
+        .schema("comun_agentes")
+        .from("agc_mensaje")
+        .select(
+          "msg_id, msg_conversacion_id, msg_origen, msg_autor_usuario_id, msg_autor_nombre, msg_tipo_contenido, msg_contenido, msg_estado_entrega, msg_creado_en"
+        )
+        .eq("msg_conversacion_id", conversacionIdVinculada)
+        .order("msg_creado_en", { ascending: true })
+        .limit(150);
+
+      mensajesChat = (Array.isArray(msgsSql) ? msgsSql : []).map((m: any) => ({
+        id: String(m.msg_id),
+        conversacionId: m.msg_conversacion_id ? String(m.msg_conversacion_id) : null,
+        origen: String(m.msg_origen || "CLIENTE") as OrigenMensajeOmnicanal,
+        autorUsuarioId: m.msg_autor_usuario_id ? String(m.msg_autor_usuario_id) : null,
+        autorNombre: m.msg_autor_nombre ? String(m.msg_autor_nombre) : null,
+        tipoContenido: String(m.msg_tipo_contenido || "TEXTO"),
+        contenido: String(m.msg_contenido || ""),
+        estadoEntrega: String(m.msg_estado_entrega || "ENTREGADO"),
+        creadoEn: String(m.msg_creado_en || ""),
+      }));
+    }
+
+    return {
+      ok: true,
+      datos: {
+        esAdmin,
+        equipo: Array.from(equipoMap.values()).sort((a, b) =>
+          a.nombre.localeCompare(b.nombre, "es")
+        ),
+        tasasPorUsuarioId,
+        tasaPorDefectoPct: almacenCfg.tasaPorDefectoPct,
+        ventaExistente,
+        conversacionIdVinculada,
+        mensajesChat,
+      },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "No se pudo cargar el contexto de comisiones del pedido.",
     };
   }
 }

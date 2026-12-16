@@ -22,6 +22,7 @@ import {
   entregaTieneDatosPendientes,
   entregaTieneFotografia,
   esEntregaConfirmadaOrden,
+  esEstadoPedidoConfirmado,
   esFechaDentroDeMesActualEcuador,
   esNombreFallecidoPendiente,
   esPedidoDeElaboracionEnFecha,
@@ -982,5 +983,51 @@ describe("operaciones-taller y pdf-informe-iess", () => {
         nombre: "Abanico Condolencias XL",
       })
     ).toEqual({ tipoSoporteIa: "piso", coreanoIa: false });
+  });
+
+  it("habilita delivery y comisiones únicamente sobre pedidos confirmados y los bloquea en pendientes o cancelados", () => {
+    // Estados confirmados / pagados / en operación
+    expect(esEstadoPedidoConfirmado("NUEVO_CONFIRMADO")).toBe(true);
+    expect(esEstadoPedidoConfirmado("ORDEN_CONFIRMADA")).toBe(true);
+    expect(esEstadoPedidoConfirmado("RESERVADA_70")).toBe(true);
+    expect(esEstadoPedidoConfirmado("APROBADA")).toBe(true);
+    expect(esEstadoPedidoConfirmado("PAGADO")).toBe(true);
+    expect(esEstadoPedidoConfirmado("EN_PREPARACION")).toBe(true);
+    expect(esEstadoPedidoConfirmado("EN_RUTA")).toBe(true);
+    expect(esEstadoPedidoConfirmado("ENTREGADO")).toBe(true);
+
+    // Estados sin confirmar, por pagar, proformas o cancelados
+    expect(esEstadoPedidoConfirmado("NUEVO_POR_CONFIRMAR")).toBe(false);
+    expect(esEstadoPedidoConfirmado("PENDIENTE_PAGO")).toBe(false);
+    expect(esEstadoPedidoConfirmado("ENVIADA")).toBe(false);
+    expect(esEstadoPedidoConfirmado("NO_ACEPTADA")).toBe(false);
+    expect(esEstadoPedidoConfirmado("CANCELADO")).toBe(false);
+    expect(esEstadoPedidoConfirmado("ANULADO")).toBe(false);
+    expect(esEstadoPedidoConfirmado("")).toBe(false);
+    expect(esEstadoPedidoConfirmado(null)).toBe(false);
+
+    // Estado personalizado en configuración del negocio
+    const estadosCustom = [
+      {
+        valor: "LISTO_VIP",
+        etiqueta: "Listo VIP",
+        colorFondo: "#DCFCE7",
+        colorTexto: "#166534",
+        orden: 55,
+        activo: true,
+        visibleEnTaller: true,
+      },
+      {
+        valor: "EN_REVISION",
+        etiqueta: "En Revisión",
+        colorFondo: "#FEF3C7",
+        colorTexto: "#92400E",
+        orden: 15,
+        activo: true,
+        visibleEnTaller: false,
+      },
+    ];
+    expect(esEstadoPedidoConfirmado("LISTO_VIP", estadosCustom)).toBe(true);
+    expect(esEstadoPedidoConfirmado("EN_REVISION", estadosCustom)).toBe(false);
   });
 });

@@ -6,9 +6,11 @@ import { validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import {
   Calendar,
   Camera,
+  Car,
   CheckCircle2,
   Clock,
   Columns3,
+  DollarSign,
   Edit3,
   ExternalLink,
   FilePlus2,
@@ -44,12 +46,18 @@ import {
   guardarEdicionPedidoYTarjetaAction,
   restaurarPedidoEliminadoAction,
 } from "../acciones-operaciones-taller";
+import { obtenerDeliveriesRegistradosCascadaAction } from "../acciones-omnicanal";
+import {
+  obtenerContextoComisionPedidoAction,
+  type ContextoComisionPedido,
+} from "../acciones-comisiones";
 import {
   CLASIFICACIONES_OPERATIVAS_PEDIDO,
   ESTADOS_PEDIDO_DEFECTO,
   OPCIONES_SALA_EXEQUIALES,
   RANGOS_HORARIO_ENTREGA_TIENDA,
   construirValoresHorarioGuardar,
+  esEstadoPedidoConfirmado,
   esNombreFallecidoPendiente,
   formatearHorarioEntregaOrden,
   inferirClasificacionPedido,
@@ -68,6 +76,11 @@ import {
   type DatosVisorEvidenciaModal,
 } from "./InsigniaClasificacionPedido";
 import { ModalAdminEstadosPedido } from "./ModalAdminEstadosPedido";
+import { ModalCierreVentaComision } from "./ModalCierreVentaComision";
+import {
+  ModalDespachoDeliveryCascada,
+  type DeliveryCandidatoCascada,
+} from "./ModalDespachoDeliveryCascada";
 import { ModalEditarVariacionProforma } from "./ModalEditarVariacionProforma";
 import { ModalImprimirTarjetaTaller } from "./ModalImprimirTarjetaTaller";
 import { ModalWizardPedidoAria } from "./ModalWizardPedidoAria";
@@ -312,6 +325,7 @@ export function BandejaPedidosTienda({
   const [pedidos, setPedidos] = useState<PedidoTiendaRegistrado[]>(pedidosIniciales ?? []);
   const [cargando, setCargando] = useState<boolean>(!pedidosIniciales);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [mensajeInfo, setMensajeInfo] = useState<string | null>(null);
   const [actualizandoId, setActualizandoId] = useState<string | null>(null);
   const [pedidoEnfocado, setPedidoEnfocado] = useState<string>("");
   const [filtroClasificacion, setFiltroClasificacion] = useState<
@@ -343,7 +357,23 @@ export function BandejaPedidosTienda({
   const [mostrarWizardAria, setMostrarWizardAria] = useState<boolean>(false);
   const [mostrarAdminEstados, setMostrarAdminEstados] = useState<boolean>(false);
   const [subiendoEvidenciaPedidoId, setSubiendoEvidenciaPedidoId] = useState<string | null>(null);
+  const [pedidoParaDelivery, setPedidoParaDelivery] = useState<PedidoTiendaRegistrado | null>(null);
+  const [deliveriesCatalogo, setDeliveriesCatalogo] = useState<DeliveryCandidatoCascada[]>([]);
+  const [cargandoDeliveryPedidoId, setCargandoDeliveryPedidoId] = useState<string | null>(null);
+  const [pedidoParaComision, setPedidoParaComision] = useState<PedidoTiendaRegistrado | null>(null);
+  const [cargandoComisionPedidoId, setCargandoComisionPedidoId] = useState<string | null>(null);
+  const [contextoComision, setContextoComision] = useState<ContextoComisionPedido | null>(null);
+  const [esPantallaMovil, setEsPantallaMovil] = useState<boolean>(false);
   const hoyEcuadorYmd = useMemo(() => obtenerFechaHoyEcuadorYmd(), []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 767px)");
+    const sincronizar = () => setEsPantallaMovil(mq.matches);
+    sincronizar();
+    mq.addEventListener("change", sincronizar);
+    return () => mq.removeEventListener("change", sincronizar);
+  }, []);
 
   const handleSubirComprobantePedido = async (
     pedido: PedidoTiendaRegistrado,
@@ -857,6 +887,48 @@ export function BandejaPedidosTienda({
     return encontrados.length > 0 ? encontrados : undefined;
   }, [pedidoEnfocado, pedidosFiltrados]);
 
+  const abrirModalDeliveryPedido = useCallback(
+    async (p: PedidoTiendaRegistrado) => {
+      if (p.eliminadoEn || !esEstadoPedidoConfirmado(p.estado, estadosConfig)) return;
+      setErrorMsg(null);
+      setMensajeInfo(null);
+      setCargandoDeliveryPedidoId(p.id);
+      const res = await obtenerDeliveriesRegistradosCascadaAction(negocio);
+      setCargandoDeliveryPedidoId(null);
+      if (!res.ok) {
+        setErrorMsg(res.error);
+        return;
+      }
+      setDeliveriesCatalogo(res.deliveries);
+      setPedidoParaDelivery(p);
+    },
+    [negocio, estadosConfig]
+  );
+
+  const abrirModalComisionPedido = useCallback(
+    async (p: PedidoTiendaRegistrado) => {
+      if (p.eliminadoEn || !esEstadoPedidoConfirmado(p.estado, estadosConfig)) return;
+      setErrorMsg(null);
+      setMensajeInfo(null);
+      setCargandoComisionPedidoId(p.id);
+      const res = await obtenerContextoComisionPedidoAction({
+        negocio,
+        proformaId: p.id,
+        codigoOrden: p.codigoOrden,
+        conversacionId: p.conversacionWebId ?? null,
+        compradorTelefono: p.compradorTelefono || null,
+      });
+      setCargandoComisionPedidoId(null);
+      if (!res.ok) {
+        setErrorMsg(res.error);
+        return;
+      }
+      setContextoComision(res.datos);
+      setPedidoParaComision(p);
+    },
+    [negocio, estadosConfig]
+  );
+
   const abrirModalEvidencia = useCallback((p: PedidoTiendaRegistrado) => {
     const clasif = resolverClasificacionPedidoTienda(p);
     const resumenProd =
@@ -1263,6 +1335,7 @@ export function BandejaPedidosTienda({
 
           const est = estiloEstado(p.estado, estadosConfig);
           const esExeq = resolverClasificacionPedidoTienda(p) === "EXEQUIALES";
+          const pedidoConfirmado = esEstadoPedidoConfirmado(p.estado, estadosConfig);
           const impresiones = Number(p.tarjeta?.metadata?.impresiones ?? 0);
           const editadaCliente = Boolean(p.tarjeta?.metadata?.editado_por_cliente);
           return (
@@ -1356,6 +1429,66 @@ export function BandejaPedidosTienda({
                   </button>
                 )}
 
+                {pedidoConfirmado && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={cargandoDeliveryPedidoId === p.id}
+                      onClick={() => void abrirModalDeliveryPedido(p)}
+                      title="Buscar y asignar delivery para este pedido confirmado"
+                      aria-label="Asignar Delivery"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        padding: "4px 8px",
+                        borderRadius: "6px",
+                        border: "1px solid #BAE6FD",
+                        background: "#F0F9FF",
+                        color: "#0369A1",
+                        fontSize: "0.7rem",
+                        fontWeight: 700,
+                        cursor: cargandoDeliveryPedidoId === p.id ? "wait" : "pointer",
+                      }}
+                    >
+                      {cargandoDeliveryPedidoId === p.id ? (
+                        <Loader2 size={11} />
+                      ) : (
+                        <Car size={11} />
+                      )}
+                      <span>Delivery</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={cargandoComisionPedidoId === p.id}
+                      onClick={() => void abrirModalComisionPedido(p)}
+                      title="Registrar o revisar comisión de venta de este pedido confirmado"
+                      aria-label="Gestionar Comisión"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        padding: "4px 8px",
+                        borderRadius: "6px",
+                        border: "1px solid var(--cb-ceddd3, #CEDDD3)",
+                        background: "var(--cf-f2f6f3, #F2F6F3)",
+                        color: "var(--ct-2f4737, #2F4737)",
+                        fontSize: "0.7rem",
+                        fontWeight: 700,
+                        cursor: cargandoComisionPedidoId === p.id ? "wait" : "pointer",
+                      }}
+                    >
+                      {cargandoComisionPedidoId === p.id ? (
+                        <Loader2 size={11} />
+                      ) : (
+                        <DollarSign size={11} />
+                      )}
+                      <span>Comisión</span>
+                    </button>
+                  </>
+                )}
+
                 {puedeEliminarLogico && (
                   <button
                     type="button"
@@ -1399,6 +1532,10 @@ export function BandejaPedidosTienda({
       cambiarClasificacion,
       abrirModalEvidencia,
       abrirEdicionDatosPedido,
+      abrirModalDeliveryPedido,
+      abrirModalComisionPedido,
+      cargandoDeliveryPedidoId,
+      cargandoComisionPedidoId,
       esAdminEstricto,
       puedeEliminarLogico,
       handleRestaurarPedido,
@@ -2095,6 +2232,43 @@ export function BandejaPedidosTienda({
         )}
       </div>
 
+      {mensajeInfo && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "10px",
+            background: "var(--cf-f2f6f3, #F2F6F3)",
+            border: "1px solid var(--cb-ceddd3, #CEDDD3)",
+            borderRadius: "10px",
+            padding: "10px 14px",
+            fontSize: "0.82rem",
+            color: "var(--ct-2f4737, #2F4737)",
+            fontWeight: 600,
+          }}
+        >
+          <span>{mensajeInfo}</span>
+          <button
+            type="button"
+            onClick={() => setMensajeInfo(null)}
+            title="Cerrar aviso"
+            aria-label="Cerrar aviso"
+            style={{
+              background: "transparent",
+              border: "none",
+              color: "var(--ct-2f4737, #2F4737)",
+              cursor: "pointer",
+              padding: "2px",
+              display: "inline-flex",
+              alignItems: "center",
+            }}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
       {errorMsg && (
         <div
           style={{
@@ -2684,6 +2858,66 @@ export function BandejaPedidosTienda({
                                         <Printer size={11} />
                                         <span>Tarjeta</span>
                                       </button>
+                                    )}
+
+                                    {esEstadoPedidoConfirmado(p.estado, estadosConfig) && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          disabled={cargandoDeliveryPedidoId === p.id}
+                                          onClick={() => void abrirModalDeliveryPedido(p)}
+                                          title="Buscar y asignar delivery para este pedido confirmado"
+                                          aria-label="Asignar Delivery"
+                                          style={{
+                                            display: "inline-flex",
+                                            alignItems: "center",
+                                            gap: "4px",
+                                            padding: "4px 8px",
+                                            borderRadius: "6px",
+                                            border: "1px solid #BAE6FD",
+                                            background: "#F0F9FF",
+                                            color: "#0369A1",
+                                            fontSize: "0.7rem",
+                                            fontWeight: 700,
+                                            cursor: cargandoDeliveryPedidoId === p.id ? "wait" : "pointer",
+                                          }}
+                                        >
+                                          {cargandoDeliveryPedidoId === p.id ? (
+                                            <Loader2 size={11} />
+                                          ) : (
+                                            <Car size={11} />
+                                          )}
+                                          <span>Delivery</span>
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          disabled={cargandoComisionPedidoId === p.id}
+                                          onClick={() => void abrirModalComisionPedido(p)}
+                                          title="Registrar o revisar comisión de venta de este pedido confirmado"
+                                          aria-label="Gestionar Comisión"
+                                          style={{
+                                            display: "inline-flex",
+                                            alignItems: "center",
+                                            gap: "4px",
+                                            padding: "4px 8px",
+                                            borderRadius: "6px",
+                                            border: "1px solid var(--cb-ceddd3, #CEDDD3)",
+                                            background: "var(--cf-f2f6f3, #F2F6F3)",
+                                            color: "var(--ct-2f4737, #2F4737)",
+                                            fontSize: "0.7rem",
+                                            fontWeight: 700,
+                                            cursor: cargandoComisionPedidoId === p.id ? "wait" : "pointer",
+                                          }}
+                                        >
+                                          {cargandoComisionPedidoId === p.id ? (
+                                            <Loader2 size={11} />
+                                          ) : (
+                                            <DollarSign size={11} />
+                                          )}
+                                          <span>Comisión</span>
+                                        </button>
+                                      </>
                                     )}
 
                                     {puedeEliminarLogico && (
@@ -4836,6 +5070,58 @@ export function BandejaPedidosTienda({
           onCerrar={() => setMostrarAdminEstados(false)}
           onEstadosActualizados={(nuevos) => {
             setEstadosConfig(nuevos);
+          }}
+        />
+      )}
+
+      <ModalDespachoDeliveryCascada
+        abierto={Boolean(pedidoParaDelivery)}
+        negocio={negocio}
+        esMovil={esPantallaMovil}
+        pedidoConfirmado={pedidoParaDelivery}
+        deliveriesCatalogo={deliveriesCatalogo}
+        onCerrar={() => setPedidoParaDelivery(null)}
+        onDeliveryAsignado={(info) => {
+          setMensajeInfo(
+            info.canceladosConteo > 0
+              ? `🚗 Pedido #${info.codigoPedido} asignado a ${info.deliveryNombre}. Se avisó cancelación de #${info.codigoPedido} a ${info.canceladosConteo} delivery(s) previo(s).`
+              : `🚗 Pedido #${info.codigoPedido} asignado a ${info.deliveryNombre}.`
+          );
+        }}
+        onEntregaCancelada={(info) => {
+          setMensajeInfo(
+            `🚫 Entrega del Pedido #${info.codigoPedido} cancelada${
+              info.avisadosConteo > 0
+                ? ` (${info.avisadosConteo} delivery(s) notificado(s))`
+                : ""
+            }.`
+          );
+        }}
+      />
+
+      {pedidoParaComision && contextoComision && (
+        <ModalCierreVentaComision
+          abierto={Boolean(pedidoParaComision)}
+          negocio={negocio}
+          esAdmin={contextoComision.esAdmin}
+          esMovil={esPantallaMovil}
+          conversacionIdVinculada={contextoComision.conversacionIdVinculada}
+          mensajes={contextoComision.mensajesChat}
+          equipo={contextoComision.equipo}
+          comprasVinculadas={[pedidoParaComision]}
+          tasasPorUsuarioId={contextoComision.tasasPorUsuarioId}
+          tasaPorDefectoPct={contextoComision.tasaPorDefectoPct}
+          ventaExistente={contextoComision.ventaExistente}
+          onCerrar={() => {
+            setPedidoParaComision(null);
+            setContextoComision(null);
+          }}
+          onGuardado={(ventaGuardada) => {
+            setPedidoParaComision(null);
+            setContextoComision(null);
+            setMensajeInfo(
+              `✅ Comisión registrada para #${ventaGuardada.codigoPedido || "Pedido"} (Venta $${ventaGuardada.desglose.ventaTotalUsd.toFixed(2)} · Comisión $${ventaGuardada.totalComisionUsd.toFixed(2)}).`
+            );
           }}
         />
       )}
