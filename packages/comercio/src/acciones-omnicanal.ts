@@ -36,9 +36,11 @@ import {
   RESPUESTA_CONSULTA_BOT_O_IA,
   detectarSeleccionMetodoPagoBoton,
   detectarSolicitudHorarioEspecifico,
+  esCanalRedSocialOmnicanal,
   esSaludoSimpleSinIntencion,
   esUserAgentBotPreview,
   evaluarDisponibilidadEntregaHoyEcuador,
+  evaluarRespuestaSimpleRedSocial,
   evaluarSaludoRetornoPorInactividad,
   extraerDatosEntregaYTarjetaEspontaneos,
   filtrarArreglosEntregaInmediataParaConsulta,
@@ -6448,6 +6450,133 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
           });
           continue;
         }
+      }
+
+      // 7.4. Política de redes sociales (Facebook, Instagram, TikTok):
+      //      - Responder únicamente consultas simples (ubicación, envío a domicilio, pago con tarjeta,
+      //        horarios, catálogo/saludo) SIEMPRE redirigiendo al catálogo web + WhatsApp oficial.
+      //      - Si el cliente realiza más consultas después de la primera respuesta, envía una foto
+      //        o hace preguntas específicas, alertar silenciosamente para que atienda un humano.
+      if (esCanalRedSocialOmnicanal(canalEv)) {
+        const [{ data: conteosSocial }, cfgLogSocial, cfgCheckoutSocial] = await Promise.all([
+          ejecutarRpcSeguro(
+            esquemaComercio.rpc("com_fn_omnicanal_obtener_conteos_hilo_webhook", {
+              p_token: tokenWebhook,
+              p_conversacion_id: conversacionId,
+            }),
+            { data: null }
+          ),
+          (async () => {
+            try {
+              const { obtenerConfiguracionLogisticaAction } = await import("./acciones-logistica");
+              return await obtenerConfiguracionLogisticaAction(negocio);
+            } catch {
+              return null;
+            }
+          })(),
+          (async () => {
+            try {
+              const { obtenerConfiguracionTiendaCheckoutAction } = await import(
+                "./acciones-tienda-checkout"
+              );
+              return await obtenerConfiguracionTiendaCheckoutAction(negocio);
+            } catch {
+              return null;
+            }
+          })(),
+        ]);
+
+        const conteosSocialObj =
+          conteosSocial && typeof conteosSocial === "object"
+            ? (conteosSocial as Record<string, unknown>)
+            : null;
+        const respuestasPreviasIaSocial = Number(conteosSocialObj?.mensajesIaConteo || 0);
+        const tieneAdjuntoVisualSocial = Boolean(imagenUrlCliente || documentoUrlCliente);
+        const evalSocial = evaluarRespuestaSimpleRedSocial({
+          canal: canalEv,
+          texto: textoFiltroSpamMeta,
+          tieneAdjuntoVisual: tieneAdjuntoVisualSocial,
+          respuestasPreviasIa: respuestasPreviasIaSocial,
+          direccionTienda: cfgLogSocial?.origenDireccion || undefined,
+          mapaUrl: cfgLogSocial?.origenMapaUrl || undefined,
+          urlWeb: negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda,
+          whatsappNumero: cfgCheckoutSocial?.whatsappTienda || "+593 99 292 2343",
+        });
+
+        if (evalSocial.accion === "RESPONDER_SIMPLE" && evalSocial.respuesta) {
+          const { data: resSocial, error: errSocial } = await esquemaComercio.rpc(
+            "com_fn_omnicanal_enviar_respuesta_sistema_red_social",
+            {
+              p_token: tokenWebhook,
+              p_conversacion_id: conversacionId,
+              p_texto: evalSocial.respuesta,
+            }
+          );
+          if (!errSocial && resSocial?.ok && !resSocial?.silenciado) {
+            await emitirBroadcastServidorOmnicanal(supabase, negocio, "actividad_chat_web", {
+              eventoId: String(resSocial.mensajeId || `meta-faq-${Date.now()}`),
+              claveHilo: String(resSocial.claveHilo || claveHilo),
+              conversacionId: String(resSocial.conversacionId || conversacionId),
+              canal: canalEv,
+              fase: "RESPUESTA_ARIA",
+              contenido: evalSocial.respuesta,
+              autorNombre: String(resSocial.autorNombre || "Carolina · ARIA"),
+              remitenteNombre,
+              remitenteTelefono: null,
+              estadoAtencion:
+                (resSocial.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+              creadoEn: new Date().toISOString(),
+            });
+          }
+          continue;
+        }
+
+        // Escalamiento silencioso con alerta visual para que atienda un humano
+        const motivoEscSocial =
+          evalSocial.motivoEscalamiento ||
+          `Cliente realizó consultas adicionales en ${etiquetaCanal} — requiere atención humana.`;
+        const parcialSocialHum: Partial<DatosVentaConversacion> = {
+          alertaAtencionHumana: true,
+          alertaAtencionHumanaTipo: "SEGUIMIENTO_RED_SOCIAL",
+          alertaAtencionHumanaMotivo: motivoEscSocial,
+          alertaAtencionHumanaRevisada: false,
+        };
+        await ejecutarRpcSeguro(
+          esquemaComercio.rpc("com_fn_omnicanal_escalar_alerta_silenciosa_webhook", {
+            p_token: tokenWebhook,
+            p_conversacion_id: conversacionId,
+            p_tipo_alerta: "SEGUIMIENTO_RED_SOCIAL",
+            p_motivo_alerta: motivoEscSocial,
+          })
+        );
+        await emitirBroadcastServidorOmnicanal(supabase, negocio, "actividad_chat_web", {
+          eventoId: `alerta-social-${Date.now()}`,
+          claveHilo,
+          conversacionId,
+          canal: canalEv,
+          fase: "NOTA_INTERNA",
+          contenido: `📱 ${motivoEscSocial}`,
+          autorNombre: "Alerta Atención Humana",
+          remitenteNombre,
+          remitenteTelefono: null,
+          estadoAtencion: "ESCALADO_HUMANO",
+          datosVentaParcial: parcialSocialHum,
+          creadoEn: new Date().toISOString(),
+        });
+        await despacharPushYCampanaStaffOmnicanal({
+          supabase,
+          negocio,
+          tokenWebhook,
+          soloVentas: true,
+          titulo: `📱 Atender ${etiquetaCanal} · ${remitenteNombre}`,
+          cuerpoPlano: motivoEscSocial,
+          contenidoHtml: `<p><strong>Atención humana en ${etiquetaCanal}:</strong> ${motivoEscSocial}</p>`,
+          tag: `${canalEv}-soc-${conversacionId}`,
+          claveRefBase: `alerta-soc-${canalEv}-${mensajeId || Date.now()}`,
+          resolverUrlPorRol: () =>
+            `/panel/conversaciones?chat=${encodeURIComponent(conversacionId)}`,
+        });
+        continue;
       }
 
       const nombreCorto = remitenteNombre.slice(0, 48);

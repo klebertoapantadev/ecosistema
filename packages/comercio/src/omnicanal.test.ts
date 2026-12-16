@@ -43,6 +43,7 @@ import {
   detectarSolicitudHorarioEspecifico,
   eliminarSaludoRedundanteInicio,
   emparejarComprasConConversacion,
+  esCanalRedSocialOmnicanal,
   esRespuestaBotDuplicada,
   esSaludoSimpleSinIntencion,
   estaEsperandoRespuestaClienteChat,
@@ -53,6 +54,7 @@ import {
   evaluarAutoRespuestaComentarioMeta,
   evaluarDisponibilidadEntregaHoyEcuador,
   evaluarRequiereAtencionHumanaConversacion,
+  evaluarRespuestaSimpleRedSocial,
   evaluarSaludoRetornoPorInactividad,
   extraerCodigoRefWebDeTexto,
   extraerCodigoRefWhatsappDeUrl,
@@ -2146,5 +2148,76 @@ describe("priorización de Entrega Inmediata en taller para ARIA", () => {
     );
     expect(pasoCobro?.mensaje).not.toContain("Hola, deseo comprar:");
     expect(pasoCobro?.mensaje).toContain("[BOTONES: Vía Transferencia | Tarjeta Crédito]");
+  });
+
+  it("en Facebook, Instagram y TikTok responde consultas simples con catálogo web + WhatsApp y escala repreguntas a humano", () => {
+    expect(esCanalRedSocialOmnicanal("facebook")).toBe(true);
+    expect(esCanalRedSocialOmnicanal("instagram")).toBe(true);
+    expect(esCanalRedSocialOmnicanal("tiktok")).toBe(true);
+    expect(esCanalRedSocialOmnicanal("whatsapp")).toBe(false);
+    expect(esCanalRedSocialOmnicanal("web")).toBe(false);
+
+    // 1. Ubicación en Instagram: responde conciso sin volcar fotos de catálogo, siempre con web + WhatsApp
+    const rUbicacion = evaluarRespuestaSimpleRedSocial({
+      canal: "instagram",
+      texto: "¿Donde estan ubicados?",
+      respuestasPreviasIa: 0,
+      ahora: new Date("2026-12-16T15:00:00.000Z"),
+    });
+    expect(rUbicacion.accion).toBe("RESPONDER_SIMPLE");
+    expect(rUbicacion.temasDetectados).toContain("UBICACION");
+    expect(rUbicacion.respuesta).toContain("Av. De los Granados E14-619");
+    expect(rUbicacion.respuesta).toContain("https://www.tinkay.net");
+    expect(rUbicacion.respuesta).toContain("+593 99 292 2343");
+    expect(rUbicacion.respuesta).toContain("https://wa.me/593992922343");
+    expect(rUbicacion.respuesta).not.toContain("![");
+
+    // 2. Consulta combinada (domicilio + tarjeta) en Facebook
+    const rCombinada = evaluarRespuestaSimpleRedSocial({
+      canal: "facebook",
+      texto: "Hola, tienen servicio a domicilio y puedo pagar con tarjeta?",
+      respuestasPreviasIa: 0,
+      ahora: new Date("2026-12-16T15:00:00.000Z"),
+    });
+    expect(rCombinada.accion).toBe("RESPONDER_SIMPLE");
+    expect(rCombinada.temasDetectados).toEqual(
+      expect.arrayContaining(["DOMICILIO", "PAGO_TARJETA"])
+    );
+    expect(rCombinada.respuesta).toContain("servicio a domicilio");
+    expect(rCombinada.respuesta).toContain("tarjeta de crédito o débito");
+    expect(rCombinada.respuesta).toContain("https://www.tinkay.net");
+    expect(rCombinada.respuesta).toContain("https://wa.me/593992922343");
+
+    // 3. Si el cliente vuelve a consultar después de la 1ra respuesta automática -> escala silenciosamente a humano
+    const rSeguimiento = evaluarRespuestaSimpleRedSocial({
+      canal: "instagram",
+      texto: "Cuanto cuesta el envio a Cumbaya?",
+      respuestasPreviasIa: 1,
+    });
+    expect(rSeguimiento.accion).toBe("ESCALAR_HUMANO");
+    expect(rSeguimiento.motivoEscalamiento).toContain("Instagram");
+
+    // 4. Si envía foto o archivo en TikTok -> escala a humano
+    const rFoto = evaluarRespuestaSimpleRedSocial({
+      canal: "tiktok",
+      texto: "",
+      tieneAdjuntoVisual: true,
+      respuestasPreviasIa: 0,
+    });
+    expect(rFoto.accion).toBe("ESCALAR_HUMANO");
+    expect(rFoto.motivoEscalamiento).toContain("TikTok");
+
+    // 5. Alerta visual en consola para tipo SEGUIMIENTO_RED_SOCIAL
+    const alerta = evaluarRequiereAtencionHumanaConversacion({
+      estadoAtencion: "ESCALADO_HUMANO",
+      datosVenta: {
+        alertaAtencionHumana: true,
+        alertaAtencionHumanaTipo: "SEGUIMIENTO_RED_SOCIAL",
+        alertaAtencionHumanaMotivo: "Cliente realizó consulta adicional en Instagram",
+        alertaAtencionHumanaRevisada: false,
+      },
+    });
+    expect(alerta.requiere).toBe(true);
+    expect(alerta.etiquetaCorta).toBe("📱 Red social");
   });
 });

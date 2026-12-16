@@ -149,6 +149,7 @@ export interface DatosVentaConversacion {
     | "VALIDAR_COMPROBANTE_PAGO"
     | "PAGO_SIN_RESPUESTA_5MIN"
     | "CONSULTA_BOT_O_IA"
+    | "SEGUIMIENTO_RED_SOCIAL"
     | null;
   alertaAtencionHumanaMotivo?: string | null;
   alertaAtencionHumanaRevisada?: boolean;
@@ -1847,7 +1848,9 @@ export function evaluarRequiereAtencionHumanaConversacion(
                         ? "⏱️ Pago 5m"
                         : tipo === "CONSULTA_BOT_O_IA"
                           ? "📞 Bot/IA · Llamar"
-                          : "⚠️ Humano";
+                          : tipo === "SEGUIMIENTO_RED_SOCIAL"
+                            ? "📱 Red social"
+                            : "⚠️ Humano";
     return {
       requiere: true,
       etiquetaCorta,
@@ -1903,7 +1906,247 @@ export function evaluarRequiereAtencionHumanaConversacion(
     };
   }
 
-  return { requiere: false, etiquetaCorta: "", motivo: "", tipo: null };
+  return {
+    requiere: false,
+    etiquetaCorta: "",
+    motivo: "",
+    tipo: null,
+  };
+}
+
+export type TemaConsultaSimpleRedSocial =
+  | "UBICACION"
+  | "DOMICILIO"
+  | "PAGO_TARJETA"
+  | "HORARIO"
+  | "CATALOGO"
+  | "SALUDO";
+
+export interface ResultadoEvaluacionRedSocial {
+  accion: "RESPONDER_SIMPLE" | "ESCALAR_HUMANO";
+  temasDetectados: TemaConsultaSimpleRedSocial[];
+  respuesta?: string;
+  motivoEscalamiento?: string;
+}
+
+export function esCanalRedSocialOmnicanal(canal?: string | null): boolean {
+  const c = String(canal || "").trim().toLowerCase();
+  return c === "facebook" || c === "instagram" || c === "tiktok";
+}
+
+/**
+ * Motor determinístico para redes sociales (Facebook, Instagram, TikTok):
+ * - Responde consultas simples (ubicación, servicio a domicilio, pago con tarjeta, horarios,
+ *   catálogo o saludo inicial) SIEMPRE redirigiendo al catálogo web y compartiendo el WhatsApp oficial,
+ *   sin volcar fotos masivas ni iniciar flujos largos de venta por DM.
+ * - Si el cliente envía más consultas después de la primera respuesta automática, envía una foto/archivo
+ *   o realiza una consulta específica/compleja, escala silenciosamente alertando a un humano.
+ */
+export function evaluarRespuestaSimpleRedSocial(entrada: {
+  canal: string;
+  texto?: string | null;
+  tieneAdjuntoVisual?: boolean;
+  respuestasPreviasIa?: number;
+  direccionTienda?: string | null;
+  mapaUrl?: string | null;
+  urlWeb?: string | null;
+  whatsappNumero?: string | null;
+  ahora?: Date;
+}): ResultadoEvaluacionRedSocial {
+  const canalEtiqueta = etiquetaCanalMensajeria(entrada.canal);
+  const textoRaw = String(entrada.texto || "").trim();
+  const prevIa = Math.max(0, Number(entrada.respuestasPreviasIa || 0));
+
+  // Si ya respondimos automáticamente en esta red social y el cliente vuelve a escribir -> humano
+  if (prevIa >= 1) {
+    return {
+      accion: "ESCALAR_HUMANO",
+      temasDetectados: [],
+      motivoEscalamiento: `Cliente realizó una consulta adicional en ${canalEtiqueta} ("${textoRaw.slice(
+        0,
+        90
+      )}") — requiere atención humana.`,
+    };
+  }
+
+  // Si envió foto/archivo/sticker en red social sin consulta simple -> humano
+  if (entrada.tieneAdjuntoVisual) {
+    return {
+      accion: "ESCALAR_HUMANO",
+      temasDetectados: [],
+      motivoEscalamiento: `Cliente envió una foto o archivo en ${canalEtiqueta} — requiere revisión humana.`,
+    };
+  }
+
+  if (!textoRaw) {
+    return {
+      accion: "ESCALAR_HUMANO",
+      temasDetectados: [],
+      motivoEscalamiento: `Mensaje sin texto claro en ${canalEtiqueta} — requiere revisión humana.`,
+    };
+  }
+
+  const norm = textoRaw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+  // Consultas de pedido existente, reclamos o cotizaciones específicas -> humano directo
+  if (
+    /\b(?:tnk-|reclamo|queja|demora|no\s+lleg[oó]|devoluci[oó]n|factur|cotizaci[oó]n\s+de\s+evento|proforma|boda\s+para\s+\d+|presupuesto\s+de\s+evento)\b/i.test(
+      norm
+    )
+  ) {
+    return {
+      accion: "ESCALAR_HUMANO",
+      temasDetectados: [],
+      motivoEscalamiento: `Consulta específica o seguimiento de pedido en ${canalEtiqueta} ("${textoRaw.slice(
+        0,
+        90
+      )}") — requiere atención humana.`,
+    };
+  }
+
+  const temas: TemaConsultaSimpleRedSocial[] = [];
+
+  if (
+    /\b(?:donde\s+estan|donde\s+quedan|donde\s+se\s+encuentran|ubicad[oa]s?|ubicacion|direccion|tienda\s+fisica|local\s+fisico|en\s+que\s+sector|por\s+donde\s+quedan|como\s+llegar|direccion\s+del\s+local)\b/i.test(
+      norm
+    )
+  ) {
+    temas.push("UBICACION");
+  }
+
+  if (
+    /\b(?:servicio\s+a\s+domicilio|a\s+domicilio|hacen\s+envios?|envio\s+a\s+domicilio|entregas?\s+a\s+domicilio|reparten|llevan\s+a\s+domicilio|delivery|envian\s+a|entregan\s+en\s+quito|entregan\s+a\s+domicilio|tienen\s+envio)\b/i.test(
+      norm
+    )
+  ) {
+    temas.push("DOMICILIO");
+  }
+
+  if (
+    /\b(?:pagar\s+con\s+tarjeta|aceptan\s+tarjeta|reciben\s+tarjeta|tarjeta\s+de\s+credito|tarjeta\s+de\s+debito|metodos?\s+de\s+pago|formas?\s+de\s+pago|como\s+(?:puedo\s+)?pagar|pago\s+con\s+tarjeta|transferencia|deuna|pagoplux)\b/i.test(
+      norm
+    )
+  ) {
+    temas.push("PAGO_TARJETA");
+  }
+
+  if (
+    /\b(?:horario|horarios|a\s+que\s+hora\s+(?:abren|cierran|atienden)|hasta\s+que\s+hora|atienden\s+(?:hoy|domingo|sabado|feriado))\b/i.test(
+      norm
+    )
+  ) {
+    temas.push("HORARIO");
+  }
+
+  if (
+    /\b(?:catalogo|precios?|informacion|info\b|ver\s+(?:opciones|arreglos|modelos|ramos)|que\s+(?:tienen|ofrecen)|pagina\s+web|sitio\s+web|link\s+de\s+la\s+web)\b/i.test(
+      norm
+    )
+  ) {
+    temas.push("CATALOGO");
+  }
+
+  if (temas.length === 0 && esSaludoSimpleSinIntencion(textoRaw)) {
+    temas.push("SALUDO");
+  }
+
+  if (temas.length === 0) {
+    return {
+      accion: "ESCALAR_HUMANO",
+      temasDetectados: [],
+      motivoEscalamiento: `Consulta abierta en ${canalEtiqueta} ("${textoRaw.slice(
+        0,
+        90
+      )}") — requiere atención humana.`,
+    };
+  }
+
+  const esCondolencias = /\b(?:condolencia|funeral|velorio|pesame|corona|fallecid|difunt)\b/i.test(
+    norm
+  );
+
+  const ahora = entrada.ahora ?? new Date();
+  const horaEc = Number(
+    new Intl.DateTimeFormat("en-US", {
+      hour: "2-digit",
+      hour12: false,
+      timeZone: "America/Guayaquil",
+    }).format(ahora)
+  );
+  const saludoHora =
+    horaEc >= 4 && horaEc < 12
+      ? "buenos días"
+      : horaEc >= 12 && horaEc < 19
+        ? "buenas tardes"
+        : "buenas noches";
+
+  const direccion =
+    (entrada.direccionTienda || "").trim() ||
+    "Av. De los Granados E14-619, frente a Medicity, sector El Ciclista, Quito";
+  const mapaUrl = (entrada.mapaUrl || "").trim();
+  const baseWeb = (entrada.urlWeb || "https://www.tinkay.net").trim().replace(/\/+$/, "");
+  const filtroCatalogo = esCondolencias
+    ? "condolencias"
+    : /\bgirasol/i.test(norm)
+      ? "girasoles"
+      : /\brosa/i.test(norm)
+        ? "rosas"
+        : /\borquidea/i.test(norm)
+          ? "orquideas"
+          : "";
+  const urlCatalogo = filtroCatalogo
+    ? `${baseWeb}/?buscar=${encodeURIComponent(filtroCatalogo)}`
+    : baseWeb;
+
+  const waVisible = (entrada.whatsappNumero || "+593 99 292 2343").trim();
+  const waDigitos = waVisible.replace(/\D+/g, "") || "593992922343";
+  const waLink = `https://wa.me/${waDigitos.startsWith("09") && waDigitos.length === 10 ? `593${waDigitos.slice(1)}` : waDigitos}`;
+
+  const bloques: string[] = [
+    `¡Hola, ${saludoHora}! Le saludamos desde Tinkay Floristería en Quito.${esCondolencias ? "" : " 🌿"}`,
+  ];
+
+  const respuestasFaq: string[] = [];
+  if (temas.includes("UBICACION")) {
+    respuestasFaq.push(
+      `📍 Estamos ubicados en ${direccion}.${mapaUrl ? `\nMapa: ${mapaUrl}` : ""}`
+    );
+  }
+  if (temas.includes("DOMICILIO")) {
+    respuestasFaq.push(
+      "🚚 Sí, contamos con servicio a domicilio en Quito y Valles (entregas el mismo día para pedidos regulares hasta las 17:30 y arreglos de condolencias disponibles hasta las 20:00)."
+    );
+  }
+  if (temas.includes("PAGO_TARJETA")) {
+    respuestasFaq.push(
+      "💳 Sí, aceptamos pagos con tarjeta de crédito o débito (enlace seguro PagoPlux), transferencia bancaria y DeUna."
+    );
+  }
+  if (temas.includes("HORARIO")) {
+    respuestasFaq.push(
+      "🕒 Nuestro horario de tienda es de 9:00 a 18:00 (hora Quito)."
+    );
+  }
+
+  if (respuestasFaq.length > 0) {
+    bloques.push(respuestasFaq.join("\n\n"));
+  }
+
+  bloques.push(
+    `🌐 Puede ver nuestro catálogo completo de productos en nuestra web:\n${urlCatalogo}`
+  );
+  bloques.push(
+    `💬 Para más información o atención personalizada, escríbanos a nuestro WhatsApp:\n${waVisible}\n${waLink}`
+  );
+
+  return {
+    accion: "RESPONDER_SIMPLE",
+    temasDetectados: temas,
+    respuesta: bloques.join("\n\n"),
+  };
 }
 
 /**
