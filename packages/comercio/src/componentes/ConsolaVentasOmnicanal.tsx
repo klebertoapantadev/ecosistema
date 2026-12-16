@@ -23,7 +23,6 @@ import {
   Building2,
   Calendar,
   Camera,
-  Car,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -173,14 +172,11 @@ import {
   nombreLegibleCanal,
 } from "./IconoCanalOmnicanal";
 import { ModalAdministrarEtiquetas } from "./ModalAdministrarEtiquetas";
-import { ModalCierreVentaComision } from "./ModalCierreVentaComision";
-import { ModalDespachoDeliveryCascada } from "./ModalDespachoDeliveryCascada";
 import { ModalFichaClienteOmnicanal } from "./ModalFichaClienteOmnicanal";
 import { ModalLinkPagoChat } from "./ModalLinkPagoChat";
 import { ModalCompartirChat } from "./ModalCompartirChat";
 import { TableroVentasComisiones } from "./TableroVentasComisiones";
 import { calcularParticipacionChatOmnicanal } from "../comisiones";
-import { obtenerTableroComisionesAction } from "../acciones-comisiones";
 import {
   ModalSelectorCatalogoChat,
   type SeleccionProductoCatalogoChat,
@@ -1173,12 +1169,8 @@ export function ConsolaVentasOmnicanal({
   const [vistaMenuOpciones, setVistaMenuOpciones] = useState<"principal" | "asignar">("principal");
   const [modalCatalogoChatAbierto, setModalCatalogoChatAbierto] = useState<boolean>(false);
   const [modalLinkPagoAbierto, setModalLinkPagoAbierto] = useState<boolean>(false);
-  const [modalCierreVentaAbierto, setModalCierreVentaAbierto] = useState<boolean>(false);
-  const [modalDeliveryCascadaAbierto, setModalDeliveryCascadaAbierto] = useState<boolean>(false);
   const [modalCompartirChatAbierto, setModalCompartirChatAbierto] = useState<boolean>(false);
   const [jsonCopiadoReciente, setJsonCopiadoReciente] = useState<boolean>(false);
-  const [tasasComisionMapa, setTasasComisionMapa] = useState<Record<string, number>>({});
-  const [tasaComisionDefectoPct, setTasaComisionDefectoPct] = useState<number>(5);
   const [montoLinkPagoOverride, setMontoLinkPagoOverride] = useState<number | null>(null);
   const [configCheckoutTienda, setConfigCheckoutTienda] =
     useState<ConfiguracionTiendaCheckout | null>(null);
@@ -1270,6 +1262,8 @@ export function ConsolaVentasOmnicanal({
   const puedeGestionarPrivacidadConversacion = useCallback(
     (conv: ConversacionOmnicanal | null | undefined): boolean => {
       if (!conv || conv.id.startsWith("rt-")) return false;
+      // La opción de marcar una conversación como privada (Personal) solo aplica al canal WhatsApp
+      if (conv.canal !== "whatsapp") return false;
       if (esAdminAplicacion) return true;
       if (
         conv.visibilidad === "SOLO_TITULAR" &&
@@ -2450,21 +2444,6 @@ export function ConsolaVentasOmnicanal({
     [mensajesActivos, tablero.equipo]
   );
 
-  useEffect(() => {
-    let cancelado = false;
-    obtenerTableroComisionesAction({ negocio: negNorm, periodo: "hoy" })
-      .then((res) => {
-        if (!cancelado && res.ok) {
-          setTasasComisionMapa(res.datos.tasasMapa);
-          setTasaComisionDefectoPct(res.datos.tasaPorDefectoPct);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelado = true;
-    };
-  }, [negNorm]);
-
   const respuestasRapidasCombinadas = useMemo(() => {
     const mapa = new Map<string, RespuestaRapidaOmnicanal>();
     for (const r of RESPUESTAS_RAPIDAS_POR_DEFECTO) {
@@ -3447,7 +3426,7 @@ export function ConsolaVentasOmnicanal({
     convObjetivo?: ConversacionOmnicanal
   ) => {
     const objetivo = convObjetivo ?? conversacionActiva;
-    if (!objetivo || objetivo.id.startsWith("rt-")) return;
+    if (!objetivo || objetivo.id.startsWith("rt-") || objetivo.canal !== "whatsapp") return;
     setActualizandoPrivacidad(true);
     setMenuCabeceraAbierto(null);
     setErrorMsg(null);
@@ -3893,15 +3872,9 @@ export function ConsolaVentasOmnicanal({
   };
 
   const handleCerrarConversacionConMotivo = async (
-    motivoCodigo: CodigoMotivoCierreOmnicanal,
-    saltarModalVenta = false
+    motivoCodigo: CodigoMotivoCierreOmnicanal
   ) => {
     if (!conversacionActiva) return;
-    if (motivoCodigo === "VENTA_COMPLETADA" && !saltarModalVenta) {
-      setMenuCabeceraAbierto(null);
-      setModalCierreVentaAbierto(true);
-      return;
-    }
     const defMotivo = MOTIVOS_CIERRE_OMNICANAL.find((m) => m.codigo === motivoCodigo);
     const notaLimpia = notaCierreInput.trim() || null;
 
@@ -5495,6 +5468,240 @@ export function ConsolaVentasOmnicanal({
                 {/* En escritorio/tablet los canales permanecen visibles junto al buscador */}
                 {modoLayoutInbox !== "movil" && selectorCanalesOmnicanal}
 
+                {/* Filtro rápido por estado de la conversación (deslizable horizontalmente en la parte superior):
+                    Alertadas · Abiertas · Cerradas + Limpiar filtros */}
+                {(() => {
+                  const cantAlertadas = tablero.conversaciones.filter(
+                    (c) =>
+                      c.estadoAtencion !== "CERRADO" &&
+                      evaluarRequiereAtencionHumanaConversacion(c, ahoraRelojMs).requiere
+                  ).length;
+                  const cantAbiertas = metricas.conversacionesAbiertas;
+                  const cantCerradas = Math.max(
+                    0,
+                    metricas.totalConversaciones - metricas.conversacionesAbiertas
+                  );
+                  const esAlertadasActiva = soloAtencionHumana;
+                  const esCerradasActiva =
+                    !soloAtencionHumana &&
+                    (estadoAperturaFiltro === "cerrados" || filtroIzquierdo === "cerrados");
+                  const esAbiertasActiva =
+                    !soloAtencionHumana &&
+                    !esCerradasActiva &&
+                    estadoAperturaFiltro === "abiertos";
+
+                  return (
+                    <div
+                      role="tablist"
+                      aria-label="Filtro rápido por estado de conversación"
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        flexWrap: "nowrap",
+                        overflowX: "auto",
+                        WebkitOverflowScrolling: "touch",
+                        scrollbarWidth: "none",
+                        width: "100%",
+                        paddingBottom: "2px",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={esAlertadasActiva}
+                        onClick={() => {
+                          if (esAlertadasActiva) {
+                            setSoloAtencionHumana(false);
+                            setEstadoAperturaFiltro("abiertos");
+                          } else {
+                            setSoloAtencionHumana(true);
+                            setEstadoAperturaFiltro("abiertos");
+                            if (filtroIzquierdo === "cerrados") setFiltroIzquierdo("todos");
+                          }
+                        }}
+                        title="Ver conversaciones alertadas que requieren atención humana"
+                        aria-label={`Alertadas (${cantAlertadas})`}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          padding: "5px 11px",
+                          borderRadius: "999px",
+                          border: esAlertadasActiva
+                            ? "1.5px solid #EA580C"
+                            : cantAlertadas > 0
+                              ? "1px solid #FDBA74"
+                              : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          background: esAlertadasActiva
+                            ? "#EA580C"
+                            : cantAlertadas > 0
+                              ? "#FFF7ED"
+                              : "var(--cf-ffffff, #FFFFFF)",
+                          color: esAlertadasActiva
+                            ? "#FFFFFF"
+                            : cantAlertadas > 0
+                              ? "#C2410C"
+                              : "var(--ct-57524c, #57524C)",
+                          fontSize: "0.75rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          whiteSpace: "nowrap",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <AlertTriangle size={12} />
+                        <span>Alertadas</span>
+                        <span
+                          style={{
+                            padding: "1px 6px",
+                            borderRadius: "999px",
+                            background: esAlertadasActiva
+                              ? "rgba(255,255,255,0.22)"
+                              : cantAlertadas > 0
+                                ? "#FED7AA"
+                                : "var(--cf-f2efe9, #F2EFE9)",
+                            color: esAlertadasActiva
+                              ? "#FFFFFF"
+                              : cantAlertadas > 0
+                                ? "#9A3412"
+                                : "var(--ct-57524c, #57524C)",
+                            fontSize: "0.68rem",
+                            fontWeight: 800,
+                          }}
+                        >
+                          {cantAlertadas}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={esAbiertasActiva}
+                        onClick={() => {
+                          setSoloAtencionHumana(false);
+                          setEstadoAperturaFiltro("abiertos");
+                          if (filtroIzquierdo === "cerrados") setFiltroIzquierdo("todos");
+                        }}
+                        title="Ver conversaciones abiertas"
+                        aria-label={`Abiertas (${cantAbiertas})`}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          padding: "5px 11px",
+                          borderRadius: "999px",
+                          border: esAbiertasActiva
+                            ? "1.5px solid #2F4737"
+                            : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          background: esAbiertasActiva
+                            ? "#2F4737"
+                            : "var(--cf-ffffff, #FFFFFF)",
+                          color: esAbiertasActiva ? "#FFFFFF" : "var(--ct-221e1b, #221E1B)",
+                          fontSize: "0.75rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          whiteSpace: "nowrap",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <span>Abiertas</span>
+                        <span
+                          style={{
+                            padding: "1px 6px",
+                            borderRadius: "999px",
+                            background: esAbiertasActiva
+                              ? "rgba(255,255,255,0.22)"
+                              : "var(--cf-f2efe9, #F2EFE9)",
+                            color: esAbiertasActiva ? "#FFFFFF" : "var(--ct-57524c, #57524C)",
+                            fontSize: "0.68rem",
+                            fontWeight: 800,
+                          }}
+                        >
+                          {cantAbiertas}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={esCerradasActiva}
+                        onClick={() => {
+                          setSoloAtencionHumana(false);
+                          setEstadoAperturaFiltro("cerrados");
+                          setFiltroIzquierdo("cerrados");
+                        }}
+                        title="Ver conversaciones cerradas"
+                        aria-label={`Cerradas (${cantCerradas})`}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          padding: "5px 11px",
+                          borderRadius: "999px",
+                          border: esCerradasActiva
+                            ? "1.5px solid #1F1C19"
+                            : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          background: esCerradasActiva
+                            ? "#1F1C19"
+                            : "var(--cf-ffffff, #FFFFFF)",
+                          color: esCerradasActiva ? "#FFFFFF" : "var(--ct-57524c, #57524C)",
+                          fontSize: "0.75rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          whiteSpace: "nowrap",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <DoorClosed size={12} />
+                        <span>Cerradas</span>
+                        <span
+                          style={{
+                            padding: "1px 6px",
+                            borderRadius: "999px",
+                            background: esCerradasActiva
+                              ? "rgba(255,255,255,0.22)"
+                              : "var(--cf-f2efe9, #F2EFE9)",
+                            color: esCerradasActiva ? "#FFFFFF" : "var(--ct-57524c, #57524C)",
+                            fontSize: "0.68rem",
+                            fontWeight: 800,
+                          }}
+                        >
+                          {cantCerradas}
+                        </span>
+                      </button>
+
+                      {hayFiltrosInboxActivos && (
+                        <button
+                          type="button"
+                          onClick={limpiarFiltrosInbox}
+                          title={`Limpiar todos los filtros activos (${cantidadFiltrosInboxActivos})`}
+                          aria-label="Limpiar filtros"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "4px",
+                            padding: "5px 10px",
+                            borderRadius: "999px",
+                            border: "1px solid #FECACA",
+                            background: "#FEF2F2",
+                            color: "#B91C1C",
+                            fontSize: "0.73rem",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                            whiteSpace: "nowrap",
+                            flexShrink: 0,
+                            marginLeft: "auto",
+                          }}
+                        >
+                          <FunnelX size={12} />
+                          <span>Limpiar ({cantidadFiltrosInboxActivos})</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 {/* Controles de Bandeja, Canales (móvil), No Leído, Etiquetas y Equipo */}
                 {(modoLayoutInbox !== "movil" || mostrarFiltrosInbox) && (
                   <div
@@ -5762,31 +5969,47 @@ export function ConsolaVentasOmnicanal({
                       ))}
                     </SelectConBuscador>
 
-                    {/* Ícono rápido para limpiar todos los filtros activos en escritorio/tablet */}
-                    {modoLayoutInbox !== "movil" && hayFiltrosInboxActivos && (
-                      <button
-                        type="button"
-                        onClick={limpiarFiltrosInbox}
-                        title={`Limpiar filtros activos (${cantidadFiltrosInboxActivos})`}
-                        aria-label="Limpiar filtros"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          width: "29px",
-                          height: "29px",
-                          padding: 0,
-                          borderRadius: "8px",
-                          border: "1px solid #FECACA",
-                          background: "#FEF2F2",
-                          color: "#B91C1C",
-                          cursor: "pointer",
-                          flexShrink: 0,
-                        }}
-                      >
-                        <FunnelX size={14} />
-                      </button>
-                    )}
+                    {/* Botón rápido para limpiar todos los filtros activos (móvil, tablet y escritorio) */}
+                    <button
+                      type="button"
+                      disabled={!hayFiltrosInboxActivos}
+                      onClick={limpiarFiltrosInbox}
+                      title={
+                        hayFiltrosInboxActivos
+                          ? `Limpiar filtros activos (${cantidadFiltrosInboxActivos})`
+                          : "No hay filtros activos por limpiar"
+                      }
+                      aria-label="Limpiar filtros"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "5px",
+                        padding: "5px 10px",
+                        borderRadius: "8px",
+                        border: hayFiltrosInboxActivos
+                          ? "1px solid #FECACA"
+                          : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                        background: hayFiltrosInboxActivos
+                          ? "#FEF2F2"
+                          : "var(--cf-faf8f5, #FAF8F5)",
+                        color: hayFiltrosInboxActivos
+                          ? "#B91C1C"
+                          : "var(--ct-9a938a, #9A938A)",
+                        fontSize: "0.74rem",
+                        fontWeight: 700,
+                        cursor: hayFiltrosInboxActivos ? "pointer" : "default",
+                        opacity: hayFiltrosInboxActivos ? 1 : 0.65,
+                        whiteSpace: "nowrap",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <FunnelX size={13} />
+                      <span>
+                        Limpiar filtros
+                        {hayFiltrosInboxActivos ? ` (${cantidadFiltrosInboxActivos})` : ""}
+                      </span>
+                    </button>
 
                     {/* Botón Administrar Etiquetas — Exclusivo para Administrador y Operador */}
                     {Boolean(tablero.esAdminEtiquetas) && (
@@ -9166,52 +9389,6 @@ export function ConsolaVentasOmnicanal({
                     >
                       <ClipboardList size={14} />
                     </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setModalDeliveryCascadaAbierto(true)}
-                        title="Buscar delivery (Auto/Moto) por prioridad con timer automático"
-                        aria-label="Buscar Delivery"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          width: "30px",
-                          height: "28px",
-                          padding: 0,
-                          borderRadius: "8px",
-                          border: "1px solid #BAE6FD",
-                          background: "#F0F9FF",
-                          color: "#0369A1",
-                          cursor: "pointer",
-                          flexShrink: 0,
-                        }}
-                      >
-                        <Car size={14} />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setModalCierreVentaAbierto(true)}
-                        title="Cerrar venta y definir reparto de comisión"
-                        aria-label="Cerrar venta"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          width: "30px",
-                          height: "28px",
-                          padding: 0,
-                          borderRadius: "8px",
-                          border: "1px solid var(--cb-ceddd3, #CEDDD3)",
-                          background: "var(--cf-f2f6f3, #F2F6F3)",
-                          color: "var(--ct-2f4737, #2F4737)",
-                          cursor: "pointer",
-                          flexShrink: 0,
-                        }}
-                      >
-                        <DollarSign size={14} />
-                      </button>
 
                       <button
                         type="button"
@@ -12798,65 +12975,6 @@ export function ConsolaVentasOmnicanal({
             }),
           }));
           setMensajeInfo("Ficha del cliente guardada y sincronizada en todos sus canales.");
-        }}
-      />
-
-      {/* Modal de Cierre de Venta y Reparto de Comisiones Colaborativas */}
-      <ModalCierreVentaComision
-        abierto={modalCierreVentaAbierto}
-        negocio={negNorm}
-        esAdmin={esAdminAplicacion}
-        esMovil={modoLayoutInbox === "movil"}
-        conversacion={conversacionActiva}
-        mensajes={mensajesActivos}
-        equipo={tablero.equipo}
-        comprasVinculadas={comprasDeConversacionActiva}
-        tasasPorUsuarioId={tasasComisionMapa}
-        tasaPorDefectoPct={tasaComisionDefectoPct}
-        onCerrar={() => setModalCierreVentaAbierto(false)}
-        onGuardado={(ventaGuardada) => {
-          setModalCierreVentaAbierto(false);
-          setMensajeInfo(
-            `✅ Venta registrada ($${ventaGuardada.desglose.ventaTotalUsd.toFixed(2)} · Comisión $${ventaGuardada.totalComisionUsd.toFixed(2)}).`
-          );
-          if (conversacionActiva && conversacionActiva.estadoAtencion !== "CERRADO") {
-            void handleCerrarConversacionConMotivo("VENTA_COMPLETADA", true);
-          }
-        }}
-      />
-
-      {/* Modal de Búsqueda y Despacho de Delivery por Prioridad en Cascada (asociado por Pedido) */}
-      <ModalDespachoDeliveryCascada
-        abierto={modalDeliveryCascadaAbierto}
-        negocio={negNorm}
-        esMovil={modoLayoutInbox === "movil"}
-        conversacionCliente={conversacionActiva}
-        comprasVinculadas={comprasDeConversacionActiva}
-        todasConversaciones={tablero.conversaciones}
-        contactosDirectorio={tablero.usuariosYClientes}
-        onCerrar={() => setModalDeliveryCascadaAbierto(false)}
-        onDeliveryAsignado={(info) => {
-          setMensajeInfo(
-            info.canceladosConteo > 0
-              ? `🚗 Pedido #${info.codigoPedido} asignado a ${info.deliveryNombre}. Se avisó cancelación de #${info.codigoPedido} a ${info.canceladosConteo} delivery(s) previo(s).`
-              : `🚗 Pedido #${info.codigoPedido} asignado a ${info.deliveryNombre}.`
-          );
-        }}
-        onEntregaCancelada={(info) => {
-          setMensajeInfo(
-            `🚫 Entrega del Pedido #${info.codigoPedido} cancelada${
-              info.avisadosConteo > 0
-                ? ` (${info.avisadosConteo} delivery(s) notificado(s))`
-                : ""
-            }.`
-          );
-        }}
-        onAbrirChatDelivery={(convDeliveryId) => {
-          setPestana("inbox");
-          setEstadoAperturaFiltro("todos");
-          setCanalFiltro("todos");
-          setConversacionActivaId(convDeliveryId);
-          setVistaMovilInbox("chat");
         }}
       />
 
