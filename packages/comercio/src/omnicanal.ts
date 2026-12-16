@@ -626,6 +626,41 @@ export function esTextoOperativoNoProducto(texto: string | null | undefined): bo
 }
 
 /**
+ * Limpia prefijos conversacionales ("Hola, deseo comprar:", "Ha seleccionado el"),
+ * asteriscos Markdown (`*`) y signos residuales alrededor del nombre de un arreglo.
+ */
+export function limpiarNombreProductoConversacional(
+  raw: string | null | undefined
+): string {
+  let prod = String(raw ?? "")
+    .replace(/!\s*\[[^\]]*\]\s*\([^)]+\)/g, " ")
+    .replace(/\*+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  prod = prod
+    .replace(/^[\p{Extended_Pictographic}\uFE0F\u200D•\-_:\s]+/gu, "")
+    .replace(
+      /^(?:muy\s+bien[,!.\s]+|excelente[,!.\s]+|perfecto[,!.\s]+|genial[,!.\s]+)?(?:ha\s+seleccionado|has\s+seleccionado|seleccion[oó]|eligi[oó]|confirmamos|le\s+confirmo\s+que)\s+(?:el|la|un|una)?\s*/i,
+      ""
+    )
+    .replace(
+      /^(?:hola,?\s*)?(?:deseo|quiero|quisiera|me\s+gustar[ií]a)\s+(?:comprar|pedir|ordenar)\s*[:\-]?\s*/i,
+      ""
+    )
+    .replace(/^(?:el arreglo|el modelo|el producto)\s+/i, "")
+    .replace(/\s*\(\s*tarifa\s+est[aá]ndar\s*\)/gi, "")
+    .replace(/\s+(?:que mostr[oó]|est[aá] en nuestro cat[aá]logo.*)$/i, "")
+    .replace(/\s+(?:por|a|en|de)\s*$/i, "")
+    .replace(/^[_,\-–—:\s]+|[_,:\-–—\s]+$/g, "")
+    .trim();
+  const dupMatch = prod.match(/^(.+?)\s*\(\s*\1\s*\)$/i);
+  if (dupMatch?.[1]) {
+    prod = dupMatch[1].trim();
+  }
+  return prod;
+}
+
+/**
  * Extrae el nombre y precio de un producto desde una caption o mensaje citado
  * (ej. "Corona (L), $70.00.", "Detalle Floral en base de cerámica, $25.00.").
  */
@@ -647,25 +682,10 @@ export function extraerProductoYPrecioDeTexto(
 
   // Caso 1: formato "Nombre Producto, $70.00", "Nombre Producto - $70.00" o "🌸 *Nombre Producto* — *$25* ..."
   const matchAntesPrecio = bruto.match(
-    /^([^$\n.!?]{3,140}?)(?:\s*[,–—\-:]\s*|\s+(?:a|por|en|desde)\s+)[*_]*\$\s*\d+/i
+    /^([^$\n.!?]{3,160}?)(?:\s*[,–—\-:]\s*|\s+(?:a|por|en|desde)\s+)[*_]*\$\s*\d+/i
   );
   if (matchAntesPrecio?.[1]) {
-    let prod = matchAntesPrecio[1]
-      .replace(/^[\p{Extended_Pictographic}\uFE0F\u200D•\-*_\s]+/gu, "")
-      .replace(
-        /^(?:muy\s+bien[,!.\s]+|excelente[,!.\s]+|perfecto[,!.\s]+|genial[,!.\s]+)?(?:ha\s+seleccionado|has\s+seleccionado|seleccion[oó]|eligi[oó]|confirmamos|le\s+confirmo\s+que)\s+(?:el|la|un|una)?\s*/i,
-        ""
-      )
-      .replace(/^(?:el arreglo|el modelo|el producto)\s+/i, "")
-      .replace(/\s*\(\s*tarifa\s+est[aá]ndar\s*\)/gi, "")
-      .replace(/\s+(?:que mostr[oó]|est[aá] en nuestro cat[aá]logo.*)$/i, "")
-      .replace(/^[*_\s]+|[*_,:\-–—\s]+$/g, "")
-      .trim();
-    // Si quedó duplicado tipo "Bouquet de Girasoles (Bouquet de Girasoles)" -> simplificar
-    const dupMatch = prod.match(/^(.+?)\s*\(\s*\1\s*\)$/i);
-    if (dupMatch?.[1]) {
-      prod = dupMatch[1].trim();
-    }
+    const prod = limpiarNombreProductoConversacional(matchAntesPrecio[1]);
     if (prod.length >= 3 && !esTextoOperativoNoProducto(prod)) {
       return {
         producto: prod.slice(0, 90),
@@ -1978,7 +1998,7 @@ export function construirReglasHorariosYBotonesParaAria(
   return (
     `[IDENTIDAD OBLIGATORIA: Siempre eres Carolina de Tinkay Floristería en Quito (NUNCA uses "Mía" ni otro nombre).]\n` +
     `[HORARIO Y CORTES TINKAY (Hora Ecuador ${horaTexto}): Tienda 09:00-18:00. Cortes para HOY: Rango A (9:00am a 1:00pm) hasta las 12:00; Rango B (1:00pm a 5:00pm) hasta las 16:00; Rango C (5:00pm a 8:00pm) solo hasta las 17:30. Después de las 17:30 NO recibimos pedidos regulares para HOY (excepción: arreglos de condolencias disponibles para entrega inmediata hasta las 20:00). Requerimos mínimo 2 horas para elaboración y coordinación de entrega (arreglos de entrega inmediata: 1 a 2 horas). ${estadoHoy}]\n` +
-    `[MENSAJE SIMPLE DE HORARIOS Y BOTONES: Cuando debas pedir el rango horario, NO des explicaciones largas ni repitas la lista en texto. Responde EXACTAMENTE así de simple:\n${encabezadoHor}\nseguido únicamente de los botones vigentes (ej. ${botonesHoy}). Si el cliente insiste en un horario específico/fijo, NO confirmes hora fija; indícale brevemente que una asesora revisará si se puede coordinar. NUNCA repitas una pregunta ni envíes el menú de horarios dos veces en el mismo chat.]\n` +
+    `[MENSAJE SIMPLE DE HORARIOS Y BOTONES: Cuando debas pedir el rango horario, NO des explicaciones largas ni repitas la lista en texto. Responde EXACTAMENTE así de simple:\n${encabezadoHor}\nseguido únicamente de los botones vigentes (ej. ${botonesHoy}). Si el cliente pregunta si es posible entregar hoy antes de cierta hora o rango vigente (ej. "hasta el mediodía") y ese rango está abierto para hoy, confirma brevemente con naturalidad que sí llegamos hoy en ese rango (ej. "Sí, podemos entregarle hoy de 9:00am a 1:00pm 😊") sin mezclar una pregunta de Sí/No con los 3 rangos ni repetir después "¿Para cuándo desea su pedido?". Si el cliente insiste en un horario específico/fijo, NO confirmes hora fija; indícale brevemente que una asesora revisará si se puede coordinar. NUNCA repitas una pregunta ni envíes el menú de horarios dos veces en el mismo chat.]\n` +
     `[ENVÍO SIN KILÓMETROS: NUNCA menciones kilómetros ni distancias al cliente (dato interno). Si el cliente consulta sobre servicio a domicilio, indícale que sí contamos con servicio a domicilio y que el envío es gratuito en el Centro-Norte de Quito, y pídele la ubicación de entrega (dirección, sector o enlace de Google Maps) para confirmar cobertura o tarifa exacta. NO afirmes que su dirección específica es gratuita ni indiques un valor exacto hasta recibir la ubicación real. Solo cuando ya exista ubicación real confirmada responde: 'A la dirección indicada "<Parroquia/calles/sector>", el servicio de entrega es *gratuito*.' o 'A la dirección indicada "<Parroquia/calles/sector>", el costo de envío es de *$<valor>*.' (tarifa mínima adicional $1).]\n` +
     `[FLUJO DE CIERRE Y PAGO: 1) Para concretar la venta y pedir el pago SOLO necesitas 4 datos: producto elegido, fecha (cuándo), hora/rango y dirección de entrega. En cuanto tengas esos 4 datos, SOLICITA EL PAGO DE INMEDIATO (transferencia o tarjeta) sin pedir nada más antes de cobrar. PROHIBIDO pedir nombre de la persona fallecida, número de sala, quién recibe ni texto de tarjeta ANTES de confirmar el pago. 2) HASTA tener seleccionado el producto y coordinado el lugar, fecha y hora de entrega, NO ofrezcas ningún extra (ni cinta membretada, globos ni chocolates). 3) Si el cliente pregunta si puede incluir una tarjeta o un mensaje, responde EXACTAMENTE así: "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo: https://www.tinkay.net/tarjeta-ejemplo/dedicatoria" (o https://www.tinkay.net/tarjeta-ejemplo/condolencias si es condolencias), SIN pedir todavía datos de entrega ni texto de tarjeta. 4) Si el cliente envía espontáneamente datos de entrega o mensaje de tarjeta sin haberlos pedido, agradécelo brevemente (ya quedan guardados) y continúa hacia el pago. 5) Si el cliente pregunta si somos un chatbot, bot o IA, responde EXACTAMENTE: "${RESPUESTA_CONSULTA_BOT_O_IA}"]`
   );
@@ -2494,8 +2514,9 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
 
   // Flujo pre-pago: avanza deterministamente si existe al menos uno de los 4 datos clave
   // (incluyendo cuando el cliente elige Fecha u Horario antes de seleccionar un producto)
+  const productoNorm = limpiarNombreProductoConversacional(producto);
   const productoLimpio =
-    producto && !esTextoOperativoNoProducto(producto) ? producto : "";
+    productoNorm && !esTextoOperativoNoProducto(productoNorm) ? productoNorm : "";
   if (!productoLimpio && !fecha && !horario && !ubicacion) return null;
 
   const dispHoy = evaluarDisponibilidadEntregaHoyEcuador(ahora, tipoVenta);
@@ -2570,9 +2591,45 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
     };
   }
 
-  // Todos los 4 datos clave listos -> solicitar pago de forma directa sin repetir bloques redundantes
-  const totalTxt =
-    total > 0 ? `$${Number.isInteger(total) ? total : total.toFixed(2)}` : "el valor acordado";
+  // Todos los 4 datos clave listos -> solicitar pago de forma natural y con desglose claro
+  const fmtUsd = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
+  const totalTxt = total > 0 ? fmtUsd(total) : "el valor acordado";
+  const precioProdNum =
+    typeof d.precioProducto === "number" && Number.isFinite(d.precioProducto) && d.precioProducto > 0
+      ? d.precioProducto
+      : 0;
+  const precioExtrasNum =
+    typeof d.precioExtras === "number" && Number.isFinite(d.precioExtras) && d.precioExtras > 0
+      ? d.precioExtras
+      : 0;
+  const costoEnvNum =
+    typeof d.costoEnvio === "number" && Number.isFinite(d.costoEnvio) && d.costoEnvio > 0
+      ? d.costoEnvio
+      : 0;
+  const tieneDesglose =
+    productoLimpio &&
+    precioProdNum > 0 &&
+    (costoEnvNum > 0 || precioExtrasNum > 0) &&
+    total > 0;
+
+  if (tieneDesglose) {
+    const partesResumen: string[] = [`*${productoLimpio}* (${fmtUsd(precioProdNum)})`];
+    if (precioExtrasNum > 0) {
+      partesResumen.push(`extras (${fmtUsd(precioExtrasNum)})`);
+    }
+    if (costoEnvNum > 0) {
+      partesResumen.push(`envío (${fmtUsd(costoEnvNum)})`);
+    }
+    return {
+      paso: "CONFIRMAR_Y_PEDIR_PAGO",
+      marcarPagoSolicitado: true,
+      mensaje:
+        `${prefijo}Resumen: ${partesResumen.join(" + ")} = *${totalTxt} USD*.\n\n` +
+        `Para agendar su pedido, ¿cómo prefiere realizar el pago? ${esCondolencias ? "🙏🤍" : "😊"}\n` +
+        `[BOTONES: Vía Transferencia | Tarjeta Crédito]`,
+    };
+  }
+
   const detalleCobro =
     productoLimpio && total > 0
       ? ` (*${productoLimpio}* · *${totalTxt} USD*)`
@@ -2584,7 +2641,7 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
     paso: "CONFIRMAR_Y_PEDIR_PAGO",
     marcarPagoSolicitado: true,
     mensaje:
-      `${prefijo}Para agendar su pedido${detalleCobro} se requiere la confirmación de pago ${esCondolencias ? "🙏🤍" : "🙏😇"} ¿Cómo prefiere realizar el pago?\n` +
+      `${prefijo}Para agendar su pedido${detalleCobro}, ¿cómo prefiere realizar el pago? ${esCondolencias ? "🙏🤍" : "😊"}\n` +
       `[BOTONES: Vía Transferencia | Tarjeta Crédito]`,
   };
 }
@@ -3112,6 +3169,7 @@ export interface ConversacionOmnicanal {
 
 export interface MensajeOmnicanal {
   id: string;
+  conversacionId?: string | null;
   origen: OrigenMensajeOmnicanal;
   autorUsuarioId?: string | null;
   autorNombre?: string | null;
@@ -3312,6 +3370,7 @@ export function autoCompletarDatosVentaDesdeMensajes(
   let ultimaUbicacionFrecuenteCliente: UbicacionFrecuenteLogistica | null = null;
   let ultimaFranjaCliente: string | null = null;
   let ultimaFechaCliente: string | null = null;
+  let fechaConfirmadaHoyBot: string | null = null;
   let ultimoCodigoPedido: string | null = null;
   let ultimoProductoCitado: { producto: string; precioProducto: number | null } | null = null;
   let ultimoProductoBoton: { producto: string; precioProducto: number | null } | null = null;
@@ -3377,6 +3436,19 @@ export function autoCompletarDatosVentaDesdeMensajes(
       }
     }
     if (m.origen === "BOT_ARIA") {
+      const refBotEc = m.creadoEn ? new Date(m.creadoEn) : null;
+      if (
+        refBotEc &&
+        !Number.isNaN(refBotEc.getTime()) &&
+        /\b(?:para\s+entrega\s+hoy|entrega\s+hoy|disponible\s+para\s+(?:entrega\s+)?hoy)\b/i.test(
+          txt
+        ) &&
+        !/\b(?:ya\s+cerramos|no\s+recibimos|cerramos\s+los\s+rangos)\b/i.test(txt)
+      ) {
+        fechaConfirmadaHoyBot = refBotEc.toLocaleDateString("sv-SE", {
+          timeZone: "America/Guayaquil",
+        });
+      }
       if (
         /(?:servicio\s+de\s+entrega\s+es\s+\*?gratuit[oa]\*?|env[ií]o\s+(?:es\s+)?\*?gratis\*?|sin\s+costo\s+adicional|cobertura\s+gratuita)/i.test(
           txt
@@ -3427,6 +3499,13 @@ export function autoCompletarDatosVentaDesdeMensajes(
         /\b(?:rango\s+c|en\s+la\s+noche)\b/i.test(limpio)
       ) {
         ultimaFranjaCliente = "C) 17:00 - 20:00";
+      } else if (
+        fechaConfirmadaHoyBot &&
+        /\b(?:hasta\s+el\s+medio\s*d[ií]a|antes\s+del?\s+medio\s*d[ií]a|hasta\s+las\s+12)\b/i.test(
+          limpio
+        )
+      ) {
+        ultimaFranjaCliente = "A) 09:00 - 13:00";
       }
 
       const refFecha = m.creadoEn ? new Date(m.creadoEn) : new Date();
@@ -3440,6 +3519,8 @@ export function autoCompletarDatosVentaDesdeMensajes(
           ultimaFechaCliente = refFecha.toLocaleDateString("sv-SE", {
             timeZone: "America/Guayaquil",
           });
+        } else if (!ultimaFechaCliente && fechaConfirmadaHoyBot && ultimaFranjaCliente) {
+          ultimaFechaCliente = fechaConfirmadaHoyBot;
         }
       }
 
@@ -3490,13 +3571,7 @@ export function autoCompletarDatosVentaDesdeMensajes(
     base.producto = "";
   }
   if (base.producto) {
-    base.producto = base.producto
-      .replace(
-        /^(?:muy\s+bien[,!.\s]+|excelente[,!.\s]+|perfecto[,!.\s]+|genial[,!.\s]+)?(?:ha\s+seleccionado|has\s+seleccionado|seleccion[oó]|eligi[oó]|confirmamos|le\s+confirmo\s+que)\s+(?:el|la|un|una)?\s*/i,
-        ""
-      )
-      .replace(/\s+(?:por|a|en|de)\s*$/i, "")
-      .trim();
+    base.producto = limpiarNombreProductoConversacional(base.producto);
   }
 
   const productoElegido = ultimoProductoBoton ?? ultimoProductoCitado;

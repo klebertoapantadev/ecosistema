@@ -1566,11 +1566,16 @@ export function ConsolaVentasOmnicanal({
     async (convId: string, silencioso = false) => {
       if (convId.startsWith("rt-")) {
         const hilo = convId.slice(3);
+        if (conversacionActivaIdRef.current !== convId) return;
         setMensajesActivos(mensajesBufferLiveRef.current[hilo] ?? []);
         return;
       }
       if (!silencioso) setCargandoMensajes(true);
       const res = await obtenerMensajesConversacionAction(negNorm, convId);
+      if (conversacionActivaIdRef.current !== convId) {
+        if (!silencioso) setCargandoMensajes(false);
+        return;
+      }
       if (res.ok) {
         if (res.mensajes.length > 0 || !silencioso) {
           setMensajesActivos(res.mensajes);
@@ -1658,8 +1663,8 @@ export function ConsolaVentasOmnicanal({
     setVistaMenuOpciones("principal");
     setMostrarMenuRespuestas(false);
     setNotaCierreInput("");
+    setMensajesActivos([]);
     if (!conversacionActivaId) {
-      setMensajesActivos([]);
       return;
     }
     void cargarMensajesConversacion(conversacionActivaId, false);
@@ -1939,6 +1944,7 @@ export function ConsolaVentasOmnicanal({
 
           const nuevoMsg: MensajeOmnicanal = {
             id: payload.eventoId || `rtm-${ahoraMs}`,
+            ...(payload.conversacionId ? { conversacionId: payload.conversacionId } : {}),
             origen: origenMsg,
             autorNombre:
               payload.autorNombre ||
@@ -4153,38 +4159,59 @@ export function ConsolaVentasOmnicanal({
 
   const handleCopiarChatJson = useCallback(async () => {
     if (!conversacionActiva || typeof window === "undefined") return;
+    const convExport = conversacionActiva;
     const fechaIso = new Date().toISOString();
+
+    let mensajesExport: MensajeOmnicanal[] = mensajesActivos.filter(
+      (m) => !m.conversacionId || m.conversacionId === convExport.id
+    );
+    if (!convExport.id.startsWith("rt-")) {
+      try {
+        const resFresca = await obtenerMensajesConversacionAction(negNorm, convExport.id);
+        if (resFresca.ok) {
+          mensajesExport = resFresca.mensajes;
+        }
+      } catch {
+        // Mantener mensajesActivos ya filtrados por convExport.id como respaldo
+      }
+    }
+
     const datosPedidoCompletos = autoCompletarDatosVentaDesdeMensajes(
-      conversacionActiva.datosVenta,
-      mensajesActivos
+      convExport.datosVenta,
+      mensajesExport,
+      convExport
     );
     const progresoPedido = calcularProgresoDatosVenta(datosPedidoCompletos);
     const tipoPedidoClasificado = clasificarTipoVentaOmnicanal({
       datosVenta: datosPedidoCompletos,
-      mensajes: mensajesActivos,
+      mensajes: mensajesExport,
     });
     const totalPedidoUsd = calcularTotalDatosVenta(datosPedidoCompletos);
+    const participacionExport = calcularParticipacionChatOmnicanal(
+      mensajesExport,
+      tablero.equipo
+    );
 
     const payload = {
       version: "1.1",
       exportadoEn: fechaIso,
       negocio: negNorm,
       conversacion: {
-        id: conversacionActiva.id,
-        canal: conversacionActiva.canal,
-        lineaWhatsappNombre: conversacionActiva.lineaWhatsappNombre ?? null,
-        lineaWhatsappNumero: conversacionActiva.lineaWhatsappNumero ?? null,
-        remitenteNombre: conversacionActiva.remitenteNombre,
-        remitenteTelefono: conversacionActiva.remitenteTelefono ?? null,
-        remitenteCorreo: conversacionActiva.remitenteCorreo ?? null,
-        estadoAtencion: conversacionActiva.estadoAtencion,
-        asesoraNombre: conversacionActiva.asesoraNombre ?? null,
-        creadoEn: conversacionActiva.creadoEn,
-        ultimoMensajeEn: conversacionActiva.ultimoMensajeEn,
-        etiquetasIds: conversacionActiva.etiquetasIds ?? [],
-        fichaCliente: conversacionActiva.fichaCliente ?? null,
+        id: convExport.id,
+        canal: convExport.canal,
+        lineaWhatsappNombre: convExport.lineaWhatsappNombre ?? null,
+        lineaWhatsappNumero: convExport.lineaWhatsappNumero ?? null,
+        remitenteNombre: convExport.remitenteNombre,
+        remitenteTelefono: convExport.remitenteTelefono ?? null,
+        remitenteCorreo: convExport.remitenteCorreo ?? null,
+        estadoAtencion: convExport.estadoAtencion,
+        asesoraNombre: convExport.asesoraNombre ?? null,
+        creadoEn: convExport.creadoEn,
+        ultimoMensajeEn: convExport.ultimoMensajeEn,
+        etiquetasIds: convExport.etiquetasIds ?? [],
+        fichaCliente: convExport.fichaCliente ?? null,
         datosVenta: datosPedidoCompletos,
-        cierre: conversacionActiva.cierre ?? null,
+        cierre: convExport.cierre ?? null,
       },
       datosPedido: {
         tipoPedido: tipoPedidoClasificado,
@@ -4243,9 +4270,9 @@ export function ConsolaVentasOmnicanal({
           exequiales: p.exequiales ?? null,
         })),
       },
-      participacion: participacionChatActiva,
-      totalMensajes: mensajesActivos.length,
-      mensajes: mensajesActivos.map((m) => ({
+      participacion: participacionExport,
+      totalMensajes: mensajesExport.length,
+      mensajes: mensajesExport.map((m) => ({
         id: m.id,
         origen: m.origen,
         autorNombre: m.autorNombre ?? null,
@@ -4288,7 +4315,7 @@ export function ConsolaVentasOmnicanal({
       setJsonCopiadoReciente(true);
       window.setTimeout(() => setJsonCopiadoReciente(false), 2000);
       setMensajeInfo(
-        `📋 Chat y datos del pedido copiados en JSON (${mensajesActivos.length} mensajes).`
+        `📋 Chat y datos del pedido copiados en JSON (${mensajesExport.length} mensajes).`
       );
     } else {
       setErrorMsg("No se pudo copiar el JSON al portapapeles en este navegador.");
@@ -4298,7 +4325,7 @@ export function ConsolaVentasOmnicanal({
     conversacionActiva,
     mensajesActivos,
     negNorm,
-    participacionChatActiva,
+    tablero.equipo,
   ]);
 
   const handleIniciarSeguimiento = async (entrada: {

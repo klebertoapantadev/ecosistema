@@ -62,6 +62,7 @@ import {
   filtrarArreglosEntregaInmediataParaConsulta,
   formatearEtiquetaEnlaceVisible,
   formatearTelefonoEstandarOmnicanal,
+  limpiarNombreProductoConversacional,
   limpiarNombreProductoDesdeBoton,
   generarCodigoRefVisitanteWeb,
   generarCodigoRefWhatsapp,
@@ -2031,5 +2032,79 @@ describe("priorización de Entrega Inmediata en taller para ARIA", () => {
       )
     ).toBe("Bouquet Coreano — Mediano (M)");
     expect(limpiarNombreProductoDesdeBoton("Box Floral (L)")).toBe("Box Floral (L)");
+  });
+
+  it("limpia 'Hola, deseo comprar:' del producto, infiere fecha 'hoy' al confirmar rango y muestra desglose natural al cobrar", () => {
+    // 1. Retorno web: nunca debe contaminar `producto` con "Hola, deseo comprar: *"
+    expect(
+      extraerProductoYPrecioDeTexto("Hola, deseo comprar: *Bouquet Mix Floral* — $23 💐")
+    ).toEqual({
+      producto: "Bouquet Mix Floral",
+      precioProducto: 23,
+    });
+    expect(limpiarNombreProductoConversacional("Hola, deseo comprar: *Bouquet Mix Floral")).toBe(
+      "Bouquet Mix Floral"
+    );
+
+    // 2. Fluidez de fecha/horario: cliente pregunta "hasta el mediodía", bot confirma "entrega hoy"
+    // y al pulsar "9:00am a 1:00pm" ya queda inferida la fecha de hoy (no vuelve a pedir fecha)
+    const completadoHoy = autoCompletarDatosVentaDesdeMensajes(
+      {
+        producto: "Hola, deseo comprar: *Bouquet Mix Floral",
+        precioProducto: 23,
+      },
+      [
+        {
+          id: "m1",
+          origen: "CLIENTE",
+          autorNombre: "Familia TG",
+          contenido: "Lo tiene podemos entregar hasta el medio día ??",
+          tipoContenido: "TEXTO",
+          estadoEntrega: "ENTREGADO",
+          creadoEn: "2026-12-16T12:55:58.575Z",
+        },
+        {
+          id: "m2",
+          origen: "BOT_ARIA",
+          autorNombre: "Carolina — Asesora Floral",
+          contenido:
+            "El Bouquet Mix Floral sí está disponible para entrega hoy hasta el mediodía, dentro del rango A (9:00am a 1:00pm).",
+          tipoContenido: "TEXTO",
+          estadoEntrega: "LEIDO",
+          creadoEn: "2026-12-16T12:56:02.031Z",
+        },
+        {
+          id: "m3",
+          origen: "CLIENTE",
+          autorNombre: "Familia TG",
+          contenido: "9:00am a 1:00pm",
+          tipoContenido: "TEXTO",
+          estadoEntrega: "ENTREGADO",
+          creadoEn: "2026-12-16T12:56:23.578Z",
+        },
+      ]
+    );
+    expect(completadoHoy.producto).toBe("Bouquet Mix Floral");
+    expect(completadoHoy.franjaHora).toBe("A) 09:00 - 13:00");
+    expect(completadoHoy.fechaEntrega).toBe("2026-12-16");
+
+    // 3. Cobro natural con desglose claro y sin asteriscos rotos
+    const pasoCobro = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        producto: "Hola, deseo comprar: *Bouquet Mix Floral",
+        precioProducto: 23,
+        costoEnvio: 1.5,
+        fechaEntrega: "2026-12-16",
+        franjaHora: "A) 09:00 - 13:00",
+        sector: "Toronto",
+      },
+      ahora: new Date("2026-12-16T12:57:21.000Z"),
+    });
+    expect(pasoCobro?.paso).toBe("CONFIRMAR_Y_PEDIR_PAGO");
+    expect(pasoCobro?.mensaje).toContain(
+      "Resumen: *Bouquet Mix Floral* ($23) + envío ($1.50) = *$24.50 USD*."
+    );
+    expect(pasoCobro?.mensaje).not.toContain("Hola, deseo comprar:");
+    expect(pasoCobro?.mensaje).toContain("[BOTONES: Vía Transferencia | Tarjeta Crédito]");
   });
 });

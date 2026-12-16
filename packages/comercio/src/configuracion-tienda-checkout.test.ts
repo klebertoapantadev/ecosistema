@@ -142,7 +142,16 @@ describe("configuracion-tienda-checkout", () => {
         url: URL_LINK_UNICO_PAGO_PLUX_TINKAY_DEFECTO,
       },
     });
-    expect(esLinkUnicoPagoTarjetaActivo(maestroApagado)).toBe(false);
+    expect(esLinkUnicoPagoTarjetaActivo(maestroApagado)).toBe(true);
+
+    const ambosApagados = normalizarConfiguracionTiendaCheckout("tinkay", {
+      tarjetaCreditoHabilitada: false,
+      linkUnicoPagoTarjeta: {
+        habilitado: false,
+        url: URL_LINK_UNICO_PAGO_PLUX_TINKAY_DEFECTO,
+      },
+    });
+    expect(esLinkUnicoPagoTarjetaActivo(ambosApagados)).toBe(false);
 
     expect(construirUrlGuiaLinkUnicoPago("https://www.tinkay.net", 72.25)).toBe(
       "https://www.tinkay.net/api/pago-link-unico/guia?monto=72.25"

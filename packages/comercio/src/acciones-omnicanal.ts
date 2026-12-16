@@ -41,6 +41,7 @@ import {
   evaluarSaludoRetornoPorInactividad,
   extraerDatosEntregaYTarjetaEspontaneos,
   filtrarArreglosEntregaInmediataParaConsulta,
+  limpiarNombreProductoConversacional,
   limpiarNombreProductoDesdeBoton,
   resolverSiguientePasoFlujoGuiadoChat,
   ultimoMensajeBotYaPidioPaso,
@@ -4719,6 +4720,20 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             esBotonHorarioPaso = true;
           }
 
+          // Si el cliente eligió un rango horario luego de que el bot confirmara entrega "para hoy",
+          // inferir fechaEntrega = hoy para avanzar directo a Ubicación sin retroceder a pedir fecha.
+          if (esBotonHorarioPaso && !datosVentaActualesWa.fechaEntrega && dispHoyPaso.disponibleHoy) {
+            const ultimoBotPaso = String(respBotPrevias[respBotPrevias.length - 1] || "");
+            if (
+              /\b(?:para\s+entrega\s+hoy|entrega\s+hoy|disponible\s+para\s+(?:entrega\s+)?hoy|para\s+hoy)\b/i.test(
+                ultimoBotPaso
+              ) &&
+              !/\b(?:ya\s+cerramos|no\s+recibimos|cerramos\s+los\s+rangos)\b/i.test(ultimoBotPaso)
+            ) {
+              parcialPasoActual.fechaEntrega = hoyIsoPaso;
+            }
+          }
+
           if (Object.keys(parcialPasoActual).length > 0) {
             const prevPaso = { ...datosPersistidosWa };
             datosVentaActualesWa = { ...datosVentaActualesWa, ...parcialPasoActual };
@@ -5091,7 +5106,10 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             const totalAct = calcularTotalDatosVenta(datosVentaActualesWa);
             const msgTransfer = construirMensajeDatosPagoChat(cfgCheckout, {
               montoTotal: totalAct > 0 ? totalAct : null,
-              concepto: datosVentaActualesWa.producto || productoYaIdentificadoWa || null,
+              concepto:
+                limpiarNombreProductoConversacional(
+                  datosVentaActualesWa.producto || productoYaIdentificadoWa
+                ) || null,
               incluirOpcionTarjeta: false,
             });
             const dominioQr =
@@ -5111,9 +5129,9 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             const dominioPago =
               negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda;
             const conceptoPago =
-              datosVentaActualesWa.producto ||
-              productoYaIdentificadoWa ||
-              "Pedido Floral Tinkay";
+              limpiarNombreProductoConversacional(
+                datosVentaActualesWa.producto || productoYaIdentificadoWa
+              ) || "Pedido Floral Tinkay";
 
             // Verificar si el negocio tiene activo el Link Único de Pago editable (alternativa al botón integrado)
             try {

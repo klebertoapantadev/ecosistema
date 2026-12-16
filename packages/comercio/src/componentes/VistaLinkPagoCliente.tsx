@@ -83,7 +83,7 @@ export function VistaLinkPagoCliente({
   const linkUnicoActivo = esLinkUnicoPagoTarjetaActivo(configCheckout);
   const urlLinkUnicoTarjeta = (configCheckout.linkUnicoPagoTarjeta?.url || "").trim();
   const tarjetaDisponible =
-    (tarjetaHabilitada || linkUnicoActivo) && configCheckout.tarjetaCreditoHabilitada !== false;
+    linkUnicoActivo || (tarjetaHabilitada && configCheckout.tarjetaCreditoHabilitada !== false);
   const transferenciaDisponible = configCheckout.transferencia.habilitada !== false;
 
   const [mostrarPagoTarjeta, setMostrarPagoTarjeta] = useState<boolean>(
@@ -127,7 +127,7 @@ export function VistaLinkPagoCliente({
       .then((cfg) => {
         if (cfg) {
           setConfigCheckout(cfg);
-          if (cfg.tarjetaCreditoHabilitada === false) {
+          if (cfg.tarjetaCreditoHabilitada === false && !esLinkUnicoPagoTarjetaActivo(cfg)) {
             setMostrarPagoTarjeta(false);
           }
         }

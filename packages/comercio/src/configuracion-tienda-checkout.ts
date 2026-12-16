@@ -328,7 +328,7 @@ export function normalizarConfiguracionTiendaCheckout(
 export function esLinkUnicoPagoTarjetaActivo(
   config?: ConfiguracionTiendaCheckout | null
 ): boolean {
-  if (!config || config.tarjetaCreditoHabilitada === false) return false;
+  if (!config) return false;
   const lu = config.linkUnicoPagoTarjeta;
   return Boolean(lu?.habilitado && /^https?:\/\//i.test(String(lu.url || "").trim()));
 }
@@ -459,7 +459,7 @@ export function construirMensajeDatosPagoChat(
   const mostrarTarjeta =
     opciones.incluirOpcionTarjeta !== undefined
       ? opciones.incluirOpcionTarjeta
-      : config.tarjetaCreditoHabilitada !== false;
+      : config.tarjetaCreditoHabilitada !== false || esLinkUnicoPagoTarjetaActivo(config);
 
   if (mostrarTarjeta) {
     lineas.push(
