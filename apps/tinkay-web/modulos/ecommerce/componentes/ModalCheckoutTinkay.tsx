@@ -649,8 +649,14 @@ export function ModalCheckoutTinkay() {
     esRetiroEnTienda ||
       modalidadEntrega === 'individual' ||
       (typeof entregaUnificada.costoEnvioCalculado === 'number' &&
-        entregaUnificada.dentroCobertura !== false) ||
-      (entregaUnificada.direccion && entregaUnificada.direccion.trim().length >= 5)
+        entregaUnificada.dentroCobertura !== false &&
+        (typeof entregaUnificada.lat === 'number' ||
+          typeof entregaUnificada.lng === 'number' ||
+          Boolean(entregaUnificada.enlaceMapa?.trim()) ||
+          Boolean(
+            entregaUnificada.direccion?.trim() &&
+              !entregaUnificada.direccion.startsWith('Retiro en ')
+          )))
   );
 
   const datosObsequio = useMemo(
@@ -941,11 +947,14 @@ export function ModalCheckoutTinkay() {
     if (items.length === 0) {
       return 'Debes tener al menos un producto en tu carrito para continuar.';
     }
-    if (pasoObjetivo === 1) return null;
-
-    if (pasoObjetivo === 2) {
-      if (!esRetiroEnTienda && modalidadEntrega === 'unificada' && entregaUnificada.dentroCobertura === false) {
-        return 'La ubicación seleccionada está fuera de nuestra cobertura de entrega.';
+    if (pasoObjetivo === 1) {
+      if (!esRetiroEnTienda && modalidadEntrega === 'unificada') {
+        if (entregaUnificada.dentroCobertura === false) {
+          return 'La ubicación seleccionada está fuera de nuestra cobertura de entrega.';
+        }
+        if (!tieneUbicacionDomicilioConfirmada) {
+          return 'Selecciona tu ubicación de entrega en el mapa o pega un enlace de Google Maps para calcular el valor exacto del envío (o elige Retiro Tienda).';
+        }
       }
       if (modalidadEntrega === 'unificada') {
         const valFecha = validarFechaYHorarioEntrega(
@@ -959,6 +968,8 @@ export function ModalCheckoutTinkay() {
       }
       return null;
     }
+
+    if (pasoObjetivo === 2) return null;
 
     const digitosTel = telefonoNormalizado.replace(/\D+/g, '');
     if (digitosTel.length < 9) {
@@ -1158,6 +1169,9 @@ export function ModalCheckoutTinkay() {
     const esPagoLinkUnicoConComprobante = metodoPago === 'plux' && linkUnicoTarjetaActivo;
 
     if (metodoPago === 'plux' && !linkUnicoTarjetaActivo) {
+      if (ordenPluxPreparada || preparandoOrdenPlux) {
+        return;
+      }
       await handlePrepararOrdenPlux();
       return;
     }
@@ -2437,8 +2451,8 @@ export function ModalCheckoutTinkay() {
             <nav className="checkout-stepper-pasos" aria-label="Pasos del proceso de pago">
               {(
                 [
-                  { num: 1, label: 'Pedido' },
-                  { num: 2, label: 'Entrega' },
+                  { num: 1, label: 'Entrega' },
+                  { num: 2, label: 'Pedido' },
                   { num: 3, label: 'Contacto' },
                   { num: 4, label: 'Pago' },
                 ] as const
@@ -2471,10 +2485,42 @@ export function ModalCheckoutTinkay() {
               className="form-checkout-flujo"
               style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}
             >
+              {items.length === 0 ? (
+                <div
+                  style={{
+                    textAlign: 'center',
+                    padding: '32px 16px',
+                    borderRadius: '14px',
+                    background: '#FAF8F5',
+                    border: '1px dashed var(--linea)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: '10px',
+                  }}
+                >
+                  <ShoppingBag size={30} color="#94A3B8" />
+                  <strong style={{ fontSize: '0.96rem', color: 'var(--tinta)' }}>
+                    Tu carrito está vacío
+                  </strong>
+                  <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--gris)' }}>
+                    Agrega al menos un arreglo floral para continuar con el pago.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleCerrar}
+                    className="btn btn-primario"
+                    style={{ marginTop: '4px', padding: '9px 18px', fontSize: '0.84rem' }}
+                  >
+                    Volver a Tienda
+                  </button>
+                </div>
+              ) : (
+                <>
               {/* ============================================================
-                  PASO 1: VISUALIZAR Y EDITAR PRODUCTOS DEL CARRITO
+                  PASO 2: VISUALIZAR Y EDITAR PRODUCTOS DEL CARRITO CON ENVÍO YA CALCULADO
                  ============================================================ */}
-              {pasoWizard === 1 && (
+              {pasoWizard === 2 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                   {/* Aviso compacto no bloqueante de beneficio por registro (nunca en Condolencias) */}
                   {mostrarBannerBeneficioRegistro && (
@@ -2564,54 +2610,22 @@ export function ModalCheckoutTinkay() {
                     </div>
                   )}
 
-                  {items.length === 0 ? (
-                    <div
-                      style={{
-                        textAlign: 'center',
-                        padding: '32px 16px',
-                        borderRadius: '14px',
-                        background: '#FAF8F5',
-                        border: '1px dashed var(--linea)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: '10px',
-                      }}
-                    >
-                      <ShoppingBag size={30} color="#94A3B8" />
-                      <strong style={{ fontSize: '0.96rem', color: 'var(--tinta)' }}>
-                        Tu carrito está vacío
-                      </strong>
-                      <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--gris)' }}>
-                        Agrega al menos un arreglo floral para continuar con el pago.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={handleCerrar}
-                        className="btn btn-primario"
-                        style={{ marginTop: '4px', padding: '9px 18px', fontSize: '0.84rem' }}
-                      >
-                        Volver a Tienda
-                      </button>
+                  <div
+                    style={{
+                      background: '#FAF8F5',
+                      border: '1px solid #E7E5E4',
+                      borderRadius: '14px',
+                      padding: '14px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                      <label className="titulo-seccion-form" style={{ marginBottom: 0 }}>
+                        2. Revisa y edita tu pedido ({items.reduce((s, it) => s + it.cantidad, 0)})
+                      </label>
                     </div>
-                  ) : (
-                    <>
-                      <div
-                        style={{
-                          background: '#FAF8F5',
-                          border: '1px solid #E7E5E4',
-                          borderRadius: '14px',
-                          padding: '14px',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '10px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                          <label className="titulo-seccion-form" style={{ marginBottom: 0 }}>
-                            1. Revisa y edita tu pedido ({items.reduce((s, it) => s + it.cantidad, 0)})
-                          </label>
-                        </div>
 
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                           {items.map((it) => (
@@ -2889,7 +2903,7 @@ export function ModalCheckoutTinkay() {
                               {esRetiroEnTienda
                                 ? 'Retiro en tienda:'
                                 : totalFlete > 0
-                                ? 'Envío estimado:'
+                                ? `Envío${entregaUnificada.zonaDetectadaNombre ? ` (${entregaUnificada.zonaDetectadaNombre})` : ''}:`
                                 : 'Envío:'}
                             </span>
                             <span style={{ color: totalFlete === 0 ? 'var(--verde)' : 'inherit' }}>
@@ -2922,8 +2936,11 @@ export function ModalCheckoutTinkay() {
                       <div className="checkout-nav-pasos">
                         <button
                           type="button"
-                          onClick={handleCerrar}
+                          onClick={() => irAlPaso(1)}
                           style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
                             padding: '10px 14px',
                             borderRadius: '10px',
                             border: '1px solid var(--linea)',
@@ -2934,11 +2951,12 @@ export function ModalCheckoutTinkay() {
                             cursor: 'pointer',
                           }}
                         >
-                          Seguir comprando
+                          <ChevronLeft size={15} />
+                          <span>Atrás</span>
                         </button>
                         <button
                           type="button"
-                          onClick={() => irAlPaso(2)}
+                          onClick={() => irAlPaso(3)}
                           className="btn btn-primario"
                           style={{
                             display: 'inline-flex',
@@ -2954,15 +2972,13 @@ export function ModalCheckoutTinkay() {
                           <ChevronRight size={16} />
                         </button>
                       </div>
-                    </>
-                  )}
                 </div>
               )}
 
               {/* ============================================================
-                  PASO 2: MODALIDAD DE ENTREGA
+                  PASO 1: MODALIDAD Y UBICACIÓN DE ENTREGA (PRIMERO PARA CALCULAR EL TOTAL)
                  ============================================================ */}
-              {pasoWizard === 2 && (
+              {pasoWizard === 1 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   {modalidadEntrega === 'unificada' && (
                     <div
@@ -2975,20 +2991,30 @@ export function ModalCheckoutTinkay() {
                       }}
                     >
                       <label className="titulo-seccion-form" style={{ marginBottom: '10px' }}>
-                        2. ¿Cómo deseas recibir tu pedido?
+                        1. ¿Cómo deseas recibir tu pedido?
                       </label>
                     <div className="grid-toggle-entrega">
                       <button
                         type="button"
                         onClick={() => {
                           setModalidadEntrega('unificada');
+                          setErrorPago(null);
+                          const tieneCoordenadasPrevias =
+                            typeof entregaUnificada.lat === 'number' &&
+                            typeof entregaUnificada.lng === 'number';
                           actualizarEntregaUnificada({
                             retiroEnLocal: false,
                             direccion: entregaUnificada.direccion?.startsWith('Retiro en ')
                               ? ''
                               : entregaUnificada.direccion,
+                            ...(tieneCoordenadasPrevias
+                              ? {}
+                              : {
+                                  costoEnvioCalculado: undefined,
+                                  dentroCobertura: true,
+                                }),
                           });
-                          if (typeof entregaUnificada.costoEnvioCalculado !== 'number') {
+                          if (!tieneCoordenadasPrevias) {
                             setMostrarMapaEntrega(true);
                           }
                         }}
@@ -3363,11 +3389,8 @@ export function ModalCheckoutTinkay() {
                   <div className="checkout-nav-pasos">
                     <button
                       type="button"
-                      onClick={() => irAlPaso(1)}
+                      onClick={handleCerrar}
                       style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '5px',
                         padding: '10px 14px',
                         borderRadius: '10px',
                         border: '1px solid var(--linea)',
@@ -3378,12 +3401,11 @@ export function ModalCheckoutTinkay() {
                         cursor: 'pointer',
                       }}
                     >
-                      <ChevronLeft size={15} />
-                      <span>Atrás</span>
+                      Seguir comprando
                     </button>
                     <button
                       type="button"
-                      onClick={() => irAlPaso(3)}
+                      onClick={() => irAlPaso(2)}
                       className="btn btn-primario"
                       style={{
                         display: 'inline-flex',
@@ -3670,7 +3692,7 @@ export function ModalCheckoutTinkay() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => irAlPaso(1)}
+                      onClick={() => irAlPaso(2)}
                       style={{
                         padding: '5px 10px',
                         borderRadius: '8px',
@@ -4563,6 +4585,8 @@ export function ModalCheckoutTinkay() {
                     </button>
                   </div>
                 </div>
+              )}
+                </>
               )}
             </form>
           </div>

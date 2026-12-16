@@ -2022,8 +2022,9 @@ export async function registrarPedidoTiendaAction(
         // No bloquear el checkout si falla la traza conversacional opcional
       }
     }
-    revalidatePath("/panel/pedidos");
-    revalidatePath("/panel/conversaciones");
+    // Sin revalidatePath("/panel/*"): esas rutas ya usan force-dynamic y Realtime, y
+    // revalidar desde la tienda con URL reescrita (/producto/[slug] -> /) provoca que
+    // Next.js 15 cambie de segmento y desmonte ModalCheckoutTinkay al abrir PLUX.
     return {
       ok: true,
       id: String(resRpc.id),
@@ -2287,8 +2288,8 @@ export async function registrarPedidoTiendaAction(
     }
   }
 
-  revalidatePath("/panel/pedidos");
-  revalidatePath("/panel/conversaciones");
+  // Sin revalidatePath("/panel/*") para no desmontar el checkout modal en Next.js 15
+  // cuando el cliente llega desde /producto/[slug] o /categoria/[slug].
   return {
     ok: true,
     id: String(proformaCreada.prf_id),

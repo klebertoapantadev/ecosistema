@@ -346,10 +346,26 @@ export function BotonPagoPlux({
     iframeListoRef.current = false;
 
     const contenedorInicial = document.getElementById("ButtonPaybox");
+    const forzarBotonesTipoButton = () => {
+      const raiz = document.getElementById("ButtonPaybox");
+      if (!raiz) return;
+      const botones = raiz.querySelectorAll<HTMLButtonElement>("button");
+      for (const btn of botones) {
+        if (btn.getAttribute("type") !== "button") {
+          btn.setAttribute("type", "button");
+        }
+      }
+    };
+    let observerPaybox: MutationObserver | null = null;
     if (contenedorInicial) {
       contenedorInicial.innerHTML = "";
+      observerPaybox = new MutationObserver(() => {
+        forzarBotonesTipoButton();
+      });
+      observerPaybox.observe(contenedorInicial, { childList: true, subtree: true });
     }
     (window as any).jQuery?.(window).trigger("load");
+    forzarBotonesTipoButton();
 
     let iframeLoadHandler: (() => void) | null = null;
     let iframeEl: HTMLIFrameElement | null = null;
@@ -405,6 +421,7 @@ export function BotonPagoPlux({
     }
 
     return () => {
+      if (observerPaybox) observerPaybox.disconnect();
       if (intervaloAuto !== null) window.clearInterval(intervaloAuto);
       if (enlazarTimer !== null) window.clearTimeout(enlazarTimer);
       if (respaldoListoTimer !== null) window.clearTimeout(respaldoListoTimer);
