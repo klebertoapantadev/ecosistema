@@ -6914,14 +6914,46 @@ export function ConsolaConfirmacionEntregas({
                             display: "flex",
                             flexWrap: "wrap",
                             alignItems: "center",
-                            gap: "8px",
+                            gap: "10px",
                             marginTop: "2px",
                           }}
                         >
-                          <span>
-                            <strong style={{ color: "#1F1C19" }}>Fecha de Entrega:</strong>{" "}
-                            {fechaEntregaYmd} (GMT -05:00)
-                          </span>
+                          <label
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "6px",
+                              color: "#1F1C19",
+                              fontWeight: 700,
+                            }}
+                          >
+                            <span>Fecha de Entrega:</span>
+                            <input
+                              type="date"
+                              value={fechaEntregaYmd}
+                              aria-label="Fecha de entrega"
+                              onChange={(ev) => {
+                                const nuevaFecha = ev.target.value;
+                                if (!/^\d{4}-\d{2}-\d{2}$/.test(nuevaFecha)) return;
+                                const nuevaIso = construirIsoFechaEcuador(
+                                  nuevaFecha,
+                                  horaEntregaHm
+                                );
+                                setEntregaEditando((prev) =>
+                                  prev ? { ...prev, fechaServicio: nuevaIso } : null
+                                );
+                              }}
+                              style={{
+                                padding: "4px 8px",
+                                borderRadius: "7px",
+                                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                background: "var(--cf-ffffff, #FFFFFF)",
+                                color: "#1F1C19",
+                                fontSize: "0.82rem",
+                                fontWeight: 700,
+                              }}
+                            />
+                          </label>
                           <label
                             style={{
                               display: "inline-flex",
@@ -6958,6 +6990,9 @@ export function ConsolaConfirmacionEntregas({
                               }}
                             />
                           </label>
+                          <span style={{ fontSize: "0.72rem", color: "#78716C" }}>
+                            (GMT -05:00)
+                          </span>
                         </div>
                       );
                     })()}
