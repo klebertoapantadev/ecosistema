@@ -1,5 +1,8 @@
 // Service Worker PWA + Web Push Estilo WhatsApp para Tinkay (/panel, /panel/conversaciones, /panel/chat-equipo, /panel/entregas, /panel/taller)
-const CACHE_NAME = "eco-portal-operaciones-v9";
+const CACHE_NAME = "eco-portal-operaciones-v10";
+const SHARE_CACHE_NAME = "eco-share-target-v1";
+const SHARE_FILE_KEY = "/__share-target/archivo";
+const SHARE_META_KEY = "/__share-target/meta";
 const RUTAS_PRECACHE = [
   "/icons/tinkay-icon-192.png",
   "/icons/tinkay-icon-512.png",
@@ -19,7 +22,11 @@ self.addEventListener("activate", (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+        Promise.all(
+          keys
+            .filter((k) => k !== CACHE_NAME && k !== SHARE_CACHE_NAME)
+            .map((k) => caches.delete(k))
+        )
       )
       .then(() => self.clients.claim())
   );
@@ -146,10 +153,81 @@ self.addEventListener("notificationclick", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
-  if (req.method !== "GET") return;
-
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+
+  // Web Share Target API: interceptar foto compartida desde la cámara o galería del celular
+  if (req.method === "POST" && url.pathname === "/api/compartir-pwa") {
+    event.respondWith(
+      (async () => {
+        try {
+          const formData = await req.formData();
+          let archivo = formData.get("archivo");
+          if (!(archivo instanceof File) || archivo.size <= 0) {
+            archivo = null;
+            for (const valor of formData.values()) {
+              if (valor instanceof File && valor.size > 0) {
+                archivo = valor;
+                break;
+              }
+            }
+          }
+
+          const cache = await caches.open(SHARE_CACHE_NAME);
+          await Promise.all([
+            cache.delete(SHARE_FILE_KEY),
+            cache.delete(SHARE_META_KEY),
+          ]);
+
+          const nombreArchivo =
+            archivo instanceof File && archivo.name ? archivo.name : "comprobante.jpg";
+          const tipoArchivo =
+            archivo instanceof File && archivo.type ? archivo.type : "image/jpeg";
+          const meta = {
+            tieneArchivo: Boolean(archivo instanceof File && archivo.size > 0),
+            nombre: nombreArchivo,
+            tipo: tipoArchivo,
+            tamano: archivo instanceof File ? archivo.size : 0,
+            titulo: String(formData.get("titulo") || ""),
+            texto: String(formData.get("texto") || ""),
+            enlace: String(formData.get("enlace") || ""),
+            recibidoEn: new Date().toISOString(),
+          };
+
+          const promesasShare = [
+            cache.put(
+              SHARE_META_KEY,
+              new Response(JSON.stringify(meta), {
+                headers: { "Content-Type": "application/json" },
+              })
+            ),
+          ];
+
+          if (archivo instanceof File && archivo.size > 0) {
+            promesasShare.push(
+              cache.put(
+                SHARE_FILE_KEY,
+                new Response(archivo, {
+                  headers: {
+                    "Content-Type": tipoArchivo,
+                    "X-Share-Filename": encodeURIComponent(nombreArchivo),
+                  },
+                })
+              )
+            );
+          }
+
+          await Promise.all(promesasShare);
+          return Response.redirect("/panel/compartir?recibido=1", 303);
+        } catch {
+          return Response.redirect("/panel/compartir?recibido=error", 303);
+        }
+      })()
+    );
+    return;
+  }
+
+  if (req.method !== "GET") return;
 
   // Nunca cachear HTML de navegación (/panel depende del rol/sesión del usuario activo en el teléfono)
   if (req.mode === "navigate") return;

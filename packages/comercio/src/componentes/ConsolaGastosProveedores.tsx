@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { DataGrid, type ColumnaDataGrid } from "@eco/datagrid";
 import {
   BarChart3,
@@ -44,6 +44,10 @@ import {
   obtenerPanelGastosYProveedoresAction,
   registrarGastoAction,
 } from "../acciones-gastos";
+import {
+  leerArchivoCompartidoPwa,
+  limpiarArchivoCompartidoPwa,
+} from "../utils/compartirPwa";
 
 interface Props {
   negocio: string;
@@ -53,6 +57,7 @@ interface Props {
   migracionPendienteInicial?: boolean;
   errorInicial?: string;
   abrirNuevoInicial?: boolean;
+  cargarFotoCompartidaInicial?: boolean;
 }
 
 const COLORES = {
@@ -153,6 +158,7 @@ export function ConsolaGastosProveedores({
   migracionPendienteInicial = false,
   errorInicial,
   abrirNuevoInicial = false,
+  cargarFotoCompartidaInicial = false,
 }: Props) {
   const [pestana, setPestana] = useState<"gastos" | "proveedores" | "analisis">("gastos");
   const [vistaTimeline, setVistaTimeline] = useState<"diario" | "semanal" | "proveedores">("diario");
@@ -213,6 +219,7 @@ export function ConsolaGastosProveedores({
   const [fCreadoEn, setFCreadoEn] = useState<string | null>(null);
   const [leyendoIa, setLeyendoIa] = useState(false);
   const [resumenIa, setResumenIa] = useState<string | null>(null);
+  const compartidoConsumidoRef = useRef(false);
   const [guardandoGasto, setGuardandoGasto] = useState(false);
   const [gastoPorEliminar, setGastoPorEliminar] = useState<GastoRegistro | null>(null);
   const [eliminandoGasto, setEliminandoGasto] = useState(false);
@@ -954,6 +961,52 @@ export function ConsolaGastosProveedores({
       setLeyendoIa(false);
     }
   }
+
+  useEffect(() => {
+    if (!cargarFotoCompartidaInicial || compartidoConsumidoRef.current) return;
+    let cancelado = false;
+
+    (async () => {
+      try {
+        const { archivo, meta } = await leerArchivoCompartidoPwa();
+        if (cancelado) return;
+        compartidoConsumidoRef.current = true;
+        await limpiarArchivoCompartidoPwa();
+
+        if (typeof window !== "undefined") {
+          const urlLimpia = new URL(window.location.href);
+          urlLimpia.searchParams.delete("compartido");
+          window.history.replaceState(null, "", urlLimpia.pathname + urlLimpia.search);
+        }
+        if (cancelado || !archivo) return;
+
+        abrirModalNuevoGasto();
+        const notaCompartida = [meta?.titulo, meta?.texto]
+          .map((v) => String(v || "").trim())
+          .filter(Boolean)
+          .join(" · ");
+        if (notaCompartida) {
+          setFNotas(notaCompartida.slice(0, 300));
+        }
+        const dataUrl = await comprimirImagenDataUrl(archivo);
+        if (cancelado) return;
+        setFFotoDataUrl(dataUrl);
+        await ejecutarLecturaIa(dataUrl);
+      } catch {
+        if (!cancelado) {
+          setMensajeEstado({
+            tipo: "error",
+            texto: "No se pudo cargar la foto compartida. Selecciónala manualmente.",
+          });
+        }
+      }
+    })();
+
+    return () => {
+      cancelado = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cargarFotoCompartidaInicial]);
 
   async function manejarConfirmarEliminarGasto() {
     if (!gastoPorEliminar) return;

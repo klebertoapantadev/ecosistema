@@ -122,3 +122,4 @@ export * from "./componentes/TableroEstadisticasEcommerce";
 export * from "./gastos";
 export * from "./acciones-gastos";
 export * from "./componentes/ConsolaGastosProveedores";
+export * from "./utils/compartirPwa";

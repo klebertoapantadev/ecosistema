@@ -16,14 +16,14 @@ const NEGOCIO = "tinkay";
 export default async function PaginaGastosTinkay({
   searchParams,
 }: {
-  searchParams: Promise<{ nuevo?: string }>;
+  searchParams: Promise<{ nuevo?: string; compartido?: string }>;
 }) {
   const ctx = await obtenerContextoAccesoTinkay();
   if (!ctx.clavesAutorizadas.has("gastos_proveedores")) {
     redirect("/panel");
   }
 
-  const { nuevo } = await searchParams;
+  const { nuevo, compartido } = await searchParams;
 
   let res: Awaited<ReturnType<typeof obtenerPanelGastosYProveedoresAction>> | null = null;
   try {
@@ -63,7 +63,8 @@ export default async function PaginaGastosTinkay({
         categoriasIniciales={res?.ok ? res.categorias : undefined}
         migracionPendienteInicial={Boolean(res?.migracionPendiente)}
         errorInicial={res?.ok ? undefined : res?.error}
-        abrirNuevoInicial={nuevo === "1"}
+        abrirNuevoInicial={nuevo === "1" || compartido === "1"}
+        cargarFotoCompartidaInicial={compartido === "1"}
       />
     </div>
   );

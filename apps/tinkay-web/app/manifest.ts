@@ -13,6 +13,38 @@ export default function manifest(): MetadataRoute.Manifest {
     orientation: "portrait",
     background_color: "#FAF7F2",
     theme_color: "#1B2E22",
+    share_target: {
+      action: "/api/compartir-pwa",
+      method: "POST",
+      enctype: "multipart/form-data",
+      params: {
+        title: "titulo",
+        text: "texto",
+        url: "enlace",
+        files: [
+          {
+            name: "archivo",
+            accept: ["image/*", ".jpg", ".jpeg", ".png", ".webp", ".heic"],
+          },
+        ],
+      },
+    },
+    shortcuts: [
+      {
+        name: "Registrar Gasto",
+        short_name: "Nuevo Gasto",
+        description: "Registrar un gasto diario con foto de comprobante",
+        url: "/panel/gastos?nuevo=1",
+        icons: [{ src: "/icons/tinkay-icon-192.png", sizes: "192x192", type: "image/png" }],
+      },
+      {
+        name: "Chat Ventas",
+        short_name: "Chat Ventas",
+        description: "Abrir bandeja omnicanal de ventas",
+        url: "/panel/conversaciones",
+        icons: [{ src: "/icons/tinkay-icon-192.png", sizes: "192x192", type: "image/png" }],
+      },
+    ],
     icons: [
       {
         src: "/icons/tinkay-icon-192.png",
