@@ -52,6 +52,7 @@ export default async function PaginaGastosMargaritas({
         negocio={NEGOCIO}
         gastosIniciales={res?.ok ? res.gastos : []}
         proveedoresIniciales={res?.ok ? res.proveedores : []}
+        categoriasIniciales={res?.ok ? res.categorias : undefined}
         migracionPendienteInicial={Boolean(res?.migracionPendiente)}
         errorInicial={res?.ok ? undefined : res?.error}
         abrirNuevoInicial={nuevo === "1"}

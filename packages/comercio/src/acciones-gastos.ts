@@ -9,6 +9,7 @@ import {
   normalizarTextoComparacionGasto,
   obtenerFechaHoyEcuadorYmdGasto,
   type CategoriaGasto,
+  type CategoriaGastoItem,
   type EstadoGasto,
   type GastoRegistro,
   type MetodoPagoGasto,
@@ -245,6 +246,7 @@ export async function obtenerPanelGastosYProveedoresAction(negocio: string): Pro
   ok: boolean;
   gastos: GastoRegistro[];
   proveedores: ProveedorGasto[];
+  categorias?: CategoriaGastoItem[];
   migracionPendiente?: boolean;
   error?: string;
 }> {
@@ -256,7 +258,7 @@ export async function obtenerPanelGastosYProveedoresAction(negocio: string): Pro
 
   try {
     const admin = await obtenerAdminDb();
-    const [{ data: provRows, error: errProv }, { data: gastoRows, error: errGasto }] =
+    const [{ data: provRows, error: errProv }, { data: gastoRows, error: errGasto }, { data: catRows }] =
       await Promise.all([
         admin
           .schema("comun_comercio")
@@ -274,6 +276,14 @@ export async function obtenerPanelGastosYProveedoresAction(negocio: string): Pro
           .order("gas_fecha_gasto", { ascending: false })
           .order("gas_secuencial", { ascending: false })
           .limit(500),
+        admin
+          .schema("comun_comercio")
+          .from("com_categoria_gasto")
+          .select("*")
+          .eq("cga_negocio", neg)
+          .is("cga_eliminado_en", null)
+          .order("cga_orden", { ascending: true })
+          .order("cga_nombre", { ascending: true }),
       ]);
 
     const errMsg = extraerMensajeErrorGasto(errProv || errGasto);
@@ -305,10 +315,30 @@ export async function obtenerPanelGastosYProveedoresAction(negocio: string): Pro
       acumulados.set(g.gas_proveedor_id, prev);
     }
 
+    const categoriasMapeadas: CategoriaGastoItem[] =
+      catRows && catRows.length > 0
+        ? catRows.map((c: any) => ({
+            id: c.cga_id,
+            negocio: c.cga_negocio,
+            codigo: c.cga_codigo,
+            nombre: c.cga_nombre,
+            orden: Number(c.cga_orden || 10),
+            activo: Boolean(c.cga_activo),
+          }))
+        : CATEGORIAS_GASTO.map((c, idx) => ({
+            id: c.codigo,
+            negocio: neg,
+            codigo: c.codigo,
+            nombre: c.etiqueta,
+            orden: idx + 1,
+            activo: true,
+          }));
+
     return {
       ok: true,
       gastos: (gastoRows || []).map((g: any) => mapearGasto(g, proveedoresMap)),
       proveedores: (provRows || []).map((p: any) => mapearProveedor(p, acumulados)),
+      categorias: categoriasMapeadas,
     };
   } catch (err) {
     return {
@@ -615,6 +645,92 @@ export async function guardarProveedorGastoAction(params: {
   }
 }
 
+export async function guardarCategoriaGastoAction(params: {
+  negocio: string;
+  id?: string | null;
+  nombre: string;
+  orden?: number;
+  activo?: boolean;
+}): Promise<{ ok: boolean; categoria?: CategoriaGastoItem; error?: string }> {
+  const neg = normalizarNegocioGasto(params.negocio);
+  const auth = await verificarAccesoStaffGastos(neg);
+  if (!auth.ok) return { ok: false, error: auth.error };
+
+  const nombre = String(params.nombre || "").trim();
+  if (!nombre) {
+    return { ok: false, error: "El nombre de la categoría es obligatorio." };
+  }
+
+  try {
+    const admin = await obtenerAdminDb();
+    if (params.id && !params.id.includes("_")) {
+      const { data, error } = await admin
+        .schema("comun_comercio")
+        .from("com_categoria_gasto")
+        .update({
+          cga_nombre: nombre,
+          cga_orden: Number(params.orden ?? 10),
+          cga_activo: params.activo ?? true,
+          cga_actualizado_en: new Date().toISOString(),
+        })
+        .eq("cga_id", params.id)
+        .eq("cga_negocio", neg)
+        .select("*")
+        .single();
+      if (error || !data) return { ok: false, error: extraerMensajeErrorGasto(error) };
+      revalidatePath("/panel/gastos");
+      return {
+        ok: true,
+        categoria: {
+          id: data.cga_id,
+          negocio: data.cga_negocio,
+          codigo: data.cga_codigo,
+          nombre: data.cga_nombre,
+          orden: Number(data.cga_orden || 10),
+          activo: Boolean(data.cga_activo),
+        },
+      };
+    }
+
+    const baseCodigo = nombre
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 40) || `CAT_${Date.now()}`;
+
+    const { data, error } = await admin
+      .schema("comun_comercio")
+      .from("com_categoria_gasto")
+      .insert({
+        cga_negocio: neg,
+        cga_codigo: baseCodigo,
+        cga_nombre: nombre,
+        cga_orden: Number(params.orden ?? 20),
+        cga_activo: params.activo ?? true,
+      })
+      .select("*")
+      .single();
+
+    if (error || !data) return { ok: false, error: extraerMensajeErrorGasto(error) };
+    revalidatePath("/panel/gastos");
+    return {
+      ok: true,
+      categoria: {
+        id: data.cga_id,
+        negocio: data.cga_negocio,
+        codigo: data.cga_codigo,
+        nombre: data.cga_nombre,
+        orden: Number(data.cga_orden || 20),
+        activo: Boolean(data.cga_activo),
+      },
+    };
+  } catch (err) {
+    return { ok: false, error: extraerMensajeErrorGasto(err) };
+  }
+}
+
 export async function analizarComprobanteGastoIaAction(params: {
   negocio: string;
   imagenDataUrl: string;
@@ -631,7 +747,24 @@ export async function analizarComprobanteGastoIaAction(params: {
   const base64Data = match[2] ?? "";
 
   const hoyYmd = obtenerFechaHoyEcuadorYmdGasto();
-  const categoriasPermitidas = CATEGORIAS_GASTO.map((c) => c.codigo).join(" | ");
+  let listaCategorias = CATEGORIAS_GASTO.map((c) => ({ codigo: String(c.codigo), nombre: String(c.etiqueta) }));
+  try {
+    const admin = await obtenerAdminDb();
+    const { data: catRows } = await admin
+      .schema("comun_comercio")
+      .from("com_categoria_gasto")
+      .select("cga_codigo, cga_nombre")
+      .eq("cga_negocio", neg)
+      .eq("cga_activo", true)
+      .is("cga_eliminado_en", null)
+      .order("cga_orden", { ascending: true });
+    if (catRows && catRows.length > 0) {
+      listaCategorias = catRows.map((c: any) => ({ codigo: c.cga_codigo, nombre: c.cga_nombre }));
+    }
+  } catch {
+    // usar respaldo por defecto
+  }
+  const categoriasPermitidas = listaCategorias.map((c) => c.codigo).join(" | ");
   const metodosPermitidos = METODOS_PAGO_GASTO.map((m) => m.codigo).join(" | ");
 
   const prompt = `Eres ARIA, asistente financiera y contable para una floristería en Ecuador (${neg}). Hoy es ${hoyYmd}.
@@ -798,7 +931,7 @@ Reglas:
   const iva = Number(jsonIa.ivaComision || 0) || 0;
   const montoTotal = Number(jsonIa.montoTotal || 0) || Number((monto + comision + iva).toFixed(2));
 
-  const categoriaValida = CATEGORIAS_GASTO.some((c) => c.codigo === jsonIa?.categoriaSugerida)
+  const categoriaValida = listaCategorias.some((c) => c.codigo === jsonIa?.categoriaSugerida)
     ? (jsonIa.categoriaSugerida as CategoriaGasto)
     : "INSUMOS_FLORALES";
   const metodoValido = METODOS_PAGO_GASTO.some((m) => m.codigo === jsonIa?.metodoPago)

@@ -9,7 +9,16 @@ export const CATEGORIAS_GASTO = [
   { codigo: "OTROS", etiqueta: "Otros Gastos" },
 ] as const;
 
-export type CategoriaGasto = (typeof CATEGORIAS_GASTO)[number]["codigo"];
+export type CategoriaGasto = string;
+
+export interface CategoriaGastoItem {
+  id: string;
+  negocio: string;
+  codigo: string;
+  nombre: string;
+  orden: number;
+  activo: boolean;
+}
 
 export const METODOS_PAGO_GASTO = [
   { codigo: "TRANSFERENCIA", etiqueta: "Transferencia Bancaria" },
@@ -96,9 +105,15 @@ export interface ResultadoLecturaIaGasto {
   modeloIa: string;
 }
 
-export function etiquetarCategoriaGasto(codigo: string | null | undefined): string {
+export function etiquetarCategoriaGasto(
+  codigo: string | null | undefined,
+  categoriasPersonalizadas?: Array<{ codigo: string; nombre: string }>
+): string {
+  if (!codigo) return "Otros Gastos";
+  const personalizada = categoriasPersonalizadas?.find((c) => c.codigo === codigo);
+  if (personalizada) return personalizada.nombre;
   const encontrado = CATEGORIAS_GASTO.find((c) => c.codigo === codigo);
-  return encontrado ? encontrado.etiqueta : codigo || "Otros Gastos";
+  return encontrado ? encontrado.etiqueta : codigo;
 }
 
 export function etiquetarMetodoPagoGasto(codigo: string | null | undefined): string {

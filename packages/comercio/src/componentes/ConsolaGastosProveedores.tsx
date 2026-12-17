@@ -15,6 +15,7 @@ import {
   Receipt,
   Search,
   Sparkles,
+  Tag,
   Trash2,
   TrendingUp,
   Upload,
@@ -28,6 +29,7 @@ import {
   etiquetarMetodoPagoGasto,
   obtenerFechaHoyEcuadorYmdGasto,
   type CategoriaGasto,
+  type CategoriaGastoItem,
   type EstadoGasto,
   type GastoRegistro,
   type MetodoPagoGasto,
@@ -37,6 +39,7 @@ import {
   actualizarGastoAction,
   analizarComprobanteGastoIaAction,
   eliminarGastoAction,
+  guardarCategoriaGastoAction,
   guardarProveedorGastoAction,
   obtenerPanelGastosYProveedoresAction,
   registrarGastoAction,
@@ -46,6 +49,7 @@ interface Props {
   negocio: string;
   gastosIniciales: GastoRegistro[];
   proveedoresIniciales: ProveedorGasto[];
+  categoriasIniciales?: CategoriaGastoItem[];
   migracionPendienteInicial?: boolean;
   errorInicial?: string;
   abrirNuevoInicial?: boolean;
@@ -145,6 +149,7 @@ export function ConsolaGastosProveedores({
   negocio,
   gastosIniciales,
   proveedoresIniciales,
+  categoriasIniciales,
   migracionPendienteInicial = false,
   errorInicial,
   abrirNuevoInicial = false,
@@ -153,6 +158,18 @@ export function ConsolaGastosProveedores({
   const [vistaTimeline, setVistaTimeline] = useState<"diario" | "semanal" | "proveedores">("diario");
   const [gastos, setGastos] = useState<GastoRegistro[]>(gastosIniciales);
   const [proveedores, setProveedores] = useState<ProveedorGasto[]>(proveedoresIniciales);
+  const [categorias, setCategorias] = useState<CategoriaGastoItem[]>(
+    categoriasIniciales && categoriasIniciales.length > 0
+      ? categoriasIniciales
+      : CATEGORIAS_GASTO.map((c, idx) => ({
+          id: c.codigo,
+          negocio,
+          codigo: c.codigo,
+          nombre: c.etiqueta,
+          orden: idx + 1,
+          activo: true,
+        }))
+  );
   const [migracionPendiente] = useState(migracionPendienteInicial);
   const [mensajeEstado, setMensajeEstado] = useState<{ tipo: "ok" | "error"; texto: string } | null>(
     errorInicial && !migracionPendienteInicial ? { tipo: "error", texto: errorInicial } : null
@@ -214,6 +231,18 @@ export function ConsolaGastosProveedores({
   const [guardandoProv, setGuardandoProv] = useState(false);
   const [busquedaProv, setBusquedaProv] = useState("");
 
+  // Modal Categorías
+  const [modalCatAbierto, setModalCatAbierto] = useState(false);
+  const [catNuevaNombre, setCatNuevaNombre] = useState("");
+  const [catEditandoId, setCatEditandoId] = useState<string | null>(null);
+  const [catEditandoNombre, setCatEditandoNombre] = useState("");
+  const [guardandoCat, setGuardandoCat] = useState(false);
+
+  const categoriasActivas = useMemo(
+    () => categorias.filter((c) => c.activo),
+    [categorias]
+  );
+
   const duplicadoDetectado = useMemo(() => {
     if (!modalGastoAbierto || modoModalGasto === "ver") return null;
     const compLimpio = fNumComprobante.trim().toLowerCase();
@@ -253,6 +282,9 @@ export function ConsolaGastosProveedores({
     if (res.ok) {
       setGastos(res.gastos);
       setProveedores(res.proveedores);
+      if (res.categorias && res.categorias.length > 0) {
+        setCategorias(res.categorias);
+      }
     }
   }
 
@@ -271,7 +303,7 @@ export function ConsolaGastosProveedores({
           g.proveedorAlias,
           g.numeroComprobante,
           g.bancoOrigen,
-          etiquetarCategoriaGasto(g.categoria),
+          etiquetarCategoriaGasto(g.categoria, categorias),
         ]
           .filter(Boolean)
           .join(" ")
@@ -414,7 +446,7 @@ export function ConsolaGastosProveedores({
       {
         id: "categoria",
         encabezado: "Categoría",
-        valor: (g) => etiquetarCategoriaGasto(g.categoria),
+        valor: (g) => etiquetarCategoriaGasto(g.categoria, categorias),
         render: (g) => (
           <span
             style={{
@@ -426,7 +458,7 @@ export function ConsolaGastosProveedores({
               whiteSpace: "nowrap",
             }}
           >
-            {etiquetarCategoriaGasto(g.categoria)}
+            {etiquetarCategoriaGasto(g.categoria, categorias)}
           </span>
         ),
       },
@@ -569,7 +601,7 @@ export function ConsolaGastosProveedores({
       {
         id: "categoriaDefecto",
         encabezado: "Categoría",
-        valor: (p) => etiquetarCategoriaGasto(p.categoriaDefecto),
+        valor: (p) => etiquetarCategoriaGasto(p.categoriaDefecto, categorias),
       },
       {
         id: "cantidadGastos",
@@ -757,7 +789,7 @@ export function ConsolaGastosProveedores({
       .sort((a, b) => b.total - a.total)
       .map((c) => ({
         ...c,
-        etiqueta: etiquetarCategoriaGasto(c.codigo),
+        etiqueta: etiquetarCategoriaGasto(c.codigo, categorias),
         porcentaje: total > 0 ? (c.total / total) * 100 : 0,
       }));
 
@@ -1214,7 +1246,30 @@ export function ConsolaGastosProveedores({
           </button>
         </div>
 
-        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+        <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={() => setModalCatAbierto(true)}
+            className="btn-responsive-accion"
+            title="Administrar categorías"
+            aria-label="Categorías"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "9px 14px",
+              borderRadius: "10px",
+              border: `1px solid ${COLORES.borde}`,
+              backgroundColor: COLORES.tarjeta,
+              color: COLORES.texto,
+              fontWeight: 600,
+              fontSize: "0.85rem",
+              cursor: "pointer",
+            }}
+          >
+            <Tag size={16} />
+            <span className="btn-texto-responsive">Categorías</span>
+          </button>
           {pestana === "gastos" ? (
             <>
               <button
@@ -1506,9 +1561,9 @@ export function ConsolaGastosProveedores({
                 style={estiloInput}
               >
                 <option value="TODAS">Todas las categorías</option>
-                {CATEGORIAS_GASTO.map((c) => (
+                {categoriasActivas.map((c) => (
                   <option key={c.codigo} value={c.codigo}>
-                    {c.etiqueta}
+                    {c.nombre}
                   </option>
                 ))}
               </select>
@@ -2370,9 +2425,9 @@ export function ConsolaGastosProveedores({
                     onChange={(e) => setFCategoria(e.target.value as CategoriaGasto)}
                     style={estiloInput}
                   >
-                    {CATEGORIAS_GASTO.map((c) => (
+                    {categoriasActivas.map((c) => (
                       <option key={c.codigo} value={c.codigo}>
-                        {c.etiqueta}
+                        {c.nombre}
                       </option>
                     ))}
                   </select>
@@ -2941,9 +2996,9 @@ export function ConsolaGastosProveedores({
                     onChange={(e) => setPCategoria(e.target.value as CategoriaGasto)}
                     style={estiloInput}
                   >
-                    {CATEGORIAS_GASTO.map((c) => (
+                    {categoriasActivas.map((c) => (
                       <option key={c.codigo} value={c.codigo}>
-                        {c.etiqueta}
+                        {c.nombre}
                       </option>
                     ))}
                   </select>
@@ -3036,6 +3091,238 @@ export function ConsolaGastosProveedores({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL ADMINISTRAR CATEGORÍAS */}
+      {modalCatAbierto && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(0,0,0,0.5)",
+            zIndex: 1200,
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: COLORES.tarjeta,
+              borderRadius: "14px",
+              width: "100%",
+              maxWidth: "560px",
+              maxHeight: "90vh",
+              overflowY: "auto",
+              padding: "20px",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.25)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "14px",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h2 style={{ margin: 0, fontSize: "1.08rem", fontWeight: 700 }}>
+                Administrar Categorías de Gasto
+              </h2>
+              <button
+                type="button"
+                onClick={() => setModalCatAbierto(false)}
+                style={{ background: "none", border: "none", cursor: "pointer", color: COLORES.subtexto }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!catNuevaNombre.trim()) return;
+                setGuardandoCat(true);
+                try {
+                  const res = await guardarCategoriaGastoAction({
+                    negocio,
+                    nombre: catNuevaNombre,
+                    orden: categorias.length + 1,
+                  });
+                  if (!res.ok) {
+                    setMensajeEstado({ tipo: "error", texto: res.error || "No se pudo crear la categoría." });
+                    return;
+                  }
+                  setCatNuevaNombre("");
+                  await recargarDatos();
+                } finally {
+                  setGuardandoCat(false);
+                }
+              }}
+              style={{ display: "flex", gap: "8px" }}
+            >
+              <input
+                type="text"
+                value={catNuevaNombre}
+                onChange={(e) => setCatNuevaNombre(e.target.value)}
+                placeholder="Nueva categoría (ej: Arriendo, Publicidad, Sueldos...)"
+                style={{ ...estiloInput, flex: 1 }}
+              />
+              <button
+                type="submit"
+                disabled={guardandoCat}
+                style={{
+                  padding: "9px 14px",
+                  borderRadius: "8px",
+                  border: "none",
+                  backgroundColor: COLORES.primario,
+                  color: "#FFFFFF",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                + Agregar
+              </button>
+            </form>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              {categorias.map((c) => (
+                <div
+                  key={c.id}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "8px",
+                    padding: "9px 12px",
+                    borderRadius: "10px",
+                    backgroundColor: COLORES.fondo,
+                    border: `1px solid ${COLORES.borde}`,
+                    opacity: c.activo ? 1 : 0.55,
+                  }}
+                >
+                  {catEditandoId === c.id ? (
+                    <input
+                      type="text"
+                      value={catEditandoNombre}
+                      onChange={(e) => setCatEditandoNombre(e.target.value)}
+                      style={{ ...estiloInput, flex: 1 }}
+                    />
+                  ) : (
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontWeight: 600, fontSize: "0.86rem" }}>{c.nombre}</div>
+                      <div style={{ fontSize: "0.7rem", color: COLORES.subtexto }}>{c.codigo}</div>
+                    </div>
+                  )}
+
+                  <div style={{ display: "flex", gap: "6px" }}>
+                    {catEditandoId === c.id ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={guardandoCat}
+                          onClick={async () => {
+                            setGuardandoCat(true);
+                            try {
+                              await guardarCategoriaGastoAction({
+                                negocio,
+                                id: c.id,
+                                nombre: catEditandoNombre,
+                                orden: c.orden,
+                                activo: c.activo,
+                              });
+                              setCatEditandoId(null);
+                              await recargarDatos();
+                            } finally {
+                              setGuardandoCat(false);
+                            }
+                          }}
+                          style={{
+                            padding: "5px 10px",
+                            borderRadius: "7px",
+                            border: "none",
+                            backgroundColor: COLORES.acento,
+                            color: "#FFFFFF",
+                            fontSize: "0.76rem",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          Guardar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCatEditandoId(null)}
+                          style={{
+                            padding: "5px 10px",
+                            borderRadius: "7px",
+                            border: `1px solid ${COLORES.borde}`,
+                            backgroundColor: "#FFFFFF",
+                            fontSize: "0.76rem",
+                            cursor: "pointer",
+                          }}
+                        >
+                          Cancelar
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCatEditandoId(c.id);
+                            setCatEditandoNombre(c.nombre);
+                          }}
+                          style={{
+                            padding: "5px 10px",
+                            borderRadius: "7px",
+                            border: `1px solid ${COLORES.primario}`,
+                            backgroundColor: COLORES.primarioSuave,
+                            color: COLORES.primario,
+                            fontSize: "0.76rem",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          Editar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={guardandoCat}
+                          onClick={async () => {
+                            setGuardandoCat(true);
+                            try {
+                              await guardarCategoriaGastoAction({
+                                negocio,
+                                id: c.id,
+                                nombre: c.nombre,
+                                orden: c.orden,
+                                activo: !c.activo,
+                              });
+                              await recargarDatos();
+                            } finally {
+                              setGuardandoCat(false);
+                            }
+                          }}
+                          style={{
+                            padding: "5px 10px",
+                            borderRadius: "7px",
+                            border: `1px solid ${COLORES.borde}`,
+                            backgroundColor: "#FFFFFF",
+                            color: COLORES.texto,
+                            fontSize: "0.76rem",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          {c.activo ? "Desactivar" : "Activar"}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}
