@@ -39,16 +39,15 @@ export default async function PaginaTallerFloralTinkay({
         margin: "0 auto",
         display: "flex",
         flexDirection: "column",
-        gap: "16px",
+        gap: "14px",
       }}
     >
       <div>
-        <h1 style={{ fontSize: "1.12rem", fontWeight: 600, margin: "0 0 4px 0", color: "#1F1C19" }}>
-          Taller — Producción y Elaboración de Arreglos
+        <h1 style={{ fontSize: "1.5rem", fontWeight: 600, margin: "0 0 4px 0", color: "#1F1C19", letterSpacing: "-0.01em" }}>
+          Taller
         </h1>
-        <p style={{ margin: 0, fontSize: "0.8rem", color: "#6E6861", lineHeight: 1.5 }}>
-          Recibe notificaciones en vivo de nuevos pedidos, consulta el calendario de elaboración de
-          hoy y entregas futuras, y marca cada arreglo En Preparación o Listo para Entrega.
+        <p style={{ margin: 0, fontSize: "0.875rem", color: "#57524C", lineHeight: 1.5 }}>
+          Arreglos por armar hoy y los próximos días.
         </p>
       </div>
 
@@ -57,6 +56,7 @@ export default async function PaginaTallerFloralTinkay({
         datosIniciales={res?.ok ? res.datos : null}
         modoSoloTaller={ctx.rolPrincipal === "TALLER"}
         vistaInicial={vista}
+        disenoCompacto
       />
     </div>
   );

@@ -189,3 +189,7 @@ Maqueta de referencia: lienzo "Tinkay panel: propuesta visual".
   taller, en el taller con atrasados, pendiente de pago); lista "Entregas de hoy";
   accesos rápidos. Los conteos se calculan en el servidor: al navegador solo viajan
   números.
+- **Plantilla de página** (desde Taller, 2026-12-17): título corto + una frase, una sola
+  fila de pestañas (vistas y horizontes juntos) con acciones secundarias a la derecha,
+  y luego el contenido. En componentes compartidos se activa con una prop
+  (`disenoCompacto` en `ConsolaTallerFloral`) para no cambiar a las otras marcas.

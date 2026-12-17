@@ -58,7 +58,31 @@ export interface PropsConsolaTallerFloral {
   datosIniciales?: DatosConsolaTallerYDespacho | null;
   modoSoloTaller?: boolean;
   vistaInicial?: string;
+  /**
+   * Diseño compacto (Tinkay, 2026-12): una sola fila de pestañas y acciones
+   * secundarias en lugar de las barras de horizonte, botones y vistas apiladas.
+   * Por defecto false: las demás apps conservan el diseño anterior.
+   */
+  disenoCompacto?: boolean;
 }
+
+const estiloBotonSecundarioCompacto: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
+  height: "38px",
+  padding: "0 12px",
+  borderRadius: "9px",
+  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+  background: "var(--cf-ffffff, #FFFFFF)",
+  color: "var(--ct-1f1c19, #1F1C19)",
+  fontFamily: "inherit",
+  fontSize: "0.82rem",
+  fontWeight: 500,
+  textDecoration: "none",
+  cursor: "pointer",
+  boxSizing: "border-box",
+};
 
 type FiltroHorizonteTaller = "activos_hoy_y_futuros" | "hoy" | "futuros" | "todos";
 
@@ -94,6 +118,7 @@ export function ConsolaTallerFloral({
   datosIniciales = null,
   modoSoloTaller = false,
   vistaInicial,
+  disenoCompacto = false,
 }: PropsConsolaTallerFloral) {
   const negNorm = negocio.trim().toLowerCase();
   const cacheKey = `eco_consola_taller_floral_${negNorm}`;
@@ -751,6 +776,171 @@ export function ConsolaTallerFloral({
         </div>
       )}
 
+      {/* DISEÑO COMPACTO (Tinkay): una sola fila con pestañas + acciones secundarias.
+          Las vistas Cola/Calendario y los horizontes Hoy/Activos/Próximos/Todos son
+          una misma fila de pestañas; Enviar pedidos y Entregas GPS ya están en el menú. */}
+      {disenoCompacto && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "space-between",
+            gap: "10px",
+            flexWrap: "wrap",
+            borderBottom: "1px solid var(--cb-e6e2da, #E6E2DA)",
+          }}
+        >
+          <div
+            role="tablist"
+            aria-label="Vistas del taller"
+            style={{ display: "flex", gap: "2px", flexWrap: "wrap", minWidth: 0 }}
+          >
+            {(
+              [
+                { id: "hoy", etiqueta: "Hoy", n: conteos.hoy },
+                { id: "activos_hoy_y_futuros", etiqueta: "Activos", n: conteos.activas },
+                { id: "futuros", etiqueta: "Próximos", n: conteos.futuros },
+                { id: "todos", etiqueta: "Todos", n: todasOrdenesTaller.length },
+                { id: "calendario", etiqueta: "Calendario", n: null },
+              ] as Array<{ id: FiltroHorizonteTaller | "calendario"; etiqueta: string; n: number | null }>
+            ).map((t) => {
+              const activa =
+                t.id === "calendario"
+                  ? vistaActiva === "calendario"
+                  : vistaActiva === "produccion" && filtro === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activa}
+                  onClick={() => {
+                    if (t.id === "calendario") {
+                      setVistaActiva("calendario");
+                      return;
+                    }
+                    setVistaActiva("produccion");
+                    setMostrarHistoricos(t.id === "todos");
+                    setFiltro(t.id);
+                  }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "7px",
+                    minHeight: "42px",
+                    padding: "0 12px",
+                    border: "none",
+                    borderBottom: activa ? "2px solid #1F1C19" : "2px solid transparent",
+                    marginBottom: "-1px",
+                    background: "transparent",
+                    color: activa ? "#1F1C19" : "var(--ct-57524c, #57524C)",
+                    fontFamily: "inherit",
+                    fontSize: "0.875rem",
+                    fontWeight: activa ? 600 : 500,
+                    cursor: "pointer",
+                  }}
+                >
+                  {t.etiqueta}
+                  {t.n !== null && (
+                    <span
+                      style={{
+                        fontSize: "0.72rem",
+                        fontWeight: 600,
+                        padding: "1px 7px",
+                        borderRadius: "999px",
+                        background: "var(--cf-efebe4, #EFEBE4)",
+                        color: "var(--ct-3a3530, #3A3530)",
+                      }}
+                    >
+                      {t.n}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "6px", paddingBottom: "6px", flexWrap: "wrap" }}>
+            {esSoloTaller && (
+              <>
+                <Link
+                  href="/panel/inventario-rosas"
+                  className="btn-responsive-accion"
+                  title="Registrar conteo de rosas"
+                  aria-label="Inventario de rosas"
+                  style={estiloBotonSecundarioCompacto}
+                >
+                  <Camera size={15} />
+                  <span className="btn-texto-responsive">Inventario</span>
+                </Link>
+                <Link
+                  href="/panel/entrega-inmediata"
+                  className="btn-responsive-accion"
+                  title="Publicar arreglo para entrega inmediata"
+                  aria-label="Entrega inmediata"
+                  style={estiloBotonSecundarioCompacto}
+                >
+                  <Zap size={15} />
+                  <span className="btn-texto-responsive">Entrega inmediata</span>
+                </Link>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => void solicitarNotificacionesNavegador()}
+              className="btn-responsive-accion"
+              title={
+                permisoNotifNav === "granted"
+                  ? "Alertas de pedidos nuevos activadas"
+                  : "Activar sonido y alertas cuando llegue un pedido nuevo"
+              }
+              aria-label={permisoNotifNav === "granted" ? "Alertas activadas" : "Activar alertas"}
+              style={{
+                ...estiloBotonSecundarioCompacto,
+                color: permisoNotifNav === "granted" ? "var(--ct-2b4a36, #2B4A36)" : "var(--ct-7a5a1e, #7A5A1E)",
+              }}
+            >
+              {permisoNotifNav === "granted" ? <Volume2 size={15} /> : <Bell size={15} />}
+              <span className="btn-texto-responsive">
+                {permisoNotifNav === "granted" ? "Alertas activas" : "Activar alertas"}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMostrarControlTv(true)}
+              title="Control de la pantalla del taller: prioridades y showroom"
+              aria-label="Control de la pantalla TV"
+              style={{ ...estiloBotonSecundarioCompacto, width: "38px", padding: 0, justifyContent: "center" }}
+            >
+              <SlidersHorizontal size={15} />
+            </button>
+            <Link
+              href="/panel/taller/tv"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-responsive-accion"
+              title="Abrir la pantalla del taller en otra pestaña"
+              aria-label="Pantalla TV"
+              style={estiloBotonSecundarioCompacto}
+            >
+              <Tv size={15} />
+              <span className="btn-texto-responsive">Pantalla TV</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => void recargarTaller(false)}
+              disabled={cargando}
+              title="Actualizar pedidos"
+              aria-label="Actualizar"
+              style={{ ...estiloBotonSecundarioCompacto, width: "38px", padding: 0, justifyContent: "center" }}
+            >
+              {cargando ? <Loader2 size={15} /> : <RefreshCw size={15} />}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!disenoCompacto && (<>
       {/* BARRA SUPERIOR DE FILTROS DE HORIZONTE, HISTÓRICOS Y ALERTAS */}
       <div
         style={{
@@ -1036,6 +1226,7 @@ export function ConsolaTallerFloral({
           </button>
         </div>
       </div>
+      </>)}
 
       {errorMsg && (
         <div
@@ -1052,29 +1243,31 @@ export function ConsolaTallerFloral({
         </div>
       )}
 
+      {!disenoCompacto && (
       <BarraVistasPanel<VistaTallerFloral>
-        ariaLabel="Vistas del taller floral"
-        activa={vistaActiva}
-        onChange={setVistaActiva}
-        opciones={[
-          {
-            id: "produccion",
-            etiqueta: "Cola de Producción",
-            badge: ordenesFiltradas.length,
-            icono: <Hammer size={15} />,
-            descripcion:
-              "Pedidos activos para armar hoy y próximos días, con actualización directa a En Preparación o Listo Entrega.",
-          },
-          {
-            id: "calendario",
-            etiqueta: "Calendario Taller",
-            badge: todasOrdenesTaller.filter((o) => o.estadoTaller !== "ENTREGADO").length,
-            icono: <Calendar size={15} />,
-            descripcion:
-              "Vista organizada por día, semana y mes para revisar entregas programadas con anticipación.",
-          },
-        ]}
-      />
+          ariaLabel="Vistas del taller floral"
+          activa={vistaActiva}
+          onChange={setVistaActiva}
+          opciones={[
+            {
+              id: "produccion",
+              etiqueta: "Cola de Producción",
+              badge: ordenesFiltradas.length,
+              icono: <Hammer size={15} />,
+              descripcion:
+                "Pedidos activos para armar hoy y próximos días, con actualización directa a En Preparación o Listo Entrega.",
+            },
+            {
+              id: "calendario",
+              etiqueta: "Calendario Taller",
+              badge: todasOrdenesTaller.filter((o) => o.estadoTaller !== "ENTREGADO").length,
+              icono: <Calendar size={15} />,
+              descripcion:
+                "Vista organizada por día, semana y mes para revisar entregas programadas con anticipación.",
+            },
+          ]}
+        />
+      )}
 
       {/* CALENDARIO DE PEDIDOS EN TALLER (DÍA / SEMANA / MES + CONFIRMADAS EN TONO OPACO) */}
       {vistaActiva === "calendario" && (
@@ -1109,10 +1302,12 @@ export function ConsolaTallerFloral({
             flexWrap: "wrap",
           }}
         >
-          <strong style={{ fontSize: "0.95rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
-            Cola de Producción del Taller ({ordenesFiltradas.length} pedido
-            {ordenesFiltradas.length === 1 ? "" : "s"})
-          </strong>
+          {!disenoCompacto && (
+            <strong style={{ fontSize: "0.95rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
+              Cola de Producción del Taller ({ordenesFiltradas.length} pedido
+              {ordenesFiltradas.length === 1 ? "" : "s"})
+            </strong>
+          )}
         </div>
 
         <BarraFiltroClasificacionPedido

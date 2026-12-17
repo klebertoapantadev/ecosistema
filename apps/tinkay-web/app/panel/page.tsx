@@ -300,7 +300,7 @@ interface AccesoRapidoMenuPrincipal {
 const ACCESOS_RAPIDOS_MENU_PRINCIPAL: AccesoRapidoMenuPrincipal[] = [
   {
     clave: "consola_chat",
-    titulo: "Chat Ventas",
+    titulo: "Chats",
     subtitulo: "Atender chats y ventas en vivo",
     ruta: "/panel/conversaciones",
     icono: MessageSquare,
@@ -310,7 +310,7 @@ const ACCESOS_RAPIDOS_MENU_PRINCIPAL: AccesoRapidoMenuPrincipal[] = [
   },
   {
     clave: "confirmacion_entregas",
-    titulo: "Entregas Exequiales",
+    titulo: "Reportar entrega exequial",
     subtitulo: "Reportar foto por sala o solo foto",
     ruta: "/panel/entregas",
     icono: MapPinCheck,
@@ -330,7 +330,7 @@ const ACCESOS_RAPIDOS_MENU_PRINCIPAL: AccesoRapidoMenuPrincipal[] = [
   },
   {
     clave: "gastos_proveedores",
-    titulo: "Registrar Gasto",
+    titulo: "Registrar gasto",
     subtitulo: "Subir recibo IA o ingreso manual",
     ruta: "/panel/gastos?nuevo=1",
     icono: Receipt,
@@ -594,7 +594,7 @@ export default async function PaginaPanel() {
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(min(200px, 100%), 1fr))",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(168px, 100%), 1fr))",
               gap: "12px",
             }}
           >
