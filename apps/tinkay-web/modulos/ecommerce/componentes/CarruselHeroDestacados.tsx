@@ -119,7 +119,9 @@ export function CarruselHeroDestacados() {
           <span>{slide.etiqueta}</span>
         </div>
 
-        <h1 className="hero-titulo-display">{slide.titulo}</h1>
+        {/* H1 estable para buscadores; el título del slide rota y va como h2 */}
+        <h1 className="sr-only">Tinkay: flores y arreglos florales a domicilio en Quito y Valles</h1>
+        <h2 className="hero-titulo-display">{slide.titulo}</h2>
 
         <p className="hero-descripcion-lead">{slide.subtitulo}</p>
 

@@ -154,3 +154,18 @@ saturados ni tipografías sobredimensionadas:
 - **Escala tipográfica contenida en `.panel-contenido`**: tipografía **Inter** (reservando
   Fraunces para vitrina pública y marca), `h1` en `1.12rem` (peso 600), `h2` en `0.92–0.94rem`,
   `h3` en `0.86rem`, cuerpo y controles en `0.78–0.84rem`.
+
+## 10. Vitrina móvil — densidad y jerarquía (2026-12-17)
+
+Aplica a la vitrina pública en pantallas ≤640 px (bloque final de
+`modulos/ecommerce/estilos-ecommerce.css`, "REDISEÑO MÓVIL 2026-12"):
+
+- **Catálogo en 2 columnas** con tarjeta compacta: foto 4:5, nombre (2 líneas máx.),
+  precio y botón Comprar. Una sola etiqueta sobre la foto (regla de §6). Descripción,
+  composición, colores, IVA, variantes y WhatsApp viven en la ficha del producto.
+- **Encabezado**: carrito siempre visible (también vacío). En ≤768 px el encabezado se
+  oculta al bajar y reaparece al subir (`.cabecera-oculta-movil`), sin mover el layout.
+- **Hero**: alto `min(540px, 68svh)`, degradado vertical (la flor queda visible arriba),
+  sin pilares de valor dentro del hero.
+- **Táctil y lectura**: objetivos ≥40–44 px; etiquetas ≥12 px.
+- **SEO**: `h1` estable oculto visualmente en el hero; el título de cada slide es `h2`.

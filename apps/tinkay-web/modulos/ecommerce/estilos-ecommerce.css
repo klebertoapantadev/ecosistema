@@ -5538,3 +5538,182 @@
 
 
 
+
+/* ==============================================================================
+   REDISEÑO MÓVIL 2026-12 — densidad y jerarquía en celular
+   Maqueta de referencia: "Tinkay móvil: propuesta de rediseño" (lienzo de diseño).
+   - Encabezado que se oculta al bajar y reaparece al subir (clase JS
+     .cabecera-oculta-movil en EncabezadoEcommerce.tsx), carrito siempre visible.
+   - Catálogo en 2 columnas con tarjeta compacta: foto, nombre, precio, comprar.
+     Descripción, composición, colores, IVA y WhatsApp quedan en la ficha (modal).
+   - Hero más bajo, degradado vertical suave y sin pilares (ya están en la landing).
+   - Objetivos táctiles >= 40-44 px y textos de etiqueta >= 12 px.
+   ============================================================================== */
+
+.texto-corto-entrega-inmediata {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .cabecera-ecommerce-tinkay {
+    transition: transform 0.25s ease, box-shadow 0.2s ease;
+    will-change: transform;
+  }
+  .cabecera-ecommerce-tinkay.cabecera-oculta-movil {
+    transform: translateY(-100%);
+  }
+}
+
+@media (max-width: 640px) {
+  /* --- Encabezado --- */
+  .btn-menu-movil-ecommerce {
+    width: 44px;
+    height: 44px;
+  }
+  .btn-carrito-cabecera {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 10px;
+    justify-content: center;
+  }
+  .btn-icono-filtros-unificado {
+    height: 40px;
+    min-width: 40px;
+  }
+  .franja-categorias-movil {
+    gap: 8px;
+  }
+  .chip-cat-cabecera-movil {
+    min-height: 36px;
+    padding: 0 14px;
+    font-size: 0.82rem;
+  }
+  .badge-chip-movil {
+    font-size: 0.72rem;
+  }
+
+  /* --- Hero --- */
+  .hero-carrusel-contenedor {
+    min-height: min(540px, 68svh);
+    align-items: flex-end;
+  }
+  .hero-overlay-gradiente {
+    background: linear-gradient(
+      180deg,
+      rgba(22, 28, 24, 0.08) 0%,
+      rgba(22, 28, 24, 0.3) 42%,
+      rgba(22, 28, 24, 0.86) 100%
+    );
+  }
+  .hero-contenido-editorial {
+    padding: 24px 18px 76px;
+    gap: 12px;
+  }
+  .hero-titulo-display {
+    font-size: 1.95rem;
+  }
+  .hero-pilares {
+    display: none;
+  }
+
+  /* --- Riel "Lo más solicitado": se asoma la siguiente tarjeta --- */
+  .item-riel-destacados {
+    flex: 0 0 62vw;
+  }
+
+  /* --- Catálogo en 2 columnas --- */
+  .grid-productos-vitrina {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 10px;
+  }
+
+  /* --- Tarjeta compacta --- */
+  .tarjeta-producto-ecommerce {
+    border-radius: 16px;
+  }
+  .tarjeta-producto-ecommerce:hover {
+    transform: none;
+  }
+  .contenedor-foto-carrusel {
+    aspect-ratio: 4 / 5;
+  }
+  .chips-contenedor {
+    top: 8px;
+    left: 8px;
+  }
+  .chip-etiqueta {
+    font-size: 0.75rem;
+    letter-spacing: 0.02em;
+    padding: 4px 8px;
+  }
+  .btn-favorito {
+    top: 6px;
+    right: 6px;
+    min-width: 40px;
+    height: 40px;
+  }
+  .flecha-carrusel,
+  .overlay-hover-detalle {
+    display: none;
+  }
+  .info-producto-carrusel {
+    padding: 10px 10px 12px;
+  }
+  .categoria-rotulo,
+  .descripcion-corta-carrusel,
+  .tarjeta-composicion-floral,
+  .tarjeta-colores-preferencia,
+  .selector-variantes-mini,
+  .subtexto-iva,
+  .badge-ahorro-descuento,
+  .btn-whatsapp-info-tarjeta {
+    display: none !important;
+  }
+  .titulo-producto-carrusel {
+    font-size: 0.98rem;
+    line-height: 1.25;
+    margin-bottom: 6px;
+  }
+  .titulo-producto-carrusel > button {
+    display: -webkit-box !important;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .badge-entrega-inmediata {
+    align-self: flex-start;
+    margin: 0 0 6px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font-size: 0.75rem;
+  }
+  .texto-largo-entrega-inmediata {
+    display: none;
+  }
+  .texto-corto-entrega-inmediata {
+    display: inline;
+  }
+  .fila-precio-accion {
+    padding-top: 6px;
+    gap: 8px;
+    border-top: 0;
+  }
+  .precios-agrupados {
+    flex-wrap: wrap;
+    gap: 2px 6px;
+  }
+  .precio-pvp-grande {
+    font-size: 1.12rem;
+  }
+  .precio-tachado-nominal {
+    font-size: 0.78rem;
+  }
+  .acciones-tarjeta {
+    gap: 6px;
+  }
+  .acciones-tarjeta .btn-agregar-rapido {
+    min-height: 44px;
+    padding: 0 10px !important;
+    font-size: 0.88rem !important;
+  }
+}

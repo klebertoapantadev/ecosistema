@@ -97,6 +97,8 @@ export function EncabezadoEcommerce() {
   const [conteoPedidosGuardados, setConteoPedidosGuardados] = useState<number>(0);
   const [conteoProformasGuardadas, setConteoProformasGuardadas] = useState<number>(0);
   const [menuMovilAbierto, setMenuMovilAbierto] = useState<boolean>(false);
+  // Móvil: el encabezado se oculta al bajar y reaparece al subir (sin mover el layout).
+  const [cabeceraOcultaMovil, setCabeceraOcultaMovil] = useState<boolean>(false);
   const yaDesplazoEnBusquedaRef = useRef<boolean>(false);
 
   const desplazarACatalogo = () => {
@@ -109,6 +111,54 @@ export function EncabezadoEcommerce() {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const consultaMovil = window.matchMedia('(max-width: 768px)');
+    if (!consultaMovil.matches || menuMovilAbierto || filtrosPanelAbierto) {
+      setCabeceraOcultaMovil(false);
+    }
+    let ultimoY = window.scrollY;
+    let rafId: number | null = null;
+    const evaluar = () => {
+      rafId = null;
+      const y = window.scrollY;
+      const delta = y - ultimoY;
+      if (!consultaMovil.matches || menuMovilAbierto || filtrosPanelAbierto || y < 240) {
+        setCabeceraOcultaMovil(false);
+        ultimoY = y;
+        return;
+      }
+      if (Math.abs(delta) < 8) return;
+      if (delta > 0) {
+        // No ocultar mientras el cliente escribe en el buscador
+        if (!(document.activeElement instanceof HTMLInputElement)) {
+          setCabeceraOcultaMovil(true);
+        }
+      } else {
+        setCabeceraOcultaMovil(false);
+      }
+      ultimoY = y;
+    };
+    const alDesplazar = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(evaluar);
+    };
+    const alCambiarViewport = (e: MediaQueryListEvent) => {
+      if (!e.matches) {
+        setCabeceraOcultaMovil(false);
+      }
+    };
+    window.addEventListener('scroll', alDesplazar, { passive: true });
+    consultaMovil.addEventListener('change', alCambiarViewport);
+    return () => {
+      window.removeEventListener('scroll', alDesplazar);
+      consultaMovil.removeEventListener('change', alCambiarViewport);
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, [menuMovilAbierto, filtrosPanelAbierto]);
 
   useEffect(() => {
     if (!menuMovilAbierto && !filtrosPanelAbierto) return;
@@ -397,7 +447,9 @@ export function EncabezadoEcommerce() {
 
   return (
     <>
-      <header className="cabecera-ecommerce-tinkay">
+      <header
+        className={`cabecera-ecommerce-tinkay${cabeceraOcultaMovil ? ' cabecera-oculta-movil' : ''}`}
+      >
         <div className="barra-superior-anuncio">
           <div className="anuncio-flex-contenido">
             <span>
@@ -470,19 +522,24 @@ export function EncabezadoEcommerce() {
               </button>
             )}
 
-            {cantidadTotal > 0 && (
-              <button
-                type="button"
-                className="btn-carrito-cabecera btn-responsive-accion"
-                onClick={() => setDrawerAbierto(true)}
-                title="Ver carrito de compras"
-                aria-label={`Ver carrito de compras con ${cantidadTotal} productos`}
-              >
-                <ShoppingBag size={20} />
-                <span className="texto-carrito-btn btn-texto-responsive">Carrito</span>
+            {/* Carrito siempre visible (también vacío) para que el cliente sepa dónde comprar */}
+            <button
+              type="button"
+              className="btn-carrito-cabecera btn-responsive-accion"
+              onClick={() => setDrawerAbierto(true)}
+              title="Ver carrito de compras"
+              aria-label={
+                cantidadTotal > 0
+                  ? `Ver carrito de compras con ${cantidadTotal} productos`
+                  : 'Ver carrito de compras (vacío)'
+              }
+            >
+              <ShoppingBag size={20} />
+              <span className="texto-carrito-btn btn-texto-responsive">Carrito</span>
+              {cantidadTotal > 0 && (
                 <span className="badge-cantidad-carrito">{cantidadTotal}</span>
-              </button>
-            )}
+              )}
+            </button>
           </div>
         </div>
 
@@ -503,7 +560,7 @@ export function EncabezadoEcommerce() {
                   desplazarACatalogo();
                 }
               }}
-              placeholder="Busca por ocasión, flores, color, precio..."
+              placeholder="Busca flores, ocasión o color"
               className="input-busqueda-unificada"
               aria-label="Buscar por ocasión, flores, color o precio"
             />

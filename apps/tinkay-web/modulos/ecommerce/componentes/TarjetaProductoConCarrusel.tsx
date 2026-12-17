@@ -437,13 +437,17 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
           >
             <span className="badge-entrega-inmediata-pulso" aria-hidden="true" />
             <Zap size={13} color="#F5C451" fill="#F5C451" style={{ flexShrink: 0 }} />
-            <span>Disponible en el local, listo para entrega inmediata</span>
+            <span className="texto-largo-entrega-inmediata">
+              Disponible en el local, listo para entrega inmediata
+            </span>
+            <span className="texto-corto-entrega-inmediata">Listo en 1–2 h</span>
           </div>
         )}
         <p className="descripcion-corta-carrusel">{producto.descripcionCorta}</p>
 
         {textoComposicionTarjeta && (
           <div
+            className="tarjeta-composicion-floral"
             style={{
               fontSize: '0.72rem',
               fontWeight: 600,
@@ -464,6 +468,7 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
 
         {requierePersonalizacionFloral && (
           <div
+            className="tarjeta-colores-preferencia"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
