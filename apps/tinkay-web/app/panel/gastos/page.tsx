@@ -19,7 +19,17 @@ export default async function PaginaGastosTinkay() {
     redirect("/panel");
   }
 
-  const res = await obtenerPanelGastosYProveedoresAction(NEGOCIO);
+  let res: Awaited<ReturnType<typeof obtenerPanelGastosYProveedoresAction>> | null = null;
+  try {
+    res = await obtenerPanelGastosYProveedoresAction(NEGOCIO);
+  } catch (err) {
+    res = {
+      ok: false,
+      gastos: [],
+      proveedores: [],
+      error: err instanceof Error ? err.message : "No se pudo cargar el módulo de gastos.",
+    };
+  }
 
   return (
     <div
@@ -42,10 +52,10 @@ export default async function PaginaGastosTinkay() {
 
       <ConsolaGastosProveedores
         negocio={NEGOCIO}
-        gastosIniciales={res.ok ? res.gastos : []}
-        proveedoresIniciales={res.ok ? res.proveedores : []}
-        migracionPendienteInicial={Boolean(res.migracionPendiente)}
-        errorInicial={res.ok ? undefined : res.error}
+        gastosIniciales={res?.ok ? res.gastos : []}
+        proveedoresIniciales={res?.ok ? res.proveedores : []}
+        migracionPendienteInicial={Boolean(res?.migracionPendiente)}
+        errorInicial={res?.ok ? undefined : res?.error}
       />
     </div>
   );

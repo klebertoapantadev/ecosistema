@@ -21,58 +21,61 @@ function normalizarNegocioGasto(negocio: string): string {
   return String(negocio || "").trim().toLowerCase() || "tinkay";
 }
 
-function obtenerAdminDb(): any {
-  const admin = obtenerAdminDb();
-  if (!admin) {
-    throw new Error("No se pudo inicializar el cliente administrador de Supabase.");
-  }
-  return admin as any;
+async function obtenerAdminDb(): Promise<any> {
+  return (crearClienteAdmin() ?? (await crearClienteServidor())) as any;
 }
 
 async function verificarAccesoStaffGastos(negocio: string): Promise<
   | { ok: true; usuarioId: string; rol: string }
   | { ok: false; error: string }
 > {
-  const neg = normalizarNegocioGasto(negocio);
-  const supabase = await crearClienteServidor();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  try {
+    const neg = normalizarNegocioGasto(negocio);
+    const supabase = await crearClienteServidor();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
 
-  if (!user) {
-    return { ok: false, error: "Debes iniciar sesión para acceder a Gastos y Proveedores." };
-  }
+    if (!user) {
+      return { ok: false, error: "Debes iniciar sesión para acceder a Gastos y Proveedores." };
+    }
 
-  const admin = obtenerAdminDb();
-  const { data: usuarioRow } = await admin
-    .schema("comun_seguridad")
-    .from("seg_usuario")
-    .select("usu_id, usu_superadmin_plataforma")
-    .eq("usu_id", user.id)
-    .maybeSingle();
+    const admin = await obtenerAdminDb();
+    const { data: usuarioRow } = await admin
+      .schema("comun_seguridad")
+      .from("seg_usuario")
+      .select("usu_id, usu_superadmin_plataforma")
+      .eq("usu_id", user.id)
+      .maybeSingle();
 
-  if (usuarioRow?.usu_superadmin_plataforma) {
-    return { ok: true, usuarioId: user.id, rol: "SUPERADMIN" };
-  }
+    if (usuarioRow?.usu_superadmin_plataforma) {
+      return { ok: true, usuarioId: user.id, rol: "SUPERADMIN" };
+    }
 
-  const { data: membresia } = await admin
-    .schema("comun_seguridad")
-    .from("seg_membresia")
-    .select("mem_rol, mem_estado")
-    .eq("mem_usuario_id", user.id)
-    .eq("mem_negocio", neg)
-    .eq("mem_estado", "ACTIVO")
-    .maybeSingle();
+    const { data: membresia } = await admin
+      .schema("comun_seguridad")
+      .from("seg_membresia")
+      .select("mem_rol, mem_estado")
+      .eq("mem_usuario_id", user.id)
+      .eq("mem_negocio", neg)
+      .eq("mem_estado", "ACTIVO")
+      .maybeSingle();
 
-  const rol = String(membresia?.mem_rol || "").toUpperCase();
-  if (!ROLES_AUTORIZADOS_GASTOS.has(rol)) {
+    const rol = String(membresia?.mem_rol || "").toUpperCase();
+    if (!ROLES_AUTORIZADOS_GASTOS.has(rol)) {
+      return {
+        ok: false,
+        error: "Solo Operadores y Administradores pueden gestionar gastos y proveedores.",
+      };
+    }
+
+    return { ok: true, usuarioId: user.id, rol };
+  } catch (err) {
     return {
       ok: false,
-      error: "Solo Operadores y Administradores pueden gestionar gastos y proveedores.",
+      error: `No se pudo verificar el acceso: ${extraerMensajeErrorGasto(err)}`,
     };
   }
-
-  return { ok: true, usuarioId: user.id, rol };
 }
 
 function extraerMensajeErrorGasto(err: unknown): string {
@@ -150,7 +153,7 @@ async function subirComprobanteGastoStorage(
   const buffer = Buffer.from(base64, "base64");
   const ruta = `${negocio}/gastos-comprobantes/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
 
-  const admin = obtenerAdminDb();
+  const admin = await obtenerAdminDb();
   const { error } = await admin.storage.from("comun-publico").upload(ruta, buffer, {
     contentType: mime,
     upsert: false,
@@ -183,7 +186,7 @@ async function resolverOCrearProveedor(params: {
     return { proveedorId: null, proveedorCreado: null };
   }
 
-  const admin = obtenerAdminDb();
+  const admin = await obtenerAdminDb();
   const { data: existentes } = await admin
     .schema("comun_comercio")
     .from("com_proveedor_gasto")
@@ -251,7 +254,7 @@ export async function obtenerPanelGastosYProveedoresAction(negocio: string): Pro
   }
 
   try {
-    const admin = obtenerAdminDb();
+    const admin = await obtenerAdminDb();
     const [{ data: provRows, error: errProv }, { data: gastoRows, error: errGasto }] =
       await Promise.all([
         admin
@@ -375,7 +378,7 @@ export async function registrarGastoAction(params: {
       categoriaDefecto: params.categoria,
     });
 
-    const admin = obtenerAdminDb();
+    const admin = await obtenerAdminDb();
     const { data, error } = await admin
       .schema("comun_comercio")
       .from("com_gasto")
@@ -493,7 +496,7 @@ export async function actualizarGastoAction(params: {
       payload.gas_comprobante_url = comprobanteUrl;
     }
 
-    const admin = obtenerAdminDb();
+    const admin = await obtenerAdminDb();
     const { error } = await admin
       .schema("comun_comercio")
       .from("com_gasto")
@@ -535,7 +538,7 @@ export async function guardarProveedorGastoAction(params: {
   }
 
   try {
-    const admin = obtenerAdminDb();
+    const admin = await obtenerAdminDb();
     const payload = {
       pvg_negocio: neg,
       pvg_nombre: nombre,
@@ -741,7 +744,7 @@ Reglas:
   let proveedorExistenteNombre: string | null = null;
 
   if (jsonIa.proveedorNombre || jsonIa.proveedorCuenta) {
-    const admin = obtenerAdminDb();
+    const admin = await obtenerAdminDb();
     const { data: provs } = await admin
       .schema("comun_comercio")
       .from("com_proveedor_gasto")
