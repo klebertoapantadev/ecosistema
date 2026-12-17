@@ -13,11 +13,17 @@ export const dynamic = "force-dynamic";
 
 const NEGOCIO = "tinkay";
 
-export default async function PaginaGastosTinkay() {
+export default async function PaginaGastosTinkay({
+  searchParams,
+}: {
+  searchParams: Promise<{ nuevo?: string }>;
+}) {
   const ctx = await obtenerContextoAccesoTinkay();
   if (!ctx.clavesAutorizadas.has("gastos_proveedores")) {
     redirect("/panel");
   }
+
+  const { nuevo } = await searchParams;
 
   let res: Awaited<ReturnType<typeof obtenerPanelGastosYProveedoresAction>> | null = null;
   try {
@@ -56,6 +62,7 @@ export default async function PaginaGastosTinkay() {
         proveedoresIniciales={res?.ok ? res.proveedores : []}
         migracionPendienteInicial={Boolean(res?.migracionPendiente)}
         errorInicial={res?.ok ? undefined : res?.error}
+        abrirNuevoInicial={nuevo === "1"}
       />
     </div>
   );

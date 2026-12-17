@@ -11,7 +11,12 @@ export const dynamic = "force-dynamic";
 
 const NEGOCIO = "margaritas";
 
-export default async function PaginaGastosMargaritas() {
+export default async function PaginaGastosMargaritas({
+  searchParams,
+}: {
+  searchParams: Promise<{ nuevo?: string }>;
+}) {
+  const { nuevo } = await searchParams;
   let res: Awaited<ReturnType<typeof obtenerPanelGastosYProveedoresAction>> | null = null;
   try {
     res = await obtenerPanelGastosYProveedoresAction(NEGOCIO);
@@ -49,6 +54,7 @@ export default async function PaginaGastosMargaritas() {
         proveedoresIniciales={res?.ok ? res.proveedores : []}
         migracionPendienteInicial={Boolean(res?.migracionPendiente)}
         errorInicial={res?.ok ? undefined : res?.error}
+        abrirNuevoInicial={nuevo === "1"}
       />
     </div>
   );

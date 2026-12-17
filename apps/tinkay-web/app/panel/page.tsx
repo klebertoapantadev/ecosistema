@@ -322,6 +322,16 @@ const ACCESOS_RAPIDOS_MENU_PRINCIPAL: AccesoRapidoMenuPrincipal[] = [
     colorIcono: "#443B32",
     bordeAcento: "#847D74",
   },
+  {
+    clave: "gastos_proveedores",
+    titulo: "Registrar Gasto",
+    subtitulo: "Subir recibo IA o ingreso manual",
+    ruta: "/panel/gastos?nuevo=1",
+    icono: Receipt,
+    fondoIcono: "#F8ECF0",
+    colorIcono: "#8C2D4F",
+    bordeAcento: "#8C2D4F",
+  },
 ];
 
 const CLAVES_ACCESO_RAPIDO = new Set(ACCESOS_RAPIDOS_MENU_PRINCIPAL.map((a) => a.clave));

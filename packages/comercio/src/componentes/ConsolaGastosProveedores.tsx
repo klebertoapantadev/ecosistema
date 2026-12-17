@@ -45,6 +45,7 @@ interface Props {
   proveedoresIniciales: ProveedorGasto[];
   migracionPendienteInicial?: boolean;
   errorInicial?: string;
+  abrirNuevoInicial?: boolean;
 }
 
 const COLORES = {
@@ -143,6 +144,7 @@ export function ConsolaGastosProveedores({
   proveedoresIniciales,
   migracionPendienteInicial = false,
   errorInicial,
+  abrirNuevoInicial = false,
 }: Props) {
   const [pestana, setPestana] = useState<"gastos" | "proveedores" | "analisis">("gastos");
   const [vistaTimeline, setVistaTimeline] = useState<"diario" | "semanal" | "proveedores">("diario");
@@ -162,7 +164,7 @@ export function ConsolaGastosProveedores({
   const [fechaHasta, setFechaHasta] = useState("");
 
   // Modal de Gasto (Crear / Editar / Ver)
-  const [modalGastoAbierto, setModalGastoAbierto] = useState(false);
+  const [modalGastoAbierto, setModalGastoAbierto] = useState(Boolean(abrirNuevoInicial));
   const [modoModalGasto, setModoModalGasto] = useState<"crear" | "editar" | "ver">("crear");
   const [gastoEditandoId, setGastoEditandoId] = useState<string | null>(null);
 
@@ -206,6 +208,40 @@ export function ConsolaGastosProveedores({
   const [pCategoria, setPCategoria] = useState<CategoriaGasto>("FLORES_Y_ROSAS");
   const [guardandoProv, setGuardandoProv] = useState(false);
   const [busquedaProv, setBusquedaProv] = useState("");
+
+  const duplicadoDetectado = useMemo(() => {
+    if (!modalGastoAbierto || modoModalGasto === "ver") return null;
+    const compLimpio = fNumComprobante.trim().toLowerCase();
+    const totalCalc = Number(fMonto || 0) + Number(fComision || 0) + Number(fIva || 0);
+    const provLimpio = fProvNombre.trim().toLowerCase();
+
+    return (
+      gastos.find((g) => {
+        if (g.estado === "ANULADO") return false;
+        if (gastoEditandoId && g.id === gastoEditandoId) return false;
+        if (compLimpio.length >= 4 && g.numeroComprobante) {
+          if (g.numeroComprobante.trim().toLowerCase() === compLimpio) return true;
+        }
+        if (fFecha && totalCalc > 0 && g.fechaGasto === fFecha && Math.abs(g.montoTotal - totalCalc) < 0.01) {
+          if (fProveedorId && g.proveedorId === fProveedorId) return true;
+          if (provLimpio && g.proveedorNombre && g.proveedorNombre.toLowerCase().includes(provLimpio)) return true;
+        }
+        return false;
+      }) || null
+    );
+  }, [
+    modalGastoAbierto,
+    modoModalGasto,
+    gastos,
+    gastoEditandoId,
+    fNumComprobante,
+    fFecha,
+    fMonto,
+    fComision,
+    fIva,
+    fProveedorId,
+    fProvNombre,
+  ]);
 
   async function recargarDatos() {
     const res = await obtenerPanelGastosYProveedoresAction(negocio);
@@ -2356,6 +2392,29 @@ export function ConsolaGastosProveedores({
                 />
               </div>
 
+              {duplicadoDetectado && (
+                <div
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: "10px",
+                    backgroundColor: COLORES.alertaSuave,
+                    border: `1px solid ${COLORES.alerta}`,
+                    color: COLORES.texto,
+                    fontSize: "0.82rem",
+                    lineHeight: 1.4,
+                  }}
+                >
+                  <strong>Posible comprobante duplicado:</strong> Ya existe un gasto registrado el{" "}
+                  <strong>{duplicadoDetectado.fechaGasto}</strong> por{" "}
+                  <strong>{formatearUsd(duplicadoDetectado.montoTotal)}</strong> (
+                  {duplicadoDetectado.proveedorNombre || duplicadoDetectado.descripcion}
+                  {duplicadoDetectado.numeroComprobante
+                    ? ` · Comp. #${duplicadoDetectado.numeroComprobante}`
+                    : ""}
+                  ). Puedes guardarlo de todas formas si corresponde a otro pago.
+                </div>
+              )}
+
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
                 {modoModalGasto === "ver" ? (
                   <>
@@ -2414,13 +2473,17 @@ export function ConsolaGastosProveedores({
                         padding: "9px 18px",
                         borderRadius: "8px",
                         border: "none",
-                        backgroundColor: COLORES.primario,
+                        backgroundColor: duplicadoDetectado ? COLORES.alerta : COLORES.primario,
                         color: "#FFFFFF",
                         fontWeight: 600,
                         cursor: "pointer",
                       }}
                     >
-                      {guardandoGasto ? "Guardando..." : "Guardar Gasto"}
+                      {guardandoGasto
+                        ? "Guardando..."
+                        : duplicadoDetectado
+                        ? "Guardar de todas formas"
+                        : "Guardar Gasto"}
                     </button>
                   </>
                 )}
@@ -2561,6 +2624,29 @@ export function ConsolaGastosProveedores({
                   style={estiloInput}
                 />
               </div>
+
+              {duplicadoDetectado && (
+                <div
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: "10px",
+                    backgroundColor: COLORES.alertaSuave,
+                    border: `1px solid ${COLORES.alerta}`,
+                    color: COLORES.texto,
+                    fontSize: "0.82rem",
+                    lineHeight: 1.4,
+                  }}
+                >
+                  <strong>Posible comprobante duplicado:</strong> Ya existe un gasto registrado el{" "}
+                  <strong>{duplicadoDetectado.fechaGasto}</strong> por{" "}
+                  <strong>{formatearUsd(duplicadoDetectado.montoTotal)}</strong> (
+                  {duplicadoDetectado.proveedorNombre || duplicadoDetectado.descripcion}
+                  {duplicadoDetectado.numeroComprobante
+                    ? ` · Comp. #${duplicadoDetectado.numeroComprobante}`
+                    : ""}
+                  ). Puedes guardarlo de todas formas si corresponde a otro pago.
+                </div>
+              )}
 
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
                 <button
