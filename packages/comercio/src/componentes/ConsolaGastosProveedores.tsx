@@ -511,6 +511,7 @@ export function ConsolaGastosProveedores({
       }
       const d = res.datos;
       setFOrigenRegistro("IA_RECIBO");
+      if (d.comprobanteUrl) setFFotoUrlExistente(d.comprobanteUrl);
       if (d.fechaGasto) setFFecha(d.fechaGasto);
       if (d.monto !== null) setFMonto(String(d.monto));
       if (d.comisionBancaria !== null) setFComision(String(d.comisionBancaria));
@@ -568,7 +569,8 @@ export function ConsolaGastosProveedores({
           metodoPago: fMetodoPago,
           bancoOrigen: fBancoOrigen,
           numeroComprobante: fNumComprobante,
-          comprobanteDataUrl: fFotoDataUrl,
+          comprobanteUrl: fFotoUrlExistente,
+          comprobanteDataUrl: fFotoUrlExistente ? null : fFotoDataUrl,
           proveedorId: fProveedorId || null,
           autoCrearProveedor: !fProveedorId && fAutoCrearProv,
           proveedorNombre: fProvNombre || null,

@@ -92,6 +92,7 @@ export interface ResultadoLecturaIaGasto {
   descripcionSugerida: string | null;
   proveedorExistenteId: string | null;
   proveedorExistenteNombre: string | null;
+  comprobanteUrl?: string | null;
   modeloIa: string;
 }
 

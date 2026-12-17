@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { invocarAgentePorNegocio } from "@eco/agentes-ia";
 import { crearClienteServidor, crearClienteAdmin } from "@eco/supabase/servidor";
 import {
   CATEGORIAS_GASTO,
@@ -627,50 +628,76 @@ Reglas:
 
   let jsonIa: Record<string, any> | null = null;
   let modeloUsado = "";
+  let comprobanteUrlSubido: string | null = null;
+  let errorAria: string | null = null;
 
-  // Prioridad 1: OpenRouter multimodal
-  const openRouterKey = (process.env.OPENROUTER_API_KEY || "").trim();
-  if (openRouterKey) {
-    for (const modelo of ["google/gemini-2.5-flash", "google/gemini-2.0-flash-001"]) {
-      try {
-        const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${openRouterKey}`,
-          },
-          body: JSON.stringify({
-            model: modelo,
-            temperature: 0.1,
-            messages: [
-              {
-                role: "user",
-                content: [
-                  { type: "text", text: prompt },
-                  { type: "image_url", image_url: { url: params.imagenDataUrl } },
-                ],
-              },
-            ],
-          }),
-          signal: AbortSignal.timeout(25000),
-        });
-        if (res.ok) {
-          const payload: any = await res.json().catch(() => null);
-          const rawTxt = String(payload?.choices?.[0]?.message?.content || "").trim();
-          const mJson = rawTxt.match(/\{[\s\S]*\}/);
-          if (mJson) {
-            jsonIa = JSON.parse(mJson[0]);
-            modeloUsado = modelo;
-            break;
+  // Prioridad 1: ARIA oficial del ecosistema (@eco/agentes-ia + Vault cfg_aria), igual que Tranqi y Conteo de Rosas
+  try {
+    const up = await subirComprobanteGastoStorage(neg, params.imagenDataUrl);
+    if (up.url) {
+      comprobanteUrlSubido = up.url;
+      const respAria = await invocarAgentePorNegocio(neg, prompt, {
+        imageUrls: [up.url],
+        tiempoMaximoMs: 45000,
+      });
+      const rawAria = String(respAria?.response || "").trim();
+      const mJson = rawAria.match(/\{[\s\S]*\}/);
+      if (mJson) {
+        jsonIa = JSON.parse(mJson[0]);
+        modeloUsado = "ARIA";
+      }
+    } else if (up.error) {
+      errorAria = up.error;
+    }
+  } catch (err) {
+    errorAria = extraerMensajeErrorGasto(err);
+  }
+
+  // Prioridad 2 (respaldo): OpenRouter multimodal
+  if (!jsonIa) {
+    const openRouterKey = (process.env.OPENROUTER_API_KEY || "").trim();
+    if (openRouterKey) {
+      for (const modelo of ["google/gemini-2.5-flash", "google/gemini-2.0-flash-001"]) {
+        try {
+          const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${openRouterKey}`,
+            },
+            body: JSON.stringify({
+              model: modelo,
+              temperature: 0.1,
+              messages: [
+                {
+                  role: "user",
+                  content: [
+                    { type: "text", text: prompt },
+                    { type: "image_url", image_url: { url: params.imagenDataUrl } },
+                  ],
+                },
+              ],
+            }),
+            signal: AbortSignal.timeout(25000),
+          });
+          if (res.ok) {
+            const payload: any = await res.json().catch(() => null);
+            const rawTxt = String(payload?.choices?.[0]?.message?.content || "").trim();
+            const mJson = rawTxt.match(/\{[\s\S]*\}/);
+            if (mJson) {
+              jsonIa = JSON.parse(mJson[0]);
+              modeloUsado = modelo;
+              break;
+            }
           }
+        } catch {
+          // intentar siguiente modelo
         }
-      } catch {
-        // intentar siguiente modelo
       }
     }
   }
 
-  // Prioridad 2: Gemini API directo
+  // Prioridad 3 (respaldo): Gemini API directo
   if (!jsonIa) {
     const geminiKey = (
       process.env.GEMINI_API_KEY ||
@@ -722,8 +749,9 @@ Reglas:
   if (!jsonIa) {
     return {
       ok: false,
-      error:
-        "No se pudo analizar la imagen con IA (verifica OPENROUTER_API_KEY o GEMINI_API_KEY en el servidor).",
+      error: errorAria
+        ? `ARIA no pudo analizar el comprobante: ${errorAria}`
+        : "ARIA no devolvió datos legibles del comprobante. Verifica que el agente ARIA esté activo en /panel/aria.",
     };
   }
 
@@ -793,6 +821,7 @@ Reglas:
       descripcionSugerida: jsonIa.descripcionSugerida || null,
       proveedorExistenteId,
       proveedorExistenteNombre,
+      comprobanteUrl: comprobanteUrlSubido,
       modeloIa: modeloUsado,
     },
   };
