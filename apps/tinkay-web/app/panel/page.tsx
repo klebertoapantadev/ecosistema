@@ -587,7 +587,76 @@ export default async function PaginaPanel() {
         )}
       </div>
 
-      {/* 2. Requiere atención */}
+      {/* 2. Accesos rápidos primero */}
+      {accesosRapidosDisponibles.length > 0 && (
+        <section
+          style={{
+            background: "#FFFFFF",
+            border: "1px solid #E6E2DA",
+            borderRadius: "14px",
+            padding: "14px 16px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "10px",
+          }}
+        >
+          <h2 style={{ margin: "0 2px", fontSize: "1rem", fontWeight: 600, color: "#1F1C19" }}>
+            Accesos rápidos
+          </h2>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(210px, 100%), 1fr))",
+              gap: "8px",
+            }}
+          >
+            {accesosRapidosDisponibles.map((acceso) => {
+              const Icono = acceso.icono;
+              return (
+                <Link
+                  key={acceso.clave}
+                  href={acceso.ruta}
+                  prefetch={false}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "12px",
+                    minHeight: "46px",
+                    padding: "6px 10px",
+                    borderRadius: "10px",
+                    border: "1px solid #EFEBE4",
+                    background: "#FAF8F5",
+                    textDecoration: "none",
+                    color: "#1F1C19",
+                    fontSize: "0.875rem",
+                    fontWeight: 500,
+                  }}
+                >
+                  <span
+                    style={{
+                      width: "32px",
+                      height: "32px",
+                      borderRadius: "9px",
+                      background: "#FFFFFF",
+                      border: "1px solid #E6E2DA",
+                      color: "#3A3530",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Icono size={17} />
+                  </span>
+                  <span style={{ minWidth: 0 }}>{acceso.titulo}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* 3. Requiere atención */}
       {(tarjetasAtencion.length > 0 || clavesAutorizadas.has("consola_chat")) && (
         <section style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
           <h2 style={estiloTituloSeccion}>Requiere atención</h2>
@@ -624,167 +693,105 @@ export default async function PaginaPanel() {
         </section>
       )}
 
-      {/* 3. Entregas de hoy + accesos rápidos */}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "16px", alignItems: "flex-start" }}>
-        {puedeVerTaller && (
-          <section
+      {/* 4. Entregas de hoy */}
+      {puedeVerTaller && (
+        <section
+          style={{
+            minWidth: 0,
+            background: "#FFFFFF",
+            border: "1px solid #E6E2DA",
+            borderRadius: "14px",
+            overflow: "hidden",
+          }}
+        >
+          <div
             style={{
-              flex: "2 1 440px",
-              minWidth: 0,
-              background: "#FFFFFF",
-              border: "1px solid #E6E2DA",
-              borderRadius: "14px",
-              overflow: "hidden",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "10px",
-                padding: "14px 18px",
-                borderBottom: "1px solid #EFEBE4",
-              }}
-            >
-              <h2 style={{ margin: 0, fontSize: "1rem", fontWeight: 600, color: "#1F1C19" }}>
-                Entregas de hoy
-              </h2>
-              <Link
-                href="/panel/envio-pedidos?vista=calendario"
-                prefetch={false}
-                style={{ fontSize: "0.82rem", fontWeight: 600, color: "#2F4737", textDecoration: "none" }}
-              >
-                Ver calendario
-              </Link>
-            </div>
-            {entregasHoy.length === 0 ? (
-              <p style={{ margin: 0, padding: "18px", fontSize: "0.875rem", color: "#6E675F" }}>
-                No hay entregas programadas para hoy.
-              </p>
-            ) : (
-              entregasHoy.map(({ orden, hora }) => {
-                const estado = estadoVisibleOrden(orden);
-                return (
-                  <div
-                    key={orden.id}
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "minmax(56px, auto) minmax(0, 1fr) auto",
-                      gap: "14px",
-                      alignItems: "center",
-                      padding: "12px 18px",
-                      borderBottom: "1px solid #F1EEE8",
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontSize: "0.875rem",
-                        fontWeight: 600,
-                        color: "#1F1C19",
-                        fontVariantNumeric: "tabular-nums",
-                      }}
-                    >
-                      {hora || "—"}
-                    </span>
-                    <div style={{ display: "flex", flexDirection: "column", gap: "2px", minWidth: 0 }}>
-                      <span
-                        style={{
-                          fontSize: "0.875rem",
-                          fontWeight: 500,
-                          color: "#1F1C19",
-                          whiteSpace: "nowrap",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                        }}
-                      >
-                        {orden.productoResumen || "Arreglo"}
-                      </span>
-                      <span style={{ fontSize: "0.78rem", color: "#6E675F" }}>
-                        {orden.codigo}
-                        {destinoOrden(orden) ? ` · ${destinoOrden(orden)}` : ""}
-                      </span>
-                    </div>
-                    <span
-                      style={{
-                        fontSize: "0.75rem",
-                        fontWeight: 600,
-                        padding: "4px 10px",
-                        borderRadius: "999px",
-                        whiteSpace: "nowrap",
-                        background: TONOS_ESTADO[estado.tono].fondo,
-                        color: TONOS_ESTADO[estado.tono].texto,
-                        border: `1px solid ${TONOS_ESTADO[estado.tono].borde}`,
-                      }}
-                    >
-                      {estado.texto}
-                    </span>
-                  </div>
-                );
-              })
-            )}
-          </section>
-        )}
-
-        {accesosRapidosDisponibles.length > 0 && (
-          <section
-            style={{
-              flex: "1 1 240px",
-              minWidth: 0,
-              background: "#FFFFFF",
-              border: "1px solid #E6E2DA",
-              borderRadius: "14px",
-              padding: "14px",
               display: "flex",
-              flexDirection: "column",
-              gap: "4px",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "10px",
+              padding: "14px 18px",
+              borderBottom: "1px solid #EFEBE4",
             }}
           >
-            <h2 style={{ margin: "0 4px 6px", fontSize: "1rem", fontWeight: 600, color: "#1F1C19" }}>
-              Accesos rápidos
+            <h2 style={{ margin: 0, fontSize: "1rem", fontWeight: 600, color: "#1F1C19" }}>
+              Entregas de hoy
             </h2>
-            {accesosRapidosDisponibles.map((acceso) => {
-              const Icono = acceso.icono;
+            <Link
+              href="/panel/envio-pedidos?vista=calendario"
+              prefetch={false}
+              style={{ fontSize: "0.82rem", fontWeight: 600, color: "#2F4737", textDecoration: "none" }}
+            >
+              Ver calendario
+            </Link>
+          </div>
+          {entregasHoy.length === 0 ? (
+            <p style={{ margin: 0, padding: "18px", fontSize: "0.875rem", color: "#6E675F" }}>
+              No hay entregas programadas para hoy.
+            </p>
+          ) : (
+            entregasHoy.map(({ orden, hora }) => {
+              const estado = estadoVisibleOrden(orden);
               return (
-                <Link
-                  key={acceso.clave}
-                  href={acceso.ruta}
-                  prefetch={false}
+                <div
+                  key={orden.id}
                   style={{
-                    display: "flex",
+                    display: "grid",
+                    gridTemplateColumns: "minmax(56px, auto) minmax(0, 1fr) auto",
+                    gap: "14px",
                     alignItems: "center",
-                    gap: "12px",
-                    minHeight: "44px",
-                    padding: "0 8px",
-                    borderRadius: "10px",
-                    textDecoration: "none",
-                    color: "#1F1C19",
-                    fontSize: "0.875rem",
-                    fontWeight: 500,
+                    padding: "12px 18px",
+                    borderBottom: "1px solid #F1EEE8",
                   }}
                 >
                   <span
                     style={{
-                      width: "32px",
-                      height: "32px",
-                      borderRadius: "9px",
-                      background: "#F4F2EE",
-                      color: "#3A3530",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      flexShrink: 0,
+                      fontSize: "0.875rem",
+                      fontWeight: 600,
+                      color: "#1F1C19",
+                      fontVariantNumeric: "tabular-nums",
                     }}
                   >
-                    <Icono size={17} />
+                    {hora || "—"}
                   </span>
-                  <span style={{ minWidth: 0 }}>{acceso.titulo}</span>
-                </Link>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "2px", minWidth: 0 }}>
+                    <span
+                      style={{
+                        fontSize: "0.875rem",
+                        fontWeight: 500,
+                        color: "#1F1C19",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {orden.productoResumen || "Arreglo"}
+                    </span>
+                    <span style={{ fontSize: "0.78rem", color: "#6E675F" }}>
+                      {orden.codigo}
+                      {destinoOrden(orden) ? ` · ${destinoOrden(orden)}` : ""}
+                    </span>
+                  </div>
+                  <span
+                    style={{
+                      fontSize: "0.75rem",
+                      fontWeight: 600,
+                      padding: "4px 10px",
+                      borderRadius: "999px",
+                      whiteSpace: "nowrap",
+                      background: TONOS_ESTADO[estado.tono].fondo,
+                      color: TONOS_ESTADO[estado.tono].texto,
+                      border: `1px solid ${TONOS_ESTADO[estado.tono].borde}`,
+                    }}
+                  >
+                    {estado.texto}
+                  </span>
+                </div>
               );
-            })}
-          </section>
-        )}
-      </div>
+            })
+          )}
+        </section>
+      )}
 
       {/* 4. Tienda en línea (administradores) */}
       {esAdminTienda && (
