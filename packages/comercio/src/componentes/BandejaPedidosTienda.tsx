@@ -1771,7 +1771,7 @@ export function BandejaPedidosTienda({
               minHeight: "34px",
               borderRadius: "9px",
               border: "none",
-              background: "linear-gradient(135deg, #1F1C19 0%, #4338CA 100%)",
+              background: "var(--eco-boton-ia-fondo, linear-gradient(135deg, #1F1C19 0%, #4338CA 100%))",
               color: "#FFFFFF",
               fontSize: "0.78rem",
               fontWeight: 700,

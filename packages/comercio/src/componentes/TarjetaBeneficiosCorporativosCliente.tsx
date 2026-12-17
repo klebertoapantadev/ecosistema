@@ -41,6 +41,9 @@ export function TarjetaBeneficiosCorporativosCliente({
   }, [negocio]);
 
   if (cargando) {
+    // Si el bloque se oculta cuando no hay convenio, tampoco se anuncia mientras carga
+    // (evita el aviso "Verificando membresía corporativa…" en catálogos sin convenios).
+    if (ocultarSiNoTiene) return null;
     return (
       <div style={{ padding: "16px", borderRadius: "14px", background: "var(--cf-f8fafc, #F8FAFC)", border: "1px dashed var(--cb-cbd5e1, #CBD5E1)", display: "flex", alignItems: "center", gap: "10px", color: "var(--ct-64748b, #64748B)", fontSize: "0.85rem" }}>
         <RefreshCw size={16} />

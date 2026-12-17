@@ -2326,7 +2326,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
             display: "grid",
             gridTemplateColumns:
               modoVista === "admin"
-                ? "repeat(auto-fill, minmax(min(340px, 100%), 1fr))"
+                ? "repeat(auto-fill, minmax(min(var(--catalogo-admin-min, 340px), 100%), 1fr))"
                 : "repeat(auto-fill, minmax(min(285px, 100%), 1fr))",
             gap: "20px",
           }}

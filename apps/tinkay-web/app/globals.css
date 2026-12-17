@@ -760,3 +760,10 @@ h1, h2, h3, .fuente-display { font-family: var(--font-fraunces), Georgia, serif;
     box-shadow: 12px 0 36px rgba(31, 28, 25, 0.18);
   }
 }
+
+/* Panel: ajustes de componentes compartidos (2026-12-17). Sin estas variables, las otras
+   marcas conservan sus valores. */
+.panel-layout {
+  --eco-boton-ia-fondo: #221E1B;   /* "Nuevo Pedido" con IA: carbón, no violeta de Tranqi */
+  --catalogo-admin-min: 220px;     /* Productos en modo Configuración: 3 por fila a 1024 px, 4 a 1280 px */
+}
