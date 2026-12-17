@@ -31,6 +31,7 @@ import {
   type EstadoConfiguracionFacturacionSri,
 } from "../acciones-facturacion-sri";
 import {
+  esRucEjemploSri,
   etiquetaRegimenSri,
   generarClaveAccesoSri49,
   imprimirFacturaRideSri,
@@ -112,6 +113,9 @@ export function ConfiguracionFacturacionSri({
   const [emisor, setEmisor] = useState<ConfiguracionEmisorSri>(() =>
     obtenerEmisorDefectoPorNegocio(negPrincipal),
   );
+  // RUC guardado en base de datos, no el que se está escribiendo en el formulario.
+  // undefined: todavía no se ha podido leer; null: no hay emisor guardado.
+  const [rucGuardado, setRucGuardado] = useState<string | null | undefined>(undefined);
   const [secuenciales, setSecuenciales] = useState<SecuencialSriResumen[]>([]);
   const [certificados, setCertificados] = useState<CertificadoFirmaSriResumen[]>([]);
   const [esSuperadmin, setEsSuperadmin] = useState<boolean>(false);
@@ -208,6 +212,7 @@ export function ConfiguracionFacturacionSri({
       const res = await obtenerConfiguracionFacturacionSriAction(negPrincipal);
       if (res.ok) {
         setEmisor(res.emisor);
+        setRucGuardado(res.emisorRegistrado ? res.emisor.ruc : null);
         setSecuenciales(res.secuenciales);
         setCertificados(res.certificados);
         setEsSuperadmin(res.esSuperadmin);
@@ -556,6 +561,35 @@ export function ConfiguracionFacturacionSri({
     [certificados],
   );
 
+  const rucReal = !esRucEjemploSri(rucGuardado);
+  const pasosFacturar: { titulo: string; detalle: string; listo: boolean; vista: VistaFacturacionSri }[] = [
+    {
+      titulo: "1. RUC del emisor",
+      listo: rucReal,
+      detalle: rucReal
+        ? `Guardado: ${rucGuardado}`
+        : "Sigue el RUC de ejemplo. Guarda el RUC y la razón social reales.",
+      vista: "emisor",
+    },
+    {
+      titulo: "2. Firma electrónica",
+      listo: Boolean(certificadoActivo),
+      detalle: certificadoActivo
+        ? `Activa, a nombre de ${certificadoActivo.titular}`
+        : "Sube el archivo .p12 y su contraseña.",
+      vista: "firma",
+    },
+    {
+      titulo: "3. Ambiente de producción",
+      listo: emisor.ambiente === 2,
+      detalle:
+        emisor.ambiente === 2
+          ? "Las facturas se autorizan en el SRI."
+          : "En pruebas: las facturas no tienen validez tributaria.",
+      vista: "secuenciales",
+    },
+  ];
+
   const rutaConsolaFacturas =
     negPrincipal === "tranqi"
       ? "/panel/herramientas?widget=facturacion_electronica"
@@ -611,6 +645,7 @@ export function ConfiguracionFacturacionSri({
 
       const actualizado = res.emisor || emisor;
       setEmisor(actualizado);
+      setRucGuardado(actualizado.ruc);
       escribirCacheLocal({
         emisor: actualizado,
         secuenciales,
@@ -979,7 +1014,7 @@ export function ConfiguracionFacturacionSri({
               padding: "9px 14px",
               borderRadius: "10px",
               backgroundColor: "#2F4737",
-              color: "#052E16",
+              color: "#FFFFFF",
               fontSize: "0.8rem",
               fontWeight: 800,
               textDecoration: "none",
@@ -1032,6 +1067,54 @@ export function ConfiguracionFacturacionSri({
           <CheckCircle2 size={18} style={{ flexShrink: 0, marginTop: "2px" }} />
           <span>{mensajeExito}</span>
         </div>
+      )}
+
+      {rucGuardado !== undefined && (
+        <ol
+          aria-label="Pasos para facturar"
+          style={{
+            ...ESTILO_CARD,
+            listStyle: "none",
+            margin: 0,
+            padding: "14px 18px",
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "10px 24px",
+          }}
+        >
+          {pasosFacturar.map((paso) => (
+            <li
+              key={paso.titulo}
+              style={{ display: "flex", alignItems: "flex-start", gap: "8px", flex: "1 1 220px" }}
+            >
+              {paso.listo ? (
+                <CheckCircle2 size={17} color="#2F4737" style={{ flexShrink: 0, marginTop: "1px" }} />
+              ) : (
+                <AlertTriangle size={17} color="#B4761A" style={{ flexShrink: 0, marginTop: "1px" }} />
+              )}
+              <span style={{ fontSize: "0.78rem", lineHeight: 1.4, color: "var(--ct-57524c, #57524C)" }}>
+                <button
+                  type="button"
+                  onClick={() => setVistaActiva(paso.vista)}
+                  style={{
+                    padding: 0,
+                    border: "none",
+                    background: "none",
+                    font: "inherit",
+                    fontWeight: 700,
+                    color: "var(--ct-1f1c19, #1F1C19)",
+                    textDecoration: paso.listo ? "none" : "underline",
+                    cursor: "pointer",
+                  }}
+                >
+                  {paso.titulo}
+                </button>
+                <br />
+                {paso.detalle}
+              </span>
+            </li>
+          ))}
+        </ol>
       )}
 
       <BarraVistasPanel<VistaFacturacionSri>
@@ -1638,9 +1721,13 @@ export function ConfiguracionFacturacionSri({
 
               <button
                 type="submit"
-                disabled={subiendoCert}
+                disabled={subiendoCert || mfaEstado !== "aal2"}
                 className="btn-responsive-accion"
-                title="Validar archivo .p12 y custodiar en Supabase Vault"
+                title={
+                  mfaEstado === "aal2"
+                    ? "Validar archivo .p12 y custodiar en Supabase Vault"
+                    : "Verifica primero tu código MFA"
+                }
                 aria-label="Subir certificado de firma electrónica"
                 style={{
                   display: "inline-flex",
@@ -1649,11 +1736,11 @@ export function ConfiguracionFacturacionSri({
                   padding: "9px 16px",
                   borderRadius: "10px",
                   border: "none",
-                  backgroundColor: subiendoCert ? "#847D74" : "#2F4737",
+                  backgroundColor: subiendoCert || mfaEstado !== "aal2" ? "#847D74" : "#2F4737",
                   color: "#FFFFFF",
                   fontSize: "0.82rem",
                   fontWeight: 800,
-                  cursor: subiendoCert ? "wait" : "pointer",
+                  cursor: subiendoCert ? "wait" : mfaEstado === "aal2" ? "pointer" : "not-allowed",
                 }}
               >
                 <Upload size={15} />

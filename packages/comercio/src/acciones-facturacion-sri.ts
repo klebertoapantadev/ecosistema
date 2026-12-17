@@ -17,9 +17,39 @@ import {
 } from "./ride-sri";
 import { normalizarIdentificadorNegocio } from "./utils/negocio";
 
+/**
+ * Las RPC `com_fn_*_sri` son la única autoridad: comprueban rol y MFA con la
+ * sesión del usuario. Nada se escribe con la clave de servicio si la RPC no
+ * respondió `ok`; antes, un rechazo se guardaba igual en cfg_negocio y la
+ * pantalla respondía «guardado».
+ */
+async function invocarRpcSri(
+  supabase: any,
+  nombre: string,
+  parametros: Record<string, unknown>,
+  errorPorDefecto: string,
+): Promise<{ ok: true; datos: any } | { ok: false; error: string }> {
+  try {
+    const { data, error } = await supabase.schema("comun_comercio").rpc(nombre, parametros);
+    if (error) {
+      const sinPermiso = error.code === "42501";
+      return {
+        ok: false,
+        error: sinPermiso ? "Tu sesión no tiene permiso para esta acción." : error.message || errorPorDefecto,
+      };
+    }
+    if (!data?.ok) return { ok: false, error: String(data?.error || errorPorDefecto) };
+    return { ok: true, datos: data };
+  } catch (e: any) {
+    return { ok: false, error: e?.message || errorPorDefecto };
+  }
+}
+
 export interface EstadoConfiguracionFacturacionSri {
   ok: boolean;
   error?: string;
+  /** false mientras no haya fila en fac_emisor: sin ella el certificado no se asigna a nadie. */
+  emisorRegistrado: boolean;
   emisor: ConfiguracionEmisorSri;
   secuenciales: SecuencialSriResumen[];
   certificados: CertificadoFirmaSriResumen[];
@@ -118,33 +148,32 @@ function extraerMetadatosPkcs12Ecuador(
     throw new Error("El archivo .p12 no contiene una clave privada y certificado X.509 válidos.");
   }
 
-  // Emparejar certificado firmante con su clave privada RSA y uso digitalSignature / nonRepudiation
-  let certElegido: forge.pki.Certificate | null = null;
-  for (const cb of certBags) {
-    const cert = cb.cert!;
+  // El certificado firmante es el que trae su clave privada RSA y permite firma
+  // digital / no repudio; si hay varios, el que vence más tarde. Mismo criterio
+  // que el worker (_compartido/sri/certificado.ts): lo que aquí se acepte tiene
+  // que poder firmar allí.
+  const conClave: { cert: forge.pki.Certificate; firma: boolean | null }[] = certBags.flatMap((cb: any) => {
+    const cert = cb.cert as forge.pki.Certificate;
     const pubN = (cert.publicKey as forge.pki.rsa.PublicKey | undefined)?.n?.toString(16);
-    if (!pubN) continue;
-    const tieneClave = keyBags.some(
-      (kb: any) => (kb.key as forge.pki.rsa.PrivateKey | undefined)?.n?.toString(16) === pubN,
-    );
-    if (!tieneClave) continue;
-
-    const extUso = cert.getExtension("keyUsage") as
+    const tieneClave =
+      Boolean(pubN) &&
+      keyBags.some((kb: any) => (kb.key as forge.pki.rsa.PrivateKey | undefined)?.n?.toString(16) === pubN);
+    if (!tieneClave) return [];
+    const uso = cert.getExtension("keyUsage") as
       | { digitalSignature?: boolean; nonRepudiation?: boolean }
       | undefined;
-    if (extUso && !extUso.digitalSignature && !extUso.nonRepudiation) {
-      continue;
-    }
-    certElegido = cert;
-    if (extUso?.digitalSignature || extUso?.nonRepudiation) break;
+    return [{ cert, firma: uso ? Boolean(uso.digitalSignature || uso.nonRepudiation) : null }];
+  });
+  if (conClave.length === 0) {
+    throw new Error("El archivo .p12 no incluye la clave privada RSA de su certificado.");
   }
-
-  if (!certElegido && certBags[0]?.cert) {
-    certElegido = certBags[0].cert;
-  }
-
+  const certElegido =
+    conClave
+      .filter((c) => c.firma)
+      .sort((a, b) => b.cert.validity.notAfter.getTime() - a.cert.validity.notAfter.getTime())[0]?.cert ??
+    conClave.find((c) => c.firma === null)?.cert;
   if (!certElegido) {
-    throw new Error("No se encontró un certificado X.509 válido en el archivo .p12.");
+    throw new Error("El certificado no está habilitado para firma electrónica.");
   }
 
   const ahora = new Date();
@@ -337,24 +366,34 @@ export async function obtenerConfiguracionFacturacionSriAction(
   const admin: any = crearClienteAdmin();
   const db: any = admin || supabase;
 
-  let esSuperadmin = false;
-  try {
-    const { data: authData } = await supabase.auth.getUser();
-    const uid = authData?.user?.id;
-    if (uid) {
-      const { data: usuRow } = await (db || supabase)
-        .schema("comun_seguridad")
-        .from("seg_usuario")
-        .select("usu_superadmin_plataforma")
-        .eq("usu_id", uid)
-        .maybeSingle();
-      esSuperadmin = Boolean(usuRow?.usu_superadmin_plataforma);
-    }
-  } catch {
-    // Sin sesión o lectura restringida
+  const lectura = await invocarRpcSri(
+    supabase,
+    "com_fn_obtener_configuracion_facturacion_sri",
+    { p_negocio: negPrincipal },
+    "No se pudo cargar la configuración de facturación SRI.",
+  );
+  if (!lectura.ok) {
+    return {
+      ok: false,
+      error: lectura.error,
+      emisorRegistrado: false,
+      emisor: obtenerEmisorDefectoPorNegocio(negPrincipal),
+      secuenciales: [],
+      certificados: [],
+      esSuperadmin: false,
+      almacenamientoVaultDisponible: false,
+      datosNegocioSugeridos: {
+        ruc: null,
+        razonSocial: null,
+        nombreComercial: null,
+        direccion: null,
+        correo: null,
+      },
+    };
   }
+  const rpcRes = lectura.datos;
 
-  // Leer cfg_negocio para sugerencias y respaldo híbrido
+  // Datos de la ficha general del negocio, para el botón «Sincronizar Datos»
   let cfgRow: any = null;
   try {
     const { data } = await (db || supabase)
@@ -365,94 +404,54 @@ export async function obtenerConfiguracionFacturacionSriAction(
       .maybeSingle();
     cfgRow = data;
   } catch {
-    // Ignorar
+    // Sin sugerencias
   }
-
   const detCfg = (cfgRow?.cfg_detalle_configuracion as Record<string, any>) || {};
-  const datosNegocioSugeridos = {
-    ruc: cfgRow?.cfg_identificacion || null,
-    razonSocial: cfgRow?.cfg_razon_social || null,
-    nombreComercial: cfgRow?.cfg_nombre_comercial || null,
-    direccion: detCfg.direccion || detCfg.logistica?.origenDireccion || null,
-    correo: detCfg.correo_contacto || null,
-  };
 
-  // 1. Vía canónica: RPC en comun_comercio que lee comun_facturacion (fac_emisor, fac_secuencial, fac_certificado)
-  try {
-    const { data: rpcRes, error: rpcErr } = await supabase
-      .schema("comun_comercio")
-      .rpc("com_fn_obtener_configuracion_facturacion_sri", { p_negocio: negPrincipal });
-
-    if (!rpcErr && rpcRes?.ok) {
-      const emisorRpc = mapearEmisorDesdeFila(negPrincipal, rpcRes.emisor);
-      const secuencialesRpc: SecuencialSriResumen[] = Array.isArray(rpcRes.secuenciales)
-        ? rpcRes.secuenciales.map((s: any) => ({
-            negocio: negPrincipal,
-            ambiente: Number(s.sec_ambiente ?? s.ambiente ?? 1) === 2 ? 2 : 1,
-            establecimiento: String(s.sec_establecimiento ?? s.establecimiento ?? emisorRpc.establecimiento),
-            puntoEmision: String(s.sec_punto_emision ?? s.puntoEmision ?? emisorRpc.puntoEmision),
-            tipoComprobante: (s.sec_tipo_comprobante ?? s.tipoComprobante ?? "01") as "01" | "04",
-            ultimoNumero: Number(s.sec_ultimo_numero ?? s.ultimoNumero ?? 0),
-          }))
-        : [];
-
-      const certificadosRpc: CertificadoFirmaSriResumen[] = Array.isArray(rpcRes.certificados)
-        ? rpcRes.certificados.map((c: any) => ({
-            id: String(c.cer_id ?? c.id),
-            negocio: negPrincipal,
-            titular: String(c.cer_titular ?? c.titular ?? ""),
-            identificacionCertificado:
-              c.cer_identificacion_certificado ?? c.identificacionCertificado ?? null,
-            emisorCa: String(c.cer_emisor_ca ?? c.emisorCa ?? ""),
-            numeroSerie: String(c.cer_numero_serie ?? c.numeroSerie ?? ""),
-            validoDesde: String(c.cer_valido_desde ?? c.validoDesde ?? ""),
-            validoHasta: String(c.cer_valido_hasta ?? c.validoHasta ?? ""),
-            huellaSha1: String(c.cer_huella_sha1 ?? c.huellaSha1 ?? ""),
-            activo: Boolean(c.cer_activo ?? c.activo),
-            creadoEn: c.cer_creado_en ?? c.creadoEn,
-          }))
-        : [];
-
-      return {
-        ok: true,
-        emisor: emisorRpc,
-        secuenciales:
-          secuencialesRpc.length > 0
-            ? secuencialesRpc
-            : construirSecuencialesPorDefecto(negPrincipal, emisorRpc),
-        certificados: certificadosRpc,
-        esSuperadmin: Boolean(rpcRes.es_superadmin ?? esSuperadmin),
-        almacenamientoVaultDisponible: true,
-        datosNegocioSugeridos,
-      };
-    }
-  } catch {
-    // Si la migración RPC aún no ha sido aplicada en Supabase, usar respaldo híbrido en cfg_negocio
-  }
-
-  const sriRespaldo = detCfg.facturacion_sri || {};
-  const emisorRespaldo = sriRespaldo.emisor
-    ? mapearEmisorDesdeFila(negPrincipal, sriRespaldo.emisor)
-    : await obtenerEmisorRideNegocioAction(negPrincipal);
-
-  const secuencialesRespaldo: SecuencialSriResumen[] = Array.isArray(sriRespaldo.secuenciales)
-    ? sriRespaldo.secuenciales
-    : construirSecuencialesPorDefecto(negPrincipal, emisorRespaldo);
-
-  const certificadosRespaldo: CertificadoFirmaSriResumen[] = Array.isArray(
-    sriRespaldo.certificados_metadatos,
-  )
-    ? sriRespaldo.certificados_metadatos
+  const emisor = mapearEmisorDesdeFila(negPrincipal, rpcRes.emisor);
+  const secuenciales: SecuencialSriResumen[] = Array.isArray(rpcRes.secuenciales)
+    ? rpcRes.secuenciales.map((s: any) => ({
+        negocio: negPrincipal,
+        ambiente: Number(s.sec_ambiente ?? s.ambiente ?? 1) === 2 ? 2 : 1,
+        establecimiento: String(s.sec_establecimiento ?? s.establecimiento ?? emisor.establecimiento),
+        puntoEmision: String(s.sec_punto_emision ?? s.puntoEmision ?? emisor.puntoEmision),
+        tipoComprobante: (s.sec_tipo_comprobante ?? s.tipoComprobante ?? "01") as "01" | "04",
+        ultimoNumero: Number(s.sec_ultimo_numero ?? s.ultimoNumero ?? 0),
+      }))
+    : [];
+  const certificados: CertificadoFirmaSriResumen[] = Array.isArray(rpcRes.certificados)
+    ? rpcRes.certificados.map((c: any) => ({
+        id: String(c.cer_id ?? c.id),
+        negocio: negPrincipal,
+        titular: String(c.cer_titular ?? c.titular ?? ""),
+        identificacionCertificado:
+          c.cer_identificacion_certificado ?? c.identificacionCertificado ?? null,
+        emisorCa: String(c.cer_emisor_ca ?? c.emisorCa ?? ""),
+        numeroSerie: String(c.cer_numero_serie ?? c.numeroSerie ?? ""),
+        validoDesde: String(c.cer_valido_desde ?? c.validoDesde ?? ""),
+        validoHasta: String(c.cer_valido_hasta ?? c.validoHasta ?? ""),
+        huellaSha1: String(c.cer_huella_sha1 ?? c.huellaSha1 ?? ""),
+        activo: Boolean(c.cer_activo ?? c.activo),
+        creadoEn: c.cer_creado_en ?? c.creadoEn,
+      }))
     : [];
 
   return {
     ok: true,
-    emisor: emisorRespaldo,
-    secuenciales: secuencialesRespaldo,
-    certificados: certificadosRespaldo,
-    esSuperadmin,
-    almacenamientoVaultDisponible: false,
-    datosNegocioSugeridos,
+    emisorRegistrado: Boolean(rpcRes.emisor),
+    emisor,
+    secuenciales:
+      secuenciales.length > 0 ? secuenciales : construirSecuencialesPorDefecto(negPrincipal, emisor),
+    certificados,
+    esSuperadmin: Boolean(rpcRes.es_superadmin),
+    almacenamientoVaultDisponible: true,
+    datosNegocioSugeridos: {
+      ruc: cfgRow?.cfg_identificacion || null,
+      razonSocial: cfgRow?.cfg_razon_social || null,
+      nombreComercial: cfgRow?.cfg_nombre_comercial || null,
+      direccion: detCfg.direccion || detCfg.logistica?.origenDireccion || null,
+      correo: detCfg.correo_contacto || null,
+    },
   };
 }
 
@@ -535,31 +534,15 @@ export async function guardarConfiguracionFacturacionSriAction(
     activo: d.activo,
   };
 
-  let guardadoEnRpc = false;
-  let errorRpcMsg: string | null = null;
+  const guardado = await invocarRpcSri(
+    supabase,
+    "com_fn_guardar_configuracion_facturacion_sri",
+    { p_negocio: negPrincipal, p_datos: payloadRpc },
+    "No se pudieron guardar los datos del emisor SRI.",
+  );
+  if (!guardado.ok) return guardado;
 
-  try {
-    const { data: rpcRes, error: rpcErr } = await supabase
-      .schema("comun_comercio")
-      .rpc("com_fn_guardar_configuracion_facturacion_sri", {
-        p_negocio: negPrincipal,
-        p_datos: payloadRpc,
-      });
-
-    if (!rpcErr && rpcRes?.ok) {
-      guardadoEnRpc = true;
-    } else if (rpcErr && rpcErr.code !== "PGRST202") {
-      errorRpcMsg = rpcErr.message;
-    } else if (rpcRes?.error) {
-      errorRpcMsg = String(rpcRes.error);
-    }
-  } catch (e: any) {
-    errorRpcMsg = e?.message || null;
-  }
-
-  // Sincronizar también en comun_configuracion.cfg_negocio (garantiza disponibilidad inmediata en RIDE público y respaldo híbrido)
-  let guardadoEnCfg = false;
-  let errorCfgMsg: string | null = null;
+  // Copia en cfg_negocio para el RIDE público. Si falla no invalida el guardado: la fuente es fac_emisor.
   try {
     const { data: cfgActual } = await (db || supabase)
       .schema("comun_configuracion")
@@ -577,7 +560,7 @@ export async function guardarConfiguracionFacturacionSriAction(
       emi_actualizado_en: new Date().toISOString(),
     });
 
-    const { error: errUpd } = await (db || supabase)
+    await (db || supabase)
       .schema("comun_configuracion")
       .from("cfg_negocio")
       .update({
@@ -595,23 +578,8 @@ export async function guardarConfiguracionFacturacionSriAction(
       })
       .eq("cfg_negocio", negPrincipal);
 
-    if (!errUpd) {
-      guardadoEnCfg = true;
-    } else {
-      errorCfgMsg = errUpd.message;
-    }
-  } catch (e: any) {
-    errorCfgMsg = e?.message || null;
-  }
-
-  if (!guardadoEnRpc && !guardadoEnCfg) {
-    return {
-      ok: false,
-      error:
-        errorRpcMsg ||
-        errorCfgMsg ||
-        "No tienes permisos para modificar los parámetros de facturación de este negocio.",
-    };
+  } catch {
+    // La copia se rehace en el siguiente guardado
   }
 
   try {
@@ -646,29 +614,20 @@ export async function fijarSecuencialFacturacionSriAction(datos: {
   const admin: any = crearClienteAdmin();
   const db: any = admin || supabase;
 
-  let guardadoRpc = false;
-  let errorRpc: string | null = null;
-  try {
-    const { data: rpcRes, error: errRpc } = await supabase
-      .schema("comun_comercio")
-      .rpc("com_fn_fijar_secuencial_sri", {
-        p_negocio: negPrincipal,
-        p_ambiente: datos.ambiente,
-        p_tipo_comprobante: datos.tipoComprobante,
-        p_ultimo_numero: ultimo,
-      });
-    if (!errRpc && rpcRes?.ok) {
-      guardadoRpc = true;
-    } else if (errRpc && errRpc.code !== "PGRST202") {
-      errorRpc = errRpc.message;
-    } else if (rpcRes?.error) {
-      errorRpc = String(rpcRes.error);
-    }
-  } catch (e: any) {
-    errorRpc = e?.message || null;
-  }
+  const guardado = await invocarRpcSri(
+    supabase,
+    "com_fn_fijar_secuencial_sri",
+    {
+      p_negocio: negPrincipal,
+      p_ambiente: datos.ambiente,
+      p_tipo_comprobante: datos.tipoComprobante,
+      p_ultimo_numero: ultimo,
+    },
+    "No se pudo actualizar el secuencial.",
+  );
+  if (!guardado.ok) return guardado;
 
-  let guardadoCfg = false;
+  // Copia en cfg_negocio para el RIDE público; la fuente es comun_facturacion.
   try {
     const { data: cfgActual } = await (db || supabase)
       .schema("comun_configuracion")
@@ -708,7 +667,7 @@ export async function fijarSecuencialFacturacionSriAction(datos: {
       });
     }
 
-    const { error: errUpd } = await (db || supabase)
+    await (db || supabase)
       .schema("comun_configuracion")
       .from("cfg_negocio")
       .update({
@@ -722,13 +681,8 @@ export async function fijarSecuencialFacturacionSriAction(datos: {
       })
       .eq("cfg_negocio", negPrincipal);
 
-    if (!errUpd) guardadoCfg = true;
   } catch {
     // Ignorar
-  }
-
-  if (!guardadoRpc && !guardadoCfg) {
-    return { ok: false, error: errorRpc || "No se pudo actualizar el secuencial." };
   }
 
   try {
@@ -751,31 +705,15 @@ export async function cambiarAmbienteFacturacionSriAction(
   const admin: any = crearClienteAdmin();
   const db: any = admin || supabase;
 
-  let guardadoRpc = false;
-  let errorRpc: string | null = null;
-  try {
-    const { data: rpcRes, error: errRpc } = await supabase
-      .schema("comun_comercio")
-      .rpc("com_fn_cambiar_ambiente_sri", {
-        p_negocio: negPrincipal,
-        p_ambiente: ambiente,
-      });
-    if (!errRpc && rpcRes?.ok) {
-      guardadoRpc = true;
-    } else if (errRpc && errRpc.code !== "PGRST202") {
-      errorRpc = errRpc.message;
-    } else if (rpcRes?.error) {
-      errorRpc = String(rpcRes.error);
-    }
-  } catch (e: any) {
-    errorRpc = e?.message || null;
-  }
+  const guardado = await invocarRpcSri(
+    supabase,
+    "com_fn_cambiar_ambiente_sri",
+    { p_negocio: negPrincipal, p_ambiente: ambiente },
+    "No se pudo cambiar el ambiente de facturación.",
+  );
+  if (!guardado.ok) return guardado;
 
-  if (errorRpc) {
-    return { ok: false, error: errorRpc };
-  }
-
-  let guardadoCfg = false;
+  // Copia en cfg_negocio para el RIDE público; la fuente es comun_facturacion.
   try {
     const { data: cfgActual } = await (db || supabase)
       .schema("comun_configuracion")
@@ -787,14 +725,7 @@ export async function cambiarAmbienteFacturacionSriAction(
     const detPrev = (cfgActual?.cfg_detalle_configuracion as Record<string, any>) || {};
     const sriPrev = detPrev.facturacion_sri || {};
     const emisorActual = mapearEmisorDesdeFila(negPrincipal, sriPrev.emisor);
-    if (ambiente === 2 && !emisorActual.produccionHabilitada && !guardadoRpc) {
-      return {
-        ok: false,
-        error: "Primero debes habilitar el pase a Producción SRI con rol SuperAdmin.",
-      };
-    }
-
-    const { error: errUpd } = await (db || supabase)
+    await (db || supabase)
       .schema("comun_configuracion")
       .from("cfg_negocio")
       .update({
@@ -807,12 +738,7 @@ export async function cambiarAmbienteFacturacionSriAction(
         },
       })
       .eq("cfg_negocio", negPrincipal);
-    if (!errUpd) guardadoCfg = true;
   } catch {}
-
-  if (!guardadoRpc && !guardadoCfg) {
-    return { ok: false, error: "No se pudo cambiar el ambiente de facturación." };
-  }
 
   try {
     revalidatePath("/panel/facturacion-sri");
@@ -835,31 +761,15 @@ export async function habilitarProduccionFacturacionSriAction(
   const admin: any = crearClienteAdmin();
   const db: any = admin || supabase;
 
-  let guardadoRpc = false;
-  let errorRpc: string | null = null;
-  try {
-    const { data: rpcRes, error: errRpc } = await supabase
-      .schema("comun_comercio")
-      .rpc("com_fn_habilitar_produccion_sri", {
-        p_negocio: negPrincipal,
-        p_habilitar: habilitar,
-      });
-    if (!errRpc && rpcRes?.ok) {
-      guardadoRpc = true;
-    } else if (errRpc && errRpc.code !== "PGRST202") {
-      errorRpc = errRpc.message;
-    } else if (rpcRes?.error) {
-      errorRpc = String(rpcRes.error);
-    }
-  } catch (e: any) {
-    errorRpc = e?.message || null;
-  }
+  const guardado = await invocarRpcSri(
+    supabase,
+    "com_fn_habilitar_produccion_sri",
+    { p_negocio: negPrincipal, p_habilitar: habilitar },
+    "No se pudo actualizar la autorización de Producción.",
+  );
+  if (!guardado.ok) return guardado;
 
-  if (errorRpc) {
-    return { ok: false, error: errorRpc };
-  }
-
-  let guardadoCfg = false;
+  // Copia en cfg_negocio para el RIDE público; la fuente es comun_facturacion.
   try {
     const { data: cfgActual } = await (db || supabase)
       .schema("comun_configuracion")
@@ -871,7 +781,7 @@ export async function habilitarProduccionFacturacionSriAction(
     const detPrev = (cfgActual?.cfg_detalle_configuracion as Record<string, any>) || {};
     const sriPrev = detPrev.facturacion_sri || {};
     const emisorActual = mapearEmisorDesdeFila(negPrincipal, sriPrev.emisor);
-    const { error: errUpd } = await (db || supabase)
+    await (db || supabase)
       .schema("comun_configuracion")
       .from("cfg_negocio")
       .update({
@@ -888,12 +798,7 @@ export async function habilitarProduccionFacturacionSriAction(
         },
       })
       .eq("cfg_negocio", negPrincipal);
-    if (!errUpd) guardadoCfg = true;
   } catch {}
-
-  if (!guardadoRpc && !guardadoCfg) {
-    return { ok: false, error: "No se pudo actualizar la autorización de Producción." };
-  }
 
   try {
     revalidatePath("/panel/facturacion-sri");
@@ -936,6 +841,12 @@ export async function subirCertificadoFirmaSriAction(
 
   // Verificar coherencia RUC / Cédula contra el RUC configurado del negocio si el certificado declara identificación
   const estadoActual = await obtenerConfiguracionFacturacionSriAction(negPrincipal);
+  if (!estadoActual.ok) {
+    return { ok: false, error: estadoActual.error };
+  }
+  if (!estadoActual.emisorRegistrado) {
+    return { ok: false, error: "Guarda primero los datos del emisor (RUC y razón social) y después sube la firma." };
+  }
   const rucEmisor = estadoActual.emisor.ruc;
   if (meta.identificacionesCandidatas.length > 0 && rucEmisor) {
     const cedulaBaseRuc = rucEmisor.slice(0, 10);
@@ -953,10 +864,11 @@ export async function subirCertificadoFirmaSriAction(
   const p12Base64 = buffer.toString("base64");
   const supabase: any = await crearClienteServidor();
 
-  // Almacenar en Supabase Vault vía RPC SECURITY DEFINER en comun_comercio
-  const { data: rpcRes, error: rpcErr } = await supabase
-    .schema("comun_comercio")
-    .rpc("com_fn_registrar_certificado_sri", {
+  // La RPC comprueba rol y MFA (aal2), guarda en Vault y asigna el certificado al emisor
+  const registro = await invocarRpcSri(
+    supabase,
+    "com_fn_registrar_certificado_sri",
+    {
       p_negocio: negPrincipal,
       p_p12_base64: p12Base64,
       p_clave_p12: claveP12,
@@ -970,27 +882,10 @@ export async function subirCertificadoFirmaSriAction(
         valido_hasta: meta.validoHasta,
         huella_sha1: meta.huellaSha1,
       },
-    });
-
-  if (rpcErr) {
-    if (rpcErr.code === "PGRST202") {
-      return {
-        ok: false,
-        error:
-          "El certificado (.p12) fue validado correctamente (" +
-          meta.titular +
-          "), pero falta ejecutar la migración SQL de Vault (20261115000005) en Supabase para custodiar la clave privada cifrada.",
-      };
-    }
-    return { ok: false, error: rpcErr.message };
-  }
-
-  if (!rpcRes?.ok) {
-    return {
-      ok: false,
-      error: String(rpcRes?.error || "No se pudo custodiar el certificado en Supabase Vault."),
-    };
-  }
+    },
+    "No se pudo custodiar el certificado en Supabase Vault.",
+  );
+  if (!registro.ok) return registro;
 
   try {
     revalidatePath("/panel/facturacion-sri");
@@ -999,7 +894,7 @@ export async function subirCertificadoFirmaSriAction(
   return {
     ok: true,
     certificado: {
-      id: String(rpcRes.certificado_id),
+      id: String(registro.datos.certificado_id),
       negocio: negPrincipal,
       titular: meta.titular,
       identificacionCertificado: meta.identificacion,
