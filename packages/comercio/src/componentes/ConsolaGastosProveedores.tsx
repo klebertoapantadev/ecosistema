@@ -216,6 +216,12 @@ export function ConsolaGastosProveedores({
   const [guardandoGasto, setGuardandoGasto] = useState(false);
   const [gastoPorEliminar, setGastoPorEliminar] = useState<GastoRegistro | null>(null);
   const [eliminandoGasto, setEliminandoGasto] = useState(false);
+  const [confirmacionDuplicadoPendiente, setConfirmacionDuplicadoPendiente] = useState<{
+    fechaGasto: string;
+    montoTotal: number;
+    detalle: string;
+    numeroComprobante?: string | null;
+  } | null>(null);
 
   // Modal de Proveedor
   const [modalProvAbierto, setModalProvAbierto] = useState(false);
@@ -973,6 +979,20 @@ export function ConsolaGastosProveedores({
 
   async function manejarGuardarGasto(e: React.FormEvent) {
     e.preventDefault();
+    await ejecutarGuardadoGasto(false);
+  }
+
+  async function ejecutarGuardadoGasto(confirmarDuplicado: boolean) {
+    if (modoModalGasto === "crear" && !confirmarDuplicado && duplicadoDetectado) {
+      setConfirmacionDuplicadoPendiente({
+        fechaGasto: duplicadoDetectado.fechaGasto,
+        montoTotal: duplicadoDetectado.montoTotal,
+        detalle: duplicadoDetectado.proveedorNombre || duplicadoDetectado.descripcion,
+        numeroComprobante: duplicadoDetectado.numeroComprobante,
+      });
+      return;
+    }
+
     setGuardandoGasto(true);
     setMensajeEstado(null);
     try {
@@ -1003,15 +1023,28 @@ export function ConsolaGastosProveedores({
           proveedorCuenta: fProvCuenta || null,
           origenRegistro: fOrigenRegistro,
           notas: fNotas || null,
+          confirmarDuplicado,
         });
+        if (res.requiereConfirmacionDuplicado && res.duplicadoExistente) {
+          setConfirmacionDuplicadoPendiente({
+            fechaGasto: res.duplicadoExistente.fechaGasto,
+            montoTotal: res.duplicadoExistente.montoTotal,
+            detalle: res.duplicadoExistente.descripcion,
+            numeroComprobante: res.duplicadoExistente.numeroComprobante,
+          });
+          return;
+        }
         if (!res.ok) {
           setMensajeEstado({ tipo: "error", texto: res.error || "No se pudo guardar el gasto." });
           return;
         }
+        setConfirmacionDuplicadoPendiente(null);
         setMensajeEstado({
           tipo: "ok",
           texto: res.proveedorCreado
             ? `Gasto guardado y proveedor "${res.proveedorCreado.nombre}" creado automáticamente.`
+            : confirmarDuplicado
+            ? "Gasto duplicado registrado por confirmación del usuario."
             : "Gasto registrado correctamente.",
         });
       } else if (gastoEditandoId) {
@@ -2824,6 +2857,98 @@ export function ConsolaGastosProveedores({
                 )}
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL CONFIRMACIÓN DUPLICADO */}
+      {confirmacionDuplicadoPendiente && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(0,0,0,0.58)",
+            zIndex: 1250,
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: COLORES.tarjeta,
+              borderRadius: "14px",
+              width: "100%",
+              maxWidth: "460px",
+              padding: "20px",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.3)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+            }}
+          >
+            <h3 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, color: COLORES.alerta }}>
+              Posible Gasto Duplicado
+            </h3>
+            <div style={{ fontSize: "0.86rem", color: COLORES.texto, lineHeight: 1.45 }}>
+              Ya existe un registro similar en el sistema:
+              <div
+                style={{
+                  marginTop: "8px",
+                  padding: "10px",
+                  borderRadius: "8px",
+                  backgroundColor: COLORES.alertaSuave,
+                  border: `1px solid ${COLORES.alerta}`,
+                }}
+              >
+                <strong>{confirmacionDuplicadoPendiente.fechaGasto}</strong> ·{" "}
+                <strong>{formatearUsd(confirmacionDuplicadoPendiente.montoTotal)}</strong>
+                <div>{confirmacionDuplicadoPendiente.detalle}</div>
+                {confirmacionDuplicadoPendiente.numeroComprobante && (
+                  <div>Comprobante: #{confirmacionDuplicadoPendiente.numeroComprobante}</div>
+                )}
+              </div>
+              <div style={{ marginTop: "8px" }}>
+                ¿Estás seguro de que deseas crear un registro duplicado?
+              </div>
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "6px" }}>
+              <button
+                type="button"
+                disabled={guardandoGasto}
+                onClick={() => setConfirmacionDuplicadoPendiente(null)}
+                style={{
+                  padding: "8px 14px",
+                  borderRadius: "8px",
+                  border: `1px solid ${COLORES.borde}`,
+                  backgroundColor: COLORES.tarjeta,
+                  color: COLORES.texto,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Cancelar / Revisar
+              </button>
+              <button
+                type="button"
+                disabled={guardandoGasto}
+                onClick={() => ejecutarGuardadoGasto(true)}
+                style={{
+                  padding: "8px 14px",
+                  borderRadius: "8px",
+                  border: "none",
+                  backgroundColor: COLORES.alerta,
+                  color: "#FFFFFF",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                {guardandoGasto ? "Guardando..." : "Sí, crear duplicado"}
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -372,7 +372,21 @@ export async function registrarGastoAction(params: {
   proveedorCuenta?: string | null;
   origenRegistro?: "MANUAL" | "IA_RECIBO";
   notas?: string | null;
-}): Promise<{ ok: boolean; gasto?: GastoRegistro; proveedorCreado?: ProveedorGasto | null; error?: string }> {
+  confirmarDuplicado?: boolean;
+}): Promise<{
+  ok: boolean;
+  gasto?: GastoRegistro;
+  proveedorCreado?: ProveedorGasto | null;
+  requiereConfirmacionDuplicado?: boolean;
+  duplicadoExistente?: {
+    id: string;
+    fechaGasto: string;
+    montoTotal: number;
+    descripcion: string;
+    numeroComprobante: string | null;
+  };
+  error?: string;
+}> {
   const neg = normalizarNegocioGasto(params.negocio);
   const auth = await verificarAccesoStaffGastos(neg);
   if (!auth.ok) return { ok: false, error: auth.error };
@@ -382,6 +396,8 @@ export async function registrarGastoAction(params: {
   const comision = Number(params.comisionBancaria || 0);
   const iva = Number(params.ivaComision || 0);
   const total = Number((monto + comision + iva).toFixed(2));
+  const fechaReal = params.fechaGasto || obtenerFechaHoyEcuadorYmdGasto();
+  const compLimpio = String(params.numeroComprobante || "").trim();
 
   if (!descripcion) {
     return { ok: false, error: "Ingresa una descripción para el gasto." };
@@ -391,6 +407,55 @@ export async function registrarGastoAction(params: {
   }
 
   try {
+    const admin = await obtenerAdminDb();
+
+    // Control de duplicados en servidor (alerta y exige confirmación explícita)
+    if (!params.confirmarDuplicado) {
+      let dup: any = null;
+      if (compLimpio.length >= 3) {
+        const { data: porComp } = await admin
+          .schema("comun_comercio")
+          .from("com_gasto")
+          .select("gas_id, gas_fecha_gasto, gas_monto_total, gas_descripcion, gas_numero_comprobante")
+          .eq("gas_negocio", neg)
+          .is("gas_eliminado_en", null)
+          .neq("gas_estado", "ANULADO")
+          .ilike("gas_numero_comprobante", compLimpio)
+          .limit(1)
+          .maybeSingle();
+        if (porComp) dup = porComp;
+      }
+      if (!dup && params.proveedorId) {
+        const { data: porFechaMonto } = await admin
+          .schema("comun_comercio")
+          .from("com_gasto")
+          .select("gas_id, gas_fecha_gasto, gas_monto_total, gas_descripcion, gas_numero_comprobante")
+          .eq("gas_negocio", neg)
+          .eq("gas_fecha_gasto", fechaReal)
+          .eq("gas_monto_total", total)
+          .eq("gas_proveedor_id", params.proveedorId)
+          .is("gas_eliminado_en", null)
+          .neq("gas_estado", "ANULADO")
+          .limit(1)
+          .maybeSingle();
+        if (porFechaMonto) dup = porFechaMonto;
+      }
+      if (dup) {
+        return {
+          ok: false,
+          requiereConfirmacionDuplicado: true,
+          duplicadoExistente: {
+            id: dup.gas_id,
+            fechaGasto: dup.gas_fecha_gasto,
+            montoTotal: Number(dup.gas_monto_total || 0),
+            descripcion: dup.gas_descripcion || "",
+            numeroComprobante: dup.gas_numero_comprobante || null,
+          },
+          error: "Ya existe un comprobante similar registrado.",
+        };
+      }
+    }
+
     let comprobanteUrl = params.comprobanteUrl || null;
     if (params.comprobanteDataUrl && params.comprobanteDataUrl.startsWith("data:image/")) {
       const up = await subirComprobanteGastoStorage(neg, params.comprobanteDataUrl);
@@ -409,7 +474,6 @@ export async function registrarGastoAction(params: {
       categoriaDefecto: params.categoria,
     });
 
-    const admin = await obtenerAdminDb();
     const { data, error } = await admin
       .schema("comun_comercio")
       .from("com_gasto")
