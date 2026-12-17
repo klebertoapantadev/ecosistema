@@ -140,12 +140,15 @@ function CeldaPerfilesInteractiva({
 }) {
   const [asignados, setAsignados] = useState<string[]>(usuario.perfiles);
   const [ocupado, setOcupado] = useState<string | null>(null);
-  const [mensaje, setMensaje] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ tipo: "exito" | "error" | "info"; texto: string } | null>(null);
 
-  // Sincronizar perfiles si el padre actualiza datos
+  const perfilesSerializados = usuario.perfiles.join(",");
+
+  // Sincronizar perfiles si el padre actualiza datos (sin pisar una mutación optimista en curso)
   useEffect(() => {
+    if (ocupado !== null) return;
     setAsignados(usuario.perfiles);
-  }, [usuario.perfiles]);
+  }, [perfilesSerializados, ocupado, usuario.perfiles]);
 
   async function alternar(clave: string, marcado: boolean) {
     const estadoPrevio = [...asignados];
@@ -157,7 +160,7 @@ function CeldaPerfilesInteractiva({
     setAsignados(nuevosPerfiles);
     onActualizarPerfiles?.(usuario.usu_id, nuevosPerfiles);
     setOcupado(clave);
-    setMensaje(null);
+    setFeedback(null);
 
     try {
       const resultado = marcado
@@ -168,16 +171,21 @@ function CeldaPerfilesInteractiva({
         // Rollback al estado previo si falla la acción
         setAsignados(estadoPrevio);
         onActualizarPerfiles?.(usuario.usu_id, estadoPrevio);
-        setMensaje(resultado.error ?? "Error al procesar la solicitud");
+        setFeedback({ tipo: "error", texto: resultado.error ?? "Error al procesar la solicitud" });
       } else if (resultado.pendienteAceptacion) {
         setAsignados(estadoPrevio);
         onActualizarPerfiles?.(usuario.usu_id, estadoPrevio);
-        setMensaje(resultado.mensaje ?? "Solicitud enviada al usuario para que confirme su aceptación del nuevo rol.");
+        setFeedback({
+          tipo: "info",
+          texto: resultado.mensaje ?? "Solicitud enviada al usuario para que confirme su aceptación del nuevo rol.",
+        });
+      } else if (resultado.mensaje) {
+        setFeedback({ tipo: "exito", texto: resultado.mensaje });
       }
     } catch (err: any) {
       setAsignados(estadoPrevio);
       onActualizarPerfiles?.(usuario.usu_id, estadoPrevio);
-      setMensaje(err?.message || "Error al procesar la solicitud");
+      setFeedback({ tipo: "error", texto: err?.message || "Error al procesar la solicitud" });
     } finally {
       setOcupado(null);
     }
@@ -238,7 +246,24 @@ function CeldaPerfilesInteractiva({
           );
         })}
       </div>
-      {mensaje && <p className="error-auth mensaje-fila" style={{ color: "var(--ct-dc2626, #DC2626)", fontSize: "0.75rem", margin: "4px 0 0 0" }}>{mensaje}</p>}
+      {feedback && (
+        <p
+          className="mensaje-fila"
+          style={{
+            color:
+              feedback.tipo === "exito"
+                ? "var(--ct-047857, #047857)"
+                : feedback.tipo === "info"
+                  ? "var(--ct-1d4ed8, #1D4ED8)"
+                  : "var(--ct-dc2626, #DC2626)",
+            fontSize: "0.75rem",
+            fontWeight: 600,
+            margin: "4px 0 0 0",
+          }}
+        >
+          {feedback.texto}
+        </p>
+      )}
     </div>
   );
 }

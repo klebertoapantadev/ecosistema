@@ -19,11 +19,29 @@ export default async function PaginaConfiguracion() {
   const modoCookie = cookieStore.get("tranqi_modo_rol")?.value
     || cookieStore.get("tranqi_rol_favorito")?.value;
 
+  const perfilesUpper = perfiles.map((p) => p.toUpperCase().trim());
   const esSuperadmin = Boolean(perfil?.usu_superadmin_plataforma);
-  const puedeConmutar = esSuperadmin;
-  const modo = puedeConmutar && modoCookie ? modoCookie : (perfiles.includes("ADMINISTRADOR") ? "admin" : "cliente");
+  const modoCookieNorm = modoCookie?.toLowerCase().trim() || "";
+  const modoCookieValidoParaUsuario = Boolean(
+    modoCookieNorm &&
+      (esSuperadmin ||
+        ((modoCookieNorm === "admin" || modoCookieNorm === "administrador") && perfilesUpper.includes("ADMINISTRADOR")) ||
+        (modoCookieNorm === "operador" && perfilesUpper.includes("OPERADOR")) ||
+        ((modoCookieNorm === "abogado" || modoCookieNorm === "socio") && perfilesUpper.includes("ABOGADO")) ||
+        modoCookieNorm === "cliente")
+  );
+  const modo = modoCookieValidoParaUsuario
+    ? modoCookieNorm
+    : perfilesUpper.includes("ADMINISTRADOR")
+      ? "admin"
+      : perfilesUpper.includes("OPERADOR")
+        ? "operador"
+        : perfilesUpper.includes("ABOGADO")
+          ? "abogado"
+          : "cliente";
 
-  const esAdmin = modo === "admin" || esSuperadmin;
+  const esAdmin = modo === "admin" || modo === "administrador" || esSuperadmin;
+  const esOperador = modo === "operador" || (!esAdmin && perfilesUpper.includes("OPERADOR"));
 
   const configuracion = (esAdmin || esSuperadmin) ? await obtenerConfiguracionNegocio(NEGOCIO) : null;
   const smtp = (esAdmin || esSuperadmin) ? await obtenerSmtpNegocio(NEGOCIO) : null;
@@ -34,6 +52,7 @@ export default async function PaginaConfiguracion() {
       <PanelConfiguracionModular
         esAdmin={esAdmin}
         esSuperadmin={esSuperadmin}
+        esOperador={esOperador}
         configuracion={configuracion}
         smtp={smtp}
         aria={aria}

@@ -75,7 +75,7 @@ export const MATRIZ_FUNCIONAL_ROLES: Record<string, { paneles: string[]; widgets
       panel_administrar: ["consola_chat", "directorio_contactos", "chat_equipo", "admin_exequiales", "pedidos_tienda", "testimonios_clientes", "gestion_red_abogados", "gestion_informativos", "gestion_convenios_corporativos", "disponibilidad_abogados", "historial_pagos", "emision_notificaciones", "bitacora_notificaciones"],
       panel_cuenta: ["ver_como", "mi_cuenta", "datos_facturacion", "historial_pagos", "mfa_seguridad", "historial_accesos"],
       panel_herramientas: ["historial_pagos", "catalogo_productos", "disponibilidad_abogados", "firma_documentos_pdf", "billetera_documentos"],
-      panel_configuracion: ["notificaciones", "agentes_ia"]
+      panel_configuracion: ["notificaciones", "agentes_ia", "configuracion_facturacion_sri"]
     }
   },
   ADMINISTRADOR: {

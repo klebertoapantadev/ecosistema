@@ -142,6 +142,8 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
   const cookieStore = await cookies();
   const modoCookie = cookieStore.get("tranqi_modo_rol")?.value || cookieStore.get("tranqi_rol_favorito")?.value;
   const modoActivo: ModoRol = resolverModoRolSeguro(perfiles, esSuperAdmin, modoCookie);
+  const tieneMultiplesRoles =
+    new Set([...perfiles.map((p) => p.toUpperCase().trim()), "CLIENTE"]).size > 1;
 
   const clasePerfil = MAPA_CLASES_PERFIL[modoActivo.toLowerCase()] || `perfil-${modoActivo.toLowerCase()}`;
   const railPlegado = cookieStore.get(COOKIE_RAIL_PLEGADO)?.value === "1";
@@ -179,6 +181,15 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
                 title="Cambiar el rol con el que ves la plataforma"
               >
                 {`SuperAdmin (${ETIQUETAS_ROL[modoActivo.toLowerCase()] || modoActivo}) ▾`}
+              </Link>
+            ) : tieneMultiplesRoles ? (
+              <Link
+                href="/panel/cuenta?widget=ver_como"
+                className="etiqueta-rol-activo"
+                style={{ textDecoration: "none" }}
+                title="Cambiar de rol activo"
+              >
+                {`${ETIQUETAS_ROL[modoActivo.toLowerCase()] || modoActivo.toUpperCase()} ▾`}
               </Link>
             ) : modoActivo.toLowerCase() !== "cliente" ? (
               <span className="etiqueta-rol-activo">

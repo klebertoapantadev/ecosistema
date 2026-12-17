@@ -131,7 +131,7 @@ function obtenerPanelesInicialesPorRol(modoActivo: ModoRol): PanelDefNav[] {
   }
 
   if (rolKey === "OPERADOR") {
-    return PANELES_BASE_DEFAULT.filter(p => p.id !== "panel_configuracion");
+    return PANELES_BASE_DEFAULT;
   }
 
   if (rolKey === "CLIENTE") {
@@ -257,8 +257,8 @@ export function NavegacionSidebar({
           }
         }
 
-        // Pre-asignación base de parámetros de Facturación SRI para ADMINISTRADOR en panel_configuracion
-        if (rolKey === "ADMINISTRADOR") {
+        // Pre-asignación base de parámetros de Facturación SRI para ADMINISTRADOR y OPERADOR en panel_configuracion
+        if (rolKey === "ADMINISTRADOR" || rolKey === "OPERADOR") {
           const listaCfg = widgetsPorPanel["panel_configuracion"] || [];
           if (!listaCfg.includes("configuracion_facturacion_sri")) {
             widgetsPorPanel["panel_configuracion"] = [...listaCfg, "configuracion_facturacion_sri"];

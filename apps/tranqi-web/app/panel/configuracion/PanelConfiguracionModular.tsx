@@ -20,6 +20,7 @@ import { BotonVolverWidget } from "../BotonVolverWidget";
 interface Props {
   esAdmin: boolean;
   esSuperadmin?: boolean;
+  esOperador?: boolean;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   configuracion: any | null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -36,6 +37,7 @@ export interface WidgetConfigDef {
   colorIcono: string;
   categoria: string;
   soloAdmin?: boolean;
+  permitidoOperador?: boolean;
 }
 
 const TODOS_WIDGETS_CONFIG: WidgetConfigDef[] = [
@@ -55,7 +57,8 @@ const TODOS_WIDGETS_CONFIG: WidgetConfigDef[] = [
     icono: FileCheck,
     colorIcono: "var(--exito)",
     categoria: "Parámetros del Negocio",
-    soloAdmin: true
+    soloAdmin: true,
+    permitidoOperador: true
   },
   {
     id: "catalogo_productos",
@@ -157,7 +160,7 @@ const ALIAS_WIDGET: Record<string, string> = {
   mi_perfil_abogado: "notificaciones",
 };
 
-export function PanelConfiguracionModular({ esAdmin, esSuperadmin = false, configuracion, smtp, aria = null, negocio }: Props) {
+export function PanelConfiguracionModular({ esAdmin, esSuperadmin = false, esOperador = false, configuracion, smtp, aria = null, negocio }: Props) {
   const [favoritos, setFavoritos] = useState<string[]>([]);
   const { widgetActivo, abrir, cerrar } = useWidgetEnUrl(ALIAS_WIDGET);
   const [widgetEditar, setWidgetEditar] = useState<{
@@ -178,11 +181,10 @@ export function PanelConfiguracionModular({ esAdmin, esSuperadmin = false, confi
   const { getWidgetInfo, guardarWidget, obtenerIconoComponente } = useCustomWidgets();
   const esAdminOSuper = Boolean(esAdmin || esSuperadmin);
 
-  // Filtrar widgets disponibles según rol (visibles para admin o superadmin)
-  // El widget de perfiles ("perfiles") SIEMPRE debe estar disponible para SuperAdmin y Administrador
+  // Filtrar widgets disponibles según rol (visibles para admin o superadmin; facturación SRI también para operador)
   const widgetsDisponibles = TODOS_WIDGETS_CONFIG.filter(w => {
-    if (w.id === "perfiles") return esAdmin || esSuperadmin || true;
-    if (w.soloAdmin) return esAdmin || esSuperadmin;
+    if (w.id === "perfiles") return esAdmin || esSuperadmin;
+    if (w.soloAdmin) return esAdmin || esSuperadmin || Boolean(w.permitidoOperador && esOperador);
     return true;
   });
 

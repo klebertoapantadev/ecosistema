@@ -192,14 +192,52 @@ export async function asignarPerfil(usuarioId: string, perfil: string, negocio: 
     });
 
     const rolNombreLegible = obtenerNombrePerfilNegocio(perfilClaveUpper, negCanon);
+    const metaNegocioEmail: Record<
+      string,
+      { etiqueta: string; urlPortal: string; color: string; etiquetaBadge: string }
+    > = {
+      tinkay: {
+        etiqueta: "Tinkay Floristería",
+        urlPortal: "https://tinkay-web.vercel.app/panel",
+        color: "#1C261F",
+        etiquetaBadge: "TINKAY FLORISTERÍA · ACCESO AL PORTAL",
+      },
+      tranqi: {
+        etiqueta: "Tranqi",
+        urlPortal: "https://www.tranqi24.com/panel",
+        color: "#5000BA",
+        etiquetaBadge: "TRANQI · ACCESO AL PORTAL",
+      },
+      fastfix: {
+        etiqueta: "FastFix Home",
+        urlPortal: "https://fastfix-web.vercel.app/panel",
+        color: "#0F172A",
+        etiquetaBadge: "FASTFIX HOME · ACCESO AL PORTAL",
+      },
+      margaritas: {
+        etiqueta: "Margaritas Floristería",
+        urlPortal: "https://margaritas-web.vercel.app/panel",
+        color: "#7C2D12",
+        etiquetaBadge: "MARGARITAS · ACCESO AL PORTAL",
+      },
+    };
+    const metaCorreo = metaNegocioEmail[negCanon] ?? metaNegocioEmail.tranqi!;
+    const nombreTarget =
+      [usuTarget.usu_nombres, usuTarget.usu_apellidos].filter(Boolean).join(" ").trim() ||
+      usuTarget.usu_correo ||
+      "Usuario";
 
-    // En Tinkay Floristería (Ventas / Taller / Operador / Delivery / Administrador), aplicar rol vía RPC transaccional SECURITY DEFINER
-    if (esTinkay) {
+    // Todos los roles operativos/administrativos se aplican directamente vía RPC transaccional SECURITY DEFINER.
+    // Únicamente ABOGADO mantiene confirmación/contrato específico cuando corresponda.
+    const requiereAceptacionPrevia = perfilClaveUpper === "ABOGADO" && negCanon === "tranqi";
+
+    if (!requiereAceptacionPrevia) {
+      let asignadoPorRpc = false;
       const { data: rpcAsignacion, error: rpcAsigErr } = await (supabase
         .schema("comun_seguridad") as any)
         .rpc("seg_fn_asignar_perfil_negocio", {
           p_usuario_id: usuarioId,
-          p_negocio: "tinkay",
+          p_negocio: negCanon,
           p_perfil: perfilClaveUpper,
         });
 
@@ -207,13 +245,35 @@ export async function asignarPerfil(usuarioId: string, perfil: string, negocio: 
         if (!rpcAsignacion.ok) {
           return { ok: false, error: rpcAsignacion.error || "No se pudo asignar el rol en la base de datos." };
         }
+        asignadoPorRpc = true;
       } else {
+        const { error: rpcClasicoErr } = await supabase
+          .schema("comun_seguridad")
+          .rpc("seg_fn_asignar_perfil", {
+            p_usuario_id: usuarioId,
+            p_negocio: negCanon,
+            p_perfil: perfilClaveUpper,
+          });
+        if (!rpcClasicoErr) {
+          asignadoPorRpc = true;
+        }
+      }
+
+      if (!asignadoPorRpc) {
+        const mapaVariantesNegocio: Record<string, string[]> = {
+          tranqi: ["tranqi", "TRANQI", "tranq", "TRANQ", "legal", "LEGAL"],
+          tinkay: ["tinkay", "TINKAY", "tnk", "TNK"],
+          fastfix: ["fastfix", "FASTFIX", "ffh", "FFH"],
+          margaritas: ["margaritas", "MARGARITAS", "mrg", "MRG"],
+        };
+        const variantes = mapaVariantesNegocio[negCanon] || [negCanon, negocioUpper];
+
         const { data: memsExistentes } = await adminClient
           .schema("comun_seguridad")
           .from("seg_membresia")
           .select("mem_id, mem_negocio, mem_rol")
           .eq("mem_usuario_id", usuarioId)
-          .in("mem_negocio", ["tinkay", "TINKAY", "tnk", "TNK"]);
+          .in("mem_negocio", variantes);
 
         let memId = memsExistentes?.[0]?.mem_id;
         if (!memId) {
@@ -222,7 +282,7 @@ export async function asignarPerfil(usuarioId: string, perfil: string, negocio: 
             .from("seg_membresia")
             .insert({
               mem_usuario_id: usuarioId,
-              mem_negocio: "tinkay",
+              mem_negocio: negCanon,
               mem_rol: perfilClaveUpper,
               mem_estado: "ACTIVO",
             })
@@ -236,87 +296,165 @@ export async function asignarPerfil(usuarioId: string, perfil: string, negocio: 
           }
           memId = nuevaMem.mem_id;
         } else {
-          const { data: updMem, error: errUpdMem } = await adminClient
+          // Garantizar que los perfiles actuales queden respaldados antes de agregar el nuevo
+          const { data: perCliente } = await adminClient
             .schema("comun_seguridad")
-            .from("seg_membresia")
-            .update({
-              mem_rol: perfilClaveUpper,
-              mem_estado: "ACTIVO",
-              mem_actualizado_en: ahoraIso,
-            })
-            .eq("mem_id", memId)
-            .select("mem_id");
-          if (errUpdMem || !updMem || updMem.length === 0) {
-            return {
-              ok: false,
-              error: errUpdMem?.message || "Permiso RLS insuficiente para actualizar el rol. Ejecuta la migración SQL pendiente en Supabase.",
-            };
+            .from("seg_perfil")
+            .select("per_id")
+            .eq("per_clave", "CLIENTE")
+            .maybeSingle();
+
+          if (perCliente?.per_id) {
+            await adminClient
+              .schema("comun_seguridad")
+              .from("seg_membresia_perfil")
+              .upsert(
+                { mpe_membresia_id: memId, mpe_perfil_id: perCliente.per_id },
+                { onConflict: "mpe_membresia_id,mpe_perfil_id" }
+              );
           }
         }
 
         if (memId && dbPerfil.per_id) {
-          await adminClient
+          const { error: errUpsertPerfil } = await adminClient
             .schema("comun_seguridad")
             .from("seg_membresia_perfil")
             .upsert(
               {
                 mpe_membresia_id: memId,
                 mpe_perfil_id: dbPerfil.per_id,
+                mpe_asignado_por: authUser?.id || null,
               },
               { onConflict: "mpe_membresia_id,mpe_perfil_id" }
             );
-        }
 
-        const detTinkay = (usuTarget.usu_detalle_usuario || {}) as Record<string, any>;
+          if (errUpsertPerfil) {
+            return {
+              ok: false,
+              error: errUpsertPerfil.message || "Permiso RLS insuficiente para asignar el perfil.",
+            };
+          }
+
+          // Conservar el perfil de mayor jerarquía en mem_rol
+          const { data: mpList } = await adminClient
+            .schema("comun_seguridad")
+            .from("seg_membresia_perfil")
+            .select("seg_perfil(per_clave, per_nivel)")
+            .eq("mpe_membresia_id", memId);
+
+          const rolMayorNivel =
+            ((mpList || []) as any[])
+              .map((x) => x.seg_perfil)
+              .filter(Boolean)
+              .sort((a, b) => (b.per_nivel || 0) - (a.per_nivel || 0))[0]?.per_clave || perfilClaveUpper;
+
+          const { error: errUpdMem } = await adminClient
+            .schema("comun_seguridad")
+            .from("seg_membresia")
+            .update({
+              mem_rol: rolMayorNivel,
+              mem_estado: "ACTIVO",
+              mem_actualizado_en: ahoraIso,
+            })
+            .eq("mem_id", memId);
+
+          if (errUpdMem) {
+            return {
+              ok: false,
+              error: errUpdMem.message || "No se pudo actualizar el estado de la membresía.",
+            };
+          }
+        }
+      }
+
+      // Registrar asignación directa en historial de seg_usuario (best-effort)
+      try {
+        const detActual = (usuTarget.usu_detalle_usuario || {}) as Record<string, any>;
+        const historialPrevio = Array.isArray(detActual.historial_cambios_rol)
+          ? [...detActual.historial_cambios_rol]
+          : [];
+        historialPrevio.unshift({
+          id: `hist-asig-${Date.now()}`,
+          fecha: ahoraIso,
+          accion: "ASIGNACION_ROL",
+          rol: perfilClaveUpper,
+          negocio: negCanon,
+          estadoResultante: "activo",
+          ejecutadoPorNombre: nombreOperador,
+          ejecutadoPorCorreo: correoOperador,
+          detalle: `Rol ${rolNombreLegible} (${perfilClaveUpper}) asignado directamente en ${metaCorreo.etiqueta} por ${nombreOperador}.`,
+        });
+
         await adminClient
           .schema("comun_seguridad")
           .from("seg_usuario")
           .update({
             usu_detalle_usuario: {
-              ...detTinkay,
-              roles_explicitos_tinkay: true,
+              ...detActual,
+              ...(negCanon === "tinkay" ? { roles_explicitos_tinkay: true } : {}),
+              historial_cambios_rol: historialPrevio.slice(0, 60),
             },
             usu_actualizado_en: ahoraIso,
           })
           .eq("usu_id", usuarioId);
+      } catch {
+        // No bloquear si el historial falla
       }
 
-      // Notificar por correo electrónico de Tinkay
+      const asuntoDirecto = `Rol habilitado en ${metaCorreo.etiqueta}: ${rolNombreLegible}`;
+      const htmlDirecto = `
+        <div style="font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 580px; margin: 0 auto; background: #ffffff; border: 1px solid #E5DFD5; border-radius: 16px; overflow: hidden; color: #1C261F;">
+          <div style="background: ${metaCorreo.color}; padding: 24px 28px; color: #ffffff;">
+            <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.1em; opacity: 0.85; margin-bottom: 6px;">
+              ${metaCorreo.etiquetaBadge}
+            </div>
+            <h1 style="margin: 0; font-size: 20px; font-weight: 700;">
+              Nuevo rol habilitado: ${rolNombreLegible}
+            </h1>
+          </div>
+          <div style="padding: 24px 28px;">
+            <p style="font-size: 15px; line-height: 1.6; margin-top: 0;">
+              Hola <strong>${nombreTarget}</strong>,
+            </p>
+            <p style="font-size: 14px; line-height: 1.6; color: #374151;">
+              El administrador de <strong>${metaCorreo.etiqueta}</strong> (${nombreOperador}) ha habilitado el rol <strong>${rolNombreLegible} (${perfilClaveUpper})</strong> en tu cuenta (${fechaLegibleEC}).
+            </p>
+            <div style="text-align: center; margin: 24px 0;">
+              <a href="${metaCorreo.urlPortal}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background: ${metaCorreo.color}; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 14px; padding: 12px 24px; border-radius: 10px;">
+                Ingresar al Portal ${metaCorreo.etiqueta} →
+              </a>
+            </div>
+          </div>
+        </div>
+      `;
+
+      // Notificación in-app + correo informativo (best-effort)
+      try {
+        await adminClient
+          .schema("comun_notificacion")
+          .from("not_registro")
+          .insert({
+            not_usuario_id: usuarioId,
+            not_negocio: negCanon.toUpperCase(),
+            not_canal: "IN_APP",
+            not_titulo: asuntoDirecto,
+            not_contenido_html: htmlDirecto,
+            not_url_accion: "/panel",
+            not_detalles: { rol: perfilClaveUpper, negocio: negCanon, tipo: "asignacion_directa" },
+            not_creado_en: ahoraIso,
+          });
+      } catch {
+        // Continuar
+      }
+
       if (usuTarget.usu_correo && usuTarget.usu_correo.includes("@")) {
         try {
           const { enviarCorreo } = await import("@eco/notificaciones/enviar-correo");
-          const nombreTargetTinkay =
-            [usuTarget.usu_nombres, usuTarget.usu_apellidos].filter(Boolean).join(" ").trim() ||
-            usuTarget.usu_correo;
           await enviarCorreo({
-            negocio: "tinkay",
+            negocio: negCanon,
             para: usuTarget.usu_correo,
-            asunto: `🌸 Rol asignado en Tinkay Floristería: ${rolNombreLegible}`,
-            html: `
-              <div style="font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 580px; margin: 0 auto; background: #ffffff; border: 1px solid #E5DFD5; border-radius: 16px; overflow: hidden; color: #1C261F;">
-                <div style="background: #1C261F; padding: 24px 28px; color: #F5F2EB;">
-                  <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.1em; color: #C27D5F; margin-bottom: 6px;">
-                    TINKAY FLORISTERÍA · ACCESO AL PORTAL
-                  </div>
-                  <h1 style="margin: 0; font-size: 20px; font-weight: 700;">
-                    Nuevo rol habilitado: ${rolNombreLegible}
-                  </h1>
-                </div>
-                <div style="padding: 24px 28px;">
-                  <p style="font-size: 15px; line-height: 1.6; margin-top: 0;">
-                    Hola <strong>${nombreTargetTinkay}</strong>,
-                  </p>
-                  <p style="font-size: 14px; line-height: 1.6; color: #4A544C;">
-                    El administrador de <strong>Tinkay Floristería</strong> (${nombreOperador}) ha habilitado el rol <strong>${rolNombreLegible} (${perfilClaveUpper})</strong> en tu cuenta.
-                  </p>
-                  <div style="text-align: center; margin: 24px 0;">
-                    <a href="https://tinkay-web.vercel.app/panel" target="_blank" rel="noopener noreferrer" style="display: inline-block; background: #2D3D30; color: #F5F2EB; text-decoration: none; font-weight: 700; font-size: 14px; padding: 12px 24px; border-radius: 10px;">
-                      Ingresar al Portal Tinkay →
-                    </a>
-                  </div>
-                </div>
-              </div>
-            `,
+            asunto: asuntoDirecto,
+            html: htmlDirecto,
           });
         } catch {
           // Continuar
@@ -324,13 +462,15 @@ export async function asignarPerfil(usuarioId: string, perfil: string, negocio: 
       }
 
       revalidatePath("/panel/usuarios");
+      revalidatePath("/panel/administrar");
       revalidatePath("/panel");
       return {
         ok: true,
         data: undefined,
-        mensaje: `Rol ${rolNombreLegible} asignado a ${usuTarget.usu_correo} y notificado por correo.`,
+        mensaje: `Rol ${rolNombreLegible} asignado a ${usuTarget.usu_correo}.`,
       };
     }
+
     const propId = `prop-rol-${perfilClaveUpper}-${Date.now()}`;
 
     const det = (usuTarget.usu_detalle_usuario || {}) as Record<string, any>;
@@ -381,10 +521,6 @@ export async function asignarPerfil(usuarioId: string, perfil: string, negocio: 
       })
       .eq("usu_id", usuarioId);
 
-    const nombreTarget =
-      [usuTarget.usu_nombres, usuTarget.usu_apellidos].filter(Boolean).join(" ").trim() ||
-      usuTarget.usu_correo ||
-      "Usuario";
     const asunto = `🛡️ Confirmación Requerida: Nuevo Rol (${rolNombreLegible}) Asignado en Tranqi`;
     const htmlNotif = `
       <div style="font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #E5E7EB; border-radius: 16px; overflow: hidden; color: #111827;">
@@ -490,6 +626,7 @@ export async function quitarPerfil(usuarioId: string, perfil: string, negocio: s
 
   const supabase = await crearClienteServidor();
   const perfilClaveUpper = perfil.toUpperCase().trim();
+  const negCanon = normalizarNegocioCanonico(negocio);
   const negocioUpper = (negocio || "TRANQ").toUpperCase().trim();
 
   if (perfilClaveUpper === "CLIENTE") {
@@ -635,7 +772,7 @@ export async function quitarPerfil(usuarioId: string, perfil: string, negocio: s
     .schema("comun_seguridad") as any)
     .rpc("seg_fn_quitar_perfil_negocio", {
       p_usuario_id: usuarioId,
-      p_negocio: negocioUpper.toLowerCase(),
+      p_negocio: negCanon,
       p_perfil: perfilClaveUpper,
     });
 
@@ -646,19 +783,27 @@ export async function quitarPerfil(usuarioId: string, perfil: string, negocio: s
     revalidatePath("/panel/usuarios");
     revalidatePath("/panel/administrar");
     revalidatePath("/panel");
-    return { ok: true, data: undefined };
+    return {
+      ok: true,
+      data: undefined,
+      mensaje: `Rol ${obtenerNombrePerfilNegocio(perfilClaveUpper, negCanon)} retirado correctamente.`,
+    };
   }
 
   // 1b. Fallback a RPC clásico seg_fn_quitar_perfil
   const { error } = await supabase
     .schema("comun_seguridad")
-    .rpc("seg_fn_quitar_perfil", { p_usuario_id: usuarioId, p_negocio: negocioUpper, p_perfil: perfilClaveUpper });
+    .rpc("seg_fn_quitar_perfil", { p_usuario_id: usuarioId, p_negocio: negCanon, p_perfil: perfilClaveUpper });
 
   if (!error) {
     revalidatePath("/panel/usuarios");
     revalidatePath("/panel/administrar");
     revalidatePath("/panel");
-    return { ok: true, data: undefined };
+    return {
+      ok: true,
+      data: undefined,
+      mensaje: `Rol ${obtenerNombrePerfilNegocio(perfilClaveUpper, negCanon)} retirado correctamente.`,
+    };
   }
 
   // 2. Fallback resiliente con cliente Admin
