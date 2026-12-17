@@ -633,11 +633,16 @@ Reglas:
 
   // Prioridad 1: ARIA oficial del ecosistema (@eco/agentes-ia + Vault cfg_aria), igual que Tranqi y Conteo de Rosas
   try {
+    const supabaseSrv = await crearClienteServidor();
+    const {
+      data: { session },
+    } = await supabaseSrv.auth.getSession();
     const up = await subirComprobanteGastoStorage(neg, params.imagenDataUrl);
     if (up.url) {
       comprobanteUrlSubido = up.url;
       const respAria = await invocarAgentePorNegocio(neg, prompt, {
         imageUrls: [up.url],
+        accessToken: session?.access_token,
         tiempoMaximoMs: 45000,
       });
       const rawAria = String(respAria?.response || "").trim();
