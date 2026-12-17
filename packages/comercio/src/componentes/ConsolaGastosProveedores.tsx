@@ -1069,6 +1069,12 @@ export function ConsolaGastosProveedores({
       });
       setModalProvAbierto(false);
       await recargarDatos();
+      if (modalGastoAbierto && res.proveedor) {
+        setFProveedorId(res.proveedor.id);
+        setFAutoCrearProv(false);
+        setFProvNombre(res.proveedor.nombre);
+        setFCategoria(res.proveedor.categoriaDefecto);
+      }
     } finally {
       setGuardandoProv(false);
     }
@@ -2382,7 +2388,64 @@ export function ConsolaGastosProveedores({
                   border: `1px solid ${COLORES.borde}`,
                 }}
               >
-                <label style={estiloLabel}>Proveedor</label>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "8px",
+                    marginBottom: "6px",
+                  }}
+                >
+                  <label style={{ ...estiloLabel, marginBottom: 0 }}>Proveedor</label>
+                  {modoModalGasto !== "ver" && (
+                    <div style={{ display: "flex", gap: "6px" }}>
+                      {fProveedorId && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const provSel = proveedores.find((x) => x.id === fProveedorId);
+                            if (provSel) abrirModalProveedor(provSel);
+                          }}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "4px",
+                            padding: "4px 9px",
+                            borderRadius: "7px",
+                            border: `1px solid ${COLORES.primario}`,
+                            backgroundColor: "#FFFFFF",
+                            color: COLORES.primario,
+                            fontSize: "0.75rem",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <Edit3 size={12} /> Editar
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => abrirModalProveedor()}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          padding: "4px 9px",
+                          borderRadius: "7px",
+                          border: "none",
+                          backgroundColor: COLORES.primario,
+                          color: "#FFFFFF",
+                          fontSize: "0.75rem",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <Plus size={12} /> Nuevo
+                      </button>
+                    </div>
+                  )}
+                </div>
                 <select
                   disabled={modoModalGasto === "ver"}
                   value={fProveedorId}
@@ -2792,7 +2855,7 @@ export function ConsolaGastosProveedores({
             position: "fixed",
             inset: 0,
             backgroundColor: "rgba(0,0,0,0.5)",
-            zIndex: 1000,
+            zIndex: 1200,
             display: "flex",
             justifyContent: "center",
             alignItems: "center",
