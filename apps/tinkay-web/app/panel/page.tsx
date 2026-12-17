@@ -1004,7 +1004,7 @@ async function TarjetaChatsPendientes() {
   let abiertas = 0;
   let disponible = true;
   try {
-    const res = await obtenerTableroOmnicanalAction(NEGOCIO, { incluirContactos: false });
+    const res = await obtenerTableroOmnicanalAction(NEGOCIO);
     if (res.ok) {
       const ahora = Date.now();
       const activas = res.datos.conversaciones.filter((c) => c.estadoAtencion !== "CERRADO");
