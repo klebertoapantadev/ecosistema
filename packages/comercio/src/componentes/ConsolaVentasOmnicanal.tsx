@@ -5039,9 +5039,9 @@ export function ConsolaVentasOmnicanal({
             {(
               [
                 { id: "inbox", etiqueta: "Chats", n: metricas.conversacionesAbiertas },
-                { id: "compras", etiqueta: "Compras web", n: metricas.totalComprasWeb },
+                { id: "compras", etiqueta: "Compras", n: metricas.totalComprasWeb },
                 { id: "usuarios", etiqueta: "Clientes", n: tablero.usuariosYClientes.length },
-                { id: "respuestas_rapidas", etiqueta: "Respuestas rápidas", n: respuestasRapidasCombinadas.length },
+                { id: "respuestas_rapidas", etiqueta: "Respuestas", n: respuestasRapidasCombinadas.length },
               ] as Array<{ id: PestanaPrincipal; etiqueta: string; n: number }>
             ).map((t) => {
               const activa = pestana === t.id;
@@ -5091,7 +5091,7 @@ export function ConsolaVentasOmnicanal({
                 { id: "chat_equipo", etiqueta: "Chat del equipo" },
                 { id: "simulador_ia", etiqueta: "Simulador IA" },
                 { id: "ventas_comisiones", etiqueta: "Ventas y comisiones" },
-                { id: "estadisticas_uso", etiqueta: "Estadísticas de uso" },
+                { id: "estadisticas_uso", etiqueta: "Estadísticas" },
               ];
               const otraActiva = OTRAS.find((o) => o.id === pestana);
               return (
@@ -5102,6 +5102,9 @@ export function ConsolaVentasOmnicanal({
                     if (e.target.value) setPestana(e.target.value as PestanaPrincipal);
                   }}
                   style={{
+                    // El ancho del <select> nativo lo fija su opción más larga; se acota
+                    // para que la fila de pestañas y los iconos quepan en una línea.
+                    width: otraActiva ? "auto" : "84px",
                     minHeight: "42px",
                     padding: "0 10px",
                     marginBottom: "-1px",
@@ -5126,7 +5129,7 @@ export function ConsolaVentasOmnicanal({
             })()}
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "6px", paddingBottom: "6px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "6px", paddingBottom: "6px", flexShrink: 0 }}>
             {esAdminAplicacion && (
               <button
                 type="button"

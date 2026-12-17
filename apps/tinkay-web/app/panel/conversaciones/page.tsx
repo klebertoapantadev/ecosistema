@@ -4,7 +4,7 @@ import { ConsolaVentasOmnicanal, obtenerTableroOmnicanalAction } from "@eco/come
 import { obtenerContextoAccesoTinkay } from "../acceso-tinkay";
 
 export const metadata: Metadata = {
-  title: "Ventas Omnicanal — WhatsApp (YCloud) y Chat Web — Tinkay",
+  title: "Chats — Tinkay",
 };
 export const dynamic = "force-dynamic";
 

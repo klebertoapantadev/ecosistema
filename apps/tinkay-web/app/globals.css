@@ -654,8 +654,8 @@ h1, h2, h3, .fuente-display { font-family: var(--font-fraunces), Georgia, serif;
 }
 
 /* Aviso "Inventario de rosas pendiente" (@eco/comercio AlertaInventarioRosasBanner):
-   en celular pasa a una sola franja para no tapar un cuarto de la pantalla. */
-@media (max-width: 640px) {
+   una sola franja en todas las pantallas (propuesta visual del panel, 2026-12-17). */
+@media all {
   .alerta-inv-rosas {
     padding: 8px 10px !important;
     margin-bottom: 10px !important;

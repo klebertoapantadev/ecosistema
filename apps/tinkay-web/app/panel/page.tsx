@@ -50,7 +50,7 @@ import {
   obtenerRutaAterrizajePorRolTinkay,
 } from "./acceso-tinkay";
 
-export const metadata: Metadata = { title: "Menú Principal — Tinkay Floristería" };
+export const metadata: Metadata = { title: "Inicio — Panel Tinkay" };
 export const dynamic = "force-dynamic";
 
 const NEGOCIO = "tinkay";

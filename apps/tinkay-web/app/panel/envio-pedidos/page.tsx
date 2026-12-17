@@ -7,7 +7,7 @@ import {
 import { obtenerContextoAccesoTinkay } from "../acceso-tinkay";
 
 export const metadata: Metadata = {
-  title: "Enviar Pedidos a Taller — Tinkay Floristería",
+  title: "Enviar al taller — Tinkay",
 };
 export const dynamic = "force-dynamic";
 

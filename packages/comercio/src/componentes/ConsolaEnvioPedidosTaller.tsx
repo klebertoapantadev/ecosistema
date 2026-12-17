@@ -1441,7 +1441,7 @@ export function ConsolaEnvioPedidosTaller({
               );
             })}
           </div>
-          <div style={{ paddingBottom: "6px" }}>
+          <div style={{ paddingBottom: "6px", flexShrink: 0 }}>
             <button
               type="button"
               onClick={() => setMostrarControlTv(true)}
