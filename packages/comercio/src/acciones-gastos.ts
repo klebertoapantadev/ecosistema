@@ -556,20 +556,18 @@ export async function eliminarGastoAction(params: {
 
   try {
     const admin = await obtenerAdminDb();
-    const ahora = new Date().toISOString();
-    const { error } = await admin
+    const { data, error } = await admin
       .schema("comun_comercio")
-      .from("com_gasto")
-      .update({
-        gas_eliminado_en: ahora,
-        gas_actualizado_en: ahora,
-        gas_editado_por: auth.usuarioId,
-      })
-      .eq("gas_id", params.id)
-      .eq("gas_negocio", neg);
+      .rpc("com_fn_eliminar_gasto", {
+        p_negocio: neg,
+        p_gasto_id: params.id,
+      });
 
     if (error) {
       return { ok: false, error: extraerMensajeErrorGasto(error) };
+    }
+    if (data && data.ok === false) {
+      return { ok: false, error: String(data.error || "No se pudo eliminar el gasto.") };
     }
 
     revalidatePath("/panel/gastos");
