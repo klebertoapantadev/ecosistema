@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import {
+  BarChart3,
   Building2,
   Camera,
   CheckCircle2,
@@ -13,6 +14,7 @@ import {
   Receipt,
   Search,
   Sparkles,
+  TrendingUp,
   Upload,
   X,
 } from "lucide-react";
@@ -126,7 +128,8 @@ export function ConsolaGastosProveedores({
   migracionPendienteInicial = false,
   errorInicial,
 }: Props) {
-  const [pestana, setPestana] = useState<"gastos" | "proveedores">("gastos");
+  const [pestana, setPestana] = useState<"gastos" | "proveedores" | "analisis">("gastos");
+  const [vistaTimeline, setVistaTimeline] = useState<"diario" | "semanal" | "proveedores">("diario");
   const [gastos, setGastos] = useState<GastoRegistro[]>(gastosIniciales);
   const [proveedores, setProveedores] = useState<ProveedorGasto[]>(proveedoresIniciales);
   const [migracionPendiente] = useState(migracionPendienteInicial);
@@ -247,6 +250,163 @@ export function ConsolaGastosProveedores({
       proveedoresActivos: proveedores.filter((p) => p.activo).length,
     };
   }, [gastosFiltrados, gastos, proveedores]);
+
+  const analisisGastos = useMemo(() => {
+    const activos = gastosFiltrados.filter((g) => g.estado !== "ANULADO");
+    const total = activos.reduce((acc, g) => acc + g.montoTotal, 0);
+    const cantidad = activos.length;
+    const totalComisiones = activos.reduce(
+      (acc, g) => acc + Number(g.comisionBancaria || 0) + Number(g.ivaComision || 0),
+      0
+    );
+
+    // Serie diaria
+    const mapaDiario = new Map<string, { fecha: string; total: number; cantidad: number }>();
+    for (const g of activos) {
+      const prev = mapaDiario.get(g.fechaGasto) || { fecha: g.fechaGasto, total: 0, cantidad: 0 };
+      prev.total += g.montoTotal;
+      prev.cantidad += 1;
+      mapaDiario.set(g.fechaGasto, prev);
+    }
+    const serieDiaria = Array.from(mapaDiario.values()).sort((a, b) =>
+      a.fecha.localeCompare(b.fecha)
+    );
+    const diasConGasto = serieDiaria.length;
+    const promedioDiario = diasConGasto > 0 ? total / diasConGasto : 0;
+    const ticketPromedio = cantidad > 0 ? total / cantidad : 0;
+    const diaPico =
+      serieDiaria.length > 0
+        ? serieDiaria.reduce((max, d) => (d.total > max.total ? d : max), serieDiaria[0]!)
+        : null;
+    const gastoMaximo =
+      activos.length > 0
+        ? activos.reduce((max, g) => (g.montoTotal > max.montoTotal ? g : max), activos[0]!)
+        : null;
+
+    // Serie semanal (lunes a domingo)
+    const mapaSemanal = new Map<
+      string,
+      { claveSemana: string; inicio: string; fin: string; total: number; cantidad: number }
+    >();
+    for (const g of activos) {
+      const [yy, mm, dd] = g.fechaGasto.split("-").map(Number);
+      const dt = new Date(Date.UTC(yy || 2026, (mm || 1) - 1, dd || 1));
+      const day = dt.getUTCDay();
+      const diffToMonday = day === 0 ? -6 : 1 - day;
+      const lunes = new Date(dt);
+      lunes.setUTCDate(dt.getUTCDate() + diffToMonday);
+      const domingo = new Date(lunes);
+      domingo.setUTCDate(lunes.getUTCDate() + 6);
+      const clave = lunes.toISOString().slice(0, 10);
+      const fin = domingo.toISOString().slice(0, 10);
+      const prev = mapaSemanal.get(clave) || {
+        claveSemana: clave,
+        inicio: clave,
+        fin,
+        total: 0,
+        cantidad: 0,
+      };
+      prev.total += g.montoTotal;
+      prev.cantidad += 1;
+      mapaSemanal.set(clave, prev);
+    }
+    const semanasOrdenadas = Array.from(mapaSemanal.values()).sort((a, b) =>
+      a.claveSemana.localeCompare(b.claveSemana)
+    );
+    const serieSemanal = semanasOrdenadas.map((s, idx) => {
+      const prev = idx > 0 ? semanasOrdenadas[idx - 1] : null;
+      const variacionPct =
+        prev && prev.total > 0 ? ((s.total - prev.total) / prev.total) * 100 : null;
+      return {
+        ...s,
+        etiqueta: `${s.inicio.slice(5)} a ${s.fin.slice(5)}`,
+        variacionPct,
+      };
+    });
+
+    // Ranking de proveedores
+    const mapaProv = new Map<
+      string,
+      {
+        clave: string;
+        nombre: string;
+        alias: string | null;
+        total: number;
+        cantidad: number;
+        ultimoGasto: string;
+      }
+    >();
+    for (const g of activos) {
+      const clave = g.proveedorId || g.proveedorNombre || "sin-proveedor";
+      const prev = mapaProv.get(clave) || {
+        clave,
+        nombre: g.proveedorNombre || "Sin proveedor",
+        alias: g.proveedorAlias || null,
+        total: 0,
+        cantidad: 0,
+        ultimoGasto: g.fechaGasto,
+      };
+      prev.total += g.montoTotal;
+      prev.cantidad += 1;
+      if (g.fechaGasto > prev.ultimoGasto) prev.ultimoGasto = g.fechaGasto;
+      mapaProv.set(clave, prev);
+    }
+    const rankingProveedores = Array.from(mapaProv.values())
+      .sort((a, b) => b.total - a.total)
+      .map((p) => ({
+        ...p,
+        ticketPromedio: p.cantidad > 0 ? p.total / p.cantidad : 0,
+        porcentaje: total > 0 ? (p.total / total) * 100 : 0,
+      }));
+
+    // Desglose por categoría
+    const mapaCat = new Map<string, { codigo: string; total: number; cantidad: number }>();
+    for (const g of activos) {
+      const prev = mapaCat.get(g.categoria) || { codigo: g.categoria, total: 0, cantidad: 0 };
+      prev.total += g.montoTotal;
+      prev.cantidad += 1;
+      mapaCat.set(g.categoria, prev);
+    }
+    const desgloseCategorias = Array.from(mapaCat.values())
+      .sort((a, b) => b.total - a.total)
+      .map((c) => ({
+        ...c,
+        etiqueta: etiquetarCategoriaGasto(c.codigo),
+        porcentaje: total > 0 ? (c.total / total) * 100 : 0,
+      }));
+
+    // Desglose por método
+    const mapaMet = new Map<string, { codigo: string; total: number; cantidad: number }>();
+    for (const g of activos) {
+      const prev = mapaMet.get(g.metodoPago) || { codigo: g.metodoPago, total: 0, cantidad: 0 };
+      prev.total += g.montoTotal;
+      prev.cantidad += 1;
+      mapaMet.set(g.metodoPago, prev);
+    }
+    const desgloseMetodos = Array.from(mapaMet.values())
+      .sort((a, b) => b.total - a.total)
+      .map((m) => ({
+        ...m,
+        etiqueta: etiquetarMetodoPagoGasto(m.codigo),
+        porcentaje: total > 0 ? (m.total / total) * 100 : 0,
+      }));
+
+    return {
+      total,
+      cantidad,
+      diasConGasto,
+      promedioDiario,
+      ticketPromedio,
+      totalComisiones,
+      diaPico,
+      gastoMaximo,
+      serieDiaria,
+      serieSemanal,
+      rankingProveedores,
+      desgloseCategorias,
+      desgloseMetodos,
+    };
+  }, [gastosFiltrados]);
 
   function abrirModalNuevoGasto() {
     setModoModalGasto("crear");
@@ -611,6 +771,26 @@ export function ConsolaGastosProveedores({
           >
             <Building2 size={16} />
             Proveedores ({proveedores.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setPestana("analisis")}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
+              padding: "9px 16px",
+              borderRadius: "10px",
+              border: `1px solid ${pestana === "analisis" ? COLORES.primario : COLORES.borde}`,
+              backgroundColor: pestana === "analisis" ? COLORES.primario : COLORES.tarjeta,
+              color: pestana === "analisis" ? "#FFFFFF" : COLORES.texto,
+              fontWeight: 600,
+              fontSize: "0.88rem",
+              cursor: "pointer",
+            }}
+          >
+            <BarChart3 size={16} />
+            Análisis
           </button>
         </div>
 
@@ -1164,6 +1344,526 @@ export function ConsolaGastosProveedores({
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* PESTAÑA 3: ANÁLISIS Y LÍNEA DE TIEMPO */}
+      {pestana === "analisis" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+          {/* KPIs analíticos clave */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+              gap: "12px",
+            }}
+          >
+            <div
+              style={{
+                backgroundColor: COLORES.tarjeta,
+                border: `1px solid ${COLORES.borde}`,
+                borderRadius: "12px",
+                padding: "14px 16px",
+              }}
+            >
+              <div style={{ fontSize: "0.75rem", color: COLORES.subtexto, fontWeight: 600 }}>
+                Promedio Diario ({analisisGastos.diasConGasto} días)
+              </div>
+              <div style={{ fontSize: "1.25rem", fontWeight: 700, color: COLORES.primario, marginTop: "4px" }}>
+                {formatearUsd(analisisGastos.promedioDiario)}
+              </div>
+            </div>
+
+            <div
+              style={{
+                backgroundColor: COLORES.tarjeta,
+                border: `1px solid ${COLORES.borde}`,
+                borderRadius: "12px",
+                padding: "14px 16px",
+              }}
+            >
+              <div style={{ fontSize: "0.75rem", color: COLORES.subtexto, fontWeight: 600 }}>
+                Ticket Promedio / Compra
+              </div>
+              <div style={{ fontSize: "1.25rem", fontWeight: 700, color: COLORES.texto, marginTop: "4px" }}>
+                {formatearUsd(analisisGastos.ticketPromedio)}
+              </div>
+            </div>
+
+            <div
+              style={{
+                backgroundColor: COLORES.tarjeta,
+                border: `1px solid ${COLORES.borde}`,
+                borderRadius: "12px",
+                padding: "14px 16px",
+              }}
+            >
+              <div style={{ fontSize: "0.75rem", color: COLORES.subtexto, fontWeight: 600 }}>
+                Día Pico de Gasto
+              </div>
+              <div style={{ fontSize: "1.15rem", fontWeight: 700, color: COLORES.alerta, marginTop: "4px" }}>
+                {analisisGastos.diaPico ? formatearUsd(analisisGastos.diaPico.total) : "$0.00"}
+              </div>
+              <div style={{ fontSize: "0.73rem", color: COLORES.subtexto }}>
+                {analisisGastos.diaPico
+                  ? `${analisisGastos.diaPico.fecha} (${analisisGastos.diaPico.cantidad} comp.)`
+                  : "Sin datos"}
+              </div>
+            </div>
+
+            <div
+              style={{
+                backgroundColor: COLORES.tarjeta,
+                border: `1px solid ${COLORES.borde}`,
+                borderRadius: "12px",
+                padding: "14px 16px",
+              }}
+            >
+              <div style={{ fontSize: "0.75rem", color: COLORES.subtexto, fontWeight: 600 }}>
+                Gasto Individual Más Alto
+              </div>
+              <div style={{ fontSize: "1.15rem", fontWeight: 700, color: COLORES.texto, marginTop: "4px" }}>
+                {analisisGastos.gastoMaximo ? formatearUsd(analisisGastos.gastoMaximo.montoTotal) : "$0.00"}
+              </div>
+              <div
+                style={{
+                  fontSize: "0.73rem",
+                  color: COLORES.subtexto,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {analisisGastos.gastoMaximo
+                  ? `${analisisGastos.gastoMaximo.proveedorNombre || analisisGastos.gastoMaximo.descripcion}`
+                  : "Sin datos"}
+              </div>
+            </div>
+
+            <div
+              style={{
+                backgroundColor: COLORES.tarjeta,
+                border: `1px solid ${COLORES.borde}`,
+                borderRadius: "12px",
+                padding: "14px 16px",
+              }}
+            >
+              <div style={{ fontSize: "0.75rem", color: COLORES.subtexto, fontWeight: 600 }}>
+                Categoría Principal
+              </div>
+              <div style={{ fontSize: "1.02rem", fontWeight: 700, color: COLORES.acento, marginTop: "4px" }}>
+                {analisisGastos.desgloseCategorias[0]?.etiqueta || "—"}
+              </div>
+              <div style={{ fontSize: "0.73rem", color: COLORES.subtexto }}>
+                {analisisGastos.desgloseCategorias[0]
+                  ? `${formatearUsd(analisisGastos.desgloseCategorias[0].total)} (${analisisGastos.desgloseCategorias[0].porcentaje.toFixed(1)}%)`
+                  : "Sin datos"}
+              </div>
+            </div>
+
+            <div
+              style={{
+                backgroundColor: COLORES.tarjeta,
+                border: `1px solid ${COLORES.borde}`,
+                borderRadius: "12px",
+                padding: "14px 16px",
+              }}
+            >
+              <div style={{ fontSize: "0.75rem", color: COLORES.subtexto, fontWeight: 600 }}>
+                Comisiones Bancarias + IVA
+              </div>
+              <div style={{ fontSize: "1.15rem", fontWeight: 700, color: COLORES.subtexto, marginTop: "4px" }}>
+                {formatearUsd(analisisGastos.totalComisiones)}
+              </div>
+            </div>
+          </div>
+
+          {/* Línea de tiempo interactiva */}
+          <div
+            style={{
+              backgroundColor: COLORES.tarjeta,
+              border: `1px solid ${COLORES.borde}`,
+              borderRadius: "12px",
+              padding: "16px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "14px",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "10px",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <TrendingUp size={18} color={COLORES.primario} />
+                <h3 style={{ margin: 0, fontSize: "1rem", fontWeight: 700, color: COLORES.texto }}>
+                  Línea de Tiempo de Gastos
+                </h3>
+              </div>
+
+              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                {(
+                  [
+                    { id: "diario", label: "Diario" },
+                    { id: "semanal", label: "Semanal" },
+                    { id: "proveedores", label: "Proveedores" },
+                  ] as const
+                ).map((op) => (
+                  <button
+                    key={op.id}
+                    type="button"
+                    onClick={() => setVistaTimeline(op.id)}
+                    style={{
+                      padding: "6px 12px",
+                      borderRadius: "8px",
+                      border: `1px solid ${vistaTimeline === op.id ? COLORES.primario : COLORES.borde}`,
+                      backgroundColor: vistaTimeline === op.id ? COLORES.primario : COLORES.fondo,
+                      color: vistaTimeline === op.id ? "#FFFFFF" : COLORES.texto,
+                      fontSize: "0.82rem",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {op.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {vistaTimeline === "diario" && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                {analisisGastos.serieDiaria.length === 0 ? (
+                  <div style={{ padding: "20px", textAlign: "center", color: COLORES.subtexto }}>
+                    No hay gastos para graficar.
+                  </div>
+                ) : (
+                  (() => {
+                    const maxDiario = Math.max(...analisisGastos.serieDiaria.map((d) => d.total), 1);
+                    return (
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "flex-end",
+                          gap: "10px",
+                          overflowX: "auto",
+                          padding: "16px 8px 8px 8px",
+                          minHeight: "220px",
+                          borderBottom: `1px solid ${COLORES.borde}`,
+                        }}
+                      >
+                        {analisisGastos.serieDiaria.map((d) => {
+                          const alturaPx = Math.max(Math.round((d.total / maxDiario) * 145), 10);
+                          return (
+                            <div
+                              key={d.fecha}
+                              title={`${d.fecha}: ${formatearUsd(d.total)} (${d.cantidad} comp.)`}
+                              style={{
+                                minWidth: "68px",
+                                flex: "1 0 68px",
+                                display: "flex",
+                                flexDirection: "column",
+                                alignItems: "center",
+                                gap: "6px",
+                              }}
+                            >
+                              <div style={{ fontSize: "0.74rem", fontWeight: 700, color: COLORES.primario }}>
+                                {formatearUsd(d.total)}
+                              </div>
+                              <div
+                                style={{
+                                  width: "34px",
+                                  height: `${alturaPx}px`,
+                                  borderRadius: "8px 8px 2px 2px",
+                                  backgroundColor: COLORES.primario,
+                                  transition: "height 0.2s ease",
+                                }}
+                              />
+                              <div style={{ fontSize: "0.73rem", fontWeight: 600, color: COLORES.texto }}>
+                                {d.fecha.slice(5)}
+                              </div>
+                              <div style={{ fontSize: "0.68rem", color: COLORES.subtexto }}>
+                                {d.cantidad} comp.
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()
+                )}
+              </div>
+            )}
+
+            {vistaTimeline === "semanal" && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                {analisisGastos.serieSemanal.length === 0 ? (
+                  <div style={{ padding: "20px", textAlign: "center", color: COLORES.subtexto }}>
+                    No hay semanas registradas.
+                  </div>
+                ) : (
+                  (() => {
+                    const maxSem = Math.max(...analisisGastos.serieSemanal.map((s) => s.total), 1);
+                    return analisisGastos.serieSemanal.map((s) => {
+                      const pct = Math.max(Math.round((s.total / maxSem) * 100), 4);
+                      return (
+                        <div
+                          key={s.claveSemana}
+                          style={{
+                            padding: "10px 12px",
+                            borderRadius: "10px",
+                            backgroundColor: COLORES.fondo,
+                            border: `1px solid ${COLORES.borde}`,
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "6px",
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "flex",
+                              flexWrap: "wrap",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              gap: "8px",
+                            }}
+                          >
+                            <div style={{ fontWeight: 700, fontSize: "0.86rem", color: COLORES.texto }}>
+                              Semana {s.etiqueta} ({s.cantidad} comprobantes)
+                            </div>
+                            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                              {s.variacionPct !== null && (
+                                <span
+                                  style={{
+                                    fontSize: "0.74rem",
+                                    fontWeight: 700,
+                                    padding: "2px 7px",
+                                    borderRadius: "999px",
+                                    backgroundColor:
+                                      s.variacionPct > 0 ? COLORES.alertaSuave : COLORES.acentoSuave,
+                                    color: s.variacionPct > 0 ? COLORES.alerta : COLORES.acento,
+                                  }}
+                                >
+                                  {s.variacionPct > 0 ? "▲" : "▼"} {Math.abs(s.variacionPct).toFixed(1)}%
+                                </span>
+                              )}
+                              <span style={{ fontWeight: 700, fontSize: "0.94rem", color: COLORES.primario }}>
+                                {formatearUsd(s.total)}
+                              </span>
+                            </div>
+                          </div>
+                          <div
+                            style={{
+                              width: "100%",
+                              height: "10px",
+                              borderRadius: "999px",
+                              backgroundColor: "#EADFD7",
+                              overflow: "hidden",
+                            }}
+                          >
+                            <div
+                              style={{
+                                width: `${pct}%`,
+                                height: "100%",
+                                backgroundColor: COLORES.primario,
+                                borderRadius: "999px",
+                              }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    });
+                  })()
+                )}
+              </div>
+            )}
+
+            {vistaTimeline === "proveedores" && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                {analisisGastos.rankingProveedores.length === 0 ? (
+                  <div style={{ padding: "20px", textAlign: "center", color: COLORES.subtexto }}>
+                    No hay proveedores con gastos.
+                  </div>
+                ) : (
+                  analisisGastos.rankingProveedores.slice(0, 15).map((p, idx) => (
+                    <div
+                      key={p.clave}
+                      style={{
+                        padding: "10px 12px",
+                        borderRadius: "10px",
+                        backgroundColor: COLORES.fondo,
+                        border: `1px solid ${COLORES.borde}`,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "5px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          flexWrap: "wrap",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: "8px",
+                        }}
+                      >
+                        <div>
+                          <span style={{ fontWeight: 700, color: COLORES.primario, marginRight: "6px" }}>
+                            #{idx + 1}
+                          </span>
+                          <span style={{ fontWeight: 700, fontSize: "0.86rem", color: COLORES.texto }}>
+                            {p.alias ? `${p.alias} — ${p.nombre}` : p.nombre}
+                          </span>
+                          <span style={{ fontSize: "0.75rem", color: COLORES.subtexto, marginLeft: "8px" }}>
+                            ({p.cantidad} compras · Prom. {formatearUsd(p.ticketPromedio)} · Últ: {p.ultimoGasto})
+                          </span>
+                        </div>
+                        <div style={{ fontWeight: 700, fontSize: "0.9rem", color: COLORES.texto }}>
+                          {formatearUsd(p.total)}{" "}
+                          <span style={{ fontSize: "0.76rem", color: COLORES.subtexto }}>
+                            ({p.porcentaje.toFixed(1)}%)
+                          </span>
+                        </div>
+                      </div>
+                      <div
+                        style={{
+                          width: "100%",
+                          height: "8px",
+                          borderRadius: "999px",
+                          backgroundColor: "#EADFD7",
+                          overflow: "hidden",
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: `${Math.max(p.porcentaje, 2)}%`,
+                            height: "100%",
+                            backgroundColor: COLORES.acento,
+                            borderRadius: "999px",
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Desglose por Categoría y por Método de Pago */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+              gap: "12px",
+            }}
+          >
+            <div
+              style={{
+                backgroundColor: COLORES.tarjeta,
+                border: `1px solid ${COLORES.borde}`,
+                borderRadius: "12px",
+                padding: "16px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "10px",
+              }}
+            >
+              <h3 style={{ margin: 0, fontSize: "0.95rem", fontWeight: 700 }}>
+                Distribución por Categoría
+              </h3>
+              {analisisGastos.desgloseCategorias.map((c) => (
+                <div key={c.codigo} style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      fontSize: "0.82rem",
+                    }}
+                  >
+                    <span style={{ fontWeight: 600 }}>{c.etiqueta}</span>
+                    <span style={{ fontWeight: 700 }}>
+                      {formatearUsd(c.total)} ({c.porcentaje.toFixed(1)}%)
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      width: "100%",
+                      height: "8px",
+                      borderRadius: "999px",
+                      backgroundColor: "#EADFD7",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${Math.max(c.porcentaje, 2)}%`,
+                        height: "100%",
+                        backgroundColor: COLORES.primario,
+                        borderRadius: "999px",
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div
+              style={{
+                backgroundColor: COLORES.tarjeta,
+                border: `1px solid ${COLORES.borde}`,
+                borderRadius: "12px",
+                padding: "16px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "10px",
+              }}
+            >
+              <h3 style={{ margin: 0, fontSize: "0.95rem", fontWeight: 700 }}>
+                Distribución por Método de Pago
+              </h3>
+              {analisisGastos.desgloseMetodos.map((m) => (
+                <div key={m.codigo} style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      fontSize: "0.82rem",
+                    }}
+                  >
+                    <span style={{ fontWeight: 600 }}>
+                      {m.etiqueta} ({m.cantidad})
+                    </span>
+                    <span style={{ fontWeight: 700 }}>
+                      {formatearUsd(m.total)} ({m.porcentaje.toFixed(1)}%)
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      width: "100%",
+                      height: "8px",
+                      borderRadius: "999px",
+                      backgroundColor: "#EADFD7",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${Math.max(m.porcentaje, 2)}%`,
+                        height: "100%",
+                        backgroundColor: COLORES.alerta,
+                        borderRadius: "999px",
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}
