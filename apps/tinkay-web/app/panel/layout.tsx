@@ -26,113 +26,88 @@ import { obtenerContextoAccesoTinkay } from "./acceso-tinkay";
 
 const NEGOCIO = "tinkay";
 
+// Menú del panel organizado por tareas (propuesta visual 2026-12-17, ver
+// gobernanza/productos/tinkay/sistema-visual.md §9). Las `clave` NO cambian:
+// son las que habilitan el acceso por rol (seg_widget / seg_rol_widget).
+// Las vistas internas de Taller, Enviar al taller, Entrega inmediata y Chats ya
+// tienen pestañas dentro de la página, por eso no se repiten como subítems aquí.
 const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
   {
     clave: "resumen",
-    nombre: "Menú Principal",
+    nombre: "Inicio",
     ruta: "/panel",
     icono: "resumen",
     grupo: "operacion",
     seccion: "inicio",
   },
-  // ── OPERACIÓN DIARIA ──
+  // ── PEDIDOS ──
   {
     clave: "taller_floral",
     nombre: "Taller",
     ruta: "/panel/taller",
     icono: "taller",
     grupo: "operacion",
-    seccion: "Operación Diaria",
-    subitems: [
-      { clave: "taller_produccion", nombre: "Cola de Producción", ruta: "/panel/taller?vista=produccion" },
-      { clave: "taller_calendario", nombre: "Calendario Taller", ruta: "/panel/taller?vista=calendario" },
-    ],
+    seccion: "Pedidos",
   },
   {
     clave: "envio_pedidos_taller",
-    nombre: "Enviar Pedidos",
+    nombre: "Enviar al taller",
     ruta: "/panel/envio-pedidos",
     icono: "envio_pedidos",
     grupo: "operacion",
-    seccion: "Operación Diaria",
-    subitems: [
-      { clave: "envio_bandeja", nombre: "Por Enviar", ruta: "/panel/envio-pedidos?vista=bandeja_envio" },
-      { clave: "envio_exeq", nombre: "Llamada Exequiales", ruta: "/panel/envio-pedidos?vista=exequiales_llamada" },
-      { clave: "envio_manual", nombre: "Pedido Manual", ruta: "/panel/envio-pedidos?vista=cargar_manual" },
-      { clave: "envio_calendario", nombre: "Calendario", ruta: "/panel/envio-pedidos?vista=calendario" },
-    ],
-  },
-  {
-    clave: "galeria_inmediata",
-    nombre: "Entrega Inmediata",
-    ruta: "/panel/entrega-inmediata",
-    icono: "entrega_inmediata",
-    grupo: "operacion",
-    seccion: "Operación Diaria",
-    subitems: [
-      { clave: "inm_galeria", nombre: "Galería Activa", ruta: "/panel/entrega-inmediata?vista=galeria" },
-      { clave: "inm_publicar", nombre: "Publicar Arreglo", ruta: "/panel/entrega-inmediata?vista=publicar" },
-    ],
-  },
-  {
-    clave: "inventario_rosas",
-    nombre: "Inventario de Rosas",
-    ruta: "/panel/inventario-rosas",
-    icono: "inventario",
-    grupo: "operacion",
-    seccion: "Operación Diaria",
-    subitems: [
-      { clave: "inv_conteo", nombre: "Conteo IA", ruta: "/panel/inventario-rosas?vista=conteo" },
-      { clave: "inv_catalogo", nombre: "Catálogo Rosas", ruta: "/panel/inventario-rosas?vista=catalogo" },
-    ],
-  },
-  {
-    clave: "chat_equipo",
-    nombre: "Chat del Equipo",
-    ruta: "/panel/chat-equipo",
-    icono: "chat_equipo",
-    grupo: "operacion",
-    seccion: "Operación Diaria",
-  },
-  // ── VENTAS Y CLIENTES ──
-  {
-    clave: "consola_chat",
-    nombre: "Chat Ventas",
-    ruta: "/panel/conversaciones",
-    icono: "conversaciones",
-    grupo: "operacion",
-    seccion: "Ventas y Clientes",
-    subitems: [
-      { clave: "chat_bandeja", nombre: "Bandeja de Chats", ruta: "/panel/conversaciones?vista=inbox" },
-      { clave: "chat_equipo_sub", nombre: "Chat del Equipo", ruta: "/panel/conversaciones?vista=chat_equipo" },
-      { clave: "chat_simulador", nombre: "Simulador IA", ruta: "/panel/conversaciones?vista=simulador_ia" },
-      { clave: "chat_respuestas", nombre: "Respuestas Rápidas", ruta: "/panel/conversaciones?vista=respuestas_rapidas" },
-      { clave: "chat_usuarios", nombre: "Usuarios y Clientes", ruta: "/panel/conversaciones?vista=usuarios" },
-      { clave: "chat_estadisticas", nombre: "Estadísticas de Uso", ruta: "/panel/conversaciones?vista=estadisticas_uso" },
-      { clave: "chat_ventas", nombre: "Ventas y Comisiones", ruta: "/panel/conversaciones?vista=ventas_comisiones" },
-      { clave: "chat_compras", nombre: "Compras Web", ruta: "/panel/conversaciones?vista=compras" },
-    ],
+    seccion: "Pedidos",
   },
   {
     clave: "pedidos_tienda",
-    nombre: "Pedidos de Tienda",
+    nombre: "Pedidos tienda",
     ruta: "/panel/pedidos",
     icono: "pedidos",
     grupo: "operacion",
-    seccion: "Ventas y Clientes",
+    seccion: "Pedidos",
+  },
+  {
+    clave: "confirmacion_entregas",
+    nombre: "Reportar entrega",
+    ruta: "/panel/entregas",
+    icono: "entregas_gps",
+    grupo: "operacion",
+    seccion: "Pedidos",
+  },
+  {
+    clave: "admin_exequiales",
+    nombre: "Exequiales IESS",
+    ruta: "/panel/exequiales-admin",
+    icono: "pedidos",
+    grupo: "operacion",
+    seccion: "Pedidos",
+    subitems: [
+      { clave: "ex_lista", nombre: "Órdenes", ruta: "/panel/exequiales-admin?vista=lista" },
+      { clave: "ex_calendario", nombre: "Calendario", ruta: "/panel/exequiales-admin?vista=calendario" },
+      { clave: "ex_informes", nombre: "Informes IESS", ruta: "/panel/exequiales-admin?vista=informes" },
+      { clave: "ex_nueva", nombre: "Nueva orden", ruta: "/panel/exequiales-admin?vista=crear_orden" },
+    ],
+  },
+  // ── VENTAS ──
+  {
+    clave: "consola_chat",
+    nombre: "Chats",
+    ruta: "/panel/conversaciones",
+    icono: "conversaciones",
+    grupo: "operacion",
+    seccion: "Ventas",
   },
   {
     clave: "directorio_contactos",
-    nombre: "Contactos WhatsApp",
+    nombre: "Contactos",
     ruta: "/panel/contactos",
     icono: "contactos",
     grupo: "operacion",
-    seccion: "Ventas y Clientes",
+    seccion: "Ventas",
     subitems: [
+      { clave: "con_directorio", nombre: "Directorio", ruta: "/panel/contactos?tab=directorio" },
       { clave: "con_importar", nombre: "Importar", ruta: "/panel/contactos?tab=importar" },
       { clave: "con_depurar", nombre: "Depurar", ruta: "/panel/contactos?tab=depurador" },
-      { clave: "con_directorio", nombre: "Directorio", ruta: "/panel/contactos?tab=directorio" },
-      { clave: "con_lineas", nombre: "Líneas WA", ruta: "/panel/contactos?tab=lineas" },
+      { clave: "con_lineas", nombre: "Líneas WhatsApp", ruta: "/panel/contactos?tab=lineas" },
     ],
   },
   {
@@ -141,55 +116,53 @@ const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
     ruta: "/panel/testimonios",
     icono: "testimonios",
     grupo: "operacion",
-    seccion: "Ventas y Clientes",
+    seccion: "Ventas",
   },
-  // ── EXEQUIALES IESS ──
-  {
-    clave: "confirmacion_entregas",
-    nombre: "Reportar Entrega",
-    ruta: "/panel/entregas",
-    icono: "entregas_gps",
-    grupo: "operacion",
-    seccion: "Exequiales IESS",
-  },
-  {
-    clave: "admin_exequiales",
-    nombre: "Administrar e Informes",
-    ruta: "/panel/exequiales-admin",
-    icono: "pedidos",
-    grupo: "operacion",
-    seccion: "Exequiales IESS",
-    subitems: [
-      { clave: "ex_lista", nombre: "Lista de Órdenes", ruta: "/panel/exequiales-admin?vista=lista" },
-      { clave: "ex_calendario", nombre: "Calendario Mes", ruta: "/panel/exequiales-admin?vista=calendario" },
-      { clave: "ex_informes", nombre: "Informes IESS", ruta: "/panel/exequiales-admin?vista=informes" },
-      { clave: "ex_nueva", nombre: "Nueva Orden", ruta: "/panel/exequiales-admin?vista=crear_orden" },
-    ],
-  },
-  // ── CATÁLOGO Y FINANZAS ──
+  // ── CATÁLOGO ──
   {
     clave: "catalogo_productos",
-    nombre: "Catálogo Floral",
+    nombre: "Productos",
     ruta: "/panel/catalogo-productos",
     icono: "catalogo",
     grupo: "operacion",
-    seccion: "Catálogo y Finanzas",
+    seccion: "Catálogo",
   },
+  {
+    clave: "galeria_inmediata",
+    nombre: "Entrega inmediata",
+    ruta: "/panel/entrega-inmediata",
+    icono: "entrega_inmediata",
+    grupo: "operacion",
+    seccion: "Catálogo",
+  },
+  {
+    clave: "inventario_rosas",
+    nombre: "Inventario de rosas",
+    ruta: "/panel/inventario-rosas",
+    icono: "inventario",
+    grupo: "operacion",
+    seccion: "Catálogo",
+    subitems: [
+      { clave: "inv_conteo", nombre: "Conteo con IA", ruta: "/panel/inventario-rosas?vista=conteo" },
+      { clave: "inv_catalogo", nombre: "Colores de rosas", ruta: "/panel/inventario-rosas?vista=catalogo" },
+    ],
+  },
+  // ── FINANZAS ──
   {
     clave: "facturacion_electronica",
     nombre: "Facturación",
     ruta: "/panel/facturacion",
     icono: "facturacion",
     grupo: "operacion",
-    seccion: "Catálogo y Finanzas",
+    seccion: "Finanzas",
   },
   {
     clave: "gastos_proveedores",
-    nombre: "Gastos y Proveedores",
+    nombre: "Gastos y proveedores",
     ruta: "/panel/gastos",
     icono: "facturacion",
     grupo: "operacion",
-    seccion: "Catálogo y Finanzas",
+    seccion: "Finanzas",
   },
   {
     clave: "estadisticas_ecommerce",
@@ -197,39 +170,44 @@ const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
     ruta: "/panel/estadisticas",
     icono: "estadisticas",
     grupo: "operacion",
-    seccion: "Catálogo y Finanzas",
+    seccion: "Finanzas",
+  },
+  // ── EQUIPO ──
+  {
+    clave: "chat_equipo",
+    nombre: "Chat del equipo",
+    ruta: "/panel/chat-equipo",
+    icono: "chat_equipo",
+    grupo: "operacion",
+    seccion: "Equipo",
   },
   {
     clave: "gestion_usuarios",
-    nombre: "Usuarios y Roles",
+    nombre: "Usuarios y roles",
     ruta: "/panel/usuarios",
     icono: "usuarios",
     grupo: "operacion",
-    seccion: "Catálogo y Finanzas",
-    subitems: [
-      { clave: "usu_equipo", nombre: "Equipo", ruta: "/panel/usuarios?vista=equipo" },
-      { clave: "usu_invitar", nombre: "Invitar", ruta: "/panel/usuarios?vista=invitar" },
-    ],
+    seccion: "Equipo",
   },
   // ── CONFIGURACIÓN ──
   {
     clave: "configuracion_negocio",
-    nombre: "Datos de la Floristería",
+    nombre: "Datos del negocio",
     ruta: "/panel/configuracion",
     icono: "negocio",
     grupo: "configuracion",
   },
   {
     clave: "configuracion_logistica",
-    nombre: "Envíos y Cobertura",
+    nombre: "Envíos y cobertura",
     ruta: "/panel/logistica",
     icono: "logistica",
     grupo: "configuracion",
     subitems: [
-      { clave: "log_mapa", nombre: "Mapa y Zonas", ruta: "/panel/logistica?vista=mapa" },
-      { clave: "log_ubicaciones", nombre: "Funerarias y Lugares", ruta: "/panel/logistica?vista=ubicaciones" },
-      { clave: "log_tarifas", nombre: "Taller y Tarifas", ruta: "/panel/logistica?vista=tarifas" },
-      { clave: "log_horarios", nombre: "Horarios de Reparto", ruta: "/panel/logistica?vista=horarios" },
+      { clave: "log_mapa", nombre: "Mapa y zonas", ruta: "/panel/logistica?vista=mapa" },
+      { clave: "log_ubicaciones", nombre: "Funerarias y lugares", ruta: "/panel/logistica?vista=ubicaciones" },
+      { clave: "log_tarifas", nombre: "Taller y tarifas", ruta: "/panel/logistica?vista=tarifas" },
+      { clave: "log_horarios", nombre: "Horarios de reparto", ruta: "/panel/logistica?vista=horarios" },
     ],
   },
   {
@@ -239,14 +217,14 @@ const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
     icono: "facturacion_sri",
     grupo: "configuracion",
     subitems: [
-      { clave: "sri_emisor", nombre: "Datos del Emisor", ruta: "/panel/facturacion-sri?vista=emisor" },
+      { clave: "sri_emisor", nombre: "Datos del emisor", ruta: "/panel/facturacion-sri?vista=emisor" },
       { clave: "sri_firma", nombre: "Firma .p12", ruta: "/panel/facturacion-sri?vista=firma" },
       { clave: "sri_secuenciales", nombre: "Secuenciales", ruta: "/panel/facturacion-sri?vista=secuenciales" },
     ],
   },
   {
     clave: "pasarelas_pago",
-    nombre: "Pasarela de Pagos",
+    nombre: "Cobros y pasarelas",
     ruta: "/panel/pasarelas",
     icono: "pasarelas",
     grupo: "configuracion",
@@ -257,21 +235,21 @@ const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
   },
   {
     clave: "configuracion_aria",
-    nombre: "Agente ARIA (Mía)",
+    nombre: "Asistente Mía (IA)",
     ruta: "/panel/aria",
     icono: "aria",
     grupo: "configuracion",
     subitems: [
-      { clave: "aria_base", nombre: "Agente ARIA", ruta: "/panel/aria?vista=aria" },
-      { clave: "aria_wa", nombre: "WhatsApp YCloud", ruta: "/panel/aria?vista=whatsapp" },
-      { clave: "aria_meta", nombre: "Facebook e IG", ruta: "/panel/aria?vista=meta" },
+      { clave: "aria_base", nombre: "Asistente", ruta: "/panel/aria?vista=aria" },
+      { clave: "aria_wa", nombre: "WhatsApp", ruta: "/panel/aria?vista=whatsapp" },
+      { clave: "aria_meta", nombre: "Facebook e Instagram", ruta: "/panel/aria?vista=meta" },
       { clave: "aria_com", nombre: "Comentarios", ruta: "/panel/aria?vista=comentarios" },
       { clave: "aria_estudio", nombre: "Estudio IA", ruta: "/panel/aria?vista=estudio" },
     ],
   },
   {
     clave: "configuracion_marketing_meta",
-    nombre: "Marketing & Meta",
+    nombre: "Marketing (Meta)",
     ruta: "/panel/marketing-meta",
     icono: "marketing_meta",
     grupo: "configuracion",
@@ -283,36 +261,37 @@ const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
   },
   {
     clave: "servidor_correo",
-    nombre: "Servidor de Correo",
+    nombre: "Correo saliente",
     ruta: "/panel/correo",
     icono: "correo",
     grupo: "configuracion",
   },
   {
     clave: "tokens_mcp",
-    nombre: "Tokens & MCP",
+    nombre: "Integraciones (API)",
     ruta: "/panel/tokens-mcp",
     icono: "tokens",
     grupo: "configuracion",
   },
   {
     clave: "cuenta",
-    nombre: "Mi Cuenta",
+    nombre: "Mi cuenta",
     ruta: "/panel/cuenta",
     icono: "cuenta",
     grupo: "cuenta",
   },
 ];
 
+// Menú claro (sistema-visual.md §9): estados diluidos, nunca saturados.
 const COLOR_BADGE_ROL: Record<string, { bg: string; color: string }> = {
-  SUPERADMIN: { bg: "rgba(200, 162, 90, 0.2)", color: "#E8D5AE" },
-  ADMINISTRADOR: { bg: "rgba(126, 163, 137, 0.2)", color: "#D4E5D9" },
-  OPERADOR: { bg: "rgba(255, 255, 255, 0.12)", color: "#EAE4DC" },
-  VENTAS: { bg: "rgba(255, 255, 255, 0.12)", color: "#EAE4DC" },
-  TALLER: { bg: "rgba(126, 163, 137, 0.18)", color: "#D4E5D9" },
-  DELIVERY: { bg: "rgba(200, 162, 90, 0.16)", color: "#E8D5AE" },
-  DELIVERY_EXTERNO: { bg: "rgba(200, 162, 90, 0.16)", color: "#E8D5AE" },
-  CLIENTE: { bg: "rgba(255, 255, 255, 0.1)", color: "#EAE4DC" },
+  SUPERADMIN: { bg: "#FBF6EC", color: "#7A5A1E" },
+  ADMINISTRADOR: { bg: "#F2F6F3", color: "#2B4A36" },
+  OPERADOR: { bg: "#F4F2EE", color: "#3A3530" },
+  VENTAS: { bg: "#F4F2EE", color: "#3A3530" },
+  TALLER: { bg: "#F2F6F3", color: "#2B4A36" },
+  DELIVERY: { bg: "#FBF6EC", color: "#7A5A1E" },
+  DELIVERY_EXTERNO: { bg: "#FBF6EC", color: "#7A5A1E" },
+  CLIENTE: { bg: "#F4F2EE", color: "#3A3530" },
 };
 
 export default async function LayoutPanel({ children }: { children: React.ReactNode }) {
@@ -439,7 +418,7 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
                 href="/panel"
                 title="Ir al inicio del panel Tinkay"
                 style={{
-                  color: "#FFFFFF",
+                  color: "#1F1C19",
                   textDecoration: "none",
                   fontSize: "1.35rem",
                   fontWeight: 600,
@@ -457,7 +436,6 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
                       width: "auto",
                       maxWidth: "118px",
                       objectFit: "contain",
-                      filter: "brightness(0) invert(1)",
                       display: "block",
                     }}
                   />
@@ -470,13 +448,12 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
                       height: "28px",
                       width: "28px",
                       objectFit: "contain",
-                      filter: "brightness(0) invert(1)",
                       display: "block",
                     }}
                   />
                 </span>
               </Link>
-              <CampanaNotificaciones negocio={NEGOCIO} usuarioId={perfil.usu_id} />
+              <CampanaNotificaciones negocio={NEGOCIO} usuarioId={perfil.usu_id} variante="clara" />
             </div>
             <SelloCompilacion className="sello-compilacion" />
           </div>
@@ -486,8 +463,8 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
             style={{
               padding: "10px 11px",
               borderRadius: "11px",
-              background: "rgba(255, 255, 255, 0.045)",
-              border: "1px solid rgba(255, 255, 255, 0.08)",
+              background: "#F8F7F4",
+              border: "1px solid #EFEBE4",
               gap: "7px",
               opacity: 1,
             }}
@@ -515,7 +492,7 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
                   fontWeight: 800,
                   letterSpacing: "0.02em",
                   flexShrink: 0,
-                  boxShadow: "0 2px 6px rgba(0, 0, 0, 0.25)",
+                  border: "1px solid #E6E2DA",
                 }}
               >
                 {([perfil.usu_nombres?.[0], perfil.usu_apellidos?.[0]]
@@ -528,7 +505,8 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
                   className="nombre-usuario-activo"
                   style={{
                     fontSize: "0.83rem",
-                    color: "#FFFFFF",
+                    fontWeight: 600,
+                    color: "#1F1C19",
                     overflow: "hidden",
                     textOverflow: "ellipsis",
                     whiteSpace: "nowrap",
@@ -539,8 +517,8 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
                 <span
                   className="correo-usuario-activo"
                   style={{
-                    fontSize: "0.71rem",
-                    color: "rgba(255, 255, 255, 0.6)",
+                    fontSize: "0.72rem",
+                    color: "#6E675F",
                     overflow: "hidden",
                     textOverflow: "ellipsis",
                     whiteSpace: "nowrap",
@@ -583,9 +561,9 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
                     gap: "5px",
                     padding: "5px 10px",
                     borderRadius: "7px",
-                    border: "1px solid rgba(255, 255, 255, 0.16)",
-                    background: "rgba(255, 255, 255, 0.06)",
-                    color: "#FFFFFF",
+                    border: "1px solid #D5CFC4",
+                    background: "#FFFFFF",
+                    color: "#1F1C19",
                     fontFamily: "inherit",
                     fontSize: "0.73rem",
                     fontWeight: 600,

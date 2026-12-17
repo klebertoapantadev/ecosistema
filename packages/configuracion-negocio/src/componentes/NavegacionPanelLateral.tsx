@@ -271,7 +271,7 @@ export function NavegacionPanelLateral({ items }: { items: ItemNavegacionPanel[]
             style={{
               position: "absolute",
               left: "10px",
-              color: "rgba(235, 229, 220, 0.56)",
+              color: "var(--pnav-tenue, rgba(235, 229, 220, 0.56))",
               pointerEvents: "none",
             }}
           />
@@ -295,9 +295,9 @@ export function NavegacionPanelLateral({ items }: { items: ItemNavegacionPanel[]
               borderRadius: "8px",
               border: terminoBusqueda
                 ? "1px solid var(--cb-c8a25a-a360, rgba(200, 162, 90, 0.55))"
-                : "1px solid rgba(255, 255, 255, 0.12)",
-              background: "rgba(255, 255, 255, 0.06)",
-              color: "#F6F1E8",
+                : "1px solid var(--pnav-borde-control, rgba(255, 255, 255, 0.12))",
+              background: "var(--pnav-fondo-control, rgba(255, 255, 255, 0.06))",
+              color: "var(--pnav-texto-fuerte, #F6F1E8)",
               fontFamily: "inherit",
               fontSize: "0.79rem",
               outline: "none",
@@ -319,8 +319,8 @@ export function NavegacionPanelLateral({ items }: { items: ItemNavegacionPanel[]
                 padding: "3px",
                 borderRadius: "999px",
                 border: "none",
-                background: "rgba(255, 255, 255, 0.12)",
-                color: "#F6F1E8",
+                background: "var(--pnav-fondo-control-fuerte, rgba(255, 255, 255, 0.12))",
+                color: "var(--pnav-texto-fuerte, #F6F1E8)",
                 cursor: "pointer",
               }}
             >
@@ -335,14 +335,14 @@ export function NavegacionPanelLateral({ items }: { items: ItemNavegacionPanel[]
           style={{
             padding: "10px",
             borderRadius: "8px",
-            background: "rgba(255, 255, 255, 0.04)",
-            border: "1px solid rgba(255, 255, 255, 0.08)",
+            background: "var(--pnav-caja, rgba(255, 255, 255, 0.04))",
+            border: "1px solid var(--cb-ffffff-a080, rgba(255, 255, 255, 0.08))",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
             gap: "8px",
             fontSize: "0.75rem",
-            color: "rgba(235, 229, 220, 0.72)",
+            color: "var(--pnav-texto, rgba(235, 229, 220, 0.72))",
           }}
         >
           <span>Sin opciones para &ldquo;{busquedaMenu.trim()}&rdquo;</span>
@@ -354,9 +354,9 @@ export function NavegacionPanelLateral({ items }: { items: ItemNavegacionPanel[]
             style={{
               padding: "3px 8px",
               borderRadius: "6px",
-              border: "1px solid rgba(255, 255, 255, 0.2)",
+              border: "1px solid var(--pnav-borde-control, rgba(255, 255, 255, 0.2))",
               background: "transparent",
-              color: "#E8D5AE",
+              color: "var(--pnav-acento-texto, #E8D5AE)",
               fontSize: "0.71rem",
               fontWeight: 600,
               cursor: "pointer",
@@ -384,7 +384,7 @@ export function NavegacionPanelLateral({ items }: { items: ItemNavegacionPanel[]
                 fontWeight: 700,
                 textTransform: "uppercase",
                 letterSpacing: "0.09em",
-                color: "rgba(255, 255, 255, 0.42)",
+                color: "var(--pnav-seccion, rgba(255, 255, 255, 0.42))",
                 padding: "0 10px 5px",
               }}
             >
@@ -486,7 +486,7 @@ export function NavegacionPanelLateral({ items }: { items: ItemNavegacionPanel[]
                   padding: "4px 10px 5px",
                   background: "transparent",
                   border: "none",
-                  color: "rgba(255, 255, 255, 0.48)",
+                  color: "var(--pnav-seccion, rgba(255, 255, 255, 0.48))",
                   fontFamily: "inherit",
                   fontSize: "0.66rem",
                   fontWeight: 700,
@@ -547,8 +547,8 @@ export function NavegacionPanelLateral({ items }: { items: ItemNavegacionPanel[]
               flexDirection: "column",
               gap: "4px",
               background: enRutaConfiguracion
-                ? "rgba(255, 255, 255, 0.055)"
-                : "rgba(255, 255, 255, 0.025)",
+                ? "var(--pnav-caja-activa, rgba(255, 255, 255, 0.055))"
+                : "var(--pnav-caja, rgba(255, 255, 255, 0.025))",
               border: "1px solid var(--cb-ffffff-a080, rgba(255, 255, 255, 0.08))",
               borderRadius: "11px",
               padding: "7px 6px",
@@ -569,7 +569,9 @@ export function NavegacionPanelLateral({ items }: { items: ItemNavegacionPanel[]
                 background: "transparent",
                 border: "none",
                 borderRadius: "7px",
-                color: enRutaConfiguracion ? "#FFFFFF" : "rgba(255, 255, 255, 0.72)",
+                color: enRutaConfiguracion
+                  ? "var(--pnav-texto-fuerte, #FFFFFF)"
+                  : "var(--pnav-texto, rgba(255, 255, 255, 0.72))",
                 fontFamily: "inherit",
                 fontSize: "0.71rem",
                 fontWeight: 700,
@@ -679,8 +681,10 @@ function EnlaceMenuLateral({
           height: "40px",
           borderRadius: "10px",
           textDecoration: "none",
-          color: activo ? "#F6F1E8" : "rgba(255, 255, 255, 0.68)",
-          background: activo ? "rgba(200, 162, 90, 0.14)" : "transparent",
+          color: activo
+            ? "var(--pnav-texto-fuerte, #F6F1E8)"
+            : "var(--pnav-texto, rgba(255, 255, 255, 0.68))",
+          background: activo ? "var(--pnav-fondo-activo, rgba(200, 162, 90, 0.14))" : "transparent",
           border: activo ? "1px solid var(--cb-c8a25a-a360, rgba(200, 162, 90, 0.36))" : "1px solid transparent",
           boxShadow: "none",
           transition: "background 0.15s ease, color 0.15s ease, border-color 0.15s ease",
@@ -698,8 +702,8 @@ function EnlaceMenuLateral({
           display: "flex",
           alignItems: "center",
           borderRadius: "8px",
-          background: activo ? "rgba(200, 162, 90, 0.13)" : "transparent",
-          boxShadow: activo ? "inset 2px 0 0 var(--cb-c8a25a, #C8A25A)" : "none",
+          background: activo ? "var(--pnav-fondo-activo, rgba(200, 162, 90, 0.13))" : "transparent",
+          boxShadow: activo ? "inset 2px 0 0 var(--pnav-indicador, var(--cb-c8a25a, #C8A25A))" : "none",
           transition: "background 0.15s ease",
         }}
       >
@@ -718,7 +722,9 @@ function EnlaceMenuLateral({
             textDecoration: "none",
             fontSize: compacto ? "0.79rem" : "0.82rem",
             fontWeight: activo ? 600 : 400,
-            color: activo ? "#F6F1E8" : "rgba(235, 229, 220, 0.78)",
+            color: activo
+              ? "var(--pnav-texto-fuerte, #F6F1E8)"
+              : "var(--pnav-texto, rgba(235, 229, 220, 0.78))",
             transition: "color 0.15s ease",
           }}
         >
@@ -741,7 +747,9 @@ function EnlaceMenuLateral({
               padding: "6px 7px",
               background: "transparent",
               border: "none",
-              color: activo ? "#E8D5AE" : "rgba(235, 229, 220, 0.56)",
+              color: activo
+                ? "var(--pnav-acento-texto, #E8D5AE)"
+                : "var(--pnav-tenue, rgba(235, 229, 220, 0.56))",
               cursor: "pointer",
               flexShrink: 0,
             }}
@@ -759,7 +767,7 @@ function EnlaceMenuLateral({
             gap: "1px",
             marginLeft: "18px",
             paddingLeft: "10px",
-            borderLeft: "1px solid rgba(255, 255, 255, 0.12)",
+            borderLeft: "1px solid var(--pnav-linea, rgba(255, 255, 255, 0.12))",
             marginBottom: "3px",
           }}
         >
@@ -791,8 +799,10 @@ function EnlaceMenuLateral({
                   textDecoration: "none",
                   fontSize: "0.75rem",
                   fontWeight: subActiva ? 600 : 400,
-                  color: subActiva ? "#E8D5AE" : "rgba(235, 229, 220, 0.64)",
-                  background: subActiva ? "rgba(200, 162, 90, 0.12)" : "transparent",
+                  color: subActiva
+                    ? "var(--pnav-acento-texto, #E8D5AE)"
+                    : "var(--pnav-texto-sub, rgba(235, 229, 220, 0.64))",
+                  background: subActiva ? "var(--pnav-fondo-activo, rgba(200, 162, 90, 0.12))" : "transparent",
                   lineHeight: 1.25,
                 }}
               >

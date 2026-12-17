@@ -685,3 +685,78 @@ h1, h2, h3, .fuente-display { font-family: var(--font-fraunces), Georgia, serif;
 .pagina-auth {
   --ct-5000ba: #2D4A37;
 }
+
+/* ═══════════ Panel — tema claro del menú lateral (2026-12-17) ═══════════
+   Propuesta visual "Tinkay panel" (sistema-visual.md §9): menú blanco, sobrio,
+   tinta para el texto y verde botánico como acento. Los componentes compartidos
+   (@eco/configuracion-negocio) leen estas variables; sin ellas conservan el
+   tema oscuro de las otras marcas. */
+.panel-nav {
+  --pnav-texto: #3A3530;
+  --pnav-texto-fuerte: #1F1C19;
+  --pnav-texto-sub: #57524C;
+  --pnav-tenue: #6E675F;
+  --pnav-seccion: #6E675F;
+  --pnav-fondo-control: #F8F7F4;
+  --pnav-fondo-control-fuerte: #EFEBE4;
+  --pnav-borde-control: #E6E2DA;
+  --pnav-fondo-activo: #F1EEE8;
+  --pnav-indicador: #2F4737;
+  --pnav-acento-texto: #2F4737;
+  --pnav-linea: #E6E2DA;
+  --pnav-caja: #FBFAF8;
+  --pnav-caja-activa: #F6F4F0;
+  --pnav-instalar-borde: #CEDDD3;
+  --pnav-instalar-fondo: #F2F6F3;
+  --pnav-instalar-texto: #2B4A36;
+  --cb-ffffff-a080: #EFEBE4;
+  --cb-ffffff-a140: #E6E2DA;
+  --cb-c8a25a-a360: #CFC7BA;
+  background: #FFFFFF;
+  color: #1F1C19;
+  border-right: 1px solid #E6E2DA;
+  scrollbar-color: #DDD8CE transparent;
+}
+.panel-nav::-webkit-scrollbar-thumb { background: #DDD8CE; }
+.panel-nav-plegado .panel-marca-monograma {
+  background: #F4F2EE;
+  border-color: #E6E2DA;
+  color: #1F1C19;
+}
+.panel-nav .sello-compilacion { color: #6E675F; }
+.panel-nav .etiqueta-superadmin { font-weight: 700; }
+
+@media (max-width: 880px) {
+  .panel-barra-movil {
+    background: #FFFFFF;
+    color: #1F1C19;
+    border-bottom: 1px solid #E6E2DA;
+  }
+  .panel-btn-hamburguesa {
+    width: 44px;
+    height: 44px;
+    border: 1px solid #E6E2DA;
+    background: #FFFFFF;
+    color: #1F1C19;
+  }
+  .panel-marca-movil {
+    color: #1F1C19;
+  }
+  .panel-link-tienda-movil {
+    background: #FFFFFF;
+    color: #1F1C19;
+    border: 1px solid #D5CFC4;
+  }
+}
+@media (max-width: 880px) {
+  .panel-nav-btn-cerrar {
+    width: 40px;
+    height: 40px;
+    border: 1px solid #E6E2DA;
+    background: #FFFFFF;
+    color: #1F1C19;
+  }
+  .panel-nav {
+    box-shadow: 12px 0 36px rgba(31, 28, 25, 0.18);
+  }
+}

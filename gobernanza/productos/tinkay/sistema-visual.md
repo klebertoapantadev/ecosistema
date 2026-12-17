@@ -169,3 +169,23 @@ Aplica a la vitrina pública en pantallas ≤640 px (bloque final de
   sin pilares de valor dentro del hero.
 - **Táctil y lectura**: objetivos ≥40–44 px; etiquetas ≥12 px.
 - **SEO**: `h1` estable oculto visualmente en el hero; el título de cada slide es `h2`.
+
+### 9.1 Menú lateral e Inicio del panel (2026-12-17)
+
+Maqueta de referencia: lienzo "Tinkay panel: propuesta visual".
+
+- **Menú claro**: fondo blanco, texto en tinta, ítem activo en `#F1EEE8` con indicador
+  verde botánico `#2F4737`. Los colores viven en variables `--pnav-*` declaradas en
+  `apps/tinkay-web/app/globals.css`; los componentes compartidos
+  (`NavegacionPanelLateral`, `MarcoPanelLateral`) usan esas variables con el tema oscuro
+  como respaldo, así que las otras marcas no cambian.
+- **Menú por tareas**: Inicio · Pedidos · Ventas · Catálogo · Finanzas · Equipo ·
+  Configuración. Nombres cortos y en lenguaje del equipo ("Chats", no "Ventas
+  Omnicanal"). Las vistas que ya son pestañas dentro de la página (Taller, Enviar al
+  taller, Entrega inmediata, Chats, Usuarios) no se repiten como subítems.
+  Las `clave` de cada ítem no cambian (permisos por rol).
+- **Inicio "Hoy"**: encabezado con saludo, fecha y una sola acción principal
+  ("Nuevo pedido"); tarjetas "Requiere atención" (chats en espera, por enviar al
+  taller, en el taller con atrasados, pendiente de pago); lista "Entregas de hoy";
+  accesos rápidos. Los conteos se calculan en el servidor: al navegador solo viajan
+  números.
