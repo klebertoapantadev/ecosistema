@@ -86,6 +86,22 @@ function formatearUsd(valor: number): string {
   return `$${Number(valor || 0).toFixed(2)}`;
 }
 
+function formatearFechaRegistroEcuador(iso: string | null | undefined): string {
+  if (!iso) return "Automática al guardar";
+  try {
+    return new Intl.DateTimeFormat("es-EC", {
+      timeZone: "America/Guayaquil",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(iso));
+  } catch {
+    return iso.slice(0, 16).replace("T", " ");
+  }
+}
+
 async function comprimirImagenDataUrl(file: File): Promise<string> {
   const dataUrl: string = await new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -172,6 +188,7 @@ export function ConsolaGastosProveedores({
   const [fFotoDataUrl, setFFotoDataUrl] = useState<string | null>(null);
   const [fFotoUrlExistente, setFFotoUrlExistente] = useState<string | null>(null);
   const [fOrigenRegistro, setFOrigenRegistro] = useState<"MANUAL" | "IA_RECIBO">("MANUAL");
+  const [fCreadoEn, setFCreadoEn] = useState<string | null>(null);
   const [leyendoIa, setLeyendoIa] = useState(false);
   const [resumenIa, setResumenIa] = useState<string | null>(null);
   const [guardandoGasto, setGuardandoGasto] = useState(false);
@@ -432,6 +449,7 @@ export function ConsolaGastosProveedores({
     setFFotoDataUrl(null);
     setFFotoUrlExistente(null);
     setFOrigenRegistro("MANUAL");
+    setFCreadoEn(null);
     setResumenIa(null);
     setModalGastoAbierto(true);
   }
@@ -460,6 +478,7 @@ export function ConsolaGastosProveedores({
     setFFotoDataUrl(null);
     setFFotoUrlExistente(g.comprobanteUrl);
     setFOrigenRegistro(g.origenRegistro === "IA_RECIBO" ? "IA_RECIBO" : "MANUAL");
+    setFCreadoEn(g.creadoEn || null);
     setResumenIa(null);
     setModalGastoAbierto(true);
   }
@@ -664,7 +683,8 @@ export function ConsolaGastosProveedores({
 
   function exportarCsv() {
     const encabezados = [
-      "Fecha",
+      "Fecha Gasto Real",
+      "Fecha Registro",
       "Proveedor",
       "Categoría",
       "Descripción",
@@ -678,6 +698,7 @@ export function ConsolaGastosProveedores({
     ];
     const filas = gastosFiltrados.map((g) => [
       g.fechaGasto,
+      formatearFechaRegistroEcuador(g.creadoEn),
       g.proveedorNombre || "",
       etiquetarCategoriaGasto(g.categoria),
       g.descripcion,
@@ -1094,7 +1115,7 @@ export function ConsolaGastosProveedores({
                     color: COLORES.subtexto,
                   }}
                 >
-                  <th style={{ padding: "11px 12px" }}>Fecha</th>
+                  <th style={{ padding: "11px 12px" }}>Fecha Gasto</th>
                   <th style={{ padding: "11px 12px" }}>Proveedor</th>
                   <th style={{ padding: "11px 12px" }}>Descripción</th>
                   <th style={{ padding: "11px 12px" }}>Categoría</th>
@@ -1119,8 +1140,11 @@ export function ConsolaGastosProveedores({
                         opacity: g.estado === "ANULADO" ? 0.55 : 1,
                       }}
                     >
-                      <td style={{ padding: "10px 12px", whiteSpace: "nowrap", fontWeight: 600 }}>
-                        {g.fechaGasto}
+                      <td style={{ padding: "10px 12px", whiteSpace: "nowrap" }}>
+                        <div style={{ fontWeight: 600 }}>{g.fechaGasto}</div>
+                        <div style={{ fontSize: "0.7rem", color: COLORES.subtexto }}>
+                          Reg: {formatearFechaRegistroEcuador(g.creadoEn)}
+                        </div>
                       </td>
                       <td style={{ padding: "10px 12px" }}>
                         <div style={{ fontWeight: 600, color: COLORES.texto }}>
@@ -2047,12 +2071,12 @@ export function ConsolaGastosProveedores({
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
                   gap: "12px",
                 }}
               >
                 <div>
-                  <label style={estiloLabel}>Fecha del Gasto *</label>
+                  <label style={estiloLabel}>Fecha del Gasto Real *</label>
                   <input
                     type="date"
                     required
@@ -2061,6 +2085,21 @@ export function ConsolaGastosProveedores({
                     onChange={(e) => setFFecha(e.target.value)}
                     style={estiloInput}
                   />
+                </div>
+                <div>
+                  <label style={estiloLabel}>Fecha de Registro (Sistema)</label>
+                  <div
+                    style={{
+                      ...estiloInput,
+                      backgroundColor: COLORES.fondo,
+                      color: COLORES.subtexto,
+                      fontSize: "0.82rem",
+                    }}
+                  >
+                    {modoModalGasto === "crear"
+                      ? "Automática al guardar"
+                      : formatearFechaRegistroEcuador(fCreadoEn)}
+                  </div>
                 </div>
                 <div>
                   <label style={estiloLabel}>Categoría *</label>
