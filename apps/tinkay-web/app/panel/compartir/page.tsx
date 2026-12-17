@@ -23,6 +23,7 @@ export default async function PaginaCompartirPwa({
   return (
     <SelectorDestinoCompartido
       puedeGastos={ctx.clavesAutorizadas.has("gastos_proveedores")}
+      puedeVentas={ctx.clavesAutorizadas.has("ventas_manuales")}
       estadoRecibido={recibido || null}
     />
   );

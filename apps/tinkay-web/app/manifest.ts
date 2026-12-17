@@ -38,6 +38,13 @@ export default function manifest(): MetadataRoute.Manifest {
         icons: [{ src: "/icons/tinkay-icon-192.png", sizes: "192x192", type: "image/png" }],
       },
       {
+        name: "Registrar Venta",
+        short_name: "Nueva Venta",
+        description: "Registrar una venta local o transferencia con foto",
+        url: "/panel/ventas?nuevo=1",
+        icons: [{ src: "/icons/tinkay-icon-192.png", sizes: "192x192", type: "image/png" }],
+      },
+      {
         name: "Chat Ventas",
         short_name: "Chat Ventas",
         description: "Abrir bandeja omnicanal de ventas",

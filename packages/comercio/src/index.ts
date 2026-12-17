@@ -122,4 +122,7 @@ export * from "./componentes/TableroEstadisticasEcommerce";
 export * from "./gastos";
 export * from "./acciones-gastos";
 export * from "./componentes/ConsolaGastosProveedores";
+export * from "./ventas-manuales";
+export * from "./acciones-ventas-manuales";
+export * from "./componentes/ConsolaVentasManuales";
 export * from "./utils/compartirPwa";

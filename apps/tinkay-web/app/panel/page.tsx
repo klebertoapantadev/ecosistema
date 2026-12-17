@@ -178,6 +178,16 @@ const MODULOS_TINKAY: Record<string, WidgetInfo> = {
     grupo: "operacion",
     seccion: "Catálogo y Finanzas",
   },
+  ventas_manuales: {
+    clave: "ventas_manuales",
+    nombre: "Ventas y Transferencias",
+    descripcion: "Registra ventas del local o de pedidos con lectura IA, validación bancaria y KPIs.",
+    ruta: "/panel/ventas",
+    icono: Receipt,
+    grupo: "operacion",
+    seccion: "Catálogo y Finanzas",
+    etiqueta: "IA",
+  },
   gastos_proveedores: {
     clave: "gastos_proveedores",
     nombre: "Gastos y Proveedores",
@@ -337,6 +347,16 @@ const ACCESOS_RAPIDOS_MENU_PRINCIPAL: AccesoRapidoMenuPrincipal[] = [
     fondoIcono: "#F8ECF0",
     colorIcono: "#8C2D4F",
     bordeAcento: "#8C2D4F",
+  },
+  {
+    clave: "ventas_manuales",
+    titulo: "Registrar venta",
+    subtitulo: "Venta local o transferencia IA",
+    ruta: "/panel/ventas?nuevo=1",
+    icono: Receipt,
+    fondoIcono: "#EBF7F0",
+    colorIcono: "#1D6F42",
+    bordeAcento: "#1D6F42",
   },
 ];
 
@@ -984,7 +1004,7 @@ async function TarjetaChatsPendientes() {
   let abiertas = 0;
   let disponible = true;
   try {
-    const res = await obtenerTableroOmnicanalAction(NEGOCIO);
+    const res = await obtenerTableroOmnicanalAction(NEGOCIO, { incluirContactos: false });
     if (res.ok) {
       const ahora = Date.now();
       const activas = res.datos.conversaciones.filter((c) => c.estadoAtencion !== "CERRADO");

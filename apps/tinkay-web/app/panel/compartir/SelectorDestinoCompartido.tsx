@@ -20,6 +20,7 @@ import {
 
 interface Props {
   puedeGastos: boolean;
+  puedeVentas: boolean;
   estadoRecibido: string | null;
 }
 
@@ -45,9 +46,13 @@ function formatearTamanoArchivo(bytes: number): string {
 
 /**
  * Pantalla extensible de destino al compartir una foto hacia la PWA de Tinkay
- * desde la cámara o galería del teléfono (Gasto ahora, Venta próximamente).
+ * desde la cámara o galería del teléfono (Registrar Gasto o Registrar Venta).
  */
-export function SelectorDestinoCompartido({ puedeGastos, estadoRecibido }: Props) {
+export function SelectorDestinoCompartido({
+  puedeGastos,
+  puedeVentas,
+  estadoRecibido,
+}: Props) {
   const router = useRouter();
   const inputManualRef = useRef<HTMLInputElement | null>(null);
   const [archivo, setArchivo] = useState<File | null>(null);
@@ -113,14 +118,15 @@ export function SelectorDestinoCompartido({ puedeGastos, estadoRecibido }: Props
     {
       clave: "venta",
       titulo: "Registrar Venta",
-      descripcion:
-        "Próximo módulo: registro rápido de venta desde comprobante de pago o foto del arreglo.",
-      habilitado: false,
-      proximamente: true,
+      descripcion: puedeVentas
+        ? "Abre Nueva Venta con la foto cargada y ARIA lee la transferencia automáticamente."
+        : "Tu rol actual no tiene acceso al módulo de Ventas.",
+      habilitado: puedeVentas,
+      proximamente: false,
       rutaDestino: "/panel/ventas?nuevo=1&compartido=1",
       colorFondo: "#EBF7F0",
       colorAcento: "#1D6F42",
-      etiquetaEstado: "Próximamente",
+      etiquetaEstado: puedeVentas ? "Activo · Lectura IA" : "Sin permiso",
     },
   ];
 

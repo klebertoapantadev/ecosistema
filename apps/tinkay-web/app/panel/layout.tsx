@@ -157,6 +157,14 @@ const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
     seccion: "Finanzas",
   },
   {
+    clave: "ventas_manuales",
+    nombre: "Ventas y transferencias",
+    ruta: "/panel/ventas",
+    icono: "facturacion",
+    grupo: "operacion",
+    seccion: "Finanzas",
+  },
+  {
     clave: "gastos_proveedores",
     nombre: "Gastos y proveedores",
     ruta: "/panel/gastos",
