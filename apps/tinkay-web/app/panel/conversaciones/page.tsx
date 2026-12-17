@@ -57,16 +57,16 @@ export default async function PaginaConversacionesOmnicanalTinkay({
       >
         <h1
           style={{
-            fontSize: "1.12rem",
+            fontSize: "1.5rem",
             fontWeight: 600, margin: 0,
-            color: "#221D1A",
+            color: "#1F1C19",
             letterSpacing: "-0.01em",
           }}
         >
-          Ventas y Chats en Vivo
+          Chats
         </h1>
-        <span style={{ fontSize: "0.78rem", color: "rgba(34, 29, 26, 0.58)" }}>
-          WhatsApp (YCloud) · Chat Web · Chat del Equipo · Supervisión Mía (ARIA)
+        <span style={{ fontSize: "0.875rem", color: "#57524C" }}>
+          WhatsApp, web, Facebook e Instagram, con la ayuda de Mía.
         </span>
       </div>
 
@@ -75,6 +75,7 @@ export default async function PaginaConversacionesOmnicanalTinkay({
         datosIniciales={datosIniciales?.ok ? datosIniciales.datos : undefined}
         errorInicial={errorCargaSSR}
         vistaInicial={vista || pestana}
+        disenoCompacto
       />
     </div>
   );

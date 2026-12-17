@@ -198,6 +198,12 @@ export interface PropsConsolaVentasOmnicanal {
   datosIniciales?: DatosTableroOmnicanal;
   errorInicial?: string | null;
   vistaInicial?: string;
+  /**
+   * Diseño compacto (Tinkay, 2026-12): pestañas subrayadas (Chats, Compras web,
+   * Clientes, Respuestas rápidas + "Más…"), acciones como iconos y filtros
+   * avanzados de la bandeja plegados tras el botón "Filtros". Default false.
+   */
+  disenoCompacto?: boolean;
 }
 
 type PestanaPrincipal =
@@ -1137,6 +1143,7 @@ export function ConsolaVentasOmnicanal({
   datosIniciales,
   errorInicial,
   vistaInicial,
+  disenoCompacto = false,
 }: PropsConsolaVentasOmnicanal) {
   const negNorm = negocio.trim().toLowerCase();
   const cacheKey = `eco_omnicanal_tablero_${negNorm}`;
@@ -5009,8 +5016,166 @@ export function ConsolaVentasOmnicanal({
         </div>
       )}
 
+      {/* DISEÑO COMPACTO (Tinkay): pestañas principales subrayadas, el resto en "Más",
+          y acciones como iconos. Las cifras ARIA/Humanas/Ventas viven en Estadísticas. */}
+      {disenoCompacto && !ocultarCabeceraModulosEnMovil && (
+        <div
+          className="ocultar-en-movil"
+          style={{
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "space-between",
+            gap: "10px",
+            flexWrap: "wrap",
+            borderBottom: "1px solid var(--cb-e6e2da, #E6E2DA)",
+            minWidth: 0,
+          }}
+        >
+          <div
+            role="tablist"
+            aria-label="Vistas de chats y ventas"
+            style={{ display: "flex", alignItems: "flex-end", gap: "2px", flexWrap: "wrap", minWidth: 0 }}
+          >
+            {(
+              [
+                { id: "inbox", etiqueta: "Chats", n: metricas.conversacionesAbiertas },
+                { id: "compras", etiqueta: "Compras web", n: metricas.totalComprasWeb },
+                { id: "usuarios", etiqueta: "Clientes", n: tablero.usuariosYClientes.length },
+                { id: "respuestas_rapidas", etiqueta: "Respuestas rápidas", n: respuestasRapidasCombinadas.length },
+              ] as Array<{ id: PestanaPrincipal; etiqueta: string; n: number }>
+            ).map((t) => {
+              const activa = pestana === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activa}
+                  onClick={() => setPestana(t.id)}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "7px",
+                    minHeight: "42px",
+                    padding: "0 12px",
+                    border: "none",
+                    borderBottom: activa ? "2px solid #1F1C19" : "2px solid transparent",
+                    marginBottom: "-1px",
+                    background: "transparent",
+                    color: activa ? "#1F1C19" : "var(--ct-57524c, #57524C)",
+                    fontFamily: "inherit",
+                    fontSize: "0.875rem",
+                    fontWeight: activa ? 600 : 500,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {t.etiqueta}
+                  <span
+                    style={{
+                      fontSize: "0.72rem",
+                      fontWeight: 600,
+                      padding: "1px 7px",
+                      borderRadius: "999px",
+                      background: "var(--cf-efebe4, #EFEBE4)",
+                      color: "var(--ct-3a3530, #3A3530)",
+                    }}
+                  >
+                    {t.n}
+                  </span>
+                </button>
+              );
+            })}
+            {(() => {
+              const OTRAS: Array<{ id: PestanaPrincipal; etiqueta: string }> = [
+                { id: "chat_equipo", etiqueta: "Chat del equipo" },
+                { id: "simulador_ia", etiqueta: "Simulador IA" },
+                { id: "ventas_comisiones", etiqueta: "Ventas y comisiones" },
+                { id: "estadisticas_uso", etiqueta: "Estadísticas de uso" },
+              ];
+              const otraActiva = OTRAS.find((o) => o.id === pestana);
+              return (
+                <select
+                  aria-label="Más vistas"
+                  value={otraActiva ? otraActiva.id : ""}
+                  onChange={(e) => {
+                    if (e.target.value) setPestana(e.target.value as PestanaPrincipal);
+                  }}
+                  style={{
+                    minHeight: "42px",
+                    padding: "0 10px",
+                    marginBottom: "-1px",
+                    border: "none",
+                    borderBottom: otraActiva ? "2px solid #1F1C19" : "2px solid transparent",
+                    background: "transparent",
+                    color: otraActiva ? "#1F1C19" : "var(--ct-57524c, #57524C)",
+                    fontFamily: "inherit",
+                    fontSize: "0.875rem",
+                    fontWeight: otraActiva ? 600 : 500,
+                    cursor: "pointer",
+                  }}
+                >
+                  <option value="">Más…</option>
+                  {OTRAS.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.etiqueta}
+                    </option>
+                  ))}
+                </select>
+              );
+            })()}
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "6px", paddingBottom: "6px" }}>
+            {esAdminAplicacion && (
+              <button
+                type="button"
+                disabled={sincronizandoFotosGoogle}
+                onClick={() => void handleSincronizarFotosGoogle()}
+                title="Traer fotos y nombres de tus contactos de Google a los chats"
+                aria-label="Sincronizar fotos de Google"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  width: "38px",
+                  height: "38px",
+                  borderRadius: "9px",
+                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  background: "var(--cf-ffffff, #FFFFFF)",
+                  color: "var(--ct-3a3530, #3A3530)",
+                  cursor: sincronizandoFotosGoogle ? "wait" : "pointer",
+                }}
+              >
+                {sincronizandoFotosGoogle ? <Loader2 size={15} /> : <Camera size={15} />}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void recargarTablero(false)}
+              title="Actualizar conversaciones"
+              aria-label="Actualizar"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: "38px",
+                height: "38px",
+                borderRadius: "9px",
+                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                background: "var(--cf-ffffff, #FFFFFF)",
+                color: "var(--ct-1f1c19, #1F1C19)",
+                cursor: "pointer",
+              }}
+            >
+              {cargando ? <Loader2 size={15} /> : <RefreshCw size={15} />}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Barra Superior Compacta de Módulos y Estado en Vivo (solo escritorio/tablet; en celular la vista queda exclusiva para chats) */}
-      {!ocultarCabeceraModulosEnMovil && (
+      {!disenoCompacto && !ocultarCabeceraModulosEnMovil && (
       <div
         className="ocultar-en-movil"
         style={{
@@ -5452,7 +5617,7 @@ export function ConsolaVentasOmnicanal({
                     />
                   </div>
 
-                  {modoLayoutInbox === "movil" && (
+                  {(modoLayoutInbox === "movil" || disenoCompacto) && (
                     <>
                       <button
                         type="button"
@@ -5788,7 +5953,7 @@ export function ConsolaVentasOmnicanal({
                 })()}
 
                 {/* Controles de Bandeja, Canales (móvil), No Leído, Etiquetas y Equipo */}
-                {(modoLayoutInbox !== "movil" || mostrarFiltrosInbox) && (
+                {((modoLayoutInbox !== "movil" && !disenoCompacto) || mostrarFiltrosInbox) && (
                   <div
                     style={{
                       display: "flex",
