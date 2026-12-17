@@ -67,6 +67,8 @@ export interface PropsConsolaEnvioPedidosTaller {
   negocio: string;
   datosIniciales?: DatosConsolaTallerYDespacho | null;
   vistaInicial?: string;
+  /** Diseño compacto (Tinkay, 2026-12): una fila de pestañas subrayadas. Default false. */
+  disenoCompacto?: boolean;
 }
 
 type PestanaDespacho = "bandeja_envio" | "exequiales_llamada" | "cargar_manual" | "calendario";
@@ -89,6 +91,7 @@ export function ConsolaEnvioPedidosTaller({
   negocio,
   datosIniciales = null,
   vistaInicial,
+  disenoCompacto = false,
 }: PropsConsolaEnvioPedidosTaller) {
   const negNorm = negocio.trim().toLowerCase();
   const cacheKey = `eco_consola_despacho_taller_${negNorm}`;
@@ -1365,6 +1368,110 @@ export function ConsolaEnvioPedidosTaller({
         }
       `}</style>
 
+      {/* DISEÑO COMPACTO (Tinkay): una sola fila de pestañas subrayadas + acción secundaria. */}
+      {disenoCompacto && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "space-between",
+            gap: "10px",
+            flexWrap: "wrap",
+            borderBottom: "1px solid var(--cb-e6e2da, #E6E2DA)",
+          }}
+        >
+          <div
+            role="tablist"
+            aria-label="Vistas de envío al taller"
+            style={{ display: "flex", gap: "2px", flexWrap: "wrap", minWidth: 0 }}
+          >
+            {(
+              [
+                { id: "bandeja_envio", etiqueta: "Por enviar", n: pendientesEnvio.length },
+                { id: "exequiales_llamada", etiqueta: "Llamada exequiales", n: null },
+                { id: "cargar_manual", etiqueta: "Pedido manual", n: null },
+                {
+                  id: "calendario",
+                  etiqueta: "Calendario",
+                  n: ordenesActivas.filter((o) => o.estadoTaller !== "ENTREGADO").length,
+                },
+              ] as Array<{ id: PestanaDespacho; etiqueta: string; n: number | null }>
+            ).map((t) => {
+              const activa = pestana === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activa}
+                  onClick={() => setPestana(t.id)}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "7px",
+                    minHeight: "42px",
+                    padding: "0 12px",
+                    border: "none",
+                    borderBottom: activa ? "2px solid #1F1C19" : "2px solid transparent",
+                    marginBottom: "-1px",
+                    background: "transparent",
+                    color: activa ? "#1F1C19" : "var(--ct-57524c, #57524C)",
+                    fontFamily: "inherit",
+                    fontSize: "0.875rem",
+                    fontWeight: activa ? 600 : 500,
+                    cursor: "pointer",
+                  }}
+                >
+                  {t.etiqueta}
+                  {t.n !== null && (
+                    <span
+                      style={{
+                        fontSize: "0.72rem",
+                        fontWeight: 600,
+                        padding: "1px 7px",
+                        borderRadius: "999px",
+                        background: "var(--cf-efebe4, #EFEBE4)",
+                        color: "var(--ct-3a3530, #3A3530)",
+                      }}
+                    >
+                      {t.n}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ paddingBottom: "6px" }}>
+            <button
+              type="button"
+              onClick={() => setMostrarControlTv(true)}
+              className="btn-responsive-accion"
+              title="Ordenar prioridad #1/#2/#3 y controlar la pantalla del taller"
+              aria-label="Prioridad y pantalla TV"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                height: "38px",
+                padding: "0 12px",
+                borderRadius: "9px",
+                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                background: "var(--cf-ffffff, #FFFFFF)",
+                color: "var(--ct-1f1c19, #1F1C19)",
+                fontFamily: "inherit",
+                fontSize: "0.82rem",
+                fontWeight: 500,
+                cursor: "pointer",
+              }}
+            >
+              <Tv size={15} />
+              <span className="btn-texto-responsive">Prioridad y TV</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!disenoCompacto && (<>
       {/* Barra Principal de Navegación Operativa */}
       <div
         style={{
@@ -1475,6 +1582,8 @@ export function ConsolaEnvioPedidosTaller({
           })}
         </div>
       </div>
+
+      </>)}
 
       {errorMsg && (
         <div

@@ -722,6 +722,22 @@ export function ConsolaTallerFloral({
     [hoyYmd, idProcesando, handleCambiarEstado, resolverClasifTaller]
   );
 
+  // Diseño compacto: la columna de acciones va junto al arreglo para que
+  // "En preparación" / "Listo" se vean sin desplazar la tabla en pantallas medianas.
+  const columnasVisiblesTaller = useMemo<ColumnaDataGrid<OrdenTrabajoTaller>[]>(() => {
+    if (!disenoCompacto) return columnasTaller;
+    const accion = columnasTaller.find((c) => c.id === "estado_taller");
+    if (!accion) return columnasTaller;
+    const resto = columnasTaller.filter((c) => c.id !== "estado_taller");
+    const idxProducto = resto.findIndex((c) => c.id === "producto");
+    const posicion = idxProducto >= 0 ? idxProducto + 1 : resto.length;
+    return [
+      ...resto.slice(0, posicion),
+      { ...accion, encabezado: "Estado y acción" },
+      ...resto.slice(posicion),
+    ];
+  }, [columnasTaller, disenoCompacto]);
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
       {/* BANNER SONORO / VISUAL DE NUEVO PEDIDO EN VIVO */}
@@ -1319,7 +1335,7 @@ export function ConsolaTallerFloral({
         />
 
         <DataGrid
-          columnas={columnasTaller}
+          columnas={columnasVisiblesTaller}
           filas={ordenesFiltradas}
           idFila={(o) => o.id}
           nombreExportacion={`cola-taller-${negNorm}`}

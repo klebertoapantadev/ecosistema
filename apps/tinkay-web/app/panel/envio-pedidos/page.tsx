@@ -39,19 +39,15 @@ export default async function PaginaEnvioPedidosTallerTinkay({
         margin: "0 auto",
         display: "flex",
         flexDirection: "column",
-        gap: "16px",
+        gap: "14px",
       }}
     >
       <div>
-        <h1 style={{ fontSize: "1.12rem", fontWeight: 600, margin: "0 0 4px 0", color: "#1F1C19" }}>
-          Programación y Envío Diario de Pedidos a Taller
+        <h1 style={{ fontSize: "1.5rem", fontWeight: 600, margin: "0 0 4px 0", color: "#1F1C19", letterSpacing: "-0.01em" }}>
+          Enviar al taller
         </h1>
-        <p
-          className="ocultar-en-movil"
-          style={{ margin: 0, fontSize: "0.8rem", color: "#6E6861", lineHeight: 1.5 }}
-        >
-          Valida las ventas recibidas, revisa el calendario de entregas (Hoy / Semana / Mes), carga
-          pedidos futuros o llamadas urgentes de Exequiales y despáchalos al Taller.
+        <p style={{ margin: 0, fontSize: "0.875rem", color: "#57524C", lineHeight: 1.5 }}>
+          Valida las ventas del día y despáchalas al taller.
         </p>
       </div>
 
@@ -59,6 +55,7 @@ export default async function PaginaEnvioPedidosTallerTinkay({
         negocio={NEGOCIO}
         datosIniciales={res?.ok ? res.datos : null}
         vistaInicial={vista}
+        disenoCompacto
       />
     </div>
   );
