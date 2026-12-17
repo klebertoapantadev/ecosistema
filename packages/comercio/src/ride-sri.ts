@@ -149,6 +149,20 @@ export function obtenerEmisorDefectoPorNegocio(negocio: string): ConfiguracionEm
   return { ...VALORES_EMISOR_DEFECTO_POR_NEGOCIO.tranqi! };
 }
 
+// RUC con los que las migraciones 20261108000004 y 20261115000005 sembraron
+// fac_emisor. No son de estos negocios: con ellos el SRI rechaza el comprobante
+// y la firma no coincide.
+const RUC_EJEMPLO = new Set([
+  ...Object.values(VALORES_EMISOR_DEFECTO_POR_NEGOCIO).map((e) => e.ruc),
+  "1790016935001",
+]);
+
+/** true si el emisor sigue con el RUC de ejemplo y falta poner el real. */
+export function esRucEjemploSri(ruc?: string | null): boolean {
+  const limpio = String(ruc ?? "").trim();
+  return limpio === "" || RUC_EJEMPLO.has(limpio);
+}
+
 export function etiquetaRegimenSri(regimen?: string | null): string {
   if (regimen === "RIMPE_EMPRENDEDOR") return "CONTRIBUYENTE RÉGIMEN RIMPE";
   if (regimen === "RIMPE_NEGOCIO_POPULAR") return "CONTRIBUYENTE NEGOCIO POPULAR - RÉGIMEN RIMPE";
