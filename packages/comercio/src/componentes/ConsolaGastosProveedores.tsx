@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { DataGrid, type ColumnaDataGrid } from "@eco/datagrid";
 import {
   BarChart3,
   Building2,
@@ -283,15 +284,343 @@ export function ConsolaGastosProveedores({
 
   const proveedoresFiltrados = useMemo(() => {
     const q = busquedaProv.trim().toLowerCase();
-    if (!q) return proveedores;
-    return proveedores.filter((p) =>
-      [p.nombre, p.alias, p.rucCedula, p.banco, p.numeroCuenta]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase()
-        .includes(q)
+    const mapaTotales = new Map<string, { count: number; total: number }>();
+    for (const g of gastosFiltrados) {
+      if (g.estado === "ANULADO" || !g.proveedorId) continue;
+      const prev = mapaTotales.get(g.proveedorId) || { count: 0, total: 0 };
+      prev.count += 1;
+      prev.total += g.montoTotal;
+      mapaTotales.set(g.proveedorId, prev);
+    }
+
+    return proveedores
+      .map((p) => {
+        const stats = mapaTotales.get(p.id);
+        return {
+          ...p,
+          cantidadGastos: stats ? stats.count : 0,
+          totalGastado: stats ? Number(stats.total.toFixed(2)) : 0,
+        };
+      })
+      .filter((p) => {
+        if (fechaDesde || fechaHasta || filtroCategoria !== "TODAS" || filtroMetodo !== "TODOS") {
+          if ((p.cantidadGastos || 0) === 0 && p.id !== filtroProveedor) return false;
+        }
+        if (!q) return true;
+        return [p.nombre, p.alias, p.rucCedula, p.banco, p.numeroCuenta]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase()
+          .includes(q);
+      });
+  }, [proveedores, gastosFiltrados, busquedaProv, fechaDesde, fechaHasta, filtroCategoria, filtroMetodo, filtroProveedor]);
+
+  function aplicarRangoRapido(tipo: "hoy" | "7d" | "mes_actual" | "mes_anterior" | "todo") {
+    const hoy = obtenerFechaHoyEcuadorYmdGasto();
+    if (tipo === "todo") {
+      setFechaDesde("");
+      setFechaHasta("");
+      return;
+    }
+    if (tipo === "hoy") {
+      setFechaDesde(hoy);
+      setFechaHasta(hoy);
+      return;
+    }
+    const [yy, mm, dd] = hoy.split("-").map(Number);
+    const dt = new Date(Date.UTC(yy || 2026, (mm || 1) - 1, dd || 1));
+    if (tipo === "7d") {
+      const desde = new Date(dt);
+      desde.setUTCDate(dt.getUTCDate() - 6);
+      setFechaDesde(desde.toISOString().slice(0, 10));
+      setFechaHasta(hoy);
+      return;
+    }
+    if (tipo === "mes_actual") {
+      setFechaDesde(`${hoy.slice(0, 7)}-01`);
+      setFechaHasta(hoy);
+      return;
+    }
+    // mes_anterior
+    const primerDiaMesActual = new Date(Date.UTC(yy || 2026, (mm || 1) - 1, 1));
+    const ultimoDiaMesAnterior = new Date(primerDiaMesActual);
+    ultimoDiaMesAnterior.setUTCDate(0);
+    const primerDiaMesAnterior = new Date(
+      Date.UTC(ultimoDiaMesAnterior.getUTCFullYear(), ultimoDiaMesAnterior.getUTCMonth(), 1)
     );
-  }, [proveedores, busquedaProv]);
+    setFechaDesde(primerDiaMesAnterior.toISOString().slice(0, 10));
+    setFechaHasta(ultimoDiaMesAnterior.toISOString().slice(0, 10));
+  }
+
+  const columnasGastos = useMemo<ColumnaDataGrid<GastoRegistro>[]>(
+    () => [
+      {
+        id: "fechaGasto",
+        encabezado: "Fecha Gasto",
+        valor: (g) => g.fechaGasto,
+        render: (g) => (
+          <div style={{ whiteSpace: "nowrap" }}>
+            <div style={{ fontWeight: 600 }}>{g.fechaGasto}</div>
+            <div style={{ fontSize: "0.7rem", color: COLORES.subtexto }}>
+              Reg: {formatearFechaRegistroEcuador(g.creadoEn)}
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: "proveedor",
+        encabezado: "Proveedor",
+        valor: (g) => g.proveedorNombre || "Sin proveedor",
+        render: (g) => (
+          <div>
+            <div style={{ fontWeight: 600, color: COLORES.texto }}>
+              {g.proveedorNombre || "Sin proveedor"}
+            </div>
+            {g.proveedorAlias && (
+              <div style={{ fontSize: "0.75rem", color: COLORES.subtexto }}>
+                {g.proveedorAlias}
+              </div>
+            )}
+          </div>
+        ),
+      },
+      {
+        id: "descripcion",
+        encabezado: "Descripción",
+        valor: (g) => g.descripcion,
+        render: (g) => (
+          <div style={{ maxWidth: "280px" }}>
+            <div style={{ color: COLORES.texto }}>{g.descripcion}</div>
+            {g.origenRegistro === "IA_RECIBO" && (
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  fontSize: "0.7rem",
+                  padding: "1px 6px",
+                  borderRadius: "6px",
+                  backgroundColor: COLORES.primarioSuave,
+                  color: COLORES.primario,
+                  marginTop: "2px",
+                }}
+              >
+                <Sparkles size={10} /> Leído con IA
+              </span>
+            )}
+          </div>
+        ),
+      },
+      {
+        id: "categoria",
+        encabezado: "Categoría",
+        valor: (g) => etiquetarCategoriaGasto(g.categoria),
+        render: (g) => (
+          <span
+            style={{
+              fontSize: "0.76rem",
+              padding: "3px 8px",
+              borderRadius: "999px",
+              backgroundColor: COLORES.fondo,
+              border: `1px solid ${COLORES.borde}`,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {etiquetarCategoriaGasto(g.categoria)}
+          </span>
+        ),
+      },
+      {
+        id: "metodoPago",
+        encabezado: "Método / Comp.",
+        valor: (g) =>
+          `${etiquetarMetodoPagoGasto(g.metodoPago)}${g.numeroComprobante ? ` #${g.numeroComprobante}` : ""}`,
+        render: (g) => (
+          <div style={{ fontSize: "0.8rem", color: COLORES.subtexto }}>
+            <div>{etiquetarMetodoPagoGasto(g.metodoPago)}</div>
+            {g.numeroComprobante && <div>#{g.numeroComprobante}</div>}
+          </div>
+        ),
+      },
+      {
+        id: "montoTotal",
+        encabezado: "Total",
+        valor: (g) => Number(g.montoTotal || 0),
+        render: (g) => (
+          <span
+            style={{
+              fontWeight: 700,
+              whiteSpace: "nowrap",
+              color: g.estado === "ANULADO" ? COLORES.peligro : COLORES.texto,
+            }}
+          >
+            {formatearUsd(g.montoTotal)}
+          </span>
+        ),
+      },
+      {
+        id: "acciones",
+        encabezado: "Acciones",
+        ordenable: false,
+        valor: () => "",
+        render: (g) => (
+          <div style={{ display: "inline-flex", gap: "6px", whiteSpace: "nowrap" }}>
+            <button
+              type="button"
+              onClick={() => abrirModalGastoExistente(g, "ver")}
+              className="btn-responsive-accion"
+              title="Ver detalle del gasto"
+              aria-label="Ver gasto"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
+                padding: "6px 10px",
+                borderRadius: "8px",
+                border: `1px solid ${COLORES.borde}`,
+                backgroundColor: COLORES.tarjeta,
+                color: COLORES.texto,
+                fontSize: "0.78rem",
+                cursor: "pointer",
+              }}
+            >
+              <Eye size={14} />
+              <span className="btn-texto-responsive">Ver</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => abrirModalGastoExistente(g, "editar")}
+              className="btn-responsive-accion"
+              title="Editar gasto"
+              aria-label="Editar gasto"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
+                padding: "6px 10px",
+                borderRadius: "8px",
+                border: `1px solid ${COLORES.primario}`,
+                backgroundColor: COLORES.primarioSuave,
+                color: COLORES.primario,
+                fontSize: "0.78rem",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              <Edit3 size={14} />
+              <span className="btn-texto-responsive">Editar</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setGastoPorEliminar(g)}
+              className="btn-responsive-accion"
+              title="Eliminar gasto"
+              aria-label="Eliminar gasto"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
+                padding: "6px 10px",
+                borderRadius: "8px",
+                border: `1px solid ${COLORES.peligro}`,
+                backgroundColor: COLORES.peligroSuave,
+                color: COLORES.peligro,
+                fontSize: "0.78rem",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              <Trash2 size={14} />
+              <span className="btn-texto-responsive">Eliminar</span>
+            </button>
+          </div>
+        ),
+      },
+    ],
+    []
+  );
+
+  const columnasProveedores = useMemo<ColumnaDataGrid<ProveedorGasto>[]>(
+    () => [
+      {
+        id: "nombre",
+        encabezado: "Proveedor",
+        valor: (p) => (p.alias ? `${p.nombre} (${p.alias})` : p.nombre),
+        render: (p) => (
+          <div>
+            <div style={{ fontWeight: 600 }}>{p.nombre}</div>
+            <div style={{ fontSize: "0.75rem", color: COLORES.subtexto }}>
+              {[p.alias, p.rucCedula, p.telefono].filter(Boolean).join(" · ") || "—"}
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: "banco",
+        encabezado: "Banco / Cuenta",
+        valor: (p) => [p.banco, p.numeroCuenta].filter(Boolean).join(" ") || "—",
+        render: (p) => (
+          <div style={{ fontSize: "0.82rem", color: COLORES.subtexto }}>
+            <div>{p.banco || "—"}</div>
+            <div>{p.numeroCuenta || ""}</div>
+          </div>
+        ),
+      },
+      {
+        id: "categoriaDefecto",
+        encabezado: "Categoría",
+        valor: (p) => etiquetarCategoriaGasto(p.categoriaDefecto),
+      },
+      {
+        id: "cantidadGastos",
+        encabezado: "Compras",
+        valor: (p) => Number(p.cantidadGastos || 0),
+        render: (p) => <span style={{ fontWeight: 600 }}>{p.cantidadGastos || 0}</span>,
+      },
+      {
+        id: "totalGastado",
+        encabezado: "Total Pagado",
+        valor: (p) => Number(p.totalGastado || 0),
+        render: (p) => (
+          <span style={{ fontWeight: 700, color: COLORES.primario }}>
+            {formatearUsd(p.totalGastado || 0)}
+          </span>
+        ),
+      },
+      {
+        id: "acciones",
+        encabezado: "Acciones",
+        ordenable: false,
+        valor: () => "",
+        render: (p) => (
+          <button
+            type="button"
+            onClick={() => abrirModalProveedor(p)}
+            className="btn-responsive-accion"
+            title="Editar proveedor"
+            aria-label="Editar proveedor"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+              padding: "6px 10px",
+              borderRadius: "8px",
+              border: `1px solid ${COLORES.primario}`,
+              backgroundColor: COLORES.primarioSuave,
+              color: COLORES.primario,
+              fontSize: "0.78rem",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            <Edit3 size={14} />
+            <span className="btn-texto-responsive">Editar</span>
+          </button>
+        ),
+      },
+    ],
+    []
+  );
 
   const kpis = useMemo(() => {
     const hoy = obtenerFechaHoyEcuadorYmdGasto();
@@ -1052,22 +1381,94 @@ export function ConsolaGastosProveedores({
         </div>
       </div>
 
-      {/* PESTAÑA 1: GASTOS DIARIOS */}
-      {pestana === "gastos" && (
-        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-          {/* Filtros */}
-          <div
-            style={{
-              backgroundColor: COLORES.tarjeta,
-              border: `1px solid ${COLORES.borde}`,
-              borderRadius: "12px",
-              padding: "14px",
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
-              gap: "10px",
-              alignItems: "end",
-            }}
-          >
+      {/* BARRA COMPARTIDA DE FILTROS Y RANGO DE FECHAS (APLICA A GASTOS, PROVEEDORES Y ANÁLISIS) */}
+      <div
+        style={{
+          backgroundColor: COLORES.tarjeta,
+          border: `1px solid ${COLORES.borde}`,
+          borderRadius: "12px",
+          padding: "14px",
+          display: "flex",
+          flexDirection: "column",
+          gap: "10px",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "6px",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+            <span style={{ fontSize: "0.78rem", fontWeight: 700, color: COLORES.subtexto, marginRight: "4px" }}>
+              Rango rápido:
+            </span>
+            {(
+              [
+                { id: "hoy", label: "Hoy" },
+                { id: "7d", label: "Últimos 7 días" },
+                { id: "mes_actual", label: "Este mes" },
+                { id: "mes_anterior", label: "Mes anterior" },
+                { id: "todo", label: "Todo" },
+              ] as const
+            ).map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => aplicarRangoRapido(r.id)}
+                style={{
+                  padding: "5px 10px",
+                  borderRadius: "8px",
+                  border: `1px solid ${COLORES.borde}`,
+                  backgroundColor: COLORES.fondo,
+                  color: COLORES.texto,
+                  fontSize: "0.78rem",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+          {(fechaDesde || fechaHasta || filtroCategoria !== "TODAS" || filtroProveedor !== "TODOS" || filtroMetodo !== "TODOS" || busqueda) && (
+            <button
+              type="button"
+              onClick={() => {
+                setBusqueda("");
+                setFiltroCategoria("TODAS");
+                setFiltroProveedor("TODOS");
+                setFiltroMetodo("TODOS");
+                setFechaDesde("");
+                setFechaHasta("");
+              }}
+              style={{
+                padding: "5px 10px",
+                borderRadius: "8px",
+                border: `1px solid ${COLORES.primario}`,
+                backgroundColor: COLORES.primarioSuave,
+                color: COLORES.primario,
+                fontSize: "0.78rem",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Limpiar filtros
+            </button>
+          )}
+        </div>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+            gap: "10px",
+            alignItems: "end",
+          }}
+        >
             <div>
               <label style={estiloLabel}>Buscar</label>
               <div style={{ position: "relative" }}>
@@ -1149,313 +1550,80 @@ export function ConsolaGastosProveedores({
               />
             </div>
 
-            <div>
-              <label style={estiloLabel}>Hasta</label>
-              <input
-                type="date"
-                value={fechaHasta}
-                onChange={(e) => setFechaHasta(e.target.value)}
-                style={estiloInput}
-              />
-            </div>
+          <div>
+            <label style={estiloLabel}>Hasta</label>
+            <input
+              type="date"
+              value={fechaHasta}
+              onChange={(e) => setFechaHasta(e.target.value)}
+              style={estiloInput}
+            />
           </div>
+        </div>
+      </div>
 
-          {/* Tabla de gastos */}
-          <div
-            style={{
-              backgroundColor: COLORES.tarjeta,
-              border: `1px solid ${COLORES.borde}`,
-              borderRadius: "12px",
-              overflowX: "auto",
-            }}
-          >
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
-              <thead>
-                <tr
-                  style={{
-                    backgroundColor: COLORES.fondo,
-                    borderBottom: `1px solid ${COLORES.borde}`,
-                    textAlign: "left",
-                    color: COLORES.subtexto,
-                  }}
-                >
-                  <th style={{ padding: "11px 12px" }}>Fecha Gasto</th>
-                  <th style={{ padding: "11px 12px" }}>Proveedor</th>
-                  <th style={{ padding: "11px 12px" }}>Descripción</th>
-                  <th style={{ padding: "11px 12px" }}>Categoría</th>
-                  <th style={{ padding: "11px 12px" }}>Método / Comp.</th>
-                  <th style={{ padding: "11px 12px", textAlign: "right" }}>Total</th>
-                  <th style={{ padding: "11px 12px", textAlign: "right" }}>Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {gastosFiltrados.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} style={{ padding: "28px", textAlign: "center", color: COLORES.subtexto }}>
-                      No hay gastos registrados con los filtros actuales.
-                    </td>
-                  </tr>
-                ) : (
-                  gastosFiltrados.map((g) => (
-                    <tr
-                      key={g.id}
-                      style={{
-                        borderBottom: `1px solid ${COLORES.borde}`,
-                        opacity: g.estado === "ANULADO" ? 0.55 : 1,
-                      }}
-                    >
-                      <td style={{ padding: "10px 12px", whiteSpace: "nowrap" }}>
-                        <div style={{ fontWeight: 600 }}>{g.fechaGasto}</div>
-                        <div style={{ fontSize: "0.7rem", color: COLORES.subtexto }}>
-                          Reg: {formatearFechaRegistroEcuador(g.creadoEn)}
-                        </div>
-                      </td>
-                      <td style={{ padding: "10px 12px" }}>
-                        <div style={{ fontWeight: 600, color: COLORES.texto }}>
-                          {g.proveedorNombre || "Sin proveedor"}
-                        </div>
-                        {g.proveedorAlias && (
-                          <div style={{ fontSize: "0.75rem", color: COLORES.subtexto }}>
-                            {g.proveedorAlias}
-                          </div>
-                        )}
-                      </td>
-                      <td style={{ padding: "10px 12px", maxWidth: "280px" }}>
-                        <div style={{ color: COLORES.texto }}>{g.descripcion}</div>
-                        {g.origenRegistro === "IA_RECIBO" && (
-                          <span
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "4px",
-                              fontSize: "0.7rem",
-                              padding: "1px 6px",
-                              borderRadius: "6px",
-                              backgroundColor: COLORES.primarioSuave,
-                              color: COLORES.primario,
-                              marginTop: "2px",
-                            }}
-                          >
-                            <Sparkles size={10} /> Leído con IA
-                          </span>
-                        )}
-                      </td>
-                      <td style={{ padding: "10px 12px" }}>
-                        <span
-                          style={{
-                            fontSize: "0.76rem",
-                            padding: "3px 8px",
-                            borderRadius: "999px",
-                            backgroundColor: COLORES.fondo,
-                            border: `1px solid ${COLORES.borde}`,
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          {etiquetarCategoriaGasto(g.categoria)}
-                        </span>
-                      </td>
-                      <td style={{ padding: "10px 12px", fontSize: "0.8rem", color: COLORES.subtexto }}>
-                        <div>{etiquetarMetodoPagoGasto(g.metodoPago)}</div>
-                        {g.numeroComprobante && <div>#{g.numeroComprobante}</div>}
-                      </td>
-                      <td
-                        style={{
-                          padding: "10px 12px",
-                          textAlign: "right",
-                          fontWeight: 700,
-                          whiteSpace: "nowrap",
-                          color: g.estado === "ANULADO" ? COLORES.peligro : COLORES.texto,
-                        }}
-                      >
-                        {formatearUsd(g.montoTotal)}
-                      </td>
-                      <td style={{ padding: "10px 12px", textAlign: "right", whiteSpace: "nowrap" }}>
-                        <div style={{ display: "inline-flex", gap: "6px" }}>
-                          <button
-                            type="button"
-                            onClick={() => abrirModalGastoExistente(g, "ver")}
-                            className="btn-responsive-accion"
-                            title="Ver detalle del gasto"
-                            aria-label="Ver gasto"
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "4px",
-                              padding: "6px 10px",
-                              borderRadius: "8px",
-                              border: `1px solid ${COLORES.borde}`,
-                              backgroundColor: COLORES.tarjeta,
-                              color: COLORES.texto,
-                              fontSize: "0.78rem",
-                              cursor: "pointer",
-                            }}
-                          >
-                            <Eye size={14} />
-                            <span className="btn-texto-responsive">Ver</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => abrirModalGastoExistente(g, "editar")}
-                            className="btn-responsive-accion"
-                            title="Editar gasto"
-                            aria-label="Editar gasto"
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "4px",
-                              padding: "6px 10px",
-                              borderRadius: "8px",
-                              border: `1px solid ${COLORES.primario}`,
-                              backgroundColor: COLORES.primarioSuave,
-                              color: COLORES.primario,
-                              fontSize: "0.78rem",
-                              fontWeight: 600,
-                              cursor: "pointer",
-                            }}
-                          >
-                            <Edit3 size={14} />
-                            <span className="btn-texto-responsive">Editar</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setGastoPorEliminar(g)}
-                            className="btn-responsive-accion"
-                            title="Eliminar gasto"
-                            aria-label="Eliminar gasto"
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "4px",
-                              padding: "6px 10px",
-                              borderRadius: "8px",
-                              border: `1px solid ${COLORES.peligro}`,
-                              backgroundColor: COLORES.peligroSuave,
-                              color: COLORES.peligro,
-                              fontSize: "0.78rem",
-                              fontWeight: 600,
-                              cursor: "pointer",
-                            }}
-                          >
-                            <Trash2 size={14} />
-                            <span className="btn-texto-responsive">Eliminar</span>
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+      {/* PESTAÑA 1: GASTOS DIARIOS */}
+      {pestana === "gastos" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          <DataGrid
+            columnas={columnasGastos}
+            filas={gastosFiltrados}
+            idFila={(g) => g.id}
+            nombreExportacion={`gastos-${negocio}`}
+            contenidoExpandible={(g) => (
+              <div
+                style={{
+                  padding: "10px 12px",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "16px",
+                  alignItems: "center",
+                  fontSize: "0.82rem",
+                  color: COLORES.texto,
+                }}
+              >
+                {g.comprobanteUrl && (
+                  <img
+                    src={g.comprobanteUrl}
+                    alt="Comprobante"
+                    style={{
+                      maxHeight: "120px",
+                      borderRadius: "8px",
+                      border: `1px solid ${COLORES.borde}`,
+                    }}
+                  />
                 )}
-              </tbody>
-            </table>
-          </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                  <div>
+                    <strong>Origen:</strong> {g.origenRegistro} · <strong>Banco origen:</strong>{" "}
+                    {g.bancoOrigen || "—"}
+                  </div>
+                  <div>
+                    <strong>Monto base:</strong> {formatearUsd(g.monto)} · <strong>Comisión:</strong>{" "}
+                    {formatearUsd(g.comisionBancaria)} · <strong>IVA:</strong>{" "}
+                    {formatearUsd(g.ivaComision)}
+                  </div>
+                  {g.notas && (
+                    <div>
+                      <strong>Notas:</strong> {g.notas}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          />
         </div>
       )}
 
       {/* PESTAÑA 2: PROVEEDORES */}
       {pestana === "proveedores" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-          <div
-            style={{
-              backgroundColor: COLORES.tarjeta,
-              border: `1px solid ${COLORES.borde}`,
-              borderRadius: "12px",
-              padding: "12px",
-            }}
-          >
-            <input
-              type="text"
-              value={busquedaProv}
-              onChange={(e) => setBusquedaProv(e.target.value)}
-              placeholder="Buscar proveedor por nombre, alias, RUC o cuenta..."
-              style={estiloInput}
-            />
-          </div>
-
-          <div
-            style={{
-              backgroundColor: COLORES.tarjeta,
-              border: `1px solid ${COLORES.borde}`,
-              borderRadius: "12px",
-              overflowX: "auto",
-            }}
-          >
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
-              <thead>
-                <tr
-                  style={{
-                    backgroundColor: COLORES.fondo,
-                    borderBottom: `1px solid ${COLORES.borde}`,
-                    textAlign: "left",
-                    color: COLORES.subtexto,
-                  }}
-                >
-                  <th style={{ padding: "11px 12px" }}>Proveedor</th>
-                  <th style={{ padding: "11px 12px" }}>Banco / Cuenta</th>
-                  <th style={{ padding: "11px 12px" }}>Categoría</th>
-                  <th style={{ padding: "11px 12px", textAlign: "right" }}>Compras</th>
-                  <th style={{ padding: "11px 12px", textAlign: "right" }}>Total Pagado</th>
-                  <th style={{ padding: "11px 12px", textAlign: "right" }}>Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {proveedoresFiltrados.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} style={{ padding: "24px", textAlign: "center", color: COLORES.subtexto }}>
-                      No hay proveedores registrados.
-                    </td>
-                  </tr>
-                ) : (
-                  proveedoresFiltrados.map((p) => (
-                    <tr key={p.id} style={{ borderBottom: `1px solid ${COLORES.borde}` }}>
-                      <td style={{ padding: "10px 12px" }}>
-                        <div style={{ fontWeight: 600 }}>{p.nombre}</div>
-                        <div style={{ fontSize: "0.75rem", color: COLORES.subtexto }}>
-                          {[p.alias, p.rucCedula, p.telefono].filter(Boolean).join(" · ") || "—"}
-                        </div>
-                      </td>
-                      <td style={{ padding: "10px 12px", fontSize: "0.82rem", color: COLORES.subtexto }}>
-                        <div>{p.banco || "—"}</div>
-                        <div>{p.numeroCuenta || ""}</div>
-                      </td>
-                      <td style={{ padding: "10px 12px" }}>
-                        {etiquetarCategoriaGasto(p.categoriaDefecto)}
-                      </td>
-                      <td style={{ padding: "10px 12px", textAlign: "right" }}>
-                        {p.cantidadGastos || 0}
-                      </td>
-                      <td style={{ padding: "10px 12px", textAlign: "right", fontWeight: 700 }}>
-                        {formatearUsd(p.totalGastado || 0)}
-                      </td>
-                      <td style={{ padding: "10px 12px", textAlign: "right" }}>
-                        <button
-                          type="button"
-                          onClick={() => abrirModalProveedor(p)}
-                          className="btn-responsive-accion"
-                          title="Editar proveedor"
-                          aria-label="Editar proveedor"
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "4px",
-                            padding: "6px 10px",
-                            borderRadius: "8px",
-                            border: `1px solid ${COLORES.primario}`,
-                            backgroundColor: COLORES.primarioSuave,
-                            color: COLORES.primario,
-                            fontSize: "0.78rem",
-                            fontWeight: 600,
-                            cursor: "pointer",
-                          }}
-                        >
-                          <Edit3 size={14} />
-                          <span className="btn-texto-responsive">Editar</span>
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+          <DataGrid
+            columnas={columnasProveedores}
+            filas={proveedoresFiltrados}
+            idFila={(p) => p.id}
+            nombreExportacion={`proveedores-${negocio}`}
+          />
         </div>
       )}
 
