@@ -30,8 +30,8 @@ export default async function PaginaRegistro({ searchParams }: PageProps) {
 
   return (
     <div className="pagina-auth">
-      <Link href="/" className="logo-auth">
-        tinkay
+      <Link href="/" className="logo-auth" aria-label="Tinkay, ir a la tienda">
+        <img src="/img/logo/tinkay-logo.png?v=2" alt="Tinkay" className="logo-auth-imagen" />
       </Link>
       <h1>Crea tu cuenta</h1>
 

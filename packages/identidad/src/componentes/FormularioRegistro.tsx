@@ -8,6 +8,7 @@ import { registrarUsuario } from "../acciones";
 import { crearClienteNavegador } from "@eco/supabase";
 import { PAISES_TELEFONO, PAIS_TELEFONO_DEFECTO } from "../paises";
 import { IconoGoogle } from "./IconoGoogle";
+import { claveNegocioCanonica } from "../negocio";
 import { ModalTerminosServicio } from "./ModalTerminosServicio";
 import { ModalTerminosWhatsapp } from "./ModalTerminosWhatsapp";
 
@@ -27,6 +28,14 @@ export function FormularioRegistro({
   nombresIniciales = "",
 }: FormularioRegistroProps) {
   const router = useRouter();
+  // Tinkay no usa el violeta de Tranqi (sistema-visual.md §1): verde botánico.
+  const esTinkay = claveNegocioCanonica(negocio) === "tinkay";
+  const fondoBotonPrimario = esTinkay
+    ? "linear-gradient(135deg, #1B2E22 0%, #2D4A37 100%)"
+    : "linear-gradient(135deg, #5000BA 0%, #3B0088 100%)";
+  const sombraBotonPrimario = esTinkay
+    ? "0 4px 14px rgba(27, 46, 34, 0.28)"
+    : "0 4px 14px rgba(80, 0, 186, 0.3)";
   const [nombres, setNombres] = useState(nombresIniciales);
   const [apellidos, setApellidos] = useState("");
   const [correo, setCorreo] = useState(correoInicial);
@@ -358,7 +367,7 @@ export function FormularioRegistro({
             width: "100%",
             padding: "14px 20px",
             background: aceptaTerminos
-              ? "linear-gradient(135deg, #5000BA 0%, #3B0088 100%)"
+              ? fondoBotonPrimario
               : "var(--cf-d1d5db, #D1D5DB)",
             color: aceptaTerminos ? "#ffffff" : "var(--ct-6b7280, #6B7280)",
             border: "none",
@@ -366,7 +375,7 @@ export function FormularioRegistro({
             fontWeight: 800,
             fontSize: "0.95rem",
             cursor: !aceptaTerminos || cargando ? "not-allowed" : "pointer",
-            boxShadow: aceptaTerminos ? "0 4px 14px rgba(80, 0, 186, 0.3)" : "none",
+            boxShadow: aceptaTerminos ? sombraBotonPrimario : "none",
             transition: "all 0.2s ease",
             marginTop: "8px",
             display: "flex",

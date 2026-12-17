@@ -14,7 +14,9 @@ export default async function PaginaIngreso({ searchParams }: PageProps) {
 
   return (
     <div className="pagina-auth">
-      <Link href="/" className="logo-auth">tinkay</Link>
+      <Link href="/" className="logo-auth" aria-label="Tinkay, ir a la tienda">
+        <img src="/img/logo/tinkay-logo.png?v=2" alt="Tinkay" className="logo-auth-imagen" />
+      </Link>
       <h1>Ingresa a tu cuenta</h1>
       <FormularioIngreso negocio="tinkay" destino={destino} />
       <p className="enlace-auth">

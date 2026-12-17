@@ -29,6 +29,10 @@ const nextConfig = {
     serverActions: {
       bodySizeLimit: "6mb",
     },
+    // Barrels con `export *`: sin esto, cualquier import desde "@eco/comercio"
+    // metia casi todo el paquete (~3,2 MB sin comprimir: consolas, xlsx, mapas)
+    // en el bundle de cada pagina, tambien en la tienda publica.
+    optimizePackageImports: ["@eco/comercio", "@eco/datagrid"],
   },
   transpilePackages: [
     "@eco/comercio",

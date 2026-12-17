@@ -638,3 +638,50 @@ h1, h2, h3, .fuente-display { font-family: var(--font-fraunces), Georgia, serif;
     animation: none !important;
   }
 }
+
+/* Esqueleto de carga del panel (app/panel/loading.tsx) */
+.esqueleto-panel-tinkay > * {
+  animation: esqueleto-panel-pulso 1.2s ease-in-out infinite;
+}
+@keyframes esqueleto-panel-pulso {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .esqueleto-panel-tinkay > * {
+    animation: none;
+  }
+}
+
+/* Aviso "Inventario de rosas pendiente" (@eco/comercio AlertaInventarioRosasBanner):
+   en celular pasa a una sola franja para no tapar un cuarto de la pantalla. */
+@media (max-width: 640px) {
+  .alerta-inv-rosas {
+    padding: 8px 10px !important;
+    margin-bottom: 10px !important;
+    gap: 8px !important;
+    flex-wrap: nowrap !important;
+  }
+  .alerta-inv-rosas__icono,
+  .alerta-inv-rosas__titulo,
+  .alerta-inv-rosas__descripcion {
+    display: none !important;
+  }
+  .alerta-inv-rosas__corto {
+    display: inline-flex !important;
+  }
+  .alerta-inv-rosas__cerrar {
+    width: 36px !important;
+    height: 36px !important;
+  }
+}
+
+/* Pantallas de acceso: logo real y acentos en verde botánico (no el violeta de Tranqi) */
+.logo-auth-imagen {
+  display: block;
+  height: 44px;
+  width: auto;
+}
+.pagina-auth {
+  --ct-5000ba: #2D4A37;
+}

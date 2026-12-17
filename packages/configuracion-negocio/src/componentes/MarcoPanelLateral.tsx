@@ -262,7 +262,7 @@ export function MarcoPanelLateral({
             >
               <Menu size={20} />
             </button>
-            <Link href={marcaHref} className="panel-marca-movil">
+            <Link href={marcaHref} prefetch={false} className="panel-marca-movil">
               {marcaNombre}
             </Link>
             {etiquetaRol && (
@@ -310,6 +310,7 @@ export function MarcoPanelLateral({
 
             {urlTienda && (
               <Link
+                prefetch={false}
                 href={urlTienda}
                 className="panel-link-tienda-movil btn-responsive-accion"
                 title={`Ir a ${etiquetaTienda}`}
@@ -419,6 +420,7 @@ export function MarcoPanelLateral({
             <div style={{ paddingTop: "8px", marginTop: "auto", display: "flex", flexDirection: "column", gap: "8px" }}>
               {urlTienda && esMovilViewport && (
                 <Link
+                  prefetch={false}
                   href={urlTienda}
                   onClick={() => setMenuAbierto(false)}
                   title={`Ir a ${etiquetaTienda}`}

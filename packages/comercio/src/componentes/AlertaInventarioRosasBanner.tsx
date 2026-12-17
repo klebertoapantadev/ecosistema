@@ -87,6 +87,7 @@ export function AlertaInventarioRosasBanner({
   return (
     <div
       role="alert"
+      className="alerta-inv-rosas"
       style={{
         margin: "0 0 14px 0",
         padding: "11px 14px",
@@ -116,6 +117,7 @@ export function AlertaInventarioRosasBanner({
         }}
       >
         <div
+          className="alerta-inv-rosas__icono"
           style={{
             width: "32px",
             height: "32px",
@@ -143,7 +145,28 @@ export function AlertaInventarioRosasBanner({
             wordBreak: "break-word",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "7px", flexWrap: "wrap" }}>
+          {/* Versión de una línea para celular: oculta por defecto, la muestra el CSS de la app (≤640px) */}
+          <span
+            className="alerta-inv-rosas__corto"
+            style={{
+              display: "none",
+              alignItems: "center",
+              gap: "6px",
+              fontSize: "0.8rem",
+              fontWeight: 700,
+              color: "var(--ct-92400e, #92400E)",
+              lineHeight: 1.3,
+            }}
+          >
+            <AlertTriangle size={14} style={{ flexShrink: 0 }} />
+            <span>
+              Inventario de rosas pendiente · {formatearHorasTranscurridas(estado.horasDesdeUltimoCorte)}
+            </span>
+          </span>
+          <div
+            className="alerta-inv-rosas__titulo"
+            style={{ display: "flex", alignItems: "center", gap: "7px", flexWrap: "wrap" }}
+          >
             <strong style={{ fontSize: "0.84rem", color: "var(--ct-92400e, #92400E)" }}>
               Inventario de rosas pendiente
             </strong>
@@ -167,7 +190,10 @@ export function AlertaInventarioRosasBanner({
               </span>
             </span>
           </div>
-          <span style={{ fontSize: "0.76rem", color: "var(--ct-78350f, #78350F)", lineHeight: 1.4 }}>
+          <span
+            className="alerta-inv-rosas__descripcion"
+            style={{ fontSize: "0.76rem", color: "var(--ct-78350f, #78350F)", lineHeight: 1.4 }}
+          >
             No se ha registrado un inventario de rosas en las últimas {estado.horasLimite} horas.
             Realízalo para contar con los colores disponibles actualizados en la tienda.
           </span>
@@ -176,6 +202,7 @@ export function AlertaInventarioRosasBanner({
 
       <div style={{ display: "inline-flex", alignItems: "center", gap: "7px", flexShrink: 0 }}>
         <Link
+          prefetch={false}
           href="/panel/inventario-rosas"
           title="Ir a Inventario de Rosas para actualizar colores disponibles"
           aria-label="Hacer inventario"
@@ -209,6 +236,7 @@ export function AlertaInventarioRosasBanner({
           }}
           title="Ocultar aviso durante esta sesión"
           aria-label="Ocultar aviso"
+          className="alerta-inv-rosas__cerrar"
           style={{
             border: "1px solid #FCD34D",
             background: "var(--cf-ffffff, #FFFFFF)",

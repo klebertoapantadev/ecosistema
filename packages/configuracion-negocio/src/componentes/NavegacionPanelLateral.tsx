@@ -666,6 +666,7 @@ function EnlaceMenuLateral({
   if (plegada) {
     return (
       <Link
+        prefetch={false}
         href={item.ruta}
         aria-current={activo ? "page" : undefined}
         title={item.nombre}
@@ -703,6 +704,7 @@ function EnlaceMenuLateral({
         }}
       >
         <Link
+          prefetch={false}
           href={item.ruta}
           aria-current={activo ? "page" : undefined}
           onClick={() => onSeleccionarNavegacion?.()}
@@ -767,6 +769,7 @@ function EnlaceMenuLateral({
             const mismoPath = pathnameActual === subBase;
             return (
               <Link
+                prefetch={false}
                 key={sub.clave}
                 href={sub.ruta}
                 aria-current={subActiva ? "page" : undefined}

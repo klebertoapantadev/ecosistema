@@ -6,6 +6,7 @@ import Link from "next/link";
 import { iniciarSesion } from "../acciones";
 import { crearClienteNavegador } from "@eco/supabase";
 import { IconoGoogle } from "./IconoGoogle";
+import { claveNegocioCanonica } from "../negocio";
 
 interface FormularioIngresoProps {
   negocio: string;
@@ -15,6 +16,15 @@ interface FormularioIngresoProps {
 
 export function FormularioIngreso({ negocio, intencion = "", destino = "" }: FormularioIngresoProps) {
   const router = useRouter();
+  // Tinkay no usa el violeta de Tranqi (ver gobernanza/productos/tinkay/sistema-visual.md §1);
+  // mismo verde botánico que FormularioBienvenida.
+  const esTinkay = claveNegocioCanonica(negocio) === "tinkay";
+  const fondoBotonPrimario = esTinkay
+    ? "linear-gradient(135deg, #1B2E22 0%, #2D4A37 100%)"
+    : "linear-gradient(135deg, #5000BA 0%, #3B0088 100%)";
+  const sombraBotonPrimario = esTinkay
+    ? "0 4px 14px rgba(27, 46, 34, 0.28)"
+    : "0 4px 14px rgba(80, 0, 186, 0.3)";
   const [correo, setCorreo] = useState("");
   const [contrasena, setContrasena] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -151,14 +161,14 @@ export function FormularioIngreso({ negocio, intencion = "", destino = "" }: For
           style={{
             width: "100%",
             padding: "14px 20px",
-            background: "linear-gradient(135deg, #5000BA 0%, #3B0088 100%)",
+            background: fondoBotonPrimario,
             color: "#ffffff",
             border: "none",
             borderRadius: "10px",
             fontWeight: 700,
             fontSize: "0.95rem",
             cursor: cargando ? "not-allowed" : "pointer",
-            boxShadow: "0 4px 14px rgba(80, 0, 186, 0.3)",
+            boxShadow: sombraBotonPrimario,
             transition: "all 0.2s ease",
             marginTop: "12px",
             display: "flex",
