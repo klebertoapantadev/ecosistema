@@ -14,6 +14,7 @@ import {
   Receipt,
   Search,
   Sparkles,
+  Trash2,
   TrendingUp,
   Upload,
   X,
@@ -34,6 +35,7 @@ import {
 import {
   actualizarGastoAction,
   analizarComprobanteGastoIaAction,
+  eliminarGastoAction,
   guardarProveedorGastoAction,
   obtenerPanelGastosYProveedoresAction,
   registrarGastoAction,
@@ -194,6 +196,8 @@ export function ConsolaGastosProveedores({
   const [leyendoIa, setLeyendoIa] = useState(false);
   const [resumenIa, setResumenIa] = useState<string | null>(null);
   const [guardandoGasto, setGuardandoGasto] = useState(false);
+  const [gastoPorEliminar, setGastoPorEliminar] = useState<GastoRegistro | null>(null);
+  const [eliminandoGasto, setEliminandoGasto] = useState(false);
 
   // Modal de Proveedor
   const [modalProvAbierto, setModalProvAbierto] = useState(false);
@@ -581,6 +585,28 @@ export function ConsolaGastosProveedores({
       }
     } finally {
       setLeyendoIa(false);
+    }
+  }
+
+  async function manejarConfirmarEliminarGasto() {
+    if (!gastoPorEliminar) return;
+    setEliminandoGasto(true);
+    setMensajeEstado(null);
+    try {
+      const res = await eliminarGastoAction({
+        negocio,
+        id: gastoPorEliminar.id,
+      });
+      if (!res.ok) {
+        setMensajeEstado({ tipo: "error", texto: res.error || "No se pudo eliminar el gasto." });
+        return;
+      }
+      setGastoPorEliminar(null);
+      setModalGastoAbierto(false);
+      setMensajeEstado({ tipo: "ok", texto: "Gasto eliminado correctamente." });
+      await recargarDatos();
+    } finally {
+      setEliminandoGasto(false);
     }
   }
 
@@ -1289,6 +1315,29 @@ export function ConsolaGastosProveedores({
                           >
                             <Edit3 size={14} />
                             <span className="btn-texto-responsive">Editar</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setGastoPorEliminar(g)}
+                            className="btn-responsive-accion"
+                            title="Eliminar gasto"
+                            aria-label="Eliminar gasto"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                              padding: "6px 10px",
+                              borderRadius: "8px",
+                              border: `1px solid ${COLORES.peligro}`,
+                              backgroundColor: COLORES.peligroSuave,
+                              color: COLORES.peligro,
+                              fontSize: "0.78rem",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            <Trash2 size={14} />
+                            <span className="btn-texto-responsive">Eliminar</span>
                           </button>
                         </div>
                       </td>
@@ -2489,6 +2538,81 @@ export function ConsolaGastosProveedores({
                 )}
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL CONFIRMACIÓN ELIMINAR GASTO */}
+      {gastoPorEliminar && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(0,0,0,0.55)",
+            zIndex: 1100,
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: COLORES.tarjeta,
+              borderRadius: "14px",
+              width: "100%",
+              maxWidth: "440px",
+              padding: "20px",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.28)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+            }}
+          >
+            <h3 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, color: COLORES.peligro }}>
+              ¿Eliminar este gasto?
+            </h3>
+            <div style={{ fontSize: "0.86rem", color: COLORES.texto, lineHeight: 1.45 }}>
+              Se eliminará el registro del <strong>{gastoPorEliminar.fechaGasto}</strong> por{" "}
+              <strong>{formatearUsd(gastoPorEliminar.montoTotal)}</strong> (
+              {gastoPorEliminar.proveedorNombre || gastoPorEliminar.descripcion}).
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "6px" }}>
+              <button
+                type="button"
+                disabled={eliminandoGasto}
+                onClick={() => setGastoPorEliminar(null)}
+                style={{
+                  padding: "8px 16px",
+                  borderRadius: "8px",
+                  border: `1px solid ${COLORES.borde}`,
+                  backgroundColor: COLORES.tarjeta,
+                  color: COLORES.texto,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={eliminandoGasto}
+                onClick={manejarConfirmarEliminarGasto}
+                style={{
+                  padding: "8px 16px",
+                  borderRadius: "8px",
+                  border: "none",
+                  backgroundColor: COLORES.peligro,
+                  color: "#FFFFFF",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                {eliminandoGasto ? "Eliminando..." : "Confirmar Eliminar"}
+              </button>
+            </div>
           </div>
         </div>
       )}

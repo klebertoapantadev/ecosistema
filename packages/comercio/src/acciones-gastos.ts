@@ -516,6 +516,39 @@ export async function actualizarGastoAction(params: {
   }
 }
 
+export async function eliminarGastoAction(params: {
+  negocio: string;
+  id: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const neg = normalizarNegocioGasto(params.negocio);
+  const auth = await verificarAccesoStaffGastos(neg);
+  if (!auth.ok) return { ok: false, error: auth.error };
+
+  try {
+    const admin = await obtenerAdminDb();
+    const ahora = new Date().toISOString();
+    const { error } = await admin
+      .schema("comun_comercio")
+      .from("com_gasto")
+      .update({
+        gas_eliminado_en: ahora,
+        gas_actualizado_en: ahora,
+        gas_editado_por: auth.usuarioId,
+      })
+      .eq("gas_id", params.id)
+      .eq("gas_negocio", neg);
+
+    if (error) {
+      return { ok: false, error: extraerMensajeErrorGasto(error) };
+    }
+
+    revalidatePath("/panel/gastos");
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: extraerMensajeErrorGasto(err) };
+  }
+}
+
 export async function guardarProveedorGastoAction(params: {
   negocio: string;
   id?: string | null;
