@@ -27,6 +27,7 @@ responsable: Kleber Toapanta
 | **`TNK-006`** | **Chat Grupal de Trabajo del Equipo (`@menciones`, Fotografías, Respuestas Citadas y Reenvío Bidireccional WhatsApp ↔ Equipo)** | ✅ Implementado | **100%** | Kleber Toapanta |
 | **`TNK-007`** | **Conexión Operativa con Meta Business Suite (`www.tinkay.net`, Pixel `4679318432213846`, CAPI en Vault, Catálogo Facebook/WhatsApp `1506168184709464` y Atribución ARIA)** | ✅ Implementado | **100%** | Kleber Toapanta |
 | **`TNK-008`** | **Analítica y Estadísticas de Uso del E-Commerce en Portal de Administradores (Visitantes, Registros, Compras, Redirecciones a WhatsApp y Llegadas desde WhatsApp)** | ✅ Implementado | **100%** | Kleber Toapanta |
+| **`TNK-009`** | **Gastos Diarios y Directorio de Proveedores con Lectura IA de Comprobantes (`gastos_proveedores`, `com_gasto`, `com_proveedor_gasto`, carga inicial WhatsApp Dic 2026)** | ✅ Implementado | **100%** | Kleber Toapanta |
 
 ---
 

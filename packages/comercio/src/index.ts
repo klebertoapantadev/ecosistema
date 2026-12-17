@@ -119,3 +119,6 @@ export * from "./analitica-ecommerce";
 export * from "./acciones-analitica";
 export * from "./componentes/ProveedorAnaliticaEcommerce";
 export * from "./componentes/TableroEstadisticasEcommerce";
+export * from "./gastos";
+export * from "./acciones-gastos";
+export * from "./componentes/ConsolaGastosProveedores";

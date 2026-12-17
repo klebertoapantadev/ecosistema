@@ -251,6 +251,7 @@ export function obtenerNombrePerfilNegocio(clave: string, negocio?: string | nul
 export const WIDGETS_EXCLUSIVOS_FLORISTERIA = new Set<string>([
   "taller_floral",
   "inventario_rosas",
+  "gastos_proveedores",
   "galeria_inmediata",
   "envio_pedidos_taller",
   "confirmacion_entregas",

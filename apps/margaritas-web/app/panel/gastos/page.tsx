@@ -1,0 +1,45 @@
+import type { Metadata } from "next";
+import {
+  ConsolaGastosProveedores,
+  obtenerPanelGastosYProveedoresAction,
+} from "@eco/comercio";
+
+export const metadata: Metadata = {
+  title: "Gastos y Proveedores — Margaritas Floristería",
+};
+export const dynamic = "force-dynamic";
+
+const NEGOCIO = "margaritas";
+
+export default async function PaginaGastosMargaritas() {
+  const res = await obtenerPanelGastosYProveedoresAction(NEGOCIO);
+
+  return (
+    <div
+      style={{
+        maxWidth: "1360px",
+        margin: "0 auto",
+        display: "flex",
+        flexDirection: "column",
+        gap: "16px",
+      }}
+    >
+      <div>
+        <h1 style={{ fontSize: "1.15rem", fontWeight: 700, margin: 0, color: "#1F1C19" }}>
+          Gastos Diarios y Proveedores (IA)
+        </h1>
+        <p style={{ fontSize: "0.84rem", color: "#6B6259", margin: "4px 0 0 0" }}>
+          Registra gastos diarios, sube o toma foto del comprobante para que ARIA lo lea y gestiona tus proveedores.
+        </p>
+      </div>
+
+      <ConsolaGastosProveedores
+        negocio={NEGOCIO}
+        gastosIniciales={res.ok ? res.gastos : []}
+        proveedoresIniciales={res.ok ? res.proveedores : []}
+        migracionPendienteInicial={Boolean(res.migracionPendiente)}
+        errorInicial={res.ok ? undefined : res.error}
+      />
+    </div>
+  );
+}

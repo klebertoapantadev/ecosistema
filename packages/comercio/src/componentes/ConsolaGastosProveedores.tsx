@@ -1,0 +1,1862 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import {
+  Building2,
+  Camera,
+  CheckCircle2,
+  Download,
+  Edit3,
+  Eye,
+  FileText,
+  Plus,
+  Receipt,
+  Search,
+  Sparkles,
+  Upload,
+  X,
+} from "lucide-react";
+import {
+  CATEGORIAS_GASTO,
+  ESTADOS_GASTO,
+  METODOS_PAGO_GASTO,
+  etiquetarCategoriaGasto,
+  etiquetarMetodoPagoGasto,
+  obtenerFechaHoyEcuadorYmdGasto,
+  type CategoriaGasto,
+  type EstadoGasto,
+  type GastoRegistro,
+  type MetodoPagoGasto,
+  type ProveedorGasto,
+} from "../gastos";
+import {
+  actualizarGastoAction,
+  analizarComprobanteGastoIaAction,
+  guardarProveedorGastoAction,
+  obtenerPanelGastosYProveedoresAction,
+  registrarGastoAction,
+} from "../acciones-gastos";
+
+interface Props {
+  negocio: string;
+  gastosIniciales: GastoRegistro[];
+  proveedoresIniciales: ProveedorGasto[];
+  migracionPendienteInicial?: boolean;
+  errorInicial?: string;
+}
+
+const COLORES = {
+  fondo: "#FBF9F6",
+  tarjeta: "#FFFFFF",
+  borde: "#E6DFD5",
+  texto: "#1F1C19",
+  subtexto: "#6B6259",
+  primario: "#8C2D4F",
+  primarioSuave: "#F8ECF0",
+  acento: "#1D6F42",
+  acentoSuave: "#EBF7F0",
+  alerta: "#B45309",
+  alertaSuave: "#FEF3C7",
+  peligro: "#B91C1C",
+  peligroSuave: "#FEE2E2",
+};
+
+const estiloInput: React.CSSProperties = {
+  width: "100%",
+  padding: "9px 12px",
+  borderRadius: "8px",
+  border: `1px solid ${COLORES.borde}`,
+  backgroundColor: "#FFFFFF",
+  color: COLORES.texto,
+  fontSize: "0.88rem",
+  boxSizing: "border-box",
+};
+
+const estiloLabel: React.CSSProperties = {
+  display: "block",
+  fontSize: "0.78rem",
+  fontWeight: 600,
+  color: COLORES.subtexto,
+  marginBottom: "4px",
+};
+
+function formatearUsd(valor: number): string {
+  return `$${Number(valor || 0).toFixed(2)}`;
+}
+
+async function comprimirImagenDataUrl(file: File): Promise<string> {
+  const dataUrl: string = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("No se pudo leer la imagen."));
+    reader.readAsDataURL(file);
+  });
+
+  if (typeof window === "undefined") return dataUrl;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 1400;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        const ratio = Math.min(maxDim / width, maxDim / height);
+        width = Math.round(width * ratio);
+        height = Math.round(height * ratio);
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(dataUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      resolve(canvas.toDataURL("image/jpeg", 0.85));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+export function ConsolaGastosProveedores({
+  negocio,
+  gastosIniciales,
+  proveedoresIniciales,
+  migracionPendienteInicial = false,
+  errorInicial,
+}: Props) {
+  const [pestana, setPestana] = useState<"gastos" | "proveedores">("gastos");
+  const [gastos, setGastos] = useState<GastoRegistro[]>(gastosIniciales);
+  const [proveedores, setProveedores] = useState<ProveedorGasto[]>(proveedoresIniciales);
+  const [migracionPendiente] = useState(migracionPendienteInicial);
+  const [mensajeEstado, setMensajeEstado] = useState<{ tipo: "ok" | "error"; texto: string } | null>(
+    errorInicial && !migracionPendienteInicial ? { tipo: "error", texto: errorInicial } : null
+  );
+
+  // Filtros de gastos
+  const [busqueda, setBusqueda] = useState("");
+  const [filtroCategoria, setFiltroCategoria] = useState<string>("TODAS");
+  const [filtroProveedor, setFiltroProveedor] = useState<string>("TODOS");
+  const [filtroMetodo, setFiltroMetodo] = useState<string>("TODOS");
+  const [fechaDesde, setFechaDesde] = useState("");
+  const [fechaHasta, setFechaHasta] = useState("");
+
+  // Modal de Gasto (Crear / Editar / Ver)
+  const [modalGastoAbierto, setModalGastoAbierto] = useState(false);
+  const [modoModalGasto, setModoModalGasto] = useState<"crear" | "editar" | "ver">("crear");
+  const [gastoEditandoId, setGastoEditandoId] = useState<string | null>(null);
+
+  // Campos formulario gasto
+  const [fFecha, setFFecha] = useState(obtenerFechaHoyEcuadorYmdGasto());
+  const [fProveedorId, setFProveedorId] = useState("");
+  const [fAutoCrearProv, setFAutoCrearProv] = useState(true);
+  const [fProvNombre, setFProvNombre] = useState("");
+  const [fProvAlias, setFProvAlias] = useState("");
+  const [fProvRuc, setFProvRuc] = useState("");
+  const [fProvBanco, setFProvBanco] = useState("");
+  const [fProvCuenta, setFProvCuenta] = useState("");
+  const [fCategoria, setFCategoria] = useState<CategoriaGasto>("FLORES_Y_ROSAS");
+  const [fDescripcion, setFDescripcion] = useState("");
+  const [fMonto, setFMonto] = useState("");
+  const [fComision, setFComision] = useState("0");
+  const [fIva, setFIva] = useState("0");
+  const [fMetodoPago, setFMetodoPago] = useState<MetodoPagoGasto>("TRANSFERENCIA");
+  const [fBancoOrigen, setFBancoOrigen] = useState("");
+  const [fNumComprobante, setFNumComprobante] = useState("");
+  const [fEstado, setFEstado] = useState<EstadoGasto>("REGISTRADO");
+  const [fNotas, setFNotas] = useState("");
+  const [fFotoDataUrl, setFFotoDataUrl] = useState<string | null>(null);
+  const [fFotoUrlExistente, setFFotoUrlExistente] = useState<string | null>(null);
+  const [fOrigenRegistro, setFOrigenRegistro] = useState<"MANUAL" | "IA_RECIBO">("MANUAL");
+  const [leyendoIa, setLeyendoIa] = useState(false);
+  const [resumenIa, setResumenIa] = useState<string | null>(null);
+  const [guardandoGasto, setGuardandoGasto] = useState(false);
+
+  // Modal de Proveedor
+  const [modalProvAbierto, setModalProvAbierto] = useState(false);
+  const [provEditandoId, setProvEditandoId] = useState<string | null>(null);
+  const [pNombre, setPNombre] = useState("");
+  const [pAlias, setPAlias] = useState("");
+  const [pRuc, setPRuc] = useState("");
+  const [pTelefono, setPTelefono] = useState("");
+  const [pEmail, setPEmail] = useState("");
+  const [pBanco, setPBanco] = useState("");
+  const [pCuenta, setPCuenta] = useState("");
+  const [pCategoria, setPCategoria] = useState<CategoriaGasto>("FLORES_Y_ROSAS");
+  const [guardandoProv, setGuardandoProv] = useState(false);
+  const [busquedaProv, setBusquedaProv] = useState("");
+
+  async function recargarDatos() {
+    const res = await obtenerPanelGastosYProveedoresAction(negocio);
+    if (res.ok) {
+      setGastos(res.gastos);
+      setProveedores(res.proveedores);
+    }
+  }
+
+  const gastosFiltrados = useMemo(() => {
+    const q = busqueda.trim().toLowerCase();
+    return gastos.filter((g) => {
+      if (filtroCategoria !== "TODAS" && g.categoria !== filtroCategoria) return false;
+      if (filtroProveedor !== "TODOS" && g.proveedorId !== filtroProveedor) return false;
+      if (filtroMetodo !== "TODOS" && g.metodoPago !== filtroMetodo) return false;
+      if (fechaDesde && g.fechaGasto < fechaDesde) return false;
+      if (fechaHasta && g.fechaGasto > fechaHasta) return false;
+      if (q) {
+        const texto = [
+          g.descripcion,
+          g.proveedorNombre,
+          g.proveedorAlias,
+          g.numeroComprobante,
+          g.bancoOrigen,
+          etiquetarCategoriaGasto(g.categoria),
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!texto.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [gastos, busqueda, filtroCategoria, filtroProveedor, filtroMetodo, fechaDesde, fechaHasta]);
+
+  const proveedoresFiltrados = useMemo(() => {
+    const q = busquedaProv.trim().toLowerCase();
+    if (!q) return proveedores;
+    return proveedores.filter((p) =>
+      [p.nombre, p.alias, p.rucCedula, p.banco, p.numeroCuenta]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [proveedores, busquedaProv]);
+
+  const kpis = useMemo(() => {
+    const hoy = obtenerFechaHoyEcuadorYmdGasto();
+    const activos = gastosFiltrados.filter((g) => g.estado !== "ANULADO");
+    const totalFiltro = activos.reduce((acc, g) => acc + g.montoTotal, 0);
+    const totalHoy = gastos
+      .filter((g) => g.estado !== "ANULADO" && g.fechaGasto === hoy)
+      .reduce((acc, g) => acc + g.montoTotal, 0);
+    return {
+      totalFiltro,
+      totalHoy,
+      cantidad: activos.length,
+      proveedoresActivos: proveedores.filter((p) => p.activo).length,
+    };
+  }, [gastosFiltrados, gastos, proveedores]);
+
+  function abrirModalNuevoGasto() {
+    setModoModalGasto("crear");
+    setGastoEditandoId(null);
+    setFFecha(obtenerFechaHoyEcuadorYmdGasto());
+    setFProveedorId("");
+    setFAutoCrearProv(true);
+    setFProvNombre("");
+    setFProvAlias("");
+    setFProvRuc("");
+    setFProvBanco("");
+    setFProvCuenta("");
+    setFCategoria("FLORES_Y_ROSAS");
+    setFDescripcion("");
+    setFMonto("");
+    setFComision("0");
+    setFIva("0");
+    setFMetodoPago("TRANSFERENCIA");
+    setFBancoOrigen("");
+    setFNumComprobante("");
+    setFEstado("REGISTRADO");
+    setFNotas("");
+    setFFotoDataUrl(null);
+    setFFotoUrlExistente(null);
+    setFOrigenRegistro("MANUAL");
+    setResumenIa(null);
+    setModalGastoAbierto(true);
+  }
+
+  function abrirModalGastoExistente(g: GastoRegistro, modo: "ver" | "editar") {
+    setModoModalGasto(modo);
+    setGastoEditandoId(g.id);
+    setFFecha(g.fechaGasto);
+    setFProveedorId(g.proveedorId || "");
+    setFAutoCrearProv(false);
+    setFProvNombre(g.proveedorNombre || "");
+    setFProvAlias(g.proveedorAlias || "");
+    setFProvRuc("");
+    setFProvBanco("");
+    setFProvCuenta("");
+    setFCategoria(g.categoria);
+    setFDescripcion(g.descripcion);
+    setFMonto(String(g.monto));
+    setFComision(String(g.comisionBancaria || 0));
+    setFIva(String(g.ivaComision || 0));
+    setFMetodoPago(g.metodoPago);
+    setFBancoOrigen(g.bancoOrigen || "");
+    setFNumComprobante(g.numeroComprobante || "");
+    setFEstado(g.estado);
+    setFNotas(g.notas || "");
+    setFFotoDataUrl(null);
+    setFFotoUrlExistente(g.comprobanteUrl);
+    setFOrigenRegistro(g.origenRegistro === "IA_RECIBO" ? "IA_RECIBO" : "MANUAL");
+    setResumenIa(null);
+    setModalGastoAbierto(true);
+  }
+
+  async function manejarSeleccionFoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await comprimirImagenDataUrl(file);
+      setFFotoDataUrl(dataUrl);
+      await ejecutarLecturaIa(dataUrl);
+    } catch {
+      setMensajeEstado({ tipo: "error", texto: "No se pudo procesar la foto seleccionada." });
+    }
+  }
+
+  async function ejecutarLecturaIa(imagenOverride?: string) {
+    const img = imagenOverride || fFotoDataUrl;
+    if (!img) return;
+    setLeyendoIa(true);
+    setResumenIa(null);
+    try {
+      const res = await analizarComprobanteGastoIaAction({
+        negocio,
+        imagenDataUrl: img,
+      });
+      if (!res.ok || !res.datos) {
+        setResumenIa(`No se pudo leer con IA: ${res.error || "intenta manualmente"}`);
+        return;
+      }
+      const d = res.datos;
+      setFOrigenRegistro("IA_RECIBO");
+      if (d.fechaGasto) setFFecha(d.fechaGasto);
+      if (d.monto !== null) setFMonto(String(d.monto));
+      if (d.comisionBancaria !== null) setFComision(String(d.comisionBancaria));
+      if (d.ivaComision !== null) setFIva(String(d.ivaComision));
+      if (d.metodoPago) setFMetodoPago(d.metodoPago);
+      if (d.bancoOrigen) setFBancoOrigen(d.bancoOrigen);
+      if (d.numeroComprobante) setFNumComprobante(d.numeroComprobante);
+      if (d.categoriaSugerida) setFCategoria(d.categoriaSugerida);
+      if (d.descripcionSugerida) setFDescripcion(d.descripcionSugerida);
+
+      if (d.proveedorExistenteId) {
+        setFProveedorId(d.proveedorExistenteId);
+        setFAutoCrearProv(false);
+        setFProvNombre(d.proveedorExistenteNombre || d.proveedorNombre || "");
+        setResumenIa(
+          `IA (${d.modeloIa}) detectó ${formatearUsd(d.montoTotal || d.monto || 0)} · Proveedor encontrado: ${d.proveedorExistenteNombre}`
+        );
+      } else if (d.proveedorNombre) {
+        setFProveedorId("");
+        setFAutoCrearProv(true);
+        setFProvNombre(d.proveedorNombre);
+        setFProvAlias(d.proveedorAlias || "");
+        setFProvRuc(d.proveedorRucCedula || "");
+        setFProvBanco(d.proveedorBanco || "");
+        setFProvCuenta(d.proveedorCuenta || "");
+        setResumenIa(
+          `IA (${d.modeloIa}) detectó ${formatearUsd(d.montoTotal || d.monto || 0)} · Nuevo proveedor listo para crearse: ${d.proveedorNombre}`
+        );
+      } else {
+        setResumenIa(`IA (${d.modeloIa}) completó los datos del comprobante.`);
+      }
+    } finally {
+      setLeyendoIa(false);
+    }
+  }
+
+  async function manejarGuardarGasto(e: React.FormEvent) {
+    e.preventDefault();
+    setGuardandoGasto(true);
+    setMensajeEstado(null);
+    try {
+      const montoNum = Number(fMonto || 0);
+      const comisionNum = Number(fComision || 0);
+      const ivaNum = Number(fIva || 0);
+
+      if (modoModalGasto === "crear") {
+        const res = await registrarGastoAction({
+          negocio,
+          fechaGasto: fFecha,
+          categoria: fCategoria,
+          descripcion: fDescripcion,
+          monto: montoNum,
+          comisionBancaria: comisionNum,
+          ivaComision: ivaNum,
+          metodoPago: fMetodoPago,
+          bancoOrigen: fBancoOrigen,
+          numeroComprobante: fNumComprobante,
+          comprobanteDataUrl: fFotoDataUrl,
+          proveedorId: fProveedorId || null,
+          autoCrearProveedor: !fProveedorId && fAutoCrearProv,
+          proveedorNombre: fProvNombre || null,
+          proveedorAlias: fProvAlias || null,
+          proveedorRucCedula: fProvRuc || null,
+          proveedorBanco: fProvBanco || null,
+          proveedorCuenta: fProvCuenta || null,
+          origenRegistro: fOrigenRegistro,
+          notas: fNotas || null,
+        });
+        if (!res.ok) {
+          setMensajeEstado({ tipo: "error", texto: res.error || "No se pudo guardar el gasto." });
+          return;
+        }
+        setMensajeEstado({
+          tipo: "ok",
+          texto: res.proveedorCreado
+            ? `Gasto guardado y proveedor "${res.proveedorCreado.nombre}" creado automáticamente.`
+            : "Gasto registrado correctamente.",
+        });
+      } else if (gastoEditandoId) {
+        const res = await actualizarGastoAction({
+          negocio,
+          id: gastoEditandoId,
+          fechaGasto: fFecha,
+          categoria: fCategoria,
+          descripcion: fDescripcion,
+          monto: montoNum,
+          comisionBancaria: comisionNum,
+          ivaComision: ivaNum,
+          metodoPago: fMetodoPago,
+          bancoOrigen: fBancoOrigen,
+          numeroComprobante: fNumComprobante,
+          estado: fEstado,
+          proveedorId: fProveedorId || null,
+          autoCrearProveedor: !fProveedorId && fAutoCrearProv,
+          proveedorNombre: fProvNombre || null,
+          comprobanteDataUrl: fFotoDataUrl,
+          comprobanteUrl: fFotoUrlExistente,
+          notas: fNotas || null,
+        });
+        if (!res.ok) {
+          setMensajeEstado({ tipo: "error", texto: res.error || "No se pudo actualizar el gasto." });
+          return;
+        }
+        setMensajeEstado({ tipo: "ok", texto: "Gasto actualizado correctamente." });
+      }
+
+      setModalGastoAbierto(false);
+      await recargarDatos();
+    } finally {
+      setGuardandoGasto(false);
+    }
+  }
+
+  function abrirModalProveedor(prov?: ProveedorGasto) {
+    if (prov) {
+      setProvEditandoId(prov.id);
+      setPNombre(prov.nombre);
+      setPAlias(prov.alias || "");
+      setPRuc(prov.rucCedula || "");
+      setPTelefono(prov.telefono || "");
+      setPEmail(prov.email || "");
+      setPBanco(prov.banco || "");
+      setPCuenta(prov.numeroCuenta || "");
+      setPCategoria(prov.categoriaDefecto);
+    } else {
+      setProvEditandoId(null);
+      setPNombre("");
+      setPAlias("");
+      setPRuc("");
+      setPTelefono("");
+      setPEmail("");
+      setPBanco("");
+      setPCuenta("");
+      setPCategoria("FLORES_Y_ROSAS");
+    }
+    setModalProvAbierto(true);
+  }
+
+  async function manejarGuardarProveedor(e: React.FormEvent) {
+    e.preventDefault();
+    setGuardandoProv(true);
+    setMensajeEstado(null);
+    try {
+      const res = await guardarProveedorGastoAction({
+        negocio,
+        id: provEditandoId,
+        nombre: pNombre,
+        alias: pAlias,
+        rucCedula: pRuc,
+        telefono: pTelefono,
+        email: pEmail,
+        banco: pBanco,
+        numeroCuenta: pCuenta,
+        categoriaDefecto: pCategoria,
+      });
+      if (!res.ok) {
+        setMensajeEstado({ tipo: "error", texto: res.error || "No se pudo guardar el proveedor." });
+        return;
+      }
+      setMensajeEstado({
+        tipo: "ok",
+        texto: provEditandoId ? "Proveedor actualizado." : "Proveedor registrado.",
+      });
+      setModalProvAbierto(false);
+      await recargarDatos();
+    } finally {
+      setGuardandoProv(false);
+    }
+  }
+
+  function exportarCsv() {
+    const encabezados = [
+      "Fecha",
+      "Proveedor",
+      "Categoría",
+      "Descripción",
+      "Método",
+      "Comprobante",
+      "Monto",
+      "Comisión",
+      "IVA",
+      "Total",
+      "Estado",
+    ];
+    const filas = gastosFiltrados.map((g) => [
+      g.fechaGasto,
+      g.proveedorNombre || "",
+      etiquetarCategoriaGasto(g.categoria),
+      g.descripcion,
+      etiquetarMetodoPagoGasto(g.metodoPago),
+      g.numeroComprobante || "",
+      g.monto.toFixed(2),
+      g.comisionBancaria.toFixed(2),
+      g.ivaComision.toFixed(2),
+      g.montoTotal.toFixed(2),
+      g.estado,
+    ]);
+    const csv = [encabezados, ...filas]
+      .map((fila) => fila.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","))
+      .join("\n");
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `gastos-${negocio}-${obtenerFechaHoyEcuadorYmdGasto()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  if (migracionPendiente) {
+    return (
+      <div
+        style={{
+          padding: "20px",
+          borderRadius: "12px",
+          backgroundColor: COLORES.alertaSuave,
+          border: `1px solid ${COLORES.alerta}`,
+          color: COLORES.texto,
+        }}
+      >
+        <strong>Migración pendiente en Supabase:</strong> Ejecuta la migración{" "}
+        <code>20261217000002_comun_comercio_gastos_y_proveedores.sql</code> para activar las tablas{" "}
+        <code>com_gasto</code> y <code>com_proveedor_gasto</code>.
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+      {/* Barra superior de pestañas y acción principal */}
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: "12px",
+        }}
+      >
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={() => setPestana("gastos")}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
+              padding: "9px 16px",
+              borderRadius: "10px",
+              border: `1px solid ${pestana === "gastos" ? COLORES.primario : COLORES.borde}`,
+              backgroundColor: pestana === "gastos" ? COLORES.primario : COLORES.tarjeta,
+              color: pestana === "gastos" ? "#FFFFFF" : COLORES.texto,
+              fontWeight: 600,
+              fontSize: "0.88rem",
+              cursor: "pointer",
+            }}
+          >
+            <Receipt size={16} />
+            Gastos Diarios ({gastos.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setPestana("proveedores")}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
+              padding: "9px 16px",
+              borderRadius: "10px",
+              border: `1px solid ${pestana === "proveedores" ? COLORES.primario : COLORES.borde}`,
+              backgroundColor: pestana === "proveedores" ? COLORES.primario : COLORES.tarjeta,
+              color: pestana === "proveedores" ? "#FFFFFF" : COLORES.texto,
+              fontWeight: 600,
+              fontSize: "0.88rem",
+              cursor: "pointer",
+            }}
+          >
+            <Building2 size={16} />
+            Proveedores ({proveedores.length})
+          </button>
+        </div>
+
+        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+          {pestana === "gastos" ? (
+            <>
+              <button
+                type="button"
+                onClick={exportarCsv}
+                className="btn-responsive-accion"
+                title="Exportar gastos a CSV"
+                aria-label="Exportar gastos a CSV"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "9px 14px",
+                  borderRadius: "10px",
+                  border: `1px solid ${COLORES.borde}`,
+                  backgroundColor: COLORES.tarjeta,
+                  color: COLORES.texto,
+                  fontWeight: 600,
+                  fontSize: "0.85rem",
+                  cursor: "pointer",
+                }}
+              >
+                <Download size={16} />
+                <span className="btn-texto-responsive">Exportar CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={abrirModalNuevoGasto}
+                className="btn-responsive-accion"
+                title="Registrar nuevo gasto o leer recibo con IA"
+                aria-label="Nuevo Gasto"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "9px 16px",
+                  borderRadius: "10px",
+                  border: "none",
+                  backgroundColor: COLORES.primario,
+                  color: "#FFFFFF",
+                  fontWeight: 600,
+                  fontSize: "0.88rem",
+                  cursor: "pointer",
+                }}
+              >
+                <Camera size={16} />
+                <span className="btn-texto-responsive">Nuevo Gasto</span>
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => abrirModalProveedor()}
+              className="btn-responsive-accion"
+              title="Registrar nuevo proveedor"
+              aria-label="Nuevo Proveedor"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "9px 16px",
+                borderRadius: "10px",
+                border: "none",
+                backgroundColor: COLORES.primario,
+                color: "#FFFFFF",
+                fontWeight: 600,
+                fontSize: "0.88rem",
+                cursor: "pointer",
+              }}
+            >
+              <Plus size={16} />
+              <span className="btn-texto-responsive">Nuevo Proveedor</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {mensajeEstado && (
+        <div
+          style={{
+            padding: "10px 14px",
+            borderRadius: "10px",
+            backgroundColor: mensajeEstado.tipo === "ok" ? COLORES.acentoSuave : COLORES.peligroSuave,
+            color: mensajeEstado.tipo === "ok" ? COLORES.acento : COLORES.peligro,
+            fontSize: "0.86rem",
+            fontWeight: 600,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
+          <span>{mensajeEstado.texto}</span>
+          <button
+            type="button"
+            onClick={() => setMensajeEstado(null)}
+            style={{ background: "none", border: "none", cursor: "pointer", color: "inherit" }}
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
+      {/* KPIs */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+          gap: "12px",
+        }}
+      >
+        <div
+          style={{
+            backgroundColor: COLORES.tarjeta,
+            border: `1px solid ${COLORES.borde}`,
+            borderRadius: "12px",
+            padding: "14px 16px",
+          }}
+        >
+          <div style={{ fontSize: "0.76rem", color: COLORES.subtexto, fontWeight: 600 }}>
+            Total Filtrado
+          </div>
+          <div style={{ fontSize: "1.35rem", fontWeight: 700, color: COLORES.primario, marginTop: "4px" }}>
+            {formatearUsd(kpis.totalFiltro)}
+          </div>
+        </div>
+        <div
+          style={{
+            backgroundColor: COLORES.tarjeta,
+            border: `1px solid ${COLORES.borde}`,
+            borderRadius: "12px",
+            padding: "14px 16px",
+          }}
+        >
+          <div style={{ fontSize: "0.76rem", color: COLORES.subtexto, fontWeight: 600 }}>
+            Gastado Hoy
+          </div>
+          <div style={{ fontSize: "1.35rem", fontWeight: 700, color: COLORES.texto, marginTop: "4px" }}>
+            {formatearUsd(kpis.totalHoy)}
+          </div>
+        </div>
+        <div
+          style={{
+            backgroundColor: COLORES.tarjeta,
+            border: `1px solid ${COLORES.borde}`,
+            borderRadius: "12px",
+            padding: "14px 16px",
+          }}
+        >
+          <div style={{ fontSize: "0.76rem", color: COLORES.subtexto, fontWeight: 600 }}>
+            Comprobantes
+          </div>
+          <div style={{ fontSize: "1.35rem", fontWeight: 700, color: COLORES.texto, marginTop: "4px" }}>
+            {kpis.cantidad}
+          </div>
+        </div>
+        <div
+          style={{
+            backgroundColor: COLORES.tarjeta,
+            border: `1px solid ${COLORES.borde}`,
+            borderRadius: "12px",
+            padding: "14px 16px",
+          }}
+        >
+          <div style={{ fontSize: "0.76rem", color: COLORES.subtexto, fontWeight: 600 }}>
+            Proveedores Activos
+          </div>
+          <div style={{ fontSize: "1.35rem", fontWeight: 700, color: COLORES.acento, marginTop: "4px" }}>
+            {kpis.proveedoresActivos}
+          </div>
+        </div>
+      </div>
+
+      {/* PESTAÑA 1: GASTOS DIARIOS */}
+      {pestana === "gastos" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          {/* Filtros */}
+          <div
+            style={{
+              backgroundColor: COLORES.tarjeta,
+              border: `1px solid ${COLORES.borde}`,
+              borderRadius: "12px",
+              padding: "14px",
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+              gap: "10px",
+              alignItems: "end",
+            }}
+          >
+            <div>
+              <label style={estiloLabel}>Buscar</label>
+              <div style={{ position: "relative" }}>
+                <Search
+                  size={15}
+                  style={{
+                    position: "absolute",
+                    left: "10px",
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    color: COLORES.subtexto,
+                  }}
+                />
+                <input
+                  type="text"
+                  value={busqueda}
+                  onChange={(e) => setBusqueda(e.target.value)}
+                  placeholder="Proveedor, detalle, #..."
+                  style={{ ...estiloInput, paddingLeft: "32px" }}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label style={estiloLabel}>Categoría</label>
+              <select
+                value={filtroCategoria}
+                onChange={(e) => setFiltroCategoria(e.target.value)}
+                style={estiloInput}
+              >
+                <option value="TODAS">Todas las categorías</option>
+                {CATEGORIAS_GASTO.map((c) => (
+                  <option key={c.codigo} value={c.codigo}>
+                    {c.etiqueta}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label style={estiloLabel}>Proveedor</label>
+              <select
+                value={filtroProveedor}
+                onChange={(e) => setFiltroProveedor(e.target.value)}
+                style={estiloInput}
+              >
+                <option value="TODOS">Todos los proveedores</option>
+                {proveedores.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.alias ? `${p.alias} (${p.nombre})` : p.nombre}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label style={estiloLabel}>Método</label>
+              <select
+                value={filtroMetodo}
+                onChange={(e) => setFiltroMetodo(e.target.value)}
+                style={estiloInput}
+              >
+                <option value="TODOS">Todos</option>
+                {METODOS_PAGO_GASTO.map((m) => (
+                  <option key={m.codigo} value={m.codigo}>
+                    {m.etiqueta}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label style={estiloLabel}>Desde</label>
+              <input
+                type="date"
+                value={fechaDesde}
+                onChange={(e) => setFechaDesde(e.target.value)}
+                style={estiloInput}
+              />
+            </div>
+
+            <div>
+              <label style={estiloLabel}>Hasta</label>
+              <input
+                type="date"
+                value={fechaHasta}
+                onChange={(e) => setFechaHasta(e.target.value)}
+                style={estiloInput}
+              />
+            </div>
+          </div>
+
+          {/* Tabla de gastos */}
+          <div
+            style={{
+              backgroundColor: COLORES.tarjeta,
+              border: `1px solid ${COLORES.borde}`,
+              borderRadius: "12px",
+              overflowX: "auto",
+            }}
+          >
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
+              <thead>
+                <tr
+                  style={{
+                    backgroundColor: COLORES.fondo,
+                    borderBottom: `1px solid ${COLORES.borde}`,
+                    textAlign: "left",
+                    color: COLORES.subtexto,
+                  }}
+                >
+                  <th style={{ padding: "11px 12px" }}>Fecha</th>
+                  <th style={{ padding: "11px 12px" }}>Proveedor</th>
+                  <th style={{ padding: "11px 12px" }}>Descripción</th>
+                  <th style={{ padding: "11px 12px" }}>Categoría</th>
+                  <th style={{ padding: "11px 12px" }}>Método / Comp.</th>
+                  <th style={{ padding: "11px 12px", textAlign: "right" }}>Total</th>
+                  <th style={{ padding: "11px 12px", textAlign: "right" }}>Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                {gastosFiltrados.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} style={{ padding: "28px", textAlign: "center", color: COLORES.subtexto }}>
+                      No hay gastos registrados con los filtros actuales.
+                    </td>
+                  </tr>
+                ) : (
+                  gastosFiltrados.map((g) => (
+                    <tr
+                      key={g.id}
+                      style={{
+                        borderBottom: `1px solid ${COLORES.borde}`,
+                        opacity: g.estado === "ANULADO" ? 0.55 : 1,
+                      }}
+                    >
+                      <td style={{ padding: "10px 12px", whiteSpace: "nowrap", fontWeight: 600 }}>
+                        {g.fechaGasto}
+                      </td>
+                      <td style={{ padding: "10px 12px" }}>
+                        <div style={{ fontWeight: 600, color: COLORES.texto }}>
+                          {g.proveedorNombre || "Sin proveedor"}
+                        </div>
+                        {g.proveedorAlias && (
+                          <div style={{ fontSize: "0.75rem", color: COLORES.subtexto }}>
+                            {g.proveedorAlias}
+                          </div>
+                        )}
+                      </td>
+                      <td style={{ padding: "10px 12px", maxWidth: "280px" }}>
+                        <div style={{ color: COLORES.texto }}>{g.descripcion}</div>
+                        {g.origenRegistro === "IA_RECIBO" && (
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                              fontSize: "0.7rem",
+                              padding: "1px 6px",
+                              borderRadius: "6px",
+                              backgroundColor: COLORES.primarioSuave,
+                              color: COLORES.primario,
+                              marginTop: "2px",
+                            }}
+                          >
+                            <Sparkles size={10} /> Leído con IA
+                          </span>
+                        )}
+                      </td>
+                      <td style={{ padding: "10px 12px" }}>
+                        <span
+                          style={{
+                            fontSize: "0.76rem",
+                            padding: "3px 8px",
+                            borderRadius: "999px",
+                            backgroundColor: COLORES.fondo,
+                            border: `1px solid ${COLORES.borde}`,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {etiquetarCategoriaGasto(g.categoria)}
+                        </span>
+                      </td>
+                      <td style={{ padding: "10px 12px", fontSize: "0.8rem", color: COLORES.subtexto }}>
+                        <div>{etiquetarMetodoPagoGasto(g.metodoPago)}</div>
+                        {g.numeroComprobante && <div>#{g.numeroComprobante}</div>}
+                      </td>
+                      <td
+                        style={{
+                          padding: "10px 12px",
+                          textAlign: "right",
+                          fontWeight: 700,
+                          whiteSpace: "nowrap",
+                          color: g.estado === "ANULADO" ? COLORES.peligro : COLORES.texto,
+                        }}
+                      >
+                        {formatearUsd(g.montoTotal)}
+                      </td>
+                      <td style={{ padding: "10px 12px", textAlign: "right", whiteSpace: "nowrap" }}>
+                        <div style={{ display: "inline-flex", gap: "6px" }}>
+                          <button
+                            type="button"
+                            onClick={() => abrirModalGastoExistente(g, "ver")}
+                            className="btn-responsive-accion"
+                            title="Ver detalle del gasto"
+                            aria-label="Ver gasto"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                              padding: "6px 10px",
+                              borderRadius: "8px",
+                              border: `1px solid ${COLORES.borde}`,
+                              backgroundColor: COLORES.tarjeta,
+                              color: COLORES.texto,
+                              fontSize: "0.78rem",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <Eye size={14} />
+                            <span className="btn-texto-responsive">Ver</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => abrirModalGastoExistente(g, "editar")}
+                            className="btn-responsive-accion"
+                            title="Editar gasto"
+                            aria-label="Editar gasto"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                              padding: "6px 10px",
+                              borderRadius: "8px",
+                              border: `1px solid ${COLORES.primario}`,
+                              backgroundColor: COLORES.primarioSuave,
+                              color: COLORES.primario,
+                              fontSize: "0.78rem",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            <Edit3 size={14} />
+                            <span className="btn-texto-responsive">Editar</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* PESTAÑA 2: PROVEEDORES */}
+      {pestana === "proveedores" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          <div
+            style={{
+              backgroundColor: COLORES.tarjeta,
+              border: `1px solid ${COLORES.borde}`,
+              borderRadius: "12px",
+              padding: "12px",
+            }}
+          >
+            <input
+              type="text"
+              value={busquedaProv}
+              onChange={(e) => setBusquedaProv(e.target.value)}
+              placeholder="Buscar proveedor por nombre, alias, RUC o cuenta..."
+              style={estiloInput}
+            />
+          </div>
+
+          <div
+            style={{
+              backgroundColor: COLORES.tarjeta,
+              border: `1px solid ${COLORES.borde}`,
+              borderRadius: "12px",
+              overflowX: "auto",
+            }}
+          >
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
+              <thead>
+                <tr
+                  style={{
+                    backgroundColor: COLORES.fondo,
+                    borderBottom: `1px solid ${COLORES.borde}`,
+                    textAlign: "left",
+                    color: COLORES.subtexto,
+                  }}
+                >
+                  <th style={{ padding: "11px 12px" }}>Proveedor</th>
+                  <th style={{ padding: "11px 12px" }}>Banco / Cuenta</th>
+                  <th style={{ padding: "11px 12px" }}>Categoría</th>
+                  <th style={{ padding: "11px 12px", textAlign: "right" }}>Compras</th>
+                  <th style={{ padding: "11px 12px", textAlign: "right" }}>Total Pagado</th>
+                  <th style={{ padding: "11px 12px", textAlign: "right" }}>Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                {proveedoresFiltrados.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ padding: "24px", textAlign: "center", color: COLORES.subtexto }}>
+                      No hay proveedores registrados.
+                    </td>
+                  </tr>
+                ) : (
+                  proveedoresFiltrados.map((p) => (
+                    <tr key={p.id} style={{ borderBottom: `1px solid ${COLORES.borde}` }}>
+                      <td style={{ padding: "10px 12px" }}>
+                        <div style={{ fontWeight: 600 }}>{p.nombre}</div>
+                        <div style={{ fontSize: "0.75rem", color: COLORES.subtexto }}>
+                          {[p.alias, p.rucCedula, p.telefono].filter(Boolean).join(" · ") || "—"}
+                        </div>
+                      </td>
+                      <td style={{ padding: "10px 12px", fontSize: "0.82rem", color: COLORES.subtexto }}>
+                        <div>{p.banco || "—"}</div>
+                        <div>{p.numeroCuenta || ""}</div>
+                      </td>
+                      <td style={{ padding: "10px 12px" }}>
+                        {etiquetarCategoriaGasto(p.categoriaDefecto)}
+                      </td>
+                      <td style={{ padding: "10px 12px", textAlign: "right" }}>
+                        {p.cantidadGastos || 0}
+                      </td>
+                      <td style={{ padding: "10px 12px", textAlign: "right", fontWeight: 700 }}>
+                        {formatearUsd(p.totalGastado || 0)}
+                      </td>
+                      <td style={{ padding: "10px 12px", textAlign: "right" }}>
+                        <button
+                          type="button"
+                          onClick={() => abrirModalProveedor(p)}
+                          className="btn-responsive-accion"
+                          title="Editar proveedor"
+                          aria-label="Editar proveedor"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "4px",
+                            padding: "6px 10px",
+                            borderRadius: "8px",
+                            border: `1px solid ${COLORES.primario}`,
+                            backgroundColor: COLORES.primarioSuave,
+                            color: COLORES.primario,
+                            fontSize: "0.78rem",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <Edit3 size={14} />
+                          <span className="btn-texto-responsive">Editar</span>
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL GASTO (CREAR / EDITAR / VER) */}
+      {modalGastoAbierto && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(0,0,0,0.5)",
+            zIndex: 1000,
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: COLORES.tarjeta,
+              borderRadius: "14px",
+              width: "100%",
+              maxWidth: "740px",
+              maxHeight: "92vh",
+              overflowY: "auto",
+              padding: "20px",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.25)",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: "14px",
+              }}
+            >
+              <h2 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 700, color: COLORES.texto }}>
+                {modoModalGasto === "crear"
+                  ? "Registrar Gasto"
+                  : modoModalGasto === "editar"
+                  ? "Editar Gasto"
+                  : "Detalle del Gasto"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setModalGastoAbierto(false)}
+                style={{ background: "none", border: "none", cursor: "pointer", color: COLORES.subtexto }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Escáner IA de comprobante */}
+            {modoModalGasto !== "ver" && (
+              <div
+                style={{
+                  backgroundColor: COLORES.primarioSuave,
+                  border: `1px dashed ${COLORES.primario}`,
+                  borderRadius: "12px",
+                  padding: "14px",
+                  marginBottom: "16px",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "10px",
+                  }}
+                >
+                  <div>
+                    <div
+                      style={{
+                        fontWeight: 700,
+                        fontSize: "0.9rem",
+                        color: COLORES.primario,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "6px",
+                      }}
+                    >
+                      <Sparkles size={16} /> Lectura Automática con IA
+                    </div>
+                    <div style={{ fontSize: "0.78rem", color: COLORES.subtexto, marginTop: "2px" }}>
+                      Toma o sube la foto del recibo/transferencia y la IA llenará fecha, proveedor, valor y comprobante.
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                    <label
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "8px 12px",
+                        borderRadius: "8px",
+                        backgroundColor: COLORES.primario,
+                        color: "#FFFFFF",
+                        fontSize: "0.82rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Upload size={15} />
+                      {leyendoIa ? "Leyendo IA..." : "Subir / Tomar Foto"}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        onChange={manejarSeleccionFoto}
+                        disabled={leyendoIa}
+                        style={{ display: "none" }}
+                      />
+                    </label>
+                    {fFotoDataUrl && (
+                      <button
+                        type="button"
+                        onClick={() => ejecutarLecturaIa()}
+                        disabled={leyendoIa}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          padding: "8px 12px",
+                          borderRadius: "8px",
+                          border: `1px solid ${COLORES.primario}`,
+                          backgroundColor: "#FFFFFF",
+                          color: COLORES.primario,
+                          fontSize: "0.82rem",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <Sparkles size={14} /> Leer con IA
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {resumenIa && (
+                  <div
+                    style={{
+                      marginTop: "10px",
+                      padding: "8px 10px",
+                      borderRadius: "8px",
+                      backgroundColor: "#FFFFFF",
+                      fontSize: "0.8rem",
+                      color: COLORES.texto,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "6px",
+                    }}
+                  >
+                    <CheckCircle2 size={15} color={COLORES.acento} />
+                    <span>{resumenIa}</span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(fFotoDataUrl || fFotoUrlExistente) && (
+              <div style={{ marginBottom: "14px", textAlign: "center" }}>
+                <img
+                  src={fFotoDataUrl || fFotoUrlExistente || ""}
+                  alt="Comprobante del gasto"
+                  style={{
+                    maxHeight: "220px",
+                    maxWidth: "100%",
+                    borderRadius: "10px",
+                    border: `1px solid ${COLORES.borde}`,
+                  }}
+                />
+              </div>
+            )}
+
+            <form onSubmit={manejarGuardarGasto} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+                  gap: "12px",
+                }}
+              >
+                <div>
+                  <label style={estiloLabel}>Fecha del Gasto *</label>
+                  <input
+                    type="date"
+                    required
+                    disabled={modoModalGasto === "ver"}
+                    value={fFecha}
+                    onChange={(e) => setFFecha(e.target.value)}
+                    style={estiloInput}
+                  />
+                </div>
+                <div>
+                  <label style={estiloLabel}>Categoría *</label>
+                  <select
+                    disabled={modoModalGasto === "ver"}
+                    value={fCategoria}
+                    onChange={(e) => setFCategoria(e.target.value as CategoriaGasto)}
+                    style={estiloInput}
+                  >
+                    {CATEGORIAS_GASTO.map((c) => (
+                      <option key={c.codigo} value={c.codigo}>
+                        {c.etiqueta}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Proveedor */}
+              <div
+                style={{
+                  padding: "12px",
+                  borderRadius: "10px",
+                  backgroundColor: COLORES.fondo,
+                  border: `1px solid ${COLORES.borde}`,
+                }}
+              >
+                <label style={estiloLabel}>Proveedor</label>
+                <select
+                  disabled={modoModalGasto === "ver"}
+                  value={fProveedorId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setFProveedorId(id);
+                    if (id) {
+                      setFAutoCrearProv(false);
+                      const p = proveedores.find((x) => x.id === id);
+                      if (p) {
+                        setFProvNombre(p.nombre);
+                        setFCategoria(p.categoriaDefecto);
+                      }
+                    }
+                  }}
+                  style={estiloInput}
+                >
+                  <option value="">-- Nuevo proveedor / Sin vincular --</option>
+                  {proveedores.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.alias ? `${p.alias} — ${p.nombre}` : p.nombre}
+                    </option>
+                  ))}
+                </select>
+
+                {!fProveedorId && modoModalGasto !== "ver" && (
+                  <div style={{ marginTop: "10px", display: "flex", flexDirection: "column", gap: "8px" }}>
+                    <label
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "8px",
+                        fontSize: "0.82rem",
+                        fontWeight: 600,
+                        color: COLORES.primario,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={fAutoCrearProv}
+                        onChange={(e) => setFAutoCrearProv(e.target.checked)}
+                      />
+                      Crear proveedor automáticamente al guardar
+                    </label>
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+                        gap: "8px",
+                      }}
+                    >
+                      <input
+                        type="text"
+                        value={fProvNombre}
+                        onChange={(e) => setFProvNombre(e.target.value)}
+                        placeholder="Nombre del proveedor"
+                        style={estiloInput}
+                      />
+                      <input
+                        type="text"
+                        value={fProvBanco}
+                        onChange={(e) => setFProvBanco(e.target.value)}
+                        placeholder="Banco destino"
+                        style={estiloInput}
+                      />
+                      <input
+                        type="text"
+                        value={fProvCuenta}
+                        onChange={(e) => setFProvCuenta(e.target.value)}
+                        placeholder="Cuenta destino"
+                        style={estiloInput}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label style={estiloLabel}>Descripción / Concepto *</label>
+                <input
+                  type="text"
+                  required
+                  disabled={modoModalGasto === "ver"}
+                  value={fDescripcion}
+                  onChange={(e) => setFDescripcion(e.target.value)}
+                  placeholder="Ej: Rosas rojas 10 paquetes, Follaje noviembre, Pago agua..."
+                  style={estiloInput}
+                />
+              </div>
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+                  gap: "10px",
+                }}
+              >
+                <div>
+                  <label style={estiloLabel}>Monto ($) *</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    disabled={modoModalGasto === "ver"}
+                    value={fMonto}
+                    onChange={(e) => setFMonto(e.target.value)}
+                    style={estiloInput}
+                  />
+                </div>
+                <div>
+                  <label style={estiloLabel}>Comisión ($)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    disabled={modoModalGasto === "ver"}
+                    value={fComision}
+                    onChange={(e) => setFComision(e.target.value)}
+                    style={estiloInput}
+                  />
+                </div>
+                <div>
+                  <label style={estiloLabel}>IVA Com. ($)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    disabled={modoModalGasto === "ver"}
+                    value={fIva}
+                    onChange={(e) => setFIva(e.target.value)}
+                    style={estiloInput}
+                  />
+                </div>
+                <div>
+                  <label style={estiloLabel}>Total Calculado</label>
+                  <div
+                    style={{
+                      ...estiloInput,
+                      backgroundColor: COLORES.fondo,
+                      fontWeight: 700,
+                      color: COLORES.primario,
+                    }}
+                  >
+                    {formatearUsd(Number(fMonto || 0) + Number(fComision || 0) + Number(fIva || 0))}
+                  </div>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+                  gap: "10px",
+                }}
+              >
+                <div>
+                  <label style={estiloLabel}>Método de Pago</label>
+                  <select
+                    disabled={modoModalGasto === "ver"}
+                    value={fMetodoPago}
+                    onChange={(e) => setFMetodoPago(e.target.value as MetodoPagoGasto)}
+                    style={estiloInput}
+                  >
+                    {METODOS_PAGO_GASTO.map((m) => (
+                      <option key={m.codigo} value={m.codigo}>
+                        {m.etiqueta}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label style={estiloLabel}>Banco / Cuenta Origen</label>
+                  <input
+                    type="text"
+                    disabled={modoModalGasto === "ver"}
+                    value={fBancoOrigen}
+                    onChange={(e) => setFBancoOrigen(e.target.value)}
+                    placeholder="Ej: Banco Pichincha, Deuna"
+                    style={estiloInput}
+                  />
+                </div>
+                <div>
+                  <label style={estiloLabel}>N.° Comprobante</label>
+                  <input
+                    type="text"
+                    disabled={modoModalGasto === "ver"}
+                    value={fNumComprobante}
+                    onChange={(e) => setFNumComprobante(e.target.value)}
+                    placeholder="Ej: 132485618"
+                    style={estiloInput}
+                  />
+                </div>
+              </div>
+
+              {modoModalGasto !== "crear" && (
+                <div>
+                  <label style={estiloLabel}>Estado</label>
+                  <select
+                    disabled={modoModalGasto === "ver"}
+                    value={fEstado}
+                    onChange={(e) => setFEstado(e.target.value as EstadoGasto)}
+                    style={estiloInput}
+                  >
+                    {ESTADOS_GASTO.map((es) => (
+                      <option key={es.codigo} value={es.codigo}>
+                        {es.etiqueta}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label style={estiloLabel}>Notas adicionales</label>
+                <input
+                  type="text"
+                  disabled={modoModalGasto === "ver"}
+                  value={fNotas}
+                  onChange={(e) => setFNotas(e.target.value)}
+                  placeholder="Observaciones opcionales..."
+                  style={estiloInput}
+                />
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
+                {modoModalGasto === "ver" ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setModoModalGasto("editar")}
+                      style={{
+                        padding: "9px 16px",
+                        borderRadius: "8px",
+                        border: "none",
+                        backgroundColor: COLORES.primario,
+                        color: "#FFFFFF",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Editar Gasto
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModalGastoAbierto(false)}
+                      style={{
+                        padding: "9px 16px",
+                        borderRadius: "8px",
+                        border: `1px solid ${COLORES.borde}`,
+                        backgroundColor: COLORES.tarjeta,
+                        color: COLORES.texto,
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Cerrar
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setModalGastoAbierto(false)}
+                      style={{
+                        padding: "9px 16px",
+                        borderRadius: "8px",
+                        border: `1px solid ${COLORES.borde}`,
+                        backgroundColor: COLORES.tarjeta,
+                        color: COLORES.texto,
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={guardandoGasto}
+                      style={{
+                        padding: "9px 18px",
+                        borderRadius: "8px",
+                        border: "none",
+                        backgroundColor: COLORES.primario,
+                        color: "#FFFFFF",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {guardandoGasto ? "Guardando..." : "Guardar Gasto"}
+                    </button>
+                  </>
+                )}
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL PROVEEDOR */}
+      {modalProvAbierto && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(0,0,0,0.5)",
+            zIndex: 1000,
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: COLORES.tarjeta,
+              borderRadius: "14px",
+              width: "100%",
+              maxWidth: "540px",
+              padding: "20px",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.25)",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: "14px",
+              }}
+            >
+              <h2 style={{ margin: 0, fontSize: "1.08rem", fontWeight: 700 }}>
+                {provEditandoId ? "Editar Proveedor" : "Nuevo Proveedor"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setModalProvAbierto(false)}
+                style={{ background: "none", border: "none", cursor: "pointer", color: COLORES.subtexto }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={manejarGuardarProveedor} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              <div>
+                <label style={estiloLabel}>Nombre o Razón Social *</label>
+                <input
+                  type="text"
+                  required
+                  value={pNombre}
+                  onChange={(e) => setPNombre(e.target.value)}
+                  style={estiloInput}
+                />
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                <div>
+                  <label style={estiloLabel}>Alias / Nombre corto</label>
+                  <input
+                    type="text"
+                    value={pAlias}
+                    onChange={(e) => setPAlias(e.target.value)}
+                    placeholder="Ej: Don José, Nayeflor"
+                    style={estiloInput}
+                  />
+                </div>
+                <div>
+                  <label style={estiloLabel}>RUC / Cédula</label>
+                  <input
+                    type="text"
+                    value={pRuc}
+                    onChange={(e) => setPRuc(e.target.value)}
+                    style={estiloInput}
+                  />
+                </div>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                <div>
+                  <label style={estiloLabel}>Teléfono / WhatsApp</label>
+                  <input
+                    type="text"
+                    value={pTelefono}
+                    onChange={(e) => setPTelefono(e.target.value)}
+                    style={estiloInput}
+                  />
+                </div>
+                <div>
+                  <label style={estiloLabel}>Categoría por defecto</label>
+                  <select
+                    value={pCategoria}
+                    onChange={(e) => setPCategoria(e.target.value as CategoriaGasto)}
+                    style={estiloInput}
+                  >
+                    {CATEGORIAS_GASTO.map((c) => (
+                      <option key={c.codigo} value={c.codigo}>
+                        {c.etiqueta}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                <div>
+                  <label style={estiloLabel}>Banco</label>
+                  <input
+                    type="text"
+                    value={pBanco}
+                    onChange={(e) => setPBanco(e.target.value)}
+                    placeholder="Ej: Banco Pichincha"
+                    style={estiloInput}
+                  />
+                </div>
+                <div>
+                  <label style={estiloLabel}>Número de Cuenta</label>
+                  <input
+                    type="text"
+                    value={pCuenta}
+                    onChange={(e) => setPCuenta(e.target.value)}
+                    style={estiloInput}
+                  />
+                </div>
+              </div>
+              <div>
+                <label style={estiloLabel}>Correo electrónico</label>
+                <input
+                  type="email"
+                  value={pEmail}
+                  onChange={(e) => setPEmail(e.target.value)}
+                  style={estiloInput}
+                />
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
+                <button
+                  type="button"
+                  onClick={() => setModalProvAbierto(false)}
+                  style={{
+                    padding: "9px 16px",
+                    borderRadius: "8px",
+                    border: `1px solid ${COLORES.borde}`,
+                    backgroundColor: COLORES.tarjeta,
+                    color: COLORES.texto,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={guardandoProv}
+                  style={{
+                    padding: "9px 18px",
+                    borderRadius: "8px",
+                    border: "none",
+                    backgroundColor: COLORES.primario,
+                    color: "#FFFFFF",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  {guardandoProv ? "Guardando..." : "Guardar Proveedor"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -184,6 +184,14 @@ const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
     seccion: "Catálogo y Finanzas",
   },
   {
+    clave: "gastos_proveedores",
+    nombre: "Gastos y Proveedores",
+    ruta: "/panel/gastos",
+    icono: "facturacion",
+    grupo: "operacion",
+    seccion: "Catálogo y Finanzas",
+  },
+  {
     clave: "estadisticas_ecommerce",
     nombre: "Estadísticas",
     ruta: "/panel/estadisticas",

@@ -99,6 +99,13 @@ const CATALOGO_NAV_MARGARITAS: ItemNavegacionPanel[] = [
     grupo: "operacion",
   },
   {
+    clave: "gastos_proveedores",
+    nombre: "Gastos y Proveedores",
+    ruta: "/panel/gastos",
+    icono: "facturacion",
+    grupo: "operacion",
+  },
+  {
     clave: "gestion_usuarios",
     nombre: "Usuarios y Roles",
     ruta: "/panel/usuarios",
@@ -195,6 +202,7 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
     clavesVisibles.add("taller_floral");
     clavesVisibles.add("galeria_inmediata");
     clavesVisibles.add("inventario_rosas");
+    clavesVisibles.add("gastos_proveedores");
     clavesVisibles.add("confirmacion_entregas");
   }
   if (esSuperAdmin) {

@@ -172,6 +172,16 @@ const MODULOS_TINKAY: Record<string, WidgetInfo> = {
     grupo: "operacion",
     seccion: "Catálogo y Finanzas",
   },
+  gastos_proveedores: {
+    clave: "gastos_proveedores",
+    nombre: "Gastos y Proveedores",
+    descripcion: "Registra gastos diarios con lectura IA de comprobantes y administra proveedores.",
+    ruta: "/panel/gastos",
+    icono: Receipt,
+    grupo: "operacion",
+    seccion: "Catálogo y Finanzas",
+    etiqueta: "IA",
+  },
   catalogo_productos: {
     clave: "catalogo_productos",
     nombre: "Catálogo Floral",
