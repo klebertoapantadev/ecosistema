@@ -1004,4 +1004,40 @@ describe("personalizacionFloral", () => {
       },
     ]);
   });
+
+  it("soporta Base cerámica (base_ceramica) sin selector de color y la incluye y deduplica en características", () => {
+    const cfgCeramica = normalizarConfiguracionPersonalizacionFloral({
+      habilitada: true,
+      tipoEnvoltorio: "base_ceramica",
+      incluyeFollaje: true,
+      incluyeTarjetaImpresa: true,
+      incluyeTarjetaDigital: false,
+      composicionReceta: [],
+    });
+
+    expect(cfgCeramica.tipoEnvoltorio).toBe("base_ceramica");
+    expect(cfgCeramica.mostrarColorBase).toBe(false);
+    expect(cfgCeramica.coloresBaseDisponibles).toEqual([]);
+
+    const caracteristicas = obtenerCaracteristicasComposicionCliente(cfgCeramica);
+    expect(caracteristicas).toEqual([
+      "Follaje natural de temporada",
+      "Base cerámica",
+      "Tarjeta impresa",
+    ]);
+    expect(formatearComposicionCompletaCliente(cfgCeramica)).toBe(
+      "Follaje natural de temporada, Base cerámica, tarjeta impresa"
+    );
+    expect(
+      combinarCaracteristicasConBeneficios(caracteristicas, [
+        "Base de cerámica.",
+        "Detalle artesanal",
+      ])
+    ).toEqual([
+      "Follaje natural de temporada",
+      "Base cerámica",
+      "Tarjeta impresa",
+      "Detalle artesanal",
+    ]);
+  });
 });

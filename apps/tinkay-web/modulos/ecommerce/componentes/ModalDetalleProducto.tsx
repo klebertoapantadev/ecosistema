@@ -1165,13 +1165,15 @@ export function ModalDetalleProducto() {
         tipoEnvoltorio:
           configPersonalizacionFloral.mostrarColorBase &&
           configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica' &&
-          configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera'
+          configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera' &&
+          configPersonalizacionFloral.tipoEnvoltorio !== 'base_ceramica'
             ? configPersonalizacionFloral.tipoEnvoltorio
             : null,
         colorBasePapel:
           configPersonalizacionFloral.mostrarColorBase &&
           configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica' &&
-          configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera'
+          configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera' &&
+          configPersonalizacionFloral.tipoEnvoltorio !== 'base_ceramica'
             ? colorBasePapelSel
             : null,
         mensajeCinta: incluyeCintaProducto
@@ -2871,7 +2873,8 @@ export function ModalDetalleProducto() {
               const tipoEnvEfectivo: TipoEnvoltorioSeleccionado | null =
                 configPersonalizacionFloral.mostrarColorBase &&
                 configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica' &&
-                configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera'
+                configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera' &&
+                configPersonalizacionFloral.tipoEnvoltorio !== 'base_ceramica'
                   ? configPersonalizacionFloral.tipoEnvoltorio
                   : null;
               const opcionesBaseDisponibles = obtenerOpcionesColorEnvoltorio(tipoEnvEfectivo).filter(
@@ -5332,13 +5335,15 @@ export function ModalDetalleProducto() {
                       tipoEnvoltorio:
                         configPersonalizacionFloral.mostrarColorBase &&
                         configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica' &&
-                        configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera'
+                        configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera' &&
+                        configPersonalizacionFloral.tipoEnvoltorio !== 'base_ceramica'
                           ? configPersonalizacionFloral.tipoEnvoltorio
                           : null,
                       colorBasePapel:
                         configPersonalizacionFloral.mostrarColorBase &&
                         configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica' &&
-                        configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera'
+                        configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera' &&
+                        configPersonalizacionFloral.tipoEnvoltorio !== 'base_ceramica'
                           ? colorBasePapelSel
                           : null,
                       mensajeCinta: incluyeCintaProducto

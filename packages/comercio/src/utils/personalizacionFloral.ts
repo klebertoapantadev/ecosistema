@@ -39,6 +39,7 @@ export type ColorBasePapelId = ColorPapelId | ColorBaseId | OpcionBaseCristalId;
 export type TipoEnvoltorioFloral =
   | "base"
   | "base_cristal"
+  | "base_ceramica"
   | "papel_envoltorio"
   | "tripode_pedestal_madera"
   | "no_aplica";
@@ -65,6 +66,11 @@ export const OPCIONES_TIPO_ENVOLTORIO_FLORAL: readonly OpcionTipoEnvoltorioFlora
     descripcion: "Florero Grande de cristal o Base tipo pecera",
   },
   {
+    id: "base_ceramica",
+    etiqueta: "Base cerámica",
+    descripcion: "Base de cerámica decorativa incluida en el arreglo (no requiere elegir color)",
+  },
+  {
     id: "papel_envoltorio",
     etiqueta: "Papel",
     descripcion: "Para Florero / Estilo Coreano: papel en Colores Claros, Oscuros o Tonos Pastel",
@@ -84,6 +90,7 @@ export const OPCIONES_TIPO_ENVOLTORIO_FLORAL: readonly OpcionTipoEnvoltorioFlora
 export function obtenerEtiquetaTipoEnvoltorio(tipo?: TipoEnvoltorioFloral | null): string {
   if (tipo === "base") return "Base";
   if (tipo === "base_cristal") return "Base de cristal";
+  if (tipo === "base_ceramica") return "Base cerámica";
   if (tipo === "papel_envoltorio") return "Papel";
   if (tipo === "tripode_pedestal_madera") return "Trípode/Pedestal de madera";
   if (tipo === "no_aplica") return "No aplica";
@@ -114,6 +121,9 @@ export function inferirTipoEnvoltorioPorNombre(
   }
   if (/(box-florales|\bbox(?:es)?\b)/.test(unido)) {
     return "base";
+  }
+  if (/ceramica/.test(unido)) {
+    return "base_ceramica";
   }
   if (/(pedestal|tripode)/.test(unido)) {
     return "tripode_pedestal_madera";
@@ -546,7 +556,9 @@ export function crearConfiguracionPersonalizacionFloralPorDefecto(
     orquideasMin: 0,
     orquideasMax: 0,
     mostrarColorBase:
-      tipoEnvoltorio !== "no_aplica" && tipoEnvoltorio !== "tripode_pedestal_madera",
+      tipoEnvoltorio !== "no_aplica" &&
+      tipoEnvoltorio !== "tripode_pedestal_madera" &&
+      tipoEnvoltorio !== "base_ceramica",
     tipoEnvoltorio,
     coloresBaseDisponibles: obtenerColoresPorDefectoEnvoltorio(tipoEnvoltorio),
     permitirIndicacionesAdicionales: true,
@@ -599,6 +611,7 @@ function esTipoEnvoltorioValido(v: unknown): v is TipoEnvoltorioFloral {
   return (
     v === "base" ||
     v === "base_cristal" ||
+    v === "base_ceramica" ||
     v === "papel_envoltorio" ||
     v === "tripode_pedestal_madera" ||
     v === "no_aplica"
@@ -682,12 +695,18 @@ export function normalizarConfiguracionPersonalizacionFloral(
   }
 
   const mostrarColorBase =
-    tipoEnvoltorio === "no_aplica" || tipoEnvoltorio === "tripode_pedestal_madera"
+    tipoEnvoltorio === "no_aplica" ||
+    tipoEnvoltorio === "tripode_pedestal_madera" ||
+    tipoEnvoltorio === "base_ceramica"
       ? false
       : typeof mostrarColorBaseRaw === "boolean"
         ? mostrarColorBaseRaw
         : true;
-  if (!mostrarColorBase && tipoEnvoltorio !== "tripode_pedestal_madera") {
+  if (
+    !mostrarColorBase &&
+    tipoEnvoltorio !== "tripode_pedestal_madera" &&
+    tipoEnvoltorio !== "base_ceramica"
+  ) {
     tipoEnvoltorio = "no_aplica";
   }
 
@@ -702,7 +721,9 @@ export function normalizarConfiguracionPersonalizacionFloral(
     )
   );
   const coloresBaseDisponibles: ColorBasePapelId[] =
-    tipoEnvoltorio === "no_aplica" || tipoEnvoltorio === "tripode_pedestal_madera"
+    tipoEnvoltorio === "no_aplica" ||
+    tipoEnvoltorio === "tripode_pedestal_madera" ||
+    tipoEnvoltorio === "base_ceramica"
       ? []
       : baseFiltrados.length > 0
         ? baseFiltrados
@@ -1711,7 +1732,8 @@ export function validarSeleccionPersonalizacionFloral(
   if (
     config.mostrarColorBase &&
     config.tipoEnvoltorio !== "no_aplica" &&
-    config.tipoEnvoltorio !== "tripode_pedestal_madera"
+    config.tipoEnvoltorio !== "tripode_pedestal_madera" &&
+    config.tipoEnvoltorio !== "base_ceramica"
   ) {
     tipoEnvoltorioFinal =
       config.tipoEnvoltorio === "base"
@@ -1848,6 +1870,7 @@ export function resumirConfiguracionPersonalizacionAdmin(
   }
   if (
     config.tipoEnvoltorio === "tripode_pedestal_madera" ||
+    config.tipoEnvoltorio === "base_ceramica" ||
     (config.mostrarColorBase && config.tipoEnvoltorio !== "no_aplica")
   ) {
     partes.push(obtenerEtiquetaTipoEnvoltorio(config.tipoEnvoltorio));
@@ -1887,6 +1910,7 @@ function tieneConfiguracionComposicionSinReceta(
   if (config.habilitada === false) return false;
   const tieneBaseOEnvoltorio =
     config.tipoEnvoltorio === "tripode_pedestal_madera" ||
+    config.tipoEnvoltorio === "base_ceramica" ||
     config.tipoEnvoltorio === "base_cristal" ||
     config.tipoEnvoltorio === "base" ||
     config.tipoEnvoltorio === "papel_envoltorio";
@@ -1920,6 +1944,8 @@ export function formatearComposicionCompletaCliente(
     partes.push("Base de madera");
   } else if (config.tipoEnvoltorio === "tripode_pedestal_madera") {
     partes.push("Trípode/Pedestal de madera");
+  } else if (config.tipoEnvoltorio === "base_ceramica") {
+    partes.push("Base cerámica");
   } else if (config.tipoEnvoltorio === "base_cristal") {
     const opciones = Array.isArray(config.coloresBaseDisponibles)
       ? config.coloresBaseDisponibles
@@ -2014,6 +2040,8 @@ export function obtenerCaracteristicasComposicionCliente(
     items.push("Base de madera");
   } else if (config.tipoEnvoltorio === "tripode_pedestal_madera") {
     items.push("Trípode/Pedestal de madera");
+  } else if (config.tipoEnvoltorio === "base_ceramica") {
+    items.push("Base cerámica");
   } else if (config.tipoEnvoltorio === "base_cristal") {
     const opciones = Array.isArray(config.coloresBaseDisponibles)
       ? config.coloresBaseDisponibles
@@ -2103,6 +2131,15 @@ export function combinarCaracteristicasConBeneficios(
       (textoCombinadoComp.includes("trípode/pedestal de madera") ||
         textoCombinadoComp.includes("tripode/pedestal de madera")) &&
       esBulletSoloTripode
+    ) {
+      continue;
+    }
+    const esBulletSoloCeramica =
+      /^(incluye\s+)?base(\s+de)?\s+cer[aá]mica(\s+decorativa)?$/.test(normSinPunto);
+    if (
+      (textoCombinadoComp.includes("base cerámica") ||
+        textoCombinadoComp.includes("base ceramica")) &&
+      esBulletSoloCeramica
     ) {
       continue;
     }

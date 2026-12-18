@@ -113,12 +113,15 @@ import {
   extraerExtrasCatalogoParaEditor,
 } from "./EditorPersonalizacionFloralProducto";
 import {
+  construirItemsIncluidosClasificadosCatalogo,
   crearConfiguracionPersonalizacionFloralPorDefecto,
   inferirTipoEnvoltorioPorColeccion,
   normalizarConfiguracionPersonalizacionFloral,
+  obtenerCaracteristicasComposicionCliente,
   resolverPersonalizacionFloralEfectiva,
   resumirConfiguracionPersonalizacionAdmin,
   type ConfiguracionPersonalizacionFloral,
+  type ItemIncluidoClasificadoCatalogo,
 } from "../utils/personalizacionFloral";
 import { formatearConfiguracionProductoTexto } from "../utils/catalogoMasivo";
 
@@ -140,6 +143,228 @@ export const PALETA_COLORES_VARIANTES = [
   { nombre: "Azul Cielo", bg: "#F4F2EE", border: "#4A453F", text: "#3A3530", badge: "#EFECE6", dot: "#4A453F" },
   { nombre: "Índigo Profundo", bg: "#F4F2EE", border: "#4A453F", text: "#3A3530", badge: "#EFECE6", dot: "#4A453F" },
 ];
+
+function resolverConfigFloralVarianteModal(
+  configMaster: ConfiguracionPersonalizacionFloral,
+  varDetalle?: Record<string, any> | null
+): {
+  modoColoresVar: "heredar" | "personalizado";
+  coloresHeredados: boolean;
+  configEfectivaVar: ConfiguracionPersonalizacionFloral;
+} {
+  const modoColoresVar: "heredar" | "personalizado" =
+    String(varDetalle?.personalizacion_floral_modo || "")
+      .trim()
+      .toLowerCase() === "personalizado"
+      ? "personalizado"
+      : "heredar";
+  const coloresHeredados = modoColoresVar === "heredar";
+  const pf = varDetalle?.personalizacion_floral;
+  const persVarRaw =
+    pf && typeof pf === "object"
+      ? {
+          ...(pf as Record<string, unknown>),
+          composicion_receta:
+            (pf as Record<string, unknown>).composicionReceta ??
+            (pf as Record<string, unknown>).composicion_receta ??
+            varDetalle?.composicion_receta,
+        }
+      : varDetalle?.composicion_receta
+        ? { composicion_receta: varDetalle.composicion_receta }
+        : pf;
+  const configEfectivaVar = resolverPersonalizacionFloralEfectiva({
+    configMaster,
+    configVariante: persVarRaw,
+    modoVariante: modoColoresVar,
+    habilitadaPorDefecto: configMaster.habilitada,
+  });
+  return { modoColoresVar, coloresHeredados, configEfectivaVar };
+}
+
+function VistaPreviaCaracteristicasClasificadas({
+  items,
+  mostrarHeredado = false,
+}: {
+  items: ItemIncluidoClasificadoCatalogo[];
+  mostrarHeredado?: boolean;
+}) {
+  if (items.length === 0) {
+    return (
+      <span
+        style={{
+          display: "block",
+          marginTop: "6px",
+          fontSize: "0.68rem",
+          color: "var(--ct-847d74, #847D74)",
+        }}
+      >
+        Sin características configuradas todavía (ni en receta ni manuales).
+      </span>
+    );
+  }
+
+  return (
+    <div
+      style={{
+        marginTop: "8px",
+        padding: "8px 10px",
+        borderRadius: "8px",
+        background: "var(--cf-ffffff, #FFFFFF)",
+        border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+        display: "flex",
+        flexDirection: "column",
+        gap: "5px",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "6px",
+          paddingBottom: "5px",
+          borderBottom: "1px dashed var(--cb-e6e2da, #E6E2DA)",
+        }}
+      >
+        <span
+          style={{
+            fontSize: "0.68rem",
+            fontWeight: 700,
+            color: "var(--ct-57524c, #57524C)",
+          }}
+        >
+          Vista previa ¿Qué incluye? ({items.length})
+        </span>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", fontSize: "0.61rem", fontWeight: 700 }}>
+          {mostrarHeredado && (
+            <span
+              style={{
+                padding: "1px 6px",
+                borderRadius: "999px",
+                background: "#EFF6FF",
+                border: "1px solid #BFDBFE",
+                color: "#1D4ED8",
+              }}
+            >
+              Heredado
+            </span>
+          )}
+          <span
+            style={{
+              padding: "1px 6px",
+              borderRadius: "999px",
+              background: "#ECFDF5",
+              border: "1px solid #A7F3D0",
+              color: "#047857",
+            }}
+          >
+            Receta
+          </span>
+          <span
+            style={{
+              padding: "1px 6px",
+              borderRadius: "999px",
+              background: "#FFFBEB",
+              border: "1px solid #FDE68A",
+              color: "#B45309",
+            }}
+          >
+            Manual
+          </span>
+        </div>
+      </div>
+
+      {items.map((itemInc, idx) => {
+        const colorIcono =
+          itemInc.origen === "CONFIGURACION"
+            ? "#059669"
+            : itemInc.origen === "HEREDADO"
+              ? "#2563EB"
+              : "#D97706";
+        return (
+          <div
+            key={`${idx}-${itemInc.texto}`}
+            title={itemInc.tooltip}
+            style={{
+              fontSize: "0.73rem",
+              color: "var(--ct-1f1c19, #1F1C19)",
+              display: "flex",
+              alignItems: "flex-start",
+              gap: "6px",
+              lineHeight: 1.38,
+            }}
+          >
+            <span style={{ color: colorIcono, fontWeight: 800, flexShrink: 0 }}>✓</span>
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: "4px",
+                flex: 1,
+                minWidth: 0,
+              }}
+            >
+              <span style={{ wordBreak: "break-word" }}>{itemInc.texto}</span>
+              {itemInc.heredadoDePrincipal && (
+                <span
+                  style={{
+                    fontSize: "0.59rem",
+                    fontWeight: 800,
+                    padding: "0px 5px",
+                    borderRadius: "999px",
+                    background: "#EFF6FF",
+                    border: "1px solid #BFDBFE",
+                    color: "#1D4ED8",
+                    lineHeight: 1.45,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Heredado
+                </span>
+              )}
+              {itemInc.origen === "CONFIGURACION" && (
+                <span
+                  style={{
+                    fontSize: "0.59rem",
+                    fontWeight: 800,
+                    padding: "0px 5px",
+                    borderRadius: "999px",
+                    background: "#ECFDF5",
+                    border: "1px solid #A7F3D0",
+                    color: "#047857",
+                    lineHeight: 1.45,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Receta
+                </span>
+              )}
+              {itemInc.origen === "MANUAL" && (
+                <span
+                  style={{
+                    fontSize: "0.59rem",
+                    fontWeight: 800,
+                    padding: "0px 5px",
+                    borderRadius: "999px",
+                    background: "#FFFBEB",
+                    border: "1px solid #FDE68A",
+                    color: "#B45309",
+                    lineHeight: 1.45,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Manual
+                </span>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 interface Props {
   abierto: boolean;
@@ -3693,32 +3918,18 @@ export function ModalEditarProducto({
                       }}
                     />
 
-                    {beneficiosLineasMaster.length > 0 ? (
-                      <div style={{ marginTop: "8px", display: "flex", flexDirection: "column", gap: "3px" }}>
-                        <span style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--ct-847d74, #847D74)" }}>
-                          Vista previa ({beneficiosLineasMaster.length} {beneficiosLineasMaster.length === 1 ? "viñeta" : "viñetas"}):
-                        </span>
-                        {beneficiosLineasMaster.map((linea, idx) => (
-                          <div
-                            key={`${idx}-${linea}`}
-                            style={{
-                              fontSize: "0.74rem",
-                              color: "var(--ct-1f1c19, #1F1C19)",
-                              display: "flex",
-                              alignItems: "center",
-                              gap: "6px",
-                            }}
-                          >
-                            <span style={{ color: "var(--ct-2f4737, #2F4737)", fontWeight: 800 }}>✓</span>
-                            <span>{linea}</span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <span style={{ display: "block", marginTop: "4px", fontSize: "0.68rem", color: "var(--ct-847d74, #847D74)" }}>
-                        Sin viñetas configuradas (no se mostrará texto genérico por defecto).
-                      </span>
-                    )}
+                    {(() => {
+                      const itemsClasificadosMaster = construirItemsIncluidosClasificadosCatalogo({
+                        caracteristicasComposicion: esFloristeria
+                          ? obtenerCaracteristicasComposicionCliente(personalizacionFloral)
+                          : [],
+                        composicionHeredadaDePrincipal: false,
+                        beneficiosMaster: beneficiosLineasMaster,
+                        beneficiosVarianteCustom: [],
+                        tieneVarianteActiva: false,
+                      });
+                      return <VistaPreviaCaracteristicasClasificadas items={itemsClasificadosMaster} />;
+                    })()}
                   </div>
 
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))", gap: "12px", marginBottom: "16px" }}>
@@ -6011,14 +6222,38 @@ export function ModalEditarProducto({
                         ? `${lineasBeneficiosMaster[0]}${lineasBeneficiosMaster.length > 1 ? ` (+${lineasBeneficiosMaster.length - 1})` : ""}`
                         : "Sin beneficios en Master";
 
+                    const varDetActual = varianteActual.var_detalle_variante || {};
+                    const { coloresHeredados: compVarHeredada, configEfectivaVar } =
+                      resolverConfigFloralVarianteModal(personalizacionFloral, varDetActual);
+                    const customBenVar: string[] = Array.isArray(varDetActual.beneficios_custom)
+                      ? varDetActual.beneficios_custom
+                          .map((l: unknown) => String(l || "").trim())
+                          .filter(Boolean)
+                      : typeof varDetActual.beneficios_custom === "string"
+                        ? varDetActual.beneficios_custom
+                            .split("\n")
+                            .map((l: string) => l.trim())
+                            .filter(Boolean)
+                        : [];
+                    const itemsClasificadosVar = construirItemsIncluidosClasificadosCatalogo({
+                      caracteristicasComposicion: esFloristeria
+                        ? obtenerCaracteristicasComposicionCliente(configEfectivaVar)
+                        : [],
+                      composicionHeredadaDePrincipal: compVarHeredada,
+                      beneficiosMaster: lineasBeneficiosMaster,
+                      beneficiosVarianteCustom: customBenVar,
+                      beneficiosModoVariante: actualModo,
+                      tieneVarianteActiva: true,
+                      detalleVariante:
+                        typeof varDetActual.detalle === "string"
+                          ? varDetActual.detalle.trim()
+                          : "",
+                    });
+
                     if (!editarBeneficiosAbierto) {
                       return (
                         <div
                           style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: "10px",
                             background: "var(--cf-f8f7f4, #F8F7F4)",
                             border: "1px dashed var(--cb-d5cfc4, #D5CFC4)",
                             borderRadius: "8px",
@@ -6026,45 +6261,58 @@ export function ModalEditarProducto({
                             marginBottom: "10px",
                           }}
                         >
-                          <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
-                            <Sparkles size={15} color={colActiva.dot} style={{ flexShrink: 0 }} />
-                            <div style={{ minWidth: 0 }}>
-                              <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
-                                Beneficios y Contenido
-                              </div>
-                              <div
-                                style={{
-                                  fontSize: "0.7rem",
-                                  color: "var(--ct-57524c, #57524C)",
-                                  whiteSpace: "nowrap",
-                                  overflow: "hidden",
-                                  textOverflow: "ellipsis",
-                                }}
-                              >
-                                Heredado: {resumenBeneficiosMaster}
-                              </div>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => alternarSeccionHeredable("beneficios", true)}
-                            title="Editar o anexar beneficios para esta variante"
-                            aria-label="Editar beneficios"
+                          <div
                             style={{
-                              padding: "5px 10px",
-                              borderRadius: "6px",
-                              border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                              background: "var(--cf-ffffff, #FFFFFF)",
-                              color: "var(--ct-221e1b, #221E1B)",
-                              fontSize: "0.72rem",
-                              fontWeight: 700,
-                              cursor: "pointer",
-                              whiteSpace: "nowrap",
-                              flexShrink: 0,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: "10px",
                             }}
                           >
-                            Editar
-                          </button>
+                            <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+                              <Sparkles size={15} color={colActiva.dot} style={{ flexShrink: 0 }} />
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
+                                  Beneficios y Contenido
+                                </div>
+                                <div
+                                  style={{
+                                    fontSize: "0.7rem",
+                                    color: "var(--ct-57524c, #57524C)",
+                                    whiteSpace: "nowrap",
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                  }}
+                                >
+                                  Heredado: {resumenBeneficiosMaster}
+                                </div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => alternarSeccionHeredable("beneficios", true)}
+                              title="Editar o anexar beneficios para esta variante"
+                              aria-label="Editar beneficios"
+                              style={{
+                                padding: "5px 10px",
+                                borderRadius: "6px",
+                                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                background: "var(--cf-ffffff, #FFFFFF)",
+                                color: "var(--ct-221e1b, #221E1B)",
+                                fontSize: "0.72rem",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                                whiteSpace: "nowrap",
+                                flexShrink: 0,
+                              }}
+                            >
+                              Editar
+                            </button>
+                          </div>
+                          <VistaPreviaCaracteristicasClasificadas
+                            items={itemsClasificadosVar}
+                            mostrarHeredado
+                          />
                         </div>
                       );
                     }
@@ -6148,6 +6396,10 @@ export function ModalEditarProducto({
                             }}
                           />
                         )}
+                        <VistaPreviaCaracteristicasClasificadas
+                          items={itemsClasificadosVar}
+                          mostrarHeredado
+                        />
                       </div>
                     );
                   })()}

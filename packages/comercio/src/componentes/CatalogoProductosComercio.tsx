@@ -4645,8 +4645,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                         )}
                       </div>
 
-                      {modoVista === "admin" &&
-                        (itemsIncluidosClasificados.length > 0 || Boolean(recetaBomActual)) && (
+                      {(itemsIncluidosClasificados.length > 0 || Boolean(recetaBomActual)) && (
                           <div
                             style={{
                               display: "flex",
@@ -4684,7 +4683,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                               Heredado
                             </span>
                             <span
-                              title="Ítems generados automáticamente por la configuración/receta del producto"
+                              title="Ítems generados automáticamente por la receta/configuración floral del producto"
                               style={{
                                 display: "inline-flex",
                                 alignItems: "center",
@@ -4704,7 +4703,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                                   background: "#059669",
                                 }}
                               />
-                              Config.
+                              Receta
                             </span>
                             <span
                               title="Ítems editados de forma manual en beneficios o detalle"
@@ -4735,17 +4734,15 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                       <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
                         {itemsIncluidosClasificados.map((itemInc, bIdx) => {
                           const colorIcono =
-                            modoVista !== "admin"
-                              ? "#2F4737"
-                              : itemInc.origen === "CONFIGURACION"
-                                ? "#059669"
-                                : itemInc.origen === "HEREDADO"
-                                  ? "#2563EB"
-                                  : "#D97706";
+                            itemInc.origen === "CONFIGURACION"
+                              ? "#059669"
+                              : itemInc.origen === "HEREDADO"
+                                ? "#2563EB"
+                                : "#D97706";
                           return (
                             <div
                               key={bIdx}
-                              title={modoVista === "admin" ? itemInc.tooltip : undefined}
+                              title={itemInc.tooltip}
                               style={{
                                 fontSize: "0.75rem",
                                 color: "var(--ct-3a3530, #3A3530)",
@@ -4771,68 +4768,66 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                                 }}
                               >
                                 <span style={{ wordBreak: "break-word" }}>{itemInc.texto}</span>
-                                {modoVista === "admin" && (
-                                  <span
-                                    style={{
-                                      display: "inline-flex",
-                                      alignItems: "center",
-                                      gap: "3px",
-                                      flexShrink: 0,
-                                    }}
-                                  >
-                                    {itemInc.heredadoDePrincipal && (
-                                      <span
-                                        style={{
-                                          fontSize: "0.6rem",
-                                          fontWeight: 800,
-                                          padding: "0px 5px",
-                                          borderRadius: "999px",
-                                          background: "#EFF6FF",
-                                          border: "1px solid #BFDBFE",
-                                          color: "#1D4ED8",
-                                          lineHeight: 1.45,
-                                          whiteSpace: "nowrap",
-                                        }}
-                                      >
-                                        Heredado
-                                      </span>
-                                    )}
-                                    {itemInc.origen === "CONFIGURACION" && (
-                                      <span
-                                        style={{
-                                          fontSize: "0.6rem",
-                                          fontWeight: 800,
-                                          padding: "0px 5px",
-                                          borderRadius: "999px",
-                                          background: "#ECFDF5",
-                                          border: "1px solid #A7F3D0",
-                                          color: "#047857",
-                                          lineHeight: 1.45,
-                                          whiteSpace: "nowrap",
-                                        }}
-                                      >
-                                        Config.
-                                      </span>
-                                    )}
-                                    {itemInc.origen === "MANUAL" && (
-                                      <span
-                                        style={{
-                                          fontSize: "0.6rem",
-                                          fontWeight: 800,
-                                          padding: "0px 5px",
-                                          borderRadius: "999px",
-                                          background: "#FFFBEB",
-                                          border: "1px solid #FDE68A",
-                                          color: "#B45309",
-                                          lineHeight: 1.45,
-                                          whiteSpace: "nowrap",
-                                        }}
-                                      >
-                                        Manual
-                                      </span>
-                                    )}
-                                  </span>
-                                )}
+                                <span
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "3px",
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  {itemInc.heredadoDePrincipal && (
+                                    <span
+                                      style={{
+                                        fontSize: "0.6rem",
+                                        fontWeight: 800,
+                                        padding: "0px 5px",
+                                        borderRadius: "999px",
+                                        background: "#EFF6FF",
+                                        border: "1px solid #BFDBFE",
+                                        color: "#1D4ED8",
+                                        lineHeight: 1.45,
+                                        whiteSpace: "nowrap",
+                                      }}
+                                    >
+                                      Heredado
+                                    </span>
+                                  )}
+                                  {itemInc.origen === "CONFIGURACION" && (
+                                    <span
+                                      style={{
+                                        fontSize: "0.6rem",
+                                        fontWeight: 800,
+                                        padding: "0px 5px",
+                                        borderRadius: "999px",
+                                        background: "#ECFDF5",
+                                        border: "1px solid #A7F3D0",
+                                        color: "#047857",
+                                        lineHeight: 1.45,
+                                        whiteSpace: "nowrap",
+                                      }}
+                                    >
+                                      Receta
+                                    </span>
+                                  )}
+                                  {itemInc.origen === "MANUAL" && (
+                                    <span
+                                      style={{
+                                        fontSize: "0.6rem",
+                                        fontWeight: 800,
+                                        padding: "0px 5px",
+                                        borderRadius: "999px",
+                                        background: "#FFFBEB",
+                                        border: "1px solid #FDE68A",
+                                        color: "#B45309",
+                                        lineHeight: 1.45,
+                                        whiteSpace: "nowrap",
+                                      }}
+                                    >
+                                      Manual
+                                    </span>
+                                  )}
+                                </span>
                               </div>
                             </div>
                           );
@@ -4840,11 +4835,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
 
                         {recetaBomActual && (
                           <div
-                            title={
-                              modoVista === "admin"
-                                ? "Composición ingresada manualmente en la variante (receta libre)"
-                                : undefined
-                            }
+                            title="Composición ingresada manualmente en la variante (receta libre)"
                             style={{
                               fontSize: "0.74rem",
                               color: "var(--ct-2b4a36, #2B4A36)",
@@ -4862,24 +4853,22 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                             <Flower2 size={13} color="#2F4737" style={{ flexShrink: 0, marginTop: "2px" }} />
                             <span style={{ wordBreak: "break-word", flex: 1 }}>
                               <strong>Composición:</strong> {recetaBomActual}
-                              {modoVista === "admin" && (
-                                <span
-                                  style={{
-                                    marginLeft: "5px",
-                                    fontSize: "0.6rem",
-                                    fontWeight: 800,
-                                    padding: "0px 5px",
-                                    borderRadius: "999px",
-                                    background: "#FFFBEB",
-                                    border: "1px solid #FDE68A",
-                                    color: "#B45309",
-                                    lineHeight: 1.45,
-                                    whiteSpace: "nowrap",
-                                  }}
-                                >
-                                  Manual
-                                </span>
-                              )}
+                              <span
+                                style={{
+                                  marginLeft: "5px",
+                                  fontSize: "0.6rem",
+                                  fontWeight: 800,
+                                  padding: "0px 5px",
+                                  borderRadius: "999px",
+                                  background: "#FFFBEB",
+                                  border: "1px solid #FDE68A",
+                                  color: "#B45309",
+                                  lineHeight: 1.45,
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                Manual
+                              </span>
                             </span>
                           </div>
                         )}

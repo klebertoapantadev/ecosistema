@@ -291,6 +291,17 @@ function parsearTipoEnvoltorioFlexible(valor: unknown): TipoEnvoltorioFloral | u
   ) {
     return "base_cristal";
   }
+  if (
+    s === "base_ceramica" ||
+    s === "base ceramica" ||
+    s === "base de ceramica" ||
+    s.includes("ceramica")
+  ) {
+    return "base_ceramica";
+  }
+  if (s === "tripode_pedestal_madera" || s.includes("tripode") || s.includes("pedestal")) {
+    return "tripode_pedestal_madera";
+  }
   if (s === "base" || s.includes("box")) return "base";
   if (s === "papel_envoltorio" || s === "papel" || s.includes("papel")) return "papel_envoltorio";
   if (s === "no_aplica" || s === "no aplica" || s === "ninguno" || s === "n/a") return "no_aplica";
