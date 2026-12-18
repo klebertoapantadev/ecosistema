@@ -109,11 +109,27 @@ function mapearProveedor(row: any, acumulados?: Map<string, { total: number; cou
   };
 }
 
-function mapearGasto(row: any, proveedoresMap?: Map<string, { nombre: string; alias: string | null }>): GastoRegistro {
+function formatearNombreUsuarioSeg(row: any): string {
+  const nombreCompleto = [row?.usu_nombres, row?.usu_apellidos]
+    .map((p) => String(p || "").trim())
+    .filter(Boolean)
+    .join(" ");
+  return nombreCompleto || String(row?.usu_correo || "").trim() || "Usuario del sistema";
+}
+
+function mapearGasto(
+  row: any,
+  proveedoresMap?: Map<string, { nombre: string; alias: string | null }>,
+  usuariosMap?: Map<string, string>
+): GastoRegistro {
   const prov = row.gas_proveedor_id ? proveedoresMap?.get(row.gas_proveedor_id) : undefined;
   const detalle = (row.gas_detalle_gasto && typeof row.gas_detalle_gasto === "object"
     ? row.gas_detalle_gasto
     : {}) as Record<string, any>;
+  const registradoPorId = row.gas_registrado_por ? String(row.gas_registrado_por) : null;
+  const registradoPorNombre = registradoPorId
+    ? usuariosMap?.get(registradoPorId) || "Usuario del sistema"
+    : "Importación / Sistema";
 
   return {
     id: row.gas_id,
@@ -136,6 +152,8 @@ function mapearGasto(row: any, proveedoresMap?: Map<string, { nombre: string; al
     estado: (row.gas_estado || "REGISTRADO") as EstadoGasto,
     origenRegistro: (row.gas_origen_registro || "MANUAL") as GastoRegistro["origenRegistro"],
     notas: detalle.notas ? String(detalle.notas) : null,
+    registradoPorId,
+    registradoPorNombre,
     creadoEn: row.gas_creado_en,
     actualizadoEn: row.gas_actualizado_en,
   };
@@ -315,6 +333,25 @@ export async function obtenerPanelGastosYProveedoresAction(negocio: string): Pro
       acumulados.set(g.gas_proveedor_id, prev);
     }
 
+    const usuariosIds = Array.from(
+      new Set(
+        (gastoRows || [])
+          .map((g: any) => (g.gas_registrado_por ? String(g.gas_registrado_por) : ""))
+          .filter(Boolean)
+      )
+    );
+    const usuariosMap = new Map<string, string>();
+    if (usuariosIds.length > 0) {
+      const { data: usrRows } = await admin
+        .schema("comun_seguridad")
+        .from("seg_usuario")
+        .select("usu_id, usu_nombres, usu_apellidos, usu_correo")
+        .in("usu_id", usuariosIds);
+      for (const u of usrRows || []) {
+        usuariosMap.set(String(u.usu_id), formatearNombreUsuarioSeg(u));
+      }
+    }
+
     const categoriasMapeadas: CategoriaGastoItem[] =
       catRows && catRows.length > 0
         ? catRows.map((c: any) => ({
@@ -336,7 +373,7 @@ export async function obtenerPanelGastosYProveedoresAction(negocio: string): Pro
 
     return {
       ok: true,
-      gastos: (gastoRows || []).map((g: any) => mapearGasto(g, proveedoresMap)),
+      gastos: (gastoRows || []).map((g: any) => mapearGasto(g, proveedoresMap, usuariosMap)),
       proveedores: (provRows || []).map((p: any) => mapearProveedor(p, acumulados)),
       categorias: categoriasMapeadas,
     };
@@ -507,10 +544,21 @@ export async function registrarGastoAction(params: {
       return { ok: false, error: extraerMensajeErrorGasto(error) };
     }
 
+    const usuariosMap = new Map<string, string>();
+    const { data: usrRow } = await admin
+      .schema("comun_seguridad")
+      .from("seg_usuario")
+      .select("usu_id, usu_nombres, usu_apellidos, usu_correo")
+      .eq("usu_id", auth.usuarioId)
+      .maybeSingle();
+    if (usrRow) {
+      usuariosMap.set(String(usrRow.usu_id), formatearNombreUsuarioSeg(usrRow));
+    }
+
     revalidatePath("/panel/gastos");
     return {
       ok: true,
-      gasto: mapearGasto(data),
+      gasto: mapearGasto(data, undefined, usuariosMap),
       proveedorCreado: proveedorCreado || null,
     };
   } catch (err) {

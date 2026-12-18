@@ -218,6 +218,7 @@ export function ConsolaGastosProveedores({
   const [fFotoUrlExistente, setFFotoUrlExistente] = useState<string | null>(null);
   const [fOrigenRegistro, setFOrigenRegistro] = useState<"MANUAL" | "IA_RECIBO">("MANUAL");
   const [fCreadoEn, setFCreadoEn] = useState<string | null>(null);
+  const [fRegistradoPor, setFRegistradoPor] = useState<string | null>(null);
   const [leyendoIa, setLeyendoIa] = useState(false);
   const [procesandoFoto, setProcesandoFoto] = useState<"preparando" | "leyendo_ia" | null>(null);
   const [resumenIa, setResumenIa] = useState<string | null>(null);
@@ -488,6 +489,16 @@ export function ConsolaGastosProveedores({
             <div>{etiquetarMetodoPagoGasto(g.metodoPago)}</div>
             {g.numeroComprobante && <div>#{g.numeroComprobante}</div>}
           </div>
+        ),
+      },
+      {
+        id: "registradoPor",
+        encabezado: "Registrado por",
+        valor: (g) => g.registradoPorNombre || "Importación / Sistema",
+        render: (g) => (
+          <span style={{ fontSize: "0.78rem", color: COLORES.subtexto }}>
+            {g.registradoPorNombre || "Importación / Sistema"}
+          </span>
         ),
       },
       {
@@ -867,6 +878,7 @@ export function ConsolaGastosProveedores({
     setFFotoUrlExistente(null);
     setFOrigenRegistro("MANUAL");
     setFCreadoEn(null);
+    setFRegistradoPor(null);
     setResumenIa(null);
     setModalGastoAbierto(true);
   }
@@ -896,6 +908,7 @@ export function ConsolaGastosProveedores({
     setFFotoUrlExistente(g.comprobanteUrl);
     setFOrigenRegistro(g.origenRegistro === "IA_RECIBO" ? "IA_RECIBO" : "MANUAL");
     setFCreadoEn(g.creadoEn || null);
+    setFRegistradoPor(g.registradoPorNombre || "Importación / Sistema");
     setResumenIa(null);
     setModalGastoAbierto(true);
   }
@@ -1226,12 +1239,13 @@ export function ConsolaGastosProveedores({
       "IVA",
       "Total",
       "Estado",
+      "Registrado Por",
     ];
     const filas = gastosFiltrados.map((g) => [
       g.fechaGasto,
       formatearFechaRegistroEcuador(g.creadoEn),
       g.proveedorNombre || "",
-      etiquetarCategoriaGasto(g.categoria),
+      etiquetarCategoriaGasto(g.categoria, categorias),
       g.descripcion,
       etiquetarMetodoPagoGasto(g.metodoPago),
       g.numeroComprobante || "",
@@ -1240,6 +1254,7 @@ export function ConsolaGastosProveedores({
       g.ivaComision.toFixed(2),
       g.montoTotal.toFixed(2),
       g.estado,
+      g.registradoPorNombre || "Importación / Sistema",
     ]);
     const csv = [encabezados, ...filas]
       .map((fila) => fila.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","))
@@ -2583,9 +2598,51 @@ export function ConsolaGastosProveedores({
                       ? "Automática al guardar"
                       : formatearFechaRegistroEcuador(fCreadoEn)}
                   </div>
+                  {modoModalGasto !== "crear" && (
+                    <div style={{ fontSize: "0.73rem", color: COLORES.subtexto, marginTop: "4px" }}>
+                      Registrado por:{" "}
+                      <strong style={{ color: COLORES.texto }}>
+                        {fRegistradoPor || "Importación / Sistema"}
+                      </strong>
+                    </div>
+                  )}
                 </div>
                 <div>
-                  <label style={estiloLabel}>Categoría *</label>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "6px",
+                      marginBottom: "4px",
+                    }}
+                  >
+                    <label style={{ ...estiloLabel, marginBottom: 0 }}>Categoría *</label>
+                    {modoModalGasto !== "ver" && (
+                      <button
+                        type="button"
+                        onClick={() => setModalCatAbierto(true)}
+                        title="Agregar o editar categorías de gasto"
+                        aria-label="Editar categorías"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          padding: "2px 8px",
+                          borderRadius: "6px",
+                          border: `1px solid ${COLORES.borde}`,
+                          backgroundColor: "#FFFFFF",
+                          color: COLORES.primario,
+                          fontSize: "0.72rem",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <Edit3 size={11} />
+                        <span>Editar</span>
+                      </button>
+                    )}
+                  </div>
                   <select
                     disabled={modoModalGasto === "ver"}
                     value={fCategoria}
@@ -3437,6 +3494,9 @@ export function ConsolaGastosProveedores({
                   }
                   setCatNuevaNombre("");
                   await recargarDatos();
+                  if (modalGastoAbierto && res.categoria?.codigo) {
+                    setFCategoria(res.categoria.codigo);
+                  }
                 } finally {
                   setGuardandoCat(false);
                 }

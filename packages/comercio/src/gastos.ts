@@ -6,6 +6,8 @@ export const CATEGORIAS_GASTO = [
   { codigo: "ENTREGAS_Y_TRANSPORTE", etiqueta: "Entregas, Taxi y Transporte" },
   { codigo: "SERVICIOS_BASICOS", etiqueta: "Servicios Básicos (Luz, Agua, Internet)" },
   { codigo: "LIMPIEZA_Y_OPERACION", etiqueta: "Limpieza y Operación" },
+  { codigo: "COMISIONES", etiqueta: "Comisiones" },
+  { codigo: "SERVICIOS_PROFESIONALES", etiqueta: "Servicios Profesionales" },
   { codigo: "OTROS", etiqueta: "Otros Gastos" },
 ] as const;
 
@@ -79,6 +81,8 @@ export interface GastoRegistro {
   estado: EstadoGasto;
   origenRegistro: "MANUAL" | "IA_RECIBO" | "WHATSAPP_IMPORT";
   notas: string | null;
+  registradoPorId: string | null;
+  registradoPorNombre: string | null;
   creadoEn: string;
   actualizadoEn: string;
 }
