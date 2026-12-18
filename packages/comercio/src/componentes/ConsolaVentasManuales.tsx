@@ -8,12 +8,10 @@ import {
   CheckCircle2,
   Edit3,
   Eye,
-  Link2,
   Plus,
   Receipt,
   Search,
   Sparkles,
-  Store,
   ThumbsUp,
   Trash2,
   Upload,
@@ -25,17 +23,14 @@ import {
   CUENTAS_DESTINO_VENTA,
   ESTADOS_VENTA_MANUAL,
   METODOS_PAGO_VENTA,
-  ORIGENES_VENTA,
   TIPOS_ARREGLO_VENTA,
   etiquetarEstadoVentaManual,
   etiquetarMetodoPagoVenta,
-  etiquetarOrigenVenta,
   etiquetarTipoArregloVenta,
   obtenerFechaHoyEcuadorYmdVenta,
   obtenerHoraAhoraEcuadorHmVenta,
   type EstadoVentaManual,
   type MetodoPagoVenta,
-  type OrigenVentaManual,
   type PedidoVinculableResumen,
   type VentaManualRegistro,
 } from "../ventas-manuales";
@@ -52,7 +47,7 @@ import { leerArchivoCompartidoPwa, limpiarArchivoCompartidoPwa } from "../utils/
 interface Props {
   negocio: string;
   ventasIniciales: VentaManualRegistro[];
-  pedidosVinculablesIniciales: PedidoVinculableResumen[];
+  pedidosVinculablesIniciales?: PedidoVinculableResumen[];
   usuarioActualNombre: string;
   puedeValidar: boolean;
   puedeEliminar: boolean;
@@ -152,10 +147,26 @@ async function comprimirImagenVentaDataUrl(file: File): Promise<string> {
   });
 }
 
+function cuentaDefectoPorMetodo(metodo: MetodoPagoVenta): string {
+  switch (metodo) {
+    case "EFECTIVO":
+      return "Caja Efectivo Local";
+    case "DEUNA":
+      return "DeUna! ***6230 (Kleber Toapanta)";
+    case "TRANSFERENCIA":
+      return "Banco Pichincha ***9080 (Kleber Toapanta)";
+    case "TARJETA_PAYPHONE":
+      return "PayPhone Tinkay G&F";
+    case "TARJETA_PAGOPLUX":
+      return "PagoPlux Online";
+    default:
+      return "Caja Efectivo Local";
+  }
+}
+
 export function ConsolaVentasManuales({
   negocio,
   ventasIniciales,
-  pedidosVinculablesIniciales,
   usuarioActualNombre,
   puedeValidar,
   puedeEliminar,
@@ -166,9 +177,6 @@ export function ConsolaVentasManuales({
 }: Props) {
   const [pestana, setPestana] = useState<"ventas" | "estadisticas">("ventas");
   const [ventas, setVentas] = useState<VentaManualRegistro[]>(ventasIniciales);
-  const [pedidosVinculables, setPedidosVinculables] = useState<PedidoVinculableResumen[]>(
-    pedidosVinculablesIniciales
-  );
   const [migracionPendiente] = useState(migracionPendienteInicial);
   const [mensajeEstado, setMensajeEstado] = useState<{
     tipo: "ok" | "error";
@@ -178,7 +186,6 @@ export function ConsolaVentasManuales({
   // Filtros
   const [busqueda, setBusqueda] = useState("");
   const [filtroEstado, setFiltroEstado] = useState<string>("TODOS");
-  const [filtroOrigen, setFiltroOrigen] = useState<string>("TODOS");
   const [filtroTipoArreglo, setFiltroTipoArreglo] = useState<string>("TODOS");
   const [filtroMetodo, setFiltroMetodo] = useState<string>("TODOS");
   const [filtroRegistradoPor, setFiltroRegistradoPor] = useState<string>("TODOS");
@@ -188,12 +195,12 @@ export function ConsolaVentasManuales({
     "todo"
   );
 
-  // Modal Venta (Crear / Editar)
+  // Modal Venta (2 modos: Simple vs Con Foto IA — siempre ventas del local)
   const [modalAbierto, setModalAbierto] = useState(Boolean(abrirNuevoInicial));
+  const [modoRegistro, setModoRegistro] = useState<"SIMPLE" | "COMPROBANTE">(
+    cargarFotoCompartidaInicial ? "COMPROBANTE" : "SIMPLE"
+  );
   const [ventaEditandoId, setVentaEditandoId] = useState<string | null>(null);
-  const [fOrigenVenta, setFOrigenVenta] = useState<OrigenVentaManual>("LOCAL_DIRECTO");
-  const [fOrdenTallerId, setFOrdenTallerId] = useState<string>("");
-  const [fCodigoPedido, setFCodigoPedido] = useState<string>("");
   const [fFecha, setFFecha] = useState(obtenerFechaHoyEcuadorYmdVenta());
   const [fHora, setFHora] = useState(obtenerHoraAhoraEcuadorHmVenta());
   const [fTipoArreglo, setFTipoArreglo] = useState<string>("BOUQUET_COREANO");
@@ -201,9 +208,9 @@ export function ConsolaVentasManuales({
   const [fClienteNombre, setFClienteNombre] = useState("");
   const [fMonto, setFMonto] = useState("");
   const [fRecargo, setFRecargo] = useState("0");
-  const [fMetodoPago, setFMetodoPago] = useState<MetodoPagoVenta>("DEUNA");
+  const [fMetodoPago, setFMetodoPago] = useState<MetodoPagoVenta>("EFECTIVO");
   const [fBancoOrigen, setFBancoOrigen] = useState("");
-  const [fCuentaDestino, setFCuentaDestino] = useState<string>(CUENTAS_DESTINO_VENTA[1]);
+  const [fCuentaDestino, setFCuentaDestino] = useState<string>("Caja Efectivo Local");
   const [fNumComprobante, setFNumComprobante] = useState("");
   const [fNotas, setFNotas] = useState("");
   const [fFotoDataUrl, setFFotoDataUrl] = useState<string | null>(null);
@@ -245,7 +252,6 @@ export function ConsolaVentasManuales({
     const q = busqueda.trim().toLowerCase();
     return ventas.filter((v) => {
       if (filtroEstado !== "TODOS" && v.estado !== filtroEstado) return false;
-      if (filtroOrigen !== "TODOS" && v.origenVenta !== filtroOrigen) return false;
       if (filtroTipoArreglo !== "TODOS" && v.tipoArreglo !== filtroTipoArreglo) return false;
       if (filtroMetodo !== "TODOS" && v.metodoPago !== filtroMetodo) return false;
       if (
@@ -260,7 +266,6 @@ export function ConsolaVentasManuales({
         const hay = [
           v.descripcion,
           v.clienteNombre,
-          v.codigoPedido,
           v.numeroComprobante,
           v.bancoOrigen,
           v.cuentaDestino,
@@ -278,7 +283,6 @@ export function ConsolaVentasManuales({
     ventas,
     busqueda,
     filtroEstado,
-    filtroOrigen,
     filtroTipoArreglo,
     filtroMetodo,
     filtroRegistradoPor,
@@ -287,11 +291,13 @@ export function ConsolaVentasManuales({
   ]);
 
   const kpis = useMemo(() => {
+    const hoyEc = obtenerFechaHoyEcuadorYmdVenta();
     const activas = ventasFiltradas.filter((v) => v.estado !== "ANULADA");
     const validadas = activas.filter((v) => v.estado === "VALIDADA");
     const pendientes = activas.filter((v) => v.estado === "PENDIENTE_VALIDACION");
-    const locales = activas.filter((v) => v.origenVenta === "LOCAL_DIRECTO");
-    const pedidos = activas.filter((v) => v.origenVenta !== "LOCAL_DIRECTO");
+    const ventasHoy = ventas.filter(
+      (v) => v.estado !== "ANULADA" && v.fechaVenta === hoyEc
+    );
 
     const sum = (arr: VentaManualRegistro[]) =>
       Number(arr.reduce((acc, i) => acc + Number(i.montoTotal || 0), 0).toFixed(2));
@@ -299,8 +305,7 @@ export function ConsolaVentasManuales({
     const totalVendido = sum(activas);
     const totalValidado = sum(validadas);
     const totalPendiente = sum(pendientes);
-    const totalLocal = sum(locales);
-    const totalPedidos = sum(pedidos);
+    const totalHoy = sum(ventasHoy);
     const ticketPromedio = activas.length > 0 ? totalVendido / activas.length : 0;
     const pctValidado = activas.length > 0 ? (validadas.length / activas.length) * 100 : 0;
 
@@ -313,12 +318,10 @@ export function ConsolaVentasManuales({
       pctValidado,
       cantidadPendientes: pendientes.length,
       totalPendiente,
-      cantidadLocal: locales.length,
-      totalLocal,
-      cantidadPedidos: pedidos.length,
-      totalPedidos,
+      cantidadHoy: ventasHoy.length,
+      totalHoy,
     };
-  }, [ventasFiltradas]);
+  }, [ventasFiltradas, ventas]);
 
   const analiticaDetallada = useMemo(() => {
     const activas = ventasFiltradas.filter((v) => v.estado !== "ANULADA");
@@ -338,7 +341,7 @@ export function ConsolaVentasManuales({
     >();
     const mapRegistradores = new Map<
       string,
-      { nombre: string; cantidad: number; locales: number; pedidos: number; total: number }
+      { nombre: string; cantidad: number; conFoto: number; simples: number; total: number }
     >();
     const mapFranjas = new Map<string, { franja: string; cantidad: number; total: number }>();
 
@@ -386,13 +389,13 @@ export function ConsolaVentasManuales({
       const r = mapRegistradores.get(regKey) || {
         nombre: regKey,
         cantidad: 0,
-        locales: 0,
-        pedidos: 0,
+        conFoto: 0,
+        simples: 0,
         total: 0,
       };
       r.cantidad += 1;
-      if (v.origenVenta === "LOCAL_DIRECTO") r.locales += 1;
-      else r.pedidos += 1;
+      if (v.comprobanteUrl || v.origenRegistro !== "MANUAL") r.conFoto += 1;
+      else r.simples += 1;
       r.total = Number((r.total + v.montoTotal).toFixed(2));
       mapRegistradores.set(regKey, r);
 
@@ -445,11 +448,9 @@ export function ConsolaVentasManuales({
     }
   }
 
-  function abrirModalNuevaVenta() {
+  function abrirModalNuevaVenta(modoInicial: "SIMPLE" | "COMPROBANTE" = "SIMPLE") {
     setVentaEditandoId(null);
-    setFOrigenVenta("LOCAL_DIRECTO");
-    setFOrdenTallerId("");
-    setFCodigoPedido("");
+    setModoRegistro(modoInicial);
     setFFecha(obtenerFechaHoyEcuadorYmdVenta());
     setFHora(obtenerHoraAhoraEcuadorHmVenta());
     setFTipoArreglo("BOUQUET_COREANO");
@@ -457,9 +458,15 @@ export function ConsolaVentasManuales({
     setFClienteNombre("");
     setFMonto("");
     setFRecargo("0");
-    setFMetodoPago("DEUNA");
-    setFBancoOrigen("DeUna!");
-    setFCuentaDestino(CUENTAS_DESTINO_VENTA[1]);
+    if (modoInicial === "SIMPLE") {
+      setFMetodoPago("EFECTIVO");
+      setFBancoOrigen("");
+      setFCuentaDestino("Caja Efectivo Local");
+    } else {
+      setFMetodoPago("DEUNA");
+      setFBancoOrigen("DeUna!");
+      setFCuentaDestino(CUENTAS_DESTINO_VENTA[1]);
+    }
     setFNumComprobante("");
     setFNotas("");
     setFFotoDataUrl(null);
@@ -473,9 +480,7 @@ export function ConsolaVentasManuales({
 
   function abrirModalEditarVenta(v: VentaManualRegistro) {
     setVentaEditandoId(v.id);
-    setFOrigenVenta(v.origenVenta);
-    setFOrdenTallerId(v.ordenTallerId || "");
-    setFCodigoPedido(v.codigoPedido || "");
+    setModoRegistro("COMPROBANTE");
     setFFecha(v.fechaVenta);
     setFHora(v.horaVenta || "");
     setFTipoArreglo(v.tipoArreglo || "POR_CLASIFICAR");
@@ -526,9 +531,6 @@ export function ConsolaVentasManuales({
         setFTipoArreglo(d.tipoArregloSugerido);
       }
       if (d.descripcionSugerida) setFDescripcion(d.descripcionSugerida);
-      if (!fOrdenTallerId && d.origenVentaSugerido) {
-        setFOrigenVenta(d.origenVentaSugerido);
-      }
       if (d.esCollage) setFEsCollage(true);
       setFOrigenRegistro((prev) => (prev === "PWA_COMPARTIR" ? "PWA_COMPARTIR" : "IA_COMPROBANTE"));
 
@@ -550,6 +552,7 @@ export function ConsolaVentasManuales({
     e.target.value = "";
     if (!file) return;
     try {
+      setModoRegistro("COMPROBANTE");
       const dataUrl = await comprimirImagenVentaDataUrl(file);
       setFFotoDataUrl(dataUrl);
       await ejecutarLecturaIa(dataUrl);
@@ -576,7 +579,7 @@ export function ConsolaVentasManuales({
         }
         if (cancelado || !archivo) return;
 
-        abrirModalNuevaVenta();
+        abrirModalNuevaVenta("COMPROBANTE");
         setFOrigenRegistro("PWA_COMPARTIR");
         const notaCompartida = [meta?.titulo, meta?.texto]
           .map((v) => String(v || "").trim())
@@ -605,20 +608,6 @@ export function ConsolaVentasManuales({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cargarFotoCompartidaInicial]);
 
-  function manejarSeleccionPedido(ordenId: string) {
-    setFOrdenTallerId(ordenId);
-    const pedido = pedidosVinculables.find((p) => p.id === ordenId);
-    if (!pedido) {
-      setFCodigoPedido("");
-      return;
-    }
-    setFOrigenVenta("PEDIDO");
-    setFCodigoPedido(pedido.codigo);
-    if (!fClienteNombre) setFClienteNombre(pedido.clienteNombre);
-    if (!fDescripcion && pedido.productoResumen) setFDescripcion(pedido.productoResumen);
-    if (!fMonto && pedido.totalUsd > 0) setFMonto(String(pedido.totalUsd));
-  }
-
   async function manejarGuardarVenta(forzarDuplicado = false) {
     const montoNum = Number(fMonto || 0);
     if (!Number.isFinite(montoNum) || montoNum <= 0) {
@@ -628,19 +617,26 @@ export function ConsolaVentasManuales({
     setGuardando(true);
     setMensajeEstado(null);
     try {
-      const descFinal =
-        fDescripcion.trim() ||
-        `${etiquetarTipoArregloVenta(fTipoArreglo)}${fCodigoPedido ? ` · ${fCodigoPedido}` : ""}`;
+      const esSimple = modoRegistro === "SIMPLE" && !ventaEditandoId;
+      const descFinal = esSimple
+        ? etiquetarTipoArregloVenta(fTipoArreglo)
+        : fDescripcion.trim() || etiquetarTipoArregloVenta(fTipoArreglo);
+      const fechaFinal = esSimple ? obtenerFechaHoyEcuadorYmdVenta() : fFecha;
+      const horaFinal = esSimple ? obtenerHoraAhoraEcuadorHmVenta() : fHora || null;
+      const cuentaFinal =
+        esSimple && !fCuentaDestino
+          ? cuentaDefectoPorMetodo(fMetodoPago)
+          : fCuentaDestino || cuentaDefectoPorMetodo(fMetodoPago);
 
       if (ventaEditandoId) {
         const res = await actualizarVentaManualAction({
           negocio,
           id: ventaEditandoId,
-          origenVenta: fOrigenVenta,
-          ordenTallerId: fOrigenVenta === "PEDIDO" ? fOrdenTallerId || null : null,
-          codigoPedido: fOrigenVenta === "PEDIDO" ? fCodigoPedido || null : null,
-          fechaVenta: fFecha,
-          horaVenta: fHora || null,
+          origenVenta: "LOCAL_DIRECTO",
+          ordenTallerId: null,
+          codigoPedido: null,
+          fechaVenta: fechaFinal,
+          horaVenta: horaFinal,
           tipoArreglo: fTipoArreglo,
           descripcion: descFinal,
           clienteNombre: fClienteNombre || null,
@@ -648,7 +644,7 @@ export function ConsolaVentasManuales({
           recargoPasarela: Number(fRecargo || 0) || 0,
           metodoPago: fMetodoPago,
           bancoOrigen: fBancoOrigen || null,
-          cuentaDestino: fCuentaDestino || null,
+          cuentaDestino: cuentaFinal,
           numeroComprobante: fNumComprobante || null,
           comprobanteDataUrl: fFotoDataUrl,
           comprobanteUrl: fFotoUrlExistente,
@@ -664,25 +660,25 @@ export function ConsolaVentasManuales({
       } else {
         const res = await registrarVentaManualAction({
           negocio,
-          origenVenta: fOrigenVenta,
-          ordenTallerId: fOrigenVenta === "PEDIDO" ? fOrdenTallerId || null : null,
-          codigoPedido: fOrigenVenta === "PEDIDO" ? fCodigoPedido || null : null,
-          fechaVenta: fFecha,
-          horaVenta: fHora || null,
+          origenVenta: "LOCAL_DIRECTO",
+          ordenTallerId: null,
+          codigoPedido: null,
+          fechaVenta: fechaFinal,
+          horaVenta: horaFinal,
           tipoArreglo: fTipoArreglo,
           descripcion: descFinal,
-          clienteNombre: fClienteNombre || null,
+          clienteNombre: esSimple ? null : fClienteNombre || null,
           monto: montoNum,
-          recargoPasarela: Number(fRecargo || 0) || 0,
+          recargoPasarela: esSimple ? 0 : Number(fRecargo || 0) || 0,
           metodoPago: fMetodoPago,
-          bancoOrigen: fBancoOrigen || null,
-          cuentaDestino: fCuentaDestino || null,
-          numeroComprobante: fNumComprobante || null,
-          comprobanteDataUrl: fFotoDataUrl,
-          comprobanteUrl: fFotoUrlExistente,
-          notas: fNotas || null,
-          origenRegistro: fOrigenRegistro,
-          esCollage: fEsCollage,
+          bancoOrigen: esSimple ? null : fBancoOrigen || null,
+          cuentaDestino: cuentaFinal,
+          numeroComprobante: esSimple ? null : fNumComprobante || null,
+          comprobanteDataUrl: esSimple ? null : fFotoDataUrl,
+          comprobanteUrl: esSimple ? null : fFotoUrlExistente,
+          notas: esSimple ? null : fNotas || null,
+          origenRegistro: esSimple ? "MANUAL" : fOrigenRegistro,
+          esCollage: esSimple ? false : fEsCollage,
           forzarDuplicado,
         });
         if (res.duplicadoDetectado && !forzarDuplicado) {
@@ -722,7 +718,6 @@ export function ConsolaVentasManuales({
       const refresco = await obtenerPanelVentasManualesAction(negocio);
       if (refresco.ok) {
         setVentas(refresco.ventas);
-        setPedidosVinculables(refresco.pedidosVinculables);
       } else {
         setVentas((prev) =>
           prev.map((item) =>
@@ -783,34 +778,6 @@ export function ConsolaVentasManuales({
           <div style={{ fontSize: "0.75rem", color: COLORES.subtexto }}>
             {r.horaVenta ? `${r.horaVenta}h` : "Sin hora"}
           </div>
-        </div>
-      ),
-    },
-    {
-      id: "origen",
-      encabezado: "Origen / Pedido",
-      valor: (r) => `${etiquetarOrigenVenta(r.origenVenta)} ${r.codigoPedido || ""}`.trim(),
-      render: (r) => (
-        <div>
-          <span
-            style={{
-              display: "inline-block",
-              padding: "2px 8px",
-              borderRadius: "999px",
-              fontSize: "0.72rem",
-              fontWeight: 700,
-              backgroundColor:
-                r.origenVenta === "LOCAL_DIRECTO" ? COLORES.acentoSuave : COLORES.primarioSuave,
-              color: r.origenVenta === "LOCAL_DIRECTO" ? COLORES.acento : COLORES.primario,
-            }}
-          >
-            {etiquetarOrigenVenta(r.origenVenta)}
-          </span>
-          {r.codigoPedido && (
-            <div style={{ fontSize: "0.74rem", fontWeight: 600, marginTop: "3px" }}>
-              Pedido: {r.codigoPedido}
-            </div>
-          )}
         </div>
       ),
     },
@@ -1138,7 +1105,7 @@ export function ConsolaVentasManuales({
 
         <button
           type="button"
-          onClick={abrirModalNuevaVenta}
+          onClick={() => abrirModalNuevaVenta("SIMPLE")}
           title="Registrar nueva venta"
           aria-label="Registrar nueva venta"
           style={{
@@ -1248,13 +1215,13 @@ export function ConsolaVentasManuales({
           }}
         >
           <div style={{ fontSize: "0.78rem", color: COLORES.subtexto, fontWeight: 600 }}>
-            Local vs Pedidos
+            Ventas de Hoy
           </div>
-          <div style={{ fontSize: "1.05rem", fontWeight: 800, marginTop: "6px" }}>
-            Local: {formatearUsd(kpis.totalLocal)} ({kpis.cantidadLocal})
+          <div style={{ fontSize: "1.45rem", fontWeight: 800, marginTop: "4px" }}>
+            {formatearUsd(kpis.totalHoy)}
           </div>
-          <div style={{ fontSize: "0.84rem", fontWeight: 700, color: COLORES.primario }}>
-            Pedidos: {formatearUsd(kpis.totalPedidos)} ({kpis.cantidadPedidos})
+          <div style={{ fontSize: "0.76rem", color: COLORES.subtexto, marginTop: "4px" }}>
+            {kpis.cantidadHoy} ventas registradas hoy
           </div>
         </div>
       </div>
@@ -1341,22 +1308,6 @@ export function ConsolaVentasManuales({
               {ESTADOS_VENTA_MANUAL.map((e) => (
                 <option key={e.codigo} value={e.codigo}>
                   {e.etiqueta}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label style={estiloLabel}>Origen</label>
-            <select
-              value={filtroOrigen}
-              onChange={(e) => setFiltroOrigen(e.target.value)}
-              style={estiloInput}
-            >
-              <option value="TODOS">Todos</option>
-              {ORIGENES_VENTA.map((o) => (
-                <option key={o.codigo} value={o.codigo}>
-                  {o.etiqueta}
                 </option>
               ))}
             </select>
@@ -1657,7 +1608,7 @@ export function ConsolaVentasManuales({
                     <div>
                       <div style={{ fontWeight: 700, fontSize: "0.84rem" }}>{item.nombre}</div>
                       <div style={{ fontSize: "0.74rem", color: COLORES.subtexto }}>
-                        {item.cantidad} total · {item.locales} local · {item.pedidos} pedidos
+                        {item.cantidad} total · {item.conFoto} con foto · {item.simples} simples
                       </div>
                     </div>
                     <div style={{ fontWeight: 800, fontSize: "0.9rem" }}>
@@ -1761,24 +1712,26 @@ export function ConsolaVentasManuales({
               width: "100%",
               maxWidth: "700px",
               maxHeight: "92vh",
-              overflowY: "auto",
-              padding: "18px",
+              overflow: "hidden",
               display: "flex",
               flexDirection: "column",
-              gap: "14px",
             }}
           >
+            {/* Cabecera fija del modal */}
             <div
               style={{
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
                 gap: "10px",
+                padding: "16px 18px 12px",
+                borderBottom: `1px solid ${COLORES.borde}`,
+                flexShrink: 0,
               }}
             >
               <div>
                 <h2 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 800 }}>
-                  {ventaEditandoId ? "Editar Venta / Transferencia" : "Registrar Venta"}
+                  {ventaEditandoId ? "Editar Venta del Local" : "Registrar Venta del Local"}
                 </h2>
                 <div
                   style={{
@@ -1810,467 +1763,559 @@ export function ConsolaVentasManuales({
               </button>
             </div>
 
-            {/* Captura rápida foto + Lectura IA */}
+            {/* Cuerpo scrollable del modal */}
             <div
               style={{
-                padding: "12px",
-                borderRadius: "12px",
-                backgroundColor: COLORES.fondo,
-                border: `1px dashed ${COLORES.borde}`,
+                flex: 1,
+                overflowY: "auto",
+                padding: "14px 18px",
                 display: "flex",
                 flexDirection: "column",
-                gap: "10px",
+                gap: "14px",
               }}
             >
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                <label
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    padding: "8px 12px",
-                    borderRadius: "9px",
-                    backgroundColor: COLORES.primario,
-                    color: "#FFFFFF",
-                    fontSize: "0.82rem",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                >
-                  <Camera size={15} />
-                  <span>Tomar Foto</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    onChange={manejarSeleccionFoto}
-                    style={{ display: "none" }}
-                  />
-                </label>
-
-                <label
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    padding: "8px 12px",
-                    borderRadius: "9px",
-                    backgroundColor: "#FFFFFF",
-                    border: `1px solid ${COLORES.borde}`,
-                    color: COLORES.texto,
-                    fontSize: "0.82rem",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                >
-                  <Upload size={15} />
-                  <span>Subir Foto</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={manejarSeleccionFoto}
-                    style={{ display: "none" }}
-                  />
-                </label>
-
-                {fFotoDataUrl && (
+              {/* Selector de 2 opciones para registro: Simple vs Con Foto (IA) */}
+              {!ventaEditandoId && (
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
                   <button
                     type="button"
-                    disabled={leyendoIa}
-                    onClick={() => ejecutarLecturaIa()}
+                    onClick={() => {
+                      setModoRegistro("SIMPLE");
+                      setFFotoDataUrl(null);
+                      setFFotoUrlExistente(null);
+                      setResumenIa(null);
+                    }}
                     style={{
-                      display: "inline-flex",
+                      display: "flex",
+                      flexDirection: "column",
                       alignItems: "center",
-                      gap: "6px",
-                      padding: "8px 12px",
-                      borderRadius: "9px",
-                      border: `1px solid ${COLORES.primario}`,
-                      backgroundColor: COLORES.primarioSuave,
-                      color: COLORES.primario,
-                      fontSize: "0.82rem",
-                      fontWeight: 700,
-                      cursor: leyendoIa ? "not-allowed" : "pointer",
+                      justifyContent: "center",
+                      gap: "2px",
+                      padding: "10px 8px",
+                      borderRadius: "10px",
+                      border: `1px solid ${
+                        modoRegistro === "SIMPLE" ? COLORES.primario : COLORES.borde
+                      }`,
+                      backgroundColor:
+                        modoRegistro === "SIMPLE" ? COLORES.primarioSuave : "#FFFFFF",
+                      color: modoRegistro === "SIMPLE" ? COLORES.primario : COLORES.texto,
+                      cursor: "pointer",
                     }}
                   >
-                    <Sparkles size={15} />
-                    <span>{leyendoIa ? "Leyendo..." : "Leer con IA"}</span>
+                    <span style={{ fontSize: "0.86rem", fontWeight: 800 }}>1) Simple</span>
+                    <span style={{ fontSize: "0.72rem", opacity: 0.82 }}>
+                      Solo valor y tipo de arreglo
+                    </span>
                   </button>
-                )}
-              </div>
 
-              {(fFotoDataUrl || fFotoUrlExistente) && (
-                <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={fFotoDataUrl || fFotoUrlExistente || ""}
-                    alt="Comprobante de venta"
-                    style={{
-                      width: "84px",
-                      height: "84px",
-                      objectFit: "cover",
-                      borderRadius: "8px",
-                      border: `1px solid ${COLORES.borde}`,
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModoRegistro("COMPROBANTE");
+                      if (fMetodoPago === "EFECTIVO") {
+                        setFMetodoPago("DEUNA");
+                        setFBancoOrigen("DeUna!");
+                        setFCuentaDestino(CUENTAS_DESTINO_VENTA[1]);
+                      }
                     }}
-                  />
-                  <div style={{ fontSize: "0.78rem", color: COLORES.subtexto }}>
-                    {leyendoIa
-                      ? "ARIA está leyendo el comprobante..."
-                      : resumenIa || "Comprobante cargado listo para guardar."}
-                  </div>
-                </div>
-              )}
-
-              {!fFotoDataUrl && !fFotoUrlExistente && resumenIa && (
-                <div style={{ fontSize: "0.78rem", color: COLORES.alerta }}>{resumenIa}</div>
-              )}
-            </div>
-
-            {/* Tipo de venta: Local directo vs Desde Pedido */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setFOrigenVenta("LOCAL_DIRECTO");
-                  setFOrdenTallerId("");
-                  setFCodigoPedido("");
-                }}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "6px",
-                  padding: "9px",
-                  borderRadius: "10px",
-                  border: `1px solid ${
-                    fOrigenVenta === "LOCAL_DIRECTO" ? COLORES.acento : COLORES.borde
-                  }`,
-                  backgroundColor:
-                    fOrigenVenta === "LOCAL_DIRECTO" ? COLORES.acentoSuave : "#FFFFFF",
-                  color: fOrigenVenta === "LOCAL_DIRECTO" ? COLORES.acento : COLORES.texto,
-                  fontSize: "0.82rem",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
-              >
-                <Store size={15} />
-                <span>Venta Local</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setFOrigenVenta("PEDIDO")}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "6px",
-                  padding: "9px",
-                  borderRadius: "10px",
-                  border: `1px solid ${
-                    fOrigenVenta === "PEDIDO" ? COLORES.primario : COLORES.borde
-                  }`,
-                  backgroundColor:
-                    fOrigenVenta === "PEDIDO" ? COLORES.primarioSuave : "#FFFFFF",
-                  color: fOrigenVenta === "PEDIDO" ? COLORES.primario : COLORES.texto,
-                  fontSize: "0.82rem",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
-              >
-                <Link2 size={15} />
-                <span>Desde Pedido</span>
-              </button>
-            </div>
-
-            {fOrigenVenta === "PEDIDO" && (
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 160px",
-                  gap: "10px",
-                }}
-              >
-                <div>
-                  <label style={estiloLabel}>Vincular Pedido / Orden de Taller</label>
-                  <select
-                    value={fOrdenTallerId}
-                    onChange={(e) => manejarSeleccionPedido(e.target.value)}
-                    style={estiloInput}
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "2px",
+                      padding: "10px 8px",
+                      borderRadius: "10px",
+                      border: `1px solid ${
+                        modoRegistro === "COMPROBANTE" ? COLORES.acento : COLORES.borde
+                      }`,
+                      backgroundColor:
+                        modoRegistro === "COMPROBANTE" ? COLORES.acentoSuave : "#FFFFFF",
+                      color: modoRegistro === "COMPROBANTE" ? COLORES.acento : COLORES.texto,
+                      cursor: "pointer",
+                    }}
                   >
-                    <option value="">-- Seleccionar pedido reciente (opcional) --</option>
-                    {pedidosVinculables.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.codigo} · {p.clienteNombre} · {formatearUsd(p.totalUsd)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label style={estiloLabel}>Código Pedido</label>
-                  <input
-                    type="text"
-                    value={fCodigoPedido}
-                    onChange={(e) => setFCodigoPedido(e.target.value)}
-                    placeholder="TNK-ORD-..."
-                    style={estiloInput}
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* Chips rápidos Tipo de Arreglo para reporte ágil en mostrador */}
-            <div>
-              <label style={estiloLabel}>Tipo de Arreglo (para estadísticas)</label>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
-                {TIPOS_ARREGLO_VENTA.map((t) => {
-                  const activo = fTipoArreglo === t.codigo;
-                  return (
-                    <button
-                      key={t.codigo}
-                      type="button"
-                      onClick={() => setFTipoArreglo(t.codigo)}
+                    <span
                       style={{
-                        padding: "5px 10px",
-                        borderRadius: "999px",
-                        border: `1px solid ${activo ? COLORES.primario : COLORES.borde}`,
-                        backgroundColor: activo ? COLORES.primario : "#FFFFFF",
-                        color: activo ? "#FFFFFF" : COLORES.texto,
-                        fontSize: "0.76rem",
-                        fontWeight: 600,
+                        fontSize: "0.86rem",
+                        fontWeight: 800,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                      }}
+                    >
+                      <Camera size={14} />
+                      <span>2) Con Foto (IA)</span>
+                    </span>
+                    <span style={{ fontSize: "0.72rem", opacity: 0.82 }}>
+                      Lee todos los campos del comprobante
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              {modoRegistro === "SIMPLE" && !ventaEditandoId ? (
+                <>
+                  {/* Modo 1 — Simple: Valor + Tipo de Arreglo */}
+                  <div>
+                    <label style={estiloLabel}>Valor de la Venta ($)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      autoFocus
+                      value={fMonto}
+                      onChange={(e) => setFMonto(e.target.value)}
+                      placeholder="0.00"
+                      style={{
+                        ...estiloInput,
+                        fontSize: "1.35rem",
+                        fontWeight: 800,
+                        padding: "12px 14px",
+                      }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={estiloLabel}>Tipo de Arreglo (para estadísticas)</label>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                      {TIPOS_ARREGLO_VENTA.map((t) => {
+                        const activo = fTipoArreglo === t.codigo;
+                        return (
+                          <button
+                            key={t.codigo}
+                            type="button"
+                            onClick={() => setFTipoArreglo(t.codigo)}
+                            style={{
+                              padding: "6px 11px",
+                              borderRadius: "999px",
+                              border: `1px solid ${activo ? COLORES.primario : COLORES.borde}`,
+                              backgroundColor: activo ? COLORES.primario : "#FFFFFF",
+                              color: activo ? "#FFFFFF" : COLORES.texto,
+                              fontSize: "0.78rem",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            {t.etiqueta}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style={estiloLabel}>Método de Pago</label>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                      {(
+                        [
+                          { codigo: "EFECTIVO", etiqueta: "Efectivo" },
+                          { codigo: "DEUNA", etiqueta: "Deuna!" },
+                          { codigo: "TRANSFERENCIA", etiqueta: "Transferencia" },
+                          { codigo: "TARJETA_PAYPHONE", etiqueta: "Tarjeta" },
+                        ] as const
+                      ).map((m) => {
+                        const activo = fMetodoPago === m.codigo;
+                        return (
+                          <button
+                            key={m.codigo}
+                            type="button"
+                            onClick={() => {
+                              setFMetodoPago(m.codigo);
+                              setFCuentaDestino(cuentaDefectoPorMetodo(m.codigo));
+                            }}
+                            style={{
+                              padding: "6px 12px",
+                              borderRadius: "999px",
+                              border: `1px solid ${activo ? COLORES.acento : COLORES.borde}`,
+                              backgroundColor: activo ? COLORES.acentoSuave : "#FFFFFF",
+                              color: activo ? COLORES.acento : COLORES.texto,
+                              fontSize: "0.78rem",
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                          >
+                            {m.etiqueta}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* Modo 2 — Con Foto (IA) o Edición: captura + lectura de todos los campos */}
+                  <div
+                    style={{
+                      padding: "12px",
+                      borderRadius: "12px",
+                      backgroundColor: COLORES.fondo,
+                      border: `1px dashed ${COLORES.borde}`,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "10px",
+                    }}
+                  >
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                      <label
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          padding: "8px 12px",
+                          borderRadius: "9px",
+                          backgroundColor: COLORES.primario,
+                          color: "#FFFFFF",
+                          fontSize: "0.82rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <Camera size={15} />
+                        <span>Tomar Foto</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          onChange={manejarSeleccionFoto}
+                          style={{ display: "none" }}
+                        />
+                      </label>
+
+                      <label
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          padding: "8px 12px",
+                          borderRadius: "9px",
+                          backgroundColor: "#FFFFFF",
+                          border: `1px solid ${COLORES.borde}`,
+                          color: COLORES.texto,
+                          fontSize: "0.82rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <Upload size={15} />
+                        <span>Subir Foto</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={manejarSeleccionFoto}
+                          style={{ display: "none" }}
+                        />
+                      </label>
+
+                      {fFotoDataUrl && (
+                        <button
+                          type="button"
+                          disabled={leyendoIa}
+                          onClick={() => ejecutarLecturaIa()}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            padding: "8px 12px",
+                            borderRadius: "9px",
+                            border: `1px solid ${COLORES.primario}`,
+                            backgroundColor: COLORES.primarioSuave,
+                            color: COLORES.primario,
+                            fontSize: "0.82rem",
+                            fontWeight: 700,
+                            cursor: leyendoIa ? "not-allowed" : "pointer",
+                          }}
+                        >
+                          <Sparkles size={15} />
+                          <span>{leyendoIa ? "Leyendo..." : "Leer con IA"}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {(fFotoDataUrl || fFotoUrlExistente) && (
+                      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={fFotoDataUrl || fFotoUrlExistente || ""}
+                          alt="Comprobante de venta"
+                          style={{
+                            width: "84px",
+                            height: "84px",
+                            objectFit: "cover",
+                            borderRadius: "8px",
+                            border: `1px solid ${COLORES.borde}`,
+                          }}
+                        />
+                        <div style={{ fontSize: "0.78rem", color: COLORES.subtexto }}>
+                          {leyendoIa
+                            ? "ARIA está leyendo el comprobante..."
+                            : resumenIa || "Comprobante cargado listo para guardar."}
+                        </div>
+                      </div>
+                    )}
+
+                    {!fFotoDataUrl && !fFotoUrlExistente && resumenIa && (
+                      <div style={{ fontSize: "0.78rem", color: COLORES.alerta }}>
+                        {resumenIa}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Chips rápidos Tipo de Arreglo para estadísticas */}
+                  <div>
+                    <label style={estiloLabel}>Tipo de Arreglo (para estadísticas)</label>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                      {TIPOS_ARREGLO_VENTA.map((t) => {
+                        const activo = fTipoArreglo === t.codigo;
+                        return (
+                          <button
+                            key={t.codigo}
+                            type="button"
+                            onClick={() => setFTipoArreglo(t.codigo)}
+                            style={{
+                              padding: "5px 10px",
+                              borderRadius: "999px",
+                              border: `1px solid ${activo ? COLORES.primario : COLORES.borde}`,
+                              backgroundColor: activo ? COLORES.primario : "#FFFFFF",
+                              color: activo ? "#FFFFFF" : COLORES.texto,
+                              fontSize: "0.76rem",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            {t.etiqueta}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Datos extraídos de la imagen / editables */}
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                      gap: "10px",
+                    }}
+                  >
+                    <div>
+                      <label style={estiloLabel}>Valor Venta ($)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={fMonto}
+                        onChange={(e) => setFMonto(e.target.value)}
+                        placeholder="0.00"
+                        style={{ ...estiloInput, fontWeight: 700 }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={estiloLabel}>Recargo Pasarela ($)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={fRecargo}
+                        onChange={(e) => setFRecargo(e.target.value)}
+                        placeholder="0.00"
+                        style={estiloInput}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={estiloLabel}>Total Recibido</label>
+                      <div
+                        style={{
+                          ...estiloInput,
+                          backgroundColor: COLORES.fondo,
+                          fontWeight: 800,
+                          color: COLORES.acento,
+                        }}
+                      >
+                        {formatearUsd(totalCalculado)}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label style={estiloLabel}>Fecha</label>
+                      <input
+                        type="date"
+                        value={fFecha}
+                        onChange={(e) => setFFecha(e.target.value)}
+                        style={estiloInput}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={estiloLabel}>Hora</label>
+                      <input
+                        type="time"
+                        value={fHora}
+                        onChange={(e) => setFHora(e.target.value)}
+                        style={estiloInput}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={estiloLabel}>Método de Pago</label>
+                      <select
+                        value={fMetodoPago}
+                        onChange={(e) => setFMetodoPago(e.target.value as MetodoPagoVenta)}
+                        style={estiloInput}
+                      >
+                        {METODOS_PAGO_VENTA.map((m) => (
+                          <option key={m.codigo} value={m.codigo}>
+                            {m.etiqueta}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+                      gap: "10px",
+                    }}
+                  >
+                    <div>
+                      <label style={estiloLabel}>Cuenta Destino Tinkay</label>
+                      <select
+                        value={
+                          CUENTAS_DESTINO_VENTA.includes(
+                            fCuentaDestino as (typeof CUENTAS_DESTINO_VENTA)[number]
+                          )
+                            ? fCuentaDestino
+                            : "Otra Cuenta"
+                        }
+                        onChange={(e) => setFCuentaDestino(e.target.value)}
+                        style={estiloInput}
+                      >
+                        {CUENTAS_DESTINO_VENTA.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label style={estiloLabel}>Banco / App Emisora</label>
+                      <input
+                        type="text"
+                        value={fBancoOrigen}
+                        onChange={(e) => setFBancoOrigen(e.target.value)}
+                        placeholder="Pichincha, DeUna!, Produbanco..."
+                        style={estiloInput}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={estiloLabel}>Nro. Comprobante</label>
+                      <input
+                        type="text"
+                        value={fNumComprobante}
+                        onChange={(e) => setFNumComprobante(e.target.value)}
+                        placeholder="Nro. transacción"
+                        style={estiloInput}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={estiloLabel}>Cliente / Ordenante</label>
+                      <input
+                        type="text"
+                        value={fClienteNombre}
+                        onChange={(e) => setFClienteNombre(e.target.value)}
+                        placeholder="Nombre quien transfiere o mostrador"
+                        style={estiloInput}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                    <div>
+                      <label style={estiloLabel}>Detalle / Descripción</label>
+                      <input
+                        type="text"
+                        value={fDescripcion}
+                        onChange={(e) => setFDescripcion(e.target.value)}
+                        placeholder="Ej. Bouquet 25 rosas, Pedestal vendido..."
+                        style={estiloInput}
+                      />
+                    </div>
+                    <div>
+                      <label style={estiloLabel}>Notas internas</label>
+                      <input
+                        type="text"
+                        value={fNotas}
+                        onChange={(e) => setFNotas(e.target.value)}
+                        placeholder="Observación opcional"
+                        style={estiloInput}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {confirmacionDuplicado && (
+                <div
+                  style={{
+                    padding: "11px 12px",
+                    borderRadius: "10px",
+                    backgroundColor: COLORES.alertaSuave,
+                    border: "1px solid #FCD34D",
+                    color: COLORES.alerta,
+                    fontSize: "0.82rem",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "8px",
+                  }}
+                >
+                  <div>
+                    Posible duplicado detectado: ya existe el registro #{confirmacionDuplicado.secuencial}{" "}
+                    del {confirmacionDuplicado.fechaVenta} por{" "}
+                    {formatearUsd(confirmacionDuplicado.montoTotal)} (comp.{" "}
+                    {confirmacionDuplicado.numeroComprobante || "sin número"}).
+                  </div>
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <button
+                      type="button"
+                      disabled={guardando}
+                      onClick={() => manejarGuardarVenta(true)}
+                      style={{
+                        padding: "6px 12px",
+                        borderRadius: "8px",
+                        border: "none",
+                        backgroundColor: COLORES.alerta,
+                        color: "#FFFFFF",
+                        fontSize: "0.78rem",
+                        fontWeight: 700,
                         cursor: "pointer",
                       }}
                     >
-                      {t.etiqueta}
+                      Guardar Igual
                     </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Datos numéricos, fecha, hora y métodos */}
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-                gap: "10px",
-              }}
-            >
-              <div>
-                <label style={estiloLabel}>Valor Venta ($)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={fMonto}
-                  onChange={(e) => setFMonto(e.target.value)}
-                  placeholder="0.00"
-                  style={{ ...estiloInput, fontWeight: 700 }}
-                />
-              </div>
-
-              <div>
-                <label style={estiloLabel}>Recargo Pasarela ($)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={fRecargo}
-                  onChange={(e) => setFRecargo(e.target.value)}
-                  placeholder="0.00"
-                  style={estiloInput}
-                />
-              </div>
-
-              <div>
-                <label style={estiloLabel}>Total Recibido</label>
-                <div
-                  style={{
-                    ...estiloInput,
-                    backgroundColor: COLORES.fondo,
-                    fontWeight: 800,
-                    color: COLORES.acento,
-                  }}
-                >
-                  {formatearUsd(totalCalculado)}
+                    <button
+                      type="button"
+                      onClick={() => setConfirmacionDuplicado(null)}
+                      style={{
+                        padding: "6px 12px",
+                        borderRadius: "8px",
+                        border: `1px solid ${COLORES.borde}`,
+                        backgroundColor: "#FFFFFF",
+                        fontSize: "0.78rem",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Revisar
+                    </button>
+                  </div>
                 </div>
-              </div>
-
-              <div>
-                <label style={estiloLabel}>Fecha</label>
-                <input
-                  type="date"
-                  value={fFecha}
-                  onChange={(e) => setFFecha(e.target.value)}
-                  style={estiloInput}
-                />
-              </div>
-
-              <div>
-                <label style={estiloLabel}>Hora</label>
-                <input
-                  type="time"
-                  value={fHora}
-                  onChange={(e) => setFHora(e.target.value)}
-                  style={estiloInput}
-                />
-              </div>
-
-              <div>
-                <label style={estiloLabel}>Método de Pago</label>
-                <select
-                  value={fMetodoPago}
-                  onChange={(e) => setFMetodoPago(e.target.value as MetodoPagoVenta)}
-                  style={estiloInput}
-                >
-                  {METODOS_PAGO_VENTA.map((m) => (
-                    <option key={m.codigo} value={m.codigo}>
-                      {m.etiqueta}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              )}
             </div>
 
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-                gap: "10px",
-              }}
-            >
-              <div>
-                <label style={estiloLabel}>Cuenta Destino Tinkay</label>
-                <select
-                  value={
-                    CUENTAS_DESTINO_VENTA.includes(
-                      fCuentaDestino as (typeof CUENTAS_DESTINO_VENTA)[number]
-                    )
-                      ? fCuentaDestino
-                      : "Otra Cuenta"
-                  }
-                  onChange={(e) => setFCuentaDestino(e.target.value)}
-                  style={estiloInput}
-                >
-                  {CUENTAS_DESTINO_VENTA.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label style={estiloLabel}>Banco / App Emisora</label>
-                <input
-                  type="text"
-                  value={fBancoOrigen}
-                  onChange={(e) => setFBancoOrigen(e.target.value)}
-                  placeholder="Pichincha, DeUna!, Produbanco..."
-                  style={estiloInput}
-                />
-              </div>
-
-              <div>
-                <label style={estiloLabel}>Nro. Comprobante</label>
-                <input
-                  type="text"
-                  value={fNumComprobante}
-                  onChange={(e) => setFNumComprobante(e.target.value)}
-                  placeholder="Nro. transacción"
-                  style={estiloInput}
-                />
-              </div>
-
-              <div>
-                <label style={estiloLabel}>Cliente / Ordenante</label>
-                <input
-                  type="text"
-                  value={fClienteNombre}
-                  onChange={(e) => setFClienteNombre(e.target.value)}
-                  placeholder="Nombre quien transfiere o mostrador"
-                  style={estiloInput}
-                />
-              </div>
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-              <div>
-                <label style={estiloLabel}>Detalle / Descripción</label>
-                <input
-                  type="text"
-                  value={fDescripcion}
-                  onChange={(e) => setFDescripcion(e.target.value)}
-                  placeholder="Ej. Bouquet 25 rosas, Pedestal vendido..."
-                  style={estiloInput}
-                />
-              </div>
-              <div>
-                <label style={estiloLabel}>Notas internas</label>
-                <input
-                  type="text"
-                  value={fNotas}
-                  onChange={(e) => setFNotas(e.target.value)}
-                  placeholder="Observación opcional"
-                  style={estiloInput}
-                />
-              </div>
-            </div>
-
-            {confirmacionDuplicado && (
-              <div
-                style={{
-                  padding: "11px 12px",
-                  borderRadius: "10px",
-                  backgroundColor: COLORES.alertaSuave,
-                  border: "1px solid #FCD34D",
-                  color: COLORES.alerta,
-                  fontSize: "0.82rem",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "8px",
-                }}
-              >
-                <div>
-                  Posible duplicado detectado: ya existe el registro #{confirmacionDuplicado.secuencial}{" "}
-                  del {confirmacionDuplicado.fechaVenta} por{" "}
-                  {formatearUsd(confirmacionDuplicado.montoTotal)} (comp.{" "}
-                  {confirmacionDuplicado.numeroComprobante || "sin número"}).
-                </div>
-                <div style={{ display: "flex", gap: "8px" }}>
-                  <button
-                    type="button"
-                    disabled={guardando}
-                    onClick={() => manejarGuardarVenta(true)}
-                    style={{
-                      padding: "6px 12px",
-                      borderRadius: "8px",
-                      border: "none",
-                      backgroundColor: COLORES.alerta,
-                      color: "#FFFFFF",
-                      fontSize: "0.78rem",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                  >
-                    Guardar Igual
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmacionDuplicado(null)}
-                    style={{
-                      padding: "6px 12px",
-                      borderRadius: "8px",
-                      border: `1px solid ${COLORES.borde}`,
-                      backgroundColor: "#FFFFFF",
-                      fontSize: "0.78rem",
-                      cursor: "pointer",
-                    }}
-                  >
-                    Revisar
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Pie del modal */}
+            {/* Pie fijo del modal */}
             <div
               style={{
                 display: "flex",
@@ -2279,7 +2324,9 @@ export function ConsolaVentasManuales({
                 flexWrap: "wrap",
                 gap: "10px",
                 borderTop: `1px solid ${COLORES.borde}`,
-                paddingTop: "12px",
+                padding: "12px 18px 16px",
+                backgroundColor: COLORES.tarjeta,
+                flexShrink: 0,
               }}
             >
               <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>

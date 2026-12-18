@@ -180,8 +180,8 @@ const MODULOS_TINKAY: Record<string, WidgetInfo> = {
   },
   ventas_manuales: {
     clave: "ventas_manuales",
-    nombre: "Ventas y Transferencias",
-    descripcion: "Registra ventas del local o de pedidos con lectura IA, validación bancaria y KPIs.",
+    nombre: "Ventas del Local",
+    descripcion: "Registra ventas del local en modo simple o con comprobante leído por ARIA y consulta KPIs.",
     ruta: "/panel/ventas",
     icono: Receipt,
     grupo: "operacion",

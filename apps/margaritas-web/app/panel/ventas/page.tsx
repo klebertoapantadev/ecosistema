@@ -45,10 +45,10 @@ export default async function PaginaVentasMargaritas({
     >
       <div>
         <h1 style={{ fontSize: "1.15rem", fontWeight: 700, margin: 0, color: "#1F1C19" }}>
-          Ventas Manuales y Validación de Transferencias (IA)
+          Ventas del Local y Transferencias (IA)
         </h1>
         <p style={{ fontSize: "0.84rem", color: "#6B6259", margin: "4px 0 0 0" }}>
-          Registra ventas directas del local o vinculadas a pedidos, lee comprobantes con ARIA y valida acreditaciones.
+          Registra ventas directas del local (modo simple o con foto leída por ARIA), valida transferencias y consulta KPIs.
         </p>
       </div>
 

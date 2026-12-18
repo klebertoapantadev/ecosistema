@@ -295,7 +295,7 @@ export async function obtenerPanelVentasManualesAction(negocio: string): Promise
 
 export async function registrarVentaManualAction(params: {
   negocio: string;
-  origenVenta: OrigenVentaManual;
+  origenVenta?: OrigenVentaManual;
   ordenTallerId?: string | null;
   codigoPedido?: string | null;
   fechaVenta: string;
@@ -375,7 +375,7 @@ export async function registrarVentaManualAction(params: {
       if (subida.url) comprobanteUrlFinal = subida.url;
     }
 
-    const origenLimpio = ORIGENES_VENTA.some((o) => o.codigo === params.origenVenta)
+    const origenLimpio = params.origenVenta && ORIGENES_VENTA.some((o) => o.codigo === params.origenVenta)
       ? params.origenVenta
       : "LOCAL_DIRECTO";
     const metodoLimpio = METODOS_PAGO_VENTA.some((m) => m.codigo === params.metodoPago)
@@ -657,7 +657,7 @@ Reglas críticas de Ecuador y Tinkay:
 - Si es correo Gmail de "Produbanco enlínea", suele venir fecha MM/DD/YYYY (ej. 12/08/2026 es 2026-12-08, ¡no 12 de agosto si estamos en diciembre!).
 - Si es PayPhone "TRANSACCIÓN COMPLETA" para Tinkay G&F: el monto grande arriba suele incluir recargo (ej. USD 42.00) y el valor pequeño abajo indica la base (ej. 40). Entonces monto = 40, recargoPasarela = 2, montoTotal = 42.
 - Si ves DOS comprobantes pegados en la misma imagen (collage), suma ambos montos (ej. 50 + 2 = 52), pon esCollage = true y une ambos números de comprobante con " / ".
-- Si se nota que es foto tomada con otro celular a la pantalla de un cliente en el local/mostrador con DeUna!, sugiere origenVentaSugerido = "LOCAL_DIRECTO". Si parece captura directa de transferencia con motivo de pedido, sugiere "PEDIDO".
+- Si se nota que es foto tomada con otro celular a la pantalla de un cliente en el local/mostrador con DeUna!, o transferencia recibida en el local, devuelve siempre origenVentaSugerido = "LOCAL_DIRECTO".
 - Deduce tipoArregloSugerido solo si hay pista clara en el motivo (ej. "Ramo..." -> RAMO, "Condolenci..." -> CONDOLENCIAS, "Pedestal" -> PEDESTAL, "Corona" -> CORONA, "Box" -> BOX_FLORAL); si no hay pista, devuelve "POR_CLASIFICAR".`;
 
   let jsonIa: Record<string, any> | null = null;
@@ -804,8 +804,7 @@ Reglas críticas de Ecuador y Tinkay:
   const metodoValido = METODOS_PAGO_VENTA.some((m) => m.codigo === jsonIa?.metodoPago)
     ? (jsonIa.metodoPago as MetodoPagoVenta)
     : "TRANSFERENCIA";
-  const origenValido =
-    jsonIa.origenVentaSugerido === "PEDIDO" ? "PEDIDO" : "LOCAL_DIRECTO";
+  const origenValido: OrigenVentaManual = "LOCAL_DIRECTO";
 
   return {
     ok: true,
