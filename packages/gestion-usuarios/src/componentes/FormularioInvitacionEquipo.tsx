@@ -4,7 +4,7 @@ import { SelectConBuscador } from "@eco/datagrid";
 import { useState, useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ModalConfirmarEliminacion } from "@eco/primitivas";
-import { Mail, Send, Trash2, CheckCircle2, Clock, ShieldCheck } from "lucide-react";
+import { Mail, Send, Trash2, CheckCircle2, Clock, ShieldCheck, Copy, Check, MessageCircle } from "lucide-react";
 import {
   invitarUsuarioPorCorreoAction,
   eliminarInvitacionEquipoAction,
@@ -87,7 +87,57 @@ export function FormularioInvitacionEquipo({
     id: string;
     correo?: string;
   } | null>(null);
+  const [copiadoId, setCopiadoId] = useState<string | null>(null);
+  const [ultimaInvitacion, setUltimaInvitacion] = useState<InvitacionEquipoPortal | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  function construirLinkInvitacion(inv: InvitacionEquipoPortal): string {
+    const origen =
+      typeof window !== "undefined" && window.location.origin
+        ? window.location.origin.replace(/\/$/, "")
+        : "https://tinkay-web.vercel.app";
+    if (inv.estado === "ACEPTADA") {
+      return `${origen}/panel`;
+    }
+    const qs = new URLSearchParams({ correo: inv.correo.trim().toLowerCase() });
+    if (inv.nombre?.trim()) {
+      qs.set("nombre", inv.nombre.trim());
+    }
+    return `${origen}/registro?${qs.toString()}`;
+  }
+
+  function construirTextoWhatsapp(inv: InvitacionEquipoPortal, etiquetaRol: string): string {
+    const url = construirLinkInvitacion(inv);
+    const saludo = inv.nombre?.trim() ? `Hola ${inv.nombre.trim()}` : "Hola";
+    if (inv.estado === "ACEPTADA") {
+      return `${saludo}, tu rol de ${etiquetaRol} ya está activo en el portal. Ingresa aquí con ${inv.correo}: ${url}`;
+    }
+    return `${saludo}, te invitamos al portal del equipo con el rol de ${etiquetaRol}. Crea tu cuenta usando exactamente el correo ${inv.correo} en este enlace: ${url}`;
+  }
+
+  async function copiarLinkInvitacion(inv: InvitacionEquipoPortal) {
+    const url = construirLinkInvitacion(inv);
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const tmp = document.createElement("textarea");
+        tmp.value = url;
+        tmp.style.position = "fixed";
+        tmp.style.opacity = "0";
+        document.body.appendChild(tmp);
+        tmp.select();
+        document.execCommand("copy");
+        document.body.removeChild(tmp);
+      }
+      setCopiadoId(inv.id);
+      window.setTimeout(() => {
+        setCopiadoId((actual) => (actual === inv.id ? null : actual));
+      }, 2500);
+    } catch {
+      setMensajeError(`No se pudo copiar automáticamente. Link: ${url}`);
+    }
+  }
 
   useEffect(() => {
     setInvitaciones(invitacionesIniciales);
@@ -120,6 +170,7 @@ export function FormularioInvitacionEquipo({
       }
 
       const nueva = res.data.invitacion;
+      setUltimaInvitacion(nueva);
       setInvitaciones((prev) => [
         nueva,
         ...prev.filter((i) => i.correo.toLowerCase() !== nueva.correo.toLowerCase()),
@@ -386,9 +437,38 @@ export function FormularioInvitacionEquipo({
             color: "var(--ct-2b4a36, #2B4A36)",
             fontSize: "0.83rem",
             fontWeight: 600,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 10,
           }}
         >
-          {mensajeExito}
+          <span>{mensajeExito}</span>
+          {ultimaInvitacion && (
+            <button
+              type="button"
+              onClick={() => void copiarLinkInvitacion(ultimaInvitacion)}
+              title="Copiar enlace de la invitación"
+              aria-label="Copiar enlace de la invitación"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                padding: "5px 10px",
+                borderRadius: 8,
+                border: "1px solid var(--cb-ceddd3, #CEDDD3)",
+                background: "var(--cf-ffffff, #FFFFFF)",
+                color: "var(--ct-2b4a36, #2B4A36)",
+                fontSize: "0.75rem",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              {copiadoId === ultimaInvitacion.id ? <Check size={13} /> : <Copy size={13} />}
+              <span>{copiadoId === ultimaInvitacion.id ? "Copiado" : "Copiar link"}</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -480,29 +560,89 @@ export function FormularioInvitacionEquipo({
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => manejarEliminar(inv.id, inv.correo)}
-                    disabled={isPending}
-                    title="Revocar invitación de correo"
-                    aria-label="Revocar invitación de correo"
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 5,
-                      padding: "5px 10px",
-                      borderRadius: 8,
-                      border: "1px solid var(--cb-e5caca, #E5CACA)",
-                      background: "var(--cf-faf2f2, #FAF2F2)",
-                      color: "var(--ct-8a2e2e, #8A2E2E)",
-                      fontSize: "0.75rem",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <Trash2 size={13} />
-                    <span>Quitar</span>
-                  </button>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      onClick={() => void copiarLinkInvitacion(inv)}
+                      title="Copiar enlace de invitación para compartir"
+                      aria-label={`Copiar enlace de invitación para ${inv.correo}`}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        padding: "5px 10px",
+                        borderRadius: 8,
+                        border:
+                          copiadoId === inv.id
+                            ? "1px solid #166534"
+                            : "1px solid var(--cb-d6cfc2, #D6CFC2)",
+                        background:
+                          copiadoId === inv.id
+                            ? "var(--cf-f0fdf4, #F0FDF4)"
+                            : "var(--cf-ffffff, #FFFFFF)",
+                        color:
+                          copiadoId === inv.id
+                            ? "var(--ct-166534, #166534)"
+                            : "var(--ct-2d3d30, #2D3D30)",
+                        fontSize: "0.75rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {copiadoId === inv.id ? <Check size={13} /> : <Copy size={13} />}
+                      <span>{copiadoId === inv.id ? "Copiado" : "Copiar link"}</span>
+                    </button>
+
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(
+                        construirTextoWhatsapp(inv, infoRol.etiqueta)
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Enviar invitación por WhatsApp"
+                      aria-label={`Enviar invitación por WhatsApp a ${inv.correo}`}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        padding: "5px 10px",
+                        borderRadius: 8,
+                        border: "1px solid #BBF7D0",
+                        background: "#F0FDF4",
+                        color: "#166534",
+                        fontSize: "0.75rem",
+                        fontWeight: 600,
+                        textDecoration: "none",
+                      }}
+                    >
+                      <MessageCircle size={13} />
+                      <span>WhatsApp</span>
+                    </a>
+
+                    <button
+                      type="button"
+                      onClick={() => manejarEliminar(inv.id, inv.correo)}
+                      disabled={isPending}
+                      title="Revocar invitación de correo"
+                      aria-label="Revocar invitación de correo"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        padding: "5px 10px",
+                        borderRadius: 8,
+                        border: "1px solid var(--cb-e5caca, #E5CACA)",
+                        background: "var(--cf-faf2f2, #FAF2F2)",
+                        color: "var(--ct-8a2e2e, #8A2E2E)",
+                        fontSize: "0.75rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Trash2 size={13} />
+                      <span>Quitar</span>
+                    </button>
+                  </div>
                 </div>
               );
             })}
