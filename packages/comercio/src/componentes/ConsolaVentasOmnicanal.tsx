@@ -1583,21 +1583,54 @@ export function ConsolaVentasOmnicanal({
   );
 
   // Directorio de clientes bajo demanda: solo al abrir las vistas que lo usan.
+  // La llamada puede quedar abortada si la página se refresca sola (p. ej. al llegar
+  // una notificación): por eso tiene tiempo límite y hasta 3 reintentos.
   const contactosPedidosRef = useRef(false);
+  const reintentosContactosRef = useRef(0);
+  const [reintentoContactos, setReintentoContactos] = useState(0);
   useEffect(() => {
     if (!contactosBajoDemanda || contactosPedidosRef.current) return;
     if (pestana !== "usuarios" && pestana !== "estadisticas_uso") return;
     contactosPedidosRef.current = true;
-    void (async () => {
-      const res = await obtenerContactosOmnicanalAction(negNorm);
-      if (res.ok) {
-        setTablero((prev) => ({ ...prev, usuariosYClientes: res.contactos }));
-      } else {
-        contactosPedidosRef.current = false;
-        setErrorMsg(res.error);
+    setMensajeInfo("Cargando el directorio de clientes…");
+    let vigente = true;
+    const reintentar = () => {
+      contactosPedidosRef.current = false;
+      if (reintentosContactosRef.current >= 3) {
+        setMensajeInfo(null);
+        setErrorMsg("No se pudo cargar el directorio de clientes. Usa Actualizar para intentar de nuevo.");
+        return;
       }
-    })();
-  }, [contactosBajoDemanda, pestana, negNorm]);
+      reintentosContactosRef.current += 1;
+      window.setTimeout(() => setReintentoContactos((n) => n + 1), 1500);
+    };
+    const limite = window.setTimeout(() => {
+      if (!vigente) return;
+      vigente = false;
+      reintentar();
+    }, 25_000);
+    obtenerContactosOmnicanalAction(negNorm)
+      .then((res) => {
+        if (!vigente) return;
+        vigente = false;
+        window.clearTimeout(limite);
+        if (res.ok) {
+          reintentosContactosRef.current = 0;
+          setTablero((prev) => ({ ...prev, usuariosYClientes: res.contactos }));
+          setMensajeInfo(null);
+        } else {
+          contactosPedidosRef.current = false;
+          setMensajeInfo(null);
+          setErrorMsg(res.error);
+        }
+      })
+      .catch(() => {
+        if (!vigente) return;
+        vigente = false;
+        window.clearTimeout(limite);
+        reintentar();
+      });
+  }, [contactosBajoDemanda, pestana, negNorm, reintentoContactos]);
 
   // Hidratación híbrida desde localStorage + Supabase
   useEffect(() => {
