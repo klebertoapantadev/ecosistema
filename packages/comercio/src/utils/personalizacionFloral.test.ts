@@ -1039,5 +1039,36 @@ describe("personalizacionFloral", () => {
       "Tarjeta impresa",
       "Detalle artesanal",
     ]);
+
+    const cfgCanasta = normalizarConfiguracionPersonalizacionFloral({
+      habilitada: true,
+      tipoEnvoltorio: "canasta_artesanal",
+      incluyeFollaje: true,
+      incluyeTarjetaImpresa: true,
+      incluyeTarjetaDigital: false,
+      composicionReceta: [],
+    });
+    expect(cfgCanasta.tipoEnvoltorio).toBe("canasta_artesanal");
+    expect(cfgCanasta.mostrarColorBase).toBe(false);
+    expect(cfgCanasta.coloresBaseDisponibles).toEqual([]);
+    expect(obtenerCaracteristicasComposicionCliente(cfgCanasta)).toEqual([
+      "Follaje natural de temporada",
+      "Canasta Artesanal",
+      "Tarjeta impresa",
+    ]);
+    expect(formatearComposicionCompletaCliente(cfgCanasta)).toBe(
+      "Follaje natural de temporada, Canasta Artesanal, tarjeta impresa"
+    );
+    expect(
+      combinarCaracteristicasConBeneficios(obtenerCaracteristicasComposicionCliente(cfgCanasta), [
+        "Canasta de mimbre.",
+        "Moño decorativo",
+      ])
+    ).toEqual([
+      "Follaje natural de temporada",
+      "Canasta Artesanal",
+      "Tarjeta impresa",
+      "Moño decorativo",
+    ]);
   });
 });

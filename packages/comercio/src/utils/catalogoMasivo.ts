@@ -299,6 +299,13 @@ function parsearTipoEnvoltorioFlexible(valor: unknown): TipoEnvoltorioFloral | u
   ) {
     return "base_ceramica";
   }
+  if (
+    s === "canasta_artesanal" ||
+    s === "canasta artesanal" ||
+    s.includes("canasta")
+  ) {
+    return "canasta_artesanal";
+  }
   if (s === "tripode_pedestal_madera" || s.includes("tripode") || s.includes("pedestal")) {
     return "tripode_pedestal_madera";
   }

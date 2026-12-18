@@ -268,7 +268,8 @@ export function EditorPersonalizacionFloralProducto({
       mostrarColorBase:
         nuevoTipo !== "no_aplica" &&
         nuevoTipo !== "tripode_pedestal_madera" &&
-        nuevoTipo !== "base_ceramica",
+        nuevoTipo !== "base_ceramica" &&
+        nuevoTipo !== "canasta_artesanal",
       coloresBaseDisponibles: obtenerColoresPorDefectoEnvoltorio(nuevoTipo),
     });
   };
@@ -1466,7 +1467,7 @@ export function EditorPersonalizacionFloralProducto({
                   marginBottom: "6px",
                 }}
               >
-                3. Tipo de Envoltorio / Base (Base / Base de cristal / Base cerámica / Papel / Trípode-Pedestal / No aplica)
+                3. Tipo de Envoltorio / Base (Base / Base de cristal / Base cerámica / Canasta Artesanal / Papel / Trípode-Pedestal / No aplica)
               </span>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "7px" }}>
                 {OPCIONES_TIPO_ENVOLTORIO_FLORAL.map((opEnv) => {
@@ -1475,6 +1476,7 @@ export function EditorPersonalizacionFloralProducto({
                     (!valor.mostrarColorBase &&
                       valor.tipoEnvoltorio !== "tripode_pedestal_madera" &&
                       valor.tipoEnvoltorio !== "base_ceramica" &&
+                      valor.tipoEnvoltorio !== "canasta_artesanal" &&
                       opEnv.id === "no_aplica");
                   return (
                     <button
@@ -1512,11 +1514,13 @@ export function EditorPersonalizacionFloralProducto({
                             ? "🏺 "
                             : opEnv.id === "base_ceramica"
                               ? "🪴 "
-                              : opEnv.id === "papel_envoltorio"
-                                ? "🎀 "
-                                : opEnv.id === "tripode_pedestal_madera"
-                                  ? "🪵 "
-                                  : "🚫 "}
+                              : opEnv.id === "canasta_artesanal"
+                                ? "🧺 "
+                                : opEnv.id === "papel_envoltorio"
+                                  ? "🎀 "
+                                  : opEnv.id === "tripode_pedestal_madera"
+                                    ? "🪵 "
+                                    : "🚫 "}
                         {opEnv.etiqueta}
                       </span>
                     </button>
@@ -1526,7 +1530,8 @@ export function EditorPersonalizacionFloralProducto({
             </div>
 
             {valor.tipoEnvoltorio === "tripode_pedestal_madera" ||
-            valor.tipoEnvoltorio === "base_ceramica" ? (
+            valor.tipoEnvoltorio === "base_ceramica" ||
+            valor.tipoEnvoltorio === "canasta_artesanal" ? (
               <div
                 style={{
                   fontSize: "0.72rem",
@@ -1537,7 +1542,12 @@ export function EditorPersonalizacionFloralProducto({
                   padding: "7px 10px",
                 }}
               >
-                {valor.tipoEnvoltorio === "base_ceramica" ? (
+                {valor.tipoEnvoltorio === "canasta_artesanal" ? (
+                  <>
+                    <strong>🧺 Canasta Artesanal incluida:</strong> aparecerá en la composición y
+                    características del arreglo (el cliente no necesita elegir color de base).
+                  </>
+                ) : valor.tipoEnvoltorio === "base_ceramica" ? (
                   <>
                     <strong>🪴 Base cerámica incluida:</strong> aparecerá en la composición y
                     características del arreglo (el cliente no necesita elegir color de base).

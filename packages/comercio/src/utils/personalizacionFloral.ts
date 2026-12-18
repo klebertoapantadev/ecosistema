@@ -40,6 +40,7 @@ export type TipoEnvoltorioFloral =
   | "base"
   | "base_cristal"
   | "base_ceramica"
+  | "canasta_artesanal"
   | "papel_envoltorio"
   | "tripode_pedestal_madera"
   | "no_aplica";
@@ -71,6 +72,11 @@ export const OPCIONES_TIPO_ENVOLTORIO_FLORAL: readonly OpcionTipoEnvoltorioFlora
     descripcion: "Base de cerámica decorativa incluida en el arreglo (no requiere elegir color)",
   },
   {
+    id: "canasta_artesanal",
+    etiqueta: "Canasta Artesanal",
+    descripcion: "Canasta artesanal tejida incluida en el arreglo (no requiere elegir color)",
+  },
+  {
     id: "papel_envoltorio",
     etiqueta: "Papel",
     descripcion: "Para Florero / Estilo Coreano: papel en Colores Claros, Oscuros o Tonos Pastel",
@@ -91,6 +97,7 @@ export function obtenerEtiquetaTipoEnvoltorio(tipo?: TipoEnvoltorioFloral | null
   if (tipo === "base") return "Base";
   if (tipo === "base_cristal") return "Base de cristal";
   if (tipo === "base_ceramica") return "Base cerámica";
+  if (tipo === "canasta_artesanal") return "Canasta Artesanal";
   if (tipo === "papel_envoltorio") return "Papel";
   if (tipo === "tripode_pedestal_madera") return "Trípode/Pedestal de madera";
   if (tipo === "no_aplica") return "No aplica";
@@ -124,6 +131,9 @@ export function inferirTipoEnvoltorioPorNombre(
   }
   if (/ceramica/.test(unido)) {
     return "base_ceramica";
+  }
+  if (/canasta/.test(unido)) {
+    return "canasta_artesanal";
   }
   if (/(pedestal|tripode)/.test(unido)) {
     return "tripode_pedestal_madera";
@@ -558,7 +568,8 @@ export function crearConfiguracionPersonalizacionFloralPorDefecto(
     mostrarColorBase:
       tipoEnvoltorio !== "no_aplica" &&
       tipoEnvoltorio !== "tripode_pedestal_madera" &&
-      tipoEnvoltorio !== "base_ceramica",
+      tipoEnvoltorio !== "base_ceramica" &&
+      tipoEnvoltorio !== "canasta_artesanal",
     tipoEnvoltorio,
     coloresBaseDisponibles: obtenerColoresPorDefectoEnvoltorio(tipoEnvoltorio),
     permitirIndicacionesAdicionales: true,
@@ -612,6 +623,7 @@ function esTipoEnvoltorioValido(v: unknown): v is TipoEnvoltorioFloral {
     v === "base" ||
     v === "base_cristal" ||
     v === "base_ceramica" ||
+    v === "canasta_artesanal" ||
     v === "papel_envoltorio" ||
     v === "tripode_pedestal_madera" ||
     v === "no_aplica"
@@ -697,7 +709,8 @@ export function normalizarConfiguracionPersonalizacionFloral(
   const mostrarColorBase =
     tipoEnvoltorio === "no_aplica" ||
     tipoEnvoltorio === "tripode_pedestal_madera" ||
-    tipoEnvoltorio === "base_ceramica"
+    tipoEnvoltorio === "base_ceramica" ||
+    tipoEnvoltorio === "canasta_artesanal"
       ? false
       : typeof mostrarColorBaseRaw === "boolean"
         ? mostrarColorBaseRaw
@@ -705,7 +718,8 @@ export function normalizarConfiguracionPersonalizacionFloral(
   if (
     !mostrarColorBase &&
     tipoEnvoltorio !== "tripode_pedestal_madera" &&
-    tipoEnvoltorio !== "base_ceramica"
+    tipoEnvoltorio !== "base_ceramica" &&
+    tipoEnvoltorio !== "canasta_artesanal"
   ) {
     tipoEnvoltorio = "no_aplica";
   }
@@ -723,7 +737,8 @@ export function normalizarConfiguracionPersonalizacionFloral(
   const coloresBaseDisponibles: ColorBasePapelId[] =
     tipoEnvoltorio === "no_aplica" ||
     tipoEnvoltorio === "tripode_pedestal_madera" ||
-    tipoEnvoltorio === "base_ceramica"
+    tipoEnvoltorio === "base_ceramica" ||
+    tipoEnvoltorio === "canasta_artesanal"
       ? []
       : baseFiltrados.length > 0
         ? baseFiltrados
@@ -1733,7 +1748,8 @@ export function validarSeleccionPersonalizacionFloral(
     config.mostrarColorBase &&
     config.tipoEnvoltorio !== "no_aplica" &&
     config.tipoEnvoltorio !== "tripode_pedestal_madera" &&
-    config.tipoEnvoltorio !== "base_ceramica"
+    config.tipoEnvoltorio !== "base_ceramica" &&
+    config.tipoEnvoltorio !== "canasta_artesanal"
   ) {
     tipoEnvoltorioFinal =
       config.tipoEnvoltorio === "base"
@@ -1871,6 +1887,7 @@ export function resumirConfiguracionPersonalizacionAdmin(
   if (
     config.tipoEnvoltorio === "tripode_pedestal_madera" ||
     config.tipoEnvoltorio === "base_ceramica" ||
+    config.tipoEnvoltorio === "canasta_artesanal" ||
     (config.mostrarColorBase && config.tipoEnvoltorio !== "no_aplica")
   ) {
     partes.push(obtenerEtiquetaTipoEnvoltorio(config.tipoEnvoltorio));
@@ -1911,6 +1928,7 @@ function tieneConfiguracionComposicionSinReceta(
   const tieneBaseOEnvoltorio =
     config.tipoEnvoltorio === "tripode_pedestal_madera" ||
     config.tipoEnvoltorio === "base_ceramica" ||
+    config.tipoEnvoltorio === "canasta_artesanal" ||
     config.tipoEnvoltorio === "base_cristal" ||
     config.tipoEnvoltorio === "base" ||
     config.tipoEnvoltorio === "papel_envoltorio";
@@ -1946,6 +1964,8 @@ export function formatearComposicionCompletaCliente(
     partes.push("Trípode/Pedestal de madera");
   } else if (config.tipoEnvoltorio === "base_ceramica") {
     partes.push("Base cerámica");
+  } else if (config.tipoEnvoltorio === "canasta_artesanal") {
+    partes.push("Canasta Artesanal");
   } else if (config.tipoEnvoltorio === "base_cristal") {
     const opciones = Array.isArray(config.coloresBaseDisponibles)
       ? config.coloresBaseDisponibles
@@ -2042,6 +2062,8 @@ export function obtenerCaracteristicasComposicionCliente(
     items.push("Trípode/Pedestal de madera");
   } else if (config.tipoEnvoltorio === "base_ceramica") {
     items.push("Base cerámica");
+  } else if (config.tipoEnvoltorio === "canasta_artesanal") {
+    items.push("Canasta Artesanal");
   } else if (config.tipoEnvoltorio === "base_cristal") {
     const opciones = Array.isArray(config.coloresBaseDisponibles)
       ? config.coloresBaseDisponibles
@@ -2141,6 +2163,11 @@ export function combinarCaracteristicasConBeneficios(
         textoCombinadoComp.includes("base ceramica")) &&
       esBulletSoloCeramica
     ) {
+      continue;
+    }
+    const esBulletSoloCanasta =
+      /^(incluye\s+)?canasta(\s+(artesanal|de\s+mimbre|tejida))?$/.test(normSinPunto);
+    if (textoCombinadoComp.includes("canasta artesanal") && esBulletSoloCanasta) {
       continue;
     }
     if (
