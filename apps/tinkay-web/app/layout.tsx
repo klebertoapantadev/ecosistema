@@ -5,7 +5,6 @@ import {
   ProveedorMarketingMeta,
   obtenerConfiguracionMarketingPublicaAction,
 } from "@eco/comercio";
-import { SplashAnimadoTinkay } from "../componentes/SplashAnimadoTinkay";
 import "./globals.css";
 
 // Fuentes locales dentro del repo (evita fallos de descarga de Google Fonts en Vercel)
@@ -65,16 +64,10 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-const SCRIPT_SPLASH_SIN_PARPADEO = `(function(){try{var s=(window.matchMedia&&(window.matchMedia('(display-mode: standalone)').matches||window.matchMedia('(display-mode: fullscreen)').matches))||window.navigator.standalone===true;var p=/[?&]splash=1(?:&|$)/.test(window.location.search);if((s&&window.sessionStorage.getItem('tinkay_pwa_splash_v4')!=='1')||p){window.__tinkaySplashInicioMs=Date.now();document.documentElement.classList.add('tinkay-splash-activo');window.setTimeout(function(){document.documentElement.classList.remove('tinkay-splash-activo');},4500);}}catch(e){}})();`;
-
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="es" className={`${fraunces.variable} ${inter.variable}`} suppressHydrationWarning>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: SCRIPT_SPLASH_SIN_PARPADEO }} />
-      </head>
       <body>
-        <SplashAnimadoTinkay />
         <ProveedorMarketingMeta negocio="tinkay" />
         <ProveedorAnaliticaEcommerce negocio="tinkay" />
         {children}

@@ -658,7 +658,7 @@ Reglas críticas de Ecuador y Tinkay:
 - Si es PayPhone "TRANSACCIÓN COMPLETA" para Tinkay G&F: el monto grande arriba suele incluir recargo (ej. USD 42.00) y el valor pequeño abajo indica la base (ej. 40). Entonces monto = 40, recargoPasarela = 2, montoTotal = 42.
 - Si ves DOS comprobantes pegados en la misma imagen (collage), suma ambos montos (ej. 50 + 2 = 52), pon esCollage = true y une ambos números de comprobante con " / ".
 - Si se nota que es foto tomada con otro celular a la pantalla de un cliente en el local/mostrador con DeUna!, o transferencia recibida en el local, devuelve siempre origenVentaSugerido = "LOCAL_DIRECTO".
-- Deduce tipoArregloSugerido solo si hay pista clara en el motivo (ej. "Ramo..." -> RAMO, "Condolenci..." -> CONDOLENCIAS, "Pedestal" -> PEDESTAL, "Corona" -> CORONA, "Box" -> BOX_FLORAL); si no hay pista, devuelve "POR_CLASIFICAR".`;
+- Deduce tipoArregloSugerido solo si hay pista clara en el motivo (ej. "Bouquet..." -> BOUQUET, "Ramo..." -> RAMO, "Abanico..." -> ABANICO, "Condolenci..." -> CONDOLENCIAS, "Pedestal" -> PEDESTAL, "Box" -> BOX_FLORAL); si no hay pista, devuelve "POR_CLASIFICAR".`;
 
   let jsonIa: Record<string, any> | null = null;
   let modeloUsado = "";

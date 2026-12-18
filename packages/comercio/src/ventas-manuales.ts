@@ -1,17 +1,22 @@
 export const TIPOS_ARREGLO_VENTA = [
+  { codigo: "BOUQUET", etiqueta: "Bouquet" },
   { codigo: "BOUQUET_COREANO", etiqueta: "Bouquet Coreano" },
   { codigo: "BOX_FLORAL", etiqueta: "Box Floral" },
   { codigo: "RAMO", etiqueta: "Ramo" },
   { codigo: "ARREGLO_FLORAL", etiqueta: "Arreglo Floral" },
-  { codigo: "FLORERO", etiqueta: "Arreglo en Florero" },
+  { codigo: "ABANICO", etiqueta: "Abanico" },
   { codigo: "CONDOLENCIAS", etiqueta: "Condolencias" },
   { codigo: "PEDESTAL", etiqueta: "Pedestal / Trípode" },
-  { codigo: "CORONA", etiqueta: "Corona Fúnebre" },
-  { codigo: "DETALLE_EXTRAS", etiqueta: "Detalle / Extras" },
-  { codigo: "EVENTO_DECORACION", etiqueta: "Evento / Decoración" },
-  { codigo: "POR_CLASIFICAR", etiqueta: "Por clasificar" },
   { codigo: "OTRO", etiqueta: "Otro" },
 ] as const;
+
+const ETIQUETAS_ARREGLO_LEGADO: Record<string, string> = {
+  FLORERO: "Arreglo en Florero",
+  CORONA: "Corona Fúnebre",
+  DETALLE_EXTRAS: "Detalle / Extras",
+  EVENTO_DECORACION: "Evento / Decoración",
+  POR_CLASIFICAR: "Por clasificar",
+};
 
 export type TipoArregloVenta = (typeof TIPOS_ARREGLO_VENTA)[number]["codigo"];
 
@@ -109,7 +114,7 @@ export interface ResultadoLecturaIaVenta {
   bancoOrigen: string | null;
   cuentaDestino: string | null;
   numeroComprobante: string | null;
-  tipoArregloSugerido: TipoArregloVenta;
+  tipoArregloSugerido: TipoArregloVenta | "POR_CLASIFICAR";
   descripcionSugerida: string | null;
   origenVentaSugerido: OrigenVentaManual;
   esCollage: boolean;
@@ -120,7 +125,9 @@ export interface ResultadoLecturaIaVenta {
 
 export function etiquetarTipoArregloVenta(codigo: string | null | undefined): string {
   const encontrado = TIPOS_ARREGLO_VENTA.find((t) => t.codigo === codigo);
-  return encontrado ? encontrado.etiqueta : codigo || "Por clasificar";
+  if (encontrado) return encontrado.etiqueta;
+  if (codigo && ETIQUETAS_ARREGLO_LEGADO[codigo]) return ETIQUETAS_ARREGLO_LEGADO[codigo];
+  return codigo || "Por clasificar";
 }
 
 export function etiquetarMetodoPagoVenta(codigo: string | null | undefined): string {

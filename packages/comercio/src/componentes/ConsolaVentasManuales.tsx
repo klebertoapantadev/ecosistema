@@ -203,7 +203,7 @@ export function ConsolaVentasManuales({
   const [ventaEditandoId, setVentaEditandoId] = useState<string | null>(null);
   const [fFecha, setFFecha] = useState(obtenerFechaHoyEcuadorYmdVenta());
   const [fHora, setFHora] = useState(obtenerHoraAhoraEcuadorHmVenta());
-  const [fTipoArreglo, setFTipoArreglo] = useState<string>("BOUQUET_COREANO");
+  const [fTipoArreglo, setFTipoArreglo] = useState<string>("BOUQUET");
   const [fDescripcion, setFDescripcion] = useState("");
   const [fClienteNombre, setFClienteNombre] = useState("");
   const [fMonto, setFMonto] = useState("");
@@ -453,7 +453,7 @@ export function ConsolaVentasManuales({
     setModoRegistro(modoInicial);
     setFFecha(obtenerFechaHoyEcuadorYmdVenta());
     setFHora(obtenerHoraAhoraEcuadorHmVenta());
-    setFTipoArreglo("BOUQUET_COREANO");
+    setFTipoArreglo("BOUQUET");
     setFDescripcion("");
     setFClienteNombre("");
     setFMonto("");
