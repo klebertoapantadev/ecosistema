@@ -6,6 +6,7 @@ import {
   Camera,
   ChevronRight,
   ImagePlus,
+  Loader2,
   Receipt,
   ShoppingBag,
   Sparkles,
@@ -60,6 +61,8 @@ export function SelectorDestinoCompartido({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
   const [procesando, setProcesando] = useState(false);
+  const [procesandoFotoLocal, setProcesandoFotoLocal] = useState(false);
+  const [destinoNavegando, setDestinoNavegando] = useState<"gasto" | "venta" | null>(null);
   const [errorLocal, setErrorLocal] = useState<string | null>(null);
 
   useEffect(() => {
@@ -136,6 +139,7 @@ export function SelectorDestinoCompartido({
     if (!file) return;
     setErrorLocal(null);
     setProcesando(true);
+    setProcesandoFotoLocal(true);
     try {
       const nuevaMeta = await guardarArchivoCompartidoPwa(file);
       setArchivo(file);
@@ -144,6 +148,7 @@ export function SelectorDestinoCompartido({
       setErrorLocal("No se pudo guardar la foto seleccionada.");
     } finally {
       setProcesando(false);
+      setProcesandoFotoLocal(false);
     }
   }
 
@@ -154,11 +159,13 @@ export function SelectorDestinoCompartido({
       return;
     }
     setProcesando(true);
+    setDestinoNavegando(destino.clave);
     router.push(destino.rutaDestino);
   }
 
   async function manejarDescartar() {
     setProcesando(true);
+    setDestinoNavegando(null);
     try {
       await limpiarArchivoCompartidoPwa();
     } finally {
@@ -255,8 +262,17 @@ export function SelectorDestinoCompartido({
               cursor: procesando ? "not-allowed" : "pointer",
             }}
           >
-            <Trash2 size={15} />
-            <span>Descartar</span>
+            {procesando && !destinoNavegando && !procesandoFotoLocal ? (
+              <>
+                <Loader2 size={15} className="eco-spin" />
+                <span>Descartando...</span>
+              </>
+            ) : (
+              <>
+                <Trash2 size={15} />
+                <span>Descartar</span>
+              </>
+            )}
           </button>
         </div>
 
@@ -309,12 +325,17 @@ export function SelectorDestinoCompartido({
               borderRadius: "12px",
               backgroundColor: "#FBF9F6",
               border: "1px dashed #E6DFD5",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: "8px",
               textAlign: "center",
               fontSize: "0.86rem",
               color: "#6B6259",
             }}
           >
-            Cargando vista previa...
+            <Loader2 size={22} className="eco-spin" color="#8C2D4F" />
+            <span>Cargando foto compartida...</span>
           </div>
         ) : archivo && previewUrl ? (
           <div
@@ -400,8 +421,12 @@ export function SelectorDestinoCompartido({
                   cursor: procesando ? "not-allowed" : "pointer",
                 }}
               >
-                <ImagePlus size={15} />
-                <span>Cambiar Foto</span>
+                {procesandoFotoLocal ? (
+                  <Loader2 size={15} className="eco-spin" />
+                ) : (
+                  <ImagePlus size={15} />
+                )}
+                <span>{procesandoFotoLocal ? "Cargando foto..." : "Cambiar Foto"}</span>
               </button>
             </div>
           </div>
@@ -448,8 +473,12 @@ export function SelectorDestinoCompartido({
                 marginTop: "4px",
               }}
             >
-              <Camera size={16} />
-              <span>Elegir Foto</span>
+              {procesandoFotoLocal ? (
+                <Loader2 size={16} className="eco-spin" />
+              ) : (
+                <Camera size={16} />
+              )}
+              <span>{procesandoFotoLocal ? "Cargando foto..." : "Elegir Foto"}</span>
             </button>
           </div>
         )}
@@ -559,9 +588,26 @@ export function SelectorDestinoCompartido({
                 </p>
               </div>
 
-              {!destino.proximamente && destino.habilitado && (
-                <ChevronRight size={20} color="#8C2D4F" style={{ flexShrink: 0 }} />
-              )}
+              {!destino.proximamente &&
+                destino.habilitado &&
+                (destinoNavegando === destino.clave ? (
+                  <div
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      fontSize: "0.78rem",
+                      fontWeight: 700,
+                      color: destino.colorAcento,
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Loader2 size={18} className="eco-spin" />
+                    <span>Abriendo...</span>
+                  </div>
+                ) : (
+                  <ChevronRight size={20} color="#8C2D4F" style={{ flexShrink: 0 }} />
+                ))}
             </button>
           );
         })}

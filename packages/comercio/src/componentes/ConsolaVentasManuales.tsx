@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Edit3,
   Eye,
+  Loader2,
   Plus,
   Receipt,
   Search,
@@ -220,7 +221,9 @@ export function ConsolaVentasManuales({
   const [fEsCollage, setFEsCollage] = useState(false);
 
   const [leyendoIa, setLeyendoIa] = useState(false);
+  const [procesandoFoto, setProcesandoFoto] = useState<"preparando" | "leyendo_ia" | null>(null);
   const [resumenIa, setResumenIa] = useState<string | null>(null);
+  const ocupadoImagen = leyendoIa || procesandoFoto !== null;
   const [guardando, setGuardando] = useState(false);
   const [cambiandoEstadoId, setCambiandoEstadoId] = useState<string | null>(null);
   const [confirmacionDuplicado, setConfirmacionDuplicado] =
@@ -506,6 +509,7 @@ export function ConsolaVentasManuales({
     const img = imagenOverride || fFotoDataUrl;
     if (!img) return;
     setLeyendoIa(true);
+    setProcesandoFoto("leyendo_ia");
     setResumenIa(null);
     try {
       const res = await analizarComprobanteVentaIaAction({
@@ -544,6 +548,7 @@ export function ConsolaVentasManuales({
       setResumenIa(avisos.join(" · "));
     } finally {
       setLeyendoIa(false);
+      setProcesandoFoto(null);
     }
   }
 
@@ -551,12 +556,15 @@ export function ConsolaVentasManuales({
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    setModoRegistro("COMPROBANTE");
+    setProcesandoFoto("preparando");
+    setResumenIa(null);
     try {
-      setModoRegistro("COMPROBANTE");
       const dataUrl = await comprimirImagenVentaDataUrl(file);
       setFFotoDataUrl(dataUrl);
       await ejecutarLecturaIa(dataUrl);
     } catch {
+      setProcesandoFoto(null);
       setMensajeEstado({ tipo: "error", texto: "No se pudo procesar la foto seleccionada." });
     }
   }
@@ -580,6 +588,7 @@ export function ConsolaVentasManuales({
         if (cancelado || !archivo) return;
 
         abrirModalNuevaVenta("COMPROBANTE");
+        setProcesandoFoto("preparando");
         setFOrigenRegistro("PWA_COMPARTIR");
         const notaCompartida = [meta?.titulo, meta?.texto]
           .map((v) => String(v || "").trim())
@@ -589,10 +598,14 @@ export function ConsolaVentasManuales({
           setFNotas(notaCompartida.slice(0, 300));
         }
         const dataUrl = await comprimirImagenVentaDataUrl(archivo);
-        if (cancelado) return;
+        if (cancelado) {
+          setProcesandoFoto(null);
+          return;
+        }
         setFFotoDataUrl(dataUrl);
         await ejecutarLecturaIa(dataUrl);
       } catch {
+        setProcesandoFoto(null);
         if (!cancelado) {
           setMensajeEstado({
             tipo: "error",
@@ -957,11 +970,16 @@ export function ConsolaVentasManuales({
                 color: "#FFFFFF",
                 fontSize: "0.75rem",
                 fontWeight: 700,
-                cursor: "pointer",
+                cursor: cambiandoEstadoId === r.id ? "not-allowed" : "pointer",
+                opacity: cambiandoEstadoId === r.id ? 0.75 : 1,
               }}
             >
-              <ThumbsUp size={13} />
-              <span>Validar</span>
+              {cambiandoEstadoId === r.id ? (
+                <Loader2 size={13} className="eco-spin" />
+              ) : (
+                <ThumbsUp size={13} />
+              )}
+              <span>{cambiandoEstadoId === r.id ? "Validando..." : "Validar"}</span>
             </button>
           )}
           <button
@@ -1967,15 +1985,22 @@ export function ConsolaVentasManuales({
                           color: "#FFFFFF",
                           fontSize: "0.82rem",
                           fontWeight: 700,
-                          cursor: "pointer",
+                          cursor: ocupadoImagen ? "not-allowed" : "pointer",
+                          opacity: ocupadoImagen ? 0.7 : 1,
+                          pointerEvents: ocupadoImagen ? "none" : "auto",
                         }}
                       >
-                        <Camera size={15} />
-                        <span>Tomar Foto</span>
+                        {ocupadoImagen ? (
+                          <Loader2 size={15} className="eco-spin" />
+                        ) : (
+                          <Camera size={15} />
+                        )}
+                        <span>{ocupadoImagen ? "Procesando..." : "Tomar Foto"}</span>
                         <input
                           type="file"
                           accept="image/*"
                           capture="environment"
+                          disabled={ocupadoImagen}
                           onChange={manejarSeleccionFoto}
                           style={{ display: "none" }}
                         />
@@ -1993,7 +2018,9 @@ export function ConsolaVentasManuales({
                           color: COLORES.texto,
                           fontSize: "0.82rem",
                           fontWeight: 700,
-                          cursor: "pointer",
+                          cursor: ocupadoImagen ? "not-allowed" : "pointer",
+                          opacity: ocupadoImagen ? 0.7 : 1,
+                          pointerEvents: ocupadoImagen ? "none" : "auto",
                         }}
                       >
                         <Upload size={15} />
@@ -2001,6 +2028,7 @@ export function ConsolaVentasManuales({
                         <input
                           type="file"
                           accept="image/*"
+                          disabled={ocupadoImagen}
                           onChange={manejarSeleccionFoto}
                           style={{ display: "none" }}
                         />
@@ -2009,7 +2037,7 @@ export function ConsolaVentasManuales({
                       {fFotoDataUrl && (
                         <button
                           type="button"
-                          disabled={leyendoIa}
+                          disabled={ocupadoImagen}
                           onClick={() => ejecutarLecturaIa()}
                           style={{
                             display: "inline-flex",
@@ -2022,32 +2050,87 @@ export function ConsolaVentasManuales({
                             color: COLORES.primario,
                             fontSize: "0.82rem",
                             fontWeight: 700,
-                            cursor: leyendoIa ? "not-allowed" : "pointer",
+                            cursor: ocupadoImagen ? "not-allowed" : "pointer",
+                            opacity: ocupadoImagen ? 0.7 : 1,
                           }}
                         >
-                          <Sparkles size={15} />
-                          <span>{leyendoIa ? "Leyendo..." : "Leer con IA"}</span>
+                          {ocupadoImagen ? (
+                            <Loader2 size={15} className="eco-spin" />
+                          ) : (
+                            <Sparkles size={15} />
+                          )}
+                          <span>{ocupadoImagen ? "Leyendo..." : "Leer con IA"}</span>
                         </button>
                       )}
                     </div>
 
+                    {ocupadoImagen && (
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "10px",
+                          padding: "10px 12px",
+                          borderRadius: "10px",
+                          backgroundColor: COLORES.primarioSuave,
+                          border: "1px solid #DFC4CF",
+                          color: COLORES.primario,
+                          fontSize: "0.82rem",
+                          fontWeight: 700,
+                        }}
+                      >
+                        <Loader2 size={18} className="eco-spin" style={{ flexShrink: 0 }} />
+                        <span>
+                          {procesandoFoto === "preparando"
+                            ? "Optimizando imagen del comprobante..."
+                            : "Subiendo comprobante y leyendo datos con ARIA..."}
+                        </span>
+                      </div>
+                    )}
+
                     {(fFotoDataUrl || fFotoUrlExistente) && (
                       <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={fFotoDataUrl || fFotoUrlExistente || ""}
-                          alt="Comprobante de venta"
+                        <div
                           style={{
+                            position: "relative",
                             width: "84px",
                             height: "84px",
-                            objectFit: "cover",
-                            borderRadius: "8px",
-                            border: `1px solid ${COLORES.borde}`,
+                            flexShrink: 0,
                           }}
-                        />
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={fFotoDataUrl || fFotoUrlExistente || ""}
+                            alt="Comprobante de venta"
+                            style={{
+                              width: "84px",
+                              height: "84px",
+                              objectFit: "cover",
+                              borderRadius: "8px",
+                              border: `1px solid ${COLORES.borde}`,
+                            }}
+                          />
+                          {ocupadoImagen && (
+                            <div
+                              style={{
+                                position: "absolute",
+                                inset: 0,
+                                borderRadius: "8px",
+                                backgroundColor: "rgba(25, 22, 18, 0.55)",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                              }}
+                            >
+                              <Loader2 size={24} className="eco-spin" color="#FFFFFF" />
+                            </div>
+                          )}
+                        </div>
                         <div style={{ fontSize: "0.78rem", color: COLORES.subtexto }}>
-                          {leyendoIa
-                            ? "ARIA está leyendo el comprobante..."
+                          {ocupadoImagen
+                            ? "Procesando imagen, los campos se llenarán automáticamente..."
                             : resumenIa || "Comprobante cargado listo para guardar."}
                         </div>
                       </div>
@@ -2284,6 +2367,9 @@ export function ConsolaVentasManuales({
                       disabled={guardando}
                       onClick={() => manejarGuardarVenta(true)}
                       style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
                         padding: "6px 12px",
                         borderRadius: "8px",
                         border: "none",
@@ -2291,10 +2377,12 @@ export function ConsolaVentasManuales({
                         color: "#FFFFFF",
                         fontSize: "0.78rem",
                         fontWeight: 700,
-                        cursor: "pointer",
+                        cursor: guardando ? "not-allowed" : "pointer",
+                        opacity: guardando ? 0.75 : 1,
                       }}
                     >
-                      Guardar Igual
+                      {guardando && <Loader2 size={14} className="eco-spin" />}
+                      <span>{guardando ? "Guardando..." : "Guardar Igual"}</span>
                     </button>
                     <button
                       type="button"
@@ -2334,9 +2422,12 @@ export function ConsolaVentasManuales({
                   <>
                     <button
                       type="button"
-                      onClick={() => {
+                      disabled={cambiandoEstadoId !== null}
+                      onClick={async () => {
                         const actual = ventas.find((x) => x.id === ventaEditandoId);
-                        if (actual) manejarCambiarEstado(actual, "VALIDADA");
+                        if (actual) {
+                          await manejarCambiarEstado(actual, "VALIDADA");
+                        }
                         setModalAbierto(false);
                       }}
                       style={{
@@ -2350,18 +2441,28 @@ export function ConsolaVentasManuales({
                         color: "#FFFFFF",
                         fontSize: "0.8rem",
                         fontWeight: 700,
-                        cursor: "pointer",
+                        cursor: cambiandoEstadoId !== null ? "not-allowed" : "pointer",
+                        opacity: cambiandoEstadoId !== null ? 0.75 : 1,
                       }}
                     >
-                      <CheckCircle2 size={14} />
-                      <span>Validar 👍</span>
+                      {cambiandoEstadoId === ventaEditandoId ? (
+                        <Loader2 size={14} className="eco-spin" />
+                      ) : (
+                        <CheckCircle2 size={14} />
+                      )}
+                      <span>
+                        {cambiandoEstadoId === ventaEditandoId ? "Validando..." : "Validar 👍"}
+                      </span>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => {
+                      disabled={cambiandoEstadoId !== null}
+                      onClick={async () => {
                         const actual = ventas.find((x) => x.id === ventaEditandoId);
-                        if (actual) manejarCambiarEstado(actual, "ANULADA");
+                        if (actual) {
+                          await manejarCambiarEstado(actual, "ANULADA");
+                        }
                         setModalAbierto(false);
                       }}
                       style={{
@@ -2375,10 +2476,15 @@ export function ConsolaVentasManuales({
                         color: COLORES.peligro,
                         fontSize: "0.8rem",
                         fontWeight: 700,
-                        cursor: "pointer",
+                        cursor: cambiandoEstadoId !== null ? "not-allowed" : "pointer",
+                        opacity: cambiandoEstadoId !== null ? 0.75 : 1,
                       }}
                     >
-                      <XCircle size={14} />
+                      {cambiandoEstadoId === ventaEditandoId ? (
+                        <Loader2 size={14} className="eco-spin" />
+                      ) : (
+                        <XCircle size={14} />
+                      )}
                       <span>Anular</span>
                     </button>
                   </>
@@ -2432,9 +2538,12 @@ export function ConsolaVentasManuales({
                 </button>
                 <button
                   type="button"
-                  disabled={guardando}
+                  disabled={guardando || ocupadoImagen}
                   onClick={() => manejarGuardarVenta(false)}
                   style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
                     padding: "9px 16px",
                     borderRadius: "9px",
                     border: "none",
@@ -2442,10 +2551,18 @@ export function ConsolaVentasManuales({
                     color: "#FFFFFF",
                     fontSize: "0.86rem",
                     fontWeight: 700,
-                    cursor: guardando ? "not-allowed" : "pointer",
+                    cursor: guardando || ocupadoImagen ? "not-allowed" : "pointer",
+                    opacity: guardando || ocupadoImagen ? 0.7 : 1,
                   }}
                 >
-                  {guardando ? "Guardando..." : "Guardar Venta"}
+                  {guardando && <Loader2 size={15} className="eco-spin" />}
+                  <span>
+                    {guardando
+                      ? "Guardando..."
+                      : ocupadoImagen
+                        ? "Procesando foto..."
+                        : "Guardar Venta"}
+                  </span>
                 </button>
               </div>
             </div>
@@ -2518,6 +2635,9 @@ export function ConsolaVentasManuales({
                 }
                 onClick={manejarConfirmarEliminar}
                 style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
                   padding: "8px 14px",
                   borderRadius: "8px",
                   border: "none",
@@ -2534,7 +2654,8 @@ export function ConsolaVentasManuales({
                       : 1,
                 }}
               >
-                {eliminando ? "Eliminando..." : "Confirmar"}
+                {eliminando && <Loader2 size={14} className="eco-spin" />}
+                <span>{eliminando ? "Eliminando..." : "Confirmar"}</span>
               </button>
             </div>
           </div>

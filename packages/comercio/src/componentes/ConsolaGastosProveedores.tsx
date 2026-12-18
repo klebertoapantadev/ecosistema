@@ -11,6 +11,7 @@ import {
   Edit3,
   Eye,
   FileText,
+  Loader2,
   Plus,
   Receipt,
   Search,
@@ -218,7 +219,9 @@ export function ConsolaGastosProveedores({
   const [fOrigenRegistro, setFOrigenRegistro] = useState<"MANUAL" | "IA_RECIBO">("MANUAL");
   const [fCreadoEn, setFCreadoEn] = useState<string | null>(null);
   const [leyendoIa, setLeyendoIa] = useState(false);
+  const [procesandoFoto, setProcesandoFoto] = useState<"preparando" | "leyendo_ia" | null>(null);
   const [resumenIa, setResumenIa] = useState<string | null>(null);
+  const ocupadoImagen = leyendoIa || procesandoFoto !== null;
   const compartidoConsumidoRef = useRef(false);
   const [guardandoGasto, setGuardandoGasto] = useState(false);
   const [gastoPorEliminar, setGastoPorEliminar] = useState<GastoRegistro | null>(null);
@@ -899,12 +902,16 @@ export function ConsolaGastosProveedores({
 
   async function manejarSeleccionFoto(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
+    setProcesandoFoto("preparando");
+    setResumenIa(null);
     try {
       const dataUrl = await comprimirImagenDataUrl(file);
       setFFotoDataUrl(dataUrl);
       await ejecutarLecturaIa(dataUrl);
     } catch {
+      setProcesandoFoto(null);
       setMensajeEstado({ tipo: "error", texto: "No se pudo procesar la foto seleccionada." });
     }
   }
@@ -913,6 +920,7 @@ export function ConsolaGastosProveedores({
     const img = imagenOverride || fFotoDataUrl;
     if (!img) return;
     setLeyendoIa(true);
+    setProcesandoFoto("leyendo_ia");
     setResumenIa(null);
     try {
       const res = await analizarComprobanteGastoIaAction({
@@ -959,6 +967,7 @@ export function ConsolaGastosProveedores({
       }
     } finally {
       setLeyendoIa(false);
+      setProcesandoFoto(null);
     }
   }
 
@@ -981,6 +990,7 @@ export function ConsolaGastosProveedores({
         if (cancelado || !archivo) return;
 
         abrirModalNuevoGasto();
+        setProcesandoFoto("preparando");
         const notaCompartida = [meta?.titulo, meta?.texto]
           .map((v) => String(v || "").trim())
           .filter(Boolean)
@@ -989,10 +999,14 @@ export function ConsolaGastosProveedores({
           setFNotas(notaCompartida.slice(0, 300));
         }
         const dataUrl = await comprimirImagenDataUrl(archivo);
-        if (cancelado) return;
+        if (cancelado) {
+          setProcesandoFoto(null);
+          return;
+        }
         setFFotoDataUrl(dataUrl);
         await ejecutarLecturaIa(dataUrl);
       } catch {
+        setProcesandoFoto(null);
         if (!cancelado) {
           setMensajeEstado({
             tipo: "error",
@@ -2394,17 +2408,27 @@ export function ConsolaGastosProveedores({
                         color: "#FFFFFF",
                         fontSize: "0.82rem",
                         fontWeight: 600,
-                        cursor: "pointer",
+                        cursor: ocupadoImagen ? "not-allowed" : "pointer",
+                        opacity: ocupadoImagen ? 0.7 : 1,
+                        pointerEvents: ocupadoImagen ? "none" : "auto",
                       }}
                     >
-                      <Upload size={15} />
-                      {leyendoIa ? "Leyendo IA..." : "Subir / Tomar Foto"}
+                      {ocupadoImagen ? (
+                        <Loader2 size={15} className="eco-spin" />
+                      ) : (
+                        <Upload size={15} />
+                      )}
+                      {procesandoFoto === "preparando"
+                        ? "Optimizando..."
+                        : ocupadoImagen
+                        ? "Leyendo IA..."
+                        : "Subir / Tomar Foto"}
                       <input
                         type="file"
                         accept="image/*"
                         capture="environment"
                         onChange={manejarSeleccionFoto}
-                        disabled={leyendoIa}
+                        disabled={ocupadoImagen}
                         style={{ display: "none" }}
                       />
                     </label>
@@ -2412,7 +2436,7 @@ export function ConsolaGastosProveedores({
                       <button
                         type="button"
                         onClick={() => ejecutarLecturaIa()}
-                        disabled={leyendoIa}
+                        disabled={ocupadoImagen}
                         style={{
                           display: "inline-flex",
                           alignItems: "center",
@@ -2424,14 +2448,47 @@ export function ConsolaGastosProveedores({
                           color: COLORES.primario,
                           fontSize: "0.82rem",
                           fontWeight: 600,
-                          cursor: "pointer",
+                          cursor: ocupadoImagen ? "not-allowed" : "pointer",
+                          opacity: ocupadoImagen ? 0.7 : 1,
                         }}
                       >
-                        <Sparkles size={14} /> Leer con IA
+                        {ocupadoImagen ? (
+                          <Loader2 size={14} className="eco-spin" />
+                        ) : (
+                          <Sparkles size={14} />
+                        )}{" "}
+                        {ocupadoImagen ? "Leyendo..." : "Leer con IA"}
                       </button>
                     )}
                   </div>
                 </div>
+
+                {ocupadoImagen && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    style={{
+                      marginTop: "10px",
+                      padding: "10px 12px",
+                      borderRadius: "10px",
+                      backgroundColor: "#FFFFFF",
+                      border: `1px solid ${COLORES.primario}`,
+                      color: COLORES.primario,
+                      fontSize: "0.82rem",
+                      fontWeight: 700,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "10px",
+                    }}
+                  >
+                    <Loader2 size={18} className="eco-spin" style={{ flexShrink: 0 }} />
+                    <span>
+                      {procesandoFoto === "preparando"
+                        ? "Optimizando imagen del comprobante..."
+                        : "Subiendo comprobante y leyendo datos con ARIA..."}
+                    </span>
+                  </div>
+                )}
 
                 {resumenIa && (
                   <div
@@ -2456,16 +2513,40 @@ export function ConsolaGastosProveedores({
 
             {(fFotoDataUrl || fFotoUrlExistente) && (
               <div style={{ marginBottom: "14px", textAlign: "center" }}>
-                <img
-                  src={fFotoDataUrl || fFotoUrlExistente || ""}
-                  alt="Comprobante del gasto"
-                  style={{
-                    maxHeight: "220px",
-                    maxWidth: "100%",
-                    borderRadius: "10px",
-                    border: `1px solid ${COLORES.borde}`,
-                  }}
-                />
+                <div style={{ position: "relative", display: "inline-block" }}>
+                  <img
+                    src={fFotoDataUrl || fFotoUrlExistente || ""}
+                    alt="Comprobante del gasto"
+                    style={{
+                      maxHeight: "220px",
+                      maxWidth: "100%",
+                      borderRadius: "10px",
+                      border: `1px solid ${COLORES.borde}`,
+                      display: "block",
+                    }}
+                  />
+                  {ocupadoImagen && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        inset: 0,
+                        borderRadius: "10px",
+                        backgroundColor: "rgba(25, 22, 18, 0.52)",
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "6px",
+                        color: "#FFFFFF",
+                        fontSize: "0.78rem",
+                        fontWeight: 700,
+                      }}
+                    >
+                      <Loader2 size={28} className="eco-spin" />
+                      <span>Leyendo comprobante...</span>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
@@ -2889,22 +2970,31 @@ export function ConsolaGastosProveedores({
                     </button>
                     <button
                       type="submit"
-                      disabled={guardandoGasto}
+                      disabled={guardandoGasto || ocupadoImagen}
                       style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
                         padding: "9px 18px",
                         borderRadius: "8px",
                         border: "none",
                         backgroundColor: duplicadoDetectado ? COLORES.alerta : COLORES.primario,
                         color: "#FFFFFF",
                         fontWeight: 600,
-                        cursor: "pointer",
+                        cursor: guardandoGasto || ocupadoImagen ? "not-allowed" : "pointer",
+                        opacity: guardandoGasto || ocupadoImagen ? 0.7 : 1,
                       }}
                     >
-                      {guardandoGasto
-                        ? "Guardando..."
-                        : duplicadoDetectado
-                        ? "Guardar de todas formas"
-                        : "Guardar Gasto"}
+                      {guardandoGasto && <Loader2 size={15} className="eco-spin" />}
+                      <span>
+                        {guardandoGasto
+                          ? "Guardando..."
+                          : ocupadoImagen
+                          ? "Procesando foto..."
+                          : duplicadoDetectado
+                          ? "Guardar de todas formas"
+                          : "Guardar Gasto"}
+                      </span>
                     </button>
                   </>
                 )}
@@ -2990,16 +3080,21 @@ export function ConsolaGastosProveedores({
                 disabled={guardandoGasto}
                 onClick={() => ejecutarGuardadoGasto(true)}
                 style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
                   padding: "8px 14px",
                   borderRadius: "8px",
                   border: "none",
                   backgroundColor: COLORES.alerta,
                   color: "#FFFFFF",
                   fontWeight: 600,
-                  cursor: "pointer",
+                  cursor: guardandoGasto ? "not-allowed" : "pointer",
+                  opacity: guardandoGasto ? 0.75 : 1,
                 }}
               >
-                {guardandoGasto ? "Guardando..." : "Sí, crear duplicado"}
+                {guardandoGasto && <Loader2 size={14} className="eco-spin" />}
+                <span>{guardandoGasto ? "Guardando..." : "Sí, crear duplicado"}</span>
               </button>
             </div>
           </div>
@@ -3065,16 +3160,21 @@ export function ConsolaGastosProveedores({
                 disabled={eliminandoGasto}
                 onClick={manejarConfirmarEliminarGasto}
                 style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
                   padding: "8px 16px",
                   borderRadius: "8px",
                   border: "none",
                   backgroundColor: COLORES.peligro,
                   color: "#FFFFFF",
                   fontWeight: 600,
-                  cursor: "pointer",
+                  cursor: eliminandoGasto ? "not-allowed" : "pointer",
+                  opacity: eliminandoGasto ? 0.75 : 1,
                 }}
               >
-                {eliminandoGasto ? "Eliminando..." : "Confirmar Eliminar"}
+                {eliminandoGasto && <Loader2 size={14} className="eco-spin" />}
+                <span>{eliminandoGasto ? "Eliminando..." : "Confirmar Eliminar"}</span>
               </button>
             </div>
           </div>
@@ -3256,16 +3356,21 @@ export function ConsolaGastosProveedores({
                   type="submit"
                   disabled={guardandoProv}
                   style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
                     padding: "9px 18px",
                     borderRadius: "8px",
                     border: "none",
                     backgroundColor: COLORES.primario,
                     color: "#FFFFFF",
                     fontWeight: 600,
-                    cursor: "pointer",
+                    cursor: guardandoProv ? "not-allowed" : "pointer",
+                    opacity: guardandoProv ? 0.75 : 1,
                   }}
                 >
-                  {guardandoProv ? "Guardando..." : "Guardar Proveedor"}
+                  {guardandoProv && <Loader2 size={15} className="eco-spin" />}
+                  <span>{guardandoProv ? "Guardando..." : "Guardar Proveedor"}</span>
                 </button>
               </div>
             </form>
@@ -3349,17 +3454,22 @@ export function ConsolaGastosProveedores({
                 type="submit"
                 disabled={guardandoCat}
                 style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
                   padding: "9px 14px",
                   borderRadius: "8px",
                   border: "none",
                   backgroundColor: COLORES.primario,
                   color: "#FFFFFF",
                   fontWeight: 600,
-                  cursor: "pointer",
+                  cursor: guardandoCat ? "not-allowed" : "pointer",
+                  opacity: guardandoCat ? 0.75 : 1,
                   whiteSpace: "nowrap",
                 }}
               >
-                + Agregar
+                {guardandoCat && <Loader2 size={14} className="eco-spin" />}
+                <span>{guardandoCat ? "Agregando..." : "+ Agregar"}</span>
               </button>
             </form>
 
@@ -3416,6 +3526,9 @@ export function ConsolaGastosProveedores({
                             }
                           }}
                           style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "4px",
                             padding: "5px 10px",
                             borderRadius: "7px",
                             border: "none",
@@ -3423,10 +3536,12 @@ export function ConsolaGastosProveedores({
                             color: "#FFFFFF",
                             fontSize: "0.76rem",
                             fontWeight: 600,
-                            cursor: "pointer",
+                            cursor: guardandoCat ? "not-allowed" : "pointer",
+                            opacity: guardandoCat ? 0.75 : 1,
                           }}
                         >
-                          Guardar
+                          {guardandoCat && <Loader2 size={12} className="eco-spin" />}
+                          <span>Guardar</span>
                         </button>
                         <button
                           type="button"
@@ -3483,6 +3598,9 @@ export function ConsolaGastosProveedores({
                             }
                           }}
                           style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "4px",
                             padding: "5px 10px",
                             borderRadius: "7px",
                             border: `1px solid ${COLORES.borde}`,
@@ -3490,10 +3608,12 @@ export function ConsolaGastosProveedores({
                             color: COLORES.texto,
                             fontSize: "0.76rem",
                             fontWeight: 600,
-                            cursor: "pointer",
+                            cursor: guardandoCat ? "not-allowed" : "pointer",
+                            opacity: guardandoCat ? 0.75 : 1,
                           }}
                         >
-                          {c.activo ? "Desactivar" : "Activar"}
+                          {guardandoCat && <Loader2 size={12} className="eco-spin" />}
+                          <span>{c.activo ? "Desactivar" : "Activar"}</span>
                         </button>
                       </>
                     )}
