@@ -7,6 +7,7 @@ import {
   OPCIONES_COLOR_PAPEL,
   calcularDescuentoColorOferta,
   combinarCaracteristicasConBeneficios,
+  construirItemsIncluidosClasificadosCatalogo,
   crearConfiguracionPersonalizacionFloralPorDefecto,
   describirConfiguracionPersonalizacionCliente,
   evaluarVigenciaInventarioRosas,
@@ -953,5 +954,54 @@ describe("personalizacionFloral", () => {
     });
     expect(obtenerCaracteristicasComposicionCliente(cfgNoFloralSinReceta)).toEqual([]);
     expect(formatearComposicionCompletaCliente(cfgNoFloralSinReceta)).toBe("");
+  });
+
+  it("clasifica ítems de ¿Qué incluye? diferenciando Heredado del producto principal, Configuración del producto y Manual", () => {
+    // Caso 1: Variante heredando receta del producto principal + anexando beneficios manuales
+    const itemsAnexar = construirItemsIncluidosClasificadosCatalogo({
+      caracteristicasComposicion: [
+        "Aprox. 25 rosas",
+        "Follaje natural de temporada",
+        "Tarjeta dedicatoria impresa",
+      ],
+      composicionHeredadaDePrincipal: true,
+      beneficiosMaster: ["No requiere florero.", "Follaje natural"], // "Follaje natural" se deduplica
+      beneficiosVarianteCustom: ["Incluye lazo satinado artesanal"],
+      beneficiosModoVariante: "anexar",
+      tieneVarianteActiva: true,
+      detalleVariante: "Entrega en 1 a 2 horas",
+    });
+
+    expect(itemsAnexar.map((i) => ({ texto: i.texto, origen: i.origen, heredado: i.heredadoDePrincipal }))).toEqual([
+      { texto: "Aprox. 25 rosas", origen: "CONFIGURACION", heredado: true },
+      { texto: "Follaje natural de temporada", origen: "CONFIGURACION", heredado: true },
+      { texto: "Tarjeta dedicatoria impresa", origen: "CONFIGURACION", heredado: true },
+      { texto: "No requiere florero.", origen: "HEREDADO", heredado: true },
+      { texto: "Incluye lazo satinado artesanal", origen: "MANUAL", heredado: false },
+      { texto: "Entrega en 1 a 2 horas", origen: "MANUAL", heredado: false },
+    ]);
+
+    // Caso 2: Variante con configuración propia ("personalizado") y reemplazo manual de beneficios
+    const itemsPropios = construirItemsIncluidosClasificadosCatalogo({
+      caracteristicasComposicion: ["Aprox. 60 rosas (puedes combinar hasta 2 colores de rosas)"],
+      composicionHeredadaDePrincipal: false,
+      beneficiosMaster: ["Texto viejo del principal"],
+      beneficiosVarianteCustom: ["Diseño monumental en base de mimbre"],
+      beneficiosModoVariante: "reemplazar",
+      tieneVarianteActiva: true,
+    });
+
+    expect(itemsPropios.map((i) => ({ texto: i.texto, origen: i.origen, heredado: i.heredadoDePrincipal }))).toEqual([
+      {
+        texto: "Aprox. 60 rosas (puedes combinar hasta 2 colores de rosas)",
+        origen: "CONFIGURACION",
+        heredado: false,
+      },
+      {
+        texto: "Diseño monumental en base de mimbre",
+        origen: "MANUAL",
+        heredado: false,
+      },
+    ]);
   });
 });

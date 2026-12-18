@@ -2121,3 +2121,164 @@ export function combinarCaracteristicasConBeneficios(
 
   return resultado;
 }
+
+export type OrigenItemIncluidoCatalogo = "HEREDADO" | "CONFIGURACION" | "MANUAL";
+
+export interface ItemIncluidoClasificadoCatalogo {
+  texto: string;
+  origen: OrigenItemIncluidoCatalogo;
+  heredadoDePrincipal: boolean;
+  esManual: boolean;
+  tooltip: string;
+}
+
+/**
+ * Construye la lista final de ítems "¿Qué incluye?" con trazabilidad explícita de su origen
+ * para la pantalla de Configuración de Productos:
+ * - `CONFIGURACION`: generado automáticamente por receta/personalización floral (indicando si además se hereda del producto principal).
+ * - `HEREDADO`: beneficio de texto heredado desde el producto principal hacia la variante activa.
+ * - `MANUAL`: texto editado manualmente en la variante (o en el producto principal si no tiene variantes).
+ */
+export function construirItemsIncluidosClasificadosCatalogo(params: {
+  caracteristicasComposicion: string[];
+  composicionHeredadaDePrincipal: boolean;
+  beneficiosMaster: string[];
+  beneficiosVarianteCustom: string[];
+  beneficiosModoVariante?: string | null;
+  tieneVarianteActiva: boolean;
+  detalleVariante?: string | null;
+}): ItemIncluidoClasificadoCatalogo[] {
+  const normalizarLista = (arr: string[]): string[] =>
+    (Array.isArray(arr) ? arr : [])
+      .map((s) => String(s || "").trim())
+      .filter((s) => s.length > 0);
+
+  const compLista = normalizarLista(params.caracteristicasComposicion);
+  const masterBen = normalizarLista(params.beneficiosMaster);
+  const customBen = normalizarLista(params.beneficiosVarianteCustom);
+  const detalleVar = String(params.detalleVariante || "").trim();
+
+  // Resolver exactamente qué beneficios de texto aplican y su origen
+  const entradasTexto: Array<{ texto: string; origen: "HEREDADO" | "MANUAL"; heredado: boolean; tooltip: string }> = [];
+
+  if (!params.tieneVarianteActiva) {
+    for (const b of masterBen) {
+      entradasTexto.push({
+        texto: b,
+        origen: "MANUAL",
+        heredado: false,
+        tooltip: "Editado manualmente en los beneficios del producto",
+      });
+    }
+  } else {
+    const modoExplicito = String(params.beneficiosModoVariante || "").trim().toLowerCase();
+    const modo = modoExplicito || "heredar";
+
+    if (modo === "reemplazar" && customBen.length > 0) {
+      for (const b of customBen) {
+        entradasTexto.push({
+          texto: b,
+          origen: "MANUAL",
+          heredado: false,
+          tooltip: "Editado manualmente en esta variante (reemplaza al producto principal)",
+        });
+      }
+    } else if (modo === "anexar" && customBen.length > 0) {
+      for (const b of masterBen) {
+        entradasTexto.push({
+          texto: b,
+          origen: "HEREDADO",
+          heredado: true,
+          tooltip: "Heredado del producto principal",
+        });
+      }
+      for (const b of customBen) {
+        entradasTexto.push({
+          texto: b,
+          origen: "MANUAL",
+          heredado: false,
+          tooltip: "Editado manualmente en esta variante (anexado)",
+        });
+      }
+    } else if (customBen.length > 0 && (masterBen.length === 0 || !modoExplicito)) {
+      for (const b of masterBen) {
+        entradasTexto.push({
+          texto: b,
+          origen: "HEREDADO",
+          heredado: true,
+          tooltip: "Heredado del producto principal",
+        });
+      }
+      for (const b of customBen) {
+        entradasTexto.push({
+          texto: b,
+          origen: "MANUAL",
+          heredado: false,
+          tooltip: "Editado manualmente en esta variante",
+        });
+      }
+    } else {
+      for (const b of masterBen) {
+        entradasTexto.push({
+          texto: b,
+          origen: "HEREDADO",
+          heredado: true,
+          tooltip: "Heredado del producto principal",
+        });
+      }
+    }
+  }
+
+  if (detalleVar) {
+    entradasTexto.push({
+      texto: detalleVar,
+      origen: "MANUAL",
+      heredado: false,
+      tooltip: "Editado manualmente en el detalle de la variante",
+    });
+  }
+
+  // Usar exactamente el mismo filtro deduplicador semántico que `combinarCaracteristicasConBeneficios`
+  const textosAprobados = new Set(
+    combinarCaracteristicasConBeneficios(
+      compLista,
+      entradasTexto.map((e) => e.texto)
+    ).map((t) => t.toLowerCase().replace(/[.]+$/g, "").trim())
+  );
+
+  const resultado: ItemIncluidoClasificadoCatalogo[] = [];
+  const yaIncluidos = new Set<string>();
+
+  const agregar = (item: ItemIncluidoClasificadoCatalogo) => {
+    const clave = item.texto.toLowerCase().replace(/[.]+$/g, "").trim();
+    if (!clave || yaIncluidos.has(clave) || !textosAprobados.has(clave)) return;
+    yaIncluidos.add(clave);
+    resultado.push(item);
+  };
+
+  for (const txt of compLista) {
+    agregar({
+      texto: txt,
+      origen: "CONFIGURACION",
+      heredadoDePrincipal: params.composicionHeredadaDePrincipal,
+      esManual: false,
+      tooltip: params.composicionHeredadaDePrincipal
+        ? "Generado por la configuración del producto principal (heredado por esta variante)"
+        : params.tieneVarianteActiva
+          ? "Generado automáticamente por la configuración propia de esta variante"
+          : "Generado automáticamente por la configuración del producto",
+    });
+  }
+
+  for (const ent of entradasTexto) {
+    agregar({
+      texto: ent.texto,
+      origen: ent.origen,
+      heredadoDePrincipal: ent.heredado,
+      esManual: true,
+      tooltip: ent.tooltip,
+    });
+  }
+
+  return resultado;
+}

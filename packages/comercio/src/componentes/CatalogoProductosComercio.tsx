@@ -103,7 +103,7 @@ import {
   resolverComposicionRecetaEfectiva,
 } from "../utils/recetaProducto";
 import {
-  combinarCaracteristicasConBeneficios,
+  construirItemsIncluidosClasificadosCatalogo,
   formatearComposicionCompletaCliente,
   inferirTipoEnvoltorioPorColeccion,
   obtenerCaracteristicasComposicionCliente,
@@ -245,6 +245,33 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
   const [varianteSeleccionadaPorProducto, setVarianteSeleccionadaPorProducto] = useState<
     Record<string, string>
   >({});
+
+  // Número de tarjetas por fila en la pantalla de Configuración (1, 2, 3 o 4; persistido por negocio)
+  const [columnasPorFilaAdmin, setColumnasPorFilaAdmin] = useState<1 | 2 | 3 | 4>(4);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const guardado = window.localStorage.getItem(`eco_catalogo_admin_cols_${negocio}`);
+      const num = Number(guardado);
+      if (num === 1 || num === 2 || num === 3 || num === 4) {
+        setColumnasPorFilaAdmin(num);
+      }
+    } catch {
+      // Ignorar si localStorage no está disponible
+    }
+  }, [negocio]);
+
+  const cambiarColumnasPorFilaAdmin = (cols: 1 | 2 | 3 | 4) => {
+    setColumnasPorFilaAdmin(cols);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(`eco_catalogo_admin_cols_${negocio}`, String(cols));
+      } catch {
+        // Ignorar errores de almacenamiento
+      }
+    }
+  };
 
   // Índice de foto activa en el carrusel de cada producto
   const [fotoCarouselIndexPorProducto, setFotoCarouselIndexPorProducto] = useState<
@@ -1866,6 +1893,70 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                     </span>
                   </button>
                 )}
+
+                {!esModoMovil && (
+                  <div
+                    role="group"
+                    aria-label="Tarjetas por fila"
+                    title="Cantidad de tarjetas de productos por fila"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "3px",
+                      padding: "3px 6px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      background: "var(--cf-f8f7f4, #F8F7F4)",
+                      flexShrink: 0,
+                      marginLeft: "auto",
+                      scrollSnapAlign: "start",
+                    }}
+                  >
+                    <LayoutGrid size={13} color="#57524C" style={{ marginRight: "2px", flexShrink: 0 }} />
+                    <span
+                      style={{
+                        fontSize: "0.72rem",
+                        fontWeight: 700,
+                        color: "var(--ct-57524c, #57524C)",
+                        marginRight: "3px",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      Por fila:
+                    </span>
+                    {([1, 2, 3, 4] as const).map((nCols) => {
+                      const activaCol = columnasPorFilaAdmin === nCols;
+                      return (
+                        <button
+                          key={nCols}
+                          type="button"
+                          onClick={() => cambiarColumnasPorFilaAdmin(nCols)}
+                          aria-pressed={activaCol}
+                          aria-label={`Mostrar ${nCols} ${nCols === 1 ? "tarjeta" : "tarjetas"} por fila`}
+                          title={`Mostrar ${nCols} ${nCols === 1 ? "tarjeta" : "tarjetas"} por fila`}
+                          style={{
+                            minWidth: "24px",
+                            height: "24px",
+                            padding: "0 6px",
+                            borderRadius: "6px",
+                            border: activaCol
+                              ? "1px solid #1F1C19"
+                              : "1px solid var(--cb-e2ddd4, #E2DDD4)",
+                            background: activaCol ? "#1F1C19" : "var(--cf-ffffff, #FFFFFF)",
+                            color: activaCol ? "#FFFFFF" : "var(--ct-57524c, #57524C)",
+                            fontSize: "0.74rem",
+                            fontWeight: 800,
+                            cursor: "pointer",
+                            lineHeight: 1,
+                            transition: "all 0.15s ease",
+                          }}
+                        >
+                          {nCols}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
@@ -2326,7 +2417,9 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
             display: "grid",
             gridTemplateColumns:
               modoVista === "admin"
-                ? "repeat(auto-fill, minmax(min(var(--catalogo-admin-min, 340px), 100%), 1fr))"
+                ? esModoMovil
+                  ? "minmax(0, 1fr)"
+                  : `repeat(${columnasPorFilaAdmin}, minmax(0, 1fr))`
                 : "repeat(auto-fill, minmax(min(285px, 100%), 1fr))",
             gap: "20px",
           }}
@@ -2439,33 +2532,21 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
             };
 
             // Beneficios / ¿Qué incluye? activos para la variante seleccionada o master
-            const beneficiosBaseLista: string[] = (() => {
-              const masterBen: string[] = Array.isArray(p.pro_detalle_producto?.beneficios)
-                ? p.pro_detalle_producto.beneficios
-                    .map((b: unknown) => (typeof b === "string" ? b.trim() : ""))
-                    .filter((b: string) => b.length > 0)
-                : [];
-
-              if (!currentVar) return masterBen;
-
-              const vdet = currentVar.var_detalle_variante || {};
-              const modoExplicito = vdet.beneficios_modo;
-              const modo = modoExplicito || "heredar";
-              const customBen = normalizarBeneficiosCustom(vdet.beneficios_custom);
-
-              if (modo === "reemplazar" && customBen.length > 0) {
-                return customBen;
-              }
-              if (modo === "anexar" && customBen.length > 0) {
-                return Array.from(new Set([...masterBen, ...customBen]));
-              }
-              if (customBen.length > 0 && (masterBen.length === 0 || !modoExplicito)) {
-                return Array.from(new Set([...masterBen, ...customBen]));
-              }
-              return masterBen;
-            })();
+            const masterBenLista: string[] = Array.isArray(p.pro_detalle_producto?.beneficios)
+              ? p.pro_detalle_producto.beneficios
+                  .map((b: unknown) => (typeof b === "string" ? b.trim() : ""))
+                  .filter((b: string) => b.length > 0)
+              : [];
 
             const currentVarDet = currentVar?.var_detalle_variante || {};
+            const customBenLista = normalizarBeneficiosCustom(currentVarDet.beneficios_custom);
+            const modoPersVarActual = String(currentVarDet.personalizacion_floral_modo || "")
+              .trim()
+              .toLowerCase();
+            const composicionHeredadaActual = Boolean(
+              currentVar && modoPersVarActual !== "personalizado"
+            );
+
             const { configEfectiva: configFloralVarActual, recetaEfectiva: recetaVarActual } =
               obtenerConfigYRecetaVariante(currentVar);
             const caracteristicasComposicionActual = permiteComposicionFloral
@@ -2474,10 +2555,18 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                   composicionReceta: recetaVarActual,
                 })
               : [];
-            const beneficiosLista = combinarCaracteristicasConBeneficios(
-              caracteristicasComposicionActual,
-              beneficiosBaseLista
-            );
+            const detalleVarActual =
+              typeof currentVarDet.detalle === "string" ? currentVarDet.detalle.trim() : "";
+            const itemsIncluidosClasificados = construirItemsIncluidosClasificadosCatalogo({
+              caracteristicasComposicion: caracteristicasComposicionActual,
+              composicionHeredadaDePrincipal: composicionHeredadaActual,
+              beneficiosMaster: masterBenLista,
+              beneficiosVarianteCustom: customBenLista,
+              beneficiosModoVariante: currentVarDet.beneficios_modo,
+              tieneVarianteActiva: Boolean(currentVar),
+              detalleVariante: detalleVarActual,
+            });
+            const beneficiosLista = itemsIncluidosClasificados.map((it) => it.texto);
             const composicionRecetaActual = obtenerComposicionTextoVariante(currentVar);
             const recetaBomLegacy =
               typeof currentVarDet.receta_bom === "string" ? currentVarDet.receta_bom.trim() : "";
@@ -2485,8 +2574,6 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
               caracteristicasComposicionActual.length === 0 && !composicionRecetaActual
                 ? recetaBomLegacy
                 : "";
-            const detalleVarActual =
-              typeof currentVarDet.detalle === "string" ? currentVarDet.detalle.trim() : "";
             const tallosActual =
               typeof currentVarDet.tallos === "number" && currentVarDet.tallos > 0
                 ? currentVarDet.tallos
@@ -4558,29 +4645,107 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                         )}
                       </div>
 
-                      <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
-                        {beneficiosLista.map((ben: string, bIdx: number) => (
+                      {modoVista === "admin" &&
+                        (itemsIncluidosClasificados.length > 0 || Boolean(recetaBomActual)) && (
                           <div
-                            key={bIdx}
                             style={{
-                              fontSize: "0.75rem",
-                              color: "var(--ct-3a3530, #3A3530)",
                               display: "flex",
-                              alignItems: "flex-start",
-                              gap: "6px",
-                              lineHeight: 1.38,
+                              flexWrap: "wrap",
+                              alignItems: "center",
+                              gap: "5px",
+                              marginBottom: "7px",
+                              paddingBottom: "6px",
+                              borderBottom: "1px dashed var(--cb-e6e2da, #E6E2DA)",
+                              fontSize: "0.62rem",
+                              fontWeight: 700,
                             }}
                           >
-                            <CheckCircle2 size={13} color="#2F4737" style={{ flexShrink: 0, marginTop: "2px" }} />
-                            <span style={{ wordBreak: "break-word" }}>{ben}</span>
+                            <span
+                              title="Ítems heredados desde el producto principal hacia la variante activa"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                                padding: "1px 6px",
+                                borderRadius: "999px",
+                                background: "#EFF6FF",
+                                border: "1px solid #BFDBFE",
+                                color: "#1D4ED8",
+                              }}
+                            >
+                              <span
+                                style={{
+                                  width: "5px",
+                                  height: "5px",
+                                  borderRadius: "50%",
+                                  background: "#2563EB",
+                                }}
+                              />
+                              Heredado
+                            </span>
+                            <span
+                              title="Ítems generados automáticamente por la configuración/receta del producto"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                                padding: "1px 6px",
+                                borderRadius: "999px",
+                                background: "#ECFDF5",
+                                border: "1px solid #A7F3D0",
+                                color: "#047857",
+                              }}
+                            >
+                              <span
+                                style={{
+                                  width: "5px",
+                                  height: "5px",
+                                  borderRadius: "50%",
+                                  background: "#059669",
+                                }}
+                              />
+                              Config.
+                            </span>
+                            <span
+                              title="Ítems editados de forma manual en beneficios o detalle"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                                padding: "1px 6px",
+                                borderRadius: "999px",
+                                background: "#FFFBEB",
+                                border: "1px solid #FDE68A",
+                                color: "#B45309",
+                              }}
+                            >
+                              <span
+                                style={{
+                                  width: "5px",
+                                  height: "5px",
+                                  borderRadius: "50%",
+                                  background: "#D97706",
+                                }}
+                              />
+                              Manual
+                            </span>
                           </div>
-                        ))}
+                        )}
 
-                        {detalleVarActual &&
-                          !beneficiosLista.some(
-                            (b) => b.toLowerCase() === detalleVarActual.toLowerCase()
-                          ) && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+                        {itemsIncluidosClasificados.map((itemInc, bIdx) => {
+                          const colorIcono =
+                            modoVista !== "admin"
+                              ? "#2F4737"
+                              : itemInc.origen === "CONFIGURACION"
+                                ? "#059669"
+                                : itemInc.origen === "HEREDADO"
+                                  ? "#2563EB"
+                                  : "#D97706";
+                          return (
                             <div
+                              key={bIdx}
+                              title={modoVista === "admin" ? itemInc.tooltip : undefined}
                               style={{
                                 fontSize: "0.75rem",
                                 color: "var(--ct-3a3530, #3A3530)",
@@ -4590,13 +4755,96 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                                 lineHeight: 1.38,
                               }}
                             >
-                              <CheckCircle2 size={13} color="#2F4737" style={{ flexShrink: 0, marginTop: "2px" }} />
-                              <span style={{ wordBreak: "break-word" }}>{detalleVarActual}</span>
+                              <CheckCircle2
+                                size={13}
+                                color={colorIcono}
+                                style={{ flexShrink: 0, marginTop: "2px" }}
+                              />
+                              <div
+                                style={{
+                                  display: "flex",
+                                  flexWrap: "wrap",
+                                  alignItems: "center",
+                                  gap: "4px",
+                                  minWidth: 0,
+                                  flex: 1,
+                                }}
+                              >
+                                <span style={{ wordBreak: "break-word" }}>{itemInc.texto}</span>
+                                {modoVista === "admin" && (
+                                  <span
+                                    style={{
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: "3px",
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    {itemInc.heredadoDePrincipal && (
+                                      <span
+                                        style={{
+                                          fontSize: "0.6rem",
+                                          fontWeight: 800,
+                                          padding: "0px 5px",
+                                          borderRadius: "999px",
+                                          background: "#EFF6FF",
+                                          border: "1px solid #BFDBFE",
+                                          color: "#1D4ED8",
+                                          lineHeight: 1.45,
+                                          whiteSpace: "nowrap",
+                                        }}
+                                      >
+                                        Heredado
+                                      </span>
+                                    )}
+                                    {itemInc.origen === "CONFIGURACION" && (
+                                      <span
+                                        style={{
+                                          fontSize: "0.6rem",
+                                          fontWeight: 800,
+                                          padding: "0px 5px",
+                                          borderRadius: "999px",
+                                          background: "#ECFDF5",
+                                          border: "1px solid #A7F3D0",
+                                          color: "#047857",
+                                          lineHeight: 1.45,
+                                          whiteSpace: "nowrap",
+                                        }}
+                                      >
+                                        Config.
+                                      </span>
+                                    )}
+                                    {itemInc.origen === "MANUAL" && (
+                                      <span
+                                        style={{
+                                          fontSize: "0.6rem",
+                                          fontWeight: 800,
+                                          padding: "0px 5px",
+                                          borderRadius: "999px",
+                                          background: "#FFFBEB",
+                                          border: "1px solid #FDE68A",
+                                          color: "#B45309",
+                                          lineHeight: 1.45,
+                                          whiteSpace: "nowrap",
+                                        }}
+                                      >
+                                        Manual
+                                      </span>
+                                    )}
+                                  </span>
+                                )}
+                              </div>
                             </div>
-                          )}
+                          );
+                        })}
 
                         {recetaBomActual && (
                           <div
+                            title={
+                              modoVista === "admin"
+                                ? "Composición ingresada manualmente en la variante (receta libre)"
+                                : undefined
+                            }
                             style={{
                               fontSize: "0.74rem",
                               color: "var(--ct-2b4a36, #2B4A36)",
@@ -4612,8 +4860,26 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                             }}
                           >
                             <Flower2 size={13} color="#2F4737" style={{ flexShrink: 0, marginTop: "2px" }} />
-                            <span style={{ wordBreak: "break-word" }}>
+                            <span style={{ wordBreak: "break-word", flex: 1 }}>
                               <strong>Composición:</strong> {recetaBomActual}
+                              {modoVista === "admin" && (
+                                <span
+                                  style={{
+                                    marginLeft: "5px",
+                                    fontSize: "0.6rem",
+                                    fontWeight: 800,
+                                    padding: "0px 5px",
+                                    borderRadius: "999px",
+                                    background: "#FFFBEB",
+                                    border: "1px solid #FDE68A",
+                                    color: "#B45309",
+                                    lineHeight: 1.45,
+                                    whiteSpace: "nowrap",
+                                  }}
+                                >
+                                  Manual
+                                </span>
+                              )}
                             </span>
                           </div>
                         )}
