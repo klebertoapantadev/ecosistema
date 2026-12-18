@@ -3180,17 +3180,19 @@ export async function obtenerPedidosTiendaAction(
       const estadoMapeado =
         estPagoRaw === "NUEVO_POR_CONFIRMAR"
           ? "NUEVO_POR_CONFIRMAR"
-          : estTaller === "ENTREGADO"
-            ? "ENTREGADO"
-            : estTaller === "LISTO_ENTREGA"
-              ? "EN_RUTA"
-              : estTaller === "EN_PREPARACION" || estTaller === "ENVIADO_TALLER"
-                ? "EN_PREPARACION"
-                : estTaller === "ANULADO"
-                  ? "CANCELADO"
-                  : estPagoRaw && clavesEstadosConfig.has(estPagoRaw)
-                    ? estPagoRaw
-                    : "ORDEN_CONFIRMADA";
+          : estPagoRaw === "ENTREGADO_CONFIRMADO"
+            ? "ENTREGADO_CONFIRMADO"
+            : estTaller === "ENTREGADO"
+              ? "ENTREGADO"
+              : estTaller === "LISTO_ENTREGA"
+                ? "EN_RUTA"
+                : estTaller === "EN_PREPARACION" || estTaller === "ENVIADO_TALLER"
+                  ? "EN_PREPARACION"
+                  : estTaller === "ANULADO"
+                    ? "CANCELADO"
+                    : estPagoRaw && clavesEstadosConfig.has(estPagoRaw)
+                      ? estPagoRaw
+                      : "ORDEN_CONFIRMADA";
 
       const itemsOta = Array.isArray(o.items) && o.items.length > 0
         ? o.items
@@ -3712,7 +3714,7 @@ export async function actualizarEstadoPedidoTiendaAction(
   // 2. Verificar si es una orden directa de Taller / Manual / Exequiales o estado personalizado aún no soportado en RPC
     const visibleEnTallerNuevo = esEstadoVisibleEnTaller(nuevoEstado, estadosConfig);
     const estadoTallerEquiv =
-      nuevoEstado === "ENTREGADO"
+      nuevoEstado === "ENTREGADO" || nuevoEstado === "ENTREGADO_CONFIRMADO"
         ? "ENTREGADO"
         : nuevoEstado === "EN_RUTA"
           ? "LISTO_ENTREGA"

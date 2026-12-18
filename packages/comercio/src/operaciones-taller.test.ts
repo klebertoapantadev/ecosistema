@@ -23,9 +23,11 @@ import {
   entregaTieneFotografia,
   esEntregaConfirmadaOrden,
   esEstadoPedidoConfirmado,
+  esEstadoVisibleEnTaller,
   esFechaDentroDeMesActualEcuador,
   esNombreFallecidoPendiente,
   esPedidoDeElaboracionEnFecha,
+  esPedidoHistoricoOcultoPorDefecto,
   esResponsableEntregaPendiente,
   esSalaOficinaSinRestriccion,
   esServicioSetCondolencias,
@@ -44,6 +46,7 @@ import {
   inferirSugerenciasIaDesdeCatalogo,
   inferirUsosEntregaInmediata,
   normalizarCaracteristicasEntregaInmediata,
+  normalizarEstadosPedidosConfig,
   normalizarFranjaHorariaTienda,
   normalizarImagenesEvidenciaEntrega,
   obtenerFechaHoraLocalEcuadorInput,
@@ -995,6 +998,7 @@ describe("operaciones-taller y pdf-informe-iess", () => {
     expect(esEstadoPedidoConfirmado("EN_PREPARACION")).toBe(true);
     expect(esEstadoPedidoConfirmado("EN_RUTA")).toBe(true);
     expect(esEstadoPedidoConfirmado("ENTREGADO")).toBe(true);
+    expect(esEstadoPedidoConfirmado("ENTREGADO_CONFIRMADO")).toBe(true);
 
     // Estados sin confirmar, por pagar, proformas o cancelados
     expect(esEstadoPedidoConfirmado("NUEVO_POR_CONFIRMAR")).toBe(false);
@@ -1029,5 +1033,68 @@ describe("operaciones-taller y pdf-informe-iess", () => {
     ];
     expect(esEstadoPedidoConfirmado("LISTO_VIP", estadosCustom)).toBe(true);
     expect(esEstadoPedidoConfirmado("EN_REVISION", estadosCustom)).toBe(false);
+  });
+
+  it("inyecta ENTREGADO_CONFIRMADO oculto en taller y filtra histórico de entregados y Exequiales por defecto", () => {
+    const legacy = [
+      {
+        valor: "ENTREGADO",
+        etiqueta: "Entregado",
+        colorFondo: "#F0FDF4",
+        colorTexto: "#15803D",
+        orden: 70,
+        activo: true,
+        visibleEnTaller: true,
+      },
+      {
+        valor: "CANCELADO",
+        etiqueta: "Cancelado",
+        colorFondo: "#FEE2F2",
+        colorTexto: "#991B1B",
+        orden: 90,
+        activo: true,
+        visibleEnTaller: false,
+      },
+    ];
+    const normalizados = normalizarEstadosPedidosConfig(legacy);
+    const ec = normalizados.find((e) => e.valor === "ENTREGADO_CONFIRMADO");
+    expect(ec).toBeDefined();
+    expect(ec?.etiqueta).toBe("Entregado - Confirmado");
+    expect(ec?.visibleEnTaller).toBe(false);
+    expect(esEstadoVisibleEnTaller("ENTREGADO_CONFIRMADO", normalizados)).toBe(false);
+
+    // Ocultos por defecto en consulta de Pedidos Tienda
+    expect(
+      esPedidoHistoricoOcultoPorDefecto({
+        estado: "ENTREGADO_CONFIRMADO",
+        clasificacion: "FLORISTERIA_OCASIONES",
+      })
+    ).toBe(true);
+    expect(
+      esPedidoHistoricoOcultoPorDefecto({
+        estado: "ENTREGADO",
+        clasificacion: "EXEQUIALES",
+      })
+    ).toBe(true);
+    expect(
+      esPedidoHistoricoOcultoPorDefecto({
+        estado: "ENTREGADO",
+        tipoOrigen: "EXEQUIALES_LLAMADA",
+      })
+    ).toBe(true);
+
+    // Visibles por defecto en consulta de Pedidos Tienda
+    expect(
+      esPedidoHistoricoOcultoPorDefecto({
+        estado: "ENTREGADO",
+        clasificacion: "FLORISTERIA_OCASIONES",
+      })
+    ).toBe(false);
+    expect(
+      esPedidoHistoricoOcultoPorDefecto({
+        estado: "NUEVO_CONFIRMADO",
+        clasificacion: "EXEQUIALES",
+      })
+    ).toBe(false);
   });
 });

@@ -2252,6 +2252,7 @@ const ESTADOS_OCULTOS_TALLER_DEFECTO = new Set([
   "NUEVO_POR_CONFIRMAR",
   "ENVIADA",
   "PENDIENTE_PAGO",
+  "ENTREGADO_CONFIRMADO",
   "NO_ACEPTADA",
   "CANCELADO",
 ]);
@@ -2354,6 +2355,15 @@ export const ESTADOS_PEDIDO_DEFECTO: EstadoPedidoConfig[] = [
     visibleEnTaller: true,
   },
   {
+    valor: "ENTREGADO_CONFIRMADO",
+    etiqueta: "Entregado - Confirmado",
+    colorFondo: "#ECFDF5",
+    colorTexto: "#065F46",
+    orden: 85,
+    activo: true,
+    visibleEnTaller: false,
+  },
+  {
     valor: "NO_ACEPTADA",
     etiqueta: "No Aceptada",
     colorFondo: "#F1F5F9",
@@ -2412,6 +2422,20 @@ export function normalizarEstadosPedidosConfig(
     return ESTADOS_PEDIDO_DEFECTO;
   }
 
+  // Asegurar que configuraciones previas en cfg_negocio dispongan de ENTREGADO_CONFIRMADO
+  if (vistos.has("ENTREGADO") && !vistos.has("ENTREGADO_CONFIRMADO")) {
+    const ordenEntregado = limpios.find((e) => e.valor === "ENTREGADO")?.orden ?? 80;
+    limpios.push({
+      valor: "ENTREGADO_CONFIRMADO",
+      etiqueta: "Entregado - Confirmado",
+      colorFondo: "#ECFDF5",
+      colorTexto: "#065F46",
+      orden: ordenEntregado + 5,
+      activo: true,
+      visibleEnTaller: false,
+    });
+  }
+
   return limpios.sort((a, b) => a.orden - b.orden);
 }
 
@@ -2468,10 +2492,30 @@ const ESTADOS_PEDIDO_CONFIRMADO = new Set<string>([
   "EN_RUTA",
   "DESPACHADO",
   "ENTREGADO",
+  "ENTREGADO_CONFIRMADO",
   "ENTREGADA",
   "COMPLETADO",
   "COMPLETADA",
 ]);
+
+/**
+ * Determina si un pedido pertenece al historial de entregados oculto por defecto
+ * en la consulta de Pedidos Tienda:
+ * - Todo pedido en estado `ENTREGADO_CONFIRMADO`.
+ * - Toda entrega de Exequiales en estado `ENTREGADO` (o `ENTREGADO_CONFIRMADO`).
+ */
+export function esPedidoHistoricoOcultoPorDefecto(params: {
+  estado?: string | null;
+  clasificacion?: string | null;
+  tipoOrigen?: string | null;
+}): boolean {
+  const est = String(params.estado ?? "").trim().toUpperCase();
+  if (est === "ENTREGADO_CONFIRMADO") return true;
+  if (est !== "ENTREGADO") return false;
+  const clasif = String(params.clasificacion ?? "").trim().toUpperCase();
+  const origen = String(params.tipoOrigen ?? "").trim().toUpperCase();
+  return clasif === "EXEQUIALES" || origen === "EXEQUIALES_LLAMADA";
+}
 
 /**
  * Determina si un pedido ya se encuentra confirmado/pagado para habilitar acciones

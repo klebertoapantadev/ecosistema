@@ -435,6 +435,7 @@ export async function obtenerPanelVentasManualesAction(negocio: string): Promise
       "EN_PREPARACION",
       "EN_RUTA",
       "ENTREGADO",
+      "ENTREGADO_CONFIRMADO",
     ]);
 
     const ventasDesdePedidos: VentaManualRegistro[] = (ordenesConValorRows || [])

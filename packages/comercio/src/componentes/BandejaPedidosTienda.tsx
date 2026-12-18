@@ -59,6 +59,7 @@ import {
   construirValoresHorarioGuardar,
   esEstadoPedidoConfirmado,
   esNombreFallecidoPendiente,
+  esPedidoHistoricoOcultoPorDefecto,
   formatearHorarioEntregaOrden,
   inferirClasificacionPedido,
   obtenerDefinicionClasificacionPedido,
@@ -140,7 +141,7 @@ function convertirPedidoTiendaAOrdenTaller(p: PedidoTiendaRegistrado): OrdenTrab
           ? "MANUAL_ADMIN"
           : "VENTA_TIENDA",
     estadoTaller:
-      p.estado === "ENTREGADO"
+      p.estado === "ENTREGADO" || p.estado === "ENTREGADO_CONFIRMADO"
         ? "ENTREGADO"
         : p.estado === "EN_RUTA"
           ? "LISTO_ENTREGA"
@@ -348,6 +349,7 @@ export function BandejaPedidosTienda({
   const [procesandoEliminacion, setProcesandoEliminacion] = useState<boolean>(false);
   const [modoVista, setModoVista] = useState<"tabla" | "kanban">("kanban");
   const [filtroFecha, setFiltroFecha] = useState<FiltroFechaPedidos>("HOY");
+  const [incluirHistoricoEntregados, setIncluirHistoricoEntregados] = useState<boolean>(false);
   const [busquedaKanban, setBusquedaKanban] = useState<string>("");
   const [opcionesAbiertas, setOpcionesAbiertas] = useState<boolean>(false);
   const opcionesContenedorRef = useRef<HTMLDivElement | null>(null);
@@ -474,6 +476,7 @@ export function BandejaPedidosTienda({
   const restablecerOpciones = useCallback(() => {
     setFiltroFecha("HOY");
     setFiltroClasificacion("TODOS");
+    setIncluirHistoricoEntregados(false);
     setVerPapelera(false);
     setBusquedaKanban("");
   }, []);
@@ -716,10 +719,40 @@ export function BandejaPedidosTienda({
     [negocio, cacheKey]
   );
 
-  const baseActivaPedidos = useMemo(
-    () => (verPapelera && esAdminEstricto ? pedidosEliminados : pedidos),
-    [verPapelera, esAdminEstricto, pedidosEliminados, pedidos]
-  );
+  const cantidadHistoricosOcultos = useMemo(() => {
+    let total = 0;
+    for (const p of pedidos) {
+      if (
+        esPedidoHistoricoOcultoPorDefecto({
+          estado: p.estado,
+          clasificacion: resolverClasificacionPedidoTienda(p),
+          tipoOrigen: p.tipoOrigen,
+        })
+      ) {
+        total++;
+      }
+    }
+    return total;
+  }, [pedidos]);
+
+  const baseActivaPedidos = useMemo(() => {
+    if (verPapelera && esAdminEstricto) return pedidosEliminados;
+    if (incluirHistoricoEntregados) return pedidos;
+    const enfocadoUpper = pedidoEnfocado.trim().toUpperCase();
+    return pedidos.filter((p) => {
+      if (
+        enfocadoUpper &&
+        (p.codigoOrden.toUpperCase().includes(enfocadoUpper) || p.id === pedidoEnfocado)
+      ) {
+        return true;
+      }
+      return !esPedidoHistoricoOcultoPorDefecto({
+        estado: p.estado,
+        clasificacion: resolverClasificacionPedidoTienda(p),
+        tipoOrigen: p.tipoOrigen,
+      });
+    });
+  }, [verPapelera, esAdminEstricto, pedidosEliminados, pedidos, incluirHistoricoEntregados, pedidoEnfocado]);
 
   const conteosFecha = useMemo(() => {
     const mapa: Record<FiltroFechaPedidos, number> = {
@@ -1552,6 +1585,7 @@ export function BandejaPedidosTienda({
   const cantidadFiltrosNoDefecto =
     (filtroFecha !== "HOY" ? 1 : 0) +
     (filtroClasificacion !== "TODOS" ? 1 : 0) +
+    (incluirHistoricoEntregados ? 1 : 0) +
     (verPapelera ? 1 : 0);
 
   return (
@@ -1726,6 +1760,69 @@ export function BandejaPedidosTienda({
               {pedidosFiltrados.length}
             </span>
           </button>
+
+          {!verPapelera && (
+            <label
+              title="Incluir histórico de pedidos Entregado - Confirmado y Exequiales entregados"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "4px 10px",
+                borderRadius: "999px",
+                border: incluirHistoricoEntregados
+                  ? "1px solid #065F46"
+                  : "1px solid var(--cb-dcd7cf, #DCD7CF)",
+                background: incluirHistoricoEntregados
+                  ? "#ECFDF5"
+                  : "var(--cf-faf8f5, #FAF8F5)",
+                color: incluirHistoricoEntregados
+                  ? "#065F46"
+                  : "var(--ct-1f1c19, #1F1C19)",
+                fontSize: "0.75rem",
+                fontWeight: 600,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+                userSelect: "none",
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={incluirHistoricoEntregados}
+                onChange={(e) => setIncluirHistoricoEntregados(e.target.checked)}
+                aria-label="Incluir entregados históricos (Entregado - Confirmado y Exequiales entregados)"
+                style={{
+                  margin: 0,
+                  width: "14px",
+                  height: "14px",
+                  accentColor: "#065F46",
+                  cursor: "pointer",
+                }}
+              />
+              <span>Incluir entregados</span>
+              <span
+                style={{
+                  minWidth: "18px",
+                  height: "17px",
+                  padding: "0 5px",
+                  borderRadius: "999px",
+                  background: incluirHistoricoEntregados
+                    ? "#A7F3D0"
+                    : "var(--cf-e6e2da, #E6E2DA)",
+                  color: incluirHistoricoEntregados
+                    ? "#065F46"
+                    : "var(--ct-1f1c19, #1F1C19)",
+                  fontSize: "0.68rem",
+                  fontWeight: 800,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                {cantidadHistoricosOcultos}
+              </span>
+            </label>
+          )}
 
           {verPapelera && (
             <button
@@ -2030,6 +2127,68 @@ export function BandejaPedidosTienda({
                     ocultarSinPedidos
                   />
                 </div>
+
+                <label
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "10px",
+                    padding: "9px 11px",
+                    borderRadius: "10px",
+                    border: incluirHistoricoEntregados
+                      ? "1px solid #065F46"
+                      : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                    background: incluirHistoricoEntregados
+                      ? "#ECFDF5"
+                      : "var(--cf-faf8f5, #FAF8F5)",
+                    color: incluirHistoricoEntregados
+                      ? "#065F46"
+                      : "var(--ct-1f1c19, #1F1C19)",
+                    cursor: "pointer",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <input
+                      type="checkbox"
+                      checked={incluirHistoricoEntregados}
+                      onChange={(e) => setIncluirHistoricoEntregados(e.target.checked)}
+                      style={{
+                        margin: 0,
+                        width: "15px",
+                        height: "15px",
+                        accentColor: "#065F46",
+                        cursor: "pointer",
+                      }}
+                    />
+                    <div>
+                      <div style={{ fontSize: "0.76rem", fontWeight: 700 }}>
+                        Incluir entregados históricos
+                      </div>
+                      <div style={{ fontSize: "0.69rem", opacity: 0.8 }}>
+                        Entregado - Confirmado y Exequiales entregados
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    style={{
+                      minWidth: "22px",
+                      height: "20px",
+                      padding: "0 6px",
+                      borderRadius: "999px",
+                      background: incluirHistoricoEntregados
+                        ? "#A7F3D0"
+                        : "var(--cf-e6e2da, #E6E2DA)",
+                      fontSize: "0.7rem",
+                      fontWeight: 800,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    {cantidadHistoricosOcultos}
+                  </span>
+                </label>
               </div>
 
               {/* 2. VISUALIZACIÓN (Kanban por defecto / Tabla) */}
