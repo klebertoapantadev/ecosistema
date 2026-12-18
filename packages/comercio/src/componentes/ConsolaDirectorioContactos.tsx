@@ -20,6 +20,7 @@ import {
   Download,
   EyeOff,
   FileSpreadsheet,
+  Loader2,
   Lock,
   MessageSquare,
   RefreshCw,
@@ -134,6 +135,10 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
   const [esAdmin, setEsAdmin] = useState<boolean>(false);
   const [contactosGuardados, setContactosGuardados] = useState<ContactoDirectorioRegistro[]>([]);
   const [crmSemilla, setCrmSemilla] = useState<SemillaCrmContacto[]>([]);
+  const [totalCrmSemilla, setTotalCrmSemilla] = useState<number>(0);
+  const [errorCargaDirectorio, setErrorCargaDirectorio] = useState<string | null>(null);
+  const solicitudDirectorioRef = useRef(0);
+  const crmSemillaSolicitadaRef = useRef(false);
   const [lineasWhatsapp, setLineasWhatsapp] = useState<LineaWhatsappConfig[]>([]);
   const [mensaje, setMensaje] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
   const [contactoPendienteEliminar, setContactoPendienteEliminar] =
@@ -267,28 +272,96 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
   }, [pestana, tabCacheKey]);
 
   const cargarDirectorio = useCallback(async () => {
+    const reqId = ++solicitudDirectorioRef.current;
+    setErrorCargaDirectorio(null);
     setCargando(true);
-    const res = await listarDirectorioContactosAction(negNorm);
-    setCargando(false);
-    if (!res.ok) {
-      setMensaje({ tipo: "error", texto: res.error });
-      return;
-    }
-    setEsAdmin(res.esAdmin);
-    setContactosGuardados(res.contactos);
-    setCrmSemilla(res.crmSemilla);
-    setLineasWhatsapp(res.lineasWhatsapp);
-    try {
-      // Limitar caché local a 400 contactos para no llenar la cuota de localStorage en móvil (reservada a checkpoints de sync)
-      if (res.contactos.length <= 400) {
-        window.localStorage.setItem(cacheKey, JSON.stringify(res.contactos));
-      } else {
-        window.localStorage.removeItem(cacheKey);
+
+    const MAX_INTENTOS = 3;
+    const TIMEOUT_MS = 25_000;
+    const ESPERA_REINTENTO_MS = 1500;
+
+    for (let intento = 1; intento <= MAX_INTENTOS; intento += 1) {
+      let timerId: number | undefined;
+      try {
+        const res = await Promise.race([
+          listarDirectorioContactosAction(negNorm, { incluirSemillaCrm: false }),
+          new Promise<never>((_, reject) => {
+            timerId = window.setTimeout(
+              () => reject(new Error("Tiempo de espera agotado al cargar el directorio.")),
+              TIMEOUT_MS
+            );
+          }),
+        ]);
+        if (timerId !== undefined) window.clearTimeout(timerId);
+        if (solicitudDirectorioRef.current !== reqId) return;
+
+        if (!res.ok) {
+          setErrorCargaDirectorio(res.error);
+          setMensaje({ tipo: "error", texto: res.error });
+          setCargando(false);
+          return;
+        }
+
+        setEsAdmin(res.esAdmin);
+        setContactosGuardados(res.contactos);
+        setTotalCrmSemilla(res.totalCrmSemilla);
+        setLineasWhatsapp(res.lineasWhatsapp);
+        setErrorCargaDirectorio(null);
+        setCargando(false);
+        try {
+          // Limitar caché local a 400 contactos para no llenar la cuota de localStorage en móvil (reservada a checkpoints de sync)
+          if (res.contactos.length <= 400) {
+            window.localStorage.setItem(cacheKey, JSON.stringify(res.contactos));
+          } else {
+            window.localStorage.removeItem(cacheKey);
+          }
+        } catch {
+          // Ignorar cuota localStorage
+        }
+        return;
+      } catch {
+        if (timerId !== undefined) window.clearTimeout(timerId);
+        if (solicitudDirectorioRef.current !== reqId) return;
+        if (intento < MAX_INTENTOS) {
+          await new Promise((resolve) => window.setTimeout(resolve, ESPERA_REINTENTO_MS));
+          if (solicitudDirectorioRef.current !== reqId) return;
+          continue;
+        }
+        const textoError =
+          "No se pudo cargar el directorio de contactos. Pulsa Reintentar o Actualizar.";
+        setErrorCargaDirectorio(textoError);
+        setMensaje({ tipo: "error", texto: textoError });
+        setCargando(false);
+        return;
       }
-    } catch {
-      // Ignorar cuota localStorage
     }
   }, [cacheKey, negNorm]);
+
+  useEffect(() => {
+    if (pestana !== "importar" || crmSemilla.length > 0 || crmSemillaSolicitadaRef.current) return;
+    crmSemillaSolicitadaRef.current = true;
+    let cancelado = false;
+    void (async () => {
+      try {
+        const res = await listarDirectorioContactosAction(negNorm, {
+          incluirSemillaCrm: true,
+          soloSemillaCrm: true,
+        });
+        if (cancelado) return;
+        if (res.ok) {
+          setCrmSemilla(res.crmSemilla);
+          setTotalCrmSemilla(res.totalCrmSemilla);
+        } else {
+          crmSemillaSolicitadaRef.current = false;
+        }
+      } catch {
+        if (!cancelado) crmSemillaSolicitadaRef.current = false;
+      }
+    })();
+    return () => {
+      cancelado = true;
+    };
+  }, [pestana, negNorm, crmSemilla.length]);
 
   useEffect(() => {
     try {
@@ -539,18 +612,28 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
     let semillaActiva = crmSemilla;
     if (semillaActiva.length === 0) {
       setCargandoCrm(true);
-      const res = await listarDirectorioContactosAction(negNorm);
-      setCargandoCrm(false);
-      if (!res.ok) {
-        setEstadoCrmLocal(`Error consultando CRM: ${res.error}`);
-        setMensaje({ tipo: "error", texto: res.error });
+      try {
+        const res = await listarDirectorioContactosAction(negNorm, {
+          incluirSemillaCrm: true,
+          soloSemillaCrm: true,
+        });
+        if (!res.ok) {
+          setEstadoCrmLocal(`Error consultando CRM: ${res.error}`);
+          setMensaje({ tipo: "error", texto: res.error });
+          return;
+        }
+        setCrmSemilla(res.crmSemilla);
+        setTotalCrmSemilla(res.totalCrmSemilla);
+        semillaActiva = res.crmSemilla;
+      } catch (err) {
+        const textoErr =
+          err instanceof Error ? err.message : "No se pudo consultar los contactos del CRM.";
+        setEstadoCrmLocal(`Error consultando CRM: ${textoErr}`);
+        setMensaje({ tipo: "error", texto: textoErr });
         return;
+      } finally {
+        setCargandoCrm(false);
       }
-      setEsAdmin(res.esAdmin);
-      setContactosGuardados(res.contactos);
-      setCrmSemilla(res.crmSemilla);
-      setLineasWhatsapp(res.lineasWhatsapp);
-      semillaActiva = res.crmSemilla;
     }
 
     if (semillaActiva.length === 0) {
@@ -1128,11 +1211,12 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
                 color: "var(--ct-3a3530, #3A3530)",
                 fontSize: "0.8rem",
                 fontWeight: 600,
-                cursor: "pointer",
+                cursor: cargando ? "wait" : "pointer",
+                opacity: cargando ? 0.78 : 1,
               }}
             >
-              <RefreshCw size={14} />
-              <span className="btn-texto-responsive">Actualizar</span>
+              <RefreshCw size={14} className={cargando ? "eco-spin" : undefined} />
+              <span className="btn-texto-responsive">{cargando ? "Cargando…" : "Actualizar"}</span>
             </button>
           </div>
         </div>
@@ -1445,7 +1529,7 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
                   <span>Cruzar con CRM Actual</span>
                 </div>
                 <p style={{ margin: 0, fontSize: "0.75rem", color: "var(--ct-6e6861, #6E6861)", lineHeight: 1.45 }}>
-                  Detectados <strong>{crmSemilla.length}</strong> teléfonos en compras, usuarios web y chats. Únelos al Join/Merge para identificar clientes antiguos.
+                  Detectados <strong>{crmSemilla.length || totalCrmSemilla}</strong> teléfonos en compras, usuarios web y chats. Únelos al Join/Merge para identificar clientes antiguos.
                 </p>
                 <button
                   type="button"
@@ -1473,13 +1557,13 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
                     opacity: cargandoCrm ? 0.7 : 1,
                   }}
                 >
-                  <Sparkles size={14} />
+                  {cargandoCrm ? <Loader2 size={14} className="eco-spin" /> : <Sparkles size={14} />}
                   <span>
                     {cargandoCrm
                       ? "Consultando CRM…"
                       : fuentesCargadasResumen.some((f) => f.origen === "CRM")
-                        ? `✓ CRM Cargado (${crmSemilla.length}) · Ver ↓`
-                        : `Cargar CRM (${crmSemilla.length})`}
+                        ? `✓ CRM Cargado (${crmSemilla.length || totalCrmSemilla}) · Ver ↓`
+                        : `Cargar CRM (${crmSemilla.length || totalCrmSemilla})`}
                   </span>
                 </button>
                 {estadoCrmLocal && (
@@ -2319,13 +2403,98 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
               ))}
             </div>
             <span style={{ fontSize: "0.75rem", color: "var(--ct-7b746b, #7B746B)" }}>
-              {esAdmin
-                ? "Vista Administrador: ves clientes y listas personales de todos los teléfonos."
-                : "Vista protegida: ves clientes comerciales y únicamente tus propios contactos personales."}
+              {cargando && contactosGuardados.length === 0
+                ? "Cargando directorio y permisos…"
+                : esAdmin
+                  ? "Vista Administrador: ves clientes y listas personales de todos los teléfonos."
+                  : "Vista protegida: ves clientes comerciales y únicamente tus propios contactos personales."}
             </span>
           </div>
 
-          <DataGrid
+          {cargando && contactosGuardados.length > 0 && (
+            <div
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                alignSelf: "flex-start",
+                padding: "4px 10px",
+                borderRadius: "999px",
+                background: "var(--cf-f8f7f4, #F8F7F4)",
+                border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                color: "var(--ct-57524c, #57524C)",
+                fontSize: "0.74rem",
+                fontWeight: 600,
+              }}
+            >
+              <Loader2 size={13} className="eco-spin" />
+              <span>Actualizando…</span>
+            </div>
+          )}
+
+          {cargando && contactosGuardados.length === 0 ? (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "10px",
+                padding: "42px 18px",
+                borderRadius: "12px",
+                border: "1px dashed var(--cb-d5cfc4, #D5CFC4)",
+                background: "var(--cf-fcfbf9, #FCFBF9)",
+                color: "var(--ct-3a3530, #3A3530)",
+                fontSize: "0.86rem",
+                fontWeight: 600,
+              }}
+            >
+              <Loader2 size={20} className="eco-spin" />
+              <span>Cargando directorio de contactos…</span>
+            </div>
+          ) : !cargando && errorCargaDirectorio && contactosGuardados.length === 0 ? (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "10px",
+                padding: "36px 18px",
+                borderRadius: "12px",
+                border: "1px solid var(--cb-fecaca, #FECACA)",
+                background: "var(--cf-fef2f2, #FEF2F2)",
+                color: "var(--ct-991b1b, #991B1B)",
+                textAlign: "center",
+              }}
+            >
+              <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "0.86rem", fontWeight: 700 }}>
+                <AlertTriangle size={18} />
+                <span>{errorCargaDirectorio}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void cargarDirectorio()}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "7px 14px",
+                  borderRadius: "8px",
+                  border: "1px solid var(--cb-fecaca, #FECACA)",
+                  background: "var(--cf-ffffff, #FFFFFF)",
+                  color: "var(--ct-991b1b, #991B1B)",
+                  fontSize: "0.8rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                <RefreshCw size={14} />
+                <span>Reintentar</span>
+              </button>
+            </div>
+          ) : (
+            <DataGrid
             columnas={columnasDirectorio}
             filas={contactosDirectorioFiltrados}
             idFila={(r) => r.id}
@@ -2563,6 +2732,7 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
               </div>
             )}
           />
+          )}
         </div>
       )}
 

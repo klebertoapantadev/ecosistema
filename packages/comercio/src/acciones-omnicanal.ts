@@ -9601,7 +9601,8 @@ export async function eliminarLineaWhatsappOmnicanalAction(
 }
 
 export async function listarDirectorioContactosAction(
-  negocio: string
+  negocio: string,
+  opciones?: { incluirSemillaCrm?: boolean; soloSemillaCrm?: boolean }
 ): Promise<
   | {
       ok: true;
@@ -9609,12 +9610,15 @@ export async function listarDirectorioContactosAction(
       usuarioActualId: string | null;
       contactos: ContactoDirectorioRegistro[];
       crmSemilla: SemillaCrmContacto[];
+      totalCrmSemilla: number;
       lineasWhatsapp: LineaWhatsappConfig[];
     }
   | { ok: false; error: string }
 > {
   try {
     const neg = normalizarNegocioComercio(negocio);
+    const incluirSemillaCrm = opciones?.incluirSemillaCrm !== false;
+    const soloSemillaCrm = opciones?.soloSemillaCrm === true;
     const { crearClienteServidor } = await import("@eco/supabase/servidor");
     const supabase = await crearClienteServidor();
     const esquemaComercio = supabase.schema("comun_comercio") as any;
@@ -9636,14 +9640,85 @@ export async function listarDirectorioContactosAction(
       return { ok: false, error: String(data?.error || "No se pudo cargar el directorio de contactos.") };
     }
 
+    const crmSemillaCruda = Array.isArray(data.crmSemilla)
+      ? (data.crmSemilla as SemillaCrmContacto[])
+      : [];
+    const totalCrmSemilla = crmSemillaCruda.length;
+
+    const contactosCompactos: ContactoDirectorioRegistro[] = soloSemillaCrm
+      ? []
+      : (Array.isArray(data.contactos) ? (data.contactos as ContactoDirectorioRegistro[]) : []).map(
+          (c) => {
+            const detalleOrig = (c.detalle ?? {}) as Record<string, unknown>;
+            const detalleCompacto: Record<string, unknown> = {};
+            if (Array.isArray(detalleOrig.alias) && detalleOrig.alias.length > 0) {
+              detalleCompacto.alias = detalleOrig.alias;
+            }
+            if (typeof detalleOrig.notas === "string" && detalleOrig.notas.trim()) {
+              detalleCompacto.notas = detalleOrig.notas;
+            }
+            if (typeof detalleOrig.etiquetaGoogle === "string" && detalleOrig.etiquetaGoogle.trim()) {
+              detalleCompacto.etiquetaGoogle = detalleOrig.etiquetaGoogle;
+            }
+            if (
+              typeof detalleOrig.fotoUrl === "string" &&
+              /^https?:\/\//i.test(detalleOrig.fotoUrl)
+            ) {
+              detalleCompacto.fotoUrl = detalleOrig.fotoUrl;
+            }
+
+            const fuentesCompactas = (Array.isArray(c.fuentes) ? c.fuentes : []).map((f) => {
+              const fOut: ContactoDirectorioRegistro["fuentes"][number] = {
+                origen: f.origen,
+                nombreOriginal: f.nombreOriginal,
+                clasificacionOrigen: f.clasificacionOrigen,
+                politicaPersonal: f.politicaPersonal,
+              };
+              if (typeof f.lineaNombre === "string" && f.lineaNombre.trim()) {
+                fOut.lineaNombre = f.lineaNombre;
+              }
+              if (typeof f.propietarioNombre === "string" && f.propietarioNombre.trim()) {
+                fOut.propietarioNombre = f.propietarioNombre;
+              }
+              return fOut;
+            });
+
+            const out: ContactoDirectorioRegistro = {
+              id: c.id,
+              telefonoE164: c.telefonoE164,
+              telefonoUltimos9: c.telefonoUltimos9,
+              nombreConsolidado: c.nombreConsolidado,
+              clasificacion: c.clasificacion,
+              politicaIa: c.politicaIa,
+              visibilidad: c.visibilidad,
+              fuentes: fuentesCompactas,
+            };
+            if (typeof c.correo === "string" && c.correo.trim()) {
+              out.correo = c.correo;
+            }
+            if (typeof c.titularNombre === "string" && c.titularNombre.trim()) {
+              out.titularNombre = c.titularNombre;
+            }
+            if (Number(c.totalComprasCrm) > 0) {
+              out.totalComprasCrm = Number(c.totalComprasCrm);
+            }
+            if (Number(c.montoAcumuladoCrm) > 0) {
+              out.montoAcumuladoCrm = Number(c.montoAcumuladoCrm);
+            }
+            if (Object.keys(detalleCompacto).length > 0) {
+              out.detalle = detalleCompacto;
+            }
+            return out;
+          }
+        );
+
     return {
       ok: true,
       esAdmin: Boolean(data.esAdmin),
       usuarioActualId: data.usuarioActualId ? String(data.usuarioActualId) : null,
-      contactos: Array.isArray(data.contactos)
-        ? (data.contactos as ContactoDirectorioRegistro[])
-        : [],
-      crmSemilla: Array.isArray(data.crmSemilla) ? (data.crmSemilla as SemillaCrmContacto[]) : [],
+      contactos: contactosCompactos,
+      crmSemilla: incluirSemillaCrm ? crmSemillaCruda : [],
+      totalCrmSemilla,
       lineasWhatsapp: Array.isArray(data.lineasWhatsapp)
         ? (data.lineasWhatsapp as LineaWhatsappConfig[])
         : [],
