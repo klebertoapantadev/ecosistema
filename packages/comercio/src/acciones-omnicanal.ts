@@ -9600,6 +9600,159 @@ export async function eliminarLineaWhatsappOmnicanalAction(
   }
 }
 
+function compactarContactoDirectorio(c: ContactoDirectorioRegistro): ContactoDirectorioRegistro {
+  const detalleOrig = (c.detalle ?? {}) as Record<string, unknown>;
+  const detalleCompacto: Record<string, unknown> = {};
+  if (Array.isArray(detalleOrig.alias) && detalleOrig.alias.length > 0) {
+    detalleCompacto.alias = detalleOrig.alias;
+  }
+  if (typeof detalleOrig.notas === "string" && detalleOrig.notas.trim()) {
+    detalleCompacto.notas = detalleOrig.notas;
+  }
+  if (typeof detalleOrig.etiquetaGoogle === "string" && detalleOrig.etiquetaGoogle.trim()) {
+    detalleCompacto.etiquetaGoogle = detalleOrig.etiquetaGoogle;
+  }
+  if (typeof detalleOrig.fotoUrl === "string" && /^https?:\/\//i.test(detalleOrig.fotoUrl)) {
+    detalleCompacto.fotoUrl = detalleOrig.fotoUrl;
+  }
+
+  const fuentesCompactas = (Array.isArray(c.fuentes) ? c.fuentes : []).map((f) => {
+    const fOut: ContactoDirectorioRegistro["fuentes"][number] = {
+      origen: f.origen,
+      nombreOriginal: f.nombreOriginal,
+      clasificacionOrigen: f.clasificacionOrigen,
+      politicaPersonal: f.politicaPersonal,
+    };
+    if (typeof f.lineaNombre === "string" && f.lineaNombre.trim()) {
+      fOut.lineaNombre = f.lineaNombre;
+    }
+    if (typeof f.propietarioNombre === "string" && f.propietarioNombre.trim()) {
+      fOut.propietarioNombre = f.propietarioNombre;
+    }
+    return fOut;
+  });
+
+  const out: ContactoDirectorioRegistro = {
+    id: c.id,
+    telefonoE164: c.telefonoE164,
+    telefonoUltimos9: c.telefonoUltimos9,
+    nombreConsolidado: c.nombreConsolidado,
+    clasificacion: c.clasificacion,
+    politicaIa: c.politicaIa,
+    visibilidad: c.visibilidad,
+    fuentes: fuentesCompactas,
+  };
+  if (typeof c.correo === "string" && c.correo.trim()) {
+    out.correo = c.correo;
+  }
+  if (typeof c.titularNombre === "string" && c.titularNombre.trim()) {
+    out.titularNombre = c.titularNombre;
+  }
+  if (Number(c.totalComprasCrm) > 0) {
+    out.totalComprasCrm = Number(c.totalComprasCrm);
+  }
+  if (Number(c.montoAcumuladoCrm) > 0) {
+    out.montoAcumuladoCrm = Number(c.montoAcumuladoCrm);
+  }
+  if (Object.keys(detalleCompacto).length > 0) {
+    out.detalle = detalleCompacto;
+  }
+  return out;
+}
+
+export interface KpisDirectorioContactos {
+  total: number;
+  personales: number;
+  ignorarTotal: number;
+  clientes: number;
+  proveedores: number;
+  equipo: number;
+}
+
+export async function buscarDirectorioContactosAction(entrada: {
+  negocio: string;
+  busqueda?: string;
+  clasificacion?: string;
+  letra?: string;
+  limite?: number;
+  offset?: number;
+}): Promise<
+  | {
+      ok: true;
+      esAdmin: boolean;
+      usuarioActualId: string | null;
+      contactos: ContactoDirectorioRegistro[];
+      totalFiltrado: number;
+      kpis: KpisDirectorioContactos;
+      lineasWhatsapp: LineaWhatsappConfig[];
+      totalCrmSemilla: number;
+    }
+  | { ok: false; error: string }
+> {
+  try {
+    const neg = normalizarNegocioComercio(entrada.negocio);
+    const { crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const esquemaComercio = supabase.schema("comun_comercio") as any;
+
+    const { data, error } = await esquemaComercio.rpc(
+      "com_fn_omnicanal_buscar_directorio_contactos",
+      {
+        p_negocio: neg,
+        p_busqueda: entrada.busqueda?.trim() || null,
+        p_clasificacion: entrada.clasificacion?.trim() || null,
+        p_letra: entrada.letra?.trim() || null,
+        p_limite: entrada.limite ?? 200,
+        p_offset: entrada.offset ?? 0,
+      }
+    );
+
+    if (error) {
+      return {
+        ok: false,
+        error: esFuncionRpcPendienteMigracion(error.message)
+          ? "Ejecuta primero la migración 20261218000007_directorio_contactos_busqueda_servidor.sql en Supabase."
+          : error.message,
+      };
+    }
+    if (!data?.ok) {
+      return {
+        ok: false,
+        error: String(data?.error || "No se pudo consultar el directorio de contactos."),
+      };
+    }
+
+    const kRaw = (data.kpis ?? {}) as Record<string, unknown>;
+    return {
+      ok: true,
+      esAdmin: Boolean(data.esAdmin),
+      usuarioActualId: data.usuarioActualId ? String(data.usuarioActualId) : null,
+      contactos: (Array.isArray(data.contactos)
+        ? (data.contactos as ContactoDirectorioRegistro[])
+        : []
+      ).map(compactarContactoDirectorio),
+      totalFiltrado: Number(data.totalFiltrado ?? 0),
+      kpis: {
+        total: Number(kRaw.total ?? 0),
+        personales: Number(kRaw.personales ?? 0),
+        ignorarTotal: Number(kRaw.ignorarTotal ?? 0),
+        clientes: Number(kRaw.clientes ?? 0),
+        proveedores: Number(kRaw.proveedores ?? 0),
+        equipo: Number(kRaw.equipo ?? 0),
+      },
+      lineasWhatsapp: Array.isArray(data.lineasWhatsapp)
+        ? (data.lineasWhatsapp as LineaWhatsappConfig[])
+        : [],
+      totalCrmSemilla: Number(data.totalCrmSemilla ?? 0),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Error consultando directorio de contactos.",
+    };
+  }
+}
+
 export async function listarDirectorioContactosAction(
   negocio: string,
   opciones?: { incluirSemillaCrm?: boolean; soloSemillaCrm?: boolean }
@@ -9648,68 +9801,7 @@ export async function listarDirectorioContactosAction(
     const contactosCompactos: ContactoDirectorioRegistro[] = soloSemillaCrm
       ? []
       : (Array.isArray(data.contactos) ? (data.contactos as ContactoDirectorioRegistro[]) : []).map(
-          (c) => {
-            const detalleOrig = (c.detalle ?? {}) as Record<string, unknown>;
-            const detalleCompacto: Record<string, unknown> = {};
-            if (Array.isArray(detalleOrig.alias) && detalleOrig.alias.length > 0) {
-              detalleCompacto.alias = detalleOrig.alias;
-            }
-            if (typeof detalleOrig.notas === "string" && detalleOrig.notas.trim()) {
-              detalleCompacto.notas = detalleOrig.notas;
-            }
-            if (typeof detalleOrig.etiquetaGoogle === "string" && detalleOrig.etiquetaGoogle.trim()) {
-              detalleCompacto.etiquetaGoogle = detalleOrig.etiquetaGoogle;
-            }
-            if (
-              typeof detalleOrig.fotoUrl === "string" &&
-              /^https?:\/\//i.test(detalleOrig.fotoUrl)
-            ) {
-              detalleCompacto.fotoUrl = detalleOrig.fotoUrl;
-            }
-
-            const fuentesCompactas = (Array.isArray(c.fuentes) ? c.fuentes : []).map((f) => {
-              const fOut: ContactoDirectorioRegistro["fuentes"][number] = {
-                origen: f.origen,
-                nombreOriginal: f.nombreOriginal,
-                clasificacionOrigen: f.clasificacionOrigen,
-                politicaPersonal: f.politicaPersonal,
-              };
-              if (typeof f.lineaNombre === "string" && f.lineaNombre.trim()) {
-                fOut.lineaNombre = f.lineaNombre;
-              }
-              if (typeof f.propietarioNombre === "string" && f.propietarioNombre.trim()) {
-                fOut.propietarioNombre = f.propietarioNombre;
-              }
-              return fOut;
-            });
-
-            const out: ContactoDirectorioRegistro = {
-              id: c.id,
-              telefonoE164: c.telefonoE164,
-              telefonoUltimos9: c.telefonoUltimos9,
-              nombreConsolidado: c.nombreConsolidado,
-              clasificacion: c.clasificacion,
-              politicaIa: c.politicaIa,
-              visibilidad: c.visibilidad,
-              fuentes: fuentesCompactas,
-            };
-            if (typeof c.correo === "string" && c.correo.trim()) {
-              out.correo = c.correo;
-            }
-            if (typeof c.titularNombre === "string" && c.titularNombre.trim()) {
-              out.titularNombre = c.titularNombre;
-            }
-            if (Number(c.totalComprasCrm) > 0) {
-              out.totalComprasCrm = Number(c.totalComprasCrm);
-            }
-            if (Number(c.montoAcumuladoCrm) > 0) {
-              out.montoAcumuladoCrm = Number(c.montoAcumuladoCrm);
-            }
-            if (Object.keys(detalleCompacto).length > 0) {
-              out.detalle = detalleCompacto;
-            }
-            return out;
-          }
+          compactarContactoDirectorio
         );
 
     return {

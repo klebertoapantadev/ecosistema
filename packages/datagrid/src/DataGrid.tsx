@@ -90,6 +90,7 @@ export interface DataGridProps<T> {
   tamanoPaginaInicial?: number;
   campoIndiceAlfabetico?: (fila: T) => string;
   textoBusquedaExtra?: (fila: T) => string;
+  ocultarBuscador?: boolean;
 }
 
 function esClickEnControlInteractivo(target: EventTarget | null): boolean {
@@ -110,6 +111,7 @@ export function DataGrid<T>({
   tamanoPaginaInicial = 50,
   campoIndiceAlfabetico,
   textoBusquedaExtra,
+  ocultarBuscador = false,
 }: DataGridProps<T>) {
   const [busqueda, setBusqueda] = useState(busquedaInicial);
   const busquedaDiferida = useDeferredValue(busqueda);
@@ -333,13 +335,15 @@ export function DataGrid<T>({
   return (
     <div className="datagrid">
       <div className="datagrid-toolbar">
-        <input
-          type="search"
-          className="datagrid-busqueda"
-          placeholder={placeholderBusqueda}
-          value={busqueda}
-          onChange={(e) => setBusqueda(e.target.value)}
-        />
+        {!ocultarBuscador && (
+          <input
+            type="search"
+            className="datagrid-busqueda"
+            placeholder={placeholderBusqueda}
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+          />
+        )}
         <div className="datagrid-exportar">
           <button type="button" className="btn-mini" onClick={exportarExcel}>
             Exportar a Excel

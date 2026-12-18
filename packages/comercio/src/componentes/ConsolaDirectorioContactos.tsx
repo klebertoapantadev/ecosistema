@@ -25,6 +25,7 @@ import {
   MessageSquare,
   RefreshCw,
   Save,
+  Search,
   Shield,
   Smartphone,
   Sparkles,
@@ -32,11 +33,14 @@ import {
   Upload,
   UserCheck,
   Users,
+  X,
 } from "lucide-react";
 import {
   actualizarContactoDirectorioAction,
+  buscarDirectorioContactosAction,
   importarContactosDirectorioLoteAction,
   listarDirectorioContactosAction,
+  type KpisDirectorioContactos,
 } from "../acciones-omnicanal";
 import {
   consolidarContactosJoinMerge,
@@ -178,6 +182,11 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
   const [estadoCrmLocal, setEstadoCrmLocal] = useState<string | null>(null);
   const [actualizandoId, setActualizandoId] = useState<string | null>(null);
   const [filtroClasifDirectorio, setFiltroClasifDirectorio] = useState<string>("TODOS");
+  const [busquedaDirectorioInput, setBusquedaDirectorioInput] = useState<string>("");
+  const [busquedaDirectorioActiva, setBusquedaDirectorioActiva] = useState<string>("");
+  const [letraDirectorio, setLetraDirectorio] = useState<string>("TODAS");
+  const [totalFiltradoServidor, setTotalFiltradoServidor] = useState<number>(0);
+  const [kpisServidor, setKpisServidor] = useState<KpisDirectorioContactos | null>(null);
   const [soportaContactPicker, setSoportaContactPicker] = useState<boolean>(false);
 
   const inputArchivoRef = useRef<HTMLInputElement>(null);
@@ -271,71 +280,93 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
     }
   }, [pestana, tabCacheKey]);
 
-  const cargarDirectorio = useCallback(async () => {
-    const reqId = ++solicitudDirectorioRef.current;
-    setErrorCargaDirectorio(null);
-    setCargando(true);
+  const cargarDirectorio = useCallback(
+    async (filtrosOverride?: {
+      busqueda?: string;
+      clasificacion?: string;
+      letra?: string;
+      limite?: number;
+    }) => {
+      const reqId = ++solicitudDirectorioRef.current;
+      const busquedaQ = (filtrosOverride?.busqueda ?? busquedaDirectorioActiva).trim();
+      const clasifQ = filtrosOverride?.clasificacion ?? filtroClasifDirectorio;
+      const letraQ = filtrosOverride?.letra ?? letraDirectorio;
+      const limiteQ = filtrosOverride?.limite ?? 200;
 
-    const MAX_INTENTOS = 3;
-    const TIMEOUT_MS = 25_000;
-    const ESPERA_REINTENTO_MS = 1500;
+      setErrorCargaDirectorio(null);
+      setCargando(true);
 
-    for (let intento = 1; intento <= MAX_INTENTOS; intento += 1) {
-      let timerId: number | undefined;
-      try {
-        const res = await Promise.race([
-          listarDirectorioContactosAction(negNorm, { incluirSemillaCrm: false }),
-          new Promise<never>((_, reject) => {
-            timerId = window.setTimeout(
-              () => reject(new Error("Tiempo de espera agotado al cargar el directorio.")),
-              TIMEOUT_MS
-            );
-          }),
-        ]);
-        if (timerId !== undefined) window.clearTimeout(timerId);
-        if (solicitudDirectorioRef.current !== reqId) return;
+      const MAX_INTENTOS = 3;
+      const TIMEOUT_MS = 20_000;
+      const ESPERA_REINTENTO_MS = 1200;
 
-        if (!res.ok) {
-          setErrorCargaDirectorio(res.error);
-          setMensaje({ tipo: "error", texto: res.error });
+      for (let intento = 1; intento <= MAX_INTENTOS; intento += 1) {
+        let timerId: number | undefined;
+        try {
+          const res = await Promise.race([
+            buscarDirectorioContactosAction({
+              negocio: negNorm,
+              busqueda: busquedaQ || undefined,
+              clasificacion: clasifQ !== "TODOS" ? clasifQ : undefined,
+              letra: !busquedaQ && letraQ !== "TODAS" ? letraQ : undefined,
+              limite: limiteQ,
+              offset: 0,
+            }),
+            new Promise<never>((_, reject) => {
+              timerId = window.setTimeout(
+                () => reject(new Error("Tiempo de espera agotado al consultar la base de datos.")),
+                TIMEOUT_MS
+              );
+            }),
+          ]);
+          if (timerId !== undefined) window.clearTimeout(timerId);
+          if (solicitudDirectorioRef.current !== reqId) return;
+
+          if (!res.ok) {
+            setErrorCargaDirectorio(res.error);
+            setMensaje({ tipo: "error", texto: res.error });
+            setCargando(false);
+            return;
+          }
+
+          setEsAdmin(res.esAdmin);
+          setContactosGuardados(res.contactos);
+          setTotalFiltradoServidor(res.totalFiltrado);
+          setKpisServidor(res.kpis);
+          setTotalCrmSemilla(res.totalCrmSemilla);
+          setLineasWhatsapp(res.lineasWhatsapp);
+          setErrorCargaDirectorio(null);
+          setCargando(false);
+          return;
+        } catch {
+          if (timerId !== undefined) window.clearTimeout(timerId);
+          if (solicitudDirectorioRef.current !== reqId) return;
+          if (intento < MAX_INTENTOS) {
+            await new Promise((resolve) => window.setTimeout(resolve, ESPERA_REINTENTO_MS));
+            if (solicitudDirectorioRef.current !== reqId) return;
+            continue;
+          }
+          const textoError =
+            "No se pudo consultar el directorio de contactos en la base de datos. Pulsa Reintentar o Actualizar.";
+          setErrorCargaDirectorio(textoError);
+          setMensaje({ tipo: "error", texto: textoError });
           setCargando(false);
           return;
         }
-
-        setEsAdmin(res.esAdmin);
-        setContactosGuardados(res.contactos);
-        setTotalCrmSemilla(res.totalCrmSemilla);
-        setLineasWhatsapp(res.lineasWhatsapp);
-        setErrorCargaDirectorio(null);
-        setCargando(false);
-        try {
-          // Limitar caché local a 400 contactos para no llenar la cuota de localStorage en móvil (reservada a checkpoints de sync)
-          if (res.contactos.length <= 400) {
-            window.localStorage.setItem(cacheKey, JSON.stringify(res.contactos));
-          } else {
-            window.localStorage.removeItem(cacheKey);
-          }
-        } catch {
-          // Ignorar cuota localStorage
-        }
-        return;
-      } catch {
-        if (timerId !== undefined) window.clearTimeout(timerId);
-        if (solicitudDirectorioRef.current !== reqId) return;
-        if (intento < MAX_INTENTOS) {
-          await new Promise((resolve) => window.setTimeout(resolve, ESPERA_REINTENTO_MS));
-          if (solicitudDirectorioRef.current !== reqId) return;
-          continue;
-        }
-        const textoError =
-          "No se pudo cargar el directorio de contactos. Pulsa Reintentar o Actualizar.";
-        setErrorCargaDirectorio(textoError);
-        setMensaje({ tipo: "error", texto: textoError });
-        setCargando(false);
-        return;
       }
-    }
-  }, [cacheKey, negNorm]);
+    },
+    [busquedaDirectorioActiva, filtroClasifDirectorio, letraDirectorio, negNorm]
+  );
+
+  // Debounce del campo de búsqueda: consulta directa a BDD 300 ms después de dejar de escribir
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setBusquedaDirectorioActiva((prev) =>
+        prev === busquedaDirectorioInput.trim() ? prev : busquedaDirectorioInput.trim()
+      );
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [busquedaDirectorioInput]);
 
   useEffect(() => {
     if (pestana !== "importar" || crmSemilla.length > 0 || crmSemillaSolicitadaRef.current) return;
@@ -364,17 +395,8 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
   }, [pestana, negNorm, crmSemilla.length]);
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(cacheKey);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) setContactosGuardados(parsed as ContactoDirectorioRegistro[]);
-      }
-    } catch {
-      // Ignorar
-    }
     void cargarDirectorio();
-  }, [cacheKey, cargarDirectorio]);
+  }, [cargarDirectorio]);
 
   const reglasActuales = useMemo<ReglasClasificacionContactos>(
     () => ({
@@ -973,12 +995,18 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
     });
   };
 
-  const contactosDirectorioFiltrados = useMemo(() => {
-    if (filtroClasifDirectorio === "TODOS") return contactosGuardados;
-    return contactosGuardados.filter((c) => c.clasificacion === filtroClasifDirectorio);
-  }, [contactosGuardados, filtroClasifDirectorio]);
+  const contactosDirectorioFiltrados = contactosGuardados;
 
   const kpisDirectorio = useMemo(() => {
+    if (kpisServidor) {
+      return {
+        total: kpisServidor.total,
+        personales: kpisServidor.personales,
+        ignorarTotal: kpisServidor.ignorarTotal,
+        clientes: kpisServidor.clientes,
+        proveedores: kpisServidor.proveedores + kpisServidor.equipo,
+      };
+    }
     let personales = 0;
     let ignorarTotal = 0;
     let clientes = 0;
@@ -996,7 +1024,7 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
       clientes,
       proveedores,
     };
-  }, [contactosGuardados]);
+  }, [contactosGuardados, kpisServidor]);
 
   const columnasDirectorio: ColumnaDataGrid<ContactoDirectorioRegistro>[] = useMemo(
     () => [
@@ -2432,6 +2460,167 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
             </div>
           )}
 
+          {/* Buscador directo en Base de Datos (sin descargar los ~3 600+ registros) */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const limpio = busquedaDirectorioInput.trim();
+              setBusquedaDirectorioActiva(limpio);
+              void cargarDirectorio({ busqueda: limpio });
+            }}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              flexWrap: "wrap",
+            }}
+          >
+            <div
+              style={{
+                position: "relative",
+                flex: "1 1 280px",
+                display: "flex",
+                alignItems: "center",
+              }}
+            >
+              {cargando ? (
+                <Loader2
+                  size={15}
+                  className="eco-spin"
+                  style={{ position: "absolute", left: "11px", color: "var(--ct-6e6861, #6E6861)", pointerEvents: "none" }}
+                />
+              ) : (
+                <Search
+                  size={15}
+                  style={{ position: "absolute", left: "11px", color: "var(--ct-6e6861, #6E6861)", pointerEvents: "none" }}
+                />
+              )}
+              <input
+                type="search"
+                value={busquedaDirectorioInput}
+                onChange={(e) => setBusquedaDirectorioInput(e.target.value)}
+                placeholder="Buscar en BDD por nombre, alias o teléfono (ej. 98 370 1385)…"
+                aria-label="Buscar contactos en base de datos"
+                style={{
+                  width: "100%",
+                  padding: "9px 34px 9px 34px",
+                  borderRadius: "9px",
+                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  background: "var(--cf-fcfbf9, #FCFBF9)",
+                  color: "var(--ct-1f1c19, #1F1C19)",
+                  fontSize: "0.84rem",
+                }}
+              />
+              {busquedaDirectorioInput && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBusquedaDirectorioInput("");
+                    setBusquedaDirectorioActiva("");
+                  }}
+                  title="Limpiar búsqueda"
+                  aria-label="Limpiar búsqueda"
+                  style={{
+                    position: "absolute",
+                    right: "8px",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: "22px",
+                    height: "22px",
+                    borderRadius: "999px",
+                    border: "none",
+                    background: "var(--cb-e6e2da, #E6E2DA)",
+                    color: "var(--ct-3a3530, #3A3530)",
+                    cursor: "pointer",
+                  }}
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+            <span style={{ fontSize: "0.75rem", color: "var(--ct-57524c, #57524C)", fontWeight: 600 }}>
+              {cargando
+                ? "Consultando BDD…"
+                : busquedaDirectorioActiva
+                  ? `${contactosGuardados.length} de ${totalFiltradoServidor} resultado(s) para «${busquedaDirectorioActiva}»`
+                  : `Mostrando ${contactosGuardados.length} de ${totalFiltradoServidor} contacto(s)`}
+            </span>
+          </form>
+
+          {/* Índice alfabético (consulta directa en BDD) */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "4px",
+              flexWrap: "wrap",
+              padding: "6px 8px",
+              borderRadius: "10px",
+              background: "var(--cf-fcfbf9, #FCFBF9)",
+              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setLetraDirectorio("TODAS")}
+              style={{
+                padding: "3px 8px",
+                borderRadius: "6px",
+                border:
+                  letraDirectorio === "TODAS" && !busquedaDirectorioActiva
+                    ? "1px solid var(--cb-1f1c19, #1F1C19)"
+                    : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                background:
+                  letraDirectorio === "TODAS" && !busquedaDirectorioActiva
+                    ? "#1F1C19"
+                    : "var(--cf-ffffff, #FFFFFF)",
+                color:
+                  letraDirectorio === "TODAS" && !busquedaDirectorioActiva
+                    ? "#FFFFFF"
+                    : "var(--ct-3a3530, #3A3530)",
+                fontSize: "0.72rem",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              Todos ({kpisDirectorio.total})
+            </button>
+            {["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "#"].map(
+              (letra) => {
+                const activa = letraDirectorio === letra && !busquedaDirectorioActiva;
+                return (
+                  <button
+                    key={letra}
+                    type="button"
+                    onClick={() => {
+                      setBusquedaDirectorioInput("");
+                      setBusquedaDirectorioActiva("");
+                      setLetraDirectorio((prev) => (prev === letra ? "TODAS" : letra));
+                    }}
+                    title={`Consultar letra ${letra} en BDD`}
+                    aria-label={`Filtrar por letra ${letra}`}
+                    style={{
+                      minWidth: "24px",
+                      padding: "3px 5px",
+                      borderRadius: "6px",
+                      border: activa
+                        ? "1px solid var(--cb-1f1c19, #1F1C19)"
+                        : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                      background: activa ? "#1F1C19" : "var(--cf-ffffff, #FFFFFF)",
+                      color: activa ? "#FFFFFF" : "var(--ct-3a3530, #3A3530)",
+                      fontSize: "0.71rem",
+                      fontWeight: activa ? 700 : 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {letra}
+                  </button>
+                );
+              }
+            )}
+          </div>
+
           {cargando && contactosGuardados.length === 0 ? (
             <div
               style={{
@@ -2450,7 +2639,7 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
               }}
             >
               <Loader2 size={20} className="eco-spin" />
-              <span>Cargando directorio de contactos…</span>
+              <span>Consultando contactos en base de datos…</span>
             </div>
           ) : !cargando && errorCargaDirectorio && contactosGuardados.length === 0 ? (
             <div
@@ -2500,8 +2689,7 @@ export function ConsolaDirectorioContactos({ negocio }: ConsolaDirectorioContact
             idFila={(r) => r.id}
             nombreExportacion={`directorio-contactos-${negNorm}`}
             tamanoPaginaInicial={50}
-            campoIndiceAlfabetico={(r) => r.nombreConsolidado || ""}
-            placeholderBusqueda="Buscar por nombre, alias o teléfono (ej. +593 96 320 0897)…"
+            ocultarBuscador
             textoBusquedaExtra={(r) =>
               [
                 r.correo,
