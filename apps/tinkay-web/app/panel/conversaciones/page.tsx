@@ -26,7 +26,10 @@ export default async function PaginaConversacionesOmnicanalTinkay({
   let errorCargaSSR: string | null = null;
   try {
     // Sin el directorio completo de clientes: llega solo si se abre Clientes/Estadísticas.
-    datosIniciales = await obtenerTableroOmnicanalAction(NEGOCIO, { incluirContactos: false });
+    datosIniciales = await obtenerTableroOmnicanalAction(NEGOCIO, {
+      incluirContactos: false,
+      incluirPedidos: false,
+    });
     if (!datosIniciales.ok) {
       errorCargaSSR = datosIniciales.error;
     }
@@ -78,6 +81,7 @@ export default async function PaginaConversacionesOmnicanalTinkay({
         vistaInicial={vista || pestana}
         disenoCompacto
         contactosBajoDemanda
+        recargasLigeras
       />
     </div>
   );

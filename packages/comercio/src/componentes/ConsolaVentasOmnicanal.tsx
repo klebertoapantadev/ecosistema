@@ -101,6 +101,7 @@ import {
   marcarChatPrivacidadOmnicanalAction,
   obtenerContactosOmnicanalAction,
   obtenerMensajesConversacionAction,
+  obtenerPedidosWebOmnicanalAction,
   obtenerTableroOmnicanalAction,
   prepararReanudacionIaOmnicanalAction,
   sincronizarHistorialAriaOmnicanalAction,
@@ -212,6 +213,15 @@ export interface PropsConsolaVentasOmnicanal {
    * con `obtenerTableroOmnicanalAction(negocio, { incluirContactos: false })`.
    */
   contactosBajoDemanda?: boolean;
+  /**
+   * Recargas ligeras (Tinkay, 2026-12): el tablero llega sin la lista completa de
+   * pedidos web (cada conversación trae sus `comprasVinculadas` y el tablero un
+   * `resumenPedidosWeb`); la lista se pide solo al abrir Compras, Estadísticas o la
+   * ficha de un cliente. Además, los mensajes entrantes en tiempo real refrescan el
+   * chat abierto al instante, pero el tablero completo como máximo cada 12 s.
+   * Requiere datosIniciales pedidos con `{ incluirPedidos: false }`.
+   */
+  recargasLigeras?: boolean;
 }
 
 type PestanaPrincipal =
@@ -1153,6 +1163,7 @@ export function ConsolaVentasOmnicanal({
   vistaInicial,
   disenoCompacto = false,
   contactosBajoDemanda = false,
+  recargasLigeras = false,
 }: PropsConsolaVentasOmnicanal) {
   const negNorm = negocio.trim().toLowerCase();
   const cacheKey = `eco_omnicanal_tablero_${negNorm}`;
@@ -1534,13 +1545,17 @@ export function ConsolaVentasOmnicanal({
     }
   }, []);
 
-  const recargarTablero = useCallback(
+  const cargarTableroUnaVez = useCallback(
     async (silencioso = false) => {
       if (!silencioso) setCargando(true);
-      const res = await obtenerTableroOmnicanalAction(
-        negNorm,
-        contactosBajoDemanda ? { incluirContactos: false } : undefined
-      );
+      const opcionesTablero =
+        contactosBajoDemanda || recargasLigeras
+          ? {
+              ...(contactosBajoDemanda ? { incluirContactos: false } : {}),
+              ...(recargasLigeras ? { incluirPedidos: false } : {}),
+            }
+          : undefined;
+      const res = await obtenerTableroOmnicanalAction(negNorm, opcionesTablero);
       if (!res.ok) {
         if (!silencioso) setErrorMsg(res.error);
         setCargando(false);
@@ -1561,6 +1576,11 @@ export function ConsolaVentasOmnicanal({
             contactosBajoDemanda && res.datos.usuariosYClientes.length === 0
               ? prev.usuariosYClientes
               : res.datos.usuariosYClientes,
+          // Recargas ligeras: conservar la lista de pedidos si ya se pidió
+          pedidosWeb:
+            recargasLigeras && res.datos.pedidosWeb.length === 0
+              ? prev.pedidosWeb
+              : res.datos.pedidosWeb,
         };
       });
       setConversacionActivaId((prev) => {
@@ -1579,8 +1599,63 @@ export function ConsolaVentasOmnicanal({
       }
       setCargando(false);
     },
-    [negNorm, cacheKey, contactosBajoDemanda]
+    [negNorm, cacheKey, contactosBajoDemanda, recargasLigeras]
   );
+
+  // Una sola recarga del tablero a la vez: si llegan más pedidos mientras una está en
+  // curso, se juntan en UNA recarga extra al terminar (antes cada mensaje entrante,
+  // asignación o sondeo lanzaba otra petición completa en paralelo).
+  const recargaEnCursoRef = useRef<Promise<void> | null>(null);
+  const recargaPendienteRef = useRef(false);
+  const ultimaRecargaTableroRef = useRef(0);
+  const recargarTablero = useCallback(
+    async (silencioso = false) => {
+      if (recargaEnCursoRef.current) {
+        recargaPendienteRef.current = true;
+        await recargaEnCursoRef.current;
+        return;
+      }
+      const ejecutar = async () => {
+        let modoSilencioso = silencioso;
+        do {
+          recargaPendienteRef.current = false;
+          await cargarTableroUnaVez(modoSilencioso);
+          modoSilencioso = true;
+        } while (recargaPendienteRef.current);
+      };
+      const enCurso = ejecutar();
+      recargaEnCursoRef.current = enCurso;
+      try {
+        await enCurso;
+      } finally {
+        recargaEnCursoRef.current = null;
+        ultimaRecargaTableroRef.current = Date.now();
+      }
+    },
+    [cargarTableroUnaVez]
+  );
+
+  // Pedidos web bajo demanda (recargasLigeras): se piden al abrir Compras,
+  // Estadísticas o la ficha de un cliente, y se refrescan cada vez que se vuelve a abrir.
+  const necesitaListaPedidos =
+    recargasLigeras &&
+    (pestana === "compras" || pestana === "estadisticas_uso" || modalFichaClienteContexto !== null);
+  useEffect(() => {
+    if (!necesitaListaPedidos) return;
+    let vigente = true;
+    obtenerPedidosWebOmnicanalAction(negNorm)
+      .then((res) => {
+        if (!vigente) return;
+        if (res.ok) setTablero((prev) => ({ ...prev, pedidosWeb: res.pedidos }));
+        else setErrorMsg(res.error);
+      })
+      .catch(() => {
+        // Silencioso: se reintenta al volver a abrir la vista
+      });
+    return () => {
+      vigente = false;
+    };
+  }, [necesitaListaPedidos, negNorm]);
 
   // Directorio de clientes bajo demanda: solo al abrir las vistas que lo usan.
   // La llamada puede quedar abortada si la página se refresca sola (p. ej. al llegar
@@ -1930,15 +2005,24 @@ export function ConsolaVentasOmnicanal({
     const supabase = crearClienteNavegador();
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
+    let tableroTimer: ReturnType<typeof setTimeout> | null = null;
     const programarSincronizacionSuave = () => {
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
-        void recargarTablero(true);
+        if (!recargasLigeras) void recargarTablero(true);
         const idActual = conversacionActivaIdRef.current;
         if (idActual && !idActual.startsWith("rt-")) {
           void cargarMensajesConversacion(idActual, true);
         }
       }, 900);
+      if (recargasLigeras && !tableroTimer) {
+        // El chat abierto se refresca enseguida; el tablero completo como máximo cada 12 s
+        const espera = Math.max(900, ultimaRecargaTableroRef.current + 12_000 - Date.now());
+        tableroTimer = setTimeout(() => {
+          tableroTimer = null;
+          void recargarTablero(true);
+        }, espera);
+      }
     };
 
     const canalLive = supabase
@@ -2357,6 +2441,7 @@ export function ConsolaVentasOmnicanal({
 
     return () => {
       if (debounceTimer) clearTimeout(debounceTimer);
+      if (tableroTimer) clearTimeout(tableroTimer);
       clearInterval(timer);
       if (typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", alCambiarVisibilidad);
@@ -2374,17 +2459,33 @@ export function ConsolaVentasOmnicanal({
     esTitularDeAlgunaLinea,
     recargarTablero,
     cargarMensajesConversacion,
+    recargasLigeras,
   ]);
 
-  const metricas = useMemo(
-    () =>
-      calcularMetricasOmnicanal(
-        tablero.conversaciones,
-        tablero.pedidosWeb,
-        tablero.usuariosYClientes
-      ),
-    [tablero.conversaciones, tablero.pedidosWeb, tablero.usuariosYClientes]
-  );
+  const metricas = useMemo(() => {
+    const base = calcularMetricasOmnicanal(
+      tablero.conversaciones,
+      tablero.pedidosWeb,
+      tablero.usuariosYClientes
+    );
+    // Recargas ligeras: mientras la lista de pedidos no se haya pedido, las cifras
+    // de compras salen del resumen que calcula el servidor.
+    const resumen = tablero.resumenPedidosWeb;
+    if (!recargasLigeras || tablero.pedidosWeb.length > 0 || !resumen) return base;
+    return {
+      ...base,
+      totalComprasWeb: resumen.total,
+      comprasUsuariosRegistrados: resumen.deUsuariosRegistrados,
+      comprasInvitadosNoRegistrados: resumen.total - resumen.deUsuariosRegistrados,
+      montoTotalVentasUsd: resumen.montoTotalVentasUsd,
+    };
+  }, [
+    tablero.conversaciones,
+    tablero.pedidosWeb,
+    tablero.usuariosYClientes,
+    tablero.resumenPedidosWeb,
+    recargasLigeras,
+  ]);
 
   const etiquetasClasificacion = useMemo(
     () =>
@@ -2525,8 +2626,12 @@ export function ConsolaVentasOmnicanal({
 
   const comprasDeConversacionActiva = useMemo(() => {
     if (!conversacionActiva) return [];
+    // Recargas ligeras: sin la lista completa, usar las compras que el servidor ya vinculó
+    if (recargasLigeras && tablero.pedidosWeb.length === 0) {
+      return conversacionActiva.comprasVinculadas ?? [];
+    }
     return emparejarComprasConConversacion(conversacionActiva, tablero.pedidosWeb);
-  }, [conversacionActiva, tablero.pedidosWeb]);
+  }, [conversacionActiva, tablero.pedidosWeb, recargasLigeras]);
 
   const contactoVinculadoActivo = useMemo(() => {
     if (!conversacionActiva) return null;
@@ -2953,7 +3058,7 @@ export function ConsolaVentasOmnicanal({
     const cod = (datosActuales?.codigoPedido || "").trim();
     const pedidoMatch =
       (cod
-        ? tablero.pedidosWeb.find(
+        ? (tablero.pedidosWeb.length > 0 ? tablero.pedidosWeb : comprasDeConversacionActiva).find(
             (p) => (p.codigoOrden || "").trim().toLowerCase() === cod.toLowerCase()
           )
         : null) ?? comprasDeConversacionActiva[0];

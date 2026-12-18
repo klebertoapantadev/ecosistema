@@ -3580,6 +3580,11 @@ export interface ConversacionOmnicanal {
    * tablero se pidió sin el directorio completo (`incluirContactos: false`).
    */
   contactoVinculado?: ContactoUnificadoOmnicanal | null;
+  /**
+   * Compras web de esta conversación. Solo viene cuando el tablero se pidió sin la
+   * lista completa de pedidos (`incluirPedidos: false`).
+   */
+  comprasVinculadas?: PedidoTiendaRegistrado[];
 }
 
 export interface MensajeOmnicanal {

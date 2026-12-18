@@ -58,6 +58,7 @@ import {
   extraerProductoYPrecioDeTexto,
   UMBRAL_ALERTA_DISTANCIA_HUMANA_KM,
   formatearTelefonoEstandarOmnicanal,
+  emparejarComprasConConversacion,
   generarCodigoRefVisitanteWeb,
   generarCodigoRefWhatsapp,
   nombreCanalRealtimeChatEquipo,
@@ -328,6 +329,15 @@ export interface DatosTableroOmnicanal {
    * (`incluirContactos: false`); la lista llega aparte con obtenerContactosOmnicanalAction.
    */
   totalContactos?: number;
+  /**
+   * Resumen de pedidos web cuando el tablero se pide sin la lista (`incluirPedidos: false`);
+   * la lista llega aparte con obtenerPedidosWebOmnicanalAction.
+   */
+  resumenPedidosWeb?: {
+    total: number;
+    deUsuariosRegistrados: number;
+    montoTotalVentasUsd: number;
+  };
 }
 
 interface AlmacenRespaldoOmnicanal {
@@ -818,11 +828,51 @@ export async function sincronizarHiloPublicoChatWebAction(
  */
 export async function obtenerTableroOmnicanalAction(
   negocio: string,
-  opciones?: { incluirContactos?: boolean }
+  opciones?: { incluirContactos?: boolean; incluirPedidos?: boolean }
 ): Promise<{ ok: true; datos: DatosTableroOmnicanal } | { ok: false; error: string }> {
   const res = await obtenerTableroOmnicanalCompleto(negocio);
-  if (!res.ok || opciones?.incluirContactos !== false) return res;
-  return { ok: true, datos: recortarContactosTableroOmnicanal(res.datos) };
+  if (!res.ok) return res;
+  let datos = res.datos;
+  if (opciones?.incluirContactos === false) datos = recortarContactosTableroOmnicanal(datos);
+  if (opciones?.incluirPedidos === false) datos = recortarPedidosTableroOmnicanal(datos);
+  return { ok: true, datos };
+}
+
+/**
+ * Pedidos web completos, pedidos solo al abrir Compras, Estadísticas o la ficha de un
+ * cliente. Mismos permisos que el tablero.
+ */
+export async function obtenerPedidosWebOmnicanalAction(
+  negocio: string
+): Promise<{ ok: true; pedidos: PedidoWebConTipoCliente[] } | { ok: false; error: string }> {
+  const res = await obtenerTableroOmnicanalCompleto(negocio);
+  if (!res.ok) return res;
+  return { ok: true, pedidos: res.datos.pedidosWeb };
+}
+
+/**
+ * Sin la lista completa de pedidos web (~500 KB en Tinkay): cada conversación lleva
+ * solo sus compras vinculadas (mismo emparejamiento que la consola).
+ */
+function recortarPedidosTableroOmnicanal(datos: DatosTableroOmnicanal): DatosTableroOmnicanal {
+  const pedidos = datos.pedidosWeb;
+  const conversaciones = datos.conversaciones.map((c) => ({
+    ...c,
+    comprasVinculadas: emparejarComprasConConversacion(c, pedidos) as PedidoWebConTipoCliente[],
+  }));
+  const deUsuariosRegistrados = pedidos.filter((p) => Boolean(p.esUsuarioRegistrado)).length;
+  const montoTotalVentasUsd =
+    Math.round(
+      pedidos
+        .filter((p) => p.estado !== "CANCELADO" && p.estado !== "NO_ACEPTADA")
+        .reduce((acc, p) => acc + (Number(p.total) || 0), 0) * 100
+    ) / 100;
+  return {
+    ...datos,
+    conversaciones,
+    pedidosWeb: [],
+    resumenPedidosWeb: { total: pedidos.length, deUsuariosRegistrados, montoTotalVentasUsd },
+  };
 }
 
 /**
@@ -880,8 +930,13 @@ async function obtenerTableroOmnicanalCompleto(
       return { ok: false, error: "Inicia sesión en el portal para acceder al monitoreo de ventas." };
     }
 
-    const [resPedidos, resPerfilActual] = await Promise.all([
-      obtenerPedidosTiendaAction(neg).catch(() => ({ ok: false as const, pedidos: [] })),
+    // Los pedidos se piden en paralelo con la RPC del tablero (antes se esperaban antes de
+    // empezarla, sumando ambos tiempos en cada recarga).
+    const pedidosEnCurso = obtenerPedidosTiendaAction(neg).catch(() => ({
+      ok: false as const,
+      pedidos: [] as PedidoTiendaRegistrado[],
+    }));
+    const [resPerfilActual] = await Promise.all([
       supabase
         .schema("comun_seguridad")
         .from("seg_usuario")
@@ -899,13 +954,14 @@ async function obtenerTableroOmnicanalCompleto(
       user.email ||
       "Tú";
 
-    const pedidosBase = resPedidos.ok ? resPedidos.pedidos : [];
     const esquemaComercio = supabase.schema("comun_comercio") as any;
 
     const { data: rpcTablero, error: errRpc } = await esquemaComercio.rpc(
       "com_fn_omnicanal_obtener_tablero",
       { p_negocio: neg }
     );
+    const resPedidos = await pedidosEnCurso;
+    const pedidosBase = resPedidos.ok ? resPedidos.pedidos : [];
 
     if (!errRpc && rpcTablero?.ok) {
       const contactos: ContactoUnificadoOmnicanal[] = Array.isArray(rpcTablero.usuariosYClientes)
