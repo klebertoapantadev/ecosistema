@@ -569,6 +569,30 @@ describe("Resolución de enlaces móviles Google Maps con Plus Code y protecció
 
     fetchSpy.mockRestore();
   });
+
+  it("extrae coordenadas en rutas /maps/search/lat,+-lng con '+' codificado tras la coma", async () => {
+    const urlSearchConMas =
+      "https://www.google.com/maps/search/-0.216873,+-78.504598/data=!18m1!1e1?entry=tts&g_ep=EgoyMDI2MTIxNi4wIPu8ASoASAFQAw%3D%3D&skid=7253bddf-e072-4145-96a5-84638bd8f48a";
+
+    const directo = extraerCoordenadasDeTextoOUrl(urlSearchConMas);
+    expect(directo).not.toBeNull();
+    expect(directo!.lat).toBeCloseTo(-0.216873, 6);
+    expect(directo!.lng).toBeCloseTo(-78.504598, 6);
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+      url: urlSearchConMas,
+      text: async () => "",
+    } as unknown as Response);
+
+    const resuelto = await resolverEnlaceMapaACoordenadas(
+      "https://maps.app.goo.gl/EMugeVQHxeCsBL5H8"
+    );
+    expect(resuelto.coordenadas).not.toBeNull();
+    expect(resuelto.coordenadas!.lat).toBeCloseTo(-0.216873, 6);
+    expect(resuelto.coordenadas!.lng).toBeCloseTo(-78.504598, 6);
+
+    fetchSpy.mockRestore();
+  });
 });
 
 describe("Inventario de funerarias frecuentes en Quito y reconocimiento por nombre/alias", () => {

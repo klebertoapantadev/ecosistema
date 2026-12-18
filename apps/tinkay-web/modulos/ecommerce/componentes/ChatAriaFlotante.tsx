@@ -1535,7 +1535,7 @@ export function ChatAriaFlotante() {
                       👩‍💼 {m.autorNombre} • Atención personalizada
                     </div>
                   )}
-                  <p style={{ whiteSpace: 'pre-wrap' }}>
+                  <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
                     {m.remitente !== 'usuario' ? renderizarTextoConEnlaces(m.texto) : m.texto}
                   </p>
 

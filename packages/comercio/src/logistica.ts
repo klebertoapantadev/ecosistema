@@ -3191,7 +3191,7 @@ export function extraerCoordenadasDeTextoOUrl(
 
   // 2. Parámetros explícitos en Google Maps, Apple Maps o Waze: ?q=lat,lng | ?ll=lat,lng | ?query=lat,lng | ?destination=lat,lng | ?coordinate=lat,lng
   const matchQuery = texto.match(
-    /[?&](?:q|query|ll|sll|destination|daddr|coordinate|center)=(?:loc:)?\s*(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/i
+    /[?&](?:q|query|ll|sll|destination|daddr|coordinate|center)=(?:loc:)?[\s+]*(-?\d{1,2}\.\d{3,})[\s+]*,[\s+]*(-?\d{1,3}\.\d{3,})/i
   );
   if (matchQuery) {
     const lat = Number(matchQuery[1]);
@@ -3199,9 +3199,9 @@ export function extraerCoordenadasDeTextoOUrl(
     if (esCoordenadaValida(lat, lng)) return { lat, lng };
   }
 
-  // 3. Ruta /maps/search/lat,lng o /maps/place/lat,lng
+  // 3. Ruta /maps/search/lat,lng o /maps/place/lat,lng (soporta separador URL ",+" como /maps/search/-0.216873,+-78.504598/)
   const matchSearchPath = texto.match(
-    /\/maps\/(?:search|place|dir)\/[^\s/?#]*?(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/i
+    /\/maps\/(?:search|place|dir)\/[^\s/?#]*?(-?\d{1,2}\.\d{3,})[\s+]*,[\s+]*(-?\d{1,3}\.\d{3,})/i
   );
   if (matchSearchPath) {
     const lat = Number(matchSearchPath[1]);
@@ -3235,7 +3235,7 @@ export function extraerCoordenadasDeTextoOUrl(
   }
 
   // 6. Viewport de Google Maps: /@-0.1648075,-78.4687499,17z
-  const matchViewport = texto.match(/\/@(-?\d{1,2}\.\d{3,}),(-?\d{1,3}\.\d{3,})/);
+  const matchViewport = texto.match(/\/@(-?\d{1,2}\.\d{3,})[\s+]*,[\s+]*(-?\d{1,3}\.\d{3,})/);
   if (matchViewport) {
     const lat = Number(matchViewport[1]);
     const lng = Number(matchViewport[2]);
@@ -3244,7 +3244,7 @@ export function extraerCoordenadasDeTextoOUrl(
 
   // 7. Coordenadas directas pegadas en texto (ej. "-0.18065, -78.46783")
   const matchPlano = texto.match(
-    /(?:^|[\s(])(-?\d{1,2}\.\d{4,})\s*,\s*(-?\d{1,3}\.\d{4,})(?:$|[\s)])/
+    /(?:^|[\s(])(-?\d{1,2}\.\d{4,})[\s+]*,[\s+]*(-?\d{1,3}\.\d{4,})(?:$|[\s)])/
   );
   if (matchPlano) {
     const lat = Number(matchPlano[1]);
