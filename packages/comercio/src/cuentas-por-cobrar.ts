@@ -35,6 +35,8 @@ export interface ItemPendienteCxC {
   salaServicio?: string | null;
   destinatario?: string | null;
   esCargoRetroactivo?: boolean;
+  ultimaFechaPago?: string | null;
+  observaciones?: string | null;
 }
 
 export interface ResumenDeudorCxC {
@@ -239,4 +241,42 @@ export function construirTextoEstadoCuentaWhatsapp(
   lineas.push("Quedamos atentos cuando realice la transferencia o pago para registrarlo en su cuenta. ¡Muchas gracias! 🙏");
 
   return lineas.join("\n");
+}
+
+/**
+ * Reparte un abono (total o parcial) en orden FIFO sobre los ítems pendientes
+ * del deudor, calculando con precisión en centavos qué ítems quedan marcados y por cuánto.
+ */
+export function distribuirAbonoFifo(
+  items: Array<{ id: string; saldoPendiente: number }>,
+  montoAbonar: number
+): {
+  seleccion: Record<string, boolean>;
+  montos: Record<string, string>;
+  totalAplicado: number;
+} {
+  const seleccion: Record<string, boolean> = {};
+  const montos: Record<string, string> = {};
+  let restanteCentavos = Math.max(0, Math.round((Number(montoAbonar) || 0) * 100));
+  let totalAplicadoCentavos = 0;
+
+  for (const it of items) {
+    const saldoCentavos = Math.max(0, Math.round((Number(it.saldoPendiente) || 0) * 100));
+    if (restanteCentavos <= 0 || saldoCentavos <= 0) {
+      seleccion[it.id] = false;
+      montos[it.id] = (saldoCentavos / 100).toFixed(2);
+      continue;
+    }
+    const aplicarCentavos = Math.min(saldoCentavos, restanteCentavos);
+    seleccion[it.id] = aplicarCentavos > 0;
+    montos[it.id] = (aplicarCentavos / 100).toFixed(2);
+    restanteCentavos -= aplicarCentavos;
+    totalAplicadoCentavos += aplicarCentavos;
+  }
+
+  return {
+    seleccion,
+    montos,
+    totalAplicado: Math.round(totalAplicadoCentavos) / 100,
+  };
 }

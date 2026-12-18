@@ -28,6 +28,13 @@ export const CATEGORIAS_VENTA = [
     borde: "#FBCFE8",
   },
   {
+    codigo: "COBRO_CXC",
+    etiqueta: "Cobro Valores Pendientes",
+    color: "#B45309",
+    fondo: "#FFFBEB",
+    borde: "#FDE68A",
+  },
+  {
     codigo: "OTROS",
     etiqueta: "Otros",
     color: "#6B6259",
@@ -90,6 +97,7 @@ export const ORIGENES_VENTA = [
   { codigo: "PEDIDO", etiqueta: "Desde Pedido" },
   { codigo: "WHATSAPP_TRANSFERENCIA", etiqueta: "Transferencia WhatsApp" },
   { codigo: "EXEQUIALES_IESS", etiqueta: "Exequiales IESS" },
+  { codigo: "COBRO_CXC", etiqueta: "Cobro Valores Pendientes" },
 ] as const;
 
 export type OrigenVentaManual = (typeof ORIGENES_VENTA)[number]["codigo"];

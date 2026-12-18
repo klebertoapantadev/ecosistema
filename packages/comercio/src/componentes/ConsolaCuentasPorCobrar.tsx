@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { DataGrid, SelectConBuscador, type ColumnaDataGrid } from "@eco/datagrid";
+import { validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import {
   AlertCircle,
   Check,
@@ -9,26 +10,32 @@ import {
   Copy,
   CreditCard,
   DollarSign,
+  Edit3,
   ExternalLink,
+  FileDown,
   History,
   Loader2,
   Plus,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   Upload,
   Users,
   Wallet,
   X,
 } from "lucide-react";
 import {
+  actualizarCuentaCobrarAction,
   buscarClientesParaCreditoAction,
   configurarCreditoClienteAction,
+  eliminarCuentaCobrarAction,
   obtenerPanelCuentasPorCobrarAction,
   registrarAbonoCuentaCobrarAction,
   registrarCargoRetroactivoCreditoAction,
 } from "../acciones-cuentas-por-cobrar";
 import {
   construirTextoEstadoCuentaWhatsapp,
+  distribuirAbonoFifo,
   ETIQUETAS_CREDITO_SUGERIDAS,
   normalizarFechaEcuadorYmdCxC,
   type AbonoCxCRegistro,
@@ -37,6 +44,7 @@ import {
   type PanelCuentasPorCobrar,
   type ResumenDeudorCxC,
 } from "../cuentas-por-cobrar";
+import { generarPdfInformeCuentasPorCobrar } from "../pdf-informe-cxc";
 
 export interface PropsConsolaCuentasPorCobrar {
   negocio: string;
@@ -147,7 +155,26 @@ export function ConsolaCuentasPorCobrar({
     mimeType: string;
     previewUrl: string;
   } | null>(null);
+  const [montoAbonarRapido, setMontoAbonarRapido] = useState<string>("");
   const [guardandoCobro, setGuardandoCobro] = useState(false);
+
+  // Modal Editar Cuenta por Cobrar
+  const [itemEditando, setItemEditando] = useState<ItemPendienteCxC | null>(null);
+  const [editFechaEntrega, setEditFechaEntrega] = useState<string>("");
+  const [editMontoUsd, setEditMontoUsd] = useState<string>("");
+  const [editClasif, setEditClasif] = useState<string>("DOMICILIO");
+  const [editDetalle, setEditDetalle] = useState<string>("");
+  const [editNotas, setEditNotas] = useState<string>("");
+  const [guardandoEdicion, setGuardandoEdicion] = useState(false);
+
+  // Modal Eliminar Cuenta por Cobrar
+  const [itemEliminando, setItemEliminando] = useState<ItemPendienteCxC | null>(null);
+  const [textoConfirmacionElim, setTextoConfirmacionElim] = useState<string>("");
+  const [motivoElim, setMotivoElim] = useState<string>("");
+  const [eliminandoItem, setEliminandoItem] = useState(false);
+
+  // Informe PDF
+  const [generandoPdf, setGenerandoPdf] = useState(false);
 
   // Visor de foto comprobante en historial
   const [fotoVisorUrl, setFotoVisorUrl] = useState<string | null>(null);
@@ -180,19 +207,23 @@ export function ConsolaCuentasPorCobrar({
     }
   };
 
-  const abrirModalCobro = (deudor: ResumenDeudorCxC) => {
+  const abrirModalCobro = (deudor: ResumenDeudorCxC, itemFocalId?: string) => {
     const itemsDeudor = panel.itemsPendientes.filter(
       (it) => it.deudorClave === deudor.deudorClave && it.saldoPendiente > 0.005
     );
     const selIni: Record<string, boolean> = {};
     const montosIni: Record<string, string> = {};
+    let montoInicialTotal = 0;
     for (const it of itemsDeudor) {
-      selIni[it.id] = true;
+      const marcado = itemFocalId ? it.id === itemFocalId : true;
+      selIni[it.id] = marcado;
       montosIni[it.id] = it.saldoPendiente.toFixed(2);
+      if (marcado) montoInicialTotal += it.saldoPendiente;
     }
     setDeudorCobro(deudor);
     setSeleccionItemsCobro(selIni);
     setMontosPorItem(montosIni);
+    setMontoAbonarRapido(montoInicialTotal > 0 ? montoInicialTotal.toFixed(2) : "");
     setCobroFecha(hoyYmd);
     setCobroMetodo("TRANSFERENCIA");
     setCobroBanco("");
@@ -200,6 +231,109 @@ export function ConsolaCuentasPorCobrar({
     setCobroNotas("");
     setCobroFoto(null);
     setErrorMsg(null);
+  };
+
+  const abrirModalCobroPorItem = (it: ItemPendienteCxC) => {
+    const encontrado = panel.resumenDeudores.find((d) => d.deudorClave === it.deudorClave);
+    const deudor: ResumenDeudorCxC = encontrado ?? {
+      deudorClave: it.deudorClave,
+      tipoDeudor: it.tipoDeudor,
+      clienteId: it.clienteId ?? null,
+      convenioCodigo: it.convenioCodigo ?? null,
+      nombre: it.deudorNombre,
+      telefono: it.deudorTelefono ?? null,
+      correo: null,
+      etiquetaCredito: it.etiquetaCredito ?? null,
+      cantidadPendientes: 1,
+      saldoPendienteTotal: it.saldoPendiente,
+      fechaMasAntigua: it.fechaEntrega,
+      fechaMasReciente: it.fechaEntrega,
+      diasAntiguedadMax: 0,
+    };
+    abrirModalCobro(deudor, it.id);
+  };
+
+  const abrirModalEdicion = (it: ItemPendienteCxC) => {
+    setItemEditando(it);
+    setEditFechaEntrega(it.fechaEntrega);
+    setEditMontoUsd(it.montoTotal.toFixed(2));
+    setEditClasif(it.clasificacionPedido || "DOMICILIO");
+    setEditDetalle(it.descripcion);
+    setEditNotas(it.observaciones || "");
+    setErrorMsg(null);
+  };
+
+  const handleGuardarEdicion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!itemEditando) return;
+    const montoNum = Number(editMontoUsd);
+    if (!Number.isFinite(montoNum) || montoNum <= 0) {
+      setErrorMsg("Ingresa un valor válido mayor a $0.00.");
+      return;
+    }
+    if (montoNum < itemEditando.montoPagado - 0.005) {
+      setErrorMsg(
+        `El valor no puede ser menor al monto ya abonado (${formatearUsd(itemEditando.montoPagado)}).`
+      );
+      return;
+    }
+    if (!editDetalle.trim()) {
+      setErrorMsg("Ingresa el detalle del arreglo o servicio.");
+      return;
+    }
+
+    setGuardandoEdicion(true);
+    setErrorMsg(null);
+    const res = await actualizarCuentaCobrarAction({
+      negocio: negNorm,
+      ordenId: itemEditando.id,
+      fechaEntrega: editFechaEntrega,
+      montoUsd: montoNum,
+      productoResumen: editDetalle.trim(),
+      clasificacionPedido: editClasif,
+      observaciones: editNotas.trim() || null,
+    });
+    setGuardandoEdicion(false);
+
+    if (!res.ok) {
+      setErrorMsg(res.error);
+      return;
+    }
+
+    setItemEditando(null);
+    setMensajeOk(`Cuenta por cobrar ${res.codigo} actualizada correctamente.`);
+    await recargar();
+  };
+
+  const abrirModalEliminacion = (it: ItemPendienteCxC) => {
+    setItemEliminando(it);
+    setTextoConfirmacionElim("");
+    setMotivoElim("");
+    setErrorMsg(null);
+  };
+
+  const handleConfirmarEliminacion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!itemEliminando) return;
+    if (!validarTextoConfirmacionEliminacion(textoConfirmacionElim, itemEliminando.codigo)) {
+      setErrorMsg(`Escribe "Eliminar" o "${itemEliminando.codigo}" para confirmar.`);
+      return;
+    }
+    setEliminandoItem(true);
+    setErrorMsg(null);
+    const res = await eliminarCuentaCobrarAction({
+      negocio: negNorm,
+      ordenId: itemEliminando.id,
+      motivo: motivoElim.trim() || null,
+    });
+    setEliminandoItem(false);
+    if (!res.ok) {
+      setErrorMsg(res.error);
+      return;
+    }
+    setItemEliminando(null);
+    setMensajeOk(`Cuenta por cobrar ${res.codigo} eliminada.`);
+    await recargar();
   };
 
   const itemsDelDeudorCobro = useMemo(() => {
@@ -232,13 +366,70 @@ export function ConsolaCuentasPorCobrar({
   const seleccionarPorQuincena = (quincenaClave: string) => {
     const nextSel: Record<string, boolean> = {};
     const nextMontos: Record<string, string> = {};
+    let suma = 0;
     for (const it of itemsDelDeudorCobro) {
       const match = quincenaClave === "TODAS" || it.quincenaClave === quincenaClave;
       nextSel[it.id] = match;
       nextMontos[it.id] = it.saldoPendiente.toFixed(2);
+      if (match) suma += it.saldoPendiente;
     }
     setSeleccionItemsCobro(nextSel);
     setMontosPorItem(nextMontos);
+    setMontoAbonarRapido(suma > 0 ? suma.toFixed(2) : "");
+  };
+
+  const aplicarMontoAbonoRapido = (valorTexto: string) => {
+    setMontoAbonarRapido(valorTexto);
+    const num = Number(valorTexto);
+    if (!Number.isFinite(num) || num <= 0) {
+      const nextSel: Record<string, boolean> = {};
+      for (const it of itemsDelDeudorCobro) nextSel[it.id] = false;
+      setSeleccionItemsCobro(nextSel);
+      return;
+    }
+    const dist = distribuirAbonoFifo(itemsDelDeudorCobro, num);
+    setSeleccionItemsCobro(dist.seleccion);
+    setMontosPorItem(dist.montos);
+  };
+
+  const handleDescargarInformePdf = async (deudorUnico?: ResumenDeudorCxC) => {
+    setGenerandoPdf(true);
+    setErrorMsg(null);
+    try {
+      const itemsInforme = deudorUnico
+        ? panel.itemsPendientes.filter((it) => it.deudorClave === deudorUnico.deudorClave)
+        : pestana === "pendientes"
+          ? itemsFiltrados
+          : panel.itemsPendientes;
+      const deudoresInforme = deudorUnico ? [deudorUnico] : panel.resumenDeudores;
+      const bytes = await generarPdfInformeCuentasPorCobrar({
+        negocioNombre: negNorm === "margaritas" ? "Margaritas Floristería" : "Tinkay Floristería",
+        fechaEmision: hoyYmd,
+        tituloFiltro: deudorUnico
+          ? deudorUnico.nombre
+          : pestana === "pendientes" && (filtroDeudorClave !== "TODOS" || filtroTipoDeudor !== "TODOS" || busquedaPendiente.trim())
+            ? "Selección filtrada"
+            : "Cartera completa",
+        items: itemsInforme,
+        deudores: deudoresInforme,
+      });
+      const blob = new Blob([Uint8Array.from(bytes)], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const slug = deudorUnico
+        ? deudorUnico.nombre.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 28)
+        : "general";
+      a.href = url;
+      a.download = `informe-cxc-${negNorm}-${slug}-${hoyYmd}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "No se pudo generar el informe PDF.");
+    } finally {
+      setGenerandoPdf(false);
+    }
   };
 
   const handleGuardarCobro = async (e: React.FormEvent) => {
@@ -495,6 +686,11 @@ export function ConsolaCuentasPorCobrar({
         <div style={{ display: "grid", gap: "2px" }}>
           <strong style={{ fontSize: "0.82rem", color: "#221E1B" }}>{r.fechaEntrega}</strong>
           <span style={{ fontSize: "0.7rem", color: "#847D74" }}>{r.quincenaEtiqueta}</span>
+          {r.ultimaFechaPago && (
+            <span style={{ fontSize: "0.68rem", color: "#15803D", fontWeight: 700 }}>
+              Últ. pago: {r.ultimaFechaPago}
+            </span>
+          )}
         </div>
       ),
     },
@@ -544,8 +740,13 @@ export function ConsolaCuentasPorCobrar({
       encabezado: "Detalle",
       valor: (r) => r.descripcion,
       render: (r) => (
-        <div style={{ maxWidth: "300px", fontSize: "0.8rem", color: "#3A3530" }}>
-          {r.descripcion}
+        <div style={{ maxWidth: "280px", fontSize: "0.8rem", color: "#3A3530" }}>
+          <div>{r.descripcion}</div>
+          {r.observaciones && (
+            <div style={{ fontSize: "0.69rem", color: "#847D74", marginTop: "2px" }}>
+              {r.observaciones}
+            </div>
+          )}
         </div>
       ),
     },
@@ -559,12 +760,110 @@ export function ConsolaCuentasPorCobrar({
             {formatearUsd(r.saldoPendiente)}
           </strong>
           {r.montoPagado > 0.005 && (
-            <div style={{ fontSize: "0.68rem", color: "#57524C" }}>
-              de {formatearUsd(r.montoTotal)}
+            <div style={{ fontSize: "0.68rem", color: "#15803D", fontWeight: 600 }}>
+              Abonado {formatearUsd(r.montoPagado)} de {formatearUsd(r.montoTotal)}
             </div>
           )}
         </div>
       ),
+    },
+    {
+      id: "acciones",
+      encabezado: "Acciones",
+      valor: (r) => r.codigo,
+      render: (r) => {
+        const esOrdenEditable = r.tipoOrigen === "ORDEN_TALLER";
+        const tieneAbonos = r.montoPagado > 0.005;
+        return (
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "5px" }}>
+            {panel.esAdminCxC && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  abrirModalCobroPorItem(r);
+                }}
+                title="Registrar pago total o abono parcial"
+                aria-label={`Abonar ${r.codigo}`}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  padding: "4px 8px",
+                  borderRadius: "7px",
+                  border: "none",
+                  backgroundColor: "#2F4737",
+                  color: "#FFFFFF",
+                  fontSize: "0.71rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                <DollarSign size={12} />
+                <span>Abonar</span>
+              </button>
+            )}
+            {panel.puedeRegistrarCargoRetroactivo && esOrdenEditable && (
+              <>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    abrirModalEdicion(r);
+                  }}
+                  title="Editar fecha de entrega, valor o detalle"
+                  aria-label={`Editar ${r.codigo}`}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    padding: "4px 8px",
+                    borderRadius: "7px",
+                    border: "1px solid #D5CFC4",
+                    backgroundColor: "#FFFFFF",
+                    color: "#221E1B",
+                    fontSize: "0.71rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  <Edit3 size={12} />
+                  <span>Editar</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={tieneAbonos}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    abrirModalEliminacion(r);
+                  }}
+                  title={
+                    tieneAbonos
+                      ? "No se puede eliminar porque ya tiene abonos aplicados"
+                      : "Eliminar cuenta por cobrar"
+                  }
+                  aria-label={`Eliminar ${r.codigo}`}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    padding: "4px 8px",
+                    borderRadius: "7px",
+                    border: tieneAbonos ? "1px solid #E5E7EB" : "1px solid #FECACA",
+                    backgroundColor: tieneAbonos ? "#F3F4F6" : "#FEF2F2",
+                    color: tieneAbonos ? "#9CA3AF" : "#991B1B",
+                    fontSize: "0.71rem",
+                    fontWeight: 700,
+                    cursor: tieneAbonos ? "not-allowed" : "pointer",
+                  }}
+                >
+                  <Trash2 size={12} />
+                </button>
+              </>
+            )}
+          </div>
+        );
+      },
     },
   ];
 
@@ -736,6 +1035,31 @@ export function ConsolaCuentasPorCobrar({
           >
             {recargando ? <Loader2 size={14} className="eco-spin" /> : <RefreshCw size={14} />}
             <span className="btn-texto-responsive">Actualizar</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleDescargarInformePdf()}
+            disabled={generandoPdf}
+            title="Descargar informe PDF de valores pendientes"
+            aria-label="Informe PDF"
+            className="btn-responsive-accion"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "8px 12px",
+              borderRadius: "10px",
+              border: "1px solid #C6DEC9",
+              backgroundColor: "#EAF3ED",
+              color: "#1F352C",
+              fontSize: "0.8rem",
+              fontWeight: 700,
+              cursor: generandoPdf ? "wait" : "pointer",
+            }}
+          >
+            {generandoPdf ? <Loader2 size={14} className="eco-spin" /> : <FileDown size={14} />}
+            <span className="btn-texto-responsive">Informe PDF</span>
           </button>
 
           {panel.puedeRegistrarCargoRetroactivo && (
@@ -1094,6 +1418,30 @@ export function ConsolaCuentasPorCobrar({
                           <Copy size={13} />
                         )}
                         <span>{copiadoClave === d.deudorClave ? "Copiado" : "Copiar Estado"}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={generandoPdf}
+                        onClick={() => void handleDescargarInformePdf(d)}
+                        title="Descargar informe PDF de valores pendientes de este cliente"
+                        aria-label={`Informe PDF ${d.nombre}`}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          padding: "6px 10px",
+                          borderRadius: "8px",
+                          border: "1px solid #D5CFC4",
+                          backgroundColor: "#FFFFFF",
+                          color: "#221E1B",
+                          fontSize: "0.75rem",
+                          fontWeight: 700,
+                          cursor: generandoPdf ? "wait" : "pointer",
+                        }}
+                      >
+                        <FileDown size={13} />
+                        <span>PDF</span>
                       </button>
 
                       {panel.esAdminCxC && (
@@ -1572,6 +1920,7 @@ export function ConsolaCuentasPorCobrar({
               >
                 <option value="DOMICILIO">Floristería / Domicilio</option>
                 <option value="LOCAL">Venta Directa / Local</option>
+                <option value="CONDOLENCIAS">Condolencias</option>
                 <option value="EVENTOS">Eventos y Decoración</option>
                 <option value="MOBILIARIO">Mobiliario / Inmobiliaria</option>
               </SelectConBuscador>
@@ -1876,6 +2225,75 @@ export function ConsolaCuentasPorCobrar({
               </div>
             )}
 
+            {/* ABONO PARCIAL O TOTAL RÁPIDO */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "10px",
+                flexWrap: "wrap",
+                padding: "9px 11px",
+                borderRadius: "10px",
+                backgroundColor: "#FAF8F5",
+                border: "1px solid #E6E2DA",
+              }}
+            >
+              <div style={{ flex: "1 1 170px" }}>
+                <label style={{ ...estiloLabel, marginBottom: "3px" }}>
+                  Monto a Abonar (USD) — Total o Parcial
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  max={deudorCobro.saldoPendienteTotal}
+                  value={montoAbonarRapido}
+                  onChange={(e) => aplicarMontoAbonoRapido(e.target.value)}
+                  placeholder="Ej. 50.00"
+                  style={{ ...estiloInput, fontWeight: 800, padding: "6px 9px" }}
+                />
+              </div>
+              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+                <button
+                  type="button"
+                  onClick={() =>
+                    aplicarMontoAbonoRapido((deudorCobro.saldoPendienteTotal * 0.5).toFixed(2))
+                  }
+                  style={{
+                    padding: "6px 10px",
+                    borderRadius: "8px",
+                    border: "1px solid #FDE047",
+                    backgroundColor: "#FEFCE8",
+                    color: "#854D0E",
+                    fontSize: "0.74rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  Abono 50% ({formatearUsd(deudorCobro.saldoPendienteTotal * 0.5)})
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    aplicarMontoAbonoRapido(deudorCobro.saldoPendienteTotal.toFixed(2))
+                  }
+                  style={{
+                    padding: "6px 10px",
+                    borderRadius: "8px",
+                    border: "1px solid #BBF7D0",
+                    backgroundColor: "#DCFCE7",
+                    color: "#166534",
+                    fontSize: "0.74rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  Pago Total ({formatearUsd(deudorCobro.saldoPendienteTotal)})
+                </button>
+              </div>
+            </div>
+
             {/* LISTA DE ÍTEMS A APLICAR */}
             <div
               style={{
@@ -1952,20 +2370,36 @@ export function ConsolaCuentasPorCobrar({
             <div
               style={{
                 display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
+                flexDirection: "column",
+                gap: "4px",
                 padding: "9px 12px",
                 borderRadius: "10px",
                 backgroundColor: "#F0FDF4",
                 border: "1px solid #BBF7D0",
               }}
             >
-              <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#166534" }}>
-                Total a registrar en este cobro:
-              </span>
-              <strong style={{ fontSize: "1.1rem", color: "#15803D" }}>
-                {formatearUsd(totalSeleccionadoCobro)}
-              </strong>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#166534" }}>
+                  Venta a registrar el {cobroFecha}:
+                </span>
+                <strong style={{ fontSize: "1.1rem", color: "#15803D" }}>
+                  {formatearUsd(totalSeleccionadoCobro)}
+                </strong>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  fontSize: "0.74rem",
+                  color: "#57524C",
+                }}
+              >
+                <span>Saldo pendiente restante después de este abono:</span>
+                <strong style={{ color: "#221E1B" }}>
+                  {formatearUsd(Math.max(0, deudorCobro.saldoPendienteTotal - totalSeleccionadoCobro))}
+                </strong>
+              </div>
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
@@ -2106,6 +2540,284 @@ export function ConsolaCuentasPorCobrar({
                   <CreditCard size={14} />
                 )}
                 <span>Confirmar Cobro</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: EDITAR CUENTA POR COBRAR */}
+      {itemEditando && (
+        <div
+          onClick={() => !guardandoEdicion && setItemEditando(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9993,
+            backgroundColor: "rgba(24, 24, 27, 0.54)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+        >
+          <form
+            onSubmit={handleGuardarEdicion}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: "470px",
+              backgroundColor: "#FFFFFF",
+              borderRadius: "16px",
+              padding: "18px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.24)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div>
+                <strong style={{ fontSize: "1rem", color: "#221E1B" }}>
+                  Editar Cuenta por Cobrar · {itemEditando.codigo}
+                </strong>
+                <div style={{ fontSize: "0.74rem", color: "#57524C" }}>
+                  {itemEditando.deudorNombre}
+                  {itemEditando.montoPagado > 0.005
+                    ? ` · Abonado previo: ${formatearUsd(itemEditando.montoPagado)}`
+                    : ""}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setItemEditando(null)}
+                style={{ border: "none", background: "transparent", cursor: "pointer" }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <div>
+                <label style={estiloLabel}>Fecha de Entrega *</label>
+                <input
+                  type="date"
+                  required
+                  value={editFechaEntrega}
+                  onChange={(e) => setEditFechaEntrega(e.target.value)}
+                  style={estiloInput}
+                />
+              </div>
+              <div>
+                <label style={estiloLabel}>Valor Total (USD) *</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min={Math.max(0.01, itemEditando.montoPagado)}
+                  required
+                  value={editMontoUsd}
+                  onChange={(e) => setEditMontoUsd(e.target.value)}
+                  style={estiloInput}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label style={estiloLabel}>Tipo de Servicio</label>
+              <SelectConBuscador
+                value={editClasif}
+                onChange={(e) => setEditClasif(e.target.value)}
+                style={estiloInput}
+              >
+                <option value="DOMICILIO">Floristería / Domicilio</option>
+                <option value="LOCAL">Venta Directa / Local</option>
+                <option value="CONDOLENCIAS">Condolencias</option>
+                <option value="EVENTOS">Eventos y Decoración</option>
+                <option value="MOBILIARIO">Mobiliario / Inmobiliaria</option>
+              </SelectConBuscador>
+            </div>
+
+            <div>
+              <label style={estiloLabel}>Detalle del Arreglo / Servicio *</label>
+              <input
+                type="text"
+                required
+                value={editDetalle}
+                onChange={(e) => setEditDetalle(e.target.value)}
+                style={estiloInput}
+              />
+            </div>
+
+            <div>
+              <label style={estiloLabel}>Observaciones (opcional)</label>
+              <input
+                type="text"
+                value={editNotas}
+                onChange={(e) => setEditNotas(e.target.value)}
+                placeholder="Nota interna de respaldo"
+                style={estiloInput}
+              />
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "6px" }}>
+              <button
+                type="button"
+                onClick={() => setItemEditando(null)}
+                style={{
+                  padding: "8px 14px",
+                  borderRadius: "10px",
+                  border: "1px solid #D5CFC4",
+                  backgroundColor: "#FFFFFF",
+                  fontSize: "0.82rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={guardandoEdicion}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "8px 15px",
+                  borderRadius: "10px",
+                  border: "none",
+                  backgroundColor: "#2F4737",
+                  color: "#FFFFFF",
+                  fontSize: "0.82rem",
+                  fontWeight: 800,
+                  cursor: guardandoEdicion ? "wait" : "pointer",
+                }}
+              >
+                {guardandoEdicion && <Loader2 size={14} className="eco-spin" />}
+                <span>Guardar Cambios</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: CONFIRMAR ELIMINACIÓN DE CUENTA POR COBRAR */}
+      {itemEliminando && (
+        <div
+          onClick={() => !eliminandoItem && setItemEliminando(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9994,
+            backgroundColor: "rgba(24, 24, 27, 0.56)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+        >
+          <form
+            onSubmit={handleConfirmarEliminacion}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: "430px",
+              backgroundColor: "#FFFFFF",
+              borderRadius: "16px",
+              padding: "18px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.24)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <strong style={{ fontSize: "1rem", color: "#991B1B" }}>
+                Eliminar Cuenta por Cobrar
+              </strong>
+              <button
+                type="button"
+                onClick={() => setItemEliminando(null)}
+                style={{ border: "none", background: "transparent", cursor: "pointer" }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <p style={{ margin: 0, fontSize: "0.8rem", color: "#3A3530" }}>
+              Vas a eliminar <strong>{itemEliminando.codigo}</strong> de{" "}
+              <strong>{itemEliminando.deudorNombre}</strong> por{" "}
+              <strong>{formatearUsd(itemEliminando.saldoPendiente)}</strong>.
+            </p>
+
+            <div>
+              <label style={estiloLabel}>
+                Escribe <strong>Eliminar</strong> o <strong>{itemEliminando.codigo}</strong> para confirmar *
+              </label>
+              <input
+                type="text"
+                required
+                value={textoConfirmacionElim}
+                onChange={(e) => setTextoConfirmacionElim(e.target.value)}
+                placeholder={`Eliminar o ${itemEliminando.codigo}`}
+                style={estiloInput}
+              />
+            </div>
+
+            <div>
+              <label style={estiloLabel}>Motivo (opcional)</label>
+              <input
+                type="text"
+                value={motivoElim}
+                onChange={(e) => setMotivoElim(e.target.value)}
+                placeholder="Ej. Cargo duplicado o cancelado"
+                style={estiloInput}
+              />
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "4px" }}>
+              <button
+                type="button"
+                onClick={() => setItemEliminando(null)}
+                style={{
+                  padding: "8px 14px",
+                  borderRadius: "10px",
+                  border: "1px solid #D5CFC4",
+                  backgroundColor: "#FFFFFF",
+                  fontSize: "0.82rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  eliminandoItem ||
+                  !validarTextoConfirmacionEliminacion(textoConfirmacionElim, itemEliminando.codigo)
+                }
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "8px 15px",
+                  borderRadius: "10px",
+                  border: "none",
+                  backgroundColor: "#B91C1C",
+                  color: "#FFFFFF",
+                  fontSize: "0.82rem",
+                  fontWeight: 800,
+                  opacity: validarTextoConfirmacionEliminacion(
+                    textoConfirmacionElim,
+                    itemEliminando.codigo
+                  )
+                    ? 1
+                    : 0.5,
+                  cursor: eliminandoItem ? "wait" : "pointer",
+                }}
+              >
+                {eliminandoItem && <Loader2 size={14} className="eco-spin" />}
+                <span>Confirmar Eliminación</span>
               </button>
             </div>
           </form>

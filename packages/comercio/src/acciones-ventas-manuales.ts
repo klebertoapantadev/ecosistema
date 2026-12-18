@@ -272,6 +272,8 @@ export async function obtenerPanelVentasManualesAction(negocio: string): Promise
       { data: convenioRow },
       { data: exequialesRows },
       { data: ordenesConValorRows },
+      { data: cxcAbonosRows },
+      { data: cxcAplicacionesRows },
     ] = await Promise.all([
       admin
         .schema("comun_comercio")
@@ -323,6 +325,24 @@ export async function obtenerPanelVentasManualesAction(negocio: string): Promise
         .gt("ota_total_usd", 0)
         .order("ota_fecha_entrega", { ascending: false })
         .limit(800),
+      admin
+        .schema("comun_comercio")
+        .from("com_cuenta_cobrar_abono")
+        .select("*")
+        .eq("cca_negocio", neg)
+        .eq("cca_tipo_deudor", "CLIENTE_CREDITO")
+        .is("cca_eliminado_en", null)
+        .order("cca_fecha_pago", { ascending: false })
+        .order("cca_creado_en", { ascending: false })
+        .limit(500),
+      admin
+        .schema("comun_comercio")
+        .from("com_cuenta_cobrar_aplicacion")
+        .select("cap_abono_id, cap_monto_aplicado, cap_detalle_aplicacion")
+        .eq("cap_negocio", neg)
+        .eq("cap_tipo_origen", "ORDEN_TALLER")
+        .is("cap_eliminado_en", null)
+        .limit(1000),
     ]);
 
     if (ventasErr) {
@@ -442,6 +462,21 @@ export async function obtenerPanelVentasManualesAction(negocio: string): Promise
       .filter((row: any) => {
         const clasif = String(row?.ota_clasificacion_pedido || "").toUpperCase();
         if (clasif === "EXEQUIALES") return false;
+        const estadoPagoRaw = String(row?.ota_estado_pago || "").trim().toUpperCase();
+        const metodoRaw = String(row?.ota_metodo_pago || "").trim().toUpperCase();
+        const detRow =
+          row?.ota_detalle_orden && typeof row.ota_detalle_orden === "object"
+            ? (row.ota_detalle_orden as Record<string, any>)
+            : {};
+        // Las órdenes a crédito se proyectan como venta únicamente por sus cobros reales en fecha de pago (com_cuenta_cobrar_abono)
+        if (
+          metodoRaw === "CREDITO" ||
+          estadoPagoRaw === "CREDITO_PENDIENTE" ||
+          estadoPagoRaw === "CREDITO_PARCIAL" ||
+          Boolean(detRow.ultimo_abono_cxc_id)
+        ) {
+          return false;
+        }
         if (ordenesManualesYaRegistradas.has(String(row.ota_id))) return false;
         const cod = String(row?.ota_codigo || "").trim().toUpperCase();
         if (cod && codigosManualesYaRegistrados.has(cod)) return false;
@@ -548,9 +583,92 @@ export async function obtenerPanelVentasManualesAction(negocio: string): Promise
       clasificacion: p.ota_clasificacion_pedido || null,
     }));
 
+    const mapaAplicacionesCxc = new Map<
+      string,
+      { codigos: string[]; tieneParcial: boolean }
+    >();
+    for (const ap of Array.isArray(cxcAplicacionesRows) ? cxcAplicacionesRows : []) {
+      const abId = String(ap?.cap_abono_id || "");
+      if (!abId) continue;
+      const prev = mapaAplicacionesCxc.get(abId) ?? { codigos: [], tieneParcial: false };
+      const cod = String(ap?.cap_detalle_aplicacion?.codigo || "").trim();
+      if (cod && !prev.codigos.includes(cod)) prev.codigos.push(cod);
+      if (ap?.cap_detalle_aplicacion?.pago_total === false) prev.tieneParcial = true;
+      mapaAplicacionesCxc.set(abId, prev);
+    }
+
+    const normalizarMetodoCobroCxc = (m: unknown): MetodoPagoVenta => {
+      const raw = String(m || "").trim().toUpperCase();
+      if (raw === "EFECTIVO") return "EFECTIVO";
+      if (raw === "DEUNA") return "DEUNA";
+      if (raw === "TARJETA" || raw === "TARJETA_PAGOPLUX" || raw === "PLUX") {
+        return "TARJETA_PAGOPLUX";
+      }
+      if (raw === "TARJETA_PAYPHONE") return "TARJETA_PAYPHONE";
+      if (raw === "TRANSFERENCIA") return "TRANSFERENCIA";
+      return "OTRO";
+    };
+
+    const ventasDesdeCobrosCxC: VentaManualRegistro[] = (
+      Array.isArray(cxcAbonosRows) ? cxcAbonosRows : []
+    ).map((ab: any) => {
+      const abId = String(ab.cca_id);
+      const apl = mapaAplicacionesCxc.get(abId);
+      const fechaRaw = String(ab.cca_fecha_pago || "").trim().slice(0, 10);
+      const fechaPagoNorm = /^\d{4}-\d{2}-\d{2}$/.test(fechaRaw)
+        ? fechaRaw
+        : formatearFechaHoraEcuadorDesdeIso(ab.cca_creado_en).fecha;
+      const horaPagoNorm = formatearFechaHoraEcuadorDesdeIso(ab.cca_creado_en).hora || "12:00";
+      const aplicado = Number(ab.cca_monto_aplicado || 0);
+      const totalAb = Number(ab.cca_monto_total || 0);
+      const montoEfectivo = Number((aplicado > 0 ? aplicado : totalAb).toFixed(2));
+      const codigosTexto = apl?.codigos?.join(", ") || "";
+      const sufijoParcial = apl?.tieneParcial ? " (Abono parcial)" : "";
+
+      return {
+        id: `cxc-${abId}`,
+        secuencial: Number(ab.cca_secuencial || 0),
+        negocio: neg,
+        origenVenta: "COBRO_CXC",
+        categoriaVenta: "COBRO_CXC",
+        ordenTallerId: null,
+        codigoPedido: codigosTexto || null,
+        fechaVenta: fechaPagoNorm,
+        horaVenta: horaPagoNorm,
+        tipoArreglo: "POR_CLASIFICAR",
+        descripcion: `Cobro de valores pendientes${sufijoParcial}${codigosTexto ? ` · ${codigosTexto}` : ""}`,
+        clienteNombre: String(ab.cca_deudor_nombre || "Cliente VIP"),
+        monto: montoEfectivo,
+        recargoPasarela: 0,
+        montoTotal: montoEfectivo,
+        metodoPago: normalizarMetodoCobroCxc(ab.cca_metodo_pago),
+        bancoOrigen: ab.cca_banco_origen ? String(ab.cca_banco_origen) : null,
+        cuentaDestino: "Cuentas por Cobrar (VIP)",
+        numeroComprobante: ab.cca_numero_comprobante
+          ? String(ab.cca_numero_comprobante)
+          : codigosTexto || null,
+        comprobanteUrl: ab.cca_comprobante_url ? String(ab.cca_comprobante_url) : null,
+        estado: "VALIDADA",
+        origenRegistro: "CREDITO_AUTO",
+        registradoPorId: ab.cca_registrado_por ? String(ab.cca_registrado_por) : null,
+        registradoPorNombre: String(ab.cca_registrado_por_nombre || "Administrador"),
+        validadoPorId: null,
+        validadoPorNombre: apl?.tieneParcial ? "Abono Parcial CxC" : "Cobro Total CxC",
+        validadoEn: ab.cca_creado_en || null,
+        notas: ab.cca_observaciones ? String(ab.cca_observaciones) : null,
+        fuenteWhatsapp: null,
+        esCollage: false,
+        esCreditoAuto: true,
+        saldoPendienteCredito: null,
+        creadoEn: ab.cca_creado_en || new Date().toISOString(),
+        actualizadoEn: ab.cca_actualizado_en || ab.cca_creado_en || new Date().toISOString(),
+      };
+    });
+
     const ventasUnificadas = [
       ...(ventasRows || []).map(mapearVentaManual),
       ...ventasExequiales,
+      ...ventasDesdeCobrosCxC,
       ...ventasDesdePedidos,
     ].sort(
       (a, b) => {

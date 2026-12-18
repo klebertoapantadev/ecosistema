@@ -1708,12 +1708,14 @@ export function ConsolaVentasManuales({
                   ) : r.esCreditoAuto ? (
                     <>
                       <div>
-                        <strong>Orden Crédito VIP:</strong> {r.codigoPedido || "—"}
+                        <strong>Cobro de Valores Pendientes (CxC):</strong>{" "}
+                        {r.codigoPedido || "Cartera VIP"} · <strong>Fecha pago:</strong>{" "}
+                        {r.fechaVenta}
                       </div>
                       <div>
-                        <strong>Total:</strong> {formatearUsd(r.montoTotal)} ·{" "}
-                        <strong>Saldo pendiente CxC:</strong>{" "}
-                        {formatearUsd(r.saldoPendienteCredito ?? 0)}
+                        <strong>Cobrado:</strong> {formatearUsd(r.montoTotal)} ·{" "}
+                        <strong>Estado:</strong> {r.validadoPorNombre || "Cobro CxC"} ·{" "}
+                        <strong>Comprobante:</strong> {r.numeroComprobante || "—"}
                       </div>
                     </>
                   ) : r.esPedidoAuto ? (
@@ -2232,7 +2234,9 @@ export function ConsolaVentasManuales({
                     <div>
                       <label style={estiloLabel}>Categoría de Venta</label>
                       <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
-                        {CATEGORIAS_VENTA.filter((c) => c.codigo !== "EXEQUIALES").map((c) => {
+                        {CATEGORIAS_VENTA.filter(
+                          (c) => c.codigo !== "EXEQUIALES" && c.codigo !== "COBRO_CXC"
+                        ).map((c) => {
                           const activo = fCategoriaVenta === c.codigo;
                           return (
                             <button
@@ -2520,7 +2524,9 @@ export function ConsolaVentasManuales({
                     <label style={estiloLabel}>Categoría de Venta</label>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
                       {CATEGORIAS_VENTA.filter(
-                        (c) => Boolean(ventaEditandoId) || c.codigo !== "EXEQUIALES"
+                        (c) =>
+                          Boolean(ventaEditandoId) ||
+                          (c.codigo !== "EXEQUIALES" && c.codigo !== "COBRO_CXC")
                       ).map((c) => {
                         const activo = fCategoriaVenta === c.codigo;
                         return (

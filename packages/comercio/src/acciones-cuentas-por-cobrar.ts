@@ -160,7 +160,7 @@ export async function obtenerPanelCuentasPorCobrarAction(
           .schema("comun_comercio")
           .from("com_orden_taller")
           .select(
-            "ota_id, ota_codigo, ota_cliente_id, ota_cliente_solicita, ota_cliente_telefono, ota_destinatario_fallecido, ota_producto_resumen, ota_clasificacion_pedido, ota_estado_taller, ota_estado_pago, ota_metodo_pago, ota_fecha_entrega, ota_total_usd, ota_monto_pagado_usd, ota_detalle_orden"
+            "ota_id, ota_codigo, ota_cliente_id, ota_cliente_solicita, ota_cliente_telefono, ota_destinatario_fallecido, ota_producto_resumen, ota_clasificacion_pedido, ota_estado_taller, ota_estado_pago, ota_metodo_pago, ota_fecha_entrega, ota_pagado_en, ota_observaciones, ota_total_usd, ota_monto_pagado_usd, ota_detalle_orden"
           )
           .eq("ota_negocio", neg)
           .is("ota_eliminado_en", null)
@@ -269,6 +269,16 @@ export async function obtenerPanelCuentasPorCobrarAction(
       const fechaEntrega = normalizarFechaEcuadorYmdCxC(String(o.ota_fecha_entrega || ""));
       const quincena = agruparQuincenaEcuador(fechaEntrega);
       const det = (o.ota_detalle_orden ?? {}) as Record<string, any>;
+      const ultimaFechaPago = det.ultimo_pago_cxc_fecha
+        ? normalizarFechaEcuadorYmdCxC(String(det.ultimo_pago_cxc_fecha))
+        : o.ota_pagado_en
+          ? normalizarFechaEcuadorYmdCxC(String(o.ota_pagado_en))
+          : null;
+      const obsRaw = o.ota_observaciones
+        ? String(o.ota_observaciones)
+        : det.observaciones
+          ? String(det.observaciones)
+          : null;
 
       itemsPendientes.push({
         id: String(o.ota_id),
@@ -293,6 +303,8 @@ export async function obtenerPanelCuentasPorCobrarAction(
         quincenaEtiqueta: quincena.etiqueta,
         destinatario: o.ota_destinatario_fallecido ? String(o.ota_destinatario_fallecido) : null,
         esCargoRetroactivo: Boolean(det.cargo_retroactivo),
+        ultimaFechaPago,
+        observaciones: obsRaw,
       });
     }
 
@@ -982,6 +994,114 @@ export async function registrarAbonoCuentaCobrarAction(entrada: {
     return {
       ok: false,
       error: err instanceof Error ? err.message : "Error registrando cobro en Cuentas por Cobrar.",
+    };
+  }
+}
+
+/**
+ * Edita fecha de entrega, valor, tipo de servicio, detalle y observaciones de una CxC.
+ * Permitido para OPERADOR / ADMINISTRADOR / SUPERADMIN.
+ */
+export async function actualizarCuentaCobrarAction(entrada: {
+  negocio: string;
+  ordenId: string;
+  fechaEntrega: string;
+  montoUsd: number;
+  productoResumen: string;
+  clasificacionPedido?: string;
+  observaciones?: string | null;
+}): Promise<{ ok: true; ordenId: string; codigo: string } | { ok: false; error: string }> {
+  try {
+    const ctx = await resolverContextoActorCxC(entrada.negocio);
+    if (!ctx.ok) return { ok: false, error: ctx.error };
+    if (!ctx.esOperadorCxC) {
+      return {
+        ok: false,
+        error: "Solo Operadores o Administradores pueden editar Cuentas por Cobrar.",
+      };
+    }
+
+    const { data, error } = await (ctx.supabase.schema("comun_comercio") as any).rpc(
+      "com_fn_actualizar_cuenta_cobrar",
+      {
+        p_negocio: ctx.neg,
+        p_orden_id: entrada.ordenId,
+        p_fecha_entrega: entrada.fechaEntrega,
+        p_monto_usd: redondear2(entrada.montoUsd),
+        p_producto_resumen: entrada.productoResumen.trim(),
+        p_clasificacion_pedido: entrada.clasificacionPedido || "DOMICILIO",
+        p_observaciones: entrada.observaciones?.trim() || null,
+      }
+    );
+
+    if (error) return { ok: false, error: error.message };
+    if (!data?.ok) {
+      return { ok: false, error: String(data?.error || "No se pudo actualizar la cuenta por cobrar.") };
+    }
+
+    revalidatePath("/panel/cuentas-por-cobrar");
+    revalidatePath("/panel/ventas");
+    revalidatePath("/panel/pedidos");
+
+    return {
+      ok: true,
+      ordenId: String(data.ordenId || entrada.ordenId),
+      codigo: String(data.codigo || "PED"),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Error actualizando cuenta por cobrar.",
+    };
+  }
+}
+
+/**
+ * Elimina lógicamente una cuenta por cobrar (siempre que no tenga abonos registrados).
+ * Permitido para OPERADOR / ADMINISTRADOR / SUPERADMIN.
+ */
+export async function eliminarCuentaCobrarAction(entrada: {
+  negocio: string;
+  ordenId: string;
+  motivo?: string | null;
+}): Promise<{ ok: true; ordenId: string; codigo: string } | { ok: false; error: string }> {
+  try {
+    const ctx = await resolverContextoActorCxC(entrada.negocio);
+    if (!ctx.ok) return { ok: false, error: ctx.error };
+    if (!ctx.esOperadorCxC) {
+      return {
+        ok: false,
+        error: "Solo Operadores o Administradores pueden eliminar Cuentas por Cobrar.",
+      };
+    }
+
+    const { data, error } = await (ctx.supabase.schema("comun_comercio") as any).rpc(
+      "com_fn_eliminar_cuenta_cobrar",
+      {
+        p_negocio: ctx.neg,
+        p_orden_id: entrada.ordenId,
+        p_motivo: entrada.motivo?.trim() || null,
+      }
+    );
+
+    if (error) return { ok: false, error: error.message };
+    if (!data?.ok) {
+      return { ok: false, error: String(data?.error || "No se pudo eliminar la cuenta por cobrar.") };
+    }
+
+    revalidatePath("/panel/cuentas-por-cobrar");
+    revalidatePath("/panel/ventas");
+    revalidatePath("/panel/pedidos");
+
+    return {
+      ok: true,
+      ordenId: String(data.ordenId || entrada.ordenId),
+      codigo: String(data.codigo || "PED"),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Error eliminando cuenta por cobrar.",
     };
   }
 }
