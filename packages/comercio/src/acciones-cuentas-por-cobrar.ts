@@ -578,19 +578,20 @@ export async function buscarClientesParaCreditoAction(entrada: {
       if (ultimos9) {
         filtrosDir.push(`cdo_telefono_ultimos9.ilike.%${ultimos9}%`);
       }
-      promesaDir = ctx.db
-        .schema("comun_agentes")
-        .from("agc_contacto_directorio")
-        .select(
-          "cdo_id, cdo_nombre_consolidado, cdo_telefono_e164, cdo_telefono_ultimos9, cdo_correo"
-        )
-        .eq("cdo_negocio", ctx.neg)
-        .is("cdo_eliminado_en", null)
-        .is("cdo_cliente_id", null)
-        .or(filtrosDir.join(","))
-        .order("cdo_nombre_consolidado", { ascending: true })
-        .limit(40)
-        .catch(() => ({ data: [], error: null }));
+      promesaDir = Promise.resolve(
+        ctx.db
+          .schema("comun_agentes")
+          .from("agc_contacto_directorio")
+          .select(
+            "cdo_id, cdo_nombre_consolidado, cdo_telefono_e164, cdo_telefono_ultimos9, cdo_correo"
+          )
+          .eq("cdo_negocio", ctx.neg)
+          .is("cdo_eliminado_en", null)
+          .is("cdo_cliente_id", null)
+          .or(filtrosDir.join(","))
+          .order("cdo_nombre_consolidado", { ascending: true })
+          .limit(40)
+      ).catch(() => ({ data: [], error: null }));
     }
 
     const [resCli, resDir] = await Promise.all([
