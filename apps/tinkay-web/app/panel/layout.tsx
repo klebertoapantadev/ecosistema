@@ -165,6 +165,14 @@ const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
     seccion: "Finanzas",
   },
   {
+    clave: "cuentas_por_cobrar",
+    nombre: "Cuentas por cobrar",
+    ruta: "/panel/cuentas-por-cobrar",
+    icono: "facturacion",
+    grupo: "operacion",
+    seccion: "Finanzas",
+  },
+  {
     clave: "gastos_proveedores",
     nombre: "Gastos y proveedores",
     ruta: "/panel/gastos",

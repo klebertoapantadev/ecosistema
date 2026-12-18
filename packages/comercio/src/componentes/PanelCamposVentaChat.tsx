@@ -54,6 +54,8 @@ export interface PropsPanelCamposVentaChat {
   negocio: string;
   conversacion: ConversacionOmnicanal;
   mensajes: MensajeOmnicanal[];
+  esClienteCredito?: boolean;
+  clienteId?: string | null;
   onGuardado?: (datos: DatosVentaConversacion, remitenteNombre?: string) => void;
   onNotificar?: (mensaje: string) => void;
   onAbrirLinkPago?: (montoActual: number, datosActuales: DatosVentaConversacion) => void;
@@ -101,6 +103,8 @@ export function PanelCamposVentaChat({
   negocio,
   conversacion,
   mensajes,
+  esClienteCredito = false,
+  clienteId = null,
   onGuardado,
   onNotificar,
   onAbrirLinkPago,
@@ -443,6 +447,11 @@ export function PanelCamposVentaChat({
         .filter(Boolean)
         .join("\n");
 
+      const esOrdenCredito =
+        !esExeq &&
+        (form.estadoCobro === "CREDITO_PENDIENTE" ||
+          (esClienteCredito && form.estadoCobro !== "PAGADO"));
+
       const res = await crearOActualizarPedidoOperadorAction({
         negocio,
         origenTipo: esExeq ? "EXEQUIALES_LLAMADA" : "MANUAL_ADMIN",
@@ -452,6 +461,7 @@ export function PanelCamposVentaChat({
         franjaHoraria: horarioChat.franjaHoraria ?? undefined,
         horaEspecifica: horarioChat.horaEspecifica ?? undefined,
         productoResumen: resumenProd,
+        clienteId: clienteId ?? conversacion.clienteId ?? null,
         clienteSolicita: form.nombreCliente?.trim() || conversacion.remitenteNombre,
         clienteTelefono: esExeq ? undefined : conversacion.remitenteTelefono || undefined,
         destinatarioFallecido: form.quienRecibe?.trim() || undefined,
@@ -468,7 +478,14 @@ export function PanelCamposVentaChat({
         tarjetaTipo: clasifResuelta === "CONDOLENCIAS" ? "CONDOLENCIAS_PLANA" : undefined,
         observaciones: form.preferenciasDetalle?.trim() || undefined,
         totalUsd: totalCalculado > 0 ? totalCalculado : undefined,
-        estadoPago: esExeq ? "CONVENIO_IESS" : form.estadoCobro === "PAGADO" ? "PAGADO" : "PENDIENTE",
+        estadoPago: esExeq
+          ? "CONVENIO_IESS"
+          : form.estadoCobro === "PAGADO"
+            ? "PAGADO"
+            : esOrdenCredito
+              ? "CREDITO_PENDIENTE"
+              : "PENDIENTE",
+        metodoPago: esExeq ? "convenio" : esOrdenCredito ? "CREDITO" : undefined,
       });
 
       if (!res.ok) {
@@ -478,6 +495,9 @@ export function PanelCamposVentaChat({
 
       const conCodigo: DatosVentaConversacion = {
         ...form,
+        ...(esOrdenCredito && form.estadoCobro !== "PAGADO"
+          ? { estadoCobro: "CREDITO_PENDIENTE" }
+          : {}),
         fechaEntrega: fechaFinal,
         codigoPedido: res.codigo,
       };
@@ -1031,6 +1051,22 @@ export function PanelCamposVentaChat({
             </label>
           </div>
 
+          {esClienteCredito && (
+            <div
+              style={{
+                padding: "6px 9px",
+                borderRadius: "8px",
+                background: "#FEFCE8",
+                border: "1px solid #FDE047",
+                color: "#854D0E",
+                fontSize: "0.71rem",
+                fontWeight: 700,
+              }}
+            >
+              ★ Cliente con crédito: puedes despachar directo a Taller con pago pendiente (CxC) sin solicitar cobro ahora.
+            </div>
+          )}
+
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>
             <label style={estiloLabel}>
               <span>Estado cobro</span>
@@ -1043,6 +1079,9 @@ export function PanelCamposVentaChat({
               >
                 <option value="COTIZANDO">Cotizando</option>
                 <option value="PAGO_SOLICITADO">Pago solicitado</option>
+                {(esClienteCredito || form.estadoCobro === "CREDITO_PENDIENTE") && (
+                  <option value="CREDITO_PENDIENTE">Crédito (Pago pendiente)</option>
+                )}
                 <option value="PAGADO">Pagado</option>
               </SelectConBuscador>
             </label>

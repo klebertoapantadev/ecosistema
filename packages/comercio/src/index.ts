@@ -125,4 +125,7 @@ export * from "./componentes/ConsolaGastosProveedores";
 export * from "./ventas-manuales";
 export * from "./acciones-ventas-manuales";
 export * from "./componentes/ConsolaVentasManuales";
+export * from "./cuentas-por-cobrar";
+export * from "./acciones-cuentas-por-cobrar";
+export * from "./componentes/ConsolaCuentasPorCobrar";
 export * from "./utils/compartirPwa";

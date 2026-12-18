@@ -3613,6 +3613,7 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
   tarjetaLyrics?: any;
   observaciones?: string;
   totalUsd?: number;
+  clienteId?: string | null;
   estadoPago?: string;
   metodoPago?: string;
   comprobanteTransferencia?: {
@@ -3735,6 +3736,9 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
             const detNuevo: Record<string, any> = {
               ...detPrev,
               creado_por: detPrev.creado_por || creadorPedidoSnap,
+              ...(entrada.estadoPago === "CREDITO_PENDIENTE" || entrada.metodoPago === "CREDITO"
+                ? { es_cliente_credito: true }
+                : {}),
               ...(comprobanteManualSnap
                 ? {
                     comprobante_transferencia: comprobanteManualSnap,
@@ -3747,13 +3751,23 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
                   }
                 : {}),
             };
+            const patchMeta: Record<string, any> = {
+              ota_detalle_orden: detNuevo,
+              ota_actualizado_en: new Date().toISOString(),
+            };
+            if (entrada.clienteId && /^[0-9a-f-]{36}$/i.test(entrada.clienteId)) {
+              patchMeta.ota_cliente_id = entrada.clienteId;
+            }
+            if (entrada.estadoPago === "CREDITO_PENDIENTE") {
+              patchMeta.ota_estado_pago = "CREDITO_PENDIENTE";
+            }
+            if (entrada.metodoPago) {
+              patchMeta.ota_metodo_pago = entrada.metodoPago;
+            }
             await dbMeta
               .schema("comun_comercio")
               .from("com_orden_taller")
-              .update({
-                ota_detalle_orden: detNuevo,
-                ota_actualizado_en: new Date().toISOString(),
-              })
+              .update(patchMeta)
               .eq("ota_id", otaIdCreado);
           }
         }

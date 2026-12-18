@@ -101,7 +101,11 @@ export interface MiembroEquipoOmnicanal {
   chatsActivos: number;
 }
 
-export type EstadoCobroChatVenta = "COTIZANDO" | "PAGO_SOLICITADO" | "PAGADO";
+export type EstadoCobroChatVenta =
+  | "COTIZANDO"
+  | "PAGO_SOLICITADO"
+  | "PAGADO"
+  | "CREDITO_PENDIENTE";
 
 /**
  * Campos personalizados de venta depurados (reemplazo limpio de los 36 campos de ManyChat,
@@ -317,6 +321,8 @@ export interface FichaClienteOmnicanal {
   notasCliente?: string | null;
   clasificacionContacto?: ClasificacionContactoFicha | null;
   prioridadDelivery?: number | null;
+  tieneCredito?: boolean;
+  etiquetaCredito?: string | null;
   actualizadoEn?: string | null;
   actualizadoPor?: string | null;
   actualizadoPorNombre?: string | null;
@@ -2386,6 +2392,7 @@ export interface PasoFlujoGuiadoChat {
     | "CONFIRMAR_COORDINACION";
   mensaje: string;
   marcarPagoSolicitado?: boolean;
+  marcarCreditoPendiente?: boolean;
 }
 
 export interface DisponibilidadEntregaHoyEcuador {
@@ -2755,22 +2762,30 @@ export function clasificarTipoVentaOmnicanal(params: {
 export function construirBloqueReglasTipoVentaParaAria(params: {
   tipoVenta: TipoVentaOmnicanal;
   estadoCobro?: EstadoCobroChatVenta | string | null;
+  esClienteCredito?: boolean;
   urlTarjetaVirtual?: string | null;
   dominioWeb?: string;
 }): string {
   const dominio = (params.dominioWeb || "https://www.tinkay.net").replace(/\/+$/, "");
   const urlEditableReal = params.urlTarjetaVirtual?.trim() || "";
   const yaPagado = params.estadoCobro === "PAGADO";
+  const esCredito = Boolean(params.esClienteCredito) || params.estadoCobro === "CREDITO_PENDIENTE";
+  const habilitadoCoordinarEntrega = yaPagado || esCredito;
+  const sufijoEstado = esCredito
+    ? " (CLIENTE CON CRÉDITO HABILITADO — PROHIBIDO PEDIR PAGO, TRANSFERENCIA O LINK DE PAGO; coordinar datos de entrega y despachar a taller)"
+    : yaPagado
+      ? " (PAGO YA CONFIRMADO)"
+      : " (PAGO AÚN PENDIENTE)";
 
   if (params.tipoVenta === "CONDOLENCIAS") {
     const urlEjemploCond = `${dominio}/tarjeta-ejemplo/condolencias`;
     const urlEditableCond = urlEditableReal || urlEjemploCond;
     return (
-      `[TIPO DE VENTA CLASIFICADO: CONDOLENCIAS / SERVICIOS EXEQUIALES${yaPagado ? " (PAGO YA CONFIRMADO)" : " (PAGO AÚN PENDIENTE)"}: ` +
+      `[TIPO DE VENTA CLASIFICADO: CONDOLENCIAS / SERVICIOS EXEQUIALES${sufijoEstado}: ` +
       `1) Lugar de entrega: corresponde a la ubicación donde se realizará la entrega (dirección, sector, capilla o enlace de Google Maps). ` +
       `2) Si el cliente pregunta si puede incluir una tarjeta o un mensaje, responde EXACTAMENTE: "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo: ${urlEjemploCond}" (SIN pedir todavía fallecido, sala ni texto de tarjeta). ` +
-      (yaPagado
-        ? `3) PAGO CONFIRMADO: solicita los datos de entrega DE FORMA INDIVIDUAL (UNO A LA VEZ), omitiendo cualquier dato que ya esté guardado: primero el nombre de la persona fallecida y luego el número/nombre de la sala. Comparte su enlace para ver/editar la tarjeta de condolencias (${urlEditableCond}, editable hasta momentos antes de coordinar la entrega). `
+      (habilitadoCoordinarEntrega
+        ? `3) ${esCredito ? "CLIENTE CON CRÉDITO" : "PAGO CONFIRMADO"}: solicita los datos de entrega DE FORMA INDIVIDUAL (UNO A LA VEZ), omitiendo cualquier dato que ya esté guardado: primero el nombre de la persona fallecida y luego el número/nombre de la sala. Comparte su enlace para ver/editar la tarjeta de condolencias (${urlEditableCond}, editable hasta momentos antes de coordinar la entrega). `
         : `3) PAGO AÚN NO CONFIRMADO: PROHIBIDO pedir nombre de la persona fallecida, número de sala ni mensaje de pesar antes de que el pago esté confirmado. Si el cliente los envía espontáneamente, agradécelo brevemente (quedan guardados) y continúa hacia el pago. `) +
       `4) ESTRICTAMENTE PROHIBIDO hablar de "tarjeta de dedicatoria" o pedir "celular de quién recibe el presente" en un chat de condolencias — siempre refiere a "tarjeta de condolencias" y "mensaje de pesar".]`
     );
@@ -2778,8 +2793,8 @@ export function construirBloqueReglasTipoVentaParaAria(params: {
 
   if (params.tipoVenta === "EVENTOS") {
     return (
-      `[TIPO DE VENTA CLASIFICADO: EVENTOS Y DECORACIÓN${yaPagado ? " (PAGO YA CONFIRMADO)" : " (PAGO AÚN PENDIENTE)"}: ` +
-      `Los datos requeridos para la entrega/montaje son ÚNICAMENTE: lugar del evento, fecha, hora y (una vez confirmado el pago) nombre/número de contacto de la persona encargada para coordinar la decoración. ` +
+      `[TIPO DE VENTA CLASIFICADO: EVENTOS Y DECORACIÓN${sufijoEstado}: ` +
+      `Los datos requeridos para la entrega/montaje son ÚNICAMENTE: lugar del evento, fecha, hora y (una vez ${esCredito ? "definidos los datos base" : "confirmado el pago"}) nombre/número de contacto de la persona encargada para coordinar la decoración. ` +
       `NO solicites tarjeta de dedicatoria, firma de tarjeta ni datos de sala o persona fallecida.]`
     );
   }
@@ -2787,10 +2802,10 @@ export function construirBloqueReglasTipoVentaParaAria(params: {
   const urlEjemploDed = `${dominio}/tarjeta-ejemplo/dedicatoria`;
   const urlEditableDed = urlEditableReal || `${dominio}/tarjeta-ejemplo/virtual`;
   return (
-    `[TIPO DE VENTA CLASIFICADO: PEDIDO GENERAL${yaPagado ? " (PAGO YA CONFIRMADO)" : " (PAGO AÚN PENDIENTE)"}: ` +
+    `[TIPO DE VENTA CLASIFICADO: PEDIDO GENERAL${sufijoEstado}: ` +
     `1) Si el cliente pregunta si puede incluir una tarjeta o un mensaje, responde EXACTAMENTE: "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo: ${urlEjemploDed}" (SIN pedir todavía quién recibe ni dedicatoria). ` +
-    (yaPagado
-      ? `2) PAGO CONFIRMADO: solicita los datos de entrega DE FORMA INDIVIDUAL (UNO A LA VEZ), omitiendo lo que ya esté guardado: primero el nombre y número de contacto de la persona que recibe el presente, y comparte su enlace para ver/editar la tarjeta (${urlEditableDed}, editable hasta momentos antes de coordinar la entrega).]`
+    (habilitadoCoordinarEntrega
+      ? `2) ${esCredito ? "CLIENTE CON CRÉDITO" : "PAGO CONFIRMADO"}: solicita los datos de entrega DE FORMA INDIVIDUAL (UNO A LA VEZ), omitiendo lo que ya esté guardado: primero el nombre y número de contacto de la persona que recibe el presente, y comparte su enlace para ver/editar la tarjeta (${urlEditableDed}, editable hasta momentos antes de coordinar la entrega).]`
       : `2) PAGO AÚN NO CONFIRMADO: PROHIBIDO pedir quién recibe, mensaje de dedicatoria ni firma antes de confirmar el pago. Si el cliente envía esos datos espontáneamente, agradécelo brevemente (quedan guardados) y continúa hacia el pago.]`)
   );
 }
@@ -2811,6 +2826,7 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
   prefijoConfirmacion?: string | null;
   tipoVenta?: TipoVentaOmnicanal;
   urlTarjetaVirtual?: string | null;
+  esClienteCredito?: boolean;
 }): PasoFlujoGuiadoChat | null {
   const d = params.datosVenta ?? {};
   const ahora = params.ahora ?? new Date();
@@ -2818,6 +2834,7 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
   const tipoVenta = params.tipoVenta ?? clasificarTipoVentaOmnicanal({ datosVenta: d });
   const urlEditableReal = (params.urlTarjetaVirtual?.trim() || d.urlTarjetaVirtual?.trim() || "").trim();
   const tieneLinkEditableReal = /\/tarjeta-editar\//i.test(urlEditableReal);
+  const esCredito = Boolean(params.esClienteCredito) || d.estadoCobro === "CREDITO_PENDIENTE";
 
   const producto = (d.producto || "").trim();
   const fecha = (d.fechaEntrega || "").trim();
@@ -2825,10 +2842,11 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
   const ubicacion = (d.sector || d.direccionReferencia || d.ubicacionUrl || "").trim();
   const total = calcularTotalDatosVenta(d);
 
-  // Flujo post-pago diferenciado por tipo de venta (datos de entrega solicitados DE FORMA INDIVIDUAL)
-  if (d.estadoCobro === "PAGADO") {
+  // Flujo post-pago (o cliente con crédito una vez listos los 4 datos clave)
+  const coordPostPagoOCredito = () => {
     const tieneSala = Boolean(d.salaServicio?.trim());
     const tieneRecibe = Boolean(d.quienRecibe?.trim());
+    const flagCredito = esCredito ? { marcarCreditoPendiente: true } : {};
 
     if (tipoVenta === "CONDOLENCIAS") {
       const notaEditableCond = tieneLinkEditableReal
@@ -2836,49 +2854,65 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
         : "";
       if (!tieneRecibe) {
         return {
-          paso: "PEDIR_RECEPTOR",
+          paso: "PEDIR_RECEPTOR" as const,
+          ...flagCredito,
           mensaje: `${prefijo}Para coordinar la entrega en los servicios exequiales, por favor compártenos el *nombre de la persona fallecida*. 🤍`,
         };
       }
       if (!tieneSala) {
         return {
-          paso: "PEDIR_RECEPTOR",
+          paso: "PEDIR_RECEPTOR" as const,
+          ...flagCredito,
           mensaje: `${prefijo}¡Gracias! 🤍 Por favor indícanos el *número o nombre de la sala* donde se realiza la velación.`,
         };
       }
       return {
-        paso: "CONFIRMAR_COORDINACION",
-        mensaje: `${prefijo}Gracias. 🤍 Ya contamos con todos los datos de entrega (persona fallecida y sala) para coordinar la elaboración y entrega en los servicios exequiales. Le avisaremos apenas salga a ruta. 🙏${notaEditableCond}`,
+        paso: "CONFIRMAR_COORDINACION" as const,
+        ...flagCredito,
+        mensaje: esCredito
+          ? `${prefijo}Gracias. 🤍 Su pedido queda registrado en su cuenta a crédito (sin pago anticipado). Ya contamos con los datos de entrega para enviarlo al taller y coordinar la entrega en los servicios exequiales. 🙏${notaEditableCond}`
+          : `${prefijo}Gracias. 🤍 Ya contamos con todos los datos de entrega (persona fallecida y sala) para coordinar la elaboración y entrega en los servicios exequiales. Le avisaremos apenas salga a ruta. 🙏${notaEditableCond}`,
       };
     }
 
     if (tipoVenta === "EVENTOS") {
       if (!tieneRecibe) {
         return {
-          paso: "PEDIR_RECEPTOR",
+          paso: "PEDIR_RECEPTOR" as const,
+          ...flagCredito,
           mensaje: `${prefijo}Para coordinar la decoración de su evento (lugar, fecha y hora confirmados), por favor compártenos el *nombre y número de contacto de la persona encargada* en el lugar del evento. 💐`,
         };
       }
       return {
-        paso: "CONFIRMAR_COORDINACION",
-        mensaje: `${prefijo}¡Excelente! ✨ Ya contamos con el lugar, fecha, hora y número de contacto para coordinar la decoración de su evento. Nuestro equipo estará en contacto para el montaje. 💐`,
+        paso: "CONFIRMAR_COORDINACION" as const,
+        ...flagCredito,
+        mensaje: esCredito
+          ? `${prefijo}¡Excelente! ✨ Su pedido queda registrado en su cuenta a crédito para coordinar la decoración y envío al taller. Nuestro equipo estará en contacto para el montaje. 💐`
+          : `${prefijo}¡Excelente! ✨ Ya contamos con el lugar, fecha, hora y número de contacto para coordinar la decoración de su evento. Nuestro equipo estará en contacto para el montaje. 💐`,
       };
     }
 
-    // PEDIDO GENERAL (FLORISTERIA_OCASIONES)
     const notaEditableDed = tieneLinkEditableReal
       ? `\n\n✨ Puede revisar y editar su tarjeta de dedicatoria aquí (editable hasta momentos antes de coordinar la entrega):\n${urlEditableReal}`
       : "";
     if (!tieneRecibe) {
       return {
-        paso: "PEDIR_RECEPTOR",
+        paso: "PEDIR_RECEPTOR" as const,
+        ...flagCredito,
         mensaje: `${prefijo}Para coordinar la entrega de su pedido, por favor compártenos el *nombre y número de contacto de la persona que recibe* el presente. 🌸`,
       };
     }
     return {
-      paso: "CONFIRMAR_COORDINACION",
-      mensaje: `${prefijo}¡Excelente! 🌸 Ya contamos con los datos de entrega confirmados para coordinar la elaboración y envío de su pedido. Le avisaremos apenas salga a ruta. 🙏💐${notaEditableDed}`,
+      paso: "CONFIRMAR_COORDINACION" as const,
+      ...flagCredito,
+      mensaje: esCredito
+        ? `${prefijo}¡Excelente! 🌸 Su pedido queda agendado en su cuenta a crédito (con pago pendiente). Ya contamos con los datos confirmados para enviarlo al taller y coordinar la entrega. 🙏💐${notaEditableDed}`
+        : `${prefijo}¡Excelente! 🌸 Ya contamos con los datos de entrega confirmados para coordinar la elaboración y envío de su pedido. Le avisaremos apenas salga a ruta. 🙏💐${notaEditableDed}`,
     };
+  };
+
+  if (d.estadoCobro === "PAGADO" || d.estadoCobro === "CREDITO_PENDIENTE") {
+    return coordPostPagoOCredito();
   }
 
   // Flujo pre-pago: avanza deterministamente si existe al menos uno de los 4 datos clave
@@ -2958,6 +2992,11 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
       paso: "PEDIR_PRODUCTO",
       mensaje: `${prefijo}¿Cuál de los arreglos desea elegir para agendar su pedido? ${iconoProd}`,
     };
+  }
+
+  // Si es cliente con crédito habilitado: NO solicitar pago, pasar directo a coordinación/taller
+  if (esCredito) {
+    return coordPostPagoOCredito();
   }
 
   // Todos los 4 datos clave listos -> solicitar pago de forma natural y con desglose claro
@@ -3534,6 +3573,8 @@ export interface ConversacionOmnicanal {
   iaBloqueadaPermanente?: boolean;
   contactoClasificacion?: string | null;
   contactoPoliticaIa?: string | null;
+  tieneCredito?: boolean;
+  etiquetaCredito?: string | null;
   /**
    * Contacto del directorio vinculado a esta conversación. Solo viene cuando el
    * tablero se pidió sin el directorio completo (`incluirContactos: false`).
@@ -3574,6 +3615,8 @@ export interface ContactoUnificadoOmnicanal {
   notasCliente?: string | null;
   clasificacionContacto?: ClasificacionContactoFicha | null;
   prioridadDelivery?: number | null;
+  tieneCredito?: boolean;
+  etiquetaCredito?: string | null;
 }
 
 export interface MetricasOmnicanal {

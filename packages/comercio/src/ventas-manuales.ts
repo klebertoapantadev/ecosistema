@@ -129,7 +129,8 @@ export interface VentaManualRegistro {
     | "IA_COMPROBANTE"
     | "PWA_COMPARTIR"
     | "WHATSAPP_IMPORT"
-    | "EXEQUIALES_AUTO";
+    | "EXEQUIALES_AUTO"
+    | "CREDITO_AUTO";
   registradoPorId: string | null;
   registradoPorNombre: string | null;
   validadoPorId: string | null;
@@ -139,6 +140,8 @@ export interface VentaManualRegistro {
   fuenteWhatsapp: string | null;
   esCollage: boolean;
   esExequialAuto?: boolean;
+  esCreditoAuto?: boolean;
+  saldoPendienteCredito?: number | null;
   entregaExequialId?: string | null;
   salaServicio?: string | null;
   coordinadorNombre?: string | null;

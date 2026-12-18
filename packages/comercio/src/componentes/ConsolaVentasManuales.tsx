@@ -543,7 +543,7 @@ export function ConsolaVentasManuales({
   }
 
   function abrirModalEditarVenta(v: VentaManualRegistro) {
-    if (v.esExequialAuto) {
+    if (v.esExequialAuto || v.esCreditoAuto) {
       if (v.comprobanteUrl) setFotoModalUrl(v.comprobanteUrl);
       return;
     }
@@ -1043,7 +1043,12 @@ export function ConsolaVentasManuales({
     {
       id: "acciones",
       encabezado: "Acciones",
-      valor: (r) => (r.esExequialAuto ? r.codigoPedido || "Exequiales" : String(r.secuencial)),
+      valor: (r) =>
+        r.esExequialAuto
+          ? r.codigoPedido || "Exequiales"
+          : r.esCreditoAuto
+            ? r.codigoPedido || "Crédito"
+            : String(r.secuencial),
       render: (r) =>
         r.esExequialAuto ? (
           <a
@@ -1068,6 +1073,30 @@ export function ConsolaVentasManuales({
           >
             <ExternalLink size={13} />
             <span>Exequiales</span>
+          </a>
+        ) : r.esCreditoAuto ? (
+          <a
+            href="/panel/cuentas-por-cobrar"
+            onClick={(e) => e.stopPropagation()}
+            title="Cobrar y gestionar en Cuentas por Cobrar"
+            aria-label="Ir a Cuentas por Cobrar"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+              padding: "5px 9px",
+              borderRadius: "7px",
+              border: "1px solid #FDE047",
+              backgroundColor: "#FEFCE8",
+              color: "#854D0E",
+              fontSize: "0.75rem",
+              fontWeight: 700,
+              textDecoration: "none",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <ExternalLink size={13} />
+            <span>CxC</span>
           </a>
         ) : (
           <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
@@ -1648,6 +1677,17 @@ export function ConsolaVentasManuales({
                         <strong>Tarifa convenio:</strong> {formatearUsd(r.montoTotal)} ·{" "}
                         <strong>Facturación:</strong>{" "}
                         {r.facturaReferencia || "Pendiente de facturación quincenal"}
+                      </div>
+                    </>
+                  ) : r.esCreditoAuto ? (
+                    <>
+                      <div>
+                        <strong>Orden Crédito VIP:</strong> {r.codigoPedido || "—"}
+                      </div>
+                      <div>
+                        <strong>Total:</strong> {formatearUsd(r.montoTotal)} ·{" "}
+                        <strong>Saldo pendiente CxC:</strong>{" "}
+                        {formatearUsd(r.saldoPendienteCredito ?? 0)}
                       </div>
                     </>
                   ) : (

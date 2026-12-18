@@ -271,6 +271,7 @@ export async function obtenerPanelVentasManualesAction(negocio: string): Promise
       { data: pedidosRows },
       { data: convenioRow },
       { data: exequialesRows },
+      { data: creditosRows },
     ] = await Promise.all([
       admin
         .schema("comun_comercio")
@@ -310,6 +311,18 @@ export async function obtenerPanelVentasManualesAction(negocio: string): Promise
         .in("ent_estado", ["ENTREGADA_PENDIENTE_INFORME", "INCLUIDA_EN_INFORME"])
         .order("ent_fecha_servicio", { ascending: false })
         .limit(1500),
+      admin
+        .schema("comun_comercio")
+        .from("com_orden_taller")
+        .select(
+          "ota_id, ota_codigo, ota_cliente_solicita, ota_destinatario_fallecido, ota_producto_resumen, ota_clasificacion_pedido, ota_estado_pago, ota_metodo_pago, ota_fecha_entrega, ota_total_usd, ota_monto_pagado_usd, ota_pagado_en, ota_observaciones, ota_enviado_nombre, ota_detalle_orden, ota_creado_en, ota_actualizado_en"
+        )
+        .eq("ota_negocio", neg)
+        .is("ota_eliminado_en", null)
+        .neq("ota_estado_taller", "ANULADO")
+        .or("ota_estado_pago.in.(CREDITO_PENDIENTE,CREDITO_PARCIAL),ota_metodo_pago.eq.CREDITO")
+        .order("ota_fecha_entrega", { ascending: false })
+        .limit(500),
     ]);
 
     if (ventasErr) {
@@ -402,6 +415,85 @@ export async function obtenerPanelVentasManualesAction(negocio: string): Promise
       };
     });
 
+    const ordenesManualesYaRegistradas = new Set(
+      (ventasRows || [])
+        .map((v: any) => (v?.vmn_orden_taller_id ? String(v.vmn_orden_taller_id) : ""))
+        .filter(Boolean)
+    );
+
+    const ventasCredito: VentaManualRegistro[] = (creditosRows || [])
+      .filter((row: any) => {
+        const clasif = String(row?.ota_clasificacion_pedido || "").toUpperCase();
+        if (clasif === "EXEQUIALES") return false;
+        if (ordenesManualesYaRegistradas.has(String(row.ota_id))) return false;
+        return Number(row?.ota_total_usd || 0) > 0;
+      })
+      .map((row: any) => {
+        const clasif = String(row.ota_clasificacion_pedido || "DOMICILIO").toUpperCase();
+        const catVenta: CategoriaVenta =
+          clasif === "CONDOLENCIAS"
+            ? "CONDOLENCIAS"
+            : clasif === "EVENTOS" || clasif === "MOBILIARIO"
+              ? "EVENTOS"
+              : "FLORISTERIA_OCASIONES";
+        const montoTotal = Number(Number(row.ota_total_usd || 0).toFixed(2));
+        const montoPagado = Number(Number(row.ota_monto_pagado_usd || 0).toFixed(2));
+        const saldoPendiente = Number(Math.max(0, montoTotal - montoPagado).toFixed(2));
+        const pagadoTotal =
+          String(row.ota_estado_pago || "").toUpperCase() === "PAGADO" ||
+          saldoPendiente <= 0.005;
+        const fechaStr = String(row.ota_fecha_entrega || "").trim();
+        const fechaNorm = /^\d{4}-\d{2}-\d{2}$/.test(fechaStr)
+          ? fechaStr
+          : formatearFechaHoraEcuadorDesdeIso(row.ota_creado_en).fecha;
+        const det =
+          row.ota_detalle_orden && typeof row.ota_detalle_orden === "object"
+            ? (row.ota_detalle_orden as Record<string, any>)
+            : {};
+
+        return {
+          id: `crd-${row.ota_id}`,
+          secuencial: 0,
+          negocio: neg,
+          origenVenta: "CREDITO_CLIENTE",
+          categoriaVenta: catVenta,
+          ordenTallerId: String(row.ota_id),
+          codigoPedido: row.ota_codigo || null,
+          fechaVenta: fechaNorm,
+          horaVenta: "12:00",
+          tipoArreglo: inferirCategoriaPorTipoArreglo(row.ota_producto_resumen || "")
+            ? "ARREGLO_FLORAL"
+            : "POR_CLASIFICAR",
+          descripcion: String(row.ota_producto_resumen || "Pedido a crédito"),
+          clienteNombre: String(row.ota_cliente_solicita || "Cliente Crédito"),
+          monto: montoTotal,
+          recargoPasarela: 0,
+          montoTotal,
+          metodoPago: "CREDITO",
+          bancoOrigen: null,
+          cuentaDestino: "Cuentas por Cobrar (VIP)",
+          numeroComprobante: det.ultimo_pago_cxc_comprobante
+            ? String(det.ultimo_pago_cxc_comprobante)
+            : row.ota_codigo || null,
+          comprobanteUrl: null,
+          estado: pagadoTotal ? "VALIDADA" : "PENDIENTE_VALIDACION",
+          origenRegistro: "CREDITO_AUTO",
+          registradoPorId: null,
+          registradoPorNombre:
+            String(det.registrado_por_nombre || row.ota_enviado_nombre || "Staff"),
+          validadoPorId: null,
+          validadoPorNombre: pagadoTotal ? "Cobrado en CxC" : null,
+          validadoEn: pagadoTotal ? row.ota_pagado_en || row.ota_actualizado_en || null : null,
+          notas: row.ota_observaciones || null,
+          fuenteWhatsapp: null,
+          esCollage: false,
+          esCreditoAuto: true,
+          saldoPendienteCredito: saldoPendiente,
+          creadoEn: row.ota_creado_en || new Date().toISOString(),
+          actualizadoEn: row.ota_actualizado_en || row.ota_creado_en || new Date().toISOString(),
+        };
+      });
+
     const pedidosVinculables: PedidoVinculableResumen[] = (pedidosRows || []).map((p: any) => ({
       id: p.ota_id,
       codigo: p.ota_codigo || "SIN-COD",
@@ -412,7 +504,11 @@ export async function obtenerPanelVentasManualesAction(negocio: string): Promise
       clasificacion: p.ota_clasificacion_pedido || null,
     }));
 
-    const ventasUnificadas = [...(ventasRows || []).map(mapearVentaManual), ...ventasExequiales].sort(
+    const ventasUnificadas = [
+      ...(ventasRows || []).map(mapearVentaManual),
+      ...ventasExequiales,
+      ...ventasCredito,
+    ].sort(
       (a, b) => {
         const cmpFecha = b.fechaVenta.localeCompare(a.fechaVenta);
         if (cmpFecha !== 0) return cmpFecha;

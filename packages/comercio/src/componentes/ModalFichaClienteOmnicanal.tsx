@@ -46,6 +46,7 @@ export interface PropiedadesModalFichaClienteOmnicanal {
   esMovil?: boolean;
   conversacion?: ConversacionOmnicanal | null;
   contactoDirectorio?: ContactoUnificadoOmnicanal | null;
+  puedeConfigurarCredito?: boolean;
   todasConversaciones: ConversacionOmnicanal[];
   pedidosWeb: PedidoWebConTipoCliente[];
   onCerrar: () => void;
@@ -71,6 +72,7 @@ export function ModalFichaClienteOmnicanal({
   esMovil = false,
   conversacion = null,
   contactoDirectorio = null,
+  puedeConfigurarCredito = false,
   todasConversaciones,
   pedidosWeb,
   onCerrar,
@@ -83,6 +85,8 @@ export function ModalFichaClienteOmnicanal({
   const [estrellas, setEstrellas] = useState<number | null>(null);
   const [clasificacion, setClasificacion] = useState<ClasificacionContactoFicha>("CLIENTE");
   const [prioridadDelivery, setPrioridadDelivery] = useState<number>(1);
+  const [tieneCredito, setTieneCredito] = useState<boolean>(false);
+  const [etiquetaCredito, setEtiquetaCredito] = useState<string>("VIP");
   const [notas, setNotas] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [errorLocal, setErrorLocal] = useState<string | null>(null);
@@ -150,6 +154,21 @@ export function ModalFichaClienteOmnicanal({
           contactoDirectorio?.notasCliente ??
           ""
       );
+      setTieneCredito(
+        Boolean(
+          conversacion.tieneCredito ||
+            conversacion.fichaCliente?.tieneCredito ||
+            contactoDirectorio?.tieneCredito
+        )
+      );
+      setEtiquetaCredito(
+        String(
+          conversacion.etiquetaCredito ||
+            conversacion.fichaCliente?.etiquetaCredito ||
+            contactoDirectorio?.etiquetaCredito ||
+            "VIP"
+        )
+      );
       return;
     }
 
@@ -160,6 +179,8 @@ export function ModalFichaClienteOmnicanal({
       setEstrellas(contactoDirectorio.calificacionEstrellas ?? null);
       setClasificacion(normalizarClasifInicial(contactoDirectorio.clasificacionContacto));
       setPrioridadDelivery(Math.max(1, Number(contactoDirectorio.prioridadDelivery ?? 1) || 1));
+      setTieneCredito(Boolean(contactoDirectorio.tieneCredito));
+      setEtiquetaCredito(String(contactoDirectorio.etiquetaCredito || "VIP"));
       setNotas(contactoDirectorio.notasCliente || "");
     }
   }, [
@@ -170,14 +191,20 @@ export function ModalFichaClienteOmnicanal({
     conversacion?.remitenteCorreo,
     conversacion?.visibilidad,
     conversacion?.contactoClasificacion,
+    conversacion?.tieneCredito,
+    conversacion?.etiquetaCredito,
     conversacion?.fichaCliente?.nombrePersonalizado,
     conversacion?.fichaCliente?.calificacionEstrellas,
     conversacion?.fichaCliente?.clasificacionContacto,
     conversacion?.fichaCliente?.prioridadDelivery,
+    conversacion?.fichaCliente?.tieneCredito,
+    conversacion?.fichaCliente?.etiquetaCredito,
     conversacion?.fichaCliente?.notasCliente,
     contactoDirectorio?.claveUnica,
     contactoDirectorio?.clasificacionContacto,
     contactoDirectorio?.prioridadDelivery,
+    contactoDirectorio?.tieneCredito,
+    contactoDirectorio?.etiquetaCredito,
   ]);
 
   // Conversaciones vinculadas al mismo cliente a través de cualquier canal
@@ -324,6 +351,12 @@ export function ModalFichaClienteOmnicanal({
         notasCliente: notas.trim() || null,
         clasificacionContacto: clasificacion,
         prioridadDelivery: esDelivery ? Math.max(1, Math.round(prioridadDelivery || 1)) : null,
+        ...(puedeConfigurarCredito
+          ? {
+              tieneCredito,
+              etiquetaCredito: tieneCredito ? etiquetaCredito.trim() || "VIP" : null,
+            }
+          : {}),
       });
 
       if (!res || !res.ok) {
@@ -747,6 +780,96 @@ export function ModalFichaClienteOmnicanal({
                     );
                   })}
                 </div>
+              </div>
+            )}
+
+            {(puedeConfigurarCredito || tieneCredito) && (
+              <div
+                style={{
+                  marginTop: "4px",
+                  padding: "10px 12px",
+                  borderRadius: "10px",
+                  background: tieneCredito ? "#FEFCE8" : "var(--cf-f8f7f4, #F8F7F4)",
+                  border: tieneCredito
+                    ? "1px solid #FDE047"
+                    : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "7px",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "8px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <label
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "7px",
+                      fontSize: "0.78rem",
+                      fontWeight: 700,
+                      color: tieneCredito ? "#854D0E" : "var(--ct-221e1b, #221E1B)",
+                      cursor: puedeConfigurarCredito ? "pointer" : "default",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={tieneCredito}
+                      disabled={!puedeConfigurarCredito}
+                      onChange={(e) => setTieneCredito(e.target.checked)}
+                    />
+                    <span>★ Cliente con Crédito (Despacho sin cobro anticipado)</span>
+                  </label>
+                  {!puedeConfigurarCredito && tieneCredito && (
+                    <span
+                      style={{
+                        padding: "2px 8px",
+                        borderRadius: "999px",
+                        background: "#FDE047",
+                        color: "#713F12",
+                        fontSize: "0.69rem",
+                        fontWeight: 800,
+                      }}
+                    >
+                      {etiquetaCredito || "VIP"}
+                    </span>
+                  )}
+                </div>
+                {tieneCredito && puedeConfigurarCredito && (
+                  <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                    <span style={{ fontSize: "0.72rem", fontWeight: 600, color: "#713F12" }}>
+                      Tipo:
+                    </span>
+                    {["VIP", "Corporativo", "Convenio"].map((et) => {
+                      const sel = etiquetaCredito === et;
+                      return (
+                        <button
+                          key={et}
+                          type="button"
+                          onClick={() => setEtiquetaCredito(et)}
+                          style={{
+                            padding: "3px 9px",
+                            borderRadius: "999px",
+                            border: sel ? "1.5px solid #854D0E" : "1px solid #FDE047",
+                            background: sel ? "#854D0E" : "#FFFFFF",
+                            color: sel ? "#FFFFFF" : "#854D0E",
+                            fontSize: "0.71rem",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                        >
+                          {et}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </div>

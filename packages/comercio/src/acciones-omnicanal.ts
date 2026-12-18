@@ -1405,6 +1405,8 @@ async function obtenerTableroOmnicanalCompleto(
         existentePorCorreo.totalCompras = Number(c.cli_total_compras) || 0;
         existentePorCorreo.montoAcumulado = Number(c.cli_monto_acumulado) || 0;
         existentePorCorreo.ultimaCompraEn = c.cli_ultima_compra_en;
+        existentePorCorreo.tieneCredito = Boolean(c.cli_tiene_credito);
+        existentePorCorreo.etiquetaCredito = c.cli_etiqueta_credito || null;
         continue;
       }
 
@@ -1425,6 +1427,8 @@ async function obtenerTableroOmnicanalCompleto(
           ultimaCompraEn: c.cli_ultima_compra_en,
           creadoEn: c.cli_creado_en || new Date().toISOString(),
           etiquetasIds: [],
+          tieneCredito: Boolean(c.cli_tiene_credito),
+          etiquetaCredito: c.cli_etiqueta_credito || null,
         });
       }
     }
@@ -1507,7 +1511,8 @@ function propagarFichaClienteEntreCanales(
       (!fc.calificacionEstrellas &&
         !fc.notasCliente &&
         !fc.nombrePersonalizado &&
-        !fc.clasificacionContacto)
+        !fc.clasificacionContacto &&
+        !fc.tieneCredito)
     ) {
       continue;
     }
@@ -1530,7 +1535,8 @@ function propagarFichaClienteEntreCanales(
         (c.fichaCliente.calificacionEstrellas ||
           c.fichaCliente.notasCliente ||
           c.fichaCliente.nombrePersonalizado ||
-          c.fichaCliente.clasificacionContacto)
+          c.fichaCliente.clasificacionContacto ||
+          c.fichaCliente.tieneCredito)
     );
     if (tienePropia) {
       const nombreNuevo =
@@ -1541,11 +1547,20 @@ function propagarFichaClienteEntreCanales(
           : c.remitenteNombre;
       const clasifNueva =
         c.fichaCliente?.clasificacionContacto ?? c.contactoClasificacion ?? null;
-      if (nombreNuevo !== c.remitenteNombre || clasifNueva !== c.contactoClasificacion) {
+      const tieneCredNuevo = Boolean(c.tieneCredito || c.fichaCliente?.tieneCredito);
+      const etiquetaCredNueva = c.etiquetaCredito ?? c.fichaCliente?.etiquetaCredito ?? null;
+      if (
+        nombreNuevo !== c.remitenteNombre ||
+        clasifNueva !== c.contactoClasificacion ||
+        tieneCredNuevo !== Boolean(c.tieneCredito) ||
+        etiquetaCredNueva !== (c.etiquetaCredito ?? null)
+      ) {
         return {
           ...c,
           remitenteNombre: nombreNuevo,
           contactoClasificacion: clasifNueva,
+          tieneCredito: tieneCredNuevo,
+          etiquetaCredito: etiquetaCredNueva,
         };
       }
       return c;
@@ -1560,6 +1575,8 @@ function propagarFichaClienteEntreCanales(
             compartida.nombrePersonalizado?.trim() || c.remitenteNombre,
           contactoClasificacion:
             compartida.clasificacionContacto ?? c.contactoClasificacion ?? null,
+          tieneCredito: Boolean(c.tieneCredito || compartida.tieneCredito),
+          etiquetaCredito: c.etiquetaCredito ?? compartida.etiquetaCredito ?? null,
           fichaCliente: compartida,
         };
       }
@@ -1596,6 +1613,8 @@ function enriquecerContactosConFichaCliente(
         ct.clasificacionContacto ??
         null,
       prioridadDelivery: fc.prioridadDelivery ?? ct.prioridadDelivery ?? null,
+      tieneCredito: Boolean(ct.tieneCredito || convMatch.tieneCredito || fc.tieneCredito),
+      etiquetaCredito: ct.etiquetaCredito ?? convMatch.etiquetaCredito ?? fc.etiquetaCredito ?? null,
     };
   });
 }
@@ -4337,6 +4356,8 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       datosVenta: datosVentaActualesWa,
       textoAdicional: textoCliente,
     });
+    let esClienteCreditoWa =
+      datosVentaActualesWa.estadoCobro === "CREDITO_PENDIENTE";
 
     if (rec.conversacionId) {
       try {
@@ -4349,6 +4370,9 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         );
 
         if (ctxRpc?.ok) {
+          esClienteCreditoWa =
+            Boolean(ctxRpc.tieneCredito) ||
+            datosVentaActualesWa.estadoCobro === "CREDITO_PENDIENTE";
           const listaHist = Array.isArray(ctxRpc.mensajes) ? ctxRpc.mensajes : [];
           const mensajesHistTipados: MensajeOmnicanal[] = listaHist.map((r: any) => ({
             id: String(r?.msg_id || ""),
@@ -4951,7 +4975,10 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           const datosEspontaneosDetectados = extraerDatosEntregaYTarjetaEspontaneos(textoCliente, {
             tipoVenta: tipoVentaActualWa,
             ultimoMensajeBot: respBotPrevias[respBotPrevias.length - 1] ?? null,
-            yaPagado: datosVentaActualesWa.estadoCobro === "PAGADO",
+            yaPagado:
+              datosVentaActualesWa.estadoCobro === "PAGADO" ||
+              datosVentaActualesWa.estadoCobro === "CREDITO_PENDIENTE" ||
+              esClienteCreditoWa,
             datosExistentes: datosVentaActualesWa,
           });
           if (Object.keys(datosEspontaneosDetectados).length > 0) {
@@ -4994,9 +5021,13 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               }
             }
 
-            // Si el pago ya está confirmado y se acaba de registrar un dato individual de entrega
-            // o el texto de la tarjeta, responder determinísticamente (NUNCA volver a pedir pago).
-            if (datosVentaActualesWa.estadoCobro === "PAGADO") {
+            // Si el pago ya está confirmado o es cliente con crédito y se acaba de registrar un dato individual de entrega
+            // o el texto de la tarjeta, responder determinísticamente (NUNCA pedir pago).
+            if (
+              datosVentaActualesWa.estadoCobro === "PAGADO" ||
+              datosVentaActualesWa.estadoCobro === "CREDITO_PENDIENTE" ||
+              esClienteCreditoWa
+            ) {
               if (
                 datosEspontaneosDetectados.quienRecibe ||
                 datosEspontaneosDetectados.salaServicio
@@ -5009,6 +5040,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                     : null,
                   tipoVenta: tipoVentaActualWa,
                   urlTarjetaVirtual: datosVentaActualesWa.urlTarjetaVirtual || null,
+                  esClienteCredito: esClienteCreditoWa,
                 });
                 if (pasoPostPagoSig) {
                   const envPost = await despacharRespuestaRapidaSistemaWa(pasoPostPagoSig.mensaje);
@@ -5163,6 +5195,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               ahora: ahoraEcPaso,
               prefijoConfirmacion: prefijoPaso,
               tipoVenta: tipoVentaActualWa,
+              esClienteCredito: esClienteCreditoWa,
               urlTarjetaVirtual:
                 datosVentaActualesWa.urlTarjetaVirtual ||
                 `${negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda}/tarjeta-ejemplo/virtual`,
@@ -5194,6 +5227,22 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                     p_token: entrada.token,
                     p_conversacion_id: rec.conversacionId,
                     p_parcial: parcialPagoSol,
+                  })
+                );
+              } else if (
+                siguientePaso.marcarCreditoPendiente &&
+                datosVentaActualesWa.estadoCobro !== "PAGADO" &&
+                datosVentaActualesWa.estadoCobro !== "CREDITO_PENDIENTE"
+              ) {
+                const parcialCredito: Partial<DatosVentaConversacion> = {
+                  estadoCobro: "CREDITO_PENDIENTE",
+                };
+                datosVentaActualesWa = { ...datosVentaActualesWa, ...parcialCredito };
+                await ejecutarRpcSeguro(
+                  esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+                    p_token: entrada.token,
+                    p_conversacion_id: rec.conversacionId,
+                    p_parcial: parcialCredito,
                   })
                 );
               }
@@ -5662,12 +5711,18 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       (datosVentaActualesWa.producto || productoYaIdentificadoWa || "").trim()
     );
     const yaPagadoWa = datosVentaActualesWa.estadoCobro === "PAGADO";
+    const esCreditoWaPrompt =
+      esClienteCreditoWa || datosVentaActualesWa.estadoCobro === "CREDITO_PENDIENTE";
     const reglasHorarioBotonesWa = construirReglasHorariosYBotonesParaAria(
       new Date(),
       "whatsapp",
       {
-        yaPagado: yaPagadoWa,
-        esCatalogoInicial: !yaPagadoWa && permitirCatalogoOpcionesWa && !tieneProductoAntesPromptWa,
+        yaPagado: yaPagadoWa || esCreditoWaPrompt,
+        esCatalogoInicial:
+          !yaPagadoWa &&
+          !esCreditoWaPrompt &&
+          permitirCatalogoOpcionesWa &&
+          !tieneProductoAntesPromptWa,
         tipoVenta: tipoVentaActualWa,
       }
     );
@@ -5735,6 +5790,10 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     if (yaPagadoWa) {
       lineasDatosConfirmadosWa.push(
         "- ESTADO DE PAGO: PAGADO Y CONFIRMADO (PROHIBIDO volver a pedir pago, datos bancarios o botones [BOTONES: Vía Transferencia | Tarjeta Crédito])."
+      );
+    } else if (esCreditoWaPrompt) {
+      lineasDatosConfirmadosWa.push(
+        "- CLIENTE CON CRÉDITO HABILITADO (VIP / CONVENIO): PROHIBIDO pedir pago, transferencia o link de pago. Recolecta datos de entrega y despacha el pedido directo."
       );
     }
     if (datosVentaActualesWa.producto || productoYaIdentificadoWa) {
@@ -5840,6 +5899,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     const bloqueTipoVentaWa = `\n${construirBloqueReglasTipoVentaParaAria({
       tipoVenta: tipoVentaActualWa,
       estadoCobro: datosVentaActualesWa.estadoCobro,
+      esClienteCredito: esCreditoWaPrompt,
       urlTarjetaVirtual: datosVentaActualesWa.urlTarjetaVirtual,
       dominioWeb: dominioWebPublico,
     })}`;
@@ -5969,6 +6029,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         rec.conversacionId &&
         !datosVentaActualesWa.pagoSolicitadoEn &&
         datosVentaActualesWa.estadoCobro !== "PAGADO" &&
+        !esCreditoWaPrompt &&
         detectarPagoYaSolicitadoEnChat(datosVentaActualesWa, [
           { origen: "BOT_ARIA", contenido: respTextoAria },
         ]) === "SOLICITADO"
@@ -8281,6 +8342,8 @@ export interface EntradaGuardarFichaClienteOmnicanal {
   notasCliente?: string | null;
   clasificacionContacto?: ClasificacionContactoFicha | null;
   prioridadDelivery?: number | null;
+  tieneCredito?: boolean | null;
+  etiquetaCredito?: string | null;
 }
 
 export interface RespuestaGuardarFichaClienteOmnicanal {
@@ -8290,6 +8353,9 @@ export interface RespuestaGuardarFichaClienteOmnicanal {
   remitenteCorreo: string | null;
   clasificacionContacto: ClasificacionContactoFicha | null;
   prioridadDelivery: number | null;
+  tieneCredito?: boolean;
+  etiquetaCredito?: string | null;
+  clienteId?: string | null;
   conversacionesActualizadasIds: string[];
 }
 
@@ -8406,6 +8472,35 @@ export async function guardarFichaClienteOmnicanalAction(
       return { ok: false, error: "Acceso restringido al equipo comercial y administrativo." };
     }
 
+    const rolesAdminCredito = new Set(["SUPERADMIN", "ADMINISTRADOR", "ADMIN"]);
+    const esAdminCredito =
+      esSuper ||
+      mems.some((m: any) => {
+        const rolDirecto = String(m?.mem_rol || "").toUpperCase();
+        if (rolesAdminCredito.has(rolDirecto)) return true;
+        const perfiles = Array.isArray(m?.seg_membresia_perfil) ? m.seg_membresia_perfil : [];
+        return perfiles.some((mp: any) =>
+          rolesAdminCredito.has(String(mp?.seg_perfil?.per_clave || "").toUpperCase())
+        );
+      });
+
+    const solicitaCambioCredito =
+      entrada.tieneCredito !== undefined && entrada.tieneCredito !== null;
+    if (solicitaCambioCredito && !esAdminCredito) {
+      return {
+        ok: false,
+        error: "Solo Administradores o SuperAdmins pueden habilitar o revocar crédito a clientes.",
+      };
+    }
+
+    const tieneCreditoSolicitado = solicitaCambioCredito ? Boolean(entrada.tieneCredito) : undefined;
+    const etiquetaCreditoSolicitada =
+      tieneCreditoSolicitado === true
+        ? String(entrada.etiquetaCredito || "VIP").trim().slice(0, 40) || "VIP"
+        : tieneCreditoSolicitado === false
+          ? null
+          : undefined;
+
     const ahoraIso = new Date().toISOString();
     const fichaCliente: FichaClienteOmnicanal = {
       nombrePersonalizado: nombreLimpio,
@@ -8413,6 +8508,12 @@ export async function guardarFichaClienteOmnicanalAction(
       notasCliente: notasLimpias,
       clasificacionContacto: clasificacionLimpia,
       prioridadDelivery: prioridadLimpia,
+      ...(tieneCreditoSolicitado !== undefined
+        ? {
+            tieneCredito: tieneCreditoSolicitado,
+            etiquetaCredito: etiquetaCreditoSolicitada ?? null,
+          }
+        : {}),
       actualizadoEn: ahoraIso,
       actualizadoPorNombre: actorNombre,
     };
@@ -8512,6 +8613,182 @@ export async function guardarFichaClienteOmnicanalAction(
       }
     };
 
+    const sincronizarCreditoClienteOmnicanal = async (paramsCred: {
+      idsConvs: string[];
+      telRef: string | null;
+      correoRef: string | null;
+      clienteIdRef?: string | null;
+      usuarioIdRef?: string | null;
+    }): Promise<{
+      clienteId: string | null;
+      tieneCredito: boolean;
+      etiquetaCredito: string | null;
+    }> => {
+      let cliRow: any = null;
+      try {
+        const cliCand = String(paramsCred.clienteIdRef || "").trim();
+        const usrCand = String(paramsCred.usuarioIdRef || "").trim();
+        const mailCand = String(paramsCred.correoRef || "").trim().toLowerCase();
+        const telCand = normalizarTelefonoOmnicanal(paramsCred.telRef);
+
+        if (cliCand && /^[0-9a-f-]{36}$/i.test(cliCand)) {
+          const { data } = await adminDb
+            .schema("comun_comercio")
+            .from("com_cliente")
+            .select("cli_id, cli_telefono, cli_correo, cli_tiene_credito, cli_etiqueta_credito, cli_detalle_cliente")
+            .eq("cli_id", cliCand)
+            .maybeSingle();
+          cliRow = data ?? null;
+        }
+        if (!cliRow && usrCand && /^[0-9a-f-]{36}$/i.test(usrCand)) {
+          const { data } = await adminDb
+            .schema("comun_comercio")
+            .from("com_cliente")
+            .select("cli_id, cli_telefono, cli_correo, cli_tiene_credito, cli_etiqueta_credito, cli_detalle_cliente")
+            .eq("cli_negocio", neg)
+            .eq("cli_usuario_id", usrCand)
+            .is("cli_eliminado_en", null)
+            .order("cli_tiene_credito", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          cliRow = data ?? null;
+        }
+        if (!cliRow && mailCand) {
+          const { data } = await adminDb
+            .schema("comun_comercio")
+            .from("com_cliente")
+            .select("cli_id, cli_telefono, cli_correo, cli_tiene_credito, cli_etiqueta_credito, cli_detalle_cliente")
+            .eq("cli_negocio", neg)
+            .ilike("cli_correo", mailCand)
+            .is("cli_eliminado_en", null)
+            .order("cli_tiene_credito", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          cliRow = data ?? null;
+        }
+        if (!cliRow && telCand.length >= 8) {
+          const ult9 = telCand.slice(-9);
+          const { data: filasTel } = await adminDb
+            .schema("comun_comercio")
+            .from("com_cliente")
+            .select("cli_id, cli_telefono, cli_correo, cli_tiene_credito, cli_etiqueta_credito, cli_detalle_cliente")
+            .eq("cli_negocio", neg)
+            .is("cli_eliminado_en", null)
+            .not("cli_telefono", "is", null)
+            .limit(400);
+          cliRow =
+            (Array.isArray(filasTel) ? filasTel : []).find(
+              (r: any) => normalizarTelefonoOmnicanal(r?.cli_telefono).slice(-9) === ult9
+            ) ?? null;
+        }
+
+        if (!cliRow && tieneCreditoSolicitado === true) {
+          const { data: nuevoCli } = await adminDb
+            .schema("comun_comercio")
+            .from("com_cliente")
+            .insert({
+              cli_negocio: neg,
+              cli_usuario_id: usrCand && /^[0-9a-f-]{36}$/i.test(usrCand) ? usrCand : null,
+              cli_tipo_registro:
+                usrCand && /^[0-9a-f-]{36}$/i.test(usrCand)
+                  ? "USUARIO_REGISTRADO"
+                  : "USUARIO_NO_AUTORIZADO",
+              cli_nombre: nombreLimpio,
+              cli_telefono: paramsCred.telRef || telefonoLimpio,
+              cli_correo: mailCand || null,
+              cli_tiene_credito: true,
+              cli_etiqueta_credito: etiquetaCreditoSolicitada ?? "VIP",
+              cli_detalle_cliente: { ficha_cliente: fichaCliente },
+            })
+            .select("cli_id, cli_tiene_credito, cli_etiqueta_credito")
+            .single();
+          cliRow = nuevoCli ?? null;
+        } else if (cliRow?.cli_id && tieneCreditoSolicitado !== undefined) {
+          const detCliPrev = (cliRow.cli_detalle_cliente ?? {}) as Record<string, any>;
+          const { data: updCli } = await adminDb
+            .schema("comun_comercio")
+            .from("com_cliente")
+            .update({
+              cli_nombre: nombreLimpio,
+              ...(paramsCred.telRef ? { cli_telefono: paramsCred.telRef } : {}),
+              ...(mailCand ? { cli_correo: mailCand } : {}),
+              cli_tiene_credito: tieneCreditoSolicitado,
+              cli_etiqueta_credito: etiquetaCreditoSolicitada ?? null,
+              cli_detalle_cliente: {
+                ...detCliPrev,
+                ficha_cliente: {
+                  ...(detCliPrev.ficha_cliente ?? {}),
+                  ...fichaCliente,
+                  tieneCredito: tieneCreditoSolicitado,
+                  etiquetaCredito: etiquetaCreditoSolicitada ?? null,
+                },
+              },
+              cli_actualizado_en: ahoraIso,
+            })
+            .eq("cli_id", cliRow.cli_id)
+            .select("cli_id, cli_tiene_credito, cli_etiqueta_credito")
+            .single();
+          if (updCli) cliRow = updCli;
+        }
+
+        const uuidsConvs = paramsCred.idsConvs.filter((x) =>
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x)
+        );
+        const credFinal =
+          tieneCreditoSolicitado !== undefined
+            ? tieneCreditoSolicitado
+            : Boolean(cliRow?.cli_tiene_credito);
+        const etiqFinal =
+          tieneCreditoSolicitado !== undefined
+            ? (etiquetaCreditoSolicitada ?? null)
+            : (cliRow?.cli_etiqueta_credito ?? null);
+
+        if (uuidsConvs.length > 0 && (tieneCreditoSolicitado !== undefined || cliRow?.cli_id)) {
+          const { data: filasCnv } = await adminDb
+            .schema("comun_agentes")
+            .from("agc_conversacion")
+            .select("cnv_id, cnv_cliente_id, cnv_detalle_conversacion")
+            .in("cnv_id", uuidsConvs);
+          for (const f of Array.isArray(filasCnv) ? filasCnv : []) {
+            const detPrev = (f.cnv_detalle_conversacion ?? {}) as Record<string, any>;
+            const fichaPrev = (detPrev.ficha_cliente ?? {}) as Record<string, any>;
+            await adminDb
+              .schema("comun_agentes")
+              .from("agc_conversacion")
+              .update({
+                ...(!f.cnv_cliente_id && cliRow?.cli_id ? { cnv_cliente_id: cliRow.cli_id } : {}),
+                ...(tieneCreditoSolicitado !== undefined
+                  ? {
+                      cnv_detalle_conversacion: {
+                        ...detPrev,
+                        ficha_cliente: {
+                          ...fichaPrev,
+                          tieneCredito: credFinal,
+                          etiquetaCredito: etiqFinal,
+                        },
+                      },
+                    }
+                  : {}),
+                cnv_actualizado_en: ahoraIso,
+              })
+              .eq("cnv_id", f.cnv_id);
+          }
+        }
+
+        return {
+          clienteId: cliRow?.cli_id ? String(cliRow.cli_id) : (cliCand || null),
+          tieneCredito: credFinal,
+          etiquetaCredito: etiqFinal,
+        };
+      } catch {
+        return {
+          clienteId: paramsCred.clienteIdRef || null,
+          tieneCredito: Boolean(tieneCreditoSolicitado),
+          etiquetaCredito: etiquetaCreditoSolicitada ?? null,
+        };
+      }
+    };
+
     // 1. Intentar primero RPC transaccional en BD (si la migración 20261122000003 ya está aplicada)
     if (esUuidConv) {
       try {
@@ -8534,21 +8811,34 @@ export async function guardarFichaClienteOmnicanalAction(
             : [convId];
           const telFinalRpc =
             rpcData.remitenteTelefono !== undefined ? rpcData.remitenteTelefono : telefonoLimpio;
+          const correoFinalRpc =
+            rpcData.remitenteCorreo !== undefined ? rpcData.remitenteCorreo : correoLimpio;
           await sincronizarClasificacionContacto(idsRpc, telFinalRpc);
+          const syncCredRpc = await sincronizarCreditoClienteOmnicanal({
+            idsConvs: idsRpc,
+            telRef: telFinalRpc,
+            correoRef: correoFinalRpc,
+            clienteIdRef: entrada.clienteId ?? null,
+            usuarioIdRef: entrada.usuarioId ?? null,
+          });
           const fichaRpc: FichaClienteOmnicanal = {
             ...((rpcData.fichaCliente as FichaClienteOmnicanal) ?? fichaCliente),
             clasificacionContacto: clasificacionLimpia,
             prioridadDelivery: prioridadLimpia,
+            tieneCredito: syncCredRpc.tieneCredito,
+            etiquetaCredito: syncCredRpc.etiquetaCredito,
           };
           return {
             ok: true,
             fichaCliente: fichaRpc,
             remitenteNombre: String(rpcData.remitenteNombre || nombreLimpio),
             remitenteTelefono: telFinalRpc,
-            remitenteCorreo:
-              rpcData.remitenteCorreo !== undefined ? rpcData.remitenteCorreo : correoLimpio,
+            remitenteCorreo: correoFinalRpc,
             clasificacionContacto: clasificacionLimpia,
             prioridadDelivery: prioridadLimpia,
+            tieneCredito: syncCredRpc.tieneCredito,
+            etiquetaCredito: syncCredRpc.etiquetaCredito,
+            clienteId: syncCredRpc.clienteId,
             conversacionesActualizadasIds: idsRpc,
           };
         }
@@ -8754,15 +9044,30 @@ export async function guardarFichaClienteOmnicanalAction(
       Array.from(conversacionesActualizadasIds),
       telefonoLimpio
     );
+    const syncCredFb = await sincronizarCreditoClienteOmnicanal({
+      idsConvs: Array.from(conversacionesActualizadasIds),
+      telRef: telefonoLimpio,
+      correoRef: correoLimpio,
+      clienteIdRef: entrada.clienteId ?? null,
+      usuarioIdRef: entrada.usuarioId ?? null,
+    });
+    const fichaFinalFb: FichaClienteOmnicanal = {
+      ...fichaCliente,
+      tieneCredito: syncCredFb.tieneCredito,
+      etiquetaCredito: syncCredFb.etiquetaCredito,
+    };
 
     return {
       ok: true,
-      fichaCliente,
+      fichaCliente: fichaFinalFb,
       remitenteNombre: nombreLimpio,
       remitenteTelefono: telefonoLimpio,
       remitenteCorreo: correoLimpio,
       clasificacionContacto: clasificacionLimpia,
       prioridadDelivery: prioridadLimpia,
+      tieneCredito: syncCredFb.tieneCredito,
+      etiquetaCredito: syncCredFb.etiquetaCredito,
+      clienteId: syncCredFb.clienteId,
       conversacionesActualizadasIds: Array.from(conversacionesActualizadasIds),
     };
   } catch (err) {
@@ -10384,11 +10689,14 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
         const bloqueTipoVentaRean = construirBloqueReglasTipoVentaParaAria({
           tipoVenta: tipoVentaRean,
           estadoCobro: entrada.datosVenta?.estadoCobro,
+          esClienteCredito: entrada.datosVenta?.estadoCobro === "CREDITO_PENDIENTE",
           urlTarjetaVirtual: entrada.datosVenta?.urlTarjetaVirtual,
           dominioWeb: dominioRean,
         });
         const reglasWa = construirReglasHorariosYBotonesParaAria(ahoraRean, "whatsapp", {
-          yaPagado: entrada.datosVenta?.estadoCobro === "PAGADO",
+          yaPagado:
+            entrada.datosVenta?.estadoCobro === "PAGADO" ||
+            entrada.datosVenta?.estadoCobro === "CREDITO_PENDIENTE",
           esCatalogoInicial: esCatalogoInicialRean,
           tipoVenta: tipoVentaRean,
         });

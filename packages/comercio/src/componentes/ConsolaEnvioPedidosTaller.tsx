@@ -31,6 +31,8 @@ import {
   restaurarPedidoEliminadoAction,
   type DatosConsolaTallerYDespacho,
 } from "../acciones-operaciones-taller";
+import { obtenerClientesCreditoActivosAction } from "../acciones-cuentas-por-cobrar";
+import type { ClienteCreditoCxC } from "../cuentas-por-cobrar";
 import {
   CLASIFICACIONES_OPERATIVAS_PEDIDO,
   OPCIONES_DESCRIPCION_SERVICIO_EXEQUIALES,
@@ -170,6 +172,9 @@ export function ConsolaEnvioPedidosTaller({
   const [manExtras, setManExtras] = useState<string>("");
   const [manObservaciones, setManObservaciones] = useState<string>("");
   const [manTotalUsd, setManTotalUsd] = useState<string>("");
+  const [clientesCredito, setClientesCredito] = useState<ClienteCreditoCxC[]>([]);
+  const [manClienteCreditoId, setManClienteCreditoId] = useState<string>("");
+  const [manACredito, setManACredito] = useState<boolean>(false);
   const [guardandoManual, setGuardandoManual] = useState<boolean>(false);
 
   // Modal de edición rápida de un pedido antes o después de enviarlo
@@ -246,6 +251,20 @@ export function ConsolaEnvioPedidosTaller({
     },
     [negNorm, cacheKey]
   );
+
+  useEffect(() => {
+    let activo = true;
+    obtenerClientesCreditoActivosAction(negNorm)
+      .then((res) => {
+        if (activo && res.ok) {
+          setClientesCredito(res.clientes);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      activo = false;
+    };
+  }, [negNorm]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -712,6 +731,8 @@ export function ConsolaEnvioPedidosTaller({
     const totalCalculado = Number(manTotalUsd) || sumaItems || 0;
     const resumen = listaFinal.map((i) => `${i.cantidad}x ${i.descripcion}`).join(" + ");
 
+    const esOrdenManCredito = !esManExeq && manACredito && Boolean(manClienteCreditoId);
+
     const res = await crearOActualizarPedidoOperadorAction({
       negocio: negNorm,
       origenTipo: esManExeq ? "EXEQUIALES_LLAMADA" : "MANUAL_ADMIN",
@@ -723,6 +744,7 @@ export function ConsolaEnvioPedidosTaller({
       horaEspecifica: horarioManual.horaEspecifica ?? undefined,
       productoResumen: resumen,
       items: listaFinal,
+      clienteId: esOrdenManCredito ? manClienteCreditoId : null,
       clienteSolicita: manCliente.trim() || manDestinatario.trim(),
       clienteTelefono: esManExeq ? undefined : manTelefono.trim() || undefined,
       destinatarioFallecido: manDestinatario.trim() || manCliente.trim(),
@@ -749,6 +771,9 @@ export function ConsolaEnvioPedidosTaller({
       extras: manExtras.trim() || undefined,
       observaciones: manObservaciones.trim() || undefined,
       totalUsd: totalCalculado,
+      ...(esOrdenManCredito
+        ? { estadoPago: "CREDITO_PENDIENTE", metodoPago: "CREDITO" }
+        : {}),
     });
 
     setGuardandoManual(false);
@@ -785,6 +810,8 @@ export function ConsolaEnvioPedidosTaller({
     setManDedicatoria("");
     setManObservaciones("");
     setManTotalUsd("");
+    setManClienteCreditoId("");
+    setManACredito(false);
     setMensajeExito(
       enviarAhora
         ? `Pedido ${res.codigo} cargado y enviado a Taller (Entrega: ${manFechaEntrega}).`
@@ -2596,6 +2623,77 @@ export function ConsolaEnvioPedidosTaller({
           </div>
 
           {/* 3. CLIENTE, DESTINATARIO / FALLECIDO Y NOTAS */}
+          {manClasificacion !== "EXEQUIALES" && clientesCredito.length > 0 && (
+            <div
+              style={{
+                padding: "10px 12px",
+                borderRadius: "10px",
+                background: "#FEFCE8",
+                border: "1px solid #FDE047",
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+              }}
+            >
+              <label style={{ ...labelStyle, color: "#854D0E", marginBottom: 0 }}>
+                ★ Cliente con Crédito / VIP (opcional — despacho sin pago previo)
+              </label>
+              <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+                <div style={{ flex: "1 1 250px" }}>
+                  <SelectConBuscador
+                    value={manClienteCreditoId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setManClienteCreditoId(val);
+                      if (val) {
+                        const cliSel = clientesCredito.find((c) => c.id === val);
+                        if (cliSel) {
+                          setManCliente(cliSel.nombre);
+                          if (cliSel.telefono) setManTelefono(cliSel.telefono);
+                          setManACredito(true);
+                        }
+                      } else {
+                        setManACredito(false);
+                      }
+                    }}
+                    placeholderBusqueda="Buscar cliente VIP o convenio..."
+                    aria-label="Seleccionar cliente con crédito"
+                    style={inputStyle}
+                  >
+                    <option value="">-- Venta normal / cliente sin crédito --</option>
+                    {clientesCredito.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nombre}
+                        {c.etiquetaCredito ? ` (${c.etiquetaCredito})` : ""}
+                        {c.telefono ? ` · ${c.telefono}` : ""}
+                      </option>
+                    ))}
+                  </SelectConBuscador>
+                </div>
+                {manClienteCreditoId && (
+                  <label
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      fontSize: "0.78rem",
+                      fontWeight: 700,
+                      color: "#854D0E",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={manACredito}
+                      onChange={(e) => setManACredito(e.target.checked)}
+                    />
+                    <span>Cargar a Cuenta por Cobrar (Crédito pendiente)</span>
+                  </label>
+                )}
+              </div>
+            </div>
+          )}
+
           <div
             style={{
               display: "grid",

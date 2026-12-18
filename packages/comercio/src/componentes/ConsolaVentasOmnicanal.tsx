@@ -6681,6 +6681,23 @@ export function ConsolaVentasOmnicanal({
                                     <span>{grupo.calificacionEstrellas}</span>
                                   </span>
                                 )}
+                              {(conv.tieneCredito || conv.fichaCliente?.tieneCredito) && (
+                                <span
+                                  title="Cliente con Crédito habilitado (Cuentas por Cobrar)"
+                                  style={{
+                                    padding: "1px 6px",
+                                    borderRadius: "999px",
+                                    background: "#FEFCE8",
+                                    border: "1px solid #FDE047",
+                                    color: "#854D0E",
+                                    fontSize: "0.61rem",
+                                    fontWeight: 800,
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  ★ {conv.etiquetaCredito || conv.fichaCliente?.etiquetaCredito || "VIP"}
+                                </span>
+                              )}
                               {grupo.notasCliente && (
                                 <span
                                   title={`Nota del cliente: ${grupo.notasCliente}`}
@@ -7358,6 +7375,31 @@ export function ConsolaVentasOmnicanal({
                                 <span>{conversacionActiva.fichaCliente.calificacionEstrellas}</span>
                               </button>
                             )}
+
+                          {(conversacionActiva.tieneCredito ||
+                            conversacionActiva.fichaCliente?.tieneCredito) && (
+                            <span
+                              title="Cliente con crédito habilitado (despacho directo sin cobro anticipado)"
+                              style={{
+                                padding: "1px 7px",
+                                borderRadius: "999px",
+                                border: "1px solid #FDE047",
+                                background: "#FEFCE8",
+                                color: "#854D0E",
+                                fontSize: "0.66rem",
+                                fontWeight: 800,
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "3px",
+                                flexShrink: 0,
+                              }}
+                            >
+                              ★ {conversacionActiva.etiquetaCredito ||
+                                conversacionActiva.fichaCliente?.etiquetaCredito ||
+                                "VIP"}{" "}
+                              · Crédito
+                            </span>
+                          )}
 
                           {(() => {
                             const clasif = String(
@@ -12003,6 +12045,13 @@ export function ConsolaVentasOmnicanal({
                     key={conversacionActiva.id}
                     negocio={negNorm}
                     conversacion={conversacionActiva}
+                    esClienteCredito={Boolean(
+                      conversacionActiva.tieneCredito ||
+                        conversacionActiva.fichaCliente?.tieneCredito
+                    )}
+                    clienteId={
+                      conversacionActiva.clienteId ?? contactoVinculadoActivo?.clienteId ?? null
+                    }
                     mensajes={
                       mensajesConversacionId === conversacionActiva.id
                         ? mensajesActivos
@@ -13258,6 +13307,7 @@ export function ConsolaVentasOmnicanal({
         esMovil={modoLayoutInbox === "movil"}
         conversacion={modalFichaClienteContexto?.conversacion ?? null}
         contactoDirectorio={modalFichaClienteContexto?.contactoDirectorio ?? null}
+        puedeConfigurarCredito={esAdminAplicacion}
         todasConversaciones={tablero.conversaciones}
         pedidosWeb={tablero.pedidosWeb}
         onCerrar={() => setModalFichaClienteContexto(null)}
@@ -13295,6 +13345,13 @@ export function ConsolaVentasOmnicanal({
                   : c.remitenteCorreo || resultado.remitenteCorreo,
                 contactoClasificacion:
                   resultado.clasificacionContacto ?? c.contactoClasificacion ?? null,
+                ...(resultado.clienteId && !c.clienteId ? { clienteId: resultado.clienteId } : {}),
+                ...(resultado.tieneCredito !== undefined
+                  ? {
+                      tieneCredito: resultado.tieneCredito,
+                      etiquetaCredito: resultado.etiquetaCredito ?? null,
+                    }
+                  : {}),
                 fichaCliente: resultado.fichaCliente,
               };
             }),
@@ -13308,6 +13365,13 @@ export function ConsolaVentasOmnicanal({
               if (!esMismoContacto) return u;
               return {
                 ...u,
+                ...(resultado.clienteId && !u.clienteId ? { clienteId: resultado.clienteId } : {}),
+                ...(resultado.tieneCredito !== undefined
+                  ? {
+                      tieneCredito: resultado.tieneCredito,
+                      etiquetaCredito: resultado.etiquetaCredito ?? null,
+                    }
+                  : {}),
                 nombre: resultado.remitenteNombre,
                 telefono: resultado.remitenteTelefono || u.telefono,
                 correo: resultado.remitenteCorreo || u.correo,

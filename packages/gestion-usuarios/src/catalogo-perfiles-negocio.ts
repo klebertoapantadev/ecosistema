@@ -253,6 +253,7 @@ export const WIDGETS_EXCLUSIVOS_FLORISTERIA = new Set<string>([
   "inventario_rosas",
   "gastos_proveedores",
   "ventas_manuales",
+  "cuentas_por_cobrar",
   "galeria_inmediata",
   "envio_pedidos_taller",
   "confirmacion_entregas",

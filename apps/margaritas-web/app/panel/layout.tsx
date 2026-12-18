@@ -106,6 +106,13 @@ const CATALOGO_NAV_MARGARITAS: ItemNavegacionPanel[] = [
     grupo: "operacion",
   },
   {
+    clave: "cuentas_por_cobrar",
+    nombre: "Cuentas por Cobrar",
+    ruta: "/panel/cuentas-por-cobrar",
+    icono: "facturacion",
+    grupo: "operacion",
+  },
+  {
     clave: "gastos_proveedores",
     nombre: "Gastos y Proveedores",
     ruta: "/panel/gastos",
@@ -211,6 +218,7 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
     clavesVisibles.add("inventario_rosas");
     clavesVisibles.add("gastos_proveedores");
     clavesVisibles.add("ventas_manuales");
+    clavesVisibles.add("cuentas_por_cobrar");
     clavesVisibles.add("confirmacion_entregas");
   }
   if (esSuperAdmin) {

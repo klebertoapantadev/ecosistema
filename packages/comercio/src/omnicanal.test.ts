@@ -2291,4 +2291,69 @@ describe("priorización de Entrega Inmediata en taller para ARIA", () => {
     expect(esSeleccionProductoPorCitaCorta("👆Comprar $50")).toBe(true);
     expect(esSeleccionProductoPorCitaCorta("¿Cuánto mide este arreglo?")).toBe(false);
   });
+
+  it("despacha clientes con crédito sin pedir pago ni emitir botones de cobro en flujo guiado", () => {
+    const pasoSinReceptor = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        producto: "Box Floral (L)",
+        precioProducto: 50,
+        fechaEntrega: "2026-12-19",
+        franjaHora: "A) 09:00 - 13:00",
+        sector: "La Carolina",
+        costoEnvio: 0,
+      },
+      esClienteCredito: true,
+    });
+    expect(pasoSinReceptor?.paso).toBe("PEDIR_RECEPTOR");
+    expect(pasoSinReceptor?.marcarCreditoPendiente).toBe(true);
+    expect(pasoSinReceptor?.marcarPagoSolicitado).toBeUndefined();
+    expect(pasoSinReceptor?.mensaje).not.toContain("Vía Transferencia");
+
+    const pasoListo = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        producto: "Box Floral (L)",
+        precioProducto: 50,
+        fechaEntrega: "2026-12-19",
+        franjaHora: "A) 09:00 - 13:00",
+        sector: "La Carolina",
+        costoEnvio: 0,
+        quienRecibe: "María Pérez 0991234567",
+      },
+      esClienteCredito: true,
+    });
+    expect(pasoListo?.paso).toBe("CONFIRMAR_COORDINACION");
+    expect(pasoListo?.marcarCreditoPendiente).toBe(true);
+    expect(pasoListo?.mensaje).toContain("crédito");
+
+    const pasoCondolenciasFallecido = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        producto: "Pedestal Grande",
+        precioProducto: 85,
+        fechaEntrega: "2026-12-19",
+        franjaHora: "A) 09:00 - 13:00",
+        sector: "Camposanto Monteolivo",
+        clasificacionPedido: "CONDOLENCIAS",
+      },
+      esClienteCredito: true,
+    });
+    expect(pasoCondolenciasFallecido?.paso).toBe("PEDIR_RECEPTOR");
+    expect(pasoCondolenciasFallecido?.marcarCreditoPendiente).toBe(true);
+    expect(pasoCondolenciasFallecido?.mensaje).toContain("persona fallecida");
+
+    const pasoCondolenciasSala = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        producto: "Pedestal Grande",
+        precioProducto: 85,
+        fechaEntrega: "2026-12-19",
+        franjaHora: "A) 09:00 - 13:00",
+        sector: "Camposanto Monteolivo",
+        clasificacionPedido: "CONDOLENCIAS",
+        quienRecibe: "Sr. Juan Pérez",
+        estadoCobro: "CREDITO_PENDIENTE",
+      },
+      esClienteCredito: true,
+    });
+    expect(pasoCondolenciasSala?.paso).toBe("PEDIR_RECEPTOR");
+    expect(pasoCondolenciasSala?.mensaje).toContain("sala");
+  });
 });

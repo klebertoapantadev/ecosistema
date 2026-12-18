@@ -188,6 +188,15 @@ const MODULOS_TINKAY: Record<string, WidgetInfo> = {
     seccion: "Catálogo y Finanzas",
     etiqueta: "IA",
   },
+  cuentas_por_cobrar: {
+    clave: "cuentas_por_cobrar",
+    nombre: "Cuentas por Cobrar",
+    descripcion: "Cartera pendiente de clientes VIP con crédito y liquidaciones quincenales de Exequiales IESS.",
+    ruta: "/panel/cuentas-por-cobrar",
+    icono: CreditCard,
+    grupo: "operacion",
+    seccion: "Catálogo y Finanzas",
+  },
   gastos_proveedores: {
     clave: "gastos_proveedores",
     nombre: "Gastos y Proveedores",
