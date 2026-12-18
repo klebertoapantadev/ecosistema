@@ -4,12 +4,15 @@ import { revalidatePath } from "next/cache";
 import { invocarAgentePorNegocio } from "@eco/agentes-ia";
 import { crearClienteAdmin, crearClienteServidor } from "@eco/supabase/servidor";
 import {
+  CATEGORIAS_VENTA,
   CUENTAS_DESTINO_VENTA,
   METODOS_PAGO_VENTA,
   ORIGENES_VENTA,
   TIPOS_ARREGLO_VENTA,
+  inferirCategoriaPorTipoArreglo,
   obtenerFechaHoyEcuadorYmdVenta,
   obtenerHoraAhoraEcuadorHmVenta,
+  type CategoriaVenta,
   type EstadoVentaManual,
   type MetodoPagoVenta,
   type OrigenVentaManual,
@@ -124,6 +127,46 @@ async function verificarAccesoStaffVentas(negocio: string): Promise<
   }
 }
 
+function normalizarCategoriaVenta(
+  categoria: string | null | undefined,
+  tipoArreglo: string | null | undefined
+): CategoriaVenta {
+  const candidata = String(categoria || "").trim().toUpperCase();
+  const existe = CATEGORIAS_VENTA.find((c) => c.codigo === candidata);
+  if (existe) return existe.codigo;
+  return inferirCategoriaPorTipoArreglo(tipoArreglo);
+}
+
+function formatearFechaHoraEcuadorDesdeIso(iso: string | null | undefined): {
+  fecha: string;
+  hora: string | null;
+} {
+  if (!iso) {
+    return { fecha: obtenerFechaHoyEcuadorYmdVenta(), hora: null };
+  }
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) {
+    return { fecha: String(iso).slice(0, 10) || obtenerFechaHoyEcuadorYmdVenta(), hora: null };
+  }
+  try {
+    const fecha = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Guayaquil",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(d);
+    const hora = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "America/Guayaquil",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(d);
+    return { fecha, hora };
+  } catch {
+    return { fecha: d.toISOString().slice(0, 10), hora: null };
+  }
+}
+
 function mapearVentaManual(row: any): VentaManualRegistro {
   const detalle =
     row.vmn_detalle_venta && typeof row.vmn_detalle_venta === "object"
@@ -135,6 +178,8 @@ function mapearVentaManual(row: any): VentaManualRegistro {
     secuencial: Number(row.vmn_secuencial || 0),
     negocio: row.vmn_negocio,
     origenVenta: (row.vmn_origen_venta || "LOCAL_DIRECTO") as OrigenVentaManual,
+    categoriaVenta:
+      row.vmn_categoria_venta || inferirCategoriaPorTipoArreglo(row.vmn_tipo_arreglo),
     ordenTallerId: row.vmn_orden_taller_id || null,
     codigoPedido: row.vmn_codigo_pedido || null,
     fechaVenta: row.vmn_fecha_venta,
@@ -221,7 +266,12 @@ export async function obtenerPanelVentasManualesAction(negocio: string): Promise
 
   try {
     const admin = await obtenerAdminDb();
-    const [{ data: ventasRows, error: ventasErr }, { data: pedidosRows }] = await Promise.all([
+    const [
+      { data: ventasRows, error: ventasErr },
+      { data: pedidosRows },
+      { data: convenioRow },
+      { data: exequialesRows },
+    ] = await Promise.all([
       admin
         .schema("comun_comercio")
         .from("com_venta_manual")
@@ -241,6 +291,25 @@ export async function obtenerPanelVentasManualesAction(negocio: string): Promise
         .is("ota_eliminado_en", null)
         .order("ota_creado_en", { ascending: false })
         .limit(120),
+      admin
+        .schema("comun_comercio")
+        .from("com_convenio_entrega")
+        .select("cve_detalle_convenio")
+        .eq("cve_negocio", neg)
+        .eq("cve_codigo", "EXEQUIALES_IESS")
+        .is("cve_eliminado_en", null)
+        .maybeSingle(),
+      admin
+        .schema("comun_comercio")
+        .from("com_entrega_evidencia")
+        .select(
+          "ent_id, ent_codigo_ot, ent_entregador_nombre, ent_fallecido_destinatario, ent_fecha_servicio, ent_capturado_en, ent_descripcion_servicio, ent_sala_servicio, ent_coordinador_nombre, ent_foto_url, ent_factura_referencia, ent_observaciones, ent_estado, ent_detalle_entrega, ent_creado_en, ent_actualizado_en"
+        )
+        .eq("ent_negocio", neg)
+        .is("ent_eliminado_en", null)
+        .in("ent_estado", ["ENTREGADA_PENDIENTE_INFORME", "INCLUIDA_EN_INFORME"])
+        .order("ent_fecha_servicio", { ascending: false })
+        .limit(1500),
     ]);
 
     if (ventasErr) {
@@ -260,6 +329,79 @@ export async function obtenerPanelVentasManualesAction(negocio: string): Promise
       };
     }
 
+    const precioExequialDefecto =
+      Number((convenioRow?.cve_detalle_convenio as Record<string, any> | null)?.precio_unitario_usd) ||
+      19.5;
+
+    const ventasExequiales: VentaManualRegistro[] = (exequialesRows || []).map((row: any) => {
+      const detalle =
+        row.ent_detalle_entrega && typeof row.ent_detalle_entrega === "object"
+          ? (row.ent_detalle_entrega as Record<string, any>)
+          : {};
+      const { fecha, hora } = formatearFechaHoraEcuadorDesdeIso(
+        row.ent_fecha_servicio || row.ent_capturado_en
+      );
+      const montoUnitario = Number(
+        (Number(detalle.valor_unitario_usd) || precioExequialDefecto).toFixed(2)
+      );
+      const pagado = Boolean(detalle.pagado === true);
+      const descPartes = [
+        row.ent_codigo_ot,
+        row.ent_sala_servicio,
+        row.ent_coordinador_nombre,
+      ]
+        .map((p) => String(p || "").trim())
+        .filter(Boolean);
+
+      return {
+        id: `exq-${row.ent_id}`,
+        secuencial: 0,
+        negocio: neg,
+        origenVenta: "EXEQUIALES_IESS",
+        categoriaVenta: "EXEQUIALES",
+        ordenTallerId: null,
+        codigoPedido: row.ent_codigo_ot || null,
+        fechaVenta: fecha,
+        horaVenta: hora,
+        tipoArreglo: "SET_CONDOLENCIAS",
+        descripcion:
+          descPartes.join(" · ") ||
+          row.ent_descripcion_servicio ||
+          "Set condolencias (3 arreglos)",
+        clienteNombre: row.ent_fallecido_destinatario || "Exequiales IESS",
+        monto: montoUnitario,
+        recargoPasarela: 0,
+        montoTotal: montoUnitario,
+        metodoPago: "CONVENIO_IESS",
+        bancoOrigen: "Convenio Exequiales IESS",
+        cuentaDestino: "Convenio Exequiales IESS",
+        numeroComprobante: row.ent_codigo_ot || null,
+        comprobanteUrl: row.ent_foto_url || detalle.foto_original_url || null,
+        estado: pagado ? "VALIDADA" : "PENDIENTE_VALIDACION",
+        origenRegistro: "EXEQUIALES_AUTO",
+        registradoPorId: null,
+        registradoPorNombre:
+          String(row.ent_entregador_nombre || "").trim() ||
+          String(row.ent_coordinador_nombre || "").trim() ||
+          "Convenio IESS",
+        validadoPorId: null,
+        validadoPorNombre: pagado
+          ? row.ent_factura_referencia || "Facturada y Pagada"
+          : null,
+        validadoEn: pagado ? row.ent_actualizado_en || null : null,
+        notas: row.ent_observaciones || null,
+        fuenteWhatsapp: null,
+        esCollage: false,
+        esExequialAuto: true,
+        entregaExequialId: row.ent_id,
+        salaServicio: row.ent_sala_servicio || null,
+        coordinadorNombre: row.ent_coordinador_nombre || null,
+        facturaReferencia: row.ent_factura_referencia || null,
+        creadoEn: row.ent_creado_en || row.ent_fecha_servicio || new Date().toISOString(),
+        actualizadoEn: row.ent_actualizado_en || row.ent_creado_en || new Date().toISOString(),
+      };
+    });
+
     const pedidosVinculables: PedidoVinculableResumen[] = (pedidosRows || []).map((p: any) => ({
       id: p.ota_id,
       codigo: p.ota_codigo || "SIN-COD",
@@ -270,9 +412,19 @@ export async function obtenerPanelVentasManualesAction(negocio: string): Promise
       clasificacion: p.ota_clasificacion_pedido || null,
     }));
 
+    const ventasUnificadas = [...(ventasRows || []).map(mapearVentaManual), ...ventasExequiales].sort(
+      (a, b) => {
+        const cmpFecha = b.fechaVenta.localeCompare(a.fechaVenta);
+        if (cmpFecha !== 0) return cmpFecha;
+        const cmpHora = String(b.horaVenta || "").localeCompare(String(a.horaVenta || ""));
+        if (cmpHora !== 0) return cmpHora;
+        return String(b.codigoPedido || "").localeCompare(String(a.codigoPedido || ""));
+      }
+    );
+
     return {
       ok: true,
-      ventas: (ventasRows || []).map(mapearVentaManual),
+      ventas: ventasUnificadas,
       pedidosVinculables,
       usuarioActualNombre: auth.usuarioNombre,
       rolActual: auth.rol,
@@ -296,6 +448,7 @@ export async function obtenerPanelVentasManualesAction(negocio: string): Promise
 export async function registrarVentaManualAction(params: {
   negocio: string;
   origenVenta?: OrigenVentaManual;
+  categoriaVenta?: string;
   ordenTallerId?: string | null;
   codigoPedido?: string | null;
   fechaVenta: string;
@@ -386,12 +539,15 @@ export async function registrarVentaManualAction(params: {
     if (params.notas?.trim()) detalle.notas = params.notas.trim();
     if (params.esCollage) detalle.es_collage = true;
 
+    const categoriaLimpia = normalizarCategoriaVenta(params.categoriaVenta, params.tipoArreglo);
+
     const { data, error } = await admin
       .schema("comun_comercio")
       .from("com_venta_manual")
       .insert({
         vmn_negocio: neg,
         vmn_origen_venta: origenLimpio,
+        vmn_categoria_venta: categoriaLimpia,
         vmn_orden_taller_id: params.ordenTallerId || null,
         vmn_codigo_pedido: params.codigoPedido?.trim() || null,
         vmn_fecha_venta: fechaVenta,
@@ -433,6 +589,7 @@ export async function actualizarVentaManualAction(params: {
   negocio: string;
   id: string;
   origenVenta: OrigenVentaManual;
+  categoriaVenta?: string;
   ordenTallerId?: string | null;
   codigoPedido?: string | null;
   fechaVenta: string;
@@ -492,11 +649,14 @@ export async function actualizarVentaManualAction(params: {
       delete detallePrevio.notas;
     }
 
+    const categoriaLimpia = normalizarCategoriaVenta(params.categoriaVenta, params.tipoArreglo);
+
     const { data, error } = await admin
       .schema("comun_comercio")
       .from("com_venta_manual")
       .update({
         vmn_origen_venta: params.origenVenta || "LOCAL_DIRECTO",
+        vmn_categoria_venta: categoriaLimpia,
         vmn_orden_taller_id: params.ordenTallerId || null,
         vmn_codigo_pedido: params.codigoPedido?.trim() || null,
         vmn_fecha_venta: params.fechaVenta,
@@ -629,6 +789,7 @@ export async function analizarComprobanteVentaIaAction(params: {
 
   const hoyYmd = obtenerFechaHoyEcuadorYmdVenta();
   const tiposPermitidos = TIPOS_ARREGLO_VENTA.map((t) => t.codigo).join(" | ");
+  const categoriasPermitidas = CATEGORIAS_VENTA.map((c) => c.codigo).join(" | ");
   const metodosPermitidos = METODOS_PAGO_VENTA.map((m) => m.codigo).join(" | ");
   const cuentasConocidas = CUENTAS_DESTINO_VENTA.join(" | ");
 
@@ -647,6 +808,7 @@ Extrae TODOS los datos posibles y responde EXCLUSIVAMENTE un JSON válido sin ma
   "cuentaDestino": "${cuentasConocidas}",
   "numeroComprobante": "número de comprobante/transacción (si es collage de 2 fotos, concatena ambos separados por ' / '), o null",
   "tipoArregloSugerido": "${tiposPermitidos}",
+  "categoriaVentaSugerida": "${categoriasPermitidas}",
   "descripcionSugerida": "motivo/concepto visible o arreglo indicado (si consta), o null",
   "origenVentaSugerido": "LOCAL_DIRECTO | PEDIDO",
   "esCollage": false,
@@ -805,6 +967,10 @@ Reglas críticas de Ecuador y Tinkay:
     ? (jsonIa.metodoPago as MetodoPagoVenta)
     : "TRANSFERENCIA";
   const origenValido: OrigenVentaManual = "LOCAL_DIRECTO";
+  const categoriaSugerida = normalizarCategoriaVenta(
+    jsonIa?.categoriaVentaSugerida,
+    tipoValido
+  );
 
   return {
     ok: true,
@@ -820,6 +986,7 @@ Reglas críticas de Ecuador y Tinkay:
       cuentaDestino: jsonIa.cuentaDestino || null,
       numeroComprobante: jsonIa.numeroComprobante || null,
       tipoArregloSugerido: tipoValido,
+      categoriaVentaSugerida: categoriaSugerida,
       descripcionSugerida: jsonIa.descripcionSugerida || null,
       origenVentaSugerido: origenValido,
       esCollage: Boolean(jsonIa.esCollage),

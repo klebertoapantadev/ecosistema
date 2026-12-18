@@ -1,3 +1,43 @@
+export const CATEGORIAS_VENTA = [
+  {
+    codigo: "FLORISTERIA_OCASIONES",
+    etiqueta: "Floristería / Ocasiones",
+    color: "#0D9488",
+    fondo: "#F0FDFA",
+    borde: "#99F6E4",
+  },
+  {
+    codigo: "EXEQUIALES",
+    etiqueta: "Exequiales",
+    color: "#6D28D9",
+    fondo: "#F5F3FF",
+    borde: "#DDD6FE",
+  },
+  {
+    codigo: "CONDOLENCIAS",
+    etiqueta: "Condolencias",
+    color: "#334155",
+    fondo: "#F1F5F9",
+    borde: "#CBD5E1",
+  },
+  {
+    codigo: "EVENTOS",
+    etiqueta: "Eventos",
+    color: "#BE185D",
+    fondo: "#FDF2F8",
+    borde: "#FBCFE8",
+  },
+  {
+    codigo: "OTROS",
+    etiqueta: "Otros",
+    color: "#6B6259",
+    fondo: "#F7F5F2",
+    borde: "#E6DFD5",
+  },
+] as const;
+
+export type CategoriaVenta = (typeof CATEGORIAS_VENTA)[number]["codigo"];
+
 export const TIPOS_ARREGLO_VENTA = [
   { codigo: "BOUQUET", etiqueta: "Bouquet" },
   { codigo: "BOUQUET_COREANO", etiqueta: "Bouquet Coreano" },
@@ -11,6 +51,7 @@ export const TIPOS_ARREGLO_VENTA = [
 ] as const;
 
 const ETIQUETAS_ARREGLO_LEGADO: Record<string, string> = {
+  SET_CONDOLENCIAS: "Set Condolencias (3 arreglos)",
   FLORERO: "Arreglo en Florero",
   CORONA: "Corona Fúnebre",
   DETALLE_EXTRAS: "Detalle / Extras",
@@ -26,6 +67,7 @@ export const METODOS_PAGO_VENTA = [
   { codigo: "EFECTIVO", etiqueta: "Efectivo" },
   { codigo: "TARJETA_PAYPHONE", etiqueta: "Tarjeta / PayPhone" },
   { codigo: "TARJETA_PAGOPLUX", etiqueta: "Tarjeta / PagoPlux" },
+  { codigo: "CONVENIO_IESS", etiqueta: "Convenio Exequiales" },
   { codigo: "MIXTO", etiqueta: "Pago Mixto" },
   { codigo: "OTRO", etiqueta: "Otro" },
 ] as const;
@@ -47,6 +89,7 @@ export const ORIGENES_VENTA = [
   { codigo: "LOCAL_DIRECTO", etiqueta: "Venta Directa Local" },
   { codigo: "PEDIDO", etiqueta: "Desde Pedido" },
   { codigo: "WHATSAPP_TRANSFERENCIA", etiqueta: "Transferencia WhatsApp" },
+  { codigo: "EXEQUIALES_IESS", etiqueta: "Exequiales IESS" },
 ] as const;
 
 export type OrigenVentaManual = (typeof ORIGENES_VENTA)[number]["codigo"];
@@ -64,6 +107,7 @@ export interface VentaManualRegistro {
   secuencial: number;
   negocio: string;
   origenVenta: OrigenVentaManual;
+  categoriaVenta: CategoriaVenta | string;
   ordenTallerId: string | null;
   codigoPedido: string | null;
   fechaVenta: string; // YYYY-MM-DD
@@ -80,7 +124,12 @@ export interface VentaManualRegistro {
   numeroComprobante: string | null;
   comprobanteUrl: string | null;
   estado: EstadoVentaManual;
-  origenRegistro: "MANUAL" | "IA_COMPROBANTE" | "PWA_COMPARTIR" | "WHATSAPP_IMPORT";
+  origenRegistro:
+    | "MANUAL"
+    | "IA_COMPROBANTE"
+    | "PWA_COMPARTIR"
+    | "WHATSAPP_IMPORT"
+    | "EXEQUIALES_AUTO";
   registradoPorId: string | null;
   registradoPorNombre: string | null;
   validadoPorId: string | null;
@@ -89,6 +138,11 @@ export interface VentaManualRegistro {
   notas: string | null;
   fuenteWhatsapp: string | null;
   esCollage: boolean;
+  esExequialAuto?: boolean;
+  entregaExequialId?: string | null;
+  salaServicio?: string | null;
+  coordinadorNombre?: string | null;
+  facturaReferencia?: string | null;
   creadoEn: string;
   actualizadoEn: string;
 }
@@ -115,12 +169,42 @@ export interface ResultadoLecturaIaVenta {
   cuentaDestino: string | null;
   numeroComprobante: string | null;
   tipoArregloSugerido: TipoArregloVenta | "POR_CLASIFICAR";
+  categoriaVentaSugerida?: CategoriaVenta;
   descripcionSugerida: string | null;
   origenVentaSugerido: OrigenVentaManual;
   esCollage: boolean;
   fechaContableDiferente: string | null;
   comprobanteUrl?: string | null;
   modeloIa: string;
+}
+
+export function etiquetarCategoriaVenta(codigo: string | null | undefined): string {
+  const encontrado = CATEGORIAS_VENTA.find((c) => c.codigo === codigo);
+  return encontrado ? encontrado.etiqueta : "Floristería / Ocasiones";
+}
+
+export function obtenerEstilosCategoriaVenta(codigo: string | null | undefined): {
+  etiqueta: string;
+  color: string;
+  fondo: string;
+  borde: string;
+} {
+  const encontrado = CATEGORIAS_VENTA.find((c) => c.codigo === codigo);
+  return encontrado || CATEGORIAS_VENTA[0];
+}
+
+export function inferirCategoriaPorTipoArreglo(tipoArreglo: string | null | undefined): CategoriaVenta {
+  const clean = String(tipoArreglo || "").trim().toUpperCase();
+  if (clean === "CONDOLENCIAS" || clean === "PEDESTAL" || clean === "CORONA") {
+    return "CONDOLENCIAS";
+  }
+  if (clean === "SET_CONDOLENCIAS" || clean === "EXEQUIALES") {
+    return "EXEQUIALES";
+  }
+  if (clean === "EVENTO_DECORACION" || clean === "EVENTOS") {
+    return "EVENTOS";
+  }
+  return "FLORISTERIA_OCASIONES";
 }
 
 export function etiquetarTipoArregloVenta(codigo: string | null | undefined): string {

@@ -53,10 +53,10 @@ export default async function PaginaVentasTinkay({
     >
       <div>
         <h1 style={{ fontSize: "1.15rem", fontWeight: 700, margin: 0, color: "#1F1C19" }}>
-          Ventas del Local y Transferencias (IA)
+          Ventas, Exequiales y Transferencias
         </h1>
         <p style={{ fontSize: "0.84rem", color: "#6B6259", margin: "4px 0 0 0" }}>
-          Registra ventas directas del local (modo simple o con foto leída por ARIA), valida transferencias y consulta KPIs.
+          Detalle unificado por categoría (Floristería / Ocasiones, Exequiales $19.50, Condolencias, Eventos), ventas del local y validación bancaria.
         </p>
       </div>
 

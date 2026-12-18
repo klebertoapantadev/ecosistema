@@ -7,6 +7,7 @@ import {
   Camera,
   CheckCircle2,
   Edit3,
+  ExternalLink,
   Eye,
   Loader2,
   Plus,
@@ -21,15 +22,20 @@ import {
   XCircle,
 } from "lucide-react";
 import {
+  CATEGORIAS_VENTA,
   CUENTAS_DESTINO_VENTA,
   ESTADOS_VENTA_MANUAL,
   METODOS_PAGO_VENTA,
   TIPOS_ARREGLO_VENTA,
+  etiquetarCategoriaVenta,
   etiquetarEstadoVentaManual,
   etiquetarMetodoPagoVenta,
   etiquetarTipoArregloVenta,
+  inferirCategoriaPorTipoArreglo,
+  obtenerEstilosCategoriaVenta,
   obtenerFechaHoyEcuadorYmdVenta,
   obtenerHoraAhoraEcuadorHmVenta,
+  type CategoriaVenta,
   type EstadoVentaManual,
   type MetodoPagoVenta,
   type PedidoVinculableResumen,
@@ -186,6 +192,7 @@ export function ConsolaVentasManuales({
 
   // Filtros
   const [busqueda, setBusqueda] = useState("");
+  const [filtroCategoria, setFiltroCategoria] = useState<string>("TODOS");
   const [filtroEstado, setFiltroEstado] = useState<string>("TODOS");
   const [filtroTipoArreglo, setFiltroTipoArreglo] = useState<string>("TODOS");
   const [filtroMetodo, setFiltroMetodo] = useState<string>("TODOS");
@@ -204,6 +211,9 @@ export function ConsolaVentasManuales({
   const [ventaEditandoId, setVentaEditandoId] = useState<string | null>(null);
   const [fFecha, setFFecha] = useState(obtenerFechaHoyEcuadorYmdVenta());
   const [fHora, setFHora] = useState(obtenerHoraAhoraEcuadorHmVenta());
+  const [fCategoriaVenta, setFCategoriaVenta] =
+    useState<CategoriaVenta>("FLORISTERIA_OCASIONES");
+  const [categoriaTocadoManual, setCategoriaTocadoManual] = useState(false);
   const [fTipoArreglo, setFTipoArreglo] = useState<string>("BOUQUET");
   const [fDescripcion, setFDescripcion] = useState("");
   const [fClienteNombre, setFClienteNombre] = useState("");
@@ -254,6 +264,7 @@ export function ConsolaVentasManuales({
   const ventasFiltradas = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
     return ventas.filter((v) => {
+      if (filtroCategoria !== "TODOS" && v.categoriaVenta !== filtroCategoria) return false;
       if (filtroEstado !== "TODOS" && v.estado !== filtroEstado) return false;
       if (filtroTipoArreglo !== "TODOS" && v.tipoArreglo !== filtroTipoArreglo) return false;
       if (filtroMetodo !== "TODOS" && v.metodoPago !== filtroMetodo) return false;
@@ -269,10 +280,12 @@ export function ConsolaVentasManuales({
         const hay = [
           v.descripcion,
           v.clienteNombre,
+          v.codigoPedido,
           v.numeroComprobante,
           v.bancoOrigen,
           v.cuentaDestino,
           v.registradoPorNombre,
+          etiquetarCategoriaVenta(v.categoriaVenta),
           etiquetarTipoArregloVenta(v.tipoArreglo),
         ]
           .filter(Boolean)
@@ -285,6 +298,7 @@ export function ConsolaVentasManuales({
   }, [
     ventas,
     busqueda,
+    filtroCategoria,
     filtroEstado,
     filtroTipoArreglo,
     filtroMetodo,
@@ -292,6 +306,16 @@ export function ConsolaVentasManuales({
     fechaDesde,
     fechaHasta,
   ]);
+
+  const conteosPorCategoria = useMemo(() => {
+    const mapa = new Map<string, number>();
+    for (const v of ventas) {
+      if (v.estado === "ANULADA") continue;
+      const key = v.categoriaVenta || "FLORISTERIA_OCASIONES";
+      mapa.set(key, (mapa.get(key) || 0) + 1);
+    }
+    return mapa;
+  }, [ventas]);
 
   const kpis = useMemo(() => {
     const hoyEc = obtenerFechaHoyEcuadorYmdVenta();
@@ -330,6 +354,20 @@ export function ConsolaVentasManuales({
     const activas = ventasFiltradas.filter((v) => v.estado !== "ANULADA");
     const totalGlobal = activas.reduce((acc, v) => acc + v.montoTotal, 0) || 1;
 
+    const mapCategorias = new Map<
+      string,
+      {
+        codigo: string;
+        etiqueta: string;
+        cantidad: number;
+        validadas: number;
+        pendientes: number;
+        total: number;
+        color: string;
+        fondo: string;
+        borde: string;
+      }
+    >();
     const mapDias = new Map<
       string,
       { fecha: string; cantidad: number; validadas: number; pendientes: number; total: number }
@@ -349,6 +387,25 @@ export function ConsolaVentasManuales({
     const mapFranjas = new Map<string, { franja: string; cantidad: number; total: number }>();
 
     for (const v of activas) {
+      const catKey = v.categoriaVenta || "FLORISTERIA_OCASIONES";
+      const catEstilos = obtenerEstilosCategoriaVenta(catKey);
+      const catItem = mapCategorias.get(catKey) || {
+        codigo: catKey,
+        etiqueta: catEstilos.etiqueta,
+        cantidad: 0,
+        validadas: 0,
+        pendientes: 0,
+        total: 0,
+        color: catEstilos.color,
+        fondo: catEstilos.fondo,
+        borde: catEstilos.borde,
+      };
+      catItem.cantidad += 1;
+      if (v.estado === "VALIDADA") catItem.validadas += 1;
+      if (v.estado === "PENDIENTE_VALIDACION") catItem.pendientes += 1;
+      catItem.total = Number((catItem.total + v.montoTotal).toFixed(2));
+      mapCategorias.set(catKey, catItem);
+
       const d = mapDias.get(v.fechaVenta) || {
         fecha: v.fechaVenta,
         cantidad: 0,
@@ -409,6 +466,7 @@ export function ConsolaVentasManuales({
       mapFranjas.set(franjaKey, f);
     }
 
+    const porCategoria = Array.from(mapCategorias.values()).sort((a, b) => b.total - a.total);
     const porDia = Array.from(mapDias.values()).sort((a, b) => b.fecha.localeCompare(a.fecha));
     const maxDia = Math.max(1, ...porDia.map((d) => d.total));
     const porTipo = Array.from(mapTipos.values()).sort((a, b) => b.total - a.total);
@@ -421,6 +479,7 @@ export function ConsolaVentasManuales({
     return {
       totalGlobal,
       maxDia,
+      porCategoria,
       porDia,
       porTipo,
       porCuenta,
@@ -456,6 +515,8 @@ export function ConsolaVentasManuales({
     setModoRegistro(modoInicial);
     setFFecha(obtenerFechaHoyEcuadorYmdVenta());
     setFHora(obtenerHoraAhoraEcuadorHmVenta());
+    setFCategoriaVenta("FLORISTERIA_OCASIONES");
+    setCategoriaTocadoManual(false);
     setFTipoArreglo("BOUQUET");
     setFDescripcion("");
     setFClienteNombre("");
@@ -482,10 +543,16 @@ export function ConsolaVentasManuales({
   }
 
   function abrirModalEditarVenta(v: VentaManualRegistro) {
+    if (v.esExequialAuto) {
+      if (v.comprobanteUrl) setFotoModalUrl(v.comprobanteUrl);
+      return;
+    }
     setVentaEditandoId(v.id);
     setModoRegistro("COMPROBANTE");
     setFFecha(v.fechaVenta);
     setFHora(v.horaVenta || "");
+    setFCategoriaVenta((v.categoriaVenta as CategoriaVenta) || "FLORISTERIA_OCASIONES");
+    setCategoriaTocadoManual(true);
     setFTipoArreglo(v.tipoArreglo || "POR_CLASIFICAR");
     setFDescripcion(v.descripcion);
     setFClienteNombre(v.clienteNombre || "");
@@ -533,6 +600,9 @@ export function ConsolaVentasManuales({
       if (d.clienteNombre) setFClienteNombre(d.clienteNombre);
       if (d.tipoArregloSugerido && d.tipoArregloSugerido !== "POR_CLASIFICAR") {
         setFTipoArreglo(d.tipoArregloSugerido);
+      }
+      if (d.categoriaVentaSugerida && !categoriaTocadoManual) {
+        setFCategoriaVenta(d.categoriaVentaSugerida);
       }
       if (d.descripcionSugerida) setFDescripcion(d.descripcionSugerida);
       if (d.esCollage) setFEsCollage(true);
@@ -646,6 +716,7 @@ export function ConsolaVentasManuales({
           negocio,
           id: ventaEditandoId,
           origenVenta: "LOCAL_DIRECTO",
+          categoriaVenta: fCategoriaVenta,
           ordenTallerId: null,
           codigoPedido: null,
           fechaVenta: fechaFinal,
@@ -674,6 +745,7 @@ export function ConsolaVentasManuales({
         const res = await registrarVentaManualAction({
           negocio,
           origenVenta: "LOCAL_DIRECTO",
+          categoriaVenta: fCategoriaVenta,
           ordenTallerId: null,
           codigoPedido: null,
           fechaVenta: fechaFinal,
@@ -793,6 +865,31 @@ export function ConsolaVentasManuales({
           </div>
         </div>
       ),
+    },
+    {
+      id: "categoriaVenta",
+      encabezado: "Categoría",
+      valor: (r) => etiquetarCategoriaVenta(r.categoriaVenta),
+      render: (r) => {
+        const est = obtenerEstilosCategoriaVenta(r.categoriaVenta);
+        return (
+          <span
+            style={{
+              display: "inline-block",
+              padding: "3px 9px",
+              borderRadius: "999px",
+              fontSize: "0.73rem",
+              fontWeight: 700,
+              color: est.color,
+              backgroundColor: est.fondo,
+              border: `1px solid ${est.borde}`,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {est.etiqueta}
+          </span>
+        );
+      },
     },
     {
       id: "tipoArreglo",
@@ -946,69 +1043,94 @@ export function ConsolaVentasManuales({
     {
       id: "acciones",
       encabezado: "Acciones",
-      valor: (r) => String(r.secuencial),
-      render: (r) => (
-        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-          {puedeValidar && r.estado === "PENDIENTE_VALIDACION" && (
-            <button
-              type="button"
-              disabled={cambiandoEstadoId === r.id}
-              onClick={(e) => {
-                e.stopPropagation();
-                manejarCambiarEstado(r, "VALIDADA");
-              }}
-              title="Validar transferencia"
-              aria-label="Validar transferencia"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "4px",
-                padding: "5px 9px",
-                borderRadius: "7px",
-                border: "none",
-                backgroundColor: COLORES.acento,
-                color: "#FFFFFF",
-                fontSize: "0.75rem",
-                fontWeight: 700,
-                cursor: cambiandoEstadoId === r.id ? "not-allowed" : "pointer",
-                opacity: cambiandoEstadoId === r.id ? 0.75 : 1,
-              }}
-            >
-              {cambiandoEstadoId === r.id ? (
-                <Loader2 size={13} className="eco-spin" />
-              ) : (
-                <ThumbsUp size={13} />
-              )}
-              <span>{cambiandoEstadoId === r.id ? "Validando..." : "Validar"}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              abrirModalEditarVenta(r);
-            }}
-            title="Editar venta"
-            aria-label="Editar venta"
+      valor: (r) => (r.esExequialAuto ? r.codigoPedido || "Exequiales" : String(r.secuencial)),
+      render: (r) =>
+        r.esExequialAuto ? (
+          <a
+            href="/panel/exequiales-admin"
+            onClick={(e) => e.stopPropagation()}
+            title="Gestionar en Exequiales IESS"
+            aria-label="Gestionar en Exequiales IESS"
             style={{
               display: "inline-flex",
               alignItems: "center",
               gap: "4px",
               padding: "5px 9px",
               borderRadius: "7px",
-              border: `1px solid ${COLORES.borde}`,
-              backgroundColor: "#FFFFFF",
-              color: COLORES.texto,
+              border: "1px solid #DDD6FE",
+              backgroundColor: "#F5F3FF",
+              color: "#6D28D9",
               fontSize: "0.75rem",
-              fontWeight: 600,
-              cursor: "pointer",
+              fontWeight: 700,
+              textDecoration: "none",
+              whiteSpace: "nowrap",
             }}
           >
-            <Edit3 size={13} />
-            <span>Editar</span>
-          </button>
-        </div>
-      ),
+            <ExternalLink size={13} />
+            <span>Exequiales</span>
+          </a>
+        ) : (
+          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+            {puedeValidar && r.estado === "PENDIENTE_VALIDACION" && (
+              <button
+                type="button"
+                disabled={cambiandoEstadoId === r.id}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  manejarCambiarEstado(r, "VALIDADA");
+                }}
+                title="Validar transferencia"
+                aria-label="Validar transferencia"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  padding: "5px 9px",
+                  borderRadius: "7px",
+                  border: "none",
+                  backgroundColor: COLORES.acento,
+                  color: "#FFFFFF",
+                  fontSize: "0.75rem",
+                  fontWeight: 700,
+                  cursor: cambiandoEstadoId === r.id ? "not-allowed" : "pointer",
+                  opacity: cambiandoEstadoId === r.id ? 0.75 : 1,
+                }}
+              >
+                {cambiandoEstadoId === r.id ? (
+                  <Loader2 size={13} className="eco-spin" />
+                ) : (
+                  <ThumbsUp size={13} />
+                )}
+                <span>{cambiandoEstadoId === r.id ? "Validando..." : "Validar"}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                abrirModalEditarVenta(r);
+              }}
+              title="Editar venta"
+              aria-label="Editar venta"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
+                padding: "5px 9px",
+                borderRadius: "7px",
+                border: `1px solid ${COLORES.borde}`,
+                backgroundColor: "#FFFFFF",
+                color: COLORES.texto,
+                fontSize: "0.75rem",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              <Edit3 size={13} />
+              <span>Editar</span>
+            </button>
+          </div>
+        ),
     },
   ];
 
@@ -1286,6 +1408,48 @@ export function ConsolaVentasManuales({
           ))}
         </div>
 
+        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+          <button
+            type="button"
+            onClick={() => setFiltroCategoria("TODOS")}
+            style={{
+              padding: "5px 11px",
+              borderRadius: "999px",
+              border: `1px solid ${filtroCategoria === "TODOS" ? COLORES.texto : COLORES.borde}`,
+              backgroundColor: filtroCategoria === "TODOS" ? COLORES.texto : "#FFFFFF",
+              color: filtroCategoria === "TODOS" ? "#FFFFFF" : COLORES.texto,
+              fontSize: "0.76rem",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            Todas ({ventas.filter((v) => v.estado !== "ANULADA").length})
+          </button>
+          {CATEGORIAS_VENTA.map((cat) => {
+            const activo = filtroCategoria === cat.codigo;
+            const totalCat = conteosPorCategoria.get(cat.codigo) || 0;
+            return (
+              <button
+                key={cat.codigo}
+                type="button"
+                onClick={() => setFiltroCategoria(cat.codigo)}
+                style={{
+                  padding: "5px 11px",
+                  borderRadius: "999px",
+                  border: `1px solid ${activo ? cat.color : cat.borde}`,
+                  backgroundColor: activo ? cat.color : cat.fondo,
+                  color: activo ? "#FFFFFF" : cat.color,
+                  fontSize: "0.76rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                {cat.etiqueta} ({totalCat})
+              </button>
+            );
+          })}
+        </div>
+
         <div
           style={{
             display: "grid",
@@ -1309,10 +1473,26 @@ export function ConsolaVentasManuales({
                 type="text"
                 value={busqueda}
                 onChange={(e) => setBusqueda(e.target.value)}
-                placeholder="Cliente, comprobante..."
+                placeholder="Cliente, orden OT, comp..."
                 style={{ ...estiloInput, paddingLeft: "30px" }}
               />
             </div>
+          </div>
+
+          <div>
+            <label style={estiloLabel}>Categoría</label>
+            <select
+              value={filtroCategoria}
+              onChange={(e) => setFiltroCategoria(e.target.value)}
+              style={estiloInput}
+            >
+              <option value="TODOS">Todas</option>
+              {CATEGORIAS_VENTA.map((c) => (
+                <option key={c.codigo} value={c.codigo}>
+                  {c.etiqueta}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>
@@ -1453,17 +1633,39 @@ export function ConsolaVentasManuales({
                 )}
                 <div style={{ flex: "1 1 260px", display: "grid", gap: "4px" }}>
                   <div>
-                    <strong>Cuenta destino:</strong> {r.cuentaDestino || "—"}
+                    <strong>Categoría:</strong> {etiquetarCategoriaVenta(r.categoriaVenta)}
                   </div>
-                  <div>
-                    <strong>Banco emisor:</strong> {r.bancoOrigen || "—"}
-                  </div>
-                  <div>
-                    <strong>Validación:</strong>{" "}
-                    {r.validadoPorNombre
-                      ? `${r.validadoPorNombre} (${r.validadoEn ? r.validadoEn.slice(0, 16).replace("T", " ") : ""})`
-                      : "Pendiente de confirmación bancaria"}
-                  </div>
+                  {r.esExequialAuto ? (
+                    <>
+                      <div>
+                        <strong>Orden Exequial:</strong> {r.codigoPedido || "—"} ·{" "}
+                        <strong>Sala:</strong> {r.salaServicio || "Capilla / Oficina"}
+                      </div>
+                      <div>
+                        <strong>Coordinador IESS:</strong> {r.coordinadorNombre || "Exequiales IESS"}
+                      </div>
+                      <div>
+                        <strong>Tarifa convenio:</strong> {formatearUsd(r.montoTotal)} ·{" "}
+                        <strong>Facturación:</strong>{" "}
+                        {r.facturaReferencia || "Pendiente de facturación quincenal"}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div>
+                        <strong>Cuenta destino:</strong> {r.cuentaDestino || "—"}
+                      </div>
+                      <div>
+                        <strong>Banco emisor:</strong> {r.bancoOrigen || "—"}
+                      </div>
+                      <div>
+                        <strong>Validación:</strong>{" "}
+                        {r.validadoPorNombre
+                          ? `${r.validadoPorNombre} (${r.validadoEn ? r.validadoEn.slice(0, 16).replace("T", " ") : ""})`
+                          : "Pendiente de confirmación bancaria"}
+                      </div>
+                    </>
+                  )}
                   {r.fuenteWhatsapp && (
                     <div>
                       <strong>Grupo WhatsApp referencia:</strong> {r.fuenteWhatsapp}
@@ -1489,6 +1691,61 @@ export function ConsolaVentasManuales({
               gap: "14px",
             }}
           >
+            {/* Ranking por Categoría */}
+            <div
+              style={{
+                backgroundColor: COLORES.tarjeta,
+                border: `1px solid ${COLORES.borde}`,
+                borderRadius: "14px",
+                padding: "16px",
+              }}
+            >
+              <h3 style={{ margin: "0 0 12px 0", fontSize: "0.95rem", fontWeight: 700 }}>
+                Ventas por Categoría
+              </h3>
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                {analiticaDetallada.porCategoria.map((item) => {
+                  const pct = (item.total / analiticaDetallada.totalGlobal) * 100;
+                  return (
+                    <div key={item.codigo}>
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          fontSize: "0.82rem",
+                          marginBottom: "4px",
+                        }}
+                      >
+                        <span style={{ fontWeight: 700, color: item.color }}>
+                          {item.etiqueta} ({item.cantidad})
+                        </span>
+                        <span style={{ fontWeight: 700 }}>
+                          {formatearUsd(item.total)} ({pct.toFixed(0)}%)
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          height: "8px",
+                          borderRadius: "999px",
+                          backgroundColor: COLORES.fondo,
+                          overflow: "hidden",
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: `${Math.max(4, pct)}%`,
+                            height: "100%",
+                            backgroundColor: item.color,
+                            borderRadius: "999px",
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Ranking por Tipo de Arreglo */}
             <div
               style={{
@@ -1875,34 +2132,70 @@ export function ConsolaVentasManuales({
               {modoRegistro === "SIMPLE" && !ventaEditandoId ? (
                 <>
                   {/* Modo 1 — Simple: Valor + Tipo de Arreglo */}
-                  <div>
-                    <label style={estiloLabel}>Valor de la Venta ($)</label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      autoFocus
-                      value={fMonto}
-                      onChange={(e) => setFMonto(e.target.value)}
-                      placeholder="0.00"
-                      style={{
-                        ...estiloInput,
-                        fontSize: "1.35rem",
-                        fontWeight: 800,
-                        padding: "12px 14px",
-                      }}
-                    />
-                  </div>
+                    <div>
+                      <label style={estiloLabel}>Valor de la Venta ($)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        autoFocus
+                        value={fMonto}
+                        onChange={(e) => setFMonto(e.target.value)}
+                        placeholder="0.00"
+                        style={{
+                          ...estiloInput,
+                          fontSize: "1.35rem",
+                          fontWeight: 800,
+                          padding: "12px 14px",
+                        }}
+                      />
+                    </div>
 
-                  <div>
-                    <label style={estiloLabel}>Tipo de Arreglo (para estadísticas)</label>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
-                      {TIPOS_ARREGLO_VENTA.map((t) => {
-                        const activo = fTipoArreglo === t.codigo;
-                        return (
-                          <button
-                            key={t.codigo}
-                            type="button"
-                            onClick={() => setFTipoArreglo(t.codigo)}
+                    <div>
+                      <label style={estiloLabel}>Categoría de Venta</label>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                        {CATEGORIAS_VENTA.filter((c) => c.codigo !== "EXEQUIALES").map((c) => {
+                          const activo = fCategoriaVenta === c.codigo;
+                          return (
+                            <button
+                              key={c.codigo}
+                              type="button"
+                              onClick={() => {
+                                setFCategoriaVenta(c.codigo);
+                                setCategoriaTocadoManual(true);
+                              }}
+                              style={{
+                                padding: "6px 11px",
+                                borderRadius: "999px",
+                                border: `1px solid ${activo ? c.color : c.borde}`,
+                                backgroundColor: activo ? c.color : c.fondo,
+                                color: activo ? "#FFFFFF" : c.color,
+                                fontSize: "0.78rem",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                            >
+                              {c.etiqueta}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label style={estiloLabel}>Tipo de Arreglo (para estadísticas)</label>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                        {TIPOS_ARREGLO_VENTA.map((t) => {
+                          const activo = fTipoArreglo === t.codigo;
+                          return (
+                            <button
+                              key={t.codigo}
+                              type="button"
+                              onClick={() => {
+                                setFTipoArreglo(t.codigo);
+                                if (!categoriaTocadoManual) {
+                                  setFCategoriaVenta(inferirCategoriaPorTipoArreglo(t.codigo));
+                                }
+                              }}
                             style={{
                               padding: "6px 11px",
                               borderRadius: "999px",
@@ -2143,7 +2436,40 @@ export function ConsolaVentasManuales({
                     )}
                   </div>
 
-                  {/* Chips rápidos Tipo de Arreglo para estadísticas */}
+                  {/* Chips rápidos Categoría y Tipo de Arreglo para estadísticas */}
+                  <div>
+                    <label style={estiloLabel}>Categoría de Venta</label>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                      {CATEGORIAS_VENTA.filter(
+                        (c) => Boolean(ventaEditandoId) || c.codigo !== "EXEQUIALES"
+                      ).map((c) => {
+                        const activo = fCategoriaVenta === c.codigo;
+                        return (
+                          <button
+                            key={c.codigo}
+                            type="button"
+                            onClick={() => {
+                              setFCategoriaVenta(c.codigo);
+                              setCategoriaTocadoManual(true);
+                            }}
+                            style={{
+                              padding: "5px 10px",
+                              borderRadius: "999px",
+                              border: `1px solid ${activo ? c.color : c.borde}`,
+                              backgroundColor: activo ? c.color : c.fondo,
+                              color: activo ? "#FFFFFF" : c.color,
+                              fontSize: "0.76rem",
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                          >
+                            {c.etiqueta}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <div>
                     <label style={estiloLabel}>Tipo de Arreglo (para estadísticas)</label>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
@@ -2153,7 +2479,12 @@ export function ConsolaVentasManuales({
                           <button
                             key={t.codigo}
                             type="button"
-                            onClick={() => setFTipoArreglo(t.codigo)}
+                            onClick={() => {
+                              setFTipoArreglo(t.codigo);
+                              if (!categoriaTocadoManual) {
+                                setFCategoriaVenta(inferirCategoriaPorTipoArreglo(t.codigo));
+                              }
+                            }}
                             style={{
                               padding: "5px 10px",
                               borderRadius: "999px",
