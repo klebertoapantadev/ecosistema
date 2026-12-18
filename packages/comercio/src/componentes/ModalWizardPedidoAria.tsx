@@ -10,16 +10,22 @@ import {
   Clock,
   Flower2,
   Loader2,
+  MapPin,
   Sparkles,
   UserCheck,
   X,
 } from "lucide-react";
+import { obtenerConfiguracionLogisticaAction } from "../acciones-logistica";
 import {
   analizarMensajePedidoConAriaAction,
   crearPedidoDesdeMensajeAriaAction,
   obtenerOpcionesNuevoPedidoAction,
   type ClienteLigeroSelectorPedido,
 } from "../acciones-operaciones-taller";
+import {
+  UBICACIONES_FRECUENTES_FUNERARIAS_QUITO,
+  type UbicacionFrecuenteLogistica,
+} from "../logistica";
 import {
   CLASIFICACIONES_OPERATIVAS_PEDIDO,
   OPCIONES_DESCRIPCION_SERVICIO_EXEQUIALES,
@@ -148,6 +154,16 @@ export function ModalWizardPedidoAria({
   const [productosCatalogo, setProductosCatalogo] = useState<ProductoLigeroSelectorTaller[]>([]);
   const [clientesCatalogo, setClientesCatalogo] = useState<ClienteLigeroSelectorPedido[]>([]);
   const [tarifaExequialesUsd, setTarifaExequialesUsd] = useState<number>(19.5);
+  const [catalogoFunerarias, setCatalogoFunerarias] = useState<UbicacionFrecuenteLogistica[]>(() => {
+    const negNorm = negocio.trim().toLowerCase();
+    return negNorm === "tinkay" || negNorm === "margaritas"
+      ? UBICACIONES_FRECUENTES_FUNERARIAS_QUITO.filter((u) => u.activo !== false)
+      : [];
+  });
+  const [modoDireccionCondolencias, setModoDireccionCondolencias] = useState<"catalogo" | "manual">(
+    "catalogo"
+  );
+  const [funerariaSeleccionadaId, setFunerariaSeleccionadaId] = useState<string>("");
 
   const [modoProducto, setModoProducto] = useState<"catalogo" | "texto">("catalogo");
   const [skuSeleccionado, setSkuSeleccionado] = useState<string>("");
@@ -165,19 +181,33 @@ export function ModalWizardPedidoAria({
     setModoProducto("catalogo");
     setSkuSeleccionado("");
     setModoCliente("manual");
+    setFunerariaSeleccionadaId("");
+    setModoDireccionCondolencias(catalogoFunerarias.length > 0 ? "catalogo" : "manual");
     setDatos(construirDatosInicialesManual(obtenerFechaHoyEcuadorYmd()));
 
     setCargandoOpciones(true);
-    obtenerOpcionesNuevoPedidoAction(negocio)
-      .then((res) => {
+    Promise.all([
+      obtenerOpcionesNuevoPedidoAction(negocio).catch(() => null),
+      obtenerConfiguracionLogisticaAction(negocio).catch(() => null),
+    ])
+      .then(([res, cfgLog]) => {
         if (!activo) return;
         setCargandoOpciones(false);
-        if (res.ok) {
+        if (res && res.ok) {
           setProductosCatalogo(res.productosCatalogo);
           setClientesCatalogo(res.clientes);
           setTarifaExequialesUsd(res.tarifaExequialesUsd);
           if (res.productosCatalogo.length === 0) {
             setModoProducto("texto");
+          }
+        }
+        if (cfgLog && Array.isArray(cfgLog.ubicacionesFrecuentes)) {
+          const activas = cfgLog.ubicacionesFrecuentes.filter((u) => u.activo !== false);
+          setCatalogoFunerarias(activas);
+          if (activas.length === 0) {
+            setModoDireccionCondolencias("manual");
+          } else {
+            setModoDireccionCondolencias("catalogo");
           }
         }
       })
@@ -195,6 +225,8 @@ export function ModalWizardPedidoAria({
   const cambiarModo = (nuevoModo: ModoCreacionPedido) => {
     setErrorMsg(null);
     setModo(nuevoModo);
+    setFunerariaSeleccionadaId("");
+    setModoDireccionCondolencias(catalogoFunerarias.length > 0 ? "catalogo" : "manual");
     const fechaActual = obtenerFechaHoyEcuadorYmd();
     if (nuevoModo === "manual") {
       setModoProducto(productosCatalogo.length > 0 ? "catalogo" : "texto");
@@ -264,6 +296,21 @@ export function ModalWizardPedidoAria({
       productoResumen: resumen,
       items: [{ descripcion: resumen, cantidad: 1 }],
       totalUsd: p.pvp > 0 ? p.pvp : prev.totalUsd,
+    }));
+  };
+
+  const handleSeleccionarFunerariaCatalogo = (funerariaId: string) => {
+    setFunerariaSeleccionadaId(funerariaId);
+    if (!funerariaId) return;
+    const u = catalogoFunerarias.find((item) => item.id === funerariaId);
+    if (!u) return;
+    const direccionFormateada = u.direccion
+      ? `${u.nombre} · ${u.direccion}`
+      : `${u.nombre} (${u.sector})`;
+    setDatos((prev) => ({
+      ...prev,
+      ubicacionEntrega: direccionFormateada,
+      enlaceMapa: u.urlMaps || prev.enlaceMapa,
     }));
   };
 
@@ -385,6 +432,7 @@ export function ModalWizardPedidoAria({
 
   const mostrarFormulario = modo !== "texto" || pasoTexto === 2;
   const esExequiales = datos.clasificacionPedido === "EXEQUIALES";
+  const esCondolencias = datos.clasificacionPedido === "CONDOLENCIAS";
 
   return (
     <div
@@ -679,6 +727,12 @@ export function ModalWizardPedidoAria({
                   value={datos.clasificacionPedido}
                   onChange={(e) => {
                     const cl = e.target.value as ClasificacionOperativaPedido;
+                    if (cl === "CONDOLENCIAS") {
+                      setFunerariaSeleccionadaId("");
+                      setModoDireccionCondolencias(
+                        catalogoFunerarias.length > 0 ? "catalogo" : "manual"
+                      );
+                    }
                     setDatos((prev) => ({
                       ...prev,
                       clasificacionPedido: cl,
@@ -1197,38 +1251,144 @@ export function ModalWizardPedidoAria({
               )}
             </div>
 
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
-                gap: "10px",
-              }}
-            >
-              <div>
-                <label style={labelStyle}>Sector / Dirección de Entrega</label>
-                <input
-                  type="text"
-                  value={datos.ubicacionEntrega}
-                  onChange={(e) =>
-                    setDatos((prev) => ({ ...prev, ubicacionEntrega: e.target.value }))
-                  }
-                  placeholder="Sector, calles o retiro en local"
-                  style={inputStyle}
-                />
+            {esCondolencias ? (
+              <div
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "10px",
+                  background: "#F8FAFC",
+                  border: "1px solid #E2E8F0",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "8px",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "8px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <label style={{ ...labelStyle, marginBottom: 0 }}>
+                    Funeraria / Sector / Dirección de Entrega
+                  </label>
+                  <div style={{ display: "flex", gap: "5px" }}>
+                    <button
+                      type="button"
+                      disabled={catalogoFunerarias.length === 0}
+                      onClick={() => setModoDireccionCondolencias("catalogo")}
+                      style={{
+                        ...pillToggle(
+                          modoDireccionCondolencias === "catalogo" &&
+                            catalogoFunerarias.length > 0
+                        ),
+                        opacity: catalogoFunerarias.length === 0 ? 0.5 : 1,
+                        cursor: catalogoFunerarias.length === 0 ? "not-allowed" : "pointer",
+                      }}
+                    >
+                      <MapPin size={11} style={{ marginRight: "3px", verticalAlign: "-1px" }} />
+                      Del catálogo ({catalogoFunerarias.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModoDireccionCondolencias("manual");
+                        setFunerariaSeleccionadaId("");
+                      }}
+                      style={pillToggle(modoDireccionCondolencias === "manual")}
+                    >
+                      Manual
+                    </button>
+                  </div>
+                </div>
+
+                {modoDireccionCondolencias === "catalogo" && catalogoFunerarias.length > 0 && (
+                  <SelectConBuscador
+                    value={funerariaSeleccionadaId}
+                    onChange={(e) => handleSeleccionarFunerariaCatalogo(e.target.value)}
+                    placeholderBusqueda="Buscar funeraria, camposanto o sector…"
+                    aria-label="Seleccionar funeraria del catálogo"
+                    style={inputStyle}
+                  >
+                    <option value="">-- Seleccionar funeraria o camposanto --</option>
+                    {catalogoFunerarias.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.nombre} ({u.sector})
+                      </option>
+                    ))}
+                  </SelectConBuscador>
+                )}
+
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+                    gap: "10px",
+                  }}
+                >
+                  <div>
+                    <label style={labelStyle}>Sector / Dirección de Entrega</label>
+                    <input
+                      type="text"
+                      value={datos.ubicacionEntrega}
+                      onChange={(e) =>
+                        setDatos((prev) => ({ ...prev, ubicacionEntrega: e.target.value }))
+                      }
+                      placeholder="Nombre de funeraria, sala o dirección manual"
+                      style={inputStyle}
+                    />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>Enlace Google Maps</label>
+                    <input
+                      type="url"
+                      value={datos.enlaceMapa ?? ""}
+                      onChange={(e) =>
+                        setDatos((prev) => ({ ...prev, enlaceMapa: e.target.value || null }))
+                      }
+                      placeholder="https://maps.app.goo.gl/..."
+                      style={inputStyle}
+                    />
+                  </div>
+                </div>
               </div>
-              <div>
-                <label style={labelStyle}>Enlace Google Maps</label>
-                <input
-                  type="url"
-                  value={datos.enlaceMapa ?? ""}
-                  onChange={(e) =>
-                    setDatos((prev) => ({ ...prev, enlaceMapa: e.target.value || null }))
-                  }
-                  placeholder="https://maps.app.goo.gl/..."
-                  style={inputStyle}
-                />
+            ) : (
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+                  gap: "10px",
+                }}
+              >
+                <div>
+                  <label style={labelStyle}>Sector / Dirección de Entrega</label>
+                  <input
+                    type="text"
+                    value={datos.ubicacionEntrega}
+                    onChange={(e) =>
+                      setDatos((prev) => ({ ...prev, ubicacionEntrega: e.target.value }))
+                    }
+                    placeholder="Sector, calles o retiro en local"
+                    style={inputStyle}
+                  />
+                </div>
+                <div>
+                  <label style={labelStyle}>Enlace Google Maps</label>
+                  <input
+                    type="url"
+                    value={datos.enlaceMapa ?? ""}
+                    onChange={(e) =>
+                      setDatos((prev) => ({ ...prev, enlaceMapa: e.target.value || null }))
+                    }
+                    placeholder="https://maps.app.goo.gl/..."
+                    style={inputStyle}
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
             {!esExequiales && (
               <div>
