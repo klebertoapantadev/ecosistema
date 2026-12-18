@@ -231,6 +231,33 @@ export function VitrinaCatalogoTinkay() {
   const catInicializadaRef = useRef(false);
   const busquedaInicializadaRef = useRef(false);
 
+  // Render progresivo: en celular, pintar las ~50 tarjetas de una vez (con sus fotos,
+  // iconos y botones) hacía la página pesada y lenta. Se muestran 12 y se agregan
+  // más al acercarse al final (o con el botón "Ver más arreglos").
+  const TAMANO_TANDA_VITRINA = 12;
+  const [limiteVisibles, setLimiteVisibles] = useState(TAMANO_TANDA_VITRINA);
+  const sentinelaVitrinaRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    setLimiteVisibles(TAMANO_TANDA_VITRINA);
+  }, [categoriaActiva, terminoBusqueda]);
+  const productosVisibles = productosFinales.slice(0, limiteVisibles);
+  const quedanMasProductos = productosFinales.length > limiteVisibles;
+  useEffect(() => {
+    if (!quedanMasProductos) return;
+    const el = sentinelaVitrinaRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(
+      (entradas) => {
+        if (entradas.some((e) => e.isIntersecting)) {
+          setLimiteVisibles((n) => n + TAMANO_TANDA_VITRINA);
+        }
+      },
+      { rootMargin: '600px 0px' }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [quedanMasProductos, limiteVisibles]);
+
   useEffect(() => {
     if (!catInicializadaRef.current) {
       catInicializadaRef.current = true;
@@ -640,7 +667,7 @@ export function VitrinaCatalogoTinkay() {
           </div>
         ) : (
           <div className="grid-productos-vitrina">
-            {productosFinales.map((producto) => {
+            {productosVisibles.map((producto) => {
               const esPrimariaCondolencias = Boolean(
                 producto.esCondolencias &&
                   (!producto.categoriaNombre ||
@@ -654,6 +681,20 @@ export function VitrinaCatalogoTinkay() {
                 />
               );
             })}
+          </div>
+        )}
+        {quedanMasProductos && (
+          <div
+            ref={sentinelaVitrinaRef}
+            style={{ display: 'flex', justifyContent: 'center', padding: '24px 0 8px' }}
+          >
+            <button
+              type="button"
+              className="btn btn-mini"
+              onClick={() => setLimiteVisibles((n) => n + TAMANO_TANDA_VITRINA)}
+            >
+              Ver más arreglos ({productosFinales.length - limiteVisibles})
+            </button>
           </div>
         )}
       </div>

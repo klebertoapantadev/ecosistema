@@ -5,7 +5,7 @@ import {
   obtenerConfiguracionMarketingPublicaAction,
   type ProductoFeedCatalogoMeta,
 } from "@eco/comercio";
-import { cargarCatalogoDinamicoTinkay } from "../../../../modulos/ecommerce/servicio-catalogo";
+import { cargarCatalogoDinamicoTinkay } from "../../../../modulos/ecommerce/servicio-catalogo-servidor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

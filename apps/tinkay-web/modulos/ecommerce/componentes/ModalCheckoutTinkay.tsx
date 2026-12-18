@@ -48,10 +48,8 @@ import {
 import { crearClienteNavegador } from '@eco/supabase/cliente';
 import { useCarrito } from '../contexto-carrito';
 import type { FranjaHoraria } from '../tipos';
-import {
-  generarPdfPedidoTiendaBytes,
-  formatearNombreProductoConVariante,
-} from '@eco/comercio/pdf-pedido-tienda';
+// pdf-lib se carga solo al pedir el comprobante (ver handleDescargarPdfPedido).
+import { formatearNombreProductoConVariante } from '@eco/comercio/nombre-producto';
 import {
   X,
   CreditCard,
@@ -1328,6 +1326,7 @@ export function ModalCheckoutTinkay() {
         ? `${origin}/tarjeta-editar/${encodeURIComponent(resumenExito.tokenEdicionTarjeta)}`
         : null;
 
+      const { generarPdfPedidoTiendaBytes } = await import('@eco/comercio/pdf-pedido-tienda');
       const bytes = await generarPdfPedidoTiendaBytes({
         negocio: 'tinkay',
         codigoOrden: codigoOrdenGenerado || 'TNK-ORD',

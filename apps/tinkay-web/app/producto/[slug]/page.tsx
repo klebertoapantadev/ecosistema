@@ -4,7 +4,7 @@ import { generarMetadataEcommerceTinkay } from '../../../modulos/ecommerce/metad
 import {
   cargarCatalogoDinamicoTinkay,
   cargarColoresInventarioTinkay,
-} from '../../../modulos/ecommerce/servicio-catalogo';
+} from '../../../modulos/ecommerce/servicio-catalogo-servidor';
 
 export const dynamic = 'force-dynamic';
 

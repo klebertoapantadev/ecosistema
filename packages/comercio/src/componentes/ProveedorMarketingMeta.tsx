@@ -46,14 +46,27 @@ function asegurarBootstrapPixel(pixelId: string): void {
     n.queue = [];
     window.fbq = n;
 
-    const script = document.createElement("script");
-    script.async = true;
-    script.src = "https://connect.facebook.net/en_US/fbevents.js";
-    const firstScript = document.getElementsByTagName("script")[0];
-    if (firstScript?.parentNode) {
-      firstScript.parentNode.insertBefore(script, firstScript);
+    // fbevents.js pesa ~430 KB: se descarga cuando el navegador queda libre (o a los 4 s),
+    // no compitiendo con la carga de la página. Los eventos quedan en la cola `fbq.queue`
+    // y se envían al llegar el script, así que no se pierde ninguno.
+    const insertarScriptPixel = () => {
+      const script = document.createElement("script");
+      script.async = true;
+      script.src = "https://connect.facebook.net/en_US/fbevents.js";
+      const firstScript = document.getElementsByTagName("script")[0];
+      if (firstScript?.parentNode) {
+        firstScript.parentNode.insertBefore(script, firstScript);
+      } else {
+        document.head.appendChild(script);
+      }
+    };
+    const ric = (window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    }).requestIdleCallback;
+    if (typeof ric === "function") {
+      ric(insertarScriptPixel, { timeout: 4000 });
     } else {
-      document.head.appendChild(script);
+      window.setTimeout(insertarScriptPixel, 2500);
     }
   }
 

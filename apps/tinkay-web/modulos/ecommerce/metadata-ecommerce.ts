@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { cargarCatalogoDinamicoTinkay } from './servicio-catalogo';
+import { cargarCatalogoDinamicoTinkay } from './servicio-catalogo-servidor';
 import {
   calcularRelevanciaBusquedaProducto,
   esProductoExtraOComplemento,

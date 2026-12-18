@@ -1,4 +1,5 @@
 'use client';
+import dynamic from 'next/dynamic';
 
 import React from 'react';
 import Link from 'next/link';
@@ -15,17 +16,33 @@ import { CarruselHeroDestacados } from './CarruselHeroDestacados';
 import { CarruselProductosDestacados } from './CarruselProductosDestacados';
 import { VitrinaCatalogoTinkay } from './VitrinaCatalogoTinkay';
 import { CarruselTestimoniosClientes } from './CarruselTestimoniosClientes';
-import { ModalDetalleProducto } from './ModalDetalleProducto';
 import { DrawerCarritoFloristeria } from './DrawerCarritoFloristeria';
-import { DrawerProformaEvento } from './DrawerProformaEvento';
-import { ModalCheckoutTinkay } from './ModalCheckoutTinkay';
-import { ChatAriaFlotante } from './ChatAriaFlotante';
 import {
   IconoWhatsappVector,
   abrirWhatsappTiendaConPuenteOmnicanal,
   capturarWrefEntranteNavegador,
 } from '../puente-omnicanal-cliente';
 import { Sparkles, ShieldCheck, Heart, Truck, Phone, MapPin } from 'lucide-react';
+
+// Componentes pesados (detalle de producto, proforma, checkout con PagoPlux y chat con Mía)
+// se cargan después de pintar la página: no bloquean la primera vista en el celular.
+const ModalDetalleProducto = dynamic(
+  () => import('./ModalDetalleProducto').then((m) => m.ModalDetalleProducto),
+  { ssr: false }
+);
+const DrawerProformaEvento = dynamic(
+  () => import('./DrawerProformaEvento').then((m) => m.DrawerProformaEvento),
+  { ssr: false }
+);
+const ModalCheckoutTinkay = dynamic(
+  () => import('./ModalCheckoutTinkay').then((m) => m.ModalCheckoutTinkay),
+  { ssr: false }
+);
+const ChatAriaFlotante = dynamic(
+  () => import('./ChatAriaFlotante').then((m) => m.ChatAriaFlotante),
+  { ssr: false }
+);
+
 
 function ContenidoPaginaEcommerceTinkay() {
   const { navegarACategoria, configTiendaCheckout, categoriaActiva, productoSeleccionadoModal } =

@@ -1,4 +1,5 @@
 'use client';
+import dynamic from 'next/dynamic';
 
 import React, { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -7,11 +8,7 @@ import { CampanaNotificaciones } from '@eco/notificaciones';
 import { GestorPushChatsOmnicanal, obtenerMisProformasEventoAction } from '@eco/comercio';
 import { ProveedorCarrito, useCarrito } from '../contexto-carrito';
 import { contarPedidosYProformasCliente } from '../estado-cliente';
-import { ModalDetalleProducto } from './ModalDetalleProducto';
 import { DrawerCarritoFloristeria } from './DrawerCarritoFloristeria';
-import { DrawerProformaEvento } from './DrawerProformaEvento';
-import { ModalCheckoutTinkay } from './ModalCheckoutTinkay';
-import { ChatAriaFlotante } from './ChatAriaFlotante';
 import {
   FileText,
   Gift,
@@ -26,6 +23,26 @@ import {
   User,
   X,
 } from 'lucide-react';
+
+// Componentes pesados (detalle de producto, proforma, checkout con PagoPlux y chat con Mía)
+// se cargan después de pintar la página: no bloquean la primera vista en el celular.
+const ModalDetalleProducto = dynamic(
+  () => import('./ModalDetalleProducto').then((m) => m.ModalDetalleProducto),
+  { ssr: false }
+);
+const DrawerProformaEvento = dynamic(
+  () => import('./DrawerProformaEvento').then((m) => m.DrawerProformaEvento),
+  { ssr: false }
+);
+const ModalCheckoutTinkay = dynamic(
+  () => import('./ModalCheckoutTinkay').then((m) => m.ModalCheckoutTinkay),
+  { ssr: false }
+);
+const ChatAriaFlotante = dynamic(
+  () => import('./ChatAriaFlotante').then((m) => m.ChatAriaFlotante),
+  { ssr: false }
+);
+
 
 export interface PropsMarcoEcommerceClienteTinkay {
   children: React.ReactNode;

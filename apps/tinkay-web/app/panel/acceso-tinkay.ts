@@ -1,3 +1,4 @@
+import { cache } from "react";
 import {
   obtenerPerfilActual,
   resolverOnboardingNegocio,
@@ -159,7 +160,13 @@ const MODULOS_POR_ROL: Record<RolTinkayPortal, string[]> = {
   CLIENTE: ["resumen", "mis_compras", "mi_carrito", "mis_proformas", "promociones_cliente", "cuenta"],
 };
 
-export async function obtenerContextoAccesoTinkay(): Promise<ContextoAccesoTinkay> {
+/**
+ * El layout del panel y cada página lo piden en la misma solicitud: con `cache` se
+ * resuelve una sola vez (antes: 2× sesión, perfil, membresía y sincronización de rol).
+ */
+export const obtenerContextoAccesoTinkay = cache(obtenerContextoAccesoTinkayInterno);
+
+async function obtenerContextoAccesoTinkayInterno(): Promise<ContextoAccesoTinkay> {
   // Sincronizar primero cualquier invitación pendiente o normalización de rol en BDD
   // antes de leer el perfil y membresía actuales (evita condición de carrera al ingresar por primera vez).
   const sync = await sincronizarAccesoRolTinkayAction();

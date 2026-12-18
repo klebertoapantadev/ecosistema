@@ -12,6 +12,10 @@ import {
   type PDFFont,
   type PDFPage,
 } from "pdf-lib";
+import { formatearNombreProductoConVariante } from "./nombre-producto";
+
+// Se mantiene exportado desde aquí por compatibilidad con los imports existentes.
+export { formatearNombreProductoConVariante };
 
 export interface ItemComprobantePedidoPdf {
   nombre: string;
@@ -82,36 +86,6 @@ export function textoSeguroPedidoPdf(entrada: string | number | null | undefined
   return salida.replace(/\s+/g, " ").trim();
 }
 
-/**
- * Evita etiquetas duplicadas como `Box (XXXL) (Box (XXXL))` cuando el nombre del
- * producto ya incluye el nombre de la variante o ambos coinciden.
- */
-export function formatearNombreProductoConVariante(
-  nombre: string | null | undefined,
-  variante?: string | null
-): string {
-  const nom = String(nombre ?? "").trim();
-  const vari = String(variante ?? "").trim();
-  if (!vari) return nom || "Arreglo floral";
-  if (!nom) return vari;
-  const normNom = nom.toLowerCase().replace(/\s+/g, " ");
-  const normVar = vari.toLowerCase().replace(/\s+/g, " ");
-  if (
-    normNom === normVar ||
-    normNom.includes(normVar) ||
-    normVar === "estándar" ||
-    normVar === "estandar" ||
-    normVar === "única" ||
-    normVar === "unica" ||
-    normVar === "default"
-  ) {
-    return nom;
-  }
-  if (normVar.includes(normNom)) {
-    return vari;
-  }
-  return `${nom} · ${vari}`;
-}
 
 function envolverLineas(
   texto: string,
