@@ -8192,6 +8192,126 @@ ${texto}
   }
 }
 
+export interface ClienteLigeroSelectorPedido {
+  id: string;
+  nombre: string;
+  telefono: string | null;
+  correo: string | null;
+  tieneCredito: boolean;
+  etiquetaCredito: string | null;
+}
+
+/**
+ * Carga opciones ligeras de catálogo floral, clientes y tarifa exequial para
+ * el modal de creación rápida/manual de pedidos (`ModalWizardPedidoAria`).
+ */
+export async function obtenerOpcionesNuevoPedidoAction(negocio: string): Promise<
+  | {
+      ok: true;
+      productosCatalogo: ProductoLigeroSelectorTaller[];
+      clientes: ClienteLigeroSelectorPedido[];
+      tarifaExequialesUsd: number;
+    }
+  | { ok: false; error: string }
+> {
+  try {
+    const neg = normalizarNegocio(negocio);
+    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return { ok: false, error: "Sesión expirada. Inicia sesión para cargar opciones." };
+    }
+
+    const db: any = crearClienteAdmin() ?? supabase;
+    const [resProd, resCli, resConv] = await Promise.all([
+      db
+        .schema("comun_comercio")
+        .from("com_variante")
+        .select(
+          "var_id, var_producto_id, var_sku, var_nombre, var_precio, var_detalle_variante, com_producto!inner(pro_id, pro_nombre, pro_activo, pro_eliminado_en, pro_detalle_producto)"
+        )
+        .eq("var_negocio", neg)
+        .eq("var_activo", true)
+        .is("var_eliminado_en", null)
+        .limit(350),
+      db
+        .schema("comun_comercio")
+        .from("com_cliente")
+        .select(
+          "cli_id, cli_nombre, cli_telefono, cli_correo, cli_tiene_credito, cli_etiqueta_credito"
+        )
+        .eq("cli_negocio", neg)
+        .is("cli_eliminado_en", null)
+        .order("cli_tiene_credito", { ascending: false })
+        .order("cli_nombre", { ascending: true })
+        .limit(600),
+      db
+        .schema("comun_comercio")
+        .from("com_convenio_entrega")
+        .select("cve_detalle_convenio")
+        .eq("cve_negocio", neg)
+        .eq("cve_codigo", "EXEQUIALES_IESS")
+        .is("cve_eliminado_en", null)
+        .maybeSingle(),
+    ]);
+
+    const productosCatalogo: ProductoLigeroSelectorTaller[] = (resProd?.data ?? [])
+      .filter((v: any) => {
+        const prod = Array.isArray(v.com_producto) ? v.com_producto[0] : v.com_producto;
+        return prod && prod.pro_activo !== false && !prod.pro_eliminado_en;
+      })
+      .map((v: any) => {
+        const prod = Array.isArray(v.com_producto) ? v.com_producto[0] : v.com_producto;
+        return {
+          productoId: String(v.var_producto_id),
+          productoNombre: String(prod?.pro_nombre || "Arreglo"),
+          varianteId: String(v.var_id),
+          sku: String(v.var_sku || ""),
+          varianteNombre: String(v.var_nombre || "Estándar"),
+          pvp: Number(v.var_precio ?? 0),
+          portadaUrl:
+            v.var_detalle_variante?.portada_url ||
+            prod?.pro_detalle_producto?.portada_url ||
+            undefined,
+        };
+      })
+      .sort((a: ProductoLigeroSelectorTaller, b: ProductoLigeroSelectorTaller) => {
+        const cmp = a.productoNombre.localeCompare(b.productoNombre, "es");
+        return cmp !== 0 ? cmp : a.pvp - b.pvp;
+      });
+
+    const clientes: ClienteLigeroSelectorPedido[] = (resCli?.data ?? []).map((c: any) => ({
+      id: String(c.cli_id),
+      nombre: String(c.cli_nombre || "Cliente").trim(),
+      telefono: c.cli_telefono ? String(c.cli_telefono) : null,
+      correo: c.cli_correo ? String(c.cli_correo) : null,
+      tieneCredito: Boolean(c.cli_tiene_credito),
+      etiquetaCredito: c.cli_etiqueta_credito ? String(c.cli_etiqueta_credito) : null,
+    }));
+
+    const tarifaRaw = Number(
+      (resConv?.data?.cve_detalle_convenio as Record<string, any> | null)?.precio_unitario_usd ??
+        19.5
+    );
+    const tarifaExequialesUsd = Number.isFinite(tarifaRaw) && tarifaRaw > 0 ? tarifaRaw : 19.5;
+
+    return {
+      ok: true,
+      productosCatalogo,
+      clientes,
+      tarifaExequialesUsd,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Error cargando opciones del catálogo.",
+    };
+  }
+}
+
 export async function crearPedidoDesdeMensajeAriaAction(entrada: {
   negocio: string;
   datos?: ResultadoParseoPedidoAria;
@@ -8221,16 +8341,62 @@ export async function crearPedidoDesdeMensajeAriaAction(entrada: {
       return { ok: false, error: "Faltan datos estructurados del pedido." };
     }
 
-    const estadoInicial = datos.estadoInicial || "NUEVO_POR_CONFIRMAR";
+    const esExeq =
+      datos.clasificacionPedido === "EXEQUIALES" || datos.origenTipo === "EXEQUIALES_LLAMADA";
+    const totalIngresado = Number(datos.totalUsd ?? 0);
+    const totalFinal = esExeq
+      ? totalIngresado > 0
+        ? Math.round(totalIngresado * 100) / 100
+        : 19.5
+      : Math.round(totalIngresado * 100) / 100;
+
+    if (!esExeq && (!Number.isFinite(totalFinal) || totalFinal <= 0)) {
+      return {
+        ok: false,
+        error: "Ingresa el valor del pedido en USD (mayor a $0.00) para registrarlo en Ventas.",
+      };
+    }
+
+    const estRaw = String(datos.estadoInicial || "NUEVO_POR_CONFIRMAR").toUpperCase();
+    const esPagoConfirmado =
+      datos.estadoPagoTipo === "CONFIRMADO" ||
+      estRaw === "NUEVO_CONFIRMADO" ||
+      estRaw === "PAGADO" ||
+      estRaw === "APROBADA";
+    const esCreditoPendiente =
+      !esExeq &&
+      !esPagoConfirmado &&
+      Boolean(datos.esClienteCredito && datos.clienteId);
+
+    const estadoInicial = esExeq
+      ? "CONVENIO_IESS"
+      : esCreditoPendiente
+        ? "CREDITO_PENDIENTE"
+        : esPagoConfirmado
+          ? estRaw === "NUEVO_POR_CONFIRMAR"
+            ? "NUEVO_CONFIRMADO"
+            : estRaw
+          : estRaw === "NUEVO_CONFIRMADO"
+            ? "NUEVO_POR_CONFIRMAR"
+            : estRaw;
+
+    const metodoPagoFinal = esExeq
+      ? "convenio"
+      : esCreditoPendiente
+        ? "CREDITO"
+        : datos.metodoPago?.trim() || "manual";
+    const enviarATaller = esExeq || esPagoConfirmado || esCreditoPendiente;
+
     const resCrear = await crearOActualizarPedidoOperadorAction({
       negocio: neg,
-      origenTipo: datos.origenTipo,
+      origenTipo: esExeq ? "EXEQUIALES_LLAMADA" : datos.origenTipo,
       clasificacionPedido: datos.clasificacionPedido,
       fechaEntrega: datos.fechaEntrega,
       franjaHoraria: datos.franjaHoraria ?? undefined,
       horaEspecifica: datos.horaEspecifica ?? undefined,
       productoResumen: datos.productoResumen,
       items: datos.items,
+      clienteId: datos.clienteId ?? null,
       clienteSolicita: datos.clienteSolicita,
       clienteTelefono: datos.clienteTelefono,
       destinatarioFallecido: datos.destinatarioFallecido,
@@ -8240,13 +8406,15 @@ export async function crearPedidoDesdeMensajeAriaAction(entrada: {
       retiroEnLocal: datos.retiroEnLocal,
       dedicatoria: datos.dedicatoria,
       observaciones: datos.observaciones,
-      totalUsd: datos.totalUsd,
-      enviarATaller: false,
+      totalUsd: totalFinal,
+      estadoPago: estadoInicial,
+      metodoPago: metodoPagoFinal,
+      enviarATaller,
     });
 
     if (!resCrear.ok) return resCrear;
 
-    // Fijar el estado inicial (por defecto NUEVO_POR_CONFIRMAR) en com_orden_taller
+    // Fijar el estado inicial, método de pago, valor total y cliente vinculado en com_orden_taller
     try {
       const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
       const supabase = await crearClienteServidor();
@@ -8256,12 +8424,17 @@ export async function crearPedidoDesdeMensajeAriaAction(entrada: {
         .from("com_orden_taller")
         .update({
           ota_estado_pago: estadoInicial,
+          ota_metodo_pago: metodoPagoFinal,
+          ota_total_usd: totalFinal,
+          ...(datos.clienteId && /^[0-9a-f-]{36}$/i.test(datos.clienteId)
+            ? { ota_cliente_id: datos.clienteId }
+            : {}),
           ota_actualizado_en: new Date().toISOString(),
         })
         .eq("ota_id", resCrear.ordenId)
         .eq("ota_negocio", neg);
     } catch {
-      // No bloquear creación si falla el ajuste de etiqueta de estado
+      // No bloquear creación si falla el ajuste de metadata
     }
 
     revalidarRutasTienda(neg);
@@ -8270,7 +8443,7 @@ export async function crearPedidoDesdeMensajeAriaAction(entrada: {
       ordenId: resCrear.ordenId,
       codigo: resCrear.codigo,
       estado: estadoInicial,
-      datos: { ...datos, estadoInicial },
+      datos: { ...datos, estadoInicial, totalUsd: totalFinal },
     };
   } catch (err) {
     return {

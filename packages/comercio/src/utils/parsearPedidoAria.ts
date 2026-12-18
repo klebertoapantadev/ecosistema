@@ -24,6 +24,10 @@ export interface ResultadoParseoPedidoAria {
   observaciones: string;
   totalUsd?: number;
   estadoInicial: string;
+  clienteId?: string | null;
+  esClienteCredito?: boolean;
+  estadoPagoTipo?: "CONFIRMADO" | "PENDIENTE";
+  metodoPago?: string | null;
   faltantes: string[];
   usadoIa: boolean;
   modeloIa?: string;

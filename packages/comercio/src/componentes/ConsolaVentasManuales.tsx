@@ -543,7 +543,7 @@ export function ConsolaVentasManuales({
   }
 
   function abrirModalEditarVenta(v: VentaManualRegistro) {
-    if (v.esExequialAuto || v.esCreditoAuto) {
+    if (v.esExequialAuto || v.esCreditoAuto || v.esPedidoAuto) {
       if (v.comprobanteUrl) setFotoModalUrl(v.comprobanteUrl);
       return;
     }
@@ -1048,7 +1048,9 @@ export function ConsolaVentasManuales({
           ? r.codigoPedido || "Exequiales"
           : r.esCreditoAuto
             ? r.codigoPedido || "Crédito"
-            : String(r.secuencial),
+            : r.esPedidoAuto
+              ? r.codigoPedido || "Pedido"
+              : String(r.secuencial),
       render: (r) =>
         r.esExequialAuto ? (
           <a
@@ -1097,6 +1099,30 @@ export function ConsolaVentasManuales({
           >
             <ExternalLink size={13} />
             <span>CxC</span>
+          </a>
+        ) : r.esPedidoAuto ? (
+          <a
+            href={`/panel/pedidos?pedido=${encodeURIComponent(r.codigoPedido || "")}`}
+            onClick={(e) => e.stopPropagation()}
+            title="Ver pedido en Pedidos de Tienda"
+            aria-label="Ver Pedido"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+              padding: "5px 9px",
+              borderRadius: "7px",
+              border: "1px solid #C6DEC9",
+              backgroundColor: "#EAF3ED",
+              color: "#1F352C",
+              fontSize: "0.75rem",
+              fontWeight: 700,
+              textDecoration: "none",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <ExternalLink size={13} />
+            <span>Pedido</span>
           </a>
         ) : (
           <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
@@ -1688,6 +1714,19 @@ export function ConsolaVentasManuales({
                         <strong>Total:</strong> {formatearUsd(r.montoTotal)} ·{" "}
                         <strong>Saldo pendiente CxC:</strong>{" "}
                         {formatearUsd(r.saldoPendienteCredito ?? 0)}
+                      </div>
+                    </>
+                  ) : r.esPedidoAuto ? (
+                    <>
+                      <div>
+                        <strong>Pedido de Tienda:</strong> {r.codigoPedido || "—"} ·{" "}
+                        <strong>Método:</strong> {r.metodoPago}
+                      </div>
+                      <div>
+                        <strong>Estado:</strong>{" "}
+                        {r.estado === "VALIDADA"
+                          ? r.validadoPorNombre || "Pago Confirmado"
+                          : "Pago Pendiente por Confirmar"}
                       </div>
                     </>
                   ) : (
