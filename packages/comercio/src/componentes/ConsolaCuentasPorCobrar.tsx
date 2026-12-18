@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { DataGrid, SelectConBuscador, type ColumnaDataGrid } from "@eco/datagrid";
 import {
   AlertCircle,
@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  buscarClientesParaCreditoAction,
   configurarCreditoClienteAction,
   obtenerPanelCuentasPorCobrarAction,
   registrarAbonoCuentaCobrarAction,
@@ -119,6 +120,11 @@ export function ConsolaCuentasPorCobrar({
   // Modal Gestión de Crédito en Clientes
   const [busquedaCliente, setBusquedaCliente] = useState<string>("");
   const [filtroSoloCredito, setFiltroSoloCredito] = useState<boolean>(false);
+  const [resultadosBusquedaClientes, setResultadosBusquedaClientes] = useState<
+    ClienteCreditoCxC[] | null
+  >(null);
+  const [buscandoClientes, setBuscandoClientes] = useState<boolean>(false);
+  const [errorBusquedaClientes, setErrorBusquedaClientes] = useState<string | null>(null);
   const [procesandoClienteId, setProcesandoClienteId] = useState<string | null>(null);
   const [modalNuevoCliAbierto, setModalNuevoCliAbierto] = useState(false);
   const [nuevoCliNombre, setNuevoCliNombre] = useState("");
@@ -332,6 +338,40 @@ export function ConsolaCuentasPorCobrar({
     await recargar();
   };
 
+  useEffect(() => {
+    const q = busquedaCliente.trim();
+    if (pestana !== "clientes" || q.length < 2) {
+      setResultadosBusquedaClientes(null);
+      setBuscandoClientes(false);
+      setErrorBusquedaClientes(null);
+      return;
+    }
+
+    let activo = true;
+    setBuscandoClientes(true);
+    setErrorBusquedaClientes(null);
+    const timer = setTimeout(() => {
+      void buscarClientesParaCreditoAction({
+        negocio: negNorm,
+        consulta: q,
+        soloCredito: filtroSoloCredito,
+      }).then((res) => {
+        if (!activo) return;
+        setBuscandoClientes(false);
+        if (!res.ok) {
+          setErrorBusquedaClientes(res.error);
+          return;
+        }
+        setResultadosBusquedaClientes(res.clientes);
+      });
+    }, 280);
+
+    return () => {
+      activo = false;
+      clearTimeout(timer);
+    };
+  }, [pestana, busquedaCliente, filtroSoloCredito, negNorm]);
+
   const handleToggleCredito = async (
     cliente: ClienteCreditoCxC,
     nuevoEstado: boolean,
@@ -339,12 +379,28 @@ export function ConsolaCuentasPorCobrar({
   ) => {
     setProcesandoClienteId(cliente.id);
     setErrorMsg(null);
-    const res = await configurarCreditoClienteAction({
-      negocio: negNorm,
-      clienteId: cliente.id,
-      tieneCredito: nuevoEstado,
-      etiquetaCredito: etiqueta ?? cliente.etiquetaCredito ?? "VIP",
-    });
+    const esDesdeDirectorio =
+      Boolean(cliente.directorioId) || cliente.id.startsWith("dir:");
+    const res = await configurarCreditoClienteAction(
+      esDesdeDirectorio
+        ? {
+            negocio: negNorm,
+            directorioId: cliente.directorioId || cliente.id.slice(4),
+            tieneCredito: nuevoEstado,
+            etiquetaCredito: etiqueta ?? cliente.etiquetaCredito ?? "VIP",
+            nuevoCliente: {
+              nombre: cliente.nombre,
+              telefono: cliente.telefono ?? null,
+              correo: cliente.correo ?? null,
+            },
+          }
+        : {
+            negocio: negNorm,
+            clienteId: cliente.id,
+            tieneCredito: nuevoEstado,
+            etiquetaCredito: etiqueta ?? cliente.etiquetaCredito ?? "VIP",
+          }
+    );
     setProcesandoClienteId(null);
 
     if (!res.ok) {
@@ -358,6 +414,17 @@ export function ConsolaCuentasPorCobrar({
         : `Crédito desactivado para "${cliente.nombre}".`
     );
     await recargar();
+    const q = busquedaCliente.trim();
+    if (q.length >= 2) {
+      const resRefresco = await buscarClientesParaCreditoAction({
+        negocio: negNorm,
+        consulta: q,
+        soloCredito: filtroSoloCredito,
+      });
+      if (resRefresco.ok) {
+        setResultadosBusquedaClientes(resRefresco.clientes);
+      }
+    }
   };
 
   const handleCrearClienteCredito = async (e: React.FormEvent) => {
@@ -406,6 +473,9 @@ export function ConsolaCuentasPorCobrar({
 
   const clientesFiltrados = useMemo(() => {
     const q = busquedaCliente.trim().toLowerCase();
+    if (q.length >= 2 && resultadosBusquedaClientes !== null) {
+      return resultadosBusquedaClientes;
+    }
     return panel.todosClientes.filter((c) => {
       if (filtroSoloCredito && !c.tieneCredito) return false;
       if (q) {
@@ -414,7 +484,7 @@ export function ConsolaCuentasPorCobrar({
       }
       return true;
     });
-  }, [panel.todosClientes, busquedaCliente, filtroSoloCredito]);
+  }, [panel.todosClientes, busquedaCliente, filtroSoloCredito, resultadosBusquedaClientes]);
 
   const columnasPendientes: ColumnaDataGrid<ItemPendienteCxC>[] = [
     {
@@ -1142,14 +1212,28 @@ export function ConsolaCuentasPorCobrar({
               flexWrap: "wrap",
             }}
           >
-            <div style={{ display: "flex", gap: "8px", flex: "1 1 320px", flexWrap: "wrap" }}>
-              <input
-                type="text"
-                value={busquedaCliente}
-                onChange={(e) => setBusquedaCliente(e.target.value)}
-                placeholder="Buscar cliente por nombre, teléfono o correo..."
-                style={{ ...estiloInput, flex: "1 1 220px" }}
-              />
+            <div style={{ display: "flex", gap: "8px", flex: "1 1 320px", flexWrap: "wrap", alignItems: "center" }}>
+              <div style={{ position: "relative", flex: "1 1 220px", display: "flex", alignItems: "center" }}>
+                <input
+                  type="text"
+                  value={busquedaCliente}
+                  onChange={(e) => setBusquedaCliente(e.target.value)}
+                  placeholder="Buscar cliente por nombre, teléfono o correo..."
+                  style={{ ...estiloInput, paddingRight: buscandoClientes ? "34px" : "11px" }}
+                />
+                {buscandoClientes && (
+                  <Loader2
+                    size={15}
+                    className="eco-spin"
+                    style={{
+                      position: "absolute",
+                      right: "11px",
+                      color: "#57524C",
+                      pointerEvents: "none",
+                    }}
+                  />
+                )}
+              </div>
               <label
                 style={{
                   display: "inline-flex",
@@ -1214,9 +1298,26 @@ export function ConsolaCuentasPorCobrar({
             )}
           </div>
 
+          {errorBusquedaClientes && (
+            <div
+              style={{
+                padding: "9px 12px",
+                borderRadius: "10px",
+                border: "1px solid #FECACA",
+                backgroundColor: "#FEF2F2",
+                color: "#991B1B",
+                fontSize: "0.78rem",
+                fontWeight: 600,
+              }}
+            >
+              {errorBusquedaClientes}
+            </div>
+          )}
+
           <div style={{ display: "grid", gap: "8px" }}>
             {clientesFiltrados.slice(0, 80).map((cli) => {
               const cargando = procesandoClienteId === cli.id;
+              const esSoloDirectorio = Boolean(cli.directorioId) || cli.id.startsWith("dir:");
               return (
                 <div
                   key={cli.id}
@@ -1249,6 +1350,20 @@ export function ConsolaCuentasPorCobrar({
                           }}
                         >
                           ★ {cli.etiquetaCredito || "VIP"}
+                        </span>
+                      )}
+                      {esSoloDirectorio && !cli.tieneCredito && (
+                        <span
+                          style={{
+                            padding: "1px 8px",
+                            borderRadius: "999px",
+                            backgroundColor: "#E0F2FE",
+                            color: "#0369A1",
+                            fontSize: "0.68rem",
+                            fontWeight: 700,
+                          }}
+                        >
+                          Directorio
                         </span>
                       )}
                     </div>
@@ -1314,6 +1429,22 @@ export function ConsolaCuentasPorCobrar({
                 </div>
               );
             })}
+            {!buscandoClientes && clientesFiltrados.length === 0 && (
+              <div
+                style={{
+                  padding: "16px",
+                  borderRadius: "10px",
+                  border: "1px dashed #D5CFC4",
+                  backgroundColor: "#FAF8F5",
+                  color: "#57524C",
+                  fontSize: "0.8rem",
+                  textAlign: "center",
+                }}
+              >
+                No se encontraron clientes que coincidan con la búsqueda. Puedes usar{" "}
+                <strong>Nuevo Cliente VIP</strong> para registrarlo directamente.
+              </div>
+            )}
             {clientesFiltrados.length > 80 && (
               <div style={{ fontSize: "0.75rem", color: "#847D74", textAlign: "center" }}>
                 Mostrando los primeros 80 resultados. Usa el buscador para filtrar por nombre o teléfono.

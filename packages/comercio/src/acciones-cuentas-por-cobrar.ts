@@ -29,6 +29,19 @@ function redondear2(n: number): number {
   return Math.round((Number(n) || 0) * 100) / 100;
 }
 
+function limpiarTerminoOrPostgrest(texto: string): string {
+  return String(texto || "")
+    .trim()
+    .replace(/[,()%*\\]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extraerUltimos9DigitosTel(tel?: string | null): string {
+  const dig = String(tel ?? "").replace(/\D/g, "");
+  return dig.length >= 7 ? dig.slice(-9) : "";
+}
+
 async function resolverContextoActorCxC(negocioRaw: string) {
   const neg = normalizarNegocioCxC(negocioRaw);
   const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
@@ -508,12 +521,146 @@ export async function obtenerClientesCreditoActivosAction(
 }
 
 /**
+ * Busca clientes en el catálogo completo de `com_cliente` (sin límite de 700 filas)
+ * y, si no se filtra solo por crédito activo, incluye contactos del directorio
+ * `comun_agentes.agc_contacto_directorio` que aún no tengan ficha en `com_cliente`.
+ */
+export async function buscarClientesParaCreditoAction(entrada: {
+  negocio: string;
+  consulta: string;
+  soloCredito?: boolean;
+}): Promise<{ ok: true; clientes: ClienteCreditoCxC[] } | { ok: false; error: string }> {
+  try {
+    const ctx = await resolverContextoActorCxC(entrada.negocio);
+    if (!ctx.ok) return { ok: false, error: ctx.error };
+    if (!ctx.puedeVerCxC) return { ok: false, error: "Acceso restringido." };
+
+    const q = limpiarTerminoOrPostgrest(entrada.consulta);
+    const ultimos9 = extraerUltimos9DigitosTel(q);
+
+    let qCli = ctx.db
+      .schema("comun_comercio")
+      .from("com_cliente")
+      .select(
+        "cli_id, cli_nombre, cli_telefono, cli_correo, cli_identificacion, cli_tiene_credito, cli_etiqueta_credito, cli_total_compras, cli_monto_acumulado"
+      )
+      .eq("cli_negocio", ctx.neg)
+      .is("cli_eliminado_en", null);
+
+    if (entrada.soloCredito) {
+      qCli = qCli.eq("cli_tiene_credito", true);
+    }
+
+    if (q) {
+      const filtrosCli = [
+        `cli_nombre.ilike.%${q}%`,
+        `cli_telefono.ilike.%${q}%`,
+        `cli_correo.ilike.%${q}%`,
+      ];
+      if (ultimos9 && ultimos9 !== q) {
+        filtrosCli.push(`cli_telefono.ilike.%${ultimos9}%`);
+      }
+      qCli = qCli.or(filtrosCli.join(","));
+    }
+
+    const debeConsultarDirectorio = !entrada.soloCredito && q.length >= 2;
+    let promesaDir: Promise<{ data: any[] | null; error: any }> = Promise.resolve({
+      data: [],
+      error: null,
+    });
+
+    if (debeConsultarDirectorio) {
+      const filtrosDir = [
+        `cdo_nombre_consolidado.ilike.%${q}%`,
+        `cdo_telefono_e164.ilike.%${q}%`,
+        `cdo_correo.ilike.%${q}%`,
+      ];
+      if (ultimos9) {
+        filtrosDir.push(`cdo_telefono_ultimos9.ilike.%${ultimos9}%`);
+      }
+      promesaDir = ctx.db
+        .schema("comun_agentes")
+        .from("agc_contacto_directorio")
+        .select(
+          "cdo_id, cdo_nombre_consolidado, cdo_telefono_e164, cdo_telefono_ultimos9, cdo_correo"
+        )
+        .eq("cdo_negocio", ctx.neg)
+        .is("cdo_eliminado_en", null)
+        .is("cdo_cliente_id", null)
+        .or(filtrosDir.join(","))
+        .order("cdo_nombre_consolidado", { ascending: true })
+        .limit(40)
+        .catch(() => ({ data: [], error: null }));
+    }
+
+    const [resCli, resDir] = await Promise.all([
+      qCli
+        .order("cli_tiene_credito", { ascending: false })
+        .order("cli_nombre", { ascending: true })
+        .limit(80),
+      promesaDir,
+    ]);
+
+    if (resCli?.error) return { ok: false, error: resCli.error.message };
+
+    const clientes: ClienteCreditoCxC[] = (
+      Array.isArray(resCli?.data) ? resCli.data : []
+    ).map((c: any) => ({
+      id: String(c.cli_id),
+      directorioId: null,
+      nombre: String(c.cli_nombre || "Cliente").trim(),
+      telefono: c.cli_telefono ? String(c.cli_telefono) : null,
+      correo: c.cli_correo ? String(c.cli_correo) : null,
+      identificacion: c.cli_identificacion ? String(c.cli_identificacion) : null,
+      tieneCredito: Boolean(c.cli_tiene_credito),
+      etiquetaCredito: c.cli_etiqueta_credito ? String(c.cli_etiqueta_credito) : null,
+      totalCompras: Number(c.cli_total_compras) || 0,
+      montoAcumulado: redondear2(Number(c.cli_monto_acumulado) || 0),
+    }));
+
+    const telefonosVistos = new Set<string>(
+      clientes
+        .map((c) => extraerUltimos9DigitosTel(c.telefono))
+        .filter((v): v is string => Boolean(v))
+    );
+
+    for (const d of Array.isArray(resDir?.data) ? resDir.data : []) {
+      const tel = d.cdo_telefono_e164 ? String(d.cdo_telefono_e164) : null;
+      const ult9 = String(d.cdo_telefono_ultimos9 || "").trim() || extraerUltimos9DigitosTel(tel);
+      if (ult9 && telefonosVistos.has(ult9)) continue;
+      if (ult9) telefonosVistos.add(ult9);
+      const cdoId = String(d.cdo_id);
+      clientes.push({
+        id: `dir:${cdoId}`,
+        directorioId: cdoId,
+        nombre: String(d.cdo_nombre_consolidado || tel || "Contacto").trim(),
+        telefono: tel,
+        correo: d.cdo_correo ? String(d.cdo_correo) : null,
+        identificacion: null,
+        tieneCredito: false,
+        etiquetaCredito: null,
+        totalCompras: 0,
+        montoAcumulado: 0,
+      });
+    }
+
+    return { ok: true, clientes };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Error buscando clientes.",
+    };
+  }
+}
+
+/**
  * Habilita o revoca crédito en un cliente existente (o crea uno nuevo con crédito).
  * Restringido estrictamente a ADMINISTRADOR / SUPERADMIN.
  */
 export async function configurarCreditoClienteAction(entrada: {
   negocio: string;
   clienteId?: string | null;
+  directorioId?: string | null;
   tieneCredito: boolean;
   etiquetaCredito?: string | null;
   nuevoCliente?: {
@@ -536,7 +683,66 @@ export async function configurarCreditoClienteAction(entrada: {
       ? String(entrada.etiquetaCredito || "VIP").trim().slice(0, 40) || "VIP"
       : null;
 
-    if (!entrada.clienteId && entrada.nuevoCliente?.nombre?.trim()) {
+    const dirIdEfectivo =
+      entrada.directorioId ||
+      (entrada.clienteId && entrada.clienteId.startsWith("dir:")
+        ? entrada.clienteId.slice(4)
+        : null);
+    const clienteIdReal =
+      entrada.clienteId && !entrada.clienteId.startsWith("dir:")
+        ? entrada.clienteId
+        : null;
+
+    if (!clienteIdReal && entrada.nuevoCliente?.nombre?.trim()) {
+      const ult9 = extraerUltimos9DigitosTel(entrada.nuevoCliente.telefono);
+      let clienteExistenteId: string | null = null;
+      if (ult9) {
+        const { data: existentes } = await ctx.db
+          .schema("comun_comercio")
+          .from("com_cliente")
+          .select("cli_id")
+          .eq("cli_negocio", ctx.neg)
+          .is("cli_eliminado_en", null)
+          .ilike("cli_telefono", `%${ult9}%`)
+          .limit(1);
+        if (Array.isArray(existentes) && existentes[0]?.cli_id) {
+          clienteExistenteId = String(existentes[0].cli_id);
+        }
+      }
+
+      if (clienteExistenteId) {
+        const { data, error } = await (ctx.supabase.schema("comun_comercio") as any).rpc(
+          "com_fn_configurar_credito_cliente",
+          {
+            p_negocio: ctx.neg,
+            p_cliente_id: clienteExistenteId,
+            p_tiene_credito: Boolean(entrada.tieneCredito),
+            p_etiqueta_credito: etiqueta ?? "VIP",
+          }
+        );
+        if (error) return { ok: false, error: error.message };
+        if (!data?.ok) {
+          return { ok: false, error: String(data?.error || "No se pudo actualizar el crédito.") };
+        }
+        if (dirIdEfectivo) {
+          await ctx.db
+            .schema("comun_agentes")
+            .from("agc_contacto_directorio")
+            .update({ cdo_cliente_id: clienteExistenteId })
+            .eq("cdo_id", dirIdEfectivo)
+            .eq("cdo_negocio", ctx.neg);
+        }
+        revalidatePath("/panel/cuentas-por-cobrar");
+        revalidatePath("/panel/envio-pedidos");
+        revalidatePath("/panel/conversaciones");
+        revalidatePath("/panel/contactos");
+        return {
+          ok: true,
+          clienteId: clienteExistenteId,
+          tieneCredito: Boolean(data.tieneCredito),
+        };
+      }
+
       const { data: nuevo, error: errIns } = await ctx.db
         .schema("comun_comercio")
         .from("com_cliente")
@@ -559,17 +765,28 @@ export async function configurarCreditoClienteAction(entrada: {
         };
       }
 
+      const nuevoCliId = String(nuevo.cli_id);
+      if (dirIdEfectivo) {
+        await ctx.db
+          .schema("comun_agentes")
+          .from("agc_contacto_directorio")
+          .update({ cdo_cliente_id: nuevoCliId })
+          .eq("cdo_id", dirIdEfectivo)
+          .eq("cdo_negocio", ctx.neg);
+      }
+
       revalidatePath("/panel/cuentas-por-cobrar");
       revalidatePath("/panel/envio-pedidos");
       revalidatePath("/panel/conversaciones");
+      revalidatePath("/panel/contactos");
       return {
         ok: true,
-        clienteId: String(nuevo.cli_id),
+        clienteId: nuevoCliId,
         tieneCredito: Boolean(nuevo.cli_tiene_credito),
       };
     }
 
-    if (!entrada.clienteId) {
+    if (!clienteIdReal) {
       return { ok: false, error: "Selecciona un cliente válido." };
     }
 
@@ -577,7 +794,7 @@ export async function configurarCreditoClienteAction(entrada: {
       "com_fn_configurar_credito_cliente",
       {
         p_negocio: ctx.neg,
-        p_cliente_id: entrada.clienteId,
+        p_cliente_id: clienteIdReal,
         p_tiene_credito: Boolean(entrada.tieneCredito),
         p_etiqueta_credito: etiqueta ?? "VIP",
       }
@@ -594,7 +811,7 @@ export async function configurarCreditoClienteAction(entrada: {
 
     return {
       ok: true,
-      clienteId: String(data.clienteId || entrada.clienteId),
+      clienteId: String(data.clienteId || clienteIdReal),
       tieneCredito: Boolean(data.tieneCredito),
     };
   } catch (err) {

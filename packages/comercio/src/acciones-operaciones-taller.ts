@@ -8226,6 +8226,28 @@ export async function obtenerOpcionesNuevoPedidoAction(negocio: string): Promise
     }
 
     const db: any = crearClienteAdmin() ?? supabase;
+    const cargarClientesCompletos = async () => {
+      const acumulados: any[] = [];
+      const tamBloque = 1000;
+      for (let desde = 0; desde < 5000; desde += tamBloque) {
+        const { data: bloque } = await db
+          .schema("comun_comercio")
+          .from("com_cliente")
+          .select(
+            "cli_id, cli_nombre, cli_telefono, cli_correo, cli_tiene_credito, cli_etiqueta_credito"
+          )
+          .eq("cli_negocio", neg)
+          .is("cli_eliminado_en", null)
+          .order("cli_tiene_credito", { ascending: false })
+          .order("cli_nombre", { ascending: true })
+          .range(desde, desde + tamBloque - 1);
+        const lista = Array.isArray(bloque) ? bloque : [];
+        acumulados.push(...lista);
+        if (lista.length < tamBloque) break;
+      }
+      return { data: acumulados };
+    };
+
     const [resProd, resCli, resConv] = await Promise.all([
       db
         .schema("comun_comercio")
@@ -8237,17 +8259,7 @@ export async function obtenerOpcionesNuevoPedidoAction(negocio: string): Promise
         .eq("var_activo", true)
         .is("var_eliminado_en", null)
         .limit(350),
-      db
-        .schema("comun_comercio")
-        .from("com_cliente")
-        .select(
-          "cli_id, cli_nombre, cli_telefono, cli_correo, cli_tiene_credito, cli_etiqueta_credito"
-        )
-        .eq("cli_negocio", neg)
-        .is("cli_eliminado_en", null)
-        .order("cli_tiene_credito", { ascending: false })
-        .order("cli_nombre", { ascending: true })
-        .limit(600),
+      cargarClientesCompletos(),
       db
         .schema("comun_comercio")
         .from("com_convenio_entrega")

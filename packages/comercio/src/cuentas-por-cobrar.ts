@@ -55,6 +55,7 @@ export interface ResumenDeudorCxC {
 
 export interface ClienteCreditoCxC {
   id: string;
+  directorioId?: string | null;
   nombre: string;
   telefono?: string | null;
   correo?: string | null;
