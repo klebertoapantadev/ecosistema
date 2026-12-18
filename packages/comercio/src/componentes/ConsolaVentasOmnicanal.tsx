@@ -99,6 +99,7 @@ import {
   guardarDatosVentaOmnicanalAction,
   guardarRespuestaRapidaOmnicanalAction,
   marcarChatPrivacidadOmnicanalAction,
+  obtenerContactosOmnicanalAction,
   obtenerMensajesConversacionAction,
   obtenerTableroOmnicanalAction,
   prepararReanudacionIaOmnicanalAction,
@@ -204,6 +205,13 @@ export interface PropsConsolaVentasOmnicanal {
    * avanzados de la bandeja plegados tras el botón "Filtros". Default false.
    */
   disenoCompacto?: boolean;
+  /**
+   * Directorio de clientes bajo demanda (Tinkay, 2026-12): el tablero llega sin la
+   * lista completa de contactos; se pide solo al abrir Clientes o Estadísticas y no
+   * se guarda en localStorage. Requiere que la página pase datosIniciales obtenidos
+   * con `obtenerTableroOmnicanalAction(negocio, { incluirContactos: false })`.
+   */
+  contactosBajoDemanda?: boolean;
 }
 
 type PestanaPrincipal =
@@ -1144,6 +1152,7 @@ export function ConsolaVentasOmnicanal({
   errorInicial,
   vistaInicial,
   disenoCompacto = false,
+  contactosBajoDemanda = false,
 }: PropsConsolaVentasOmnicanal) {
   const negNorm = negocio.trim().toLowerCase();
   const cacheKey = `eco_omnicanal_tablero_${negNorm}`;
@@ -1528,7 +1537,10 @@ export function ConsolaVentasOmnicanal({
   const recargarTablero = useCallback(
     async (silencioso = false) => {
       if (!silencioso) setCargando(true);
-      const res = await obtenerTableroOmnicanalAction(negNorm);
+      const res = await obtenerTableroOmnicanalAction(
+        negNorm,
+        contactosBajoDemanda ? { incluirContactos: false } : undefined
+      );
       if (!res.ok) {
         if (!silencioso) setErrorMsg(res.error);
         setCargando(false);
@@ -1544,6 +1556,11 @@ export function ConsolaVentasOmnicanal({
         return {
           ...res.datos,
           conversaciones: fusionadas,
+          // Bajo demanda: conservar el directorio si ya se pidió (el tablero llega sin él)
+          usuariosYClientes:
+            contactosBajoDemanda && res.datos.usuariosYClientes.length === 0
+              ? prev.usuariosYClientes
+              : res.datos.usuariosYClientes,
         };
       });
       setConversacionActivaId((prev) => {
@@ -1562,8 +1579,25 @@ export function ConsolaVentasOmnicanal({
       }
       setCargando(false);
     },
-    [negNorm, cacheKey]
+    [negNorm, cacheKey, contactosBajoDemanda]
   );
+
+  // Directorio de clientes bajo demanda: solo al abrir las vistas que lo usan.
+  const contactosPedidosRef = useRef(false);
+  useEffect(() => {
+    if (!contactosBajoDemanda || contactosPedidosRef.current) return;
+    if (pestana !== "usuarios" && pestana !== "estadisticas_uso") return;
+    contactosPedidosRef.current = true;
+    void (async () => {
+      const res = await obtenerContactosOmnicanalAction(negNorm);
+      if (res.ok) {
+        setTablero((prev) => ({ ...prev, usuariosYClientes: res.contactos }));
+      } else {
+        contactosPedidosRef.current = false;
+        setErrorMsg(res.error);
+      }
+    })();
+  }, [contactosBajoDemanda, pestana, negNorm]);
 
   // Hidratación híbrida desde localStorage + Supabase
   useEffect(() => {
@@ -1573,7 +1607,7 @@ export function ConsolaVentasOmnicanal({
         if (cache) {
           const parsed = JSON.parse(cache) as DatosTableroOmnicanal;
           if (parsed && Array.isArray(parsed.conversaciones)) {
-            setTablero(parsed);
+            setTablero(contactosBajoDemanda ? { ...parsed, usuariosYClientes: [] } : parsed);
             setConversacionActivaId((prev) => prev ?? parsed.conversaciones[0]?.id ?? null);
           }
         }
@@ -2463,6 +2497,10 @@ export function ConsolaVentasOmnicanal({
 
   const contactoVinculadoActivo = useMemo(() => {
     if (!conversacionActiva) return null;
+    // Bajo demanda, el servidor ya resolvió el contacto de cada conversación.
+    if (conversacionActiva.contactoVinculado !== undefined) {
+      return conversacionActiva.contactoVinculado;
+    }
     const correo = (conversacionActiva.remitenteCorreo || "").trim().toLowerCase();
     return (
       tablero.usuariosYClientes.find(
@@ -5040,7 +5078,11 @@ export function ConsolaVentasOmnicanal({
               [
                 { id: "inbox", etiqueta: "Chats", n: metricas.conversacionesAbiertas },
                 { id: "compras", etiqueta: "Compras", n: metricas.totalComprasWeb },
-                { id: "usuarios", etiqueta: "Clientes", n: tablero.usuariosYClientes.length },
+                {
+                  id: "usuarios",
+                  etiqueta: "Clientes",
+                  n: tablero.usuariosYClientes.length || tablero.totalContactos || 0,
+                },
                 { id: "respuestas_rapidas", etiqueta: "Respuestas", n: respuestasRapidasCombinadas.length },
               ] as Array<{ id: PestanaPrincipal; etiqueta: string; n: number }>
             ).map((t) => {

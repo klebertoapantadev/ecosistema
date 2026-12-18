@@ -323,6 +323,11 @@ export interface DatosTableroOmnicanal {
   pedidosWeb: PedidoWebConTipoCliente[];
   usandoRespaldoHibrido?: boolean;
   avisoMigracionSql?: string | null;
+  /**
+   * Total de contactos del directorio cuando el tablero se pide sin la lista
+   * (`incluirContactos: false`); la lista llega aparte con obtenerContactosOmnicanalAction.
+   */
+  totalContactos?: number;
 }
 
 interface AlmacenRespaldoOmnicanal {
@@ -803,7 +808,64 @@ export async function sincronizarHiloPublicoChatWebAction(
  * - Usuarios registrados en la web + Compradores invitados (No Registrados)
  * - Todas las compras y proformas realizadas desde la web
  */
+/**
+ * Tablero de la consola de chats.
+ *
+ * `incluirContactos: false` (usado por Tinkay): NO envía el directorio completo de
+ * clientes (nombre, correo, teléfono, identificación, montos) al navegador. Cada
+ * conversación lleva solo su `contactoVinculado` y el tablero trae `totalContactos`.
+ * Sin la opción, el comportamiento es el de siempre (otras marcas).
+ */
 export async function obtenerTableroOmnicanalAction(
+  negocio: string,
+  opciones?: { incluirContactos?: boolean }
+): Promise<{ ok: true; datos: DatosTableroOmnicanal } | { ok: false; error: string }> {
+  const res = await obtenerTableroOmnicanalCompleto(negocio);
+  if (!res.ok || opciones?.incluirContactos !== false) return res;
+  return { ok: true, datos: recortarContactosTableroOmnicanal(res.datos) };
+}
+
+/**
+ * Directorio completo de contactos, pedido solo cuando el usuario abre una vista
+ * que lo necesita (Clientes, Estadísticas). Mismos permisos que el tablero.
+ */
+export async function obtenerContactosOmnicanalAction(
+  negocio: string
+): Promise<{ ok: true; contactos: ContactoUnificadoOmnicanal[] } | { ok: false; error: string }> {
+  const res = await obtenerTableroOmnicanalCompleto(negocio);
+  if (!res.ok) return res;
+  return { ok: true, contactos: res.datos.usuariosYClientes };
+}
+
+function recortarContactosTableroOmnicanal(datos: DatosTableroOmnicanal): DatosTableroOmnicanal {
+  const contactos = datos.usuariosYClientes;
+  const porUsuario = new Map<string, ContactoUnificadoOmnicanal>();
+  const porCliente = new Map<string, ContactoUnificadoOmnicanal>();
+  const porCorreo = new Map<string, ContactoUnificadoOmnicanal>();
+  for (const u of contactos) {
+    if (u.usuarioId && !porUsuario.has(u.usuarioId)) porUsuario.set(u.usuarioId, u);
+    if (u.clienteId && !porCliente.has(u.clienteId)) porCliente.set(u.clienteId, u);
+    const correo = (u.correo || "").trim().toLowerCase();
+    if (correo && !porCorreo.has(correo)) porCorreo.set(correo, u);
+  }
+  const conversaciones = datos.conversaciones.map((c) => {
+    const correo = (c.remitenteCorreo || "").trim().toLowerCase();
+    const vinculado =
+      (c.usuarioId ? porUsuario.get(c.usuarioId) : undefined) ??
+      (c.clienteId ? porCliente.get(c.clienteId) : undefined) ??
+      (correo ? porCorreo.get(correo) : undefined) ??
+      null;
+    return { ...c, contactoVinculado: vinculado };
+  });
+  return {
+    ...datos,
+    conversaciones,
+    usuariosYClientes: [],
+    totalContactos: contactos.length,
+  };
+}
+
+async function obtenerTableroOmnicanalCompleto(
   negocio: string
 ): Promise<{ ok: true; datos: DatosTableroOmnicanal } | { ok: false; error: string }> {
   try {

@@ -3534,6 +3534,11 @@ export interface ConversacionOmnicanal {
   iaBloqueadaPermanente?: boolean;
   contactoClasificacion?: string | null;
   contactoPoliticaIa?: string | null;
+  /**
+   * Contacto del directorio vinculado a esta conversación. Solo viene cuando el
+   * tablero se pidió sin el directorio completo (`incluirContactos: false`).
+   */
+  contactoVinculado?: ContactoUnificadoOmnicanal | null;
 }
 
 export interface MensajeOmnicanal {
