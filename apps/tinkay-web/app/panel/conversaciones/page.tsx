@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { ConsolaVentasOmnicanal, obtenerTableroOmnicanalAction } from "@eco/comercio";
+import { ConsolaVentasOmnicanal } from "@eco/comercio";
 import { obtenerContextoAccesoTinkay } from "../acceso-tinkay";
 
 export const metadata: Metadata = {
@@ -21,24 +21,10 @@ export default async function PaginaConversacionesOmnicanalTinkay({
   }
 
   const { vista, pestana } = await searchParams;
-
-  let datosIniciales: Awaited<ReturnType<typeof obtenerTableroOmnicanalAction>> | null = null;
-  let errorCargaSSR: string | null = null;
-  try {
-    // Sin el directorio completo de clientes: llega solo si se abre Clientes/Estadísticas.
-    datosIniciales = await obtenerTableroOmnicanalAction(NEGOCIO, {
-      incluirContactos: false,
-      incluirPedidos: false,
-    });
-    if (!datosIniciales.ok) {
-      errorCargaSSR = datosIniciales.error;
-    }
-  } catch (err) {
-    errorCargaSSR =
-      err instanceof Error
-        ? err.message
-        : "Error temporal al pre-cargar conversaciones en el servidor.";
-  }
+  // La página ya no espera al tablero en el servidor: se pinta al instante con los chats
+  // guardados en el navegador (si son de este mismo usuario) y la consola los actualiza
+  // con /api/omnicanal/tablero en segundo plano.
+  const usuarioActualId = (ctx.perfil as { usu_id?: string } | null)?.usu_id;
 
   return (
     <div
@@ -76,8 +62,7 @@ export default async function PaginaConversacionesOmnicanalTinkay({
 
       <ConsolaVentasOmnicanal
         negocio={NEGOCIO}
-        datosIniciales={datosIniciales?.ok ? datosIniciales.datos : undefined}
-        errorInicial={errorCargaSSR}
+        usuarioActualId={usuarioActualId}
         vistaInicial={vista || pestana}
         disenoCompacto
         contactosBajoDemanda

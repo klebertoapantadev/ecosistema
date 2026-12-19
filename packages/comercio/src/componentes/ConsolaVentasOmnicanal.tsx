@@ -229,6 +229,12 @@ export interface PropsConsolaVentasOmnicanal {
    * tablero hacía esperar a abrir un chat, enviar un mensaje o asignar.
    */
   urlTablero?: string;
+  /**
+   * Usuario con sesión. Si se pasa, el tablero guardado en este navegador solo se
+   * muestra al abrir la página cuando pertenece a este mismo usuario (los chats
+   * privados de una persona no se ven, ni por un instante, con otra sesión).
+   */
+  usuarioActualId?: string;
 }
 
 type PestanaPrincipal =
@@ -1172,6 +1178,7 @@ export function ConsolaVentasOmnicanal({
   contactosBajoDemanda = false,
   recargasLigeras = false,
   urlTablero,
+  usuarioActualId,
 }: PropsConsolaVentasOmnicanal) {
   const negNorm = negocio.trim().toLowerCase();
   const cacheKey = `eco_omnicanal_tablero_${negNorm}`;
@@ -1731,19 +1738,27 @@ export function ConsolaVentasOmnicanal({
   // Hidratación híbrida desde localStorage + Supabase
   useEffect(() => {
     if (!datosIniciales) {
+      let mostradoDesdeCache = false;
       try {
         const cache = localStorage.getItem(cacheKey);
         if (cache) {
           const parsed = JSON.parse(cache) as DatosTableroOmnicanal;
-          if (parsed && Array.isArray(parsed.conversaciones)) {
+          if (
+            parsed &&
+            Array.isArray(parsed.conversaciones) &&
+            (!usuarioActualId || parsed.usuarioActualId === usuarioActualId)
+          ) {
             setTablero(contactosBajoDemanda ? { ...parsed, usuariosYClientes: [] } : parsed);
             setConversacionActivaId((prev) => prev ?? parsed.conversaciones[0]?.id ?? null);
+            mostradoDesdeCache = true;
           }
         }
       } catch {
         // Ignorar caché corrupto
       }
-      void recargarTablero(false);
+      // Con el tablero guardado en pantalla, la actualización corre en segundo plano
+      if (mostradoDesdeCache && usuarioActualId) setCargando(false);
+      void recargarTablero(!(mostradoDesdeCache && usuarioActualId));
     } else {
       try {
         localStorage.setItem(cacheKey, JSON.stringify(datosIniciales));
@@ -1751,7 +1766,7 @@ export function ConsolaVentasOmnicanal({
         // Ignorar cuota
       }
     }
-  }, [datosIniciales, cacheKey, recargarTablero]);
+  }, [datosIniciales, cacheKey, recargarTablero, usuarioActualId]);
 
   const ultimaLecturaPropiaRef = useRef<{ id: string; en: number }>({ id: "", en: 0 });
   const cargarMensajesConversacion = useCallback(
@@ -11799,7 +11814,11 @@ export function ConsolaVentasOmnicanal({
                             <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", flex: 1 }}>
                               <AlertTriangle size={15} style={{ flexShrink: 0, color: "#EA580C" }} />
                               <span>
-                                <strong>Requiere Atención Humana ({alertaAtencionHumanaActiva.etiquetaCorta}):</strong>{" "}
+                                <strong>
+                                  {alertaAtencionHumanaActiva.tipo === "MULTIPLES_LINEAS_WHATSAPP"
+                                    ? `Aviso Multi-WhatsApp (${alertaAtencionHumanaActiva.etiquetaCorta}) · IA activa:`
+                                    : `Requiere Atención Humana (${alertaAtencionHumanaActiva.etiquetaCorta}):`}
+                                </strong>{" "}
                                 {alertaAtencionHumanaActiva.motivo}
                               </span>
                             </span>
@@ -11879,7 +11898,8 @@ export function ConsolaVentasOmnicanal({
                                     Solo Admin valida
                                   </span>
                                 ))}
-                              {conversacionActiva?.estadoAtencion !== "EN_ATENCION_ASESORA" && (
+                              {conversacionActiva?.estadoAtencion !== "EN_ATENCION_ASESORA" &&
+                                alertaAtencionHumanaActiva.tipo !== "MULTIPLES_LINEAS_WHATSAPP" && (
                                 <button
                                   type="button"
                                   onClick={() => void handleCambiarEstado("EN_ATENCION_ASESORA")}

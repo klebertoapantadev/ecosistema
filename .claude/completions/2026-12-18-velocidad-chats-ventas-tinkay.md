@@ -57,3 +57,21 @@ Cambios:
 - `apps/tinkay-web/app/api/omnicanal/tablero/route.ts` (nuevo): GET con los mismos permisos
   que la página (`consola_chat`) y cabecera `Server-Timing`.
 - `apps/tinkay-web/app/panel/conversaciones/page.tsx`: pasa `urlTablero="/api/omnicanal/tablero"`.
+
+## Tercera vuelta (2026-12-19 tarde)
+Medición tras 7b18bd09: el ciclo desapareció (40 s con Chats abierto: 0 recargas extra);
+abrir un chat ~0,75 s. Pendiente: el tablero tarda 11,3 s en el servidor y la página
+esperaba ese tiempo para pintarse (17,5 s). Tienda: TTFB 110 ms, LCP 0,6 s (ok).
+
+Cambios:
+- `supabase/migrations/20261219000002_omnicanal_tablero_permisos_una_vez.sql`: misma RPC
+  `com_fn_omnicanal_obtener_tablero`, pero la visibilidad se evalúa en línea con permisos
+  calculados una vez (antes `agc_fn_puede_ver_conversacion` consultaba seg_usuario por cada
+  conversación del negocio, antes del LIMIT 250, y por cada chat de cada asesora) + índices
+  de apoyo (orden de la bandeja, chats por asesora, etiquetas por conversación/cliente).
+- `acciones-omnicanal.ts`: `tiemposMs` por etapa en el tablero (diagnóstico);
+  `/api/omnicanal/tablero` los expone en `Server-Timing`.
+- `app/panel/conversaciones/page.tsx`: ya no espera el tablero en el servidor; pinta al
+  instante con el tablero guardado del mismo usuario y actualiza en segundo plano.
+- `ConsolaVentasOmnicanal.tsx`: prop `usuarioActualId` (el caché solo se usa si es del
+  mismo usuario; con caché no muestra el indicador de carga).

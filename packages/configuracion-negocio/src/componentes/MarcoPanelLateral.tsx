@@ -15,6 +15,7 @@ import {
   Smartphone,
   X,
 } from "lucide-react";
+import { SelloCompilacion } from "@eco/primitivas";
 import { CorrectorOrtograficoPanel } from "./CorrectorOrtograficoPanel";
 
 interface EventoInstalacionNavegador extends Event {
@@ -262,9 +263,31 @@ export function MarcoPanelLateral({
             >
               <Menu size={20} />
             </button>
-            <Link href={marcaHref} prefetch={false} className="panel-marca-movil">
-              {marcaNombre}
-            </Link>
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                minWidth: 0,
+                gap: "1px",
+              }}
+            >
+              <Link href={marcaHref} prefetch={false} className="panel-marca-movil">
+                {marcaNombre}
+              </Link>
+              <SelloCompilacion
+                className="sello-compilacion-movil"
+                style={{
+                  display: "block",
+                  fontSize: "0.58rem",
+                  lineHeight: 1.15,
+                  opacity: 0.72,
+                  fontVariantNumeric: "tabular-nums",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              />
+            </div>
             {etiquetaRol && (
               <span
                 className="etiqueta-superadmin panel-rol-movil"

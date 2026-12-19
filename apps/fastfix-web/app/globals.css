@@ -49,14 +49,10 @@ body {
 .form-panel small { font-weight: 400; font-size: 0.78rem; color: var(--panel-gris); line-height: 1.45; }
 .fila-botones { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
-/* Sello de versión en el pie del rail: fecha de compilación y commit.
-   Deliberadamente discreto — es una herramienta de diagnóstico, no
-   información para el usuario final. Oculto en versión móvil. */
+/* Sello de versión en el rail (escritorio y menú móvil): fecha de compilación y commit.
+   Deliberadamente discreto — sirve para confirmar rápidamente qué compilación está activa. */
 .sello-compilacion {
   display: block; margin-top: 8px; font-size: 0.66rem; letter-spacing: 0.02em;
-  opacity: 0.45; font-variant-numeric: tabular-nums; cursor: default;
+  opacity: 0.55; font-variant-numeric: tabular-nums; cursor: default;
 }
-.sello-compilacion:hover { opacity: 0.75; }
-@media (max-width: 860px) {
-  .sello-compilacion { display: none !important; }
-}
+.sello-compilacion:hover { opacity: 0.85; }
