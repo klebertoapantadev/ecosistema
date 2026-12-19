@@ -575,13 +575,37 @@ export function detectarPreguntaRepetidaCliente(
   mensajeActual: string,
   mensajesPreviosCliente: string[],
   respuestasPreviasBot: string[]
-): { repetida: boolean; preguntaAnterior?: string; similitud: number } {
+): { repetida: boolean; preguntaAnterior?: string; similitud: number; causadaPorBot?: boolean } {
   if (!respuestasPreviasBot || respuestasPreviasBot.length === 0) {
     return { repetida: false, similitud: 0 };
   }
   const actualRaw = (mensajeActual || "").trim();
   if (!actualRaw || /^https?:\/\//i.test(actualRaw)) {
     return { repetida: false, similitud: 0 };
+  }
+
+  // Cambio 5: Si el bot repitió su propia pregunta inmediatamente antes del mensaje del cliente,
+  // la repetición fue causada por el bot — NO silenciar la IA ni culpar al cliente.
+  if (respuestasPreviasBot.length >= 2) {
+    const ultimoBotNorm = normalizarParaCompararRepeticion(
+      respuestasPreviasBot[respuestasPreviasBot.length - 1] || ""
+    );
+    if (ultimoBotNorm.plano.length >= 12) {
+      const botAnteriores = respuestasPreviasBot.slice(0, -1);
+      for (const prevBotRaw of botAnteriores) {
+        const prevBotNorm = normalizarParaCompararRepeticion(prevBotRaw || "");
+        if (prevBotNorm.plano.length < 12) continue;
+        if (prevBotNorm.plano === ultimoBotNorm.plano) {
+          return { repetida: false, similitud: 1, causadaPorBot: true };
+        }
+        if (ultimoBotNorm.tokens.size >= 3 && prevBotNorm.tokens.size >= 3) {
+          const simBot = similitudJaccardTokens(ultimoBotNorm.tokens, prevBotNorm.tokens);
+          if (simBot >= 0.72) {
+            return { repetida: false, similitud: Number(simBot.toFixed(2)), causadaPorBot: true };
+          }
+        }
+      }
+    }
   }
 
   const actual = normalizarParaCompararRepeticion(actualRaw);
@@ -2309,8 +2333,19 @@ export function construirReglasHorariosYBotonesParaAria(
     yaPagado?: boolean;
     esCatalogoInicial?: boolean;
     tipoVenta?: TipoVentaOmnicanal;
+    fechaEntrega?: string | null;
   }
 ): string {
+  const hoyIsoAria = obtenerHoyEcuadorYmd(ahora);
+  const fechaEntregaLimpia =
+    opciones?.fechaEntrega && /^\d{4}-\d{2}-\d{2}$/.test(opciones.fechaEntrega.trim())
+      ? opciones.fechaEntrega.trim()
+      : null;
+  const esFechaFutura = Boolean(fechaEntregaLimpia && fechaEntregaLimpia > hoyIsoAria);
+  const textoFechaFutura =
+    esFechaFutura && fechaEntregaLimpia
+      ? formatearFechaConDiaSemanaEspanol(fechaEntregaLimpia)
+      : null;
   const partes = new Intl.DateTimeFormat("en-US", {
     hour: "2-digit",
     minute: "2-digit",
@@ -2387,7 +2422,9 @@ export function construirReglasHorariosYBotonesParaAria(
 
   return (
     `[IDENTIDAD OBLIGATORIA: Siempre eres Carolina de Tinkay Floristería en Quito (NUNCA uses "Mía" ni otro nombre).]\n` +
-    `[HORARIO Y CORTES TINKAY (Hora Ecuador ${horaTexto}): Tienda 09:00-18:00. Cortes para HOY: Rango A (9:00am a 1:00pm) hasta las 12:00; Rango B (1:00pm a 5:00pm) hasta las 16:00; Rango C (5:00pm a 8:00pm) solo hasta las 17:30. Después de las 17:30 NO recibimos pedidos regulares para HOY (excepción: arreglos de condolencias disponibles para entrega inmediata hasta las 20:00). Requerimos mínimo 2 horas para elaboración y coordinación de entrega (arreglos de entrega inmediata: 1 a 2 horas). ${estadoHoy}]\n` +
+    (esFechaFutura && textoFechaFutura
+      ? `[FECHA DE RESERVA FUTURA CONFIRMADA (${fechaEntregaLimpia} — ${textoFechaFutura}): Los cortes de HOY (12:00 / 16:00 / 17:30) NO aplican a esta reserva. Para el ${textoFechaFutura} están SIEMPRE disponibles los 3 rangos: Rango A (9:00am a 1:00pm), Rango B (1:00pm a 5:00pm) y Rango C (5:00pm a 8:00pm). Si el cliente pide un horario más temprano estando en Rango B, ofrece Rango A (9:00am a 1:00pm) del ${textoFechaFutura}. PROHIBIDO mencionar cortes de hoy.]\n`
+      : `[HORARIO Y CORTES TINKAY (Hora Ecuador ${horaTexto}): Tienda 09:00-18:00. Cortes para HOY: Rango A (9:00am a 1:00pm) hasta las 12:00; Rango B (1:00pm a 5:00pm) hasta las 16:00; Rango C (5:00pm a 8:00pm) solo hasta las 17:30. Después de las 17:30 NO recibimos pedidos regulares para HOY (excepción: arreglos de condolencias disponibles para entrega inmediata hasta las 20:00). Requerimos mínimo 2 horas para elaboración y coordinación de entrega (arreglos de entrega inmediata: 1 a 2 horas). ${estadoHoy}]\n`) +
     `[MENSAJE SIMPLE DE HORARIOS Y BOTONES: Cuando debas pedir el rango horario, NO des explicaciones largas ni repitas la lista en texto. Responde EXACTAMENTE así de simple:\n${encabezadoHor}\nseguido únicamente de los botones vigentes (ej. ${botonesHoy}). Si el cliente pregunta si es posible entregar hoy antes de cierta hora o rango vigente (ej. "hasta el mediodía") y ese rango está abierto para hoy, confirma brevemente con naturalidad que sí llegamos hoy en ese rango (ej. "Sí, podemos entregarle hoy de 9:00am a 1:00pm 😊") sin mezclar una pregunta de Sí/No con los 3 rangos ni repetir después "¿Para cuándo desea su pedido?". Si el cliente insiste en un horario específico/fijo, NO confirmes hora fija; indícale brevemente que una asesora revisará si se puede coordinar. NUNCA repitas una pregunta ni envíes el menú de horarios dos veces en el mismo chat.]\n` +
     `[ENVÍO SIN KILÓMETROS: NUNCA menciones kilómetros ni distancias al cliente (dato interno). Si el cliente consulta sobre servicio a domicilio, indícale que sí contamos con servicio a domicilio y que el envío es gratuito en el Centro-Norte de Quito, y pídele la ubicación de entrega (dirección, sector o enlace de Google Maps) para confirmar cobertura o tarifa exacta. NO afirmes que su dirección específica es gratuita ni indiques un valor exacto hasta recibir la ubicación real. Solo cuando ya exista ubicación real confirmada responde: 'A la dirección indicada "<Parroquia/calles/sector>", el servicio de entrega es *gratuito*.' o 'A la dirección indicada "<Parroquia/calles/sector>", el costo de envío es de *$<valor>*.' (tarifa mínima adicional $1).]\n` +
     `[FLUJO DE CIERRE Y PAGO: 1) Para concretar la venta y pedir el pago SOLO necesitas 4 datos: producto elegido, fecha (cuándo), hora/rango y dirección de entrega. En cuanto tengas esos 4 datos, SOLICITA EL PAGO DE INMEDIATO (transferencia o tarjeta) sin pedir nada más antes de cobrar. PROHIBIDO pedir nombre de la persona fallecida, número de sala, quién recibe ni texto de tarjeta ANTES de confirmar el pago. 2) HASTA tener seleccionado el producto y coordinado el lugar, fecha y hora de entrega, NO ofrezcas ningún extra (ni cinta membretada, globos ni chocolates). 3) Si el cliente pregunta si puede incluir una tarjeta o un mensaje, responde EXACTAMENTE así: "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo: https://www.tinkay.net/tarjeta-ejemplo/dedicatoria" (o https://www.tinkay.net/tarjeta-ejemplo/condolencias si es condolencias), SIN pedir todavía datos de entrega ni texto de tarjeta. 4) Si el cliente envía espontáneamente datos de entrega o mensaje de tarjeta sin haberlos pedido, agradécelo brevemente (ya quedan guardados) y continúa hacia el pago. 5) Si el cliente pregunta si somos un chatbot, bot o IA, responde EXACTAMENTE: "${RESPUESTA_CONSULTA_BOT_O_IA}"]`
@@ -2993,12 +3030,28 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
   }
 
   if (!ubicacion) {
+    const fechaHumanUb =
+      /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? formatearFechaConDiaSemanaEspanol(fecha) : fecha;
+    const fechaCapUb = fechaHumanUb
+      ? fechaHumanUb.charAt(0).toUpperCase() + fechaHumanUb.slice(1)
+      : "";
+    const horarioLegibleUb = /09:00\s*-\s*13:00|9:00\s*am/i.test(horario)
+      ? "entre 9:00am y 1:00pm"
+      : /13:00\s*-\s*17:00|1:00\s*pm/i.test(horario)
+        ? "entre 1:00pm y 5:00pm"
+        : /17:00\s*-\s*20:00|5:00\s*pm/i.test(horario)
+          ? "entre 5:00pm y 8:00pm"
+          : horario;
+    const resumenFechaHora =
+      fechaCapUb && horarioLegibleUb
+        ? `¡Listo! ✅ ${fechaCapUb}, ${horarioLegibleUb}. `
+        : "";
     const msgUbicacion =
       tipoVenta === "CONDOLENCIAS"
-        ? "Entendido. 📍 Por favor compárteme la ubicación de entrega (enlace de Google Maps, dirección o sector) para confirmar el envío y coordinar oportunamente su pedido."
+        ? `${resumenFechaHora}¿A qué dirección lo enviamos? Puede escribirla o compartir su ubicación 📍`
         : tipoVenta === "EVENTOS"
-          ? "¡Perfecto! 📍 Por favor compártenos el lugar donde se realizará el evento (enlace de Google Maps o sector) para confirmar la logística y agendar."
-          : "¡Perfecto! 📍 Por favor compárteme la ubicación de entrega (enlace de Google Maps, dirección o sector) para confirmar el envío y agendar su pedido.";
+          ? `${resumenFechaHora}Por favor compártenos el lugar donde se realizará el evento (enlace de Google Maps o sector) para confirmar la logística y agendar. 📍`
+          : `${resumenFechaHora}¿A qué dirección lo enviamos? Puede escribirla o compartir su ubicación 📍`;
     return {
       paso: "PEDIR_UBICACION",
       mensaje: `${prefijo}${msgUbicacion}`,
@@ -6048,4 +6101,412 @@ export function esUserAgentBotPreview(userAgent?: string | null): boolean {
   return /(WhatsApp|facebookexternalhit|Facebot|Twitterbot|Slackbot|TelegramBot|Discordbot|LinkedInBot|Googlebot|bingbot|Applebot|curl|wget|python-requests|Go-http-client|headless|preview|crawler|spider|\bbot\b)/i.test(
     ua
   );
+}
+
+// =============================================================================
+// NORMALIZACIÓN DE FECHAS EN ESPAÑOL, FERIADOS Y GUARDAS DE CONFIRMACIÓN (ARIA)
+// =============================================================================
+
+const MESES_ES_INDICE: Record<string, number> = {
+  enero: 1,
+  ene: 1,
+  febrero: 2,
+  feb: 2,
+  marzo: 3,
+  mar: 3,
+  abril: 4,
+  abr: 4,
+  mayo: 5,
+  may: 5,
+  junio: 6,
+  jun: 6,
+  julio: 7,
+  jul: 7,
+  agosto: 8,
+  ago: 8,
+  septiembre: 9,
+  setiembre: 9,
+  sep: 9,
+  set: 9,
+  octubre: 10,
+  oct: 10,
+  noviembre: 11,
+  nov: 11,
+  diciembre: 12,
+  dic: 12,
+};
+
+const MESES_ES_NOMBRE = [
+  "enero",
+  "febrero",
+  "marzo",
+  "abril",
+  "mayo",
+  "junio",
+  "julio",
+  "agosto",
+  "septiembre",
+  "octubre",
+  "noviembre",
+  "diciembre",
+] as const;
+
+const DIAS_SEMANA_ES_NOMBRE = [
+  "domingo",
+  "lunes",
+  "martes",
+  "miércoles",
+  "jueves",
+  "viernes",
+  "sábado",
+] as const;
+
+const DIAS_SEMANA_ES_INDICE: Record<string, number> = {
+  domingo: 0,
+  lunes: 1,
+  martes: 2,
+  miercoles: 3,
+  jueves: 4,
+  viernes: 5,
+  sabado: 6,
+};
+
+function obtenerHoyEcuadorYmd(ahora: Date = new Date()): string {
+  const ecuador = new Date(ahora.getTime() - 5 * 60 * 60 * 1000);
+  const y = ecuador.getUTCFullYear();
+  const m = String(ecuador.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(ecuador.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function sumarDiasFechaCalendarioIso(fechaIso: string, dias: number): string {
+  const [y, m, d] = fechaIso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1, (d || 1) + dias));
+  return dt.toISOString().slice(0, 10);
+}
+
+/** Diferencia en días calendario: `fechaA - fechaB` (YYYY-MM-DD). */
+export function diasDiferenciaCalendario(fechaA: string, fechaB: string): number {
+  const [ya, ma, da] = fechaA.split("-").map(Number);
+  const [yb, mb, db] = fechaB.split("-").map(Number);
+  const utcA = Date.UTC(ya || 0, (ma || 1) - 1, da || 1);
+  const utcB = Date.UTC(yb || 0, (mb || 1) - 1, db || 1);
+  return Math.round((utcA - utcB) / 86_400_000);
+}
+
+function esFechaCalendarioValida(anio: number, mes: number, dia: number): boolean {
+  if (!Number.isInteger(anio) || !Number.isInteger(mes) || !Number.isInteger(dia)) return false;
+  if (anio < 2020 || anio > 2100 || mes < 1 || mes > 12 || dia < 1 || dia > 31) return false;
+  const dt = new Date(Date.UTC(anio, mes - 1, dia));
+  return dt.getUTCFullYear() === anio && dt.getUTCMonth() === mes - 1 && dt.getUTCDate() === dia;
+}
+
+function construirYmd(anio: number, mes: number, dia: number): string {
+  return `${String(anio).padStart(4, "0")}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+}
+
+export function obtenerDiaSemanaEspanol(fechaIso: string): string {
+  const [y, m, d] = fechaIso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1, d || 1));
+  return DIAS_SEMANA_ES_NOMBRE[dt.getUTCDay()] ?? "";
+}
+
+/** Formatea `2026-12-25` → `"viernes 25 de diciembre"`. */
+export function formatearFechaConDiaSemanaEspanol(fechaIso: string): string {
+  const limpio = (fechaIso || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(limpio)) return limpio;
+  const [, m, d] = limpio.split("-").map(Number);
+  const diaSem = obtenerDiaSemanaEspanol(limpio);
+  const mesNom = MESES_ES_NOMBRE[(m || 1) - 1] ?? "";
+  return `${diaSem} ${d} de ${mesNom}`;
+}
+
+export type ResultadoNormalizarFechaEspanol =
+  | {
+      ok: true;
+      fechaIso: string;
+      diaSemana: string;
+      textoHumano: string;
+    }
+  | {
+      ok: false;
+      campo: "fecha_entrega";
+      motivo: "fecha_no_reconocida";
+      valorRecibido: string;
+    };
+
+/**
+ * Convierte fechas en español (hora America/Guayaquil) a `YYYY-MM-DD`.
+ * - Fechas sin año → próxima ocurrencia (si ya pasó este año, año siguiente).
+ * - Soporta: ISO (`2026-12-25`), `"25 de diciembre"`, `"25 diciembre"`, `"25/12"`,
+ *   `"25-12"`, `"25/12/2026"`, `"hoy"`, `"mañana"`, `"pasado mañana"`, `"el viernes"`,
+ *   `"este sábado"`.
+ */
+export function normalizarFechaEntregaEspanol(
+  valor: string | null | undefined,
+  ahora: Date = new Date()
+): ResultadoNormalizarFechaEspanol {
+  const raw = String(valor ?? "").trim();
+  const errorRes: ResultadoNormalizarFechaEspanol = {
+    ok: false,
+    campo: "fecha_entrega",
+    motivo: "fecha_no_reconocida",
+    valorRecibido: raw,
+  };
+  if (!raw) return errorRes;
+
+  const hoyIso = obtenerHoyEcuadorYmd(ahora);
+  const [hoyAnio] = hoyIso.split("-").map(Number);
+  const norm = raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const devolver = (fechaIso: string): ResultadoNormalizarFechaEspanol => {
+    const diaSemana = obtenerDiaSemanaEspanol(fechaIso);
+    return {
+      ok: true,
+      fechaIso,
+      diaSemana,
+      textoHumano: formatearFechaConDiaSemanaEspanol(fechaIso),
+    };
+  };
+
+  // 1. ISO YYYY-MM-DD
+  const mIso = norm.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/);
+  if (mIso) {
+    const y = Number(mIso[1]);
+    const mo = Number(mIso[2]);
+    const d = Number(mIso[3]);
+    if (esFechaCalendarioValida(y, mo, d)) return devolver(construirYmd(y, mo, d));
+    return errorRes;
+  }
+
+  // 2. Relativas: hoy, pasado mañana, mañana
+  if (/\bpasado\s+manana\b/.test(norm)) {
+    return devolver(sumarDiasFechaCalendarioIso(hoyIso, 2));
+  }
+  if (/^(?:para\s+)?hoy(?:\s+mismo)?\b/.test(norm) || /\bpara\s+hoy\b/.test(norm)) {
+    return devolver(hoyIso);
+  }
+  if (/^(?:para\s+)?manana\b/.test(norm) || /\bpara\s+manana\b/.test(norm)) {
+    return devolver(sumarDiasFechaCalendarioIso(hoyIso, 1));
+  }
+
+  // 3. "25 de diciembre (de 2026)" | "25 diciembre"
+  const mTexto = norm.match(
+    /\b(\d{1,2})\s*(?:de\s+)?(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|feb|mar|abr|may|jun|jul|ago|sep|set|oct|nov|dic)(?:\s*(?:de|del)?\s*(\d{4}))?\b/
+  );
+  if (mTexto) {
+    const dia = Number(mTexto[1]);
+    const mes = MESES_ES_INDICE[mTexto[2]!] ?? 0;
+    const anioExplicito = mTexto[3] ? Number(mTexto[3]) : null;
+    if (anioExplicito) {
+      if (esFechaCalendarioValida(anioExplicito, mes, dia)) {
+        return devolver(construirYmd(anioExplicito, mes, dia));
+      }
+      return errorRes;
+    }
+    const anioBase = hoyAnio || 2026;
+    if (esFechaCalendarioValida(anioBase, mes, dia)) {
+      const cand = construirYmd(anioBase, mes, dia);
+      if (cand >= hoyIso) return devolver(cand);
+    }
+    if (esFechaCalendarioValida(anioBase + 1, mes, dia)) {
+      return devolver(construirYmd(anioBase + 1, mes, dia));
+    }
+    return errorRes;
+  }
+
+  // 4. Numéricas: "25/12/2026" | "25/12" | "25-12"
+  const mNum = norm.match(/(?:^|[\s(])(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?(?:$|[\s).,;])/);
+  if (mNum) {
+    const dia = Number(mNum[1]);
+    const mes = Number(mNum[2]);
+    let anioExplicito: number | null = null;
+    if (mNum[3]) {
+      const rawY = Number(mNum[3]);
+      anioExplicito = rawY < 100 ? 2000 + rawY : rawY;
+    }
+    if (anioExplicito) {
+      if (esFechaCalendarioValida(anioExplicito, mes, dia)) {
+        return devolver(construirYmd(anioExplicito, mes, dia));
+      }
+      return errorRes;
+    }
+    const anioBase = hoyAnio || 2026;
+    if (esFechaCalendarioValida(anioBase, mes, dia)) {
+      const cand = construirYmd(anioBase, mes, dia);
+      if (cand >= hoyIso) return devolver(cand);
+    }
+    if (esFechaCalendarioValida(anioBase + 1, mes, dia)) {
+      return devolver(construirYmd(anioBase + 1, mes, dia));
+    }
+    return errorRes;
+  }
+
+  // 5. Días de la semana: "el viernes", "este sábado", "próximo lunes"
+  const mDiaSem = norm.match(
+    /\b(?:el|este|esta|proximo|proxima|para\s+el|para\s+este)?\s*(domingo|lunes|martes|miercoles|jueves|viernes|sabado)\b/
+  );
+  if (mDiaSem?.[1]) {
+    const targetDay = DIAS_SEMANA_ES_INDICE[mDiaSem[1]];
+    if (targetDay !== undefined) {
+      const [y, m, d] = hoyIso.split("-").map(Number);
+      const dtHoy = new Date(Date.UTC(y || 2026, (m || 1) - 1, d || 1));
+      const diaHoy = dtHoy.getUTCDay();
+      let delta = (targetDay - diaHoy + 7) % 7;
+      if (delta === 0) delta = 7; // próxima ocurrencia
+      return devolver(sumarDiasFechaCalendarioIso(hoyIso, delta));
+    }
+  }
+
+  return errorRes;
+}
+
+/** Detecta si el mensaje del bot pidió una fecha exacta de reserva. */
+export function esPreguntaDeFechaExactaBot(textoBot: string | null | undefined): boolean {
+  const s = String(textoBot ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  return /para\s+que\s+fecha\s+exacta\s+desea|me\s+confirma\s+la\s+fecha/.test(s);
+}
+
+/**
+ * Busca en los últimos mensajes del cliente (por defecto últimos 6) una fecha válida en español.
+ */
+export function extraerFechaDeMensajesPreviosCliente(
+  mensajesCliente: string[],
+  ahora: Date = new Date(),
+  limite = 6
+): Extract<ResultadoNormalizarFechaEspanol, { ok: true }> | null {
+  const recientes = mensajesCliente.slice(-Math.max(1, limite));
+  for (let i = recientes.length - 1; i >= 0; i -= 1) {
+    const res = normalizarFechaEntregaEspanol(recientes[i], ahora);
+    if (res.ok) return res;
+  }
+  return null;
+}
+
+/**
+ * Guarda de salida (Cambio 2): detecta si ARIA afirma haber registrado/agendado/reservado
+ * una fecha cuando en realidad `fecha_entrega` NO fue guardada en este turno ni previamente.
+ */
+export function ariaConfirmaFechaSinGuardar(
+  respuestaAria: string | null | undefined,
+  fechaGuardada: string | null | undefined
+): boolean {
+  if (fechaGuardada && /^\d{4}-\d{2}-\d{2}$/.test(fechaGuardada.trim())) return false;
+  const s = String(respuestaAria ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (!s) return false;
+  const afirmaGuardado = /\b(?:he\s+)?(?:registrad[oa]|anotad[oa]|agendad[oa]|reservad[oa]|queda\s+(?:agendad[oa]|reservad[oa]|registrad[oa]))\b/.test(s);
+  const refiereFecha = /\b(?:fecha|reserva|entrega\s+el|para\s+el\s+\d{1,2}|\d{1,2}\s+de\s+(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre))\b/.test(s);
+  return afirmaGuardado && refiereFecha;
+}
+
+export const MENSAJE_ESPERA_ESCALAMIENTO_HUMANO =
+  "Gracias por su paciencia 🌸 Una de nuestras asesoras revisará su pedido y le escribirá en unos minutos.";
+
+export interface FeriadoAnticipacionRegla {
+  mesDia: string; // "12-25" | "01-01"
+  nombre: string;
+  emoji: string;
+  diasAnticipacionMin: number;
+  permiteEntregaHoy: boolean;
+}
+
+export const FERIADOS_ANTICIPACION_TINKAY_DEFECTO: FeriadoAnticipacionRegla[] = [
+  {
+    mesDia: "12-25",
+    nombre: "Navidad",
+    emoji: "🎄",
+    diasAnticipacionMin: 2,
+    permiteEntregaHoy: false,
+  },
+  {
+    mesDia: "01-01",
+    nombre: "Año Nuevo",
+    emoji: "🎆",
+    diasAnticipacionMin: 2,
+    permiteEntregaHoy: false,
+  },
+];
+
+export type ResultadoEvaluacionFeriadoEntrega =
+  | {
+      ok: true;
+      esFeriado: false;
+      fechaIso: string;
+      permiteEntregaHoy: true;
+    }
+  | {
+      ok: true;
+      esFeriado: true;
+      fechaIso: string;
+      nombreFeriado: string;
+      permiteEntregaHoy: boolean;
+      mensajeDentroPlazo: string;
+    }
+  | {
+      ok: false;
+      motivo: "feriado_sin_anticipacion";
+      fechaIso: string;
+      nombreFeriado: string;
+      diasAnticipacionMin: number;
+      fechaAlternativa: string;
+      mensajeCliente: string;
+    };
+
+/**
+ * Evalúa si una fecha de entrega YYYY-MM-DD cae en feriado con anticipación mínima (25/12, 01/01).
+ * - Pedidos hasta el 23/12 son válidos para el 25/12 (diff >= 2 días calendario).
+ * - Pedidos hasta el 30/12 son válidos para el 01/01 (diff >= 2 días calendario).
+ */
+export function evaluarFeriadoEntregaTinkay(
+  fechaIso: string,
+  hoyIso: string,
+  reglas: FeriadoAnticipacionRegla[] = FERIADOS_ANTICIPACION_TINKAY_DEFECTO
+): ResultadoEvaluacionFeriadoEntrega {
+  const limpio = (fechaIso || "").trim();
+  const mesDia = limpio.slice(5, 10);
+  const regla = reglas.find((r) => r.mesDia === mesDia);
+  if (!regla) {
+    return { ok: true, esFeriado: false, fechaIso: limpio, permiteEntregaHoy: true };
+  }
+
+  const diff = diasDiferenciaCalendario(limpio, hoyIso);
+  const [, mesNum, diaNum] = limpio.split("-").map(Number);
+  const mesNom = MESES_ES_NOMBRE[(mesNum || 1) - 1] ?? "";
+  const fechaCorta = `${diaNum} de ${mesNom}`;
+  const fechaConDia = formatearFechaConDiaSemanaEspanol(limpio);
+
+  if (diff < regla.diasAnticipacionMin) {
+    const fechaAlt = sumarDiasFechaCalendarioIso(limpio, 1);
+    const altConDia = formatearFechaConDiaSemanaEspanol(fechaAlt);
+    const diaAlt = Number(fechaAlt.slice(8, 10));
+    return {
+      ok: false,
+      motivo: "feriado_sin_anticipacion",
+      fechaIso: limpio,
+      nombreFeriado: regla.nombre,
+      diasAnticipacionMin: regla.diasAnticipacionMin,
+      fechaAlternativa: fechaAlt,
+      mensajeCliente: `¡Gracias por pensar en nosotros! 🌸 Para el ${fechaCorta} solo tomamos pedidos agendados con ${regla.diasAnticipacionMin} días de anticipación, así que ya no podemos programar entregas para ese día. Podemos entregárselo el **${altConDia}**. ¿Le parece bien?\n[BOTONES: Sí, el ${diaAlt} | Otra fecha]`,
+    };
+  }
+
+  return {
+    ok: true,
+    esFeriado: true,
+    fechaIso: limpio,
+    nombreFeriado: regla.nombre,
+    permiteEntregaHoy: regla.permiteEntregaHoy,
+    mensajeDentroPlazo: `Perfecto, entrega el **${fechaConDia}** ${regla.emoji} Por ser feriado, ese día solo hacemos entregas agendadas con anticipación. ¡Su pedido llegó a tiempo! ✅`,
+  };
 }

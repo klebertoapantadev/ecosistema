@@ -19,6 +19,13 @@ import {
   construirMemoriaVisualChat,
   construirNotaVisitaWebDesdeWhatsapp,
   construirReglasHorariosYBotonesParaAria,
+  ariaConfirmaFechaSinGuardar,
+  esPreguntaDeFechaExactaBot,
+  evaluarFeriadoEntregaTinkay,
+  extraerFechaDeMensajesPreviosCliente,
+  formatearFechaConDiaSemanaEspanol,
+  MENSAJE_ESPERA_ESCALAMIENTO_HUMANO,
+  normalizarFechaEntregaEspanol,
   construirRespuestaEnvioClienteSinKm,
   construirRespuestaIncluirTarjetaChat,
   construirRespuestaIntroduccionEventosChat,
@@ -126,7 +133,8 @@ async function ejecutarRpcSeguro<T = any>(
 ): Promise<T> {
   try {
     return await consulta;
-  } catch {
+  } catch (err) {
+    console.error("[ejecutarRpcSeguro] Error en llamada RPC:", err);
     return respaldo as T;
   }
 }
@@ -4964,20 +4972,53 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           let esBotonHoyFueraDeHorario = false;
           let esBotonDeseoReservar = false;
           let esBotonHorarioPaso = false;
+          let prefijoFechaFeriadoWa: string | null = null;
+          let fechaGuardadaEnEsteTurnoWa = false;
           const parcialPasoActual: Partial<DatosVentaConversacion> = {};
 
-          if (/^(?:hoy|para\s+hoy|hoy\s+mismo)$/i.test(txtLimpioPaso)) {
+          const ultimoBotAntesPaso = String(respBotPrevias[respBotPrevias.length - 1] || "");
+          const botPidioFechaExacta = esPreguntaDeFechaExactaBot(ultimoBotAntesPaso);
+
+          // Cambio 7: aceptar botón "Sí, el 26" (día alternativo de feriado)
+          const matchSiDiaAlt = txtLimpioPaso.match(/^s[ií],?\s+el\s+(\d{1,2})$/i);
+          if (matchSiDiaAlt?.[1]) {
+            const resAlt = normalizarFechaEntregaEspanol(
+              `${matchSiDiaAlt[1]} de ${hoyIsoPaso.slice(5, 7) === "12" ? "diciembre" : "enero"}`,
+              ahoraEcPaso
+            );
+            if (resAlt.ok) {
+              parcialPasoActual.fechaEntrega = resAlt.fechaIso;
+              esBotonFechaHoyOManana = true;
+              fechaGuardadaEnEsteTurnoWa = true;
+            }
+          } else if (/^(?:hoy|para\s+hoy|hoy\s+mismo)$/i.test(txtLimpioPaso)) {
+            const evalHoyFeriado = evaluarFeriadoEntregaTinkay(hoyIsoPaso, hoyIsoPaso);
+            if (!evalHoyFeriado.ok) {
+              const envFerHoy = await despacharRespuestaRapidaSistemaWa(evalHoyFeriado.mensajeCliente);
+              if (envFerHoy) {
+                return { ok: true, status: 200, accion: "FERIADO_HOY_NO_DISPONIBLE" };
+              }
+            }
             if (dispHoyPaso.disponibleHoy) {
               parcialPasoActual.fechaEntrega = hoyIsoPaso;
               esBotonFechaHoyOManana = true;
+              fechaGuardadaEnEsteTurnoWa = true;
             } else {
               // Pasado el corte horario del día (17:30 general / 20:00 condolencias):
               // NO guardar fecha de hoy ni ofrecer rangos vencidos — redirigir a Mañana / Otra fecha.
               esBotonHoyFueraDeHorario = true;
             }
           } else if (/^(?:ma[ñn]ana|para\s+ma[ñn]ana)$/i.test(txtLimpioPaso)) {
+            const evalMan = evaluarFeriadoEntregaTinkay(mananaIsoPaso, hoyIsoPaso);
+            if (!evalMan.ok) {
+              const envFerMan = await despacharRespuestaRapidaSistemaWa(evalMan.mensajeCliente);
+              if (envFerMan) {
+                return { ok: true, status: 200, accion: "FERIADO_SIN_ANTICIPACION" };
+              }
+            }
             parcialPasoActual.fechaEntrega = mananaIsoPaso;
             esBotonFechaHoyOManana = true;
+            fechaGuardadaEnEsteTurnoWa = true;
           } else if (/^(?:deseo\s+reservar|otra\s+fecha)$/i.test(txtLimpioPaso)) {
             esBotonDeseoReservar = true;
           } else if (
@@ -4999,6 +5040,53 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           ) {
             parcialPasoActual.franjaHora = "C) 17:00 - 20:00";
             esBotonHorarioPaso = true;
+          } else if (botPidioFechaExacta || !datosVentaActualesWa.fechaEntrega) {
+            // Cambio 1 (respaldo determinista en webhook) + Cambio 7 (feriados):
+            const resFechaTxt = normalizarFechaEntregaEspanol(txtLimpioPaso, ahoraEcPaso);
+            if (resFechaTxt.ok) {
+              const evalFeriado = evaluarFeriadoEntregaTinkay(resFechaTxt.fechaIso, hoyIsoPaso);
+              if (!evalFeriado.ok) {
+                const envFer = await despacharRespuestaRapidaSistemaWa(evalFeriado.mensajeCliente);
+                if (envFer) {
+                  return { ok: true, status: 200, accion: "FERIADO_SIN_ANTICIPACION" };
+                }
+              } else {
+                parcialPasoActual.fechaEntrega = resFechaTxt.fechaIso;
+                esBotonFechaHoyOManana = true;
+                fechaGuardadaEnEsteTurnoWa = true;
+                if (evalFeriado.esFeriado) {
+                  prefijoFechaFeriadoWa = evalFeriado.mensajeDentroPlazo;
+                }
+              }
+            } else if (botPidioFechaExacta && !/\?/.test(txtLimpioPaso)) {
+              const envAclFecha = await despacharRespuestaRapidaSistemaWa(
+                "¿Me confirma la fecha, por favor? (por ejemplo: 24 de diciembre)"
+              );
+              if (envAclFecha) {
+                return { ok: true, status: 200, accion: "ACLARAR_FECHA_RESERVA" };
+              }
+            }
+          }
+
+          // Cambio 4: si sigue faltando fechaEntrega y ya no viene en el turno actual, revisar los
+          // últimos 6 mensajes del cliente antes de volver a preguntar la fecha.
+          if (
+            !datosVentaActualesWa.fechaEntrega &&
+            !parcialPasoActual.fechaEntrega &&
+            msgsClientePrevios.length > 0
+          ) {
+            const fechaRecuperada = extraerFechaDeMensajesPreviosCliente(
+              msgsClientePrevios,
+              ahoraEcPaso,
+              6
+            );
+            if (fechaRecuperada) {
+              const evalRec = evaluarFeriadoEntregaTinkay(fechaRecuperada.fechaIso, hoyIsoPaso);
+              if (evalRec.ok) {
+                parcialPasoActual.fechaEntrega = fechaRecuperada.fechaIso;
+                fechaGuardadaEnEsteTurnoWa = true;
+              }
+            }
           }
 
           // Si el cliente eligió un rango horario luego de que el bot confirmara entrega "para hoy",
@@ -5245,7 +5333,13 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                     : `¡Con gusto! 🌸 Actualizamos su pedido a *${datosProductoCitadoWa.producto}*.`
                   : esUbicacionReconocidaFlujoWa && fraseEnvioReconocidoWa
                     ? fraseEnvioReconocidoWa
-                    : null;
+                    : prefijoFechaFeriadoWa
+                      ? prefijoFechaFeriadoWa
+                      : fechaGuardadaEnEsteTurnoWa && datosVentaActualesWa.fechaEntrega
+                        ? `Perfecto, entrega el **${formatearFechaConDiaSemanaEspanol(
+                            datosVentaActualesWa.fechaEntrega
+                          )}** ${esCondPrefijo ? "🤍" : "🌸"}`
+                        : null;
             const prefijoPaso = saludoRetornoWa.debeSaludarRetorno
               ? [saludoRetornoWa.saludoCorto, prefijoBase].filter(Boolean).join("\n\n")
               : prefijoBase;
@@ -5305,9 +5399,17 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                   })
                 );
               }
-              const enviadoPaso = await despacharRespuestaRapidaSistemaWa(siguientePaso.mensaje);
-              if (enviadoPaso) {
-                return { ok: true, status: 200, accion: `FLUJO_GUIADO_${siguientePaso.paso}` };
+              const ultimoBotParaMenu = String(respBotPrevias[respBotPrevias.length - 1] || "").trim();
+              const esMenuIdenticoAlUltimo =
+                siguientePaso.mensaje.includes("[BOTONES:") &&
+                ultimoBotParaMenu.length > 0 &&
+                ultimoBotParaMenu.replace(/\s+/g, " ").toLowerCase() ===
+                  siguientePaso.mensaje.replace(/\s+/g, " ").toLowerCase();
+              if (!esMenuIdenticoAlUltimo) {
+                const enviadoPaso = await despacharRespuestaRapidaSistemaWa(siguientePaso.mensaje);
+                if (enviadoPaso) {
+                  return { ok: true, status: 200, accion: `FLUJO_GUIADO_${siguientePaso.paso}` };
+                }
               }
             }
           }
@@ -5605,13 +5707,27 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             }
           }
 
-          // Control estricto anti-repetición: nunca responder 2 veces la misma pregunta del cliente
+          // Control estricto anti-repetición: nunca responder 2 veces la misma pregunta del cliente.
+          // Cambio 5: si la repetición fue causada por el bot, NO silenciar la IA ni culpar al cliente.
           const chequeoRepeticion = detectarPreguntaRepetidaCliente(
             textoCliente,
             msgsClientePrevios,
             respBotPrevias
           );
-          if (chequeoRepeticion.repetida) {
+          if (chequeoRepeticion.causadaPorBot) {
+            await ejecutarRpcSeguro(
+              esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+                p_token: entrada.token,
+                p_conversacion_id: rec.conversacionId,
+                p_autor: "Diagnóstico ARIA",
+                p_contenido: `🔁 Pregunta repetida por el bot (no se silenció la IA). Similitud: ${chequeoRepeticion.similitud}`,
+                p_detalle: {
+                  tipo_nota: "REPETICION_CAUSADA_POR_BOT",
+                  similitud: chequeoRepeticion.similitud,
+                },
+              })
+            );
+          } else if (chequeoRepeticion.repetida) {
             const motivoRep = `El cliente repitió una consulta ya respondida ("${textoCliente.slice(
               0,
               90
@@ -5630,18 +5746,32 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                 p_parcial: parcialRep,
               })
             );
+            // Cambio 6: escalar a ESCALADO_HUMANO y enviar mensaje de espera una sola vez
+            await ejecutarRpcSeguro(
+              esquemaComercio.rpc("com_fn_omnicanal_escalar_humano_webhook", {
+                p_token: entrada.token,
+                p_conversacion_id: rec.conversacionId,
+                p_motivo: motivoRep,
+              })
+            );
             await ejecutarRpcSeguro(
               esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
                 p_token: entrada.token,
                 p_conversacion_id: rec.conversacionId,
                 p_autor: "Alerta Atención Humana",
-                p_contenido: `🔁 ${motivoRep} (IA silenciada para no responder 2 veces la misma pregunta).`,
+                p_contenido: `🔁 ${motivoRep} (IA silenciada y escalada a humana).`,
                 p_detalle: {
                   tipo_nota: "ALERTA_PREGUNTA_REPETIDA",
                   similitud: chequeoRepeticion.similitud,
                 },
               })
             );
+            const yaEnvioEsperaRep = respBotPrevias
+              .slice(-2)
+              .some((m: string) => m.includes("Gracias por su paciencia"));
+            if (!yaEnvioEsperaRep) {
+              await despacharRespuestaRapidaSistemaWa(MENSAJE_ESPERA_ESCALAMIENTO_HUMANO);
+            }
             await emitirBroadcastServidorOmnicanal(
               supabase,
               negocio,
@@ -5656,7 +5786,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                 autorNombre: "Alerta Atención Humana",
                 remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
                 remitenteTelefono: tel || null,
-                estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+                estadoAtencion: "ESCALADO_HUMANO",
                 datosVentaParcial: parcialRep,
                 creadoEn: new Date().toISOString(),
               },
@@ -5832,6 +5962,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           permitirCatalogoOpcionesWa &&
           !tieneProductoAntesPromptWa,
         tipoVenta: tipoVentaActualWa,
+        fechaEntrega: datosVentaActualesWa.fechaEntrega || null,
       }
     );
 
@@ -6092,6 +6223,15 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         alertaAtencionHumanaMotivo: motivoSql,
         alertaAtencionHumanaRevisada: false,
       };
+      // Cambio 6: escalar a ESCALADO_HUMANO y enviar mensaje de espera una sola vez
+      await ejecutarRpcSeguro(
+        esquemaComercio.rpc("com_fn_omnicanal_escalar_humano_webhook", {
+          p_token: entrada.token,
+          p_conversacion_id: rec.conversacionId,
+          p_motivo: motivoSql,
+        })
+      );
+      await despacharRespuestaRapidaSistemaWa(MENSAJE_ESPERA_ESCALAMIENTO_HUMANO);
       await emitirBroadcastServidorOmnicanal(
         supabase,
         negocio,
@@ -6106,7 +6246,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           autorNombre: "Alerta Atención Humana",
           remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
           remitenteTelefono: tel || null,
-          estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+          estadoAtencion: "ESCALADO_HUMANO",
           datosVentaParcial: parcialDup,
           creadoEn: new Date().toISOString(),
         },
@@ -6132,6 +6272,23 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
 
     if (resAria?.ok && !resAria?.silenciado && resAria?.respuestaAria) {
       const respTextoAria = String(resAria.respuestaAria);
+      // Cambio 2: guarda de salida — ARIA no puede afirmar que registró/reservó una fecha si no está guardada.
+      if (ariaConfirmaFechaSinGuardar(respTextoAria, datosVentaActualesWa.fechaEntrega)) {
+        await ejecutarRpcSeguro(
+          esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+            p_token: entrada.token,
+            p_conversacion_id: rec.conversacionId,
+            p_autor: "Guarda de Fecha ARIA",
+            p_contenido:
+              "⚠️ Se bloqueó una confirmación de fecha de ARIA porque datos_venta.fechaEntrega no estaba guardada.",
+            p_detalle: { tipo_nota: "GUARDA_FECHA_NO_GUARDADA" },
+          })
+        );
+        await despacharRespuestaRapidaSistemaWa(
+          "¿Me confirma la fecha exacta de entrega, por favor? (por ejemplo: 24 de diciembre)"
+        );
+        return { ok: true, status: 200, accion: "GUARDA_FECHA_NO_GUARDADA" };
+      }
       let datosBroadcastConPago = datosParcialesBroadcastWa;
       if (
         rec.conversacionId &&

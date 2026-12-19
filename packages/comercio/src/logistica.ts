@@ -2522,6 +2522,26 @@ export function obtenerFechaHoraEcuador(ahora: Date = new Date()): { fecha: stri
 }
 
 /**
+ * Versión estricta para ARIA / MCP / flujo guiado (Cambio 3):
+ * NO asume la fecha actual si `fechaIso` llega vacía, nula o inválida.
+ * Devuelve `{ ok: false, motivo: "fecha_requerida" }`.
+ */
+export function consultarHorariosEntregaValidado(
+  config: ConfiguracionLogisticaNegocio,
+  fechaIso?: string | null,
+  ahoraEcuador?: { fecha: string; hora: string }
+):
+  | { ok: false; motivo: "fecha_requerida" }
+  | ({ ok: true } & ResultadoHorariosRepartoFecha) {
+  const limpio = typeof fechaIso === "string" ? fechaIso.trim() : "";
+  if (!limpio || !/^\d{4}-\d{2}-\d{2}$/.test(limpio)) {
+    return { ok: false, motivo: "fecha_requerida" };
+  }
+  const resultado = resolverHorariosRepartoParaFecha(config, limpio, ahoraEcuador);
+  return { ok: true, ...resultado };
+}
+
+/**
  * Resuelve de forma determinista las franjas de entrega aplicables para una fecha YYYY-MM-DD,
  * priorizando fechas especiales exactas > recurrentes anuales MM-DD > horario por defecto.
  * Si la fecha consultada es HOY (Ecuador), filtra automáticamente las franjas cuyo cierre ya pasó.
