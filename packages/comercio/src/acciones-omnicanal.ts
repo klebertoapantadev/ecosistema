@@ -10975,6 +10975,7 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
     }
   | { ok: false; error: string }
 > {
+  const inicioReanMs = Date.now();
   try {
     const neg = normalizarNegocioComercio(entrada.negocio);
     const { crearClienteServidor } = await import("@eco/supabase/servidor");
@@ -11312,6 +11313,8 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
       }
     }
 
+    const preparacionReanMs = Date.now() - inicioReanMs;
+    const inicioRpcReanMs = Date.now();
     let { data: rpcRean, error: errRean } = await esquemaComercio.rpc(
       "com_fn_omnicanal_reanudar_ia_con_resumen",
       {
@@ -11363,6 +11366,18 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
       }
       return { ok: true, respondioPendiente: false, envioMensajeDirecto: false, respuestaAria: null };
     }
+
+    console.info(
+      JSON.stringify({
+        evento: "reanudar_ia_tiempos",
+        modo: modoEfectivo,
+        invocaAria: debeInvocarAriaAhora,
+        preparacionMs: preparacionReanMs,
+        rpcReanudarMs: Date.now() - inicioRpcReanMs,
+        totalMs: Date.now() - inicioReanMs,
+        ok: Boolean(!errRean && rpcRean?.ok),
+      })
+    );
 
     if (errRean || !rpcRean?.ok) {
       return {

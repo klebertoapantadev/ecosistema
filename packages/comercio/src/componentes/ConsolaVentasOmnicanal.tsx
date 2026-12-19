@@ -1504,6 +1504,16 @@ export function ConsolaVentasOmnicanal({
     mensajeRetomar: string;
     tipoVenta: TipoVentaOmnicanal;
   } | null>(null);
+  // Reanudaciones de IA que corren en segundo plano (el modal se cierra al confirmar).
+  const [reanudacionesEnCurso, setReanudacionesEnCurso] = useState<
+    Record<string, { inicioMs: number; modo: ModoAccionReanudacionIa }>
+  >({});
+  const [relojReanudacionMs, setRelojReanudacionMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    if (Object.keys(reanudacionesEnCurso).length === 0) return;
+    const intervalo = setInterval(() => setRelojReanudacionMs(Date.now()), 1000);
+    return () => clearInterval(intervalo);
+  }, [reanudacionesEnCurso]);
   const [modalResumenAgente, setModalResumenAgente] = useState<{
     conversacionId: string;
     remitenteNombre: string;
@@ -3928,11 +3938,24 @@ export function ConsolaVentasOmnicanal({
       return;
     }
     confirmandoReanudarRef.current = true;
-    setModalReanudarIa((prev) => (prev ? { ...prev, confirmando: true, error: null } : prev));
+    // Capturar datos del chat antes de cerrar el modal: el asesor puede cambiar de chat
+    // mientras ARIA trabaja en segundo plano.
+    const claveHiloRean = conversacionActiva.claveHilo;
+    const asesoraIdRean = conversacionActiva.asesoraAsignadaId ?? tablero.usuarioActualId;
+    const asesoraNombreRean = conversacionActiva.asesoraNombre ?? tablero.usuarioActualNombre;
+    const canalRean = conversacionActiva.canal;
+    const datosVentaRean = conversacionActiva.datosVenta ?? null;
+    const ultimoBotMsg = [...mensajesActivos]
+      .reverse()
+      .find((m) => m.origen === "BOT_ARIA" || m.origen === "ASESORA_HUMANA");
+    // Cerrar la pantalla de inmediato y mostrar el progreso dentro del chat.
+    setModalReanudarIa(null);
+    setRelojReanudacionMs(Date.now());
+    setReanudacionesEnCurso((prev) => ({
+      ...prev,
+      [convId]: { inicioMs: Date.now(), modo: modoSeleccionado },
+    }));
     try {
-      const ultimoBotMsg = [...mensajesActivos]
-        .reverse()
-        .find((m) => m.origen === "BOT_ARIA" || m.origen === "ASESORA_HUMANA");
       const res = await confirmarReanudacionIaOmnicanalAction({
         negocio: negNorm,
         conversacionId: convId,
@@ -3943,16 +3966,13 @@ export function ConsolaVentasOmnicanal({
         mensajeRetomar: modoSeleccionado === "MENSAJE_RETOMAR" ? fraseRetomar : null,
         ultimoMensajeCliente: resumenActual.ultimoMensajeCliente,
         ultimoMensajeBotEn: ultimoBotMsg?.creadoEn ?? null,
-        canal: conversacionActiva.canal,
-        datosVenta: conversacionActiva.datosVenta ?? null,
+        canal: canalRean,
+        datosVenta: datosVentaRean,
       });
       if (!res.ok) {
-        setModalReanudarIa((prev) =>
-          prev ? { ...prev, confirmando: false, error: res.error } : prev
-        );
+        setErrorMsg(`No se pudo reactivar la IA: ${res.error}`);
         return;
       }
-      setModalReanudarIa(null);
       setTablero((prev) => ({
         ...prev,
         conversaciones: prev.conversaciones.map((c) =>
@@ -3961,11 +3981,11 @@ export function ConsolaVentasOmnicanal({
       }));
       emitirBroadcastAsesor({
         eventoId: `est-ia-${Date.now()}`,
-        claveHilo: conversacionActiva.claveHilo,
+        claveHilo: claveHiloRean,
         conversacionId: convId,
         estadoAtencion: "BOT_ACTIVO",
-        asesoraAsignadaId: conversacionActiva.asesoraAsignadaId ?? tablero.usuarioActualId,
-        asesoraNombre: conversacionActiva.asesoraNombre ?? tablero.usuarioActualNombre,
+        asesoraAsignadaId: asesoraIdRean,
+        asesoraNombre: asesoraNombreRean,
       });
       setMensajeInfo(
         res.envioMensajeDirecto
@@ -3978,8 +3998,14 @@ export function ConsolaVentasOmnicanal({
       );
       void recargarTablero(true);
       void cargarMensajesConversacion(convId, true);
+    } catch (e) {
+      setErrorMsg(`No se pudo reactivar la IA: ${String((e as Error)?.message ?? e)}`);
     } finally {
       confirmandoReanudarRef.current = false;
+      setReanudacionesEnCurso((prev) => {
+        const { [convId]: _fin, ...resto } = prev;
+        return resto;
+      });
     }
   };
 
@@ -11790,6 +11816,53 @@ export function ConsolaVentasOmnicanal({
                             </span>
                           </button>
                         </div>
+
+                        {/* Progreso de la reanudación de IA en segundo plano */}
+                        {conversacionActiva && reanudacionesEnCurso[conversacionActiva.id] && (() => {
+                          const enCurso = reanudacionesEnCurso[conversacionActiva.id];
+                          const seg = Math.max(
+                            0,
+                            Math.floor((relojReanudacionMs - enCurso.inicioMs) / 1000)
+                          );
+                          const paso =
+                            enCurso.modo === "SILENCIOSO"
+                              ? "Reactivando IA…"
+                              : enCurso.modo === "MENSAJE_RETOMAR"
+                                ? "Enviando la frase y reactivando IA…"
+                                : seg < 4
+                                  ? "Leyendo el historial y preparando el contexto…"
+                                  : seg < 15
+                                    ? "Carolina está redactando la respuesta…"
+                                    : "Carolina sigue trabajando (catálogo, horarios o envío)…";
+                          return (
+                            <div
+                              role="status"
+                              aria-live="polite"
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "8px",
+                                padding: "8px 10px",
+                                borderRadius: "9px",
+                                background: "#F2F6F3",
+                                border: "1px solid #CEDDD3",
+                                color: "#2B4A36",
+                                fontSize: "0.76rem",
+                                fontWeight: 600,
+                              }}
+                            >
+                              <style>{`@keyframes giroReanudarIa{to{transform:rotate(360deg)}}`}</style>
+                              <Loader2
+                                size={15}
+                                style={{ flexShrink: 0, animation: "giroReanudarIa 0.9s linear infinite" }}
+                              />
+                              <span style={{ flex: 1 }}>{paso}</span>
+                              <span style={{ fontVariantNumeric: "tabular-nums", opacity: 0.75 }}>
+                                {seg} s
+                              </span>
+                            </div>
+                          );
+                        })()}
 
                         {/* Alertas y avisos reubicados DEBAJO del input de mensajes */}
                         {alertaAtencionHumanaActiva && (
