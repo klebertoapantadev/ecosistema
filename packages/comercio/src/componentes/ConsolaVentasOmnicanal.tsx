@@ -14578,477 +14578,542 @@ export function ConsolaVentasOmnicanal({
               background: "var(--cf-ffffff, #FFFFFF)",
               border: "1px solid var(--cb-e6e2da, #E6E2DA)",
               boxShadow: "0 20px 44px rgba(0,0,0,0.22)",
-              padding: "18px 20px",
               display: "flex",
               flexDirection: "column",
-              gap: "14px",
               maxHeight: "88vh",
-              overflowY: "auto",
+              overflow: "hidden",
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "9px" }}>
-                <span
-                  style={{
-                    width: "34px",
-                    height: "34px",
-                    borderRadius: "10px",
-                    background: "#E8F3EE",
-                    color: "#2E6F56",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Bot size={18} />
-                </span>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: "0.95rem", color: "var(--ct-221e1b, #221E1B)" }}>
-                    Reanudar IA · Resumen del Chat
-                  </div>
-                  <div style={{ fontSize: "0.75rem", color: "var(--ct-716c66, #716C66)" }}>
-                    {modalReanudarIa.remitenteNombre}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={modalReanudarIa.confirmando}
-                onClick={() => setModalReanudarIa(null)}
-                title="Cerrar ventana"
-                aria-label="Cerrar"
-                style={{
-                  border: "none",
-                  background: "transparent",
-                  color: "var(--ct-716c66, #716C66)",
-                  cursor: "pointer",
-                  padding: "4px",
-                }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {modalReanudarIa.cargando ? (
-              <div
-                style={{
-                  padding: "24px 12px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "10px",
-                  color: "var(--ct-57524c, #57524C)",
-                  fontSize: "0.84rem",
-                }}
-              >
-                <Loader2 size={18} />
-                <span>Re-leyendo historial completo del chat…</span>
-              </div>
-            ) : modalReanudarIa.error ? (
-              <div
-                style={{
-                  padding: "10px 12px",
-                  borderRadius: "10px",
-                  background: "#FEF2F2",
-                  border: "1px solid #FECACA",
-                  color: "#991B1B",
-                  fontSize: "0.81rem",
-                }}
-              >
-                {modalReanudarIa.error}
-              </div>
-            ) : modalReanudarIa.resumen ? (
-              <>
-                <div
-                  style={{
-                    padding: "11px 13px",
-                    borderRadius: "10px",
-                    background: "var(--cf-f7f5f0, #F7F5F0)",
-                    border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-                    fontSize: "0.82rem",
-                    lineHeight: 1.5,
-                    color: "var(--ct-221e1b, #221E1B)",
-                    whiteSpace: "pre-line",
-                  }}
-                >
-                  {modalReanudarIa.resumen.resumenEjecutivo}
-                </div>
-
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
-                  {modalReanudarIa.resumen.productoDetectado && (
-                    <span
-                      style={{
-                        padding: "4px 9px",
-                        borderRadius: "999px",
-                        background: "#E8F3EE",
-                        color: "#1F513F",
-                        fontSize: "0.73rem",
-                        fontWeight: 600,
-                      }}
-                    >
-                      🌸 {modalReanudarIa.resumen.productoDetectado}
-                    </span>
-                  )}
-                  {modalReanudarIa.resumen.totalEstimadoUsd > 0 && (
-                    <span
-                      style={{
-                        padding: "4px 9px",
-                        borderRadius: "999px",
-                        background: "#EEF2FF",
-                        color: "#3730A3",
-                        fontSize: "0.73rem",
-                        fontWeight: 700,
-                      }}
-                    >
-                      💵 ${modalReanudarIa.resumen.totalEstimadoUsd.toFixed(2)}
-                    </span>
-                  )}
-                  {modalReanudarIa.resumen.fechaEntrega && (
-                    <span
-                      style={{
-                        padding: "4px 9px",
-                        borderRadius: "999px",
-                        background: "#F5F3EE",
-                        color: "#3A3530",
-                        fontSize: "0.73rem",
-                      }}
-                    >
-                      📅 {modalReanudarIa.resumen.fechaEntrega}
-                    </span>
-                  )}
-                  {modalReanudarIa.resumen.franjaHora && (
-                    <span
-                      style={{
-                        padding: "4px 9px",
-                        borderRadius: "999px",
-                        background: "#F5F3EE",
-                        color: "#3A3530",
-                        fontSize: "0.73rem",
-                      }}
-                    >
-                      ⏰ {modalReanudarIa.resumen.franjaHora}
-                    </span>
-                  )}
-                  {modalReanudarIa.resumen.ubicacion && (
-                    <span
-                      style={{
-                        padding: "4px 9px",
-                        borderRadius: "999px",
-                        background: "#F5F3EE",
-                        color: "#3A3530",
-                        fontSize: "0.73rem",
-                      }}
-                    >
-                      📍 {modalReanudarIa.resumen.ubicacion}
-                    </span>
-                  )}
-                </div>
-
-                {modalReanudarIa.resumen.faltantesCierre.length > 0 && (
-                  <div style={{ fontSize: "0.76rem", color: "#92400E" }}>
-                    <strong>Pendiente para cierre:</strong>{" "}
-                    {modalReanudarIa.resumen.faltantesCierre.join(", ")}.
-                  </div>
-                )}
-
-                {modalReanudarIa.resumen.hayMensajePendienteCliente && (
-                  <div
+            {/* Cabecera + botones de acción fijos en la parte superior */}
+            <div
+              style={{
+                padding: "16px 18px 12px",
+                borderBottom: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                background: "var(--cf-ffffff, #FFFFFF)",
+                display: "flex",
+                flexDirection: "column",
+                gap: "12px",
+                flexShrink: 0,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "9px", minWidth: 0 }}>
+                  <span
                     style={{
-                      padding: "9px 11px",
+                      width: "34px",
+                      height: "34px",
                       borderRadius: "10px",
-                      background: "#FFFBEB",
-                      border: "1px solid #FDE68A",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "4px",
+                      background: "#E8F3EE",
+                      color: "#2E6F56",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
                     }}
                   >
-                    <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#92400E" }}>
-                      ⏳ Mensaje del cliente sin responder:
+                    <Bot size={18} />
+                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: "0.95rem", color: "var(--ct-221e1b, #221E1B)" }}>
+                      Reanudar IA · Resumen del Chat
                     </div>
-                    <div
-                      style={{
-                        fontSize: "0.79rem",
-                        color: "#451A03",
-                        fontStyle: "italic",
-                      }}
-                    >
-                      “{modalReanudarIa.resumen.ultimoMensajeCliente}”
+                    <div style={{ fontSize: "0.75rem", color: "var(--ct-716c66, #716C66)" }}>
+                      {modalReanudarIa.remitenteNombre}
                     </div>
                   </div>
-                )}
-
-                <div
+                </div>
+                <button
+                  type="button"
+                  disabled={modalReanudarIa.confirmando}
+                  onClick={() => setModalReanudarIa(null)}
+                  title="Cerrar ventana"
+                  aria-label="Cerrar"
                   style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "7px",
-                    padding: "10px 12px",
-                    borderRadius: "10px",
-                    background: "var(--cf-faf8f4, #FAF8F4)",
-                    border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                    border: "none",
+                    background: "transparent",
+                    color: "var(--ct-716c66, #716C66)",
+                    cursor: "pointer",
+                    padding: "4px",
+                    flexShrink: 0,
                   }}
                 >
-                  <div style={{ fontSize: "0.76rem", fontWeight: 700, color: "var(--ct-221e1b, #221E1B)" }}>
-                    ¿Cómo deseas retomar esta conversación?
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "8px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <div style={{ fontSize: "0.72rem", color: "var(--ct-716c66, #716C66)", flex: "1 1 160px" }}>
+                  {modalReanudarIa.resumen
+                    ? `Se leyeron ${modalReanudarIa.resumen.totalMensajesLeidos} mensajes. ARIA usará este resumen para continuar sin repetir pasos.`
+                    : "Revisa y confirma cómo retomar la atención con ARIA."}
+                </div>
+                <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", marginLeft: "auto" }}>
+                  <button
+                    type="button"
+                    disabled={modalReanudarIa.confirmando}
+                    onClick={() => setModalReanudarIa(null)}
+                    title="Cancelar y mantener atención humana"
+                    aria-label="Cancelar"
+                    style={{
+                      minHeight: "36px",
+                      padding: "7px 13px",
+                      borderRadius: "10px",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      background: "var(--cf-ffffff, #FFFFFF)",
+                      color: "var(--ct-57524c, #57524C)",
+                      fontSize: "0.81rem",
+                      fontWeight: 700,
+                      cursor: modalReanudarIa.confirmando ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={modalReanudarIa.cargando || modalReanudarIa.confirmando || !modalReanudarIa.resumen}
+                    onClick={() => void handleConfirmarReanudarIa()}
+                    title="Confirmar resumen y reactivar IA ARIA"
+                    aria-label={
+                      modalReanudarIa.modoAccion === "MENSAJE_RETOMAR"
+                        ? "Enviar y Activar"
+                        : modalReanudarIa.modoAccion === "RESPONDER_IA"
+                          ? "Activar y Responder"
+                          : "Activar IA"
+                    }
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "6px",
+                      minHeight: "36px",
+                      padding: "7px 15px",
+                      borderRadius: "10px",
+                      border: "none",
+                      background: "#2E6F56",
+                      color: "#FFFFFF",
+                      fontSize: "0.81rem",
+                      fontWeight: 700,
+                      cursor:
+                        modalReanudarIa.cargando || modalReanudarIa.confirmando
+                          ? "wait"
+                          : "pointer",
+                      opacity: modalReanudarIa.cargando || !modalReanudarIa.resumen ? 0.55 : 1,
+                    }}
+                  >
+                    {modalReanudarIa.confirmando ? <Loader2 size={15} /> : <Play size={14} />}
+                    <span>
+                      {modalReanudarIa.confirmando
+                        ? "Activando…"
+                        : modalReanudarIa.modoAccion === "MENSAJE_RETOMAR"
+                          ? "Enviar y Activar"
+                          : modalReanudarIa.modoAccion === "RESPONDER_IA"
+                            ? "Activar y Responder"
+                            : "Activar IA"}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Cuerpo desplazable: opciones de reactivación arriba y resumen en la parte inferior */}
+            <div
+              style={{
+                padding: "14px 18px 18px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "12px",
+                overflowY: "auto",
+                flex: 1,
+                minHeight: 0,
+              }}
+            >
+              {modalReanudarIa.cargando ? (
+                <div
+                  style={{
+                    padding: "24px 12px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "10px",
+                    color: "var(--ct-57524c, #57524C)",
+                    fontSize: "0.84rem",
+                  }}
+                >
+                  <Loader2 size={18} />
+                  <span>Re-leyendo historial completo del chat…</span>
+                </div>
+              ) : modalReanudarIa.error ? (
+                <div
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: "10px",
+                    background: "#FEF2F2",
+                    border: "1px solid #FECACA",
+                    color: "#991B1B",
+                    fontSize: "0.81rem",
+                  }}
+                >
+                  {modalReanudarIa.error}
+                </div>
+              ) : modalReanudarIa.resumen ? (
+                <>
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "7px",
+                      padding: "10px 12px",
+                      borderRadius: "10px",
+                      background: "var(--cf-faf8f4, #FAF8F4)",
+                      border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                    }}
+                  >
+                    <div style={{ fontSize: "0.76rem", fontWeight: 700, color: "var(--ct-221e1b, #221E1B)" }}>
+                      ¿Cómo deseas retomar esta conversación?
+                    </div>
+
+                    <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                      <label
+                        style={{
+                          display: "flex",
+                          alignItems: "flex-start",
+                          gap: "8px",
+                          padding: "7px 9px",
+                          borderRadius: "9px",
+                          border:
+                            modalReanudarIa.modoAccion === "SILENCIOSO"
+                              ? "1.5px solid #2E6F56"
+                              : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                          background:
+                            modalReanudarIa.modoAccion === "SILENCIOSO" ? "#F0FDF4" : "#FFFFFF",
+                          cursor: "pointer",
+                          fontSize: "0.78rem",
+                        }}
+                      >
+                        <input
+                          type="radio"
+                          name="modo-reanudar-ia"
+                          checked={modalReanudarIa.modoAccion === "SILENCIOSO"}
+                          onChange={() =>
+                            setModalReanudarIa((prev) =>
+                              prev ? { ...prev, modoAccion: "SILENCIOSO", error: null } : prev
+                            )
+                          }
+                          style={{ marginTop: "2px" }}
+                        />
+                        <div>
+                          <div style={{ fontWeight: 700, color: "#1F1C19" }}>
+                            Solo activar IA (en espera)
+                          </div>
+                          <div style={{ fontSize: "0.72rem", color: "#57524C" }}>
+                            No envía mensaje ahora; ARIA responderá apenas el cliente escriba.
+                          </div>
+                        </div>
+                      </label>
+
+                      <label
+                        style={{
+                          display: "flex",
+                          alignItems: "flex-start",
+                          gap: "8px",
+                          padding: "7px 9px",
+                          borderRadius: "9px",
+                          border:
+                            modalReanudarIa.modoAccion === "RESPONDER_IA"
+                              ? "1.5px solid #2E6F56"
+                              : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                          background:
+                            modalReanudarIa.modoAccion === "RESPONDER_IA" ? "#F0FDF4" : "#FFFFFF",
+                          cursor: "pointer",
+                          fontSize: "0.78rem",
+                        }}
+                      >
+                        <input
+                          type="radio"
+                          name="modo-reanudar-ia"
+                          checked={modalReanudarIa.modoAccion === "RESPONDER_IA"}
+                          onChange={() =>
+                            setModalReanudarIa((prev) =>
+                              prev ? { ...prev, modoAccion: "RESPONDER_IA", error: null } : prev
+                            )
+                          }
+                          style={{ marginTop: "2px" }}
+                        />
+                        <div>
+                          <div style={{ fontWeight: 700, color: "#1F1C19" }}>
+                            Que ARIA retome y responda ahora
+                          </div>
+                          <div style={{ fontSize: "0.72rem", color: "#57524C" }}>
+                            {modalReanudarIa.resumen.hayMensajePendienteCliente
+                              ? "Responde de inmediato el último mensaje pendiente del cliente."
+                              : "ARIA escribe de inmediato para resolver lo que quedó pendiente de nuestro lado."}
+                          </div>
+                        </div>
+                      </label>
+
+                      <label
+                        style={{
+                          display: "flex",
+                          alignItems: "flex-start",
+                          gap: "8px",
+                          padding: "7px 9px",
+                          borderRadius: "9px",
+                          border:
+                            modalReanudarIa.modoAccion === "MENSAJE_RETOMAR"
+                              ? "1.5px solid #2E6F56"
+                              : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                          background:
+                            modalReanudarIa.modoAccion === "MENSAJE_RETOMAR" ? "#F0FDF4" : "#FFFFFF",
+                          cursor: "pointer",
+                          fontSize: "0.78rem",
+                        }}
+                      >
+                        <input
+                          type="radio"
+                          name="modo-reanudar-ia"
+                          checked={modalReanudarIa.modoAccion === "MENSAJE_RETOMAR"}
+                          onChange={() =>
+                            setModalReanudarIa((prev) =>
+                              prev ? { ...prev, modoAccion: "MENSAJE_RETOMAR", error: null } : prev
+                            )
+                          }
+                          style={{ marginTop: "2px" }}
+                        />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, color: "#1F1C19" }}>
+                            Enviar frase para reiniciar conversación
+                          </div>
+                          <div style={{ fontSize: "0.72rem", color: "#57524C" }}>
+                            Envía una pregunta cordial de seguimiento y deja a ARIA activa.
+                          </div>
+                        </div>
+                      </label>
+                    </div>
+
+                    {modalReanudarIa.modoAccion === "MENSAJE_RETOMAR" && (
+                      <div
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "7px",
+                          marginTop: "2px",
+                          paddingTop: "6px",
+                          borderTop: "1px dashed var(--cb-d5cfc4, #D5CFC4)",
+                        }}
+                      >
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: "5px" }}>
+                          {obtenerFrasesRetomarConversacionIa(modalReanudarIa.tipoVenta).map((f) => {
+                            const activa = modalReanudarIa.mensajeRetomar.trim() === f.mensaje;
+                            return (
+                              <button
+                                key={f.id}
+                                type="button"
+                                onClick={() =>
+                                  setModalReanudarIa((prev) =>
+                                    prev ? { ...prev, mensajeRetomar: f.mensaje, error: null } : prev
+                                  )
+                                }
+                                style={{
+                                  padding: "4px 9px",
+                                  borderRadius: "999px",
+                                  border: activa
+                                    ? "1.5px solid #2E6F56"
+                                    : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                  background: activa ? "#E8F3EE" : "#FFFFFF",
+                                  color: activa ? "#1F513F" : "#3A3530",
+                                  fontSize: "0.72rem",
+                                  fontWeight: 700,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                {f.etiqueta}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <textarea
+                          rows={2}
+                          value={modalReanudarIa.mensajeRetomar}
+                          onChange={(e) =>
+                            setModalReanudarIa((prev) =>
+                              prev ? { ...prev, mensajeRetomar: e.target.value, error: null } : prev
+                            )
+                          }
+                          placeholder="Escribe la frase para retomar la conversación..."
+                          style={{
+                            width: "100%",
+                            padding: "8px 10px",
+                            borderRadius: "8px",
+                            border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                            background: "#FFFFFF",
+                            fontSize: "0.8rem",
+                            lineHeight: 1.4,
+                            color: "#1F1C19",
+                            boxSizing: "border-box",
+                            resize: "vertical",
+                          }}
+                        />
+                      </div>
+                    )}
                   </div>
 
-                  <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                    <label
-                      style={{
-                        display: "flex",
-                        alignItems: "flex-start",
-                        gap: "8px",
-                        padding: "7px 9px",
-                        borderRadius: "9px",
-                        border:
-                          modalReanudarIa.modoAccion === "SILENCIOSO"
-                            ? "1.5px solid #2E6F56"
-                            : "1px solid var(--cb-e6e2da, #E6E2DA)",
-                        background:
-                          modalReanudarIa.modoAccion === "SILENCIOSO" ? "#F0FDF4" : "#FFFFFF",
-                        cursor: "pointer",
-                        fontSize: "0.78rem",
-                      }}
-                    >
-                      <input
-                        type="radio"
-                        name="modo-reanudar-ia"
-                        checked={modalReanudarIa.modoAccion === "SILENCIOSO"}
-                        onChange={() =>
-                          setModalReanudarIa((prev) =>
-                            prev ? { ...prev, modoAccion: "SILENCIOSO", error: null } : prev
-                          )
-                        }
-                        style={{ marginTop: "2px" }}
-                      />
-                      <div>
-                        <div style={{ fontWeight: 700, color: "#1F1C19" }}>
-                          Solo activar IA (en espera)
-                        </div>
-                        <div style={{ fontSize: "0.72rem", color: "#57524C" }}>
-                          No envía mensaje ahora; ARIA responderá apenas el cliente escriba.
-                        </div>
-                      </div>
-                    </label>
-
-                    <label
-                      style={{
-                        display: "flex",
-                        alignItems: "flex-start",
-                        gap: "8px",
-                        padding: "7px 9px",
-                        borderRadius: "9px",
-                        border:
-                          modalReanudarIa.modoAccion === "RESPONDER_IA"
-                            ? "1.5px solid #2E6F56"
-                            : "1px solid var(--cb-e6e2da, #E6E2DA)",
-                        background:
-                          modalReanudarIa.modoAccion === "RESPONDER_IA" ? "#F0FDF4" : "#FFFFFF",
-                        cursor: "pointer",
-                        fontSize: "0.78rem",
-                      }}
-                    >
-                      <input
-                        type="radio"
-                        name="modo-reanudar-ia"
-                        checked={modalReanudarIa.modoAccion === "RESPONDER_IA"}
-                        onChange={() =>
-                          setModalReanudarIa((prev) =>
-                            prev ? { ...prev, modoAccion: "RESPONDER_IA", error: null } : prev
-                          )
-                        }
-                        style={{ marginTop: "2px" }}
-                      />
-                      <div>
-                        <div style={{ fontWeight: 700, color: "#1F1C19" }}>
-                          Que ARIA retome y responda ahora
-                        </div>
-                        <div style={{ fontSize: "0.72rem", color: "#57524C" }}>
-                          {modalReanudarIa.resumen.hayMensajePendienteCliente
-                            ? "Responde de inmediato el último mensaje pendiente del cliente."
-                            : "ARIA escribe de inmediato para resolver lo que quedó pendiente de nuestro lado."}
-                        </div>
-                      </div>
-                    </label>
-
-                    <label
-                      style={{
-                        display: "flex",
-                        alignItems: "flex-start",
-                        gap: "8px",
-                        padding: "7px 9px",
-                        borderRadius: "9px",
-                        border:
-                          modalReanudarIa.modoAccion === "MENSAJE_RETOMAR"
-                            ? "1.5px solid #2E6F56"
-                            : "1px solid var(--cb-e6e2da, #E6E2DA)",
-                        background:
-                          modalReanudarIa.modoAccion === "MENSAJE_RETOMAR" ? "#F0FDF4" : "#FFFFFF",
-                        cursor: "pointer",
-                        fontSize: "0.78rem",
-                      }}
-                    >
-                      <input
-                        type="radio"
-                        name="modo-reanudar-ia"
-                        checked={modalReanudarIa.modoAccion === "MENSAJE_RETOMAR"}
-                        onChange={() =>
-                          setModalReanudarIa((prev) =>
-                            prev ? { ...prev, modoAccion: "MENSAJE_RETOMAR", error: null } : prev
-                          )
-                        }
-                        style={{ marginTop: "2px" }}
-                      />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontWeight: 700, color: "#1F1C19" }}>
-                          Enviar frase para reiniciar conversación
-                        </div>
-                        <div style={{ fontSize: "0.72rem", color: "#57524C" }}>
-                          Envía una pregunta cordial de seguimiento y deja a ARIA activa.
-                        </div>
-                      </div>
-                    </label>
-                  </div>
-
-                  {modalReanudarIa.modoAccion === "MENSAJE_RETOMAR" && (
+                  {modalReanudarIa.resumen.hayMensajePendienteCliente && (
                     <div
                       style={{
+                        padding: "9px 11px",
+                        borderRadius: "10px",
+                        background: "#FFFBEB",
+                        border: "1px solid #FDE68A",
                         display: "flex",
                         flexDirection: "column",
-                        gap: "7px",
-                        marginTop: "2px",
-                        paddingTop: "6px",
-                        borderTop: "1px dashed var(--cb-d5cfc4, #D5CFC4)",
+                        gap: "4px",
                       }}
                     >
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: "5px" }}>
-                        {obtenerFrasesRetomarConversacionIa(modalReanudarIa.tipoVenta).map((f) => {
-                          const activa = modalReanudarIa.mensajeRetomar.trim() === f.mensaje;
-                          return (
-                            <button
-                              key={f.id}
-                              type="button"
-                              onClick={() =>
-                                setModalReanudarIa((prev) =>
-                                  prev ? { ...prev, mensajeRetomar: f.mensaje, error: null } : prev
-                                )
-                              }
-                              style={{
-                                padding: "4px 9px",
-                                borderRadius: "999px",
-                                border: activa
-                                  ? "1.5px solid #2E6F56"
-                                  : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                                background: activa ? "#E8F3EE" : "#FFFFFF",
-                                color: activa ? "#1F513F" : "#3A3530",
-                                fontSize: "0.72rem",
-                                fontWeight: 700,
-                                cursor: "pointer",
-                              }}
-                            >
-                              {f.etiqueta}
-                            </button>
-                          );
-                        })}
+                      <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#92400E" }}>
+                        ⏳ Mensaje del cliente sin responder:
                       </div>
-                      <textarea
-                        rows={2}
-                        value={modalReanudarIa.mensajeRetomar}
-                        onChange={(e) =>
-                          setModalReanudarIa((prev) =>
-                            prev ? { ...prev, mensajeRetomar: e.target.value, error: null } : prev
-                          )
-                        }
-                        placeholder="Escribe la frase para retomar la conversación..."
+                      <div
                         style={{
-                          width: "100%",
-                          padding: "8px 10px",
-                          borderRadius: "8px",
-                          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                          background: "#FFFFFF",
-                          fontSize: "0.8rem",
-                          lineHeight: 1.4,
-                          color: "#1F1C19",
-                          boxSizing: "border-box",
-                          resize: "vertical",
+                          fontSize: "0.79rem",
+                          color: "#451A03",
+                          fontStyle: "italic",
                         }}
-                      />
+                      >
+                        “{modalReanudarIa.resumen.ultimoMensajeCliente}”
+                      </div>
                     </div>
                   )}
-                </div>
 
-                <div style={{ fontSize: "0.73rem", color: "var(--ct-716c66, #716C66)" }}>
-                  Se leyeron {modalReanudarIa.resumen.totalMensajesLeidos} mensajes del historial. Al
-                  confirmar, ARIA recibirá este resumen para continuar sin repetir pasos.
-                </div>
-              </>
-            ) : null}
+                  {/* Resumen del chat en la parte inferior */}
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "8px",
+                      padding: "11px 13px",
+                      borderRadius: "10px",
+                      background: "var(--cf-f7f5f0, #F7F5F0)",
+                      border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: "0.72rem",
+                        fontWeight: 700,
+                        textTransform: "uppercase",
+                        letterSpacing: "0.04em",
+                        color: "var(--ct-716c66, #716C66)",
+                      }}
+                    >
+                      Resumen del chat
+                    </div>
+                    <div
+                      style={{
+                        fontSize: "0.82rem",
+                        lineHeight: 1.5,
+                        color: "var(--ct-221e1b, #221E1B)",
+                        whiteSpace: "pre-line",
+                      }}
+                    >
+                      {modalReanudarIa.resumen.resumenEjecutivo}
+                    </div>
 
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "2px" }}>
-              <button
-                type="button"
-                disabled={modalReanudarIa.confirmando}
-                onClick={() => setModalReanudarIa(null)}
-                title="Cancelar y mantener atención humana"
-                aria-label="Cancelar"
-                style={{
-                  minHeight: "38px",
-                  padding: "8px 14px",
-                  borderRadius: "10px",
-                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                  background: "var(--cf-ffffff, #FFFFFF)",
-                  color: "var(--ct-57524c, #57524C)",
-                  fontSize: "0.82rem",
-                  fontWeight: 700,
-                  cursor: modalReanudarIa.confirmando ? "not-allowed" : "pointer",
-                }}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={modalReanudarIa.cargando || modalReanudarIa.confirmando || !modalReanudarIa.resumen}
-                onClick={() => void handleConfirmarReanudarIa()}
-                title="Confirmar resumen y reactivar IA ARIA"
-                aria-label={
-                  modalReanudarIa.modoAccion === "MENSAJE_RETOMAR"
-                    ? "Enviar y Activar"
-                    : modalReanudarIa.modoAccion === "RESPONDER_IA"
-                      ? "Activar y Responder"
-                      : "Activar IA"
-                }
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "6px",
-                  minHeight: "38px",
-                  padding: "8px 16px",
-                  borderRadius: "10px",
-                  border: "none",
-                  background: "#2E6F56",
-                  color: "#FFFFFF",
-                  fontSize: "0.82rem",
-                  fontWeight: 700,
-                  cursor:
-                    modalReanudarIa.cargando || modalReanudarIa.confirmando
-                      ? "wait"
-                      : "pointer",
-                  opacity: modalReanudarIa.cargando || !modalReanudarIa.resumen ? 0.55 : 1,
-                }}
-              >
-                {modalReanudarIa.confirmando ? <Loader2 size={15} /> : <Play size={14} />}
-                <span>
-                  {modalReanudarIa.confirmando
-                    ? "Activando…"
-                    : modalReanudarIa.modoAccion === "MENSAJE_RETOMAR"
-                      ? "Enviar y Activar"
-                      : modalReanudarIa.modoAccion === "RESPONDER_IA"
-                        ? "Activar y Responder"
-                        : "Activar IA"}
-                </span>
-              </button>
+                    {(modalReanudarIa.resumen.productoDetectado ||
+                      modalReanudarIa.resumen.totalEstimadoUsd > 0 ||
+                      modalReanudarIa.resumen.fechaEntrega ||
+                      modalReanudarIa.resumen.franjaHora ||
+                      modalReanudarIa.resumen.ubicacion) && (
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                        {modalReanudarIa.resumen.productoDetectado && (
+                          <span
+                            style={{
+                              padding: "4px 9px",
+                              borderRadius: "999px",
+                              background: "#E8F3EE",
+                              color: "#1F513F",
+                              fontSize: "0.73rem",
+                              fontWeight: 600,
+                            }}
+                          >
+                            🌸 {modalReanudarIa.resumen.productoDetectado}
+                          </span>
+                        )}
+                        {modalReanudarIa.resumen.totalEstimadoUsd > 0 && (
+                          <span
+                            style={{
+                              padding: "4px 9px",
+                              borderRadius: "999px",
+                              background: "#EEF2FF",
+                              color: "#3730A3",
+                              fontSize: "0.73rem",
+                              fontWeight: 700,
+                            }}
+                          >
+                            💵 ${modalReanudarIa.resumen.totalEstimadoUsd.toFixed(2)}
+                          </span>
+                        )}
+                        {modalReanudarIa.resumen.fechaEntrega && (
+                          <span
+                            style={{
+                              padding: "4px 9px",
+                              borderRadius: "999px",
+                              background: "#FFFFFF",
+                              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                              color: "#3A3530",
+                              fontSize: "0.73rem",
+                            }}
+                          >
+                            📅 {modalReanudarIa.resumen.fechaEntrega}
+                          </span>
+                        )}
+                        {modalReanudarIa.resumen.franjaHora && (
+                          <span
+                            style={{
+                              padding: "4px 9px",
+                              borderRadius: "999px",
+                              background: "#FFFFFF",
+                              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                              color: "#3A3530",
+                              fontSize: "0.73rem",
+                            }}
+                          >
+                            ⏰ {modalReanudarIa.resumen.franjaHora}
+                          </span>
+                        )}
+                        {modalReanudarIa.resumen.ubicacion && (
+                          <span
+                            style={{
+                              padding: "4px 9px",
+                              borderRadius: "999px",
+                              background: "#FFFFFF",
+                              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                              color: "#3A3530",
+                              fontSize: "0.73rem",
+                            }}
+                          >
+                            📍 {modalReanudarIa.resumen.ubicacion}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {modalReanudarIa.resumen.faltantesCierre.length > 0 && (
+                      <div style={{ fontSize: "0.76rem", color: "#92400E" }}>
+                        <strong>Pendiente para cierre:</strong>{" "}
+                        {modalReanudarIa.resumen.faltantesCierre.join(", ")}.
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : null}
             </div>
           </div>
         </div>
