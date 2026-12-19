@@ -166,6 +166,8 @@ export interface DatosVentaConversacion {
   dedicatoriaTarjeta?: string; // Mensaje para la tarjeta de dedicatoria o de pesar (condolencias)
   firmaTarjeta?: string; // Firma al pie de la tarjeta (antes `✍🏼FirmaTarjeta`)
   urlTarjetaVirtual?: string | null; // Link personalizado (/tarjeta-editar/<token>) o ejemplo virtual
+  pedidoAnteriorCodigo?: string | null; // Pedido pagado que sigue pendiente cuando el chat pasó a un pedido nuevo
+  ultimoPedidoEntregadoCodigo?: string | null; // Último pedido entregado de este chat (ciclo cerrado)
 }
 
 export type CodigoMotivoCierreOmnicanal =
@@ -571,6 +573,18 @@ function similitudJaccardTokens(a: Set<string>, b: Set<string>): number {
  * Si el cliente repite explícitamente una consulta que ya fue respondida en este chat activo,
  * devuelve `repetida: true` para silenciar la respuesta duplicada de IA y alertar a un humano.
  */
+/**
+ * Mensajes del cliente que solo traen multimedia (foto, audio, documento, sticker, ubicación),
+ * sin texto propio que pueda ser una pregunta.
+ */
+export function esMensajeMultimediaSinTextoCliente(texto: string | null | undefined): boolean {
+  const t = String(texto ?? "").trim();
+  if (!t) return false;
+  const sinMarkdownImagen = t.replace(/!\[[^\]]*\]\([^)]*\)/g, "").trim();
+  if (t !== sinMarkdownImagen && !sinMarkdownImagen) return true;
+  return /^(?:📷|🖼️|🎤|🎙️|📄|🏷️|📍)\s*(?:foto|imagen|nota de voz|audio|documento|sticker|ubicaci[oó]n)/i.test(t);
+}
+
 export function detectarPreguntaRepetidaCliente(
   mensajeActual: string,
   mensajesPreviosCliente: string[],
@@ -581,6 +595,11 @@ export function detectarPreguntaRepetidaCliente(
   }
   const actualRaw = (mensajeActual || "").trim();
   if (!actualRaw || /^https?:\/\//i.test(actualRaw)) {
+    return { repetida: false, similitud: 0 };
+  }
+  // Imágenes, audios, documentos, stickers o ubicaciones no son "preguntas": dos fotos distintas
+  // comparten la misma URL base (api.ycloud.com/...) y antes se marcaban como repetidas.
+  if (esMensajeMultimediaSinTextoCliente(actualRaw)) {
     return { repetida: false, similitud: 0 };
   }
 
@@ -3110,7 +3129,7 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
     const partesPrecio: string[] = [`arreglo ${fmtUsd(precioProdNum)}`];
     if (precioExtrasNum > 0) partesPrecio.push(`extras ${fmtUsd(precioExtrasNum)}`);
     if (costoEnvNum > 0) partesPrecio.push(`envío ${fmtUsd(costoEnvNum)}`);
-    const lugarCorto = String(d.direccionReferencia || d.sector || "").split(",")[0].trim();
+    const lugarCorto = (String(d.direccionReferencia || d.sector || "").split(",")[0] ?? "").trim();
     const fechaTxt = /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? formatearFechaConDiaSemanaEspanol(fecha) : "";
     const franjaTxt = franjaHoraEnTextoNatural(horario);
     const cuandoTxt = [fechaTxt, franjaTxt].filter(Boolean).join(" ");
@@ -6652,4 +6671,109 @@ export function resolverPuntuacionConCita(
   const citado = String(textoCitado ?? "").trim();
   if (!citado) return null;
   return citado;
+}
+
+// =====================================================================================
+// Pedidos del cliente en el chat (ciclos de pedido y seguimiento)
+// =====================================================================================
+
+export interface PedidoClienteChat {
+  codigo: string;
+  producto?: string | null;
+  fechaEntrega?: string | null;
+  franjaHora?: string | null;
+  ubicacion?: string | null;
+  sala?: string | null;
+  destinatario?: string | null;
+  estadoTaller?: string | null;
+  enRuta?: boolean;
+  estadoCliente?: string | null;
+  estadoPago?: string | null;
+  totalUsd?: number | null;
+  entregadoEn?: string | null;
+  tokenSeguimiento?: string | null;
+  deEsteChat?: boolean;
+  pendiente?: boolean;
+}
+
+/** URL pública de seguimiento de un pedido. */
+export function construirUrlSeguimientoPedido(
+  dominioWeb: string,
+  tokenSeguimiento: string | null | undefined
+): string | null {
+  const token = String(tokenSeguimiento ?? "").trim();
+  if (!/^[0-9a-f]{24,64}$/i.test(token)) return null;
+  return `${String(dominioWeb || "https://www.tinkay.net").replace(/\/+$/, "")}/seguimiento/${token}`;
+}
+
+/**
+ * Fecha en que el taller elabora el pedido: el mismo día de la entrega, o el día anterior
+ * cuando la entrega es en el Rango A (9:00 am a 1:00 pm).
+ */
+export function calcularFechaElaboracionPedido(
+  fechaEntrega: string | null | undefined,
+  franjaHora: string | null | undefined
+): string | null {
+  const f = String(fechaEntrega ?? "").trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return null;
+  const esRangoA = String(franjaHora ?? "").trim().toUpperCase().startsWith("A");
+  return esRangoA ? sumarDiasFechaCalendarioIso(f, -1) : f;
+}
+
+/**
+ * Detecta cuando un cliente con un pedido ya pagado quiere hacer OTRO pedido
+ * (ej. "quiero otro arreglo", "quisiera hacer otro pedido", "también necesito un ramo").
+ */
+export function detectarIntencionNuevoPedidoCliente(texto: string | null | undefined): boolean {
+  const s = String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (!s.trim()) return false;
+  return (
+    /\b(?:otro|otra|nuevo|nueva|adicional|segundo|segunda)\s+(?:pedido|arreglo|ramo|bouquet|corona|detalle|orden|abanico|pedestal|box|caja)\b/.test(
+      s
+    ) ||
+    /\b(?:tambien|ademas)\s+(?:quiero|quisiera|necesito|deseo)\s+(?:un|una|otro|otra)\b/.test(s) ||
+    /\b(?:quiero|quisiera|deseo|necesito)\s+(?:hacer|realizar|pedir)\s+otro\b/.test(s)
+  );
+}
+
+/**
+ * Bloque de contexto para ARIA con los pedidos del cliente (datos reales del sistema).
+ */
+export function construirBloquePedidosClienteParaAria(
+  pedidos: PedidoClienteChat[] | null | undefined,
+  opciones: { dominioWeb: string; codigoPedidoActual?: string | null }
+): string {
+  const lista = (pedidos ?? []).filter((p) => p && p.codigo);
+  if (lista.length === 0) return "";
+  const lineas = lista.map((p) => {
+    const fechaTxt = p.fechaEntrega
+      ? formatearFechaConDiaSemanaEspanol(String(p.fechaEntrega).slice(0, 10))
+      : "";
+    const franjaTxt = franjaHoraEnTextoNatural(p.franjaHora);
+    const elab = calcularFechaElaboracionPedido(p.fechaEntrega, p.franjaHora);
+    const url = construirUrlSeguimientoPedido(opciones.dominioWeb, p.tokenSeguimiento);
+    const partes = [
+      p.codigo,
+      p.producto || "",
+      [fechaTxt, franjaTxt].filter(Boolean).join(", "),
+      p.ubicacion || "",
+      `Estado: ${p.estadoCliente || "Agendado"}`,
+      p.pendiente && elab ? `Se elabora el ${formatearFechaConDiaSemanaEspanol(elab)}` : "",
+      url ? `Seguimiento: ${url}` : "",
+      opciones.codigoPedidoActual && opciones.codigoPedidoActual === p.codigo
+        ? "(pedido en curso en este chat)"
+        : "",
+    ].filter(Boolean);
+    return `- ${partes.join(" · ")}`;
+  });
+  return (
+    `\n[PEDIDOS DEL CLIENTE (datos reales del sistema):\n${lineas.join("\n")}\n` +
+    `Reglas: Si el cliente pregunta por su pedido, responde con su número, la fecha, la franja, el lugar y el estado, y comparte su enlace de seguimiento. ` +
+    `Los arreglos se elaboran el mismo día de la entrega; si la entrega es entre 9:00 am y 1:00 pm, se elaboran el día anterior. "Agendado" significa que todavía no empieza la elaboración. ` +
+    `Si el cliente quiere otro arreglo, trátalo como un pedido NUEVO e independiente: no cambies ni mezcles los datos de los pedidos anteriores. ` +
+    `Si pide cambiar algo de un pedido ya pagado (fecha, dirección o arreglo), no lo confirmes: responde [ESCALAR_HUMANO].]`
+  );
 }

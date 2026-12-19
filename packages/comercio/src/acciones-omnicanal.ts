@@ -30,6 +30,9 @@ import {
   normalizarFechaEntregaEspanol,
   pareceDireccionOUbicacionCliente,
   adaptarTextoWhatsappSegunTipoVenta,
+  construirBloquePedidosClienteParaAria,
+  detectarIntencionNuevoPedidoCliente,
+  type PedidoClienteChat,
   resolverPuntuacionConCita,
   construirRespuestaEnvioClienteSinKm,
   construirRespuestaIncluirTarjetaChat,
@@ -4529,6 +4532,46 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             ...datosVentaActualesWa,
           };
 
+          // Ciclos de pedido: si el pedido actual ya está pagado y el cliente elige otro arreglo
+          // o pide explícitamente otro pedido, el chat pasa a un pedido NUEVO. El anterior queda
+          // vinculado al cliente (com_orden_taller.ota_conversacion_id) hasta su entrega.
+          const pedidoActualPagadoWa =
+            datosDesdeDb.estadoCobro === "PAGADO" ||
+            datosDesdeDb.estadoCobro === "CREDITO_PENDIENTE";
+          if (
+            pedidoActualPagadoWa &&
+            (Boolean(productoSeleccionadoBotonWa) || detectarIntencionNuevoPedidoCliente(textoCliente))
+          ) {
+            try {
+              const { data: resNuevoPedido } = await esquemaComercio.rpc(
+                "com_fn_omnicanal_iniciar_nuevo_pedido_chat",
+                {
+                  p_negocio: negocio,
+                  p_conversacion_id: rec.conversacionId,
+                  p_token: entrada.token,
+                  p_motivo: productoSeleccionadoBotonWa
+                    ? `El cliente eligió ${productoSeleccionadoBotonWa.producto}`
+                    : textoCliente.slice(0, 140),
+                }
+              );
+              if (resNuevoPedido?.ok) {
+                const baseNueva =
+                  resNuevoPedido.datosVenta && typeof resNuevoPedido.datosVenta === "object"
+                    ? (resNuevoPedido.datosVenta as DatosVentaConversacion)
+                    : {};
+                datosPersistidosWa = { ...baseNueva };
+                // Sin datos inferidos del historial: pertenecen al pedido anterior.
+                datosVentaActualesWa = {
+                  ...baseNueva,
+                  ...(datosProductoCitadoWa ?? {}),
+                  ...(datosUbicacionParcialWa ?? {}),
+                };
+              }
+            } catch {
+              // Si la migración aún no está aplicada, continuar con el flujo actual.
+            }
+          }
+
           const listaResp = listaHist.filter(
             (r: any) => r?.msg_origen === "BOT_ARIA" || r?.msg_origen === "ASESORA_HUMANA"
           );
@@ -6219,9 +6262,31 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     })}`;
 
     const bloqueFiltroRelevanciaWa = construirBloqueFiltroRelevanciaFloralParaAria(negocio);
+    let bloquePedidosClienteWa = "";
+    try {
+      const { data: resPedidosCli } = await esquemaComercio.rpc(
+        "com_fn_omnicanal_pedidos_cliente_chat",
+        {
+          p_negocio: negocio,
+          p_conversacion_id: rec.conversacionId,
+          p_token: entrada.token,
+        }
+      );
+      if (resPedidosCli?.ok && Array.isArray(resPedidosCli.pedidos)) {
+        bloquePedidosClienteWa = construirBloquePedidosClienteParaAria(
+          resPedidosCli.pedidos as PedidoClienteChat[],
+          {
+            dominioWeb: dominioWebPublico,
+            codigoPedidoActual: datosVentaActualesWa.codigoPedido || null,
+          }
+        );
+      }
+    } catch {
+      // Sin bloque de pedidos si la migración aún no está aplicada.
+    }
     const promptCompleto =
       `${encabezadoUsuario}${bloqueFiltroRelevanciaWa}${bloqueSaludoInicial}${bloqueTipoVentaWa}${bloqueReanudacionIaWa}${bloqueCitaActualWa}${bloqueDatosConfirmadosWa}${bloqueDatosFaltantesWa}${bloqueMemoriaVisualWa}${bloqueHorarioEspecificoWa}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
-      `${reglasHorarioBotonesWa}\n` +
+      `${bloquePedidosClienteWa}${reglasHorarioBotonesWa}\n` +
       bloqueProductosCatalogoWa +
       bloqueCotizacionGps;
 
@@ -11315,11 +11380,31 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
             )}"`
           : `retomes la conversación de forma cordial y breve (preguntando en qué le podemos servir o avanzando con el dato que falte para su pedido)`;
 
+        let bloquePedidosRean = "";
+        try {
+          const { data: resPedidosRean } = await esquemaComercio.rpc(
+            "com_fn_omnicanal_pedidos_cliente_chat",
+            { p_negocio: neg, p_conversacion_id: entrada.conversacionId, p_token: null }
+          );
+          if (resPedidosRean?.ok && Array.isArray(resPedidosRean.pedidos)) {
+            bloquePedidosRean = construirBloquePedidosClienteParaAria(
+              resPedidosRean.pedidos as PedidoClienteChat[],
+              {
+                dominioWeb: dominioRean,
+                codigoPedidoActual: entrada.datosVenta?.codigoPedido || null,
+              }
+            );
+          }
+        } catch {
+          // Sin bloque de pedidos si la migración aún no está aplicada.
+        }
+
         promptRean =
           `${entrada.contextoParaAria}\n\n` +
           `[INSTRUCCIÓN DE REANUDACIÓN: Un vendedor acaba de confirmar que retomes este chat y ${detalleObjetivoRean}. ${reglaCatalogoYFotosRean} Si incluyes [BOTONES: ...], NO agregues texto ni preguntas debajo de la línea de botones.]` +
           bloqueTipoVentaRean +
           bloqueInmediataRean +
+          bloquePedidosRean +
           `\n\n${reglasWa}`;
         }
       }
@@ -12023,3 +12108,190 @@ export async function obtenerChatCompartidoPublicoAction(
 
 
 
+
+
+// =====================================================================================
+// Pedidos del cliente desde el panel de chats y seguimiento público
+// =====================================================================================
+
+/** Pedidos del cliente de un chat (vinculados al chat o con el mismo teléfono). */
+export async function obtenerPedidosClienteChatAction(entrada: {
+  negocio: string;
+  conversacionId: string;
+}): Promise<
+  | { ok: true; pedidos: PedidoClienteChat[]; codigoPedidoActual: string | null }
+  | { ok: false; error: string }
+> {
+  try {
+    if (!/^[0-9a-f-]{36}$/i.test(String(entrada.conversacionId || ""))) {
+      return { ok: true, pedidos: [], codigoPedidoActual: null };
+    }
+    const neg = normalizarNegocioComercio(entrada.negocio);
+    const { crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const esquemaComercio = supabase.schema("comun_comercio") as any;
+    const { data, error } = await esquemaComercio.rpc("com_fn_omnicanal_pedidos_cliente_chat", {
+      p_negocio: neg,
+      p_conversacion_id: entrada.conversacionId,
+      p_token: null,
+    });
+    if (error || !data?.ok) {
+      return { ok: false, error: error?.message || data?.error || "No se pudieron cargar los pedidos." };
+    }
+    return {
+      ok: true,
+      pedidos: Array.isArray(data.pedidos) ? (data.pedidos as PedidoClienteChat[]) : [],
+      codigoPedidoActual: data.codigoPedidoActual ? String(data.codigoPedidoActual) : null,
+    };
+  } catch (e) {
+    return { ok: false, error: String((e as Error)?.message ?? e) };
+  }
+}
+
+/**
+ * Inicia un pedido nuevo en el chat: vacía los campos de venta y deja el pedido anterior
+ * vinculado al cliente hasta su entrega.
+ */
+export async function iniciarNuevoPedidoChatAction(entrada: {
+  negocio: string;
+  conversacionId: string;
+  motivo?: string | null;
+}): Promise<
+  | { ok: true; datosVenta: DatosVentaConversacion; pedidoAnteriorCodigo: string | null }
+  | { ok: false; error: string }
+> {
+  try {
+    const neg = normalizarNegocioComercio(entrada.negocio);
+    const { crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user?.id) return { ok: false, error: "Debes iniciar sesión." };
+    const esquemaComercio = supabase.schema("comun_comercio") as any;
+    const { data, error } = await esquemaComercio.rpc("com_fn_omnicanal_iniciar_nuevo_pedido_chat", {
+      p_negocio: neg,
+      p_conversacion_id: entrada.conversacionId,
+      p_token: null,
+      p_motivo: entrada.motivo?.trim() || "Iniciado desde el panel",
+    });
+    if (error || !data?.ok) {
+      return { ok: false, error: error?.message || data?.error || "No se pudo iniciar el pedido nuevo." };
+    }
+    return {
+      ok: true,
+      datosVenta: (data.datosVenta as DatosVentaConversacion) || {},
+      pedidoAnteriorCodigo: data.pedidoAnteriorCodigo ? String(data.pedidoAnteriorCodigo) : null,
+    };
+  } catch (e) {
+    return { ok: false, error: String((e as Error)?.message ?? e) };
+  }
+}
+
+export interface SeguimientoPedidoPublico {
+  negocio: string;
+  codigo: string;
+  producto: string;
+  fechaEntrega: string | null;
+  franjaHora: string | null;
+  retiroEnLocal: boolean;
+  lugar: string | null;
+  estadoTaller: string;
+  enRuta: boolean;
+  estadoCliente: string;
+  entregadoEn: string | null;
+  fotoEntregaUrl: string | null;
+  whatsappLinea: string | null;
+  clienteNombre: string | null;
+  totalUsd: number;
+  estadoPago: string | null;
+  metodoPago: string | null;
+  creadoEn: string | null;
+}
+
+/** Datos públicos (no sensibles) de un pedido para la página /seguimiento/<token>. */
+export async function obtenerSeguimientoPedidoPublicoAction(
+  token: string
+): Promise<{ ok: true; pedido: SeguimientoPedidoPublico } | { ok: false; error: string }> {
+  const limpio = String(token || "").trim();
+  if (!/^[0-9a-f]{24,64}$/i.test(limpio)) return { ok: false, error: "Enlace no válido." };
+  try {
+    const { crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const esquemaComercio = supabase.schema("comun_comercio") as any;
+    const { data, error } = await esquemaComercio.rpc("com_fn_seguimiento_pedido_publico", {
+      p_token: limpio,
+    });
+    if (error || !data?.ok) {
+      return { ok: false, error: data?.error || "No encontramos este pedido." };
+    }
+    return {
+      ok: true,
+      pedido: {
+        negocio: String(data.negocio || "tinkay"),
+        codigo: String(data.codigo || ""),
+        producto: String(data.producto || "Arreglo floral"),
+        fechaEntrega: data.fechaEntrega ? String(data.fechaEntrega).slice(0, 10) : null,
+        franjaHora: data.franjaHora ? String(data.franjaHora) : null,
+        retiroEnLocal: Boolean(data.retiroEnLocal),
+        lugar: data.lugar ? String(data.lugar) : null,
+        estadoTaller: String(data.estadoTaller || ""),
+        enRuta: Boolean(data.enRuta),
+        estadoCliente: String(data.estadoCliente || "Agendado"),
+        entregadoEn: data.entregadoEn ? String(data.entregadoEn) : null,
+        fotoEntregaUrl: data.fotoEntregaUrl ? String(data.fotoEntregaUrl) : null,
+        whatsappLinea: data.whatsappLinea ? String(data.whatsappLinea) : null,
+        clienteNombre: data.clienteNombre ? String(data.clienteNombre) : null,
+        totalUsd: Number(data.totalUsd || 0),
+        estadoPago: data.estadoPago ? String(data.estadoPago) : null,
+        metodoPago: data.metodoPago ? String(data.metodoPago) : null,
+        creadoEn: data.creadoEn ? String(data.creadoEn) : null,
+      },
+    };
+  } catch {
+    return { ok: false, error: "No pudimos consultar el pedido. Intente de nuevo en unos minutos." };
+  }
+}
+
+/**
+ * Enlace wa.me para volver al chat después de editar la tarjeta: usa la línea de WhatsApp
+ * por la que llegó el pedido y, si no se conoce, el número de la tienda.
+ */
+export async function obtenerWhatsappRetornoTarjetaAction(entrada: {
+  ordenId: string;
+  negocio: string;
+  codigoPedido?: string | null;
+}): Promise<string | null> {
+  const mensaje = entrada.codigoPedido
+    ? `Hola, ya guardé la tarjeta del pedido ${entrada.codigoPedido}.`
+    : "Hola, ya guardé mi tarjeta.";
+  let digitos: string | null = null;
+  try {
+    if (/^[0-9a-f-]{36}$/i.test(String(entrada.ordenId || ""))) {
+      const { crearClienteServidor } = await import("@eco/supabase/servidor");
+      const supabase = await crearClienteServidor();
+      const { data } = await (supabase.schema("comun_comercio") as any).rpc(
+        "com_fn_whatsapp_linea_de_orden",
+        { p_orden_id: entrada.ordenId }
+      );
+      if (typeof data === "string" && data.replace(/\D/g, "").length >= 9) {
+        digitos = data.replace(/\D/g, "");
+      }
+    }
+  } catch {
+    // Continuar con el número de la tienda.
+  }
+  if (!digitos) {
+    try {
+      const { obtenerConfiguracionTiendaCheckoutAction } = await import("./acciones-tienda-checkout");
+      const cfg = await obtenerConfiguracionTiendaCheckoutAction(normalizarNegocioComercio(entrada.negocio));
+      const d = String(cfg?.whatsappTienda || "").replace(/\D/g, "");
+      digitos = d.length >= 9 ? d : null;
+    } catch {
+      digitos = null;
+    }
+  }
+  if (!digitos) return null;
+  if (digitos.startsWith("0") && digitos.length === 10) digitos = `593${digitos.slice(1)}`;
+  return `https://wa.me/${digitos}?text=${encodeURIComponent(mensaje)}`;
+}

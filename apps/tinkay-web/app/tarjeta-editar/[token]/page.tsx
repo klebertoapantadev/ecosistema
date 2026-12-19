@@ -5,6 +5,7 @@ import {
   EditorTarjetaPublicoCliente,
   obtenerConfiguracionLogisticaAction,
   obtenerTarjetaParaEdicionAction,
+  obtenerWhatsappRetornoTarjetaAction,
 } from "@eco/comercio";
 
 export const dynamic = "force-dynamic";
@@ -65,15 +66,21 @@ export default async function TarjetaEditarPage({ params }: PropsPage) {
     );
   }
 
-  const configLogistica = await obtenerConfiguracionLogisticaAction(
-    res.tarjeta.negocio || "tinkay"
-  ).catch(() => undefined);
+  const [configLogistica, whatsappRetornoUrl] = await Promise.all([
+    obtenerConfiguracionLogisticaAction(res.tarjeta.negocio || "tinkay").catch(() => undefined),
+    obtenerWhatsappRetornoTarjetaAction({
+      ordenId: res.tarjeta.ordenId,
+      negocio: res.tarjeta.negocio || "tinkay",
+      codigoPedido: res.tarjeta.codigo,
+    }).catch(() => null),
+  ]);
 
   return (
     <EditorTarjetaPublicoCliente
       datosIniciales={res.tarjeta}
       tokenEdicion={token}
       configLogistica={configLogistica}
+      whatsappRetornoUrl={whatsappRetornoUrl}
     />
   );
 }

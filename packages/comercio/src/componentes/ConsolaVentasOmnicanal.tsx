@@ -11820,6 +11820,7 @@ export function ConsolaVentasOmnicanal({
                         {/* Progreso de la reanudación de IA en segundo plano */}
                         {conversacionActiva && reanudacionesEnCurso[conversacionActiva.id] && (() => {
                           const enCurso = reanudacionesEnCurso[conversacionActiva.id];
+                          if (!enCurso) return null;
                           const seg = Math.max(
                             0,
                             Math.floor((relojReanudacionMs - enCurso.inicioMs) / 1000)

@@ -25,6 +25,7 @@ import {
   type UbicacionFrecuenteLogistica,
 } from "../logistica";
 import { guardarDatosVentaOmnicanalAction } from "../acciones-omnicanal";
+import { PedidosClienteChat } from "./PedidosClienteChat";
 import { crearOActualizarPedidoOperadorAction } from "../acciones-operaciones-taller";
 import {
   CLASIFICACIONES_OPERATIVAS_PEDIDO,
@@ -586,6 +587,19 @@ export function PanelCamposVentaChat({
         gap: "10px",
       }}
     >
+      {/* Pedidos del cliente (pendientes y entregados) + iniciar un pedido nuevo */}
+      <PedidosClienteChat
+        negocio={negocio}
+        conversacionId={conversacion.id}
+        codigoPedidoActual={form.codigoPedido || null}
+        pedidoActualPagado={form.estadoCobro === "PAGADO" || form.estadoCobro === "CREDITO_PENDIENTE"}
+        onNuevoPedido={(datosNuevos) => {
+          setForm(datosNuevos);
+          onGuardado?.(datosNuevos);
+        }}
+        onNotificar={onNotificar}
+      />
+
       {/* Cabecera + Total en vivo */}
       <div
         style={{

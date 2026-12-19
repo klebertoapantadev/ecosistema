@@ -79,6 +79,8 @@ export interface PropsEditorTarjetaPublicoCliente {
   };
   tokenEdicion: string;
   configLogistica?: ConfiguracionLogisticaNegocio;
+  /** Enlace wa.me para volver al chat de WhatsApp después de guardar. */
+  whatsappRetornoUrl?: string | null;
 }
 
 type PasoId =
@@ -157,6 +159,7 @@ export function EditorTarjetaPublicoCliente({
   datosIniciales,
   tokenEdicion,
   configLogistica,
+  whatsappRetornoUrl = null,
 }: PropsEditorTarjetaPublicoCliente) {
   const esCondolencias = datosIniciales.tipo === "CONDOLENCIAS_PLANA";
   const negNorm = datosIniciales.negocio.trim().toLowerCase();
@@ -665,7 +668,7 @@ export function EditorTarjetaPublicoCliente({
 
   const handleGuardar = async () => {
     if (!mensaje.trim()) {
-      setErrorMsg("Escribe el mensaje para tu tarjeta antes de guardar.");
+      setErrorMsg("Escriba el mensaje de su tarjeta antes de guardar.");
       const idxMsg = pasos.findIndex((p) => p.id === "mensaje");
       if (idxMsg >= 0) setPasoIdx(idxMsg);
       return;
@@ -724,7 +727,7 @@ export function EditorTarjetaPublicoCliente({
       return;
     }
     setCambiosSinGuardar(false);
-    setExitoMsg("Tu tarjeta fue guardada y quedó lista para nuestro taller.");
+    setExitoMsg("Listo, su tarjeta quedó guardada para nuestro taller.");
     setModo("vista");
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -787,13 +790,42 @@ export function EditorTarjetaPublicoCliente({
       }
       if (res.fechaNormalizada) setFechaEntregaEdit(res.fechaNormalizada);
       if (res.franjaNormalizada) setFranjaHorariaEdit(res.franjaNormalizada);
-      setExitoEntregaMsg("Datos de entrega, destinatario y privacidad guardados.");
+      setExitoEntregaMsg("Listo, los datos de entrega quedaron guardados.");
     } catch {
       setErrorEntregaMsg("Error inesperado al guardar los datos de entrega.");
     } finally {
       setGuardandoEntrega(false);
     }
   };
+
+  const botonVolverWhatsapp = (destacado: boolean) =>
+    whatsappRetornoUrl ? (
+      <a
+        href={whatsappRetornoUrl}
+        title="Volver a la conversación de WhatsApp"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: "8px",
+          width: "100%",
+          maxWidth: "360px",
+          alignSelf: "center",
+          boxSizing: "border-box",
+          padding: destacado ? "13px 18px" : "10px 16px",
+          borderRadius: "12px",
+          backgroundColor: destacado ? "#1F8F4E" : "transparent",
+          border: destacado ? "none" : "1px solid #1F8F4E",
+          color: destacado ? "#FFFFFF" : "#1F8F4E",
+          fontSize: destacado ? "0.92rem" : "0.84rem",
+          fontWeight: 800,
+          textDecoration: "none",
+        }}
+      >
+        <MessageSquare size={16} />
+        Volver a WhatsApp
+      </a>
+    ) : null;
 
   const bloqueEntregaYDestinatario = (
     <section
@@ -813,11 +845,12 @@ export function EditorTarjetaPublicoCliente({
     >
       <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
         <h2 style={{ margin: 0, fontSize: "1rem", fontWeight: 800, color: "#1F1C19" }}>
-          Datos de entrega y quien recibe
+          {esCondolencias ? "Datos de entrega" : "Datos de entrega y quien recibe"}
         </h2>
         <p style={{ margin: 0, fontSize: "0.78rem", color: "#57524C", lineHeight: 1.45 }}>
-          Confirma la fecha/rango horario de despacho, el contacto de quien recibe y si tu detalle
-          es anónimo.
+          {esCondolencias
+            ? "Confirme la fecha, el horario y el nombre de la persona fallecida."
+            : "Confirme la fecha y el horario de entrega, quién recibe y si el detalle es anónimo."}
         </p>
       </div>
 
@@ -1022,7 +1055,7 @@ export function EditorTarjetaPublicoCliente({
                 marginBottom: "3px",
               }}
             >
-              Nombre de quien recibe
+              {esCondolencias ? "Nombre de la persona fallecida" : "Nombre de quien recibe"}
             </label>
             <input
               type="text"
@@ -1117,7 +1150,7 @@ export function EditorTarjetaPublicoCliente({
           />
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+        <div style={{ display: esCondolencias ? "none" : "flex", flexDirection: "column", gap: "5px" }}>
           <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "#4B3A41" }}>
             ¿El detalle es anónimo o podemos indicar quién envía el presente?
           </span>
@@ -1237,6 +1270,7 @@ export function EditorTarjetaPublicoCliente({
           <span>{exitoEntregaMsg}</span>
         </div>
       )}
+      {exitoEntregaMsg ? botonVolverWhatsapp(true) : null}
 
       {!datosIniciales.bloqueadoEdicion && (
         <button
@@ -1270,6 +1304,7 @@ export function EditorTarjetaPublicoCliente({
           <span>{guardandoEntrega ? "Guardando..." : "Guardar entrega"}</span>
         </button>
       )}
+      {!exitoEntregaMsg ? botonVolverWhatsapp(false) : null}
     </section>
   );
 
@@ -1287,7 +1322,7 @@ export function EditorTarjetaPublicoCliente({
     const subtituloAccion = !mensaje.trim()
       ? "Aún sin mensaje personalizado · Pulsa «Editar tarjeta» para escribirlo"
       : esCondolencias
-        ? "Puedes ajustar el mensaje antes de la impresión en taller"
+        ? "Puede ajustar el mensaje antes de la impresión en el taller"
         : modoDigitalAvanzado
           ? "Toca o dobla la tarjeta · Personaliza portada, texto, fotos y música"
           : "Impresa 11,3 × 16,8 cm · Editable hasta momentos antes de coordinar la entrega";
@@ -1433,6 +1468,7 @@ export function EditorTarjetaPublicoCliente({
                     <span>{exitoMsg}</span>
                   </div>
                 )}
+                {exitoMsg ? botonVolverWhatsapp(true) : null}
 
                 {!datosIniciales.bloqueadoEdicion && (
                   <p
@@ -1446,7 +1482,7 @@ export function EditorTarjetaPublicoCliente({
                       lineHeight: 1.4,
                     }}
                   >
-                    ✏️ Tu tarjeta se guarda en tu pedido y es editable hasta momentos antes de coordinar la entrega.
+                    Su tarjeta se guarda en su pedido y puede editarla hasta momentos antes de la entrega.
                   </p>
                 )}
 
@@ -1823,7 +1859,7 @@ export function EditorTarjetaPublicoCliente({
                   setMensaje(e.target.value);
                   marcarCambio();
                 }}
-                placeholder="Escribe tu mensaje de condolencias..."
+                placeholder="Escriba su mensaje de condolencias..."
                 style={{
                   width: "100%",
                   padding: "13px 14px",
@@ -1840,6 +1876,36 @@ export function EditorTarjetaPublicoCliente({
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              <label
+                htmlFor="eco-campo-firma-condolencias"
+                style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--ct-27272a, #27272A)" }}
+              >
+                Firma (de parte de)
+              </label>
+              <input
+                id="eco-campo-firma-condolencias"
+                type="text"
+                value={de}
+                maxLength={80}
+                onChange={(e) => {
+                  setDe(e.target.value);
+                  marcarCambio();
+                }}
+                placeholder="Ej. Familia Pérez"
+                style={{
+                  width: "100%",
+                  padding: "11px 14px",
+                  borderRadius: "10px",
+                  border: "1px solid var(--cb-d4d4d8, #D4D4D8)",
+                  backgroundColor: "var(--cf-fafafa, #FAFAFA)",
+                  color: "var(--ct-18181b, #18181B)",
+                  fontSize: "16px",
+                  boxSizing: "border-box",
+                }}
+              />
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
               <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--ct-52525b, #52525B)" }}>
                 Frases sobrias sugeridas:
               </span>
@@ -1851,7 +1917,7 @@ export function EditorTarjetaPublicoCliente({
                     setMensaje(frase);
                     marcarCambio();
                   }}
-                  title="Usar esta frase en tu tarjeta"
+                  title="Usar esta frase en la tarjeta"
                   style={{
                     textAlign: "left",
                     padding: "9px 12px",
@@ -2413,7 +2479,7 @@ export function EditorTarjetaPublicoCliente({
                   onBlur={(e) => sincronizarCursorMensaje(e.currentTarget)}
                   placeholder={
                     esCondolencias
-                      ? "Escribe tu mensaje de condolencias..."
+                      ? "Escriba su mensaje de condolencias..."
                       : "Escribe aquí tu dedicatoria..."
                   }
                   style={{

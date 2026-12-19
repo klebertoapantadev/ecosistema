@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  calcularFechaElaboracionPedido,
+  construirBloquePedidosClienteParaAria,
+  detectarIntencionNuevoPedidoCliente,
+  esMensajeMultimediaSinTextoCliente,
   adaptarTextoWhatsappSegunTipoVenta,
   franjaHoraEnTextoNatural,
   pareceDireccionOUbicacionCliente,
@@ -367,5 +371,56 @@ describe("Chat 7abaa7ce — respuestas más naturales", () => {
     );
     expect(paso?.mensaje).toContain("arreglo $45 + envío $3: *total $48*.");
     expect(paso?.mensaje).not.toMatch(/🙏|🤍/);
+  });
+});
+
+describe("Alerta 'Repetida' no aplica a imágenes", () => {
+  it("dos imágenes distintas del cliente no se marcan como pregunta repetida", () => {
+    const img1 = "![Imagen adjunta](https://api.ycloud.com/v2/whatsapp/media/download/111?sig=a)";
+    const img2 = "![Imagen adjunta](https://api.ycloud.com/v2/whatsapp/media/download/222?sig=b)";
+    expect(esMensajeMultimediaSinTextoCliente(img2)).toBe(true);
+    expect(esMensajeMultimediaSinTextoCliente("📍 Ubicación compartida: (https://maps.google.com)")).toBe(true);
+    expect(esMensajeMultimediaSinTextoCliente("Quiero este arreglo")).toBe(false);
+    const r = detectarPreguntaRepetidaCliente(img2, [img1], ["Gracias, recibimos su comprobante."]);
+    expect(r.repetida).toBe(false);
+  });
+});
+
+describe("Pedidos del cliente en el chat", () => {
+  it("detecta cuando el cliente quiere otro pedido", () => {
+    expect(detectarIntencionNuevoPedidoCliente("Quiero hacer otro pedido")).toBe(true);
+    expect(detectarIntencionNuevoPedidoCliente("quisiera otro arreglo para mañana")).toBe(true);
+    expect(detectarIntencionNuevoPedidoCliente("También quiero una corona")).toBe(true);
+    expect(detectarIntencionNuevoPedidoCliente("¿Cómo va mi pedido?")).toBe(false);
+    expect(detectarIntencionNuevoPedidoCliente("Gracias")).toBe(false);
+  });
+
+  it("elabora el mismo día, o el día anterior si la entrega es en Rango A", () => {
+    expect(calcularFechaElaboracionPedido("2026-12-20", "A) 09:00 - 13:00")).toBe("2026-12-19");
+    expect(calcularFechaElaboracionPedido("2026-12-20", "B) 13:00 - 17:00")).toBe("2026-12-20");
+    expect(calcularFechaElaboracionPedido(null, "A")).toBeNull();
+  });
+
+  it("construye el bloque de pedidos para Carolina con seguimiento", () => {
+    const bloque = construirBloquePedidosClienteParaAria(
+      [
+        {
+          codigo: "OT-0276",
+          producto: "Abanico/Canasta XL",
+          fechaEntrega: "2026-12-20",
+          franjaHora: "A) 09:00 - 13:00",
+          ubicacion: "Casa Girón Funeraria",
+          estadoCliente: "Agendado",
+          tokenSeguimiento: "0123456789abcdef0123456789abcdef",
+          pendiente: true,
+        },
+      ],
+      { dominioWeb: "https://www.tinkay.net", codigoPedidoActual: "OT-0276" }
+    );
+    expect(bloque).toContain("OT-0276 · Abanico/Canasta XL · domingo 20 de diciembre, entre 9:00 am y 1:00 pm");
+    expect(bloque).toContain("Se elabora el sábado 19 de diciembre");
+    expect(bloque).toContain("https://www.tinkay.net/seguimiento/0123456789abcdef0123456789abcdef");
+    expect(bloque).toContain("(pedido en curso en este chat)");
+    expect(construirBloquePedidosClienteParaAria([], { dominioWeb: "x" })).toBe("");
   });
 });
