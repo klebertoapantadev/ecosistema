@@ -682,6 +682,8 @@ export function limpiarNombreProductoConversacional(
     )
     .replace(/^(?:el arreglo|el modelo|el producto)\s+/i, "")
     .replace(/\s*\(\s*tarifa\s+est[aá]ndar\s*\)/gi, "")
+    .replace(/\s*(?:[—–\-]\s*)?\(?\s*disponible\s+hoy(?:\s*\(\s*1\s*[–\-a]\s*2\s*h\s*\))?\s*\)?/gi, "")
+    .replace(/\s*(?:[—–\-]\s*)?\(?\s*entrega\s+inmediata(?:\s*\(\s*1\s*[–\-a]\s*2\s*h\s*\))?\s*\)?/gi, "")
     .replace(/\s+(?:que mostr[oó]|est[aá] en nuestro cat[aá]logo.*)$/i, "")
     .replace(/\s+(?:por|a|en|de)\s*$/i, "")
     .replace(/^[_,\-–—:\s]+|[_,:\-–—\s]+$/g, "")
@@ -6509,4 +6511,78 @@ export function evaluarFeriadoEntregaTinkay(
     permiteEntregaHoy: regla.permiteEntregaHoy,
     mensajeDentroPlazo: `Perfecto, entrega el **${fechaConDia}** ${regla.emoji} Por ser feriado, ese día solo hacemos entregas agendadas con anticipación. ¡Su pedido llegó a tiempo! ✅`,
   };
+}
+
+/** Detecta si un nombre/texto de producto corresponde a Entrega Inmediata (pieza física armada). */
+export function esProductoDeEntregaInmediata(nombreProducto: string | null | undefined): boolean {
+  const s = String(nombreProducto ?? "");
+  return /\bdisponible\s+hoy\b|\bentrega\s+inmediata\b|\(1\s*[–\-a]\s*2\s*h\)/i.test(s);
+}
+
+/**
+ * Cambio 10: construye el mensaje cuando el cliente reserva un producto de Entrega Inmediata
+ * para una fecha futura (se elabora recién para esa fecha con el nombre limpio).
+ */
+export function construirMensajeInmediataOtraFecha(
+  nombreProducto: string,
+  fechaIso: string,
+  precioUsd?: number | null
+): string {
+  const limpio = limpiarNombreProductoConversacional(nombreProducto) || nombreProducto.trim();
+  const fechaCorta = /^\d{4}-\d{2}-\d{2}$/.test(fechaIso)
+    ? (() => {
+        const [, m, d] = fechaIso.split("-").map(Number);
+        const mes = MESES_ES_NOMBRE[(m || 1) - 1] ?? "";
+        return `${d} de ${mes}`;
+      })()
+    : fechaIso;
+  const precioTxt =
+    precioUsd != null && Number.isFinite(Number(precioUsd)) && Number(precioUsd) > 0
+      ? `, $${Number.isInteger(Number(precioUsd)) ? Number(precioUsd) : Number(precioUsd).toFixed(2)}`
+      : "";
+  return `Para el ${fechaCorta} le preparamos un arreglo de ${limpio} recién elaborado 🌸${precioTxt}.`;
+}
+
+/**
+ * Cambio 9: construye la respuesta al cotizar 2 o más direcciones en un mismo turno,
+ * con botones de selección (máx. 20 caracteres cada uno) y sin pregunta de fecha.
+ */
+export function construirRespuestaMultiCotizacionEnvio(
+  cotizaciones: Array<{
+    etiqueta: string;
+    direccionReferencia?: string;
+    costoUsd: number;
+    dentroCobertura?: boolean;
+  }>
+): { mensaje: string; botones: string[] } {
+  const validas = cotizaciones.filter((c) => c.etiqueta.trim().length > 0).slice(0, 3);
+  const lineas = validas.map((c) => {
+    const costoTxt =
+      c.costoUsd <= 0
+        ? "*gratuito*"
+        : `*$${Number.isInteger(c.costoUsd) ? c.costoUsd : c.costoUsd.toFixed(2)}*`;
+    const ref = c.direccionReferencia ? ` (${c.direccionReferencia})` : "";
+    return `• *${c.etiqueta.trim()}*${ref}: ${costoTxt}`;
+  });
+  const botones = validas.map((c) => c.etiqueta.trim().slice(0, 20));
+  const mensaje =
+    `Con gusto le comparto ambas cotizaciones de envío:\n\n${lineas.join("\n")}\n\n¿Cuál dirección prefiere usar para su entrega?` +
+    (botones.length >= 2 ? `\n[BOTONES: ${botones.join(" | ")}]` : "");
+  return { mensaje, botones };
+}
+
+/**
+ * Cambio 8: resuelve un mensaje de solo puntuación con cita (swipe-to-reply)
+ * devolviendo el texto citado si existe; sin cita, devuelve null para seguir ignorándolo.
+ */
+export function resolverPuntuacionConCita(
+  textoCliente: string | null | undefined,
+  textoCitado: string | null | undefined
+): string | null {
+  const raw = String(textoCliente ?? "").trim();
+  const tieneAlfanum = /[a-zA-ZáéíóúñÁÉÍÓÚÑ0-9]/.test(raw);
+  if (tieneAlfanum) return raw;
+  const citado = String(textoCitado ?? "").trim();
+  if (!citado) return null;
+  return citado;
 }

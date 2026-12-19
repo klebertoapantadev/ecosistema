@@ -18,14 +18,17 @@ import {
   construirLineasLogDatosPedido,
   construirMemoriaVisualChat,
   construirNotaVisitaWebDesdeWhatsapp,
+  construirMensajeInmediataOtraFecha,
   construirReglasHorariosYBotonesParaAria,
   ariaConfirmaFechaSinGuardar,
   esPreguntaDeFechaExactaBot,
+  esProductoDeEntregaInmediata,
   evaluarFeriadoEntregaTinkay,
   extraerFechaDeMensajesPreviosCliente,
   formatearFechaConDiaSemanaEspanol,
   MENSAJE_ESPERA_ESCALAMIENTO_HUMANO,
   normalizarFechaEntregaEspanol,
+  resolverPuntuacionConCita,
   construirRespuestaEnvioClienteSinKm,
   construirRespuestaIncluirTarjetaChat,
   construirRespuestaIntroduccionEventosChat,
@@ -3670,6 +3673,16 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               resMulti.motivo ||
                 `Este contacto escribió a ${totalLineas} números de WhatsApp${lineasTexto ? ` (${lineasTexto})` : ""} — coordinar entre asesoras para no duplicar la atención.`
             );
+            // Cambio 12: deduplicar nota/alerta Multi-WhatsApp si ya fue registrada con el mismo motivo
+            const dvPrevMulti =
+              rec.datosVenta && typeof rec.datosVenta === "object"
+                ? (rec.datosVenta as Partial<DatosVentaConversacion>)
+                : {};
+            const yaAlertadoMultiIgual =
+              dvPrevMulti.alertaAtencionHumanaTipo === "MULTIPLES_LINEAS_WHATSAPP" &&
+              String(dvPrevMulti.alertaAtencionHumanaMotivo || "").trim() ===
+                motivoMulti.trim();
+            if (!yaAlertadoMultiIgual) {
             const parcialMulti: Partial<DatosVentaConversacion> = {
               alertaAtencionHumana: true,
               alertaAtencionHumanaTipo: "MULTIPLES_LINEAS_WHATSAPP",
@@ -3723,6 +3736,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               resolverUrlPorRol: () =>
                 `/panel/conversaciones?chat=${encodeURIComponent(convIdWa)}`,
             });
+            }
           }
         } catch {
           // No interrumpir flujo entrante de WhatsApp si la alerta auxiliar falla
@@ -3961,7 +3975,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       : null;
     const sufijoWref = wrefActual ? `?wref=${encodeURIComponent(wrefActual)}` : "";
     const textoBaseActualWa = String(rec.caption || contenidoCliente || "").trim();
-    const textoCliente = transcripcionNotaVoz
+    let textoCliente = transcripcionNotaVoz
       ? textoRafagaConsolidadoWa &&
         !textoRafagaConsolidadoWa.toLowerCase().includes(transcripcionNotaVoz.toLowerCase())
         ? `${textoRafagaConsolidadoWa}\n[NOTA DE VOZ ENVIADA POR EL CLIENTE — TRANSCRIPCIÓN]: ${transcripcionNotaVoz}`
@@ -3970,7 +3984,14 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         ? `[SISTEMA: El cliente acaba de enviar una nota de voz de audio por WhatsApp pero la transcripción automática aún no pudo ejecutarse. Pídele con mucha calidez en 1 línea si te puede escribir brevemente su consulta o indícale que una asesora escuchará su audio enseguida.]`
         : textoRafagaConsolidadoWa || textoBaseActualWa;
 
-    // Ignorar mensajes sueltos de solo puntuación (ej. "?", "??", "!", "...") enviados tras una pregunta ya respondida
+    // Cambio 8: mensajes de solo puntuación SIN cita se siguen ignorando; CON cita (swipe-to-reply)
+    // se procesan usando el texto citado (ej. "." citando "23 de diciembre").
+    const textoCitadoEntradaWa = String(
+      (rec as any)?.respuestaA?.texto ||
+        (rec as any)?.detalle?.respuesta_a?.texto ||
+        (rec as any)?.textoCitado ||
+        ""
+    ).trim();
     if (
       !imagenUrlCliente &&
       !audioUrlCliente &&
@@ -3980,7 +4001,11 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       rec.longitud == null &&
       !/[a-zA-ZáéíóúñÁÉÍÓÚÑ0-9]/.test(textoCliente)
     ) {
-      return { ok: true, status: 200, accion: "MENSAJE_SOLO_PUNTUACION_IGNORADO" };
+      const resueltoCita = resolverPuntuacionConCita(textoCliente, textoCitadoEntradaWa);
+      if (!resueltoCita) {
+        return { ok: true, status: 200, accion: "MENSAJE_SOLO_PUNTUACION_IGNORADO" };
+      }
+      textoCliente = resueltoCita;
     }
 
     // Filtro anti-spam / publicidad / contenido ajeno a la floristería:
@@ -4795,7 +4820,8 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               infoProd?.descripcionCorta ||
               "";
             if (descWeb) {
-              lineasInfo.push(String(descWeb).trim().slice(0, 460));
+              // Cambio 11: limitar descripción a 220 caracteres para no recortar el enlace "Ejemplos Reales 📸" en WhatsApp
+              lineasInfo.push(String(descWeb).trim().slice(0, 220));
             }
 
             if (Array.isArray(infoProd?.variantes) && infoProd.variantes.length > 1) {
@@ -5319,27 +5345,40 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             esUbicacionReconocidaFlujoWa
           ) {
             const esCondPrefijo = tipoVentaActualWa === "CONDOLENCIAS";
+            const notaInmediataOtraFecha =
+              datosVentaActualesWa.fechaEntrega &&
+              datosVentaActualesWa.fechaEntrega > hoyIsoPaso &&
+              datosVentaActualesWa.producto &&
+              esProductoDeEntregaInmediata(datosVentaActualesWa.producto)
+                ? construirMensajeInmediataOtraFecha(
+                    datosVentaActualesWa.producto,
+                    datosVentaActualesWa.fechaEntrega,
+                    datosVentaActualesWa.precioProducto
+                  )
+                : null;
             const prefijoBase = productoSeleccionadoBotonWa
               ? esCondPrefijo
-                ? `Con gusto, tomamos nota de su selección: *${productoSeleccionadoBotonWa.producto}*. 🤍`
-                : `¡Excelente elección! 🌸 Seleccionó *${productoSeleccionadoBotonWa.producto}*.`
+                ? `Con gusto, tomamos nota de su selección: *${limpiarNombreProductoConversacional(productoSeleccionadoBotonWa.producto) || productoSeleccionadoBotonWa.producto}*. 🤍`
+                : `¡Excelente elección! 🌸 Seleccionó *${limpiarNombreProductoConversacional(productoSeleccionadoBotonWa.producto) || productoSeleccionadoBotonWa.producto}*.`
               : retornoCompraWebWa?.producto
                 ? esCondPrefijo
-                  ? `Con gusto, recibimos su selección desde la web: *${retornoCompraWebWa.producto}*. 🤍`
-                  : `¡Excelente elección! 🌸 Recibimos su selección desde la web: *${retornoCompraWebWa.producto}*.`
+                  ? `Con gusto, recibimos su selección desde la web: *${limpiarNombreProductoConversacional(retornoCompraWebWa.producto) || retornoCompraWebWa.producto}*. 🤍`
+                  : `¡Excelente elección! 🌸 Recibimos su selección desde la web: *${limpiarNombreProductoConversacional(retornoCompraWebWa.producto) || retornoCompraWebWa.producto}*.`
                 : esCambioProductoCitadoWa && datosProductoCitadoWa?.producto
                   ? esCondPrefijo
-                    ? `Con gusto, actualizamos su selección a *${datosProductoCitadoWa.producto}*. 🤍`
-                    : `¡Con gusto! 🌸 Actualizamos su pedido a *${datosProductoCitadoWa.producto}*.`
+                    ? `Con gusto, actualizamos su selección a *${limpiarNombreProductoConversacional(datosProductoCitadoWa.producto) || datosProductoCitadoWa.producto}*. 🤍`
+                    : `¡Con gusto! 🌸 Actualizamos su pedido a *${limpiarNombreProductoConversacional(datosProductoCitadoWa.producto) || datosProductoCitadoWa.producto}*.`
                   : esUbicacionReconocidaFlujoWa && fraseEnvioReconocidoWa
                     ? fraseEnvioReconocidoWa
                     : prefijoFechaFeriadoWa
-                      ? prefijoFechaFeriadoWa
-                      : fechaGuardadaEnEsteTurnoWa && datosVentaActualesWa.fechaEntrega
-                        ? `Perfecto, entrega el **${formatearFechaConDiaSemanaEspanol(
-                            datosVentaActualesWa.fechaEntrega
-                          )}** ${esCondPrefijo ? "🤍" : "🌸"}`
-                        : null;
+                      ? [prefijoFechaFeriadoWa, notaInmediataOtraFecha].filter(Boolean).join("\n\n")
+                      : notaInmediataOtraFecha
+                        ? notaInmediataOtraFecha
+                        : fechaGuardadaEnEsteTurnoWa && datosVentaActualesWa.fechaEntrega
+                          ? `Perfecto, entrega el **${formatearFechaConDiaSemanaEspanol(
+                              datosVentaActualesWa.fechaEntrega
+                            )}** ${esCondPrefijo ? "🤍" : "🌸"}`
+                          : null;
             const prefijoPaso = saludoRetornoWa.debeSaludarRetorno
               ? [saludoRetornoWa.saludoCorto, prefijoBase].filter(Boolean).join("\n\n")
               : prefijoBase;
@@ -7169,7 +7208,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
 
       const nombreCorto = remitenteNombre.slice(0, 48);
       const remitenteExtId = String(ev.remitenteId || claveHilo);
-      const textoCliente = transcripcionNotaVoz
+      let textoCliente = transcripcionNotaVoz
         ? `[NOTA DE VOZ ENVIADA POR EL CLIENTE — TRANSCRIPCIÓN]: ${transcripcionNotaVoz}`
         : textoRafagaConsolidadoMeta || contenidoCliente;
 

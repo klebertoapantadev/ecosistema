@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   ariaConfirmaFechaSinGuardar,
+  construirMensajeInmediataOtraFecha,
   construirReglasHorariosYBotonesParaAria,
+  construirRespuestaMultiCotizacionEnvio,
   detectarPreguntaRepetidaCliente,
+  esProductoDeEntregaInmediata,
   evaluarFeriadoEntregaTinkay,
   extraerFechaDeMensajesPreviosCliente,
+  limpiarNombreProductoConversacional,
   MENSAJE_ESPERA_ESCALAMIENTO_HUMANO,
   normalizarFechaEntregaEspanol,
+  resolverPuntuacionConCita,
   resolverSiguientePasoFlujoGuiadoChat,
 } from "./omnicanal";
 import {
@@ -202,5 +207,75 @@ describe("Reproducción chat d9407982 y Cambio 4/5/6", () => {
     expect(MENSAJE_ESPERA_ESCALAMIENTO_HUMANO).toBe(
       "Gracias por su paciencia 🌸 Una de nuestras asesoras revisará su pedido y le escribirá en unos minutos."
     );
+  });
+});
+
+describe("Reproducción chat 54ddf296 y Cambios 8–11", () => {
+  it("Cambio 8: '.' con cita a '23 de diciembre' procesa la fecha; sin cita se ignora", () => {
+    expect(resolverPuntuacionConCita(".", null)).toBeNull();
+    expect(resolverPuntuacionConCita("...", "")).toBeNull();
+
+    const citado = resolverPuntuacionConCita(".", "23 de diciembre");
+    expect(citado).toBe("23 de diciembre");
+    const fecha = normalizarFechaEntregaEspanol(citado, REF_2026_12_19_1509);
+    expect(fecha.ok).toBe(true);
+    if (fecha.ok) expect(fecha.fechaIso).toBe("2026-12-23");
+  });
+
+  it("Cambio 9: cotización de varias direcciones incluye ambas y botones (máx 20 chars) sin pregunta de fecha", () => {
+    const res = construirRespuestaMultiCotizacionEnvio([
+      { etiqueta: "Conocoto", costoUsd: 5 },
+      { etiqueta: "Colón y 9 de Octubre", costoUsd: 3.75 },
+    ]);
+    expect(res.mensaje).toContain("Conocoto");
+    expect(res.mensaje).toContain("$5");
+    expect(res.mensaje).toContain("Colón y 9 de Octubre");
+    expect(res.mensaje).toContain("$3.75");
+    expect(res.mensaje).toContain("[BOTONES:");
+    expect(res.botones.every((b) => b.length <= 20)).toBe(true);
+    expect(res.mensaje).not.toContain("Hoy | Deseo Reservar");
+  });
+
+  it("Cambio 10: limpia nombre de Entrega Inmediata y avisa elaboración fresca en fecha futura", () => {
+    const nombreInm = "Orquídeas (2) (Disponible Hoy (1–2h))";
+    expect(esProductoDeEntregaInmediata(nombreInm)).toBe(true);
+    expect(limpiarNombreProductoConversacional(nombreInm)).toBe("Orquídeas (2)");
+
+    const msg = construirMensajeInmediataOtraFecha(nombreInm, "2026-12-23", 25);
+    expect(msg).toBe(
+      "Para el 23 de diciembre le preparamos un arreglo de Orquídeas (2) recién elaborado 🌸, $25."
+    );
+  });
+
+  it("reproduce flujo 54ddf296: 23-dic → 3 franjas → Rango B → Ubicación sin repetir fecha", () => {
+    const fecha = normalizarFechaEntregaEspanol("23 de diciembre", REF_2026_12_19_1509);
+    expect(fecha.ok).toBe(true);
+    if (!fecha.ok) return;
+    expect(fecha.fechaIso).toBe("2026-12-23");
+
+    const pasoHor = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        producto: limpiarNombreProductoConversacional("Orquídeas (2) (Disponible Hoy (1–2h))"),
+        precioProducto: 25,
+        fechaEntrega: fecha.fechaIso,
+      },
+      ahora: REF_2026_12_19_1509,
+    });
+    expect(pasoHor?.paso).toBe("PEDIR_HORARIO");
+    expect(pasoHor?.mensaje).toContain(
+      "[BOTONES: 9:00am a 1:00pm | 1:00pm a 5:00pm | 5:00pm a 8:00pm]"
+    );
+
+    const pasoUb = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        producto: "Orquídeas (2)",
+        precioProducto: 25,
+        fechaEntrega: fecha.fechaIso,
+        franjaHora: "B) 13:00 - 17:00",
+      },
+      ahora: REF_2026_12_19_1509,
+    });
+    expect(pasoUb?.paso).toBe("PEDIR_UBICACION");
+    expect(pasoUb?.mensaje).not.toContain("Hoy | Deseo Reservar");
   });
 });
