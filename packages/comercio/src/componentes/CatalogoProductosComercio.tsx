@@ -107,8 +107,10 @@ import {
   formatearComposicionCompletaCliente,
   inferirTipoEnvoltorioPorColeccion,
   obtenerCaracteristicasComposicionCliente,
+  resolverExtrasConfiguradosProductoCatalogo,
   resolverPersonalizacionFloralEfectiva,
 } from "../utils/personalizacionFloral";
+import { extraerExtrasCatalogoParaEditor } from "./EditorPersonalizacionFloralProducto";
 
 interface Props {
   negocio?: string;
@@ -986,6 +988,11 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
       .map((cl) => ({ clave: cl, etiqueta: cl, cantidad: 0 }));
     return [...extras, ...lista];
   }, [productosBasePorAmbito, etiquetasActivas]);
+
+  const extrasCatalogoTodos = useMemo(
+    () => extraerExtrasCatalogoParaEditor(productos),
+    [productos]
+  );
 
   const productosFiltradosBase =
     etiquetasActivas.length === 0
@@ -2499,6 +2506,40 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
 
             const permiteComposicionFloral =
               esFloristeria && !esCodigoOfertaRenta(p.pro_tipo, p.pro_detalle_producto);
+            const esComplementoPropioCard = (() => {
+              const tipoUp = String(p.pro_tipo || "").toUpperCase();
+              const catNomLow = String(p.categoria?.ctg_nombre || "").toLowerCase();
+              const catSlugLow = String(p.categoria?.ctg_slug || "").toLowerCase();
+              return (
+                tipoUp === "COMPLEMENTO" ||
+                p.pro_detalle_producto?.es_complemento === true ||
+                catNomLow.includes("extra") ||
+                catSlugLow.includes("extra") ||
+                catSlugLow === "cat-detalles"
+              );
+            })();
+            const esEventoPropioCard = (() => {
+              const catNomLow = String(p.categoria?.ctg_nombre || "").toLowerCase();
+              const catSlugLow = String(p.categoria?.ctg_slug || "").toLowerCase();
+              const usosTxt = Array.isArray(p.pro_detalle_producto?.usos)
+                ? p.pro_detalle_producto.usos.map((u: unknown) => String(u || "").toLowerCase()).join(" ")
+                : "";
+              return (
+                catNomLow.includes("evento") ||
+                catSlugLow.includes("evento") ||
+                usosTxt.includes("evento")
+              );
+            })();
+            const esCondolenciasPropioCard = (() => {
+              const catNomLow = String(p.categoria?.ctg_nombre || "").toLowerCase();
+              const catSlugLow = String(p.categoria?.ctg_slug || "").toLowerCase();
+              const nomLow = String(p.pro_nombre || "").toLowerCase();
+              const usosTxt = Array.isArray(p.pro_detalle_producto?.usos)
+                ? p.pro_detalle_producto.usos.map((u: unknown) => String(u || "").toLowerCase()).join(" ")
+                : "";
+              const texto = `${catNomLow} ${catSlugLow} ${nomLow} ${usosTxt}`;
+              return /condol|funer|duelo|velor|corona|pedestal|abanico/.test(texto);
+            })();
 
             const obtenerComposicionTextoVariante = (v?: VarianteCatalogo | null): string => {
               if (!permiteComposicionFloral) return "";
@@ -2567,6 +2608,20 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
               detalleVariante: detalleVarActual,
             });
             const beneficiosLista = itemsIncluidosClasificados.map((it) => it.texto);
+            const muestraBloqueExtrasCard =
+              permiteComposicionFloral && !esComplementoPropioCard && !esEventoPropioCard;
+            const extrasConfiguradosCard = muestraBloqueExtrasCard
+              ? resolverExtrasConfiguradosProductoCatalogo({
+                  extrasModo: configFloralVarActual.extrasModo,
+                  extrasDisponiblesIds: configFloralVarActual.extrasDisponiblesIds,
+                  extrasCatalogo: extrasCatalogoTodos,
+                  esProductoCondolencias:
+                    esCondolenciasPropioCard ||
+                    configFloralVarActual.incluyeTarjetaCondolencias === true,
+                  heredadoDePrincipal: composicionHeredadaActual,
+                  productoActualId: p.pro_id,
+                })
+              : null;
             const composicionRecetaActual = obtenerComposicionTextoVariante(currentVar);
             const recetaBomLegacy =
               typeof currentVarDet.receta_bom === "string" ? currentVarDet.receta_bom.trim() : "";
@@ -4915,6 +4970,175 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                           </div>
                         )}
                       </div>
+                    </div>
+                  )}
+
+                  {/* Extras / Complementos configurados del producto o variante (visible en Configuración y Vista Cliente) */}
+                  {extrasConfiguradosCard && (
+                    <div
+                      style={{
+                        background: "var(--cf-faf8f5, #FAF8F5)",
+                        border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                        borderRadius: "10px",
+                        padding: "9px 11px",
+                        marginBottom: "14px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "6px",
+                          flexWrap: "wrap",
+                          marginBottom: "6px",
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "5px",
+                            fontSize: "0.7rem",
+                            fontWeight: 800,
+                            color: "var(--ct-57524c, #57524C)",
+                            textTransform: "uppercase",
+                            letterSpacing: "0.02em",
+                          }}
+                        >
+                          <Gift size={12} color="#8F6A2E" />
+                          <span>
+                            Extras configurados ({extrasConfiguradosCard.extras.length})
+                          </span>
+                        </span>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", flexWrap: "wrap" }}>
+                          {extrasConfiguradosCard.heredadoDePrincipal && (
+                            <span
+                              title="Configuración de extras heredada del producto principal"
+                              style={{
+                                fontSize: "0.6rem",
+                                fontWeight: 800,
+                                padding: "1px 6px",
+                                borderRadius: "999px",
+                                background: "#EFF6FF",
+                                border: "1px solid #BFDBFE",
+                                color: "#1D4ED8",
+                              }}
+                            >
+                              Heredado
+                            </span>
+                          )}
+                          <span
+                            title={
+                              extrasConfiguradosCard.modo === "ninguno"
+                                ? "Este producto/variante no ofrece extras en tienda"
+                                : extrasConfiguradosCard.modo === "seleccionados"
+                                  ? "Extras elegidos manualmente para este producto/variante"
+                                  : "Extras mostrados automáticamente según ocasión (regular o condolencias)"
+                            }
+                            style={{
+                              fontSize: "0.6rem",
+                              fontWeight: 800,
+                              padding: "1px 6px",
+                              borderRadius: "999px",
+                              background:
+                                extrasConfiguradosCard.modo === "ninguno"
+                                  ? "#F4F2EE"
+                                  : extrasConfiguradosCard.modo === "seleccionados"
+                                    ? "#ECFDF5"
+                                    : "#FAF6EE",
+                              border:
+                                extrasConfiguradosCard.modo === "ninguno"
+                                  ? "1px solid #D5CFC4"
+                                  : extrasConfiguradosCard.modo === "seleccionados"
+                                    ? "1px solid #A7F3D0"
+                                    : "1px solid #E5D7BC",
+                              color:
+                                extrasConfiguradosCard.modo === "ninguno"
+                                  ? "#57524C"
+                                  : extrasConfiguradosCard.modo === "seleccionados"
+                                    ? "#047857"
+                                    : "#745622",
+                            }}
+                          >
+                            {extrasConfiguradosCard.etiquetaModo}
+                          </span>
+                        </span>
+                      </div>
+
+                      {extrasConfiguradosCard.extras.length === 0 ? (
+                        <div
+                          style={{
+                            fontSize: "0.72rem",
+                            color: "var(--ct-78716c, #78716C)",
+                            fontStyle: "italic",
+                          }}
+                        >
+                          {extrasConfiguradosCard.modo === "ninguno"
+                            ? "Sin extras habilitados para este arreglo."
+                            : extrasConfiguradosCard.modo === "seleccionados"
+                              ? "No hay extras seleccionados todavía."
+                              : "Sin extras activos disponibles para esta ocasión."}
+                        </div>
+                      ) : (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: "5px" }}>
+                          {extrasConfiguradosCard.extras.map((ex) => (
+                            <span
+                              key={ex.id}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "5px",
+                                padding: "3px 7px",
+                                borderRadius: "7px",
+                                background: "var(--cf-ffffff, #FFFFFF)",
+                                border: "1px solid var(--cb-e2ddd4, #E2DDD4)",
+                                fontSize: "0.71rem",
+                                color: "var(--ct-221e1b, #221E1B)",
+                                fontWeight: 600,
+                                maxWidth: "100%",
+                              }}
+                            >
+                              {ex.foto && (
+                                <img
+                                  src={ex.foto}
+                                  alt={ex.nombre}
+                                  style={{
+                                    width: "18px",
+                                    height: "18px",
+                                    borderRadius: "4px",
+                                    objectFit: "cover",
+                                    flexShrink: 0,
+                                  }}
+                                />
+                              )}
+                              <span
+                                style={{
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {ex.nombre}
+                              </span>
+                              {typeof ex.precio === "number" && ex.precio > 0 && (
+                                <strong
+                                  style={{
+                                    fontSize: "0.68rem",
+                                    fontWeight: 800,
+                                    color: "#2F4737",
+                                    fontVariantNumeric: "tabular-nums",
+                                    whiteSpace: "nowrap",
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  +${ex.precio.toFixed(2)}
+                                </strong>
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
 

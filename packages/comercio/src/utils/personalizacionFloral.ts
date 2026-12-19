@@ -2346,3 +2346,81 @@ export function construirItemsIncluidosClasificadosCatalogo(params: {
 
   return resultado;
 }
+
+export interface ExtraCatalogoResumen {
+  id: string;
+  slug?: string;
+  nombre: string;
+  precio?: number;
+  foto?: string;
+  esCondolencias?: boolean;
+}
+
+export interface ResultadoExtrasConfiguradosCatalogo {
+  modo: ModoExtrasProducto;
+  heredadoDePrincipal: boolean;
+  extras: ExtraCatalogoResumen[];
+  etiquetaModo: string;
+}
+
+/**
+ * Resuelve la lista efectiva de extras/complementos configurados para un producto o variante
+ * (respetando exactamente las reglas de `automatico`, `seleccionados` y `ninguno` de la tienda),
+ * para visualizarlos en la pantalla de Configuración de Productos (tanto vista admin como cliente).
+ */
+export function resolverExtrasConfiguradosProductoCatalogo(params: {
+  extrasModo?: ModoExtrasProducto | string | null;
+  extrasDisponiblesIds?: readonly string[] | null;
+  extrasCatalogo: readonly ExtraCatalogoResumen[];
+  esProductoCondolencias: boolean;
+  heredadoDePrincipal: boolean;
+  productoActualId?: string | null;
+}): ResultadoExtrasConfiguradosCatalogo {
+  const modoNorm = String(params.extrasModo || "automatico").trim().toLowerCase();
+  const modo: ModoExtrasProducto =
+    modoNorm === "seleccionados" || modoNorm === "ninguno" ? modoNorm : "automatico";
+
+  const catalogoFiltrado = (Array.isArray(params.extrasCatalogo) ? params.extrasCatalogo : []).filter(
+    (e) => e && e.id && (!params.productoActualId || e.id !== params.productoActualId)
+  );
+
+  if (modo === "ninguno") {
+    return {
+      modo,
+      heredadoDePrincipal: params.heredadoDePrincipal,
+      extras: [],
+      etiquetaModo: "Sin extras",
+    };
+  }
+
+  if (modo === "seleccionados") {
+    const idsSet = new Set(
+      (Array.isArray(params.extrasDisponiblesIds) ? params.extrasDisponiblesIds : [])
+        .map((x) => String(x || "").trim())
+        .filter(Boolean)
+    );
+    const extras =
+      idsSet.size === 0
+        ? []
+        : catalogoFiltrado.filter(
+            (e) => idsSet.has(e.id) || (Boolean(e.slug) && idsSet.has(String(e.slug)))
+          );
+    return {
+      modo,
+      heredadoDePrincipal: params.heredadoDePrincipal,
+      extras,
+      etiquetaModo: "Seleccionados",
+    };
+  }
+
+  const extras = params.esProductoCondolencias
+    ? catalogoFiltrado.filter((e) => Boolean(e.esCondolencias))
+    : catalogoFiltrado.filter((e) => !e.esCondolencias);
+
+  return {
+    modo: "automatico",
+    heredadoDePrincipal: params.heredadoDePrincipal,
+    extras,
+    etiquetaModo: "Automático",
+  };
+}

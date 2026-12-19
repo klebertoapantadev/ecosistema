@@ -23,6 +23,7 @@ import {
   obtenerModosFlorDisponibles,
   obtenerMaxColoresRosasParaModo,
   obtenerOpcionesColorEnvoltorio,
+  resolverExtrasConfiguradosProductoCatalogo,
   resolverPersonalizacionFloralEfectiva,
   resumirConfiguracionPersonalizacionAdmin,
   validarSeleccionPersonalizacionFloral,
@@ -1070,5 +1071,51 @@ describe("personalizacionFloral", () => {
       "Tarjeta impresa",
       "Moño decorativo",
     ]);
+  });
+
+  it("resuelve el listado de extras configurados para visualización en catálogo (automático, seleccionados y ninguno)", () => {
+    const catalogoExtras = [
+      { id: "ex-ferrero", slug: "ferrero-8", nombre: "Chocolates Ferrero (8u)", precio: 8, esCondolencias: false },
+      { id: "ex-globo", slug: "globo-burbuja", nombre: "Globo Burbuja", precio: 6, esCondolencias: false },
+      { id: "ex-cinta", slug: "cinta-condolencias", nombre: "Cinta de condolencias", precio: 5, esCondolencias: true },
+    ];
+
+    const autoCond = resolverExtrasConfiguradosProductoCatalogo({
+      extrasModo: "automatico",
+      extrasCatalogo: catalogoExtras,
+      esProductoCondolencias: true,
+      heredadoDePrincipal: true,
+    });
+    expect(autoCond.etiquetaModo).toBe("Automático");
+    expect(autoCond.heredadoDePrincipal).toBe(true);
+    expect(autoCond.extras.map((e) => e.id)).toEqual(["ex-cinta"]);
+
+    const autoReg = resolverExtrasConfiguradosProductoCatalogo({
+      extrasModo: "automatico",
+      extrasCatalogo: catalogoExtras,
+      esProductoCondolencias: false,
+      heredadoDePrincipal: false,
+    });
+    expect(autoReg.extras.map((e) => e.id)).toEqual(["ex-ferrero", "ex-globo"]);
+
+    const sel = resolverExtrasConfiguradosProductoCatalogo({
+      extrasModo: "seleccionados",
+      extrasDisponiblesIds: ["ex-ferrero", "cinta-condolencias"],
+      extrasCatalogo: catalogoExtras,
+      esProductoCondolencias: false,
+      heredadoDePrincipal: false,
+    });
+    expect(sel.etiquetaModo).toBe("Seleccionados");
+    expect(sel.extras.map((e) => e.id)).toEqual(["ex-ferrero", "ex-cinta"]);
+
+    const ninguno = resolverExtrasConfiguradosProductoCatalogo({
+      extrasModo: "ninguno",
+      extrasDisponiblesIds: ["ex-ferrero"],
+      extrasCatalogo: catalogoExtras,
+      esProductoCondolencias: false,
+      heredadoDePrincipal: true,
+    });
+    expect(ninguno.etiquetaModo).toBe("Sin extras");
+    expect(ninguno.extras).toEqual([]);
   });
 });
