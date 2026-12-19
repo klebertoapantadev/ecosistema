@@ -29,7 +29,17 @@ export type ModoFlorPersonalizacion =
   | "solo_girasoles"
   | "girasoles_y_rosas"
   | "solo_orquideas"
-  | "flores_receta";
+  | "flores_receta"
+  | "segun_evento";
+
+export const TEXTO_COMPOSICION_SEGUN_EVENTO =
+  "Colores y composición floral según el evento (se puede combinar: rosas, hortensias, alhelí, eucalipto, gerberas, girasoles, claveles, etc.)";
+
+export const ETIQUETA_COMPOSICION_SEGUN_EVENTO =
+  "Colores y composición floral según el evento";
+
+export const DESCRIPCION_COMPOSICION_SEGUN_EVENTO =
+  "Se puede combinar: rosas, hortensias, alhelí, eucalipto, gerberas, girasoles, claveles, etc.";
 
 export type ColorPapelId = "claros" | "oscuros" | "rosa";
 export type ColorBaseId = "blanco" | "negro" | "rosado";
@@ -41,6 +51,7 @@ export type TipoEnvoltorioFloral =
   | "base_cristal"
   | "base_ceramica"
   | "canasta_artesanal"
+  | "estructura_mobiliario"
   | "papel_envoltorio"
   | "tripode_pedestal_madera"
   | "no_aplica";
@@ -77,6 +88,11 @@ export const OPCIONES_TIPO_ENVOLTORIO_FLORAL: readonly OpcionTipoEnvoltorioFlora
     descripcion: "Canasta artesanal tejida incluida en el arreglo (no requiere elegir color)",
   },
   {
+    id: "estructura_mobiliario",
+    etiqueta: "Estructura/mobiliario",
+    descripcion: "Estructura o mobiliario decorativo para eventos (arcos, atriles, bases de evento; no requiere elegir color)",
+  },
+  {
     id: "papel_envoltorio",
     etiqueta: "Papel",
     descripcion: "Para Florero / Estilo Coreano: papel en Colores Claros, Oscuros o Tonos Pastel",
@@ -98,6 +114,7 @@ export function obtenerEtiquetaTipoEnvoltorio(tipo?: TipoEnvoltorioFloral | null
   if (tipo === "base_cristal") return "Base de cristal";
   if (tipo === "base_ceramica") return "Base cerámica";
   if (tipo === "canasta_artesanal") return "Canasta Artesanal";
+  if (tipo === "estructura_mobiliario") return "Estructura/mobiliario";
   if (tipo === "papel_envoltorio") return "Papel";
   if (tipo === "tripode_pedestal_madera") return "Trípode/Pedestal de madera";
   if (tipo === "no_aplica") return "No aplica";
@@ -134,6 +151,9 @@ export function inferirTipoEnvoltorioPorNombre(
   }
   if (/canasta/.test(unido)) {
     return "canasta_artesanal";
+  }
+  if (/(estructura|mobiliario|arco\s+floral)/.test(unido)) {
+    return "estructura_mobiliario";
   }
   if (/(pedestal|tripode)/.test(unido)) {
     return "tripode_pedestal_madera";
@@ -512,6 +532,8 @@ export interface ConfiguracionPersonalizacionFloral {
   incluyeCintaDedicatoria?: boolean;
   /** Indica si incluye cinta de condolencias en la composición mostrada al cliente (por defecto false). Mutuamente excluyente con `incluyeCintaDedicatoria`. */
   incluyeCintaCondolencias?: boolean;
+  /** Opción para eventos: colores y composición floral abierta según la temática del evento (rosas, hortensias, alhelí, eucalipto, gerberas, girasoles, claveles, etc.). */
+  composicionSegunEvento?: boolean;
 }
 
 export interface SeleccionPersonalizacionFloral {
@@ -569,7 +591,8 @@ export function crearConfiguracionPersonalizacionFloralPorDefecto(
       tipoEnvoltorio !== "no_aplica" &&
       tipoEnvoltorio !== "tripode_pedestal_madera" &&
       tipoEnvoltorio !== "base_ceramica" &&
-      tipoEnvoltorio !== "canasta_artesanal",
+      tipoEnvoltorio !== "canasta_artesanal" &&
+      tipoEnvoltorio !== "estructura_mobiliario",
     tipoEnvoltorio,
     coloresBaseDisponibles: obtenerColoresPorDefectoEnvoltorio(tipoEnvoltorio),
     permitirIndicacionesAdicionales: true,
@@ -582,6 +605,7 @@ export function crearConfiguracionPersonalizacionFloralPorDefecto(
     extrasDisponiblesIds: [],
     incluyeCintaDedicatoria: false,
     incluyeCintaCondolencias: false,
+    composicionSegunEvento: false,
   };
 }
 
@@ -624,6 +648,7 @@ function esTipoEnvoltorioValido(v: unknown): v is TipoEnvoltorioFloral {
     v === "base_cristal" ||
     v === "base_ceramica" ||
     v === "canasta_artesanal" ||
+    v === "estructura_mobiliario" ||
     v === "papel_envoltorio" ||
     v === "tripode_pedestal_madera" ||
     v === "no_aplica"
@@ -687,6 +712,10 @@ export function normalizarConfiguracionPersonalizacionFloral(
     typeof permiteGirasolesYRosasRaw === "boolean"
       ? permiteGirasolesYRosasRaw
       : base.permiteGirasolesYRosas;
+  const composicionSegunEventoRaw =
+    r.composicionSegunEvento ?? r.composicion_segun_evento;
+  const composicionSegunEvento =
+    typeof composicionSegunEventoRaw === "boolean" ? composicionSegunEventoRaw : false;
 
   const orquideasMin = normalizarEnteroRango(r.orquideasMin ?? r.orquideas_min, 0, 0, 50);
   const orquideasMaxRaw = normalizarEnteroRango(r.orquideasMax ?? r.orquideas_max, 0, 0, 50);
@@ -710,7 +739,8 @@ export function normalizarConfiguracionPersonalizacionFloral(
     tipoEnvoltorio === "no_aplica" ||
     tipoEnvoltorio === "tripode_pedestal_madera" ||
     tipoEnvoltorio === "base_ceramica" ||
-    tipoEnvoltorio === "canasta_artesanal"
+    tipoEnvoltorio === "canasta_artesanal" ||
+    tipoEnvoltorio === "estructura_mobiliario"
       ? false
       : typeof mostrarColorBaseRaw === "boolean"
         ? mostrarColorBaseRaw
@@ -719,7 +749,8 @@ export function normalizarConfiguracionPersonalizacionFloral(
     !mostrarColorBase &&
     tipoEnvoltorio !== "tripode_pedestal_madera" &&
     tipoEnvoltorio !== "base_ceramica" &&
-    tipoEnvoltorio !== "canasta_artesanal"
+    tipoEnvoltorio !== "canasta_artesanal" &&
+    tipoEnvoltorio !== "estructura_mobiliario"
   ) {
     tipoEnvoltorio = "no_aplica";
   }
@@ -738,7 +769,8 @@ export function normalizarConfiguracionPersonalizacionFloral(
     tipoEnvoltorio === "no_aplica" ||
     tipoEnvoltorio === "tripode_pedestal_madera" ||
     tipoEnvoltorio === "base_ceramica" ||
-    tipoEnvoltorio === "canasta_artesanal"
+    tipoEnvoltorio === "canasta_artesanal" ||
+    tipoEnvoltorio === "estructura_mobiliario"
       ? []
       : baseFiltrados.length > 0
         ? baseFiltrados
@@ -848,7 +880,11 @@ export function normalizarConfiguracionPersonalizacionFloral(
   } else {
     // Garantizar que si el producto está habilitado sin receta exista al menos una modalidad de flor válida
     const tieneAlgunaModalidad =
-      soloRosasFinal || soloGirasolesFinal || girasolesYRosasFinal || orqMaxFinal > 0;
+      soloRosasFinal ||
+      soloGirasolesFinal ||
+      girasolesYRosasFinal ||
+      orqMaxFinal > 0 ||
+      composicionSegunEvento;
     if (!tieneAlgunaModalidad) {
       soloRosasFinal = true;
     }
@@ -876,6 +912,7 @@ export function normalizarConfiguracionPersonalizacionFloral(
     extrasDisponiblesIds,
     incluyeCintaDedicatoria,
     incluyeCintaCondolencias,
+    composicionSegunEvento,
   };
 }
 
@@ -930,7 +967,14 @@ export function obtenerModosFlorDisponibles(
           ? "Combina girasoles + 1 color de rosas"
           : `Combina girasoles + 1 a ${maxCombo} colores de rosas`,
     });
-    if (config.permiteSoloRosas) {
+    if (config.composicionSegunEvento === true) {
+    modos.push({
+      id: "segun_evento",
+      etiqueta: ETIQUETA_COMPOSICION_SEGUN_EVENTO,
+      descripcion: DESCRIPCION_COMPOSICION_SEGUN_EVENTO,
+    });
+  }
+  if (config.permiteSoloRosas) {
       modos.push({
         id: "solo_rosas",
         etiqueta: "Solo Rosas",
@@ -948,6 +992,13 @@ export function obtenerModosFlorDisponibles(
     return modos;
   }
 
+  if (config.composicionSegunEvento === true) {
+    modos.push({
+      id: "segun_evento",
+      etiqueta: ETIQUETA_COMPOSICION_SEGUN_EVENTO,
+      descripcion: DESCRIPCION_COMPOSICION_SEGUN_EVENTO,
+    });
+  }
   if (config.permiteSoloRosas) {
     modos.push({
       id: "solo_rosas",
@@ -1414,6 +1465,8 @@ export function obtenerEtiquetaModoFlor(modo: ModoFlorPersonalizacion): string {
       return "Orquídeas";
     case "flores_receta":
       return "Flores del diseño";
+    case "segun_evento":
+      return ETIQUETA_COMPOSICION_SEGUN_EVENTO;
     case "solo_rosas":
     default:
       return "Solo Rosas";
@@ -1478,6 +1531,8 @@ export function formatearResumenPersonalizacionFloral(
     partes.push(`Orquídeas${colOrqTxt}`);
   } else if (seleccion.modoFlores === "flores_receta") {
     partes.push("Flores del diseño");
+  } else if (seleccion.modoFlores === "segun_evento") {
+    partes.push(ETIQUETA_COMPOSICION_SEGUN_EVENTO);
   } else {
     partes.push(coloresLimpios.length > 0 ? `Rosas (${coloresLimpios.join(", ")})` : "Rosas");
   }
@@ -1749,7 +1804,8 @@ export function validarSeleccionPersonalizacionFloral(
     config.tipoEnvoltorio !== "no_aplica" &&
     config.tipoEnvoltorio !== "tripode_pedestal_madera" &&
     config.tipoEnvoltorio !== "base_ceramica" &&
-    config.tipoEnvoltorio !== "canasta_artesanal"
+    config.tipoEnvoltorio !== "canasta_artesanal" &&
+    config.tipoEnvoltorio !== "estructura_mobiliario"
   ) {
     tipoEnvoltorioFinal =
       config.tipoEnvoltorio === "base"
@@ -1884,10 +1940,14 @@ export function resumirConfiguracionPersonalizacionAdmin(
   if (!resumenRec.incluyeOrquideas && config.orquideasMax > 0) {
     partes.push(`${config.orquideasMin}–${config.orquideasMax} orquídeas`);
   }
+  if (config.composicionSegunEvento === true) {
+    partes.push("Composición según evento");
+  }
   if (
     config.tipoEnvoltorio === "tripode_pedestal_madera" ||
     config.tipoEnvoltorio === "base_ceramica" ||
     config.tipoEnvoltorio === "canasta_artesanal" ||
+    config.tipoEnvoltorio === "estructura_mobiliario" ||
     (config.mostrarColorBase && config.tipoEnvoltorio !== "no_aplica")
   ) {
     partes.push(obtenerEtiquetaTipoEnvoltorio(config.tipoEnvoltorio));
@@ -1929,13 +1989,20 @@ function tieneConfiguracionComposicionSinReceta(
     config.tipoEnvoltorio === "tripode_pedestal_madera" ||
     config.tipoEnvoltorio === "base_ceramica" ||
     config.tipoEnvoltorio === "canasta_artesanal" ||
+    config.tipoEnvoltorio === "estructura_mobiliario" ||
     config.tipoEnvoltorio === "base_cristal" ||
     config.tipoEnvoltorio === "base" ||
     config.tipoEnvoltorio === "papel_envoltorio";
   const tieneCinta =
     config.incluyeCintaCondolencias === true || config.incluyeCintaDedicatoria === true;
   const tieneTarjetaCondolencias = config.incluyeTarjetaCondolencias === true;
-  return tieneBaseOEnvoltorio || tieneCinta || tieneTarjetaCondolencias;
+  const tieneComposicionEvento = config.composicionSegunEvento === true;
+  return (
+    tieneBaseOEnvoltorio ||
+    tieneCinta ||
+    tieneTarjetaCondolencias ||
+    tieneComposicionEvento
+  );
 }
 
 /**
@@ -1951,6 +2018,9 @@ export function formatearComposicionCompletaCliente(
   if (!txtFlores && !permiteSinReceta) return "";
 
   const partes: string[] = txtFlores ? [txtFlores] : [];
+  if (config.composicionSegunEvento === true) {
+    partes.push(TEXTO_COMPOSICION_SEGUN_EVENTO);
+  }
 
   if (config.incluyeFollaje !== false && !txtFlores.toLowerCase().includes("follaje")) {
     partes.push("follaje natural de temporada");
@@ -1966,6 +2036,8 @@ export function formatearComposicionCompletaCliente(
     partes.push("Base cerámica");
   } else if (config.tipoEnvoltorio === "canasta_artesanal") {
     partes.push("Canasta Artesanal");
+  } else if (config.tipoEnvoltorio === "estructura_mobiliario") {
+    partes.push("Estructura/mobiliario");
   } else if (config.tipoEnvoltorio === "base_cristal") {
     const opciones = Array.isArray(config.coloresBaseDisponibles)
       ? config.coloresBaseDisponibles
@@ -2046,6 +2118,9 @@ export function obtenerCaracteristicasComposicionCliente(
       }
     }
   }
+  if (config.composicionSegunEvento === true) {
+    items.push(TEXTO_COMPOSICION_SEGUN_EVENTO);
+  }
   if (items.length === 0 && !permiteSinReceta) return [];
 
   const resumenFloresLower = items.join(" ").toLowerCase();
@@ -2064,6 +2139,8 @@ export function obtenerCaracteristicasComposicionCliente(
     items.push("Base cerámica");
   } else if (config.tipoEnvoltorio === "canasta_artesanal") {
     items.push("Canasta Artesanal");
+  } else if (config.tipoEnvoltorio === "estructura_mobiliario") {
+    items.push("Estructura/mobiliario");
   } else if (config.tipoEnvoltorio === "base_cristal") {
     const opciones = Array.isArray(config.coloresBaseDisponibles)
       ? config.coloresBaseDisponibles
@@ -2168,6 +2245,13 @@ export function combinarCaracteristicasConBeneficios(
     const esBulletSoloCanasta =
       /^(incluye\s+)?canasta(\s+(artesanal|de\s+mimbre|tejida))?$/.test(normSinPunto);
     if (textoCombinadoComp.includes("canasta artesanal") && esBulletSoloCanasta) {
+      continue;
+    }
+    const esBulletSoloEstructura =
+      /^(incluye\s+)?estructura(\s*\/\s*mobiliario|\s+o\s+mobiliario|\s+decorativa)?$/.test(
+        normSinPunto
+      );
+    if (textoCombinadoComp.includes("estructura/mobiliario") && esBulletSoloEstructura) {
       continue;
     }
     if (

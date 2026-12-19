@@ -5,6 +5,7 @@ import {
   OPCIONES_BASE_CRISTAL,
   OPCIONES_COLOR_BASE,
   OPCIONES_COLOR_PAPEL,
+  TEXTO_COMPOSICION_SEGUN_EVENTO,
   calcularDescuentoColorOferta,
   combinarCaracteristicasConBeneficios,
   construirItemsIncluidosClasificadosCatalogo,
@@ -1117,5 +1118,59 @@ describe("personalizacionFloral", () => {
     });
     expect(ninguno.etiquetaModo).toBe("Sin extras");
     expect(ninguno.extras).toEqual([]);
+  });
+
+  it("soporta base Estructura/mobiliario y Colores y composición floral según el evento", () => {
+    const cfgEvento = normalizarConfiguracionPersonalizacionFloral({
+      habilitada: true,
+      permiteSoloRosas: false,
+      permiteSoloGirasoles: false,
+      permiteGirasolesYRosas: false,
+      composicionSegunEvento: true,
+      tipoEnvoltorio: "estructura_mobiliario",
+      incluyeFollaje: true,
+      incluyeTarjetaImpresa: false,
+      incluyeTarjetaDigital: false,
+      composicionReceta: [],
+    });
+
+    expect(cfgEvento.tipoEnvoltorio).toBe("estructura_mobiliario");
+    expect(cfgEvento.mostrarColorBase).toBe(false);
+    expect(cfgEvento.coloresBaseDisponibles).toEqual([]);
+    expect(cfgEvento.composicionSegunEvento).toBe(true);
+    expect(cfgEvento.permiteSoloRosas).toBe(false);
+
+    const modos = obtenerModosFlorDisponibles(cfgEvento);
+    expect(modos.map((m) => m.id)).toEqual(["segun_evento"]);
+    expect(modoRequiereColoresRosas("segun_evento", cfgEvento)).toBe(false);
+
+    const caracteristicas = obtenerCaracteristicasComposicionCliente(cfgEvento);
+    expect(caracteristicas).toEqual([
+      TEXTO_COMPOSICION_SEGUN_EVENTO,
+      "Follaje natural de temporada",
+      "Estructura/mobiliario",
+    ]);
+    expect(formatearComposicionCompletaCliente(cfgEvento)).toContain("Estructura/mobiliario");
+    expect(formatearComposicionCompletaCliente(cfgEvento)).toContain(
+      "rosas, hortensias, alhelí, eucalipto, gerberas, girasoles, claveles"
+    );
+
+    const val = validarSeleccionPersonalizacionFloral(cfgEvento, {
+      modoFlores: "segun_evento",
+      coloresRosas: [],
+      cantidadOrquideas: 0,
+      indicacionesAdicionales: "Boda tonos blanco y champaña",
+    });
+    expect(val.ok).toBe(true);
+    if (val.ok) {
+      expect(val.seleccionFinal.resumenTexto).toContain(
+        "Colores y composición floral según el evento"
+      );
+    }
+
+    expect(resumirConfiguracionPersonalizacionAdmin(cfgEvento)).toContain("Estructura/mobiliario");
+    expect(resumirConfiguracionPersonalizacionAdmin(cfgEvento)).toContain(
+      "Composición según evento"
+    );
   });
 });

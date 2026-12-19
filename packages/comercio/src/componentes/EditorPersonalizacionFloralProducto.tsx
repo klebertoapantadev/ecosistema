@@ -11,6 +11,8 @@ import {
 import { ModalGestionMensajesCinta } from "./ModalGestionMensajesCinta";
 import {
   COLORES_ROSAS_PERSONALIZACION,
+  DESCRIPCION_COMPOSICION_SEGUN_EVENTO,
+  ETIQUETA_COMPOSICION_SEGUN_EVENTO,
   OPCIONES_TIPO_ENVOLTORIO_FLORAL,
   formatearComposicionCompletaCliente,
   normalizarConfiguracionPersonalizacionFloral,
@@ -269,7 +271,8 @@ export function EditorPersonalizacionFloralProducto({
         nuevoTipo !== "no_aplica" &&
         nuevoTipo !== "tripode_pedestal_madera" &&
         nuevoTipo !== "base_ceramica" &&
-        nuevoTipo !== "canasta_artesanal",
+        nuevoTipo !== "canasta_artesanal" &&
+        nuevoTipo !== "estructura_mobiliario",
       coloresBaseDisponibles: obtenerColoresPorDefectoEnvoltorio(nuevoTipo),
     });
   };
@@ -1237,11 +1240,21 @@ export function EditorPersonalizacionFloralProducto({
                     label: "🌻🌹 Girasoles y Rosas",
                     activo: valor.permiteGirasolesYRosas,
                   },
+                  {
+                    clave: "composicionSegunEvento" as const,
+                    label: `🎉 ${ETIQUETA_COMPOSICION_SEGUN_EVENTO}`,
+                    activo: valor.composicionSegunEvento === true,
+                  },
                 ].map((op) => (
                   <button
                     key={op.clave}
                     type="button"
                     onClick={() => actualizar({ [op.clave]: !op.activo })}
+                    title={
+                      op.clave === "composicionSegunEvento"
+                        ? `${DESCRIPCION_COMPOSICION_SEGUN_EVENTO} (opción para eventos)`
+                        : undefined
+                    }
                     style={{
                       display: "inline-flex",
                       alignItems: "center",
@@ -1261,6 +1274,23 @@ export function EditorPersonalizacionFloralProducto({
                   </button>
                 ))}
               </div>
+              {valor.composicionSegunEvento === true && (
+                <div
+                  style={{
+                    marginTop: "8px",
+                    fontSize: "0.72rem",
+                    color: "var(--ct-1f3528, #1F3528)",
+                    background: "var(--cf-f4f8f5, #F4F8F5)",
+                    border: "1px solid #C8DDD0",
+                    borderRadius: "8px",
+                    padding: "7px 10px",
+                    lineHeight: 1.4,
+                  }}
+                >
+                  <strong>🎉 {ETIQUETA_COMPOSICION_SEGUN_EVENTO}:</strong>{" "}
+                  {DESCRIPCION_COMPOSICION_SEGUN_EVENTO}
+                </div>
+              )}
               {!resumenReceta.tieneReceta && (valor.permiteSoloRosas || valor.permiteGirasolesYRosas) && (
                 <div
                   style={{
@@ -1467,7 +1497,7 @@ export function EditorPersonalizacionFloralProducto({
                   marginBottom: "6px",
                 }}
               >
-                3. Tipo de Envoltorio / Base (Base / Base de cristal / Base cerámica / Canasta Artesanal / Papel / Trípode-Pedestal / No aplica)
+                3. Tipo de Envoltorio / Base (Base / Base de cristal / Base cerámica / Canasta Artesanal / Estructura-mobiliario / Papel / Trípode-Pedestal / No aplica)
               </span>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "7px" }}>
                 {OPCIONES_TIPO_ENVOLTORIO_FLORAL.map((opEnv) => {
@@ -1477,6 +1507,7 @@ export function EditorPersonalizacionFloralProducto({
                       valor.tipoEnvoltorio !== "tripode_pedestal_madera" &&
                       valor.tipoEnvoltorio !== "base_ceramica" &&
                       valor.tipoEnvoltorio !== "canasta_artesanal" &&
+                      valor.tipoEnvoltorio !== "estructura_mobiliario" &&
                       opEnv.id === "no_aplica");
                   return (
                     <button
@@ -1516,11 +1547,13 @@ export function EditorPersonalizacionFloralProducto({
                               ? "🪴 "
                               : opEnv.id === "canasta_artesanal"
                                 ? "🧺 "
-                                : opEnv.id === "papel_envoltorio"
-                                  ? "🎀 "
-                                  : opEnv.id === "tripode_pedestal_madera"
-                                    ? "🪵 "
-                                    : "🚫 "}
+                                : opEnv.id === "estructura_mobiliario"
+                                  ? "🏛️ "
+                                  : opEnv.id === "papel_envoltorio"
+                                    ? "🎀 "
+                                    : opEnv.id === "tripode_pedestal_madera"
+                                      ? "🪵 "
+                                      : "🚫 "}
                         {opEnv.etiqueta}
                       </span>
                     </button>
@@ -1531,7 +1564,8 @@ export function EditorPersonalizacionFloralProducto({
 
             {valor.tipoEnvoltorio === "tripode_pedestal_madera" ||
             valor.tipoEnvoltorio === "base_ceramica" ||
-            valor.tipoEnvoltorio === "canasta_artesanal" ? (
+            valor.tipoEnvoltorio === "canasta_artesanal" ||
+            valor.tipoEnvoltorio === "estructura_mobiliario" ? (
               <div
                 style={{
                   fontSize: "0.72rem",
@@ -1542,7 +1576,13 @@ export function EditorPersonalizacionFloralProducto({
                   padding: "7px 10px",
                 }}
               >
-                {valor.tipoEnvoltorio === "canasta_artesanal" ? (
+                {valor.tipoEnvoltorio === "estructura_mobiliario" ? (
+                  <>
+                    <strong>🏛️ Estructura/mobiliario incluida:</strong> aparecerá en la composición
+                    y características del producto para eventos (el cliente no necesita elegir color
+                    de base).
+                  </>
+                ) : valor.tipoEnvoltorio === "canasta_artesanal" ? (
                   <>
                     <strong>🧺 Canasta Artesanal incluida:</strong> aparecerá en la composición y
                     características del arreglo (el cliente no necesita elegir color de base).

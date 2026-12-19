@@ -1167,7 +1167,8 @@ export function ModalDetalleProducto() {
           configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica' &&
           configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera' &&
           configPersonalizacionFloral.tipoEnvoltorio !== 'base_ceramica' &&
-          configPersonalizacionFloral.tipoEnvoltorio !== 'canasta_artesanal'
+          configPersonalizacionFloral.tipoEnvoltorio !== 'canasta_artesanal' &&
+          configPersonalizacionFloral.tipoEnvoltorio !== 'estructura_mobiliario'
             ? configPersonalizacionFloral.tipoEnvoltorio
             : null,
         colorBasePapel:
@@ -1175,7 +1176,8 @@ export function ModalDetalleProducto() {
           configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica' &&
           configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera' &&
           configPersonalizacionFloral.tipoEnvoltorio !== 'base_ceramica' &&
-          configPersonalizacionFloral.tipoEnvoltorio !== 'canasta_artesanal'
+          configPersonalizacionFloral.tipoEnvoltorio !== 'canasta_artesanal' &&
+          configPersonalizacionFloral.tipoEnvoltorio !== 'estructura_mobiliario'
             ? colorBasePapelSel
             : null,
         mensajeCinta: incluyeCintaProducto
@@ -2877,7 +2879,8 @@ export function ModalDetalleProducto() {
                 configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica' &&
                 configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera' &&
                 configPersonalizacionFloral.tipoEnvoltorio !== 'base_ceramica' &&
-                configPersonalizacionFloral.tipoEnvoltorio !== 'canasta_artesanal'
+                configPersonalizacionFloral.tipoEnvoltorio !== 'canasta_artesanal' &&
+                configPersonalizacionFloral.tipoEnvoltorio !== 'estructura_mobiliario'
                   ? configPersonalizacionFloral.tipoEnvoltorio
                   : null;
               const opcionesBaseDisponibles = obtenerOpcionesColorEnvoltorio(tipoEnvEfectivo).filter(
@@ -3252,7 +3255,9 @@ export function ModalDetalleProducto() {
                                 >
                                   {activo && <Check size={13} />}
                                   <span>
-                                    {modo.id === 'solo_girasoles'
+                                    {modo.id === 'segun_evento'
+                                      ? '🎉 '
+                                      : modo.id === 'solo_girasoles'
                                       ? '🌻 '
                                       : modo.id === 'girasoles_y_rosas'
                                       ? '🌻🌹 '
@@ -3280,6 +3285,26 @@ export function ModalDetalleProducto() {
                               );
                             })}
                           </div>
+                        </div>
+                      )}
+
+                      {modoFloresSel === 'segun_evento' && (
+                        <div
+                          style={{
+                            padding: '8px 11px',
+                            borderRadius: '10px',
+                            background: '#F4F8F5',
+                            border: '1px solid #C8DDD0',
+                            color: '#1F3528',
+                            fontSize: '0.75rem',
+                            fontWeight: 600,
+                            lineHeight: 1.45,
+                          }}
+                        >
+                          🎉 <strong>Colores y composición floral según el evento:</strong> Se puede
+                          combinar: rosas, hortensias, alhelí, eucalipto, gerberas, girasoles,
+                          claveles, etc. Indícanos la paleta o temática de tu evento en las
+                          indicaciones adicionales.
                         </div>
                       )}
 
@@ -5340,7 +5365,8 @@ export function ModalDetalleProducto() {
                         configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica' &&
                         configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera' &&
                         configPersonalizacionFloral.tipoEnvoltorio !== 'base_ceramica' &&
-                        configPersonalizacionFloral.tipoEnvoltorio !== 'canasta_artesanal'
+                        configPersonalizacionFloral.tipoEnvoltorio !== 'canasta_artesanal' &&
+                        configPersonalizacionFloral.tipoEnvoltorio !== 'estructura_mobiliario'
                           ? configPersonalizacionFloral.tipoEnvoltorio
                           : null,
                       colorBasePapel:
@@ -5348,7 +5374,8 @@ export function ModalDetalleProducto() {
                         configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica' &&
                         configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera' &&
                         configPersonalizacionFloral.tipoEnvoltorio !== 'base_ceramica' &&
-                        configPersonalizacionFloral.tipoEnvoltorio !== 'canasta_artesanal'
+                        configPersonalizacionFloral.tipoEnvoltorio !== 'canasta_artesanal' &&
+                        configPersonalizacionFloral.tipoEnvoltorio !== 'estructura_mobiliario'
                           ? colorBasePapelSel
                           : null,
                       mensajeCinta: incluyeCintaProducto

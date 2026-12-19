@@ -306,6 +306,14 @@ function parsearTipoEnvoltorioFlexible(valor: unknown): TipoEnvoltorioFloral | u
   ) {
     return "canasta_artesanal";
   }
+  if (
+    s === "estructura_mobiliario" ||
+    s === "estructura/mobiliario" ||
+    s.includes("estructura") ||
+    s.includes("mobiliario")
+  ) {
+    return "estructura_mobiliario";
+  }
   if (s === "tripode_pedestal_madera" || s.includes("tripode") || s.includes("pedestal")) {
     return "tripode_pedestal_madera";
   }
