@@ -29,7 +29,12 @@ export async function GET() {
   return NextResponse.json(res, {
     headers: {
       "Cache-Control": "no-store",
-      "Server-Timing": `tablero;dur=${Date.now() - inicio}`,
+      "Server-Timing": [
+        `tablero;dur=${Date.now() - inicio}`,
+        ...Object.entries(res.ok ? res.datos.tiemposMs ?? {} : {}).map(
+          ([etapa, ms]) => `${etapa};dur=${ms}`
+        ),
+      ].join(", "),
     },
   });
 }

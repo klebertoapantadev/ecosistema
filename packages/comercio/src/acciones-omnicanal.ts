@@ -341,6 +341,8 @@ export interface DatosTableroOmnicanal {
     deUsuariosRegistrados: number;
     montoTotalVentasUsd: number;
   };
+  /** Diagnóstico: milisegundos por etapa al armar el tablero (auth, rpc, pedidos, …). */
+  tiemposMs?: Record<string, number>;
 }
 
 interface AlmacenRespaldoOmnicanal {
@@ -921,6 +923,14 @@ function recortarContactosTableroOmnicanal(datos: DatosTableroOmnicanal): DatosT
 async function obtenerTableroOmnicanalCompleto(
   negocio: string
 ): Promise<{ ok: true; datos: DatosTableroOmnicanal } | { ok: false; error: string }> {
+  const tiemposMs: Record<string, number> = {};
+  let marcaMs = Date.now();
+  const inicioMs = marcaMs;
+  const marcar = (etapa: string) => {
+    const ahora = Date.now();
+    tiemposMs[etapa] = ahora - marcaMs;
+    marcaMs = ahora;
+  };
   try {
     const neg = normalizarNegocioComercio(negocio);
     const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
@@ -929,16 +939,21 @@ async function obtenerTableroOmnicanalCompleto(
     const {
       data: { user },
     } = await supabase.auth.getUser();
+    marcar("auth");
     if (!user) {
       return { ok: false, error: "Inicia sesión en el portal para acceder al monitoreo de ventas." };
     }
 
     // Los pedidos se piden en paralelo con la RPC del tablero (antes se esperaban antes de
     // empezarla, sumando ambos tiempos en cada recarga).
-    const pedidosEnCurso = obtenerPedidosTiendaAction(neg).catch(() => ({
-      ok: false as const,
-      pedidos: [] as PedidoTiendaRegistrado[],
-    }));
+    const pedidosEnCurso = obtenerPedidosTiendaAction(neg)
+      .catch(() => ({
+        ok: false as const,
+        pedidos: [] as PedidoTiendaRegistrado[],
+      }))
+      .finally(() => {
+        tiemposMs.pedidosDesdeInicio = Date.now() - inicioMs;
+      });
     const [resPerfilActual] = await Promise.all([
       supabase
         .schema("comun_seguridad")
@@ -959,11 +974,14 @@ async function obtenerTableroOmnicanalCompleto(
 
     const esquemaComercio = supabase.schema("comun_comercio") as any;
 
+    marcar("perfil");
     const { data: rpcTablero, error: errRpc } = await esquemaComercio.rpc(
       "com_fn_omnicanal_obtener_tablero",
       { p_negocio: neg }
     );
+    marcar("rpcTablero");
     const resPedidos = await pedidosEnCurso;
+    marcar("esperaPedidos");
     const pedidosBase = resPedidos.ok ? resPedidos.pedidos : [];
 
     if (!errRpc && rpcTablero?.ok) {
@@ -1043,6 +1061,7 @@ async function obtenerTableroOmnicanalCompleto(
         }
       }
 
+      marcar("detalleConversaciones");
       conversacionesNormalizadas = propagarFichaClienteEntreCanales(conversacionesNormalizadas);
 
       const pedidosWeb: PedidoWebConTipoCliente[] = pedidosBase.map((p) => ({
@@ -1084,6 +1103,7 @@ async function obtenerTableroOmnicanalCompleto(
         (e: any) => e?.slug !== "origen-whatsapp" && e?.slug !== "origen-web"
       );
 
+      marcar("enriquecerJs");
       // Proyectar comentarios públicos de Facebook / Instagram (`agc_comentario_meta`)
       // agrupados por (canal + autor) en 1 solo hilo cronológico en Bandeja de Chats
       try {
@@ -1171,10 +1191,13 @@ async function obtenerTableroOmnicanalCompleto(
       } catch {
         // Si RPC aún no existe, continuar sin bloquear la bandeja
       }
+      marcar("comentariosMeta");
+      tiemposMs.total = Date.now() - inicioMs;
 
       return {
         ok: true,
         datos: {
+          tiemposMs,
           usuarioActualId: user.id,
           usuarioActualNombre,
           esAdminEtiquetas: esAdminEtiquetasInferido,
