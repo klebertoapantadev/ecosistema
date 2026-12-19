@@ -11241,6 +11241,8 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
             entrada.datosVenta?.estadoCobro === "CREDITO_PENDIENTE",
           esCatalogoInicial: esCatalogoInicialRean,
           tipoVenta: tipoVentaRean,
+          // Cambio 13: la reanudación también debe respetar la fecha de reserva guardada.
+          fechaEntrega: entrada.datosVenta?.fechaEntrega || null,
         });
 
         const cierrePostCatalogoRean =

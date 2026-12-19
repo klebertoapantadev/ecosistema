@@ -279,3 +279,33 @@ describe("Reproducción chat 54ddf296 y Cambios 8–11", () => {
     expect(pasoUb?.mensaje).not.toContain("Hoy | Deseo Reservar");
   });
 });
+
+describe("Cambio 13 — Contexto de horarios inyectado respeta la fecha de reserva", () => {
+  it("con reserva futura, el ejemplo de botones lleva las 3 franjas y no dice 'Rangos HOY vigentes'", () => {
+    const reglas = construirReglasHorariosYBotonesParaAria(REF_2026_12_19_1509, "whatsapp", {
+      fechaEntrega: "2026-12-25",
+    });
+    expect(reglas).toContain(
+      "(ej. [BOTONES: 9:00am a 1:00pm | 1:00pm a 5:00pm | 5:00pm a 8:00pm])"
+    );
+    expect(reglas).not.toContain("Rangos HOY vigentes");
+    expect(reglas).not.toContain("[BOTONES: 1:00pm a 5:00pm | 5:00pm a 8:00pm]");
+  });
+
+  it("sin fecha definida, avisa que los cortes aplican solo para HOY", () => {
+    const reglas = construirReglasHorariosYBotonesParaAria(REF_2026_12_19_1509, "whatsapp", {
+      fechaEntrega: null,
+    });
+    expect(reglas).toContain("FECHA DE ENTREGA AÚN NO DEFINIDA");
+    expect(reglas).toContain("PROHIBIDO decirle que un rango 'ya no está disponible' para una fecha futura");
+  });
+
+  it("con entrega para HOY se mantienen los cortes del día", () => {
+    const reglas = construirReglasHorariosYBotonesParaAria(REF_2026_12_19_1509, "whatsapp", {
+      fechaEntrega: "2026-12-19",
+    });
+    expect(reglas).toContain("Rangos HOY vigentes");
+    expect(reglas).toContain("(ej. [BOTONES: 1:00pm a 5:00pm | 5:00pm a 8:00pm])");
+    expect(reglas).not.toContain("FECHA DE ENTREGA AÚN NO DEFINIDA");
+  });
+});
