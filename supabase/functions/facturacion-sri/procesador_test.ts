@@ -6,7 +6,14 @@ import { generarClaveAcceso } from "../_compartido/sri/clave-acceso.ts";
 import type { RespuestaAutorizacion, RespuestaRecepcion } from "../_compartido/sri/comprobante.ts";
 import { crearP12 } from "../_compartido/sri/pruebas/certificado-prueba.ts";
 import { SriNoDisponible } from "../_compartido/sri/soap.ts";
-import { type Dependencias, type ItemCola, MENSAJE_SIMULACION, Procesador } from "./procesador.ts";
+import {
+  type Dependencias,
+  type FilaAutorizada,
+  type ItemCola,
+  MENSAJE_SIMULACION,
+  mensajeCorreo,
+  Procesador,
+} from "./procesador.ts";
 
 const AHORA = new Date("2026-11-08T15:00:00Z");
 const p12 = crearP12({ desde: AHORA });
@@ -66,6 +73,7 @@ const autorizado = (clave: string): RespuestaAutorizacion => ({
 interface Registro {
   resultados: { id: string; cambios: Record<string, unknown>; evento?: string }[];
   correos: { enviado: boolean; detalle: Record<string, unknown> }[];
+  mensajes: { para: string; asunto: string; adjuntos: string[] }[];
   subidas: string[];
   enviados: string[];
   consultas: number;
@@ -76,10 +84,12 @@ function dobles(opciones: {
   autorizacion?: (clave: string) => Promise<RespuestaAutorizacion>;
   subir?: () => Promise<void>;
   smtp?: boolean;
+  smtpFalla?: string;
+  autorizado?: FilaAutorizada | null;
   permitirProduccion?: boolean;
   simulacion?: boolean;
 } = {}): { dep: Dependencias; r: Registro } {
-  const r: Registro = { resultados: [], correos: [], subidas: [], enviados: [], consultas: 0 };
+  const r: Registro = { resultados: [], correos: [], mensajes: [], subidas: [], enviados: [], consultas: 0 };
   const dep: Dependencias = {
     tomarLote: () => Promise.resolve([]),
     registrarResultado: (id, cambios, evento) => {
@@ -95,7 +105,13 @@ function dobles(opciones: {
       await (opciones.subir?.() ?? Promise.resolve());
       r.subidas.push(ruta);
     },
-    enviarCorreo: () => Promise.resolve(opciones.smtp === false ? "sin_smtp" : "enviado"),
+    enviarCorreo: (_negocio, correo) => {
+      r.mensajes.push({ para: correo.para, asunto: correo.asunto, adjuntos: correo.adjuntos.map((a) => a.nombre) });
+      if (opciones.smtpFalla) return Promise.reject(new Error(opciones.smtpFalla));
+      return Promise.resolve(opciones.smtp === false ? "sin_smtp" : "enviado");
+    },
+    leerAutorizado: () => Promise.resolve(opciones.autorizado ?? null),
+    descargar: (ruta) => Promise.resolve(new TextEncoder().encode(ruta)),
     recepcion: (_ambiente, xml) => {
       r.enviados.push(xml);
       return opciones.recepcion?.() ?? Promise.resolve(recibida);
@@ -303,4 +319,84 @@ Deno.test("simulación: apagada, ambiente 1 sin certificado sigue siendo ERROR",
   await new Procesador(dep).procesar(sinCertificado(item()));
   assertEquals(estados(r), ["ERROR"]);
   assertEquals(r.subidas.length, 0);
+});
+
+// ── Correo: fallo del SMTP y reenvío ─────────────────────────────────────────
+
+Deno.test("correo: si el SMTP rechaza, el comprobante queda autorizado y se anota el error del servidor", async () => {
+  const { dep, r } = dobles({ smtpFalla: "EENVELOPE 554 RCPT TO: 5.7.1 rechazado" });
+  await new Procesador(dep).procesar(item({ cmp_estado: "RECIBIDO" }));
+  assertEquals(estados(r), ["AUTORIZADO"]);
+  assertEquals(r.correos, [{
+    enviado: false,
+    detalle: { para: "maria@ejemplo.com", error: "EENVELOPE 554 RCPT TO: 5.7.1 rechazado" },
+  }]);
+});
+
+function autorizada(parcial: Partial<FilaAutorizada> = {}): FilaAutorizada {
+  return {
+    cmp_id: "c-9",
+    cmp_negocio: "tranqi",
+    cmp_tipo: "01",
+    cmp_estado: "AUTORIZADO",
+    cmp_ambiente: 1,
+    cmp_establecimiento: "001",
+    cmp_punto_emision: "001",
+    cmp_numero: 11,
+    cmp_clave_acceso: "1812202601179324096500110010010000000114193377411",
+    cmp_comprador: { razon_social: "galo <chiriboga>", correo: "galo@ejemplo.com" },
+    cmp_mensajes_sri: [],
+    cmp_xml_ruta: "tranqi/1/2026/x.xml",
+    cmp_ride_ruta: "tranqi/1/2026/x.pdf",
+    emisor: { emi_razon_social: "TRANQI S.A.S.", emi_nombre_comercial: "TRANQI", emi_correo_copia: null },
+    ...parcial,
+  };
+}
+
+Deno.test("reenvío: manda XML y RIDE de Storage al comprador y lo anota", async () => {
+  const { dep, r } = dobles({ autorizado: autorizada() });
+  const resultado = await new Procesador(dep).reenviarCorreo("c-9");
+  assertEquals(resultado, "enviado");
+  assertEquals(r.mensajes, [{
+    para: "galo@ejemplo.com",
+    asunto: "Factura electrónica 001-001-000000011 de TRANQI (PRUEBAS)",
+    adjuntos: [
+      "1812202601179324096500110010010000000114193377411.xml",
+      "1812202601179324096500110010010000000114193377411.pdf",
+    ],
+  }]);
+  assertEquals(r.correos, [{ enviado: true, detalle: { para: "galo@ejemplo.com", resultado: "enviado" } }]);
+});
+
+Deno.test("reenvío: solo comprobantes AUTORIZADO con XML y RIDE publicados", async () => {
+  for (const fila of [null, autorizada({ cmp_estado: "RECIBIDO" }), autorizada({ cmp_ride_ruta: null })]) {
+    const { dep, r } = dobles({ autorizado: fila });
+    assertEquals(await new Procesador(dep).reenviarCorreo("c-9"), "no_disponible");
+    assertEquals(r.mensajes.length, 0);
+    assertEquals(r.correos.length, 0);
+  }
+});
+
+Deno.test("reenvío: sin correo del comprador no envía y lo anota", async () => {
+  const { dep, r } = dobles({ autorizado: autorizada({ cmp_comprador: { razon_social: "CONSUMIDOR FINAL", correo: null } }) });
+  assertEquals(await new Procesador(dep).reenviarCorreo("c-9"), "sin_correo");
+  assertEquals(r.mensajes.length, 0);
+  assertEquals(r.correos, [{ enviado: false, detalle: { motivo: "sin_correo_del_comprador" } }]);
+});
+
+Deno.test("reenvío: un comprobante simulado se reenvía marcado como simulación", async () => {
+  const { dep, r } = dobles({ autorizado: autorizada({ cmp_mensajes_sri: [{ identificador: MENSAJE_SIMULACION }] }) });
+  await new Procesador(dep).reenviarCorreo("c-9");
+  assertStringIncludes(r.mensajes[0].asunto, "(SIMULACIÓN)");
+});
+
+Deno.test("mensajeCorreo: escapa el HTML del comprador y del emisor; producción sin aviso de pruebas", () => {
+  const m = mensajeCorreo({
+    tipo: "04", numero: "001-001-000000002", emisor: "A&B", comprador: "<script>",
+    claveAcceso: "123", ambiente: 2, simulado: false,
+  });
+  assertEquals(m.asunto, "Nota de crédito electrónica 001-001-000000002 de A&B");
+  assertStringIncludes(m.html, "&lt;script&gt;");
+  assertStringIncludes(m.html, "A&amp;B");
+  assert(!m.html.includes("pruebas"));
 });

@@ -106,6 +106,24 @@ export interface ItemCola {
   modifica: { numero: string; fecha_emision: string } | null;
 }
 
+/** Lo que hace falta para reenviar el correo de un comprobante ya terminado. */
+export interface FilaAutorizada {
+  cmp_id: string;
+  cmp_negocio: string;
+  cmp_tipo: TipoComprobante;
+  cmp_estado: string;
+  cmp_ambiente: Ambiente;
+  cmp_establecimiento: string;
+  cmp_punto_emision: string;
+  cmp_numero: number;
+  cmp_clave_acceso: string;
+  cmp_comprador: { razon_social?: string | null; correo?: string | null } | null;
+  cmp_mensajes_sri: { identificador?: string }[] | null;
+  cmp_xml_ruta: string | null;
+  cmp_ride_ruta: string | null;
+  emisor: { emi_razon_social: string; emi_nombre_comercial: string | null; emi_correo_copia: string | null };
+}
+
 export interface Adjunto {
   nombre: string;
   contenido: Uint8Array;
@@ -120,6 +138,10 @@ export interface Dependencias {
   subir(ruta: string, contenido: Uint8Array, tipo: string): Promise<void>;
   /** "sin_smtp" si el negocio no tiene correo configurado. */
   enviarCorreo(negocio: string, correo: { para: string; copia: string | null; asunto: string; html: string; adjuntos: Adjunto[] }): Promise<"enviado" | "sin_smtp">;
+  /** Comprobante con su emisor, para reenviar el correo; null si no existe. */
+  leerAutorizado(id: string): Promise<FilaAutorizada | null>;
+  /** Bytes de un objeto del bucket facturacion. */
+  descargar(ruta: string): Promise<Uint8Array>;
   recepcion(ambiente: Ambiente, xmlFirmado: string): Promise<RespuestaRecepcion>;
   autorizacion(ambiente: Ambiente, claveAcceso: string): Promise<RespuestaAutorizacion>;
   ahora(): Date;
@@ -518,37 +540,111 @@ export class Procesador {
 
   /** XML y RIDE al comprador (entregar solo uno de los dos es falta de entrega). Su fallo no cambia el estado. */
   private async correo(item: ItemCola, comprobante: Comprobante, adjuntos: Adjunto[], simulado = false): Promise<void> {
-    const c = item.comprobante;
-    const para = comprobante.comprador.correo;
-    if (!para) {
-      await this.dep.registrarCorreo(c.cmp_id, false, { motivo: "sin_correo_del_comprador" });
-      return;
+    await this.entregar({
+      id: item.comprobante.cmp_id,
+      negocio: item.comprobante.cmp_negocio,
+      para: comprobante.comprador.correo,
+      copia: item.emisor.emi_correo_copia,
+      mensaje: mensajeCorreo({
+        tipo: comprobante.tipo,
+        numero: numeroVisible(comprobante),
+        emisor: comprobante.emisor.nombreComercial ?? comprobante.emisor.razonSocial,
+        comprador: comprobante.comprador.razonSocial,
+        claveAcceso: item.comprobante.cmp_clave_acceso,
+        ambiente: comprobante.ambiente,
+        simulado,
+      }),
+      adjuntos,
+    });
+  }
+
+  /**
+   * Reenvía XML y RIDE de un comprobante ya AUTORIZADO, leídos de Storage. Para
+   * cuando el primer envío falló (SMTP caído o mal configurado): la cola no lo
+   * reintenta porque el comprobante ya terminó.
+   */
+  async reenviarCorreo(id: string): Promise<ResultadoCorreo | "no_disponible"> {
+    const c = await this.dep.leerAutorizado(id);
+    if (!c || c.cmp_estado !== "AUTORIZADO" || !c.cmp_xml_ruta || !c.cmp_ride_ruta) return "no_disponible";
+    const [xml, ride] = await Promise.all([this.dep.descargar(c.cmp_xml_ruta), this.dep.descargar(c.cmp_ride_ruta)]);
+    const simulado = (c.cmp_mensajes_sri ?? []).some((m) => m?.identificador === MENSAJE_SIMULACION);
+    return await this.entregar({
+      id: c.cmp_id,
+      negocio: c.cmp_negocio,
+      para: c.cmp_comprador?.correo ?? null,
+      copia: c.emisor.emi_correo_copia,
+      mensaje: mensajeCorreo({
+        tipo: c.cmp_tipo,
+        numero: `${c.cmp_establecimiento}-${c.cmp_punto_emision}-${String(c.cmp_numero).padStart(9, "0")}`,
+        emisor: c.emisor.emi_nombre_comercial ?? c.emisor.emi_razon_social,
+        comprador: c.cmp_comprador?.razon_social ?? "",
+        claveAcceso: c.cmp_clave_acceso,
+        ambiente: c.cmp_ambiente,
+        simulado,
+      }),
+      adjuntos: [
+        { nombre: `${c.cmp_clave_acceso}.xml`, contenido: xml, tipo: "application/xml" },
+        { nombre: `${c.cmp_clave_acceso}.pdf`, contenido: ride, tipo: "application/pdf" },
+      ],
+    });
+  }
+
+  private async entregar(d: {
+    id: string;
+    negocio: string;
+    para: string | null;
+    copia: string | null;
+    mensaje: { asunto: string; html: string };
+    adjuntos: Adjunto[];
+  }): Promise<ResultadoCorreo> {
+    if (!d.para) {
+      await this.dep.registrarCorreo(d.id, false, { motivo: "sin_correo_del_comprador" });
+      return "sin_correo";
     }
-    const tipo = comprobante.tipo === "01" ? "Factura" : "Nota de crédito";
-    const numero = numeroVisible(comprobante);
-    const emisor = comprobante.emisor.nombreComercial ?? comprobante.emisor.razonSocial;
-    const escapar = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     try {
-      const resultado = await this.dep.enviarCorreo(c.cmp_negocio, {
-        para,
-        copia: item.emisor.emi_correo_copia,
-        asunto: `${tipo} electrónica ${numero} de ${emisor}${
-          simulado ? " (SIMULACIÓN)" : comprobante.ambiente === 1 ? " (PRUEBAS)" : ""
-        }`,
-        html: `<p>Estimado/a ${escapar(comprobante.comprador.razonSocial)}:</p>` +
-          (simulado
-            ? `<p>Adjuntamos la simulación de su ${tipo.toLowerCase()} electrónica <b>${numero}</b> ` +
-              `(clave de acceso ${c.cmp_clave_acceso}), en XML y en PDF (RIDE).</p>` +
-              "<p><b>Simulación: este comprobante no se firmó ni se envió al SRI y no tiene validez tributaria.</b></p>"
-            : `<p>Adjuntamos su ${tipo.toLowerCase()} electrónica <b>${numero}</b> autorizada por el SRI ` +
-              `(clave de acceso ${c.cmp_clave_acceso}), en XML y en PDF (RIDE).</p>` +
-              (comprobante.ambiente === 1 ? "<p><b>Comprobante de pruebas, sin validez tributaria.</b></p>" : "")) +
-          `<p>${escapar(emisor)}</p>`,
-        adjuntos,
+      const resultado = await this.dep.enviarCorreo(d.negocio, {
+        para: d.para,
+        copia: d.copia,
+        asunto: d.mensaje.asunto,
+        html: d.mensaje.html,
+        adjuntos: d.adjuntos,
       });
-      await this.dep.registrarCorreo(c.cmp_id, resultado === "enviado", { para, resultado });
+      await this.dep.registrarCorreo(d.id, resultado === "enviado", { para: d.para, resultado });
+      return resultado;
     } catch (e) {
-      await this.dep.registrarCorreo(c.cmp_id, false, { para, error: e instanceof Error ? e.message : String(e) });
+      await this.dep.registrarCorreo(d.id, false, { para: d.para, error: e instanceof Error ? e.message : String(e) });
+      return "fallido";
     }
   }
+}
+
+export type ResultadoCorreo = "enviado" | "sin_smtp" | "sin_correo" | "fallido";
+
+const escaparHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** Asunto y cuerpo del correo de un comprobante autorizado (o simulado). */
+export function mensajeCorreo(d: {
+  tipo: TipoComprobante;
+  numero: string;
+  emisor: string;
+  comprador: string;
+  claveAcceso: string;
+  ambiente: Ambiente;
+  simulado: boolean;
+}): { asunto: string; html: string } {
+  const tipo = d.tipo === "01" ? "Factura" : "Nota de crédito";
+  return {
+    asunto: `${tipo} electrónica ${d.numero} de ${d.emisor}${
+      d.simulado ? " (SIMULACIÓN)" : d.ambiente === 1 ? " (PRUEBAS)" : ""
+    }`,
+    html: `<p>Estimado/a ${escaparHtml(d.comprador)}:</p>` +
+      (d.simulado
+        ? `<p>Adjuntamos la simulación de su ${tipo.toLowerCase()} electrónica <b>${d.numero}</b> ` +
+          `(clave de acceso ${d.claveAcceso}), en XML y en PDF (RIDE).</p>` +
+          "<p><b>Simulación: este comprobante no se firmó ni se envió al SRI y no tiene validez tributaria.</b></p>"
+        : `<p>Adjuntamos su ${tipo.toLowerCase()} electrónica <b>${d.numero}</b> autorizada por el SRI ` +
+          `(clave de acceso ${d.claveAcceso}), en XML y en PDF (RIDE).</p>` +
+          (d.ambiente === 1 ? "<p><b>Comprobante de pruebas, sin validez tributaria.</b></p>" : "")) +
+      `<p>${escaparHtml(d.emisor)}</p>`,
+  };
 }
