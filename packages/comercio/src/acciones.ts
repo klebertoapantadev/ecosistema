@@ -25,6 +25,12 @@ import {
   normalizarConfiguracionPersonalizacionFloral,
   type ConfiguracionPersonalizacionFloral,
 } from "./utils/personalizacionFloral";
+import {
+  clonarDetalleJsonSeguro,
+  construirVarianteDuplicada,
+  generarNombreCopiaUnico,
+  generarSkuCopiaUnico,
+} from "./utils/duplicarProducto";
 import type { PatchProductoMasivo } from "./utils/catalogoMasivo";
 import { obtenerEmisorRideNegocioAction } from "./acciones-facturacion-sri";
 import type { ConfiguracionEmisorSri, LineaFacturaSriResumen } from "./ride-sri";
@@ -5131,6 +5137,390 @@ export async function eliminarVarianteAction(datos: {
     return { ok: true };
   } catch (err: any) {
     return { ok: false, error: err.message || "Error al eliminar la variante." };
+  }
+}
+
+/**
+ * Duplica un producto completo del catálogo (con todos sus datos, imágenes, beneficios,
+ * receta, personalización floral, canales y todas sus variantes/tamaños) generando
+ * nombre, slug y SKUs únicos y persistiendo atómicamente en Supabase.
+ */
+export async function duplicarProductoAction(datos: {
+  pro_id: string;
+  negocio?: string;
+}): Promise<{ ok: boolean; producto?: ProductoCatalogo; error?: string }> {
+  try {
+    const { principal } = normalizarIdentificadorNegocio(datos.negocio);
+    const negocio = principal;
+    const productosActuales = await obtenerCatalogoProductosAction(negocio);
+    const origen = productosActuales.find((p) => p.pro_id === datos.pro_id);
+    if (!origen) {
+      return { ok: false, error: "No se encontró el producto original para duplicar." };
+    }
+
+    const nombresExistentes = productosActuales.map((p) => p.pro_nombre);
+    const slugsExistentes = new Set(
+      productosActuales.map((p) => String(p.pro_slug || "").trim().toLowerCase())
+    );
+    const skusExistentes = new Set<string>();
+    for (const p of productosActuales) {
+      for (const v of p.variantes || []) {
+        if (v.var_sku) skusExistentes.add(String(v.var_sku).trim().toUpperCase());
+      }
+    }
+
+    const nombreCopia = generarNombreCopiaUnico(origen.pro_nombre, nombresExistentes);
+    let slugCopia = generarSlug(nombreCopia);
+    if (!slugCopia || slugsExistentes.has(slugCopia)) {
+      slugCopia = `${slugCopia || "producto"}-${Date.now().toString(36).slice(-4)}`;
+    }
+
+    const detalleClonado = clonarDetalleJsonSeguro(origen.pro_detalle_producto || {});
+    delete detalleClonado.entrega_inmediata_id;
+    delete detalleClonado.entrega_inmediata_activo;
+
+    const prodIdTemp = `prod-dup-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const variantesOrigen =
+      Array.isArray(origen.variantes) && origen.variantes.length > 0 ? origen.variantes : [];
+
+    const variantesCopia: VarianteCatalogo[] = variantesOrigen.map((vOrig, idx) => {
+      const esNombreUnico =
+        variantesOrigen.length === 1 &&
+        String(vOrig.var_nombre || "").toLowerCase().includes(origen.pro_nombre.toLowerCase());
+      const nuevoNombreVar = esNombreUnico
+        ? `${nombreCopia} (Tarifa Estándar)`
+        : vOrig.var_nombre;
+      const skuNuevo = generarSkuCopiaUnico(
+        vOrig.var_sku || `SKU-${idx + 1}`,
+        skusExistentes,
+        `C${idx + 1}`
+      );
+      skusExistentes.add(skuNuevo.toUpperCase());
+      const detVarClon = clonarDetalleJsonSeguro(vOrig.var_detalle_variante || {});
+      detVarClon.orden = idx + 1;
+      return {
+        ...vOrig,
+        var_id: `var-dup-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+        var_producto_id: prodIdTemp,
+        var_sku: skuNuevo,
+        var_nombre: nuevoNombreVar,
+        var_detalle_variante: detVarClon,
+      };
+    });
+
+    const nuevoProducto: ProductoCatalogo = {
+      ...origen,
+      pro_id: prodIdTemp,
+      pro_negocio: negocio,
+      pro_nombre: nombreCopia,
+      pro_slug: slugCopia,
+      pro_descripcion: origen.pro_descripcion || "",
+      pro_tipo: origen.pro_tipo,
+      pro_destacado: Boolean(origen.pro_destacado),
+      pro_activo: origen.pro_activo !== false,
+      pro_categoria_principal_id: origen.pro_categoria_principal_id || null,
+      pro_detalle_producto: detalleClonado,
+      pro_creado_en: new Date().toISOString(),
+      variantes: variantesCopia,
+    };
+
+    let admin: any = null;
+    let supabase: any = null;
+    try {
+      admin = crearClienteAdmin();
+    } catch {}
+    try {
+      supabase = await crearClienteServidor();
+    } catch {}
+    const clienteActivo = admin || supabase;
+
+    if (!clienteActivo) {
+      return { ok: false, error: "Sin conexión activa a base de datos para duplicar el producto." };
+    }
+
+    const payloadRpc = {
+      negocio,
+      nombre: nombreCopia,
+      slug: slugCopia,
+      descripcion: nuevoProducto.pro_descripcion || "",
+      categoria_id: nuevoProducto.pro_categoria_principal_id,
+      tipo: nuevoProducto.pro_tipo,
+      destacado: nuevoProducto.pro_destacado,
+      pro_activo: nuevoProducto.pro_activo,
+      detalle_producto: nuevoProducto.pro_detalle_producto,
+      variantes: variantesCopia.map((v) => ({
+        var_sku: v.var_sku,
+        var_nombre: v.var_nombre,
+        var_precio: v.var_precio,
+        var_precio_comparacion: v.var_precio_comparacion ?? null,
+        var_codigo_impuesto_sri: v.var_codigo_impuesto_sri,
+        var_tarifa_iva_porcentaje: v.var_tarifa_iva_porcentaje,
+        var_tipo_oferta: v.var_tipo_oferta || "REGULAR",
+        var_activo: v.var_activo !== false,
+        var_detalle_variante: v.var_detalle_variante || {},
+      })),
+    };
+
+    let proIdPersistido: string | null = null;
+    let ultimoError: string | null = null;
+
+    try {
+      const { data: resRpc, error: errRpc } = await clienteActivo
+        .schema("comun_comercio")
+        .rpc("com_fn_guardar_producto_catalogo", { p_datos: payloadRpc });
+      if (!errRpc && resRpc?.ok && resRpc?.pro_id) {
+        proIdPersistido = String(resRpc.pro_id);
+      } else if (errRpc?.message || resRpc?.error) {
+        ultimoError = String(errRpc?.message || resRpc?.error);
+      }
+    } catch (e: any) {
+      ultimoError = e?.message || null;
+    }
+
+    if (!proIdPersistido) {
+      try {
+        const { data: resRpcPub, error: errRpcPub } = await clienteActivo.rpc(
+          "com_fn_guardar_producto_catalogo",
+          { p_datos: payloadRpc }
+        );
+        if (!errRpcPub && resRpcPub?.ok && resRpcPub?.pro_id) {
+          proIdPersistido = String(resRpcPub.pro_id);
+        }
+      } catch {}
+    }
+
+    if (!proIdPersistido) {
+      const { data: prodDb, error: errIns } = await clienteActivo
+        .schema("comun_comercio")
+        .from("com_producto")
+        .insert({
+          pro_negocio: negocio,
+          pro_nombre: nombreCopia,
+          pro_slug: slugCopia,
+          pro_descripcion: nuevoProducto.pro_descripcion || "",
+          pro_tipo: nuevoProducto.pro_tipo,
+          pro_destacado: nuevoProducto.pro_destacado,
+          pro_categoria_principal_id: nuevoProducto.pro_categoria_principal_id,
+          pro_activo: nuevoProducto.pro_activo,
+          pro_detalle_producto: nuevoProducto.pro_detalle_producto,
+        })
+        .select("pro_id")
+        .maybeSingle();
+
+      if (errIns || !prodDb?.pro_id) {
+        return {
+          ok: false,
+          error: errIns?.message || ultimoError || "No se pudo guardar el producto duplicado.",
+        };
+      }
+
+      proIdPersistido = String(prodDb.pro_id);
+      for (const v of variantesCopia) {
+        const { error: errVar } = await clienteActivo
+          .schema("comun_comercio")
+          .from("com_variante")
+          .insert({
+            var_producto_id: proIdPersistido,
+            var_negocio: negocio,
+            var_sku: v.var_sku,
+            var_nombre: v.var_nombre,
+            var_precio: v.var_precio,
+            var_precio_comparacion: v.var_precio_comparacion ?? null,
+            var_codigo_impuesto_sri: v.var_codigo_impuesto_sri,
+            var_tarifa_iva_porcentaje: v.var_tarifa_iva_porcentaje,
+            var_tipo_oferta: v.var_tipo_oferta || "REGULAR",
+            var_activo: v.var_activo !== false,
+            var_detalle_variante: v.var_detalle_variante || {},
+          });
+        if (errVar) {
+          return { ok: false, error: `Error al duplicar variante ${v.var_nombre}: ${errVar.message}` };
+        }
+      }
+    }
+
+    try {
+      await clienteActivo
+        .schema("comun_comercio")
+        .rpc("com_fn_sincronizar_recetas_producto", {
+          p_negocio: negocio,
+          p_producto_id: proIdPersistido,
+        });
+    } catch {
+      // Sincronización relacional auxiliar opcional
+    }
+
+    // Re-leer el producto recién creado para devolver los UUIDs reales de producto y variantes
+    const catalogoRefrescado = await obtenerCatalogoProductosAction(negocio);
+    const productoFinal =
+      catalogoRefrescado.find((p) => p.pro_id === proIdPersistido) || {
+        ...nuevoProducto,
+        pro_id: proIdPersistido,
+        variantes: variantesCopia.map((v) => ({ ...v, var_producto_id: proIdPersistido! })),
+      };
+
+    const actualesMem = storeCustomProductos.get(negocio) || [];
+    storeCustomProductos.set(negocio, [
+      productoFinal,
+      ...actualesMem.filter((p) => p.pro_id !== productoFinal.pro_id),
+    ]);
+
+    revalidatePath("/panel/catalogo-productos");
+    return { ok: true, producto: productoFinal };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || "Error inesperado al duplicar el producto." };
+  }
+}
+
+/**
+ * Duplica una variante/tamaño existente dentro del mismo producto, copiando todos
+ * sus datos (precio, oferta, IVA, fotos, receta, personalización floral, beneficios
+ * personalizados, escalas de volumen, etc.) con nombre y SKU únicos.
+ */
+export async function duplicarVarianteAction(datos: {
+  pro_id: string;
+  var_id: string;
+  negocio?: string;
+}): Promise<{
+  ok: boolean;
+  producto?: ProductoCatalogo;
+  varianteDuplicada?: VarianteCatalogo;
+  error?: string;
+}> {
+  try {
+    const { principal } = normalizarIdentificadorNegocio(datos.negocio);
+    const negocio = principal;
+    const productosActuales = await obtenerCatalogoProductosAction(negocio);
+    const productoOrigen = productosActuales.find((p) => p.pro_id === datos.pro_id);
+    if (!productoOrigen) {
+      return { ok: false, error: "No se encontró el producto de la variación a duplicar." };
+    }
+
+    const variantesOrigen = Array.isArray(productoOrigen.variantes) ? productoOrigen.variantes : [];
+    const varianteOrigen = variantesOrigen.find((v) => v.var_id === datos.var_id);
+    if (!varianteOrigen) {
+      return { ok: false, error: "No se encontró la variación original para duplicar." };
+    }
+
+    const skusExistentes = new Set<string>();
+    for (const p of productosActuales) {
+      for (const v of p.variantes || []) {
+        if (v.var_sku) skusExistentes.add(String(v.var_sku).trim().toUpperCase());
+      }
+    }
+
+    const varianteCopia = construirVarianteDuplicada(varianteOrigen, {
+      productoId: productoOrigen.pro_id,
+      nombresExistentes: variantesOrigen.map((v) => v.var_nombre),
+      skusExistentes,
+      orden: variantesOrigen.length + 1,
+    });
+
+    const variantesFinales = [...variantesOrigen, varianteCopia];
+
+    let admin: any = null;
+    let supabase: any = null;
+    try {
+      admin = crearClienteAdmin();
+    } catch {}
+    try {
+      supabase = await crearClienteServidor();
+    } catch {}
+    const clienteActivo = admin || supabase;
+
+    if (!clienteActivo) {
+      return { ok: false, error: "Sin conexión activa a base de datos para duplicar la variación." };
+    }
+
+    const payloadRpc = {
+      pro_id: productoOrigen.pro_id,
+      negocio,
+      nombre: productoOrigen.pro_nombre,
+      slug: productoOrigen.pro_slug || generarSlug(productoOrigen.pro_nombre),
+      descripcion: productoOrigen.pro_descripcion || "",
+      categoria_id: productoOrigen.pro_categoria_principal_id || null,
+      tipo: productoOrigen.pro_tipo,
+      destacado: Boolean(productoOrigen.pro_destacado),
+      pro_activo: productoOrigen.pro_activo !== false,
+      detalle_producto: productoOrigen.pro_detalle_producto || {},
+      variantes: variantesFinales.map((v) => ({
+        var_id: v.var_id,
+        var_sku: v.var_sku,
+        var_nombre: v.var_nombre,
+        var_precio: v.var_precio,
+        var_precio_comparacion: v.var_precio_comparacion ?? null,
+        var_tarifa_iva_porcentaje: v.var_tarifa_iva_porcentaje,
+        var_codigo_impuesto_sri: v.var_codigo_impuesto_sri,
+        var_tipo_oferta: v.var_tipo_oferta || "REGULAR",
+        var_activo: v.var_activo !== false,
+        var_detalle_variante: v.var_detalle_variante || {},
+      })),
+    };
+
+    let guardadoOk = false;
+    let ultimoError: string | null = null;
+
+    try {
+      const { data: resRpc, error: errRpc } = await clienteActivo
+        .schema("comun_comercio")
+        .rpc("com_fn_guardar_producto_catalogo", { p_datos: payloadRpc });
+      if (!errRpc && resRpc?.ok) {
+        guardadoOk = true;
+      } else if (errRpc?.message || resRpc?.error) {
+        ultimoError = String(errRpc?.message || resRpc?.error);
+      }
+    } catch (e: any) {
+      ultimoError = e?.message || null;
+    }
+
+    if (!guardadoOk) {
+      const { error: errInsVar } = await clienteActivo
+        .schema("comun_comercio")
+        .from("com_variante")
+        .insert({
+          var_producto_id: productoOrigen.pro_id,
+          var_negocio: negocio,
+          var_sku: varianteCopia.var_sku,
+          var_nombre: varianteCopia.var_nombre,
+          var_precio: varianteCopia.var_precio,
+          var_precio_comparacion: varianteCopia.var_precio_comparacion ?? null,
+          var_codigo_impuesto_sri: varianteCopia.var_codigo_impuesto_sri,
+          var_tarifa_iva_porcentaje: varianteCopia.var_tarifa_iva_porcentaje,
+          var_tipo_oferta: varianteCopia.var_tipo_oferta || "REGULAR",
+          var_activo: varianteCopia.var_activo !== false,
+          var_detalle_variante: varianteCopia.var_detalle_variante || {},
+        });
+      if (errInsVar) {
+        return {
+          ok: false,
+          error: errInsVar.message || ultimoError || "No se pudo guardar la variación duplicada.",
+        };
+      }
+    }
+
+    try {
+      await clienteActivo
+        .schema("comun_comercio")
+        .rpc("com_fn_sincronizar_recetas_producto", {
+          p_negocio: negocio,
+          p_producto_id: productoOrigen.pro_id,
+        });
+    } catch {
+      // Sincronización auxiliar opcional
+    }
+
+    const catalogoRefrescado = await obtenerCatalogoProductosAction(negocio);
+    const productoFinal =
+      catalogoRefrescado.find((p) => p.pro_id === productoOrigen.pro_id) || {
+        ...productoOrigen,
+        variantes: variantesFinales,
+      };
+    const varianteFinal =
+      productoFinal.variantes.find((v) => v.var_sku === varianteCopia.var_sku) || varianteCopia;
+
+    revalidatePath("/panel/catalogo-productos");
+    return { ok: true, producto: productoFinal, varianteDuplicada: varianteFinal };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || "Error inesperado al duplicar la variación." };
   }
 }
 

@@ -40,9 +40,11 @@ import {
   Settings2,
   Save,
   ClipboardCopy,
+  Copy,
   Check,
 } from "lucide-react";
 import {
+  duplicarProductoAction,
   editarProductoAction,
   eliminarProductoAction,
   eliminarVarianteAction,
@@ -53,6 +55,7 @@ import {
   ProductoCatalogo,
   VarianteCatalogo,
 } from "../acciones";
+import { construirVarianteDuplicada } from "../utils/duplicarProducto";
 import { subirImagenClienteOAccion } from "../utils/clienteStorage";
 import {
   CANALES_CATALOGO_OFICIALES,
@@ -370,8 +373,10 @@ interface Props {
   abierto: boolean;
   producto: ProductoCatalogo | null;
   varianteInicialId?: string;
+  mensajeInicial?: string | null;
   onCerrar: () => void;
   onProductoEditado: (prod: ProductoCatalogo) => void;
+  onProductoDuplicado?: (prod: ProductoCatalogo) => void;
   onProductoEliminado: (proId: string) => void;
   onCategoriaCreada?: (cat: CategoriaCatalogo) => void;
   onCategoriaEliminada?: (catId: string) => void;
@@ -385,8 +390,10 @@ export function ModalEditarProducto({
   abierto,
   producto,
   varianteInicialId,
+  mensajeInicial = null,
   onCerrar,
   onProductoEditado,
+  onProductoDuplicado,
   onProductoEliminado,
   onCategoriaCreada,
   onCategoriaEliminada,
@@ -703,6 +710,7 @@ export function ModalEditarProducto({
 
   void onAbrirManual;
   const [guardando, setGuardando] = useState(false);
+  const [duplicandoProducto, setDuplicandoProducto] = useState(false);
   const [eliminando, setEliminando] = useState(false);
   const [eliminandoVariante, setEliminandoVariante] = useState(false);
   const [accionConfirmar, setAccionConfirmar] = useState<
@@ -710,6 +718,13 @@ export function ModalEditarProducto({
   >(null);
   const [textoConfirmarEliminar, setTextoConfirmarEliminar] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [mensajeExitoDuplicado, setMensajeExitoDuplicado] = useState<string | null>(
+    mensajeInicial || null
+  );
+
+  useEffect(() => {
+    setMensajeExitoDuplicado(mensajeInicial || null);
+  }, [mensajeInicial, producto?.pro_id, varianteInicialId]);
 
   useEffect(() => {
     setTextoConfirmarEliminar("");
@@ -1347,6 +1362,68 @@ export function ModalEditarProducto({
     setVariantesLocales([...variantesLocales, nueva]);
     setVarianteActivaIndex(variantesLocales.length);
     setModoEdicion("variante");
+  };
+
+  const duplicarVarianteActiva = () => {
+    const origen = variantesLocales[varianteActivaIndex];
+    if (!origen) return;
+
+    const skusExistentes = new Set<string>();
+    for (const p of productos) {
+      for (const v of p.variantes || []) {
+        if (v.var_sku) skusExistentes.add(v.var_sku);
+      }
+    }
+    for (const v of variantesLocales) {
+      if (v.var_sku) skusExistentes.add(v.var_sku);
+    }
+
+    const nombresExistentes = variantesLocales.map((v) => v.var_nombre || "");
+    const duplicada = construirVarianteDuplicada(origen, {
+      productoId: producto.pro_id,
+      nombresExistentes,
+      skusExistentes,
+      orden: variantesLocales.length + 1,
+    });
+
+    setVariantesLocales((prev) => [...prev, duplicada]);
+    setVarianteActivaIndex(variantesLocales.length);
+    setModoEdicion("variante");
+    setAccionConfirmar(null);
+    setError(null);
+    setMensajeExitoDuplicado(
+      `Variación "${duplicada.var_nombre}" duplicada con todos sus datos. Edita lo necesario y guarda los cambios.`
+    );
+  };
+
+  const handleDuplicarProducto = async () => {
+    if (!producto?.pro_id || duplicandoProducto || guardando || eliminando || eliminandoVariante) {
+      return;
+    }
+    setDuplicandoProducto(true);
+    setError(null);
+    setMensajeExitoDuplicado(null);
+    try {
+      const res = await duplicarProductoAction({
+        pro_id: producto.pro_id,
+        negocio,
+      });
+      if (!res.ok || !res.producto) {
+        setError(res.error || "No se pudo duplicar el producto.");
+        return;
+      }
+      if (onProductoDuplicado) {
+        onProductoDuplicado(res.producto);
+      } else {
+        setMensajeExitoDuplicado(
+          `Producto "${res.producto.pro_nombre}" duplicado correctamente en el catálogo.`
+        );
+      }
+    } catch (err: any) {
+      setError(err?.message || "Error inesperado al duplicar el producto.");
+    } finally {
+      setDuplicandoProducto(false);
+    }
   };
 
   const eliminarVarianteActual = () => {
@@ -2185,6 +2262,68 @@ export function ModalEditarProducto({
               </span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => {
+                if (esModoMaster) {
+                  void handleDuplicarProducto();
+                } else {
+                  duplicarVarianteActiva();
+                }
+              }}
+              disabled={
+                duplicandoProducto ||
+                guardando ||
+                eliminando ||
+                eliminandoVariante ||
+                (!esModoMaster && !varianteActual)
+              }
+              className="btn-responsive-accion"
+              title={
+                esModoMaster
+                  ? "Duplicar este producto completo con todos sus datos y variaciones"
+                  : esFloristeria
+                    ? "Duplicar este tamaño con todos sus datos"
+                    : "Duplicar esta variación con todos sus datos"
+              }
+              aria-label={
+                esModoMaster
+                  ? "Duplicar producto"
+                  : esFloristeria
+                    ? "Duplicar tamaño"
+                    : "Duplicar variación"
+              }
+              style={{
+                background: "rgba(200, 162, 90, 0.18)",
+                color: "#F3E4C6",
+                border: "1px solid rgba(200, 162, 90, 0.42)",
+                height: "34px",
+                padding: "0 10px",
+                borderRadius: "8px",
+                fontSize: "0.75rem",
+                fontWeight: 700,
+                cursor:
+                  duplicandoProducto || guardando || eliminando || eliminandoVariante
+                    ? "not-allowed"
+                    : "pointer",
+                opacity:
+                  duplicandoProducto || guardando || eliminando || eliminandoVariante ? 0.55 : 1,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "5px",
+                flexShrink: 0,
+              }}
+            >
+              {duplicandoProducto ? (
+                <Loader2 size={14} className="eco-spin" />
+              ) : (
+                <Copy size={14} />
+              )}
+              <span className="btn-texto-responsive">
+                {duplicandoProducto ? "Duplicando..." : "Duplicar"}
+              </span>
+            </button>
+
             {esModoMaster ? (
               <button
                 type="button"
@@ -2443,6 +2582,38 @@ export function ModalEditarProducto({
             <Plus size={13} />
             <span>Variante</span>
           </button>
+
+          {!esModoMaster && varianteActual && (
+            <button
+              type="button"
+              onClick={duplicarVarianteActiva}
+              title={
+                esFloristeria
+                  ? "Duplicar el tamaño seleccionado con todos sus datos"
+                  : "Duplicar la variación seleccionada con todos sus datos"
+              }
+              aria-label={esFloristeria ? "Duplicar tamaño" : "Duplicar variación"}
+              style={{
+                background: "var(--cf-ffffff, #FFFFFF)",
+                color: "#2F4737",
+                border: "1px solid #2F4737",
+                borderRadius: "8px",
+                padding: "6px 10px",
+                fontSize: "0.75rem",
+                fontWeight: 700,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+                scrollSnapAlign: "start",
+              }}
+            >
+              <Copy size={12} />
+              <span>Duplicar</span>
+            </button>
+          )}
         </div>
 
         {/* BARRA WIZARD DE PASOS EN MODO MASTER */}
@@ -2471,6 +2642,46 @@ export function ModalEditarProducto({
             flex: 1,
           }}
         >
+          {mensajeExitoDuplicado && (
+            <div
+              style={{
+                background: "#ECFDF5",
+                border: "1px solid #A7F3D0",
+                color: "#065F46",
+                padding: "10px 14px",
+                borderRadius: "8px",
+                marginBottom: "14px",
+                fontSize: "0.82rem",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "8px",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <CheckCircle2 size={16} style={{ flexShrink: 0 }} />
+                <span>{mensajeExitoDuplicado}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMensajeExitoDuplicado(null)}
+                title="Cerrar aviso"
+                aria-label="Cerrar aviso"
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "#065F46",
+                  cursor: "pointer",
+                  padding: "2px",
+                  display: "inline-flex",
+                  alignItems: "center",
+                }}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
           {error && (
             <div
               style={{

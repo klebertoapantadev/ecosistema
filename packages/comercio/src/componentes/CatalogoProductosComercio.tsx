@@ -44,6 +44,7 @@ import {
   Trash2,
   Heart,
   ClipboardCopy,
+  Copy,
   FileSpreadsheet,
   Bookmark,
 } from "lucide-react";
@@ -54,6 +55,8 @@ import {
   obtenerCatalogoProductosAction,
   obtenerCategoriasAction,
   restaurarCatalogoEjemploAction,
+  duplicarProductoAction,
+  duplicarVarianteAction,
   eliminarProductoAction,
   alternarCanalVisibilidadProductoAction,
   alternarActivoProductoAction,
@@ -225,10 +228,78 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
   const [modalMensajesCintaAbierto, setModalMensajesCintaAbierto] = useState(false);
   const [productoAEditar, setProductoAEditar] = useState<ProductoCatalogo | null>(null);
   const [varianteAEditarId, setVarianteAEditarId] = useState<string | undefined>(undefined);
+  const [mensajeInicialModalEditar, setMensajeInicialModalEditar] = useState<string | null>(null);
   const [modalEditarAbierto, setModalEditarAbierto] = useState(false);
+  const [duplicandoKey, setDuplicandoKey] = useState<string | null>(null);
   const [modalManualAbierto, setModalManualAbierto] = useState(false);
   const [modalMasivoAbierto, setModalMasivoAbierto] = useState(false);
   const [configCopiadaProdId, setConfigCopiadaProdId] = useState<string | null>(null);
+
+  const handleDuplicarProductoCard = async (prod: ProductoCatalogo) => {
+    const key = `prod_${prod.pro_id}`;
+    if (duplicandoKey) return;
+    setDuplicandoKey(key);
+    setMensajeErrorCanal(null);
+    try {
+      const res = await duplicarProductoAction({
+        pro_id: prod.pro_id,
+        negocio,
+      });
+      if (!res.ok || !res.producto) {
+        setMensajeErrorCanal(res.error || "No se pudo duplicar el producto.");
+        return;
+      }
+      const duplicado = res.producto;
+      setProductos((prev) => [duplicado, ...prev.filter((item) => item.pro_id !== duplicado.pro_id)]);
+      setProductoAEditar(duplicado);
+      setVarianteAEditarId(undefined);
+      setMensajeInicialModalEditar(
+        `Producto "${duplicado.pro_nombre}" duplicado con todos sus datos. Edita lo necesario y guarda los cambios.`
+      );
+      setModalEditarAbierto(true);
+    } catch (err: any) {
+      setMensajeErrorCanal(err?.message || "Error inesperado al duplicar el producto.");
+    } finally {
+      setDuplicandoKey(null);
+    }
+  };
+
+  const handleDuplicarVarianteCard = async (prod: ProductoCatalogo, variante: VarianteCatalogo) => {
+    const key = `var_${variante.var_id}`;
+    if (duplicandoKey) return;
+    setDuplicandoKey(key);
+    setMensajeErrorCanal(null);
+    try {
+      const res = await duplicarVarianteAction({
+        pro_id: prod.pro_id,
+        var_id: variante.var_id,
+        negocio,
+      });
+      if (!res.ok || !res.producto || !res.varianteDuplicada) {
+        setMensajeErrorCanal(res.error || "No se pudo duplicar la variación.");
+        return;
+      }
+      const prodActualizado = res.producto;
+      const varNueva = res.varianteDuplicada;
+      setProductos((prev) =>
+        prev.map((item) => (item.pro_id === prodActualizado.pro_id ? prodActualizado : item))
+      );
+      setVarianteSeleccionadaPorProducto((prev) => ({
+        ...prev,
+        [prodActualizado.pro_id]: varNueva.var_id,
+      }));
+      setProductoAEditar(prodActualizado);
+      setVarianteAEditarId(varNueva.var_id);
+      setMensajeInicialModalEditar(
+        `Variación "${varNueva.var_nombre}" duplicada con todos sus datos. Edita lo necesario y guarda los cambios.`
+      );
+      setModalEditarAbierto(true);
+    } catch (err: any) {
+      setMensajeErrorCanal(err?.message || "Error inesperado al duplicar la variación.");
+    } finally {
+      setDuplicandoKey(null);
+    }
+  };
 
   const copiarConfiguracionProducto = async (prod: ProductoCatalogo) => {
     try {
@@ -3231,6 +3302,42 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
+                          void handleDuplicarProductoCard(p);
+                        }}
+                        disabled={duplicandoKey !== null}
+                        className="btn-responsive-accion"
+                        title={`Duplicar "${p.pro_nombre}" con todos sus datos y variaciones`}
+                        aria-label={`Duplicar producto ${p.pro_nombre}`}
+                        style={{
+                          background: "var(--cf-ffffff, #FFFFFF)",
+                          border: "1px solid var(--cb-2f4737, #2F4737)",
+                          color: "#2F4737",
+                          padding: "4px 8px",
+                          borderRadius: "7px",
+                          fontSize: "0.7rem",
+                          fontWeight: 700,
+                          cursor: duplicandoKey !== null ? "wait" : "pointer",
+                          opacity: duplicandoKey !== null && duplicandoKey !== `prod_${p.pro_id}` ? 0.55 : 1,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                        }}
+                      >
+                        {duplicandoKey === `prod_${p.pro_id}` ? (
+                          <RefreshCw size={11} className="eco-icono-girando" />
+                        ) : (
+                          <Copy size={11} color="#2F4737" />
+                        )}
+                        <span className="btn-texto-responsive">
+                          {duplicandoKey === `prod_${p.pro_id}` ? "Duplicando..." : "Duplicar"}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setMensajeInicialModalEditar(null);
                           setProductoAEditar(p);
                           setVarianteAEditarId(undefined);
                           setModalEditarAbierto(true);
@@ -4609,10 +4716,44 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
+                                      void handleDuplicarVarianteCard(p, v);
+                                    }}
+                                    disabled={duplicandoKey !== null}
+                                    title={`Duplicar variación ${v.var_nombre} con todos sus datos`}
+                                    aria-label={`Duplicar variación ${v.var_nombre}`}
+                                    style={{
+                                      width: "26px",
+                                      height: "26px",
+                                      borderRadius: "7px",
+                                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                      background: "var(--cf-ffffff, #FFFFFF)",
+                                      color: "#2F4737",
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      justifyContent: "center",
+                                      cursor: duplicandoKey !== null ? "wait" : "pointer",
+                                      opacity:
+                                        duplicandoKey !== null && duplicandoKey !== `var_${v.var_id}`
+                                          ? 0.5
+                                          : 1,
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    {duplicandoKey === `var_${v.var_id}` ? (
+                                      <RefreshCw size={11} className="eco-icono-girando" />
+                                    ) : (
+                                      <Copy size={12} color="#2F4737" />
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
                                       setVarianteSeleccionadaPorProducto((prev) => ({
                                         ...prev,
                                         [p.pro_id]: v.var_id,
                                       }));
+                                      setMensajeInicialModalEditar(null);
                                       setProductoAEditar(p);
                                       setVarianteAEditarId(v.var_id);
                                       setModalEditarAbierto(true);
@@ -5258,12 +5399,64 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
+                          if (variantesRaw.length > 1 && currentVar) {
+                            void handleDuplicarVarianteCard(p, currentVar);
+                          } else {
+                            void handleDuplicarProductoCard(p);
+                          }
+                        }}
+                        disabled={duplicandoKey !== null}
+                        className="btn-responsive-accion"
+                        title={
+                          variantesRaw.length > 1 && currentVar
+                            ? `Duplicar variación "${currentVar.var_nombre}" con todos sus datos`
+                            : `Duplicar "${p.pro_nombre}" con todos sus datos`
+                        }
+                        aria-label={
+                          variantesRaw.length > 1 && currentVar
+                            ? `Duplicar variación ${currentVar.var_nombre}`
+                            : `Duplicar producto ${p.pro_nombre}`
+                        }
+                        style={{
+                          minHeight: "42px",
+                          background: "var(--cf-ffffff, #FFFFFF)",
+                          color: "#2F4737",
+                          border: "1px solid #2F4737",
+                          padding: "10px 12px",
+                          borderRadius: "10px",
+                          fontSize: "0.82rem",
+                          fontWeight: 700,
+                          cursor: duplicandoKey !== null ? "wait" : "pointer",
+                          opacity: duplicandoKey !== null ? 0.65 : 1,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "6px",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {duplicandoKey ===
+                        (variantesRaw.length > 1 && currentVar
+                          ? `var_${currentVar.var_id}`
+                          : `prod_${p.pro_id}`) ? (
+                          <RefreshCw size={14} className="eco-icono-girando" />
+                        ) : (
+                          <Copy size={14} color="#2F4737" />
+                        )}
+                        <span className="btn-texto-responsive">Duplicar</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
                           if (currentVar?.var_id) {
                             setVarianteSeleccionadaPorProducto((prev) => ({
                               ...prev,
                               [p.pro_id]: currentVar.var_id,
                             }));
                           }
+                          setMensajeInicialModalEditar(null);
                           setProductoAEditar(p);
                           setVarianteAEditarId(
                             variantesRaw.length > 1 ? currentVar?.var_id : undefined
@@ -5376,17 +5569,35 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
 
       {/* Modal Editar Producto / Honorario */}
       <ModalEditarProducto
+        key={
+          productoAEditar
+            ? `${productoAEditar.pro_id}-${varianteAEditarId ?? "master"}`
+            : "modal-editar-vacio"
+        }
         abierto={modalEditarAbierto}
         producto={productoAEditar}
         varianteInicialId={varianteAEditarId}
+        mensajeInicial={mensajeInicialModalEditar}
         onCerrar={() => {
           setModalEditarAbierto(false);
           setProductoAEditar(null);
           setVarianteAEditarId(undefined);
+          setMensajeInicialModalEditar(null);
         }}
         onProductoEditado={(editado) => {
           setProductos((prev) =>
             prev.map((item) => (item.pro_id === editado.pro_id ? editado : item))
+          );
+        }}
+        onProductoDuplicado={(duplicado) => {
+          setProductos((prev) => [
+            duplicado,
+            ...prev.filter((item) => item.pro_id !== duplicado.pro_id),
+          ]);
+          setProductoAEditar(duplicado);
+          setVarianteAEditarId(undefined);
+          setMensajeInicialModalEditar(
+            `Producto "${duplicado.pro_nombre}" duplicado con todos sus datos. Estás editando la nueva copia.`
           );
         }}
         onProductoEliminado={(proId) => {
