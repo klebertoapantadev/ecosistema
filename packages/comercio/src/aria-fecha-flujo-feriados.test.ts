@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  adaptarTextoWhatsappSegunTipoVenta,
+  franjaHoraEnTextoNatural,
+  pareceDireccionOUbicacionCliente,
   ariaConfirmaFechaSinGuardar,
   construirMensajeInmediataOtraFecha,
   construirReglasHorariosYBotonesParaAria,
@@ -307,5 +310,62 @@ describe("Cambio 13 — Contexto de horarios inyectado respeta la fecha de reser
     expect(reglas).toContain("Rangos HOY vigentes");
     expect(reglas).toContain("(ej. [BOTONES: 1:00pm a 5:00pm | 5:00pm a 8:00pm])");
     expect(reglas).not.toContain("FECHA DE ENTREGA AÚN NO DEFINIDA");
+  });
+});
+
+describe("Chat 7abaa7ce — respuestas más naturales", () => {
+  it("no lee fechas dentro de direcciones de funerarias o calles", () => {
+    expect(pareceDireccionOUbicacionCliente("Casa Girón 12 de octubre")).toBe(true);
+    expect(pareceDireccionOUbicacionCliente("Av. 12 de Octubre y Colón")).toBe(true);
+    expect(pareceDireccionOUbicacionCliente("https://maps.app.goo.gl/abc")).toBe(true);
+    expect(pareceDireccionOUbicacionCliente("25 de diciembre")).toBe(false);
+    expect(pareceDireccionOUbicacionCliente("mañana")).toBe(false);
+    expect(
+      extraerFechaDeMensajesPreviosCliente(["Casa Girón 12 de octubre"], REF_2026_12_19_1509)
+    ).toBeNull();
+  });
+
+  it("adapta el texto para WhatsApp: negrita simple y condolencias sin emojis", () => {
+    expect(
+      adaptarTextoWhatsappSegunTipoVenta("Perfecto, entrega el **domingo 20 de diciembre** 🌸", "FLORISTERIA_OCASIONES")
+    ).toBe("Perfecto, entrega el *domingo 20 de diciembre* 🌸");
+    expect(
+      adaptarTextoWhatsappSegunTipoVenta(
+        "Perfecto, entrega el **domingo 20 de diciembre** 🤍\n\n*🤍 No manejamos horarios fijos, sino rangos de horarios: ⏳*",
+        "CONDOLENCIAS"
+      )
+    ).toBe(
+      "Perfecto, entrega el *domingo 20 de diciembre*\n\n*No manejamos horarios fijos, sino rangos de horarios:*"
+    );
+  });
+
+  it("convierte la franja guardada en texto natural", () => {
+    expect(franjaHoraEnTextoNatural("A) 09:00 - 13:00")).toBe("entre 9:00 am y 1:00 pm");
+    expect(franjaHoraEnTextoNatural("C) 17:00 - 20:00")).toBe("entre 5:00 pm y 8:00 pm");
+    expect(franjaHoraEnTextoNatural(null)).toBeNull();
+  });
+
+  it("confirma el pedido de condolencias con lugar, fecha y hora, sin emojis", () => {
+    const paso = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        producto: "Abanico/Canasta XL",
+        precioProducto: 45,
+        costoEnvio: 3,
+        fechaEntrega: "2026-12-20",
+        franjaHora: "A) 09:00 - 13:00",
+        sector: "Mariscal Sucre / 12 de Octubre",
+        direccionReferencia:
+          "Casa Girón Funeraria (Av. 12 de Octubre), Av. 12 de Octubre, Parroquia Mariscal Sucre, Quito",
+        clasificacionPedido: "CONDOLENCIAS",
+      },
+      ahora: REF_2026_12_19_1509,
+      tipoVenta: "CONDOLENCIAS",
+    });
+    expect(paso?.paso).toBe("CONFIRMAR_Y_PEDIR_PAGO");
+    expect(paso?.mensaje).toContain(
+      "Le confirmo su pedido: *Abanico/Canasta XL* para Casa Girón Funeraria (Av. 12 de Octubre), el *domingo 20 de diciembre entre 9:00 am y 1:00 pm*."
+    );
+    expect(paso?.mensaje).toContain("arreglo $45 + envío $3: *total $48*.");
+    expect(paso?.mensaje).not.toMatch(/🙏|🤍/);
   });
 });

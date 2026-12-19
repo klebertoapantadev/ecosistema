@@ -28,6 +28,8 @@ import {
   formatearFechaConDiaSemanaEspanol,
   MENSAJE_ESPERA_ESCALAMIENTO_HUMANO,
   normalizarFechaEntregaEspanol,
+  pareceDireccionOUbicacionCliente,
+  adaptarTextoWhatsappSegunTipoVenta,
   resolverPuntuacionConCita,
   construirRespuestaEnvioClienteSinKm,
   construirRespuestaIncluirTarjetaChat,
@@ -4421,10 +4423,15 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     };
 
     const despacharRespuestaRapidaSistemaWa = async (
-      textoRespuesta: string,
+      textoRespuestaOriginal: string,
       imagenUrlResp?: string | null
     ): Promise<boolean> => {
       if (!rec.conversacionId) return false;
+      // Negrita de WhatsApp con un asterisco y condolencias sin emojis.
+      const textoRespuesta = adaptarTextoWhatsappSegunTipoVenta(
+        textoRespuestaOriginal,
+        tipoVentaActualWa
+      );
       const { data: resSys, error: errSys } = await esquemaComercio.rpc(
         "com_fn_omnicanal_enviar_respuesta_sistema_whatsapp",
         {
@@ -4948,9 +4955,10 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               resolverUrlPorRol: () =>
                 `/panel/conversaciones?chat=${encodeURIComponent(String(rec.conversacionId))}`,
             });
-            const cierreCompEmoji = tipoVentaActualWa === "CONDOLENCIAS" ? "🙏🤍" : "🙏🌸";
             const msgRecibo =
-              `¡Gracias! 🧾 Recibimos su comprobante de pago. Un administrador lo validará en breve para confirmar y agendar su pedido. ${cierreCompEmoji}`;
+              tipoVentaActualWa === "CONDOLENCIAS"
+                ? "Gracias, recibimos su comprobante. En unos minutos lo validamos y le confirmamos su pedido."
+                : "¡Gracias! Recibimos su comprobante. En unos minutos lo validamos y le confirmamos su pedido 🌸";
             const envRecibo = await despacharRespuestaRapidaSistemaWa(msgRecibo);
             if (envRecibo) {
               return { ok: true, status: 200, accion: "COMPROBANTE_PENDIENTE_VALIDACION_ADMIN" };
@@ -5090,8 +5098,12 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           ) {
             parcialPasoActual.franjaHora = "C) 17:00 - 20:00";
             esBotonHorarioPaso = true;
-          } else if (botPidioFechaExacta || !datosVentaActualesWa.fechaEntrega) {
-            // Cambio 1 (respaldo determinista en webhook) + Cambio 7 (feriados):
+          } else if (
+            botPidioFechaExacta ||
+            (!datosVentaActualesWa.fechaEntrega && !pareceDireccionOUbicacionCliente(txtLimpioPaso))
+          ) {
+            // Cambio 1 (respaldo determinista en webhook) + Cambio 7 (feriados).
+            // No leer fechas dentro de direcciones (ej. "Casa Girón 12 de octubre").
             const resFechaTxt = normalizarFechaEntregaEspanol(txtLimpioPaso, ahoraEcPaso);
             if (resFechaTxt.ok) {
               const evalFeriado = evaluarFeriadoEntregaTinkay(resFechaTxt.fechaIso, hoyIsoPaso);
@@ -5382,11 +5394,11 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                 : null;
             const prefijoBase = productoSeleccionadoBotonWa
               ? esCondPrefijo
-                ? `Con gusto, tomamos nota de su selección: *${limpiarNombreProductoConversacional(productoSeleccionadoBotonWa.producto) || productoSeleccionadoBotonWa.producto}*. 🤍`
+                ? `Muy bien, el *${limpiarNombreProductoConversacional(productoSeleccionadoBotonWa.producto) || productoSeleccionadoBotonWa.producto}*.`
                 : `¡Excelente elección! 🌸 Seleccionó *${limpiarNombreProductoConversacional(productoSeleccionadoBotonWa.producto) || productoSeleccionadoBotonWa.producto}*.`
               : retornoCompraWebWa?.producto
                 ? esCondPrefijo
-                  ? `Con gusto, recibimos su selección desde la web: *${limpiarNombreProductoConversacional(retornoCompraWebWa.producto) || retornoCompraWebWa.producto}*. 🤍`
+                  ? `Muy bien, recibimos su selección desde la web: *${limpiarNombreProductoConversacional(retornoCompraWebWa.producto) || retornoCompraWebWa.producto}*.`
                   : `¡Excelente elección! 🌸 Recibimos su selección desde la web: *${limpiarNombreProductoConversacional(retornoCompraWebWa.producto) || retornoCompraWebWa.producto}*.`
                 : esCambioProductoCitadoWa && datosProductoCitadoWa?.producto
                   ? esCondPrefijo
@@ -5399,9 +5411,9 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                       : notaInmediataOtraFecha
                         ? notaInmediataOtraFecha
                         : fechaGuardadaEnEsteTurnoWa && datosVentaActualesWa.fechaEntrega
-                          ? `Perfecto, entrega el **${formatearFechaConDiaSemanaEspanol(
+                          ? `Perfecto, entrega el *${formatearFechaConDiaSemanaEspanol(
                               datosVentaActualesWa.fechaEntrega
-                            )}** ${esCondPrefijo ? "🤍" : "🌸"}`
+                            )}*${esCondPrefijo ? "" : " 🌸"}`
                           : null;
             const prefijoPaso = saludoRetornoWa.debeSaludarRetorno
               ? [saludoRetornoWa.saludoCorto, prefijoBase].filter(Boolean).join("\n\n")
@@ -11277,7 +11289,7 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
 
         const reglaCatalogoYFotosRean = esCatalogoInicialRean
           ? `[INICIO DE CONVERSACIÓN — PRIMER CONTACTO REAL]: El chat inició en modo manual y todavía NO se ha saludado ni mostrado catálogo al cliente. ` +
-            `1) Inicia saludando brevemente según hora de Ecuador ("¡Hola, buenos días/tardes/noches! Soy Carolina de Tinkay Floristería en Quito"). ` +
+            `1) Inicia EXACTAMENTE con este saludo según la hora real de Ecuador: "${construirSaludoPresentacionCarolinaEcuador(ahoraRean)}"${tipoVentaRean === "CONDOLENCIAS" ? " (en condolencias, sin signos de exclamación ni emojis)" : ""}. ` +
             `2) Muestra MÁXIMO 3 opciones relevantes y OBLIGATORIAMENTE incluye la fotografía real de CADA producto en formato Markdown \`![Nombre exacto](URL_de_la_foto)\` seguido de una línea breve con su nombre y precio en USD (PROHIBIDO responder solo lista de texto con guiones sin fotos). ` +
             `3) Al final, en un bloque separado, comparte EXACTAMENTE este enlace de catálogo: "Le comparto nuestro catálogo web en el enlace 🔗👉🏼 ${urlCatalogoExactaRean}". ` +
             `4) Cierra con "${cierrePostCatalogoRean}" y NO incluyas todavía botones de fecha/horario ([BOTONES: Hoy | Deseo Reservar]) junto con las fotos del catálogo.`

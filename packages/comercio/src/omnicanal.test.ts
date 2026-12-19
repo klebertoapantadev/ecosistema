@@ -1285,7 +1285,7 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     });
     expect(pasoPago?.paso).toBe("CONFIRMAR_Y_PEDIR_PAGO");
     expect(pasoPago?.marcarPagoSolicitado).toBe(true);
-    expect(pasoPago?.mensaje).toContain("*$71 USD*");
+    expect(pasoPago?.mensaje).toContain("*total $71*");
     expect(pasoPago?.mensaje).toContain("*Corona (L)*");
     expect(pasoPago?.mensaje).not.toContain("Confirmamos su pedido:");
     expect(pasoPago?.mensaje).not.toContain("• Entrega:");
@@ -1649,7 +1649,7 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
       tipoVenta: "CONDOLENCIAS",
     });
     expect(pasoHoraMananaCond?.paso).toBe("PEDIR_HORARIO");
-    expect(pasoHoraMananaCond?.mensaje).toContain("*🤍 No manejamos horarios fijos, sino rangos de horarios: ⏳*");
+    expect(pasoHoraMananaCond?.mensaje).toContain("*No manejamos horarios fijos, sino rangos de horarios:*");
     expect(pasoHoraMananaCond?.mensaje).toContain("[BOTONES: 9:00am a 1:00pm | 1:00pm a 5:00pm | 5:00pm a 8:00pm]");
 
     // A las 18:30 EC: cerrado para pedidos generales, pero abierto solo entrega inmediata para Condolencias
@@ -1867,7 +1867,8 @@ describe("priorización de Entrega Inmediata en taller para ARIA", () => {
       tipoVenta: "CONDOLENCIAS",
     });
     expect(bloque).toContain("PRIORIDAD OBLIGATORIA");
-    expect(bloque).toContain("disponibles en nuestro taller listos para entrega inmediata");
+    expect(bloque).toContain("listos en nuestro taller y se entregan hoy mismo");
+    expect(bloque).not.toContain("(listo en taller");
     expect(bloque).toContain("![Corona Extra (L)](https://ejemplo.test/inmediata/corona-l.jpg)");
     expect(bloque).toContain("*Corona Extra (L)* — $65.00");
     expect(bloque).toContain("sin modificar ni agregar filtros");
@@ -2152,8 +2153,9 @@ describe("priorización de Entrega Inmediata en taller para ARIA", () => {
     });
     expect(pasoCobro?.paso).toBe("CONFIRMAR_Y_PEDIR_PAGO");
     expect(pasoCobro?.mensaje).toContain(
-      "Resumen: *Bouquet Mix Floral* ($23) + envío ($1.50) = *$24.50 USD*."
+      "Le confirmo su pedido: *Bouquet Mix Floral* para Toronto, el *miércoles 16 de diciembre entre 9:00 am y 1:00 pm*."
     );
+    expect(pasoCobro?.mensaje).toContain("arreglo $23 + envío $1.50: *total $24.50*.");
     expect(pasoCobro?.mensaje).not.toContain("Hola, deseo comprar:");
     expect(pasoCobro?.mensaje).toContain("[BOTONES: Vía Transferencia | Tarjeta Crédito]");
   });

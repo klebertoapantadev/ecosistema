@@ -407,13 +407,13 @@ export function construirMensajeDatosPagoChat(
   config: ConfiguracionTiendaCheckout,
   opciones: OpcionesMensajeDatosPagoChat = {}
 ): string {
-  const lineas: string[] = ["💳 *Datos para realizar tu pago*"];
+  const lineas: string[] = ["💳 *Datos para el pago*"];
 
   const monto = Number(opciones.montoTotal);
   const conceptoLimpio = String(opciones.concepto || "").trim();
   if (Number.isFinite(monto) && monto > 0) {
     lineas.push(
-      `• *Valor a pagar:* $${monto.toFixed(2)} USD${conceptoLimpio ? ` (${conceptoLimpio})` : ""}`
+      `• *Valor:* $${monto.toFixed(2)}${conceptoLimpio ? ` (${conceptoLimpio})` : ""}`
     );
   } else if (conceptoLimpio) {
     lineas.push(`• *Pedido:* ${conceptoLimpio}`);
@@ -427,7 +427,7 @@ export function construirMensajeDatosPagoChat(
   } else if (tr.qrDeunaUrl) {
     lineas.push(
       "",
-      `⚡ *Pago con DeUna:* Puedes pagar escaneando nuestro código QR${tr.qrDeunaTitular ? ` (Titular: ${tr.qrDeunaTitular})` : ""}.`
+      `⚡ *DeUna:* Puede pagar escaneando nuestro código QR${tr.qrDeunaTitular ? ` (Titular: ${tr.qrDeunaTitular})` : ""}.`
     );
   }
 
@@ -464,14 +464,14 @@ export function construirMensajeDatosPagoChat(
   if (mostrarTarjeta) {
     lineas.push(
       "",
-      "💳 *¿Prefieres pagar con tarjeta de crédito o débito?*",
-      'Respóndenos *"TARJETA"* y te generamos de inmediato tu enlace seguro de pago.'
+      "💳 *¿Prefiere pagar con tarjeta de crédito o débito?*",
+      'Respóndanos *"TARJETA"* y le generamos de inmediato su enlace seguro de pago.'
     );
   }
 
   lineas.push(
     "",
-    "📩 Una vez realizado tu pago, envíanos el comprobante por este mismo chat para confirmar tu pedido."
+    "📩 Cuando realice el pago, envíenos por favor el comprobante por este chat y confirmamos su pedido."
   );
 
   if (tr.advertenciaAcreditacion?.trim()) {

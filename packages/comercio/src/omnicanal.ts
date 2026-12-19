@@ -1641,7 +1641,6 @@ export function construirBloquePrioridadEntregaInmediataParaAria(params: {
     .map((it) => {
       const precioNum = Number(it.precio) || 0;
       const precioTxt = Number.isInteger(precioNum) ? `${precioNum}.00` : precioNum.toFixed(2);
-      const tiempo = (it.tiempoEntregaTexto || "1 a 2 horas").trim();
       const descLimpia = String(it.descripcion || "")
         .replace(/\s+/g, " ")
         .trim();
@@ -1654,7 +1653,7 @@ export function construirBloquePrioridadEntregaInmediataParaAria(params: {
           ""
         );
       }
-      return `- ![${it.nombre}](${it.imagenUrl})\n  *${it.nombre}* — $${precioTxt} (listo en taller, entrega en ${tiempo})${
+      return `- ![${it.nombre}](${it.imagenUrl})\n  *${it.nombre}* — $${precioTxt}${
         descCorta ? `\n  ${descCorta}.` : "."
       }`;
     })
@@ -1676,7 +1675,7 @@ export function construirBloquePrioridadEntregaInmediataParaAria(params: {
     })]:\n` +
     `Tenemos arreglos que coinciden con lo que busca el cliente DISPONIBLES AHORA MISMO EN NUESTRO TALLER listos para entrega inmediata.\n` +
     `REGLA OBLIGATORIA: DEBES INICIAR presentando PRIMERO estas ${lista.length} opciones de entrega inmediata (NUNCA más de 3 productos en total; NO las reemplaces por catálogo bajo pedido mientras haya stock inmediato aquí).\n` +
-    `Indica claramente en la línea introductoria que estos arreglos están **disponibles en nuestro taller listos para entrega inmediata**.\n` +
+    `Indica UNA SOLA VEZ, en la línea introductoria, que estos arreglos están listos en nuestro taller y se entregan hoy mismo en ${(lista[0]?.tiempoEntregaTexto || "1 a 2 horas").trim()} (ej. "Estos arreglos están listos en nuestro taller y podemos entregarlos hoy mismo, en 1 a 2 horas:"). NO repitas "listo en taller" ni el tiempo de entrega en cada producto.\n` +
     `Usa EXACTAMENTE estas fotos Markdown y precios:\n${detalleItems}\n` +
     `${cierreCanal}`
   );
@@ -2412,7 +2411,7 @@ export function construirReglasHorariosYBotonesParaAria(
 
   const esCond = opciones?.tipoVenta === "CONDOLENCIAS";
   const encabezadoHor = esCond
-    ? "*🤍 No manejamos horarios fijos, sino rangos de horarios: ⏳*"
+    ? "*No manejamos horarios fijos, sino rangos de horarios:*"
     : "*😊💐No manejamos horarios fijos, sino rangos de horarios:⏳*";
 
   if (opciones?.yaPagado) {
@@ -2924,14 +2923,14 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
         return {
           paso: "PEDIR_RECEPTOR" as const,
           ...flagCredito,
-          mensaje: `${prefijo}Para coordinar la entrega en los servicios exequiales, por favor compártenos el *nombre de la persona fallecida*. 🤍`,
+          mensaje: `${prefijo}Para coordinar la entrega, ¿me indica el *nombre de la persona fallecida*?`,
         };
       }
       if (!tieneSala) {
         return {
           paso: "PEDIR_RECEPTOR" as const,
           ...flagCredito,
-          mensaje: `${prefijo}¡Gracias! 🤍 Por favor indícanos el *número o nombre de la sala* donde se realiza la velación.`,
+          mensaje: `${prefijo}Gracias. ¿Me indica el *número o nombre de la sala* de velación?`,
         };
       }
       return {
@@ -2948,7 +2947,7 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
         return {
           paso: "PEDIR_RECEPTOR" as const,
           ...flagCredito,
-          mensaje: `${prefijo}Para coordinar la decoración de su evento (lugar, fecha y hora confirmados), por favor compártenos el *nombre y número de contacto de la persona encargada* en el lugar del evento. 💐`,
+          mensaje: `${prefijo}Para coordinar la decoración de su evento, ¿me indica el *nombre y número de contacto de la persona encargada* en el lugar? 💐`,
         };
       }
       return {
@@ -2967,7 +2966,7 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
       return {
         paso: "PEDIR_RECEPTOR" as const,
         ...flagCredito,
-        mensaje: `${prefijo}Para coordinar la entrega de su pedido, por favor compártenos el *nombre y número de contacto de la persona que recibe* el presente. 🌸`,
+        mensaje: `${prefijo}Para coordinar la entrega, ¿me indica el *nombre y número de contacto de la persona que recibe*? 🌸`,
       };
     }
     return {
@@ -3006,7 +3005,10 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
     if (dispHoy.soloInmediataCondolencias) {
       return {
         paso: "PEDIR_FECHA",
-        mensaje: `${prefijo}Para entregas de hoy después de las 5:30 pm contamos únicamente con arreglos de condolencias disponibles para entrega inmediata (hasta las 8:00 pm). 🤍 ¿Para cuándo desea agendar su pedido?\n[BOTONES: Hoy | Mañana | Otra fecha]`,
+        mensaje:
+          Boolean(producto) && esProductoDeEntregaInmediata(producto)
+            ? `${prefijo}Este arreglo está listo en el taller, así que podemos llevarlo hoy mismo (hasta las 8:00 pm) o agendarlo para otro día. ¿Cuándo lo necesita?\n[BOTONES: Hoy | Mañana | Otra fecha]`
+            : `${prefijo}A esta hora, para hoy solo entregamos arreglos de condolencias que ya están listos en el taller (hasta las 8:00 pm). ¿Lo agendamos para mañana u otro día?\n[BOTONES: Hoy | Mañana | Otra fecha]`,
       };
     }
     return {
@@ -3033,7 +3035,7 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
         ? "Para hoy después de las 5:30 pm entregamos únicamente arreglos de condolencias disponibles de entrega inmediata (entre 1 y 2 horas, hasta las 8:00 pm). 🤍\n\n"
         : "";
     const encabezadoHorario = esCondolencias
-      ? "*🤍 No manejamos horarios fijos, sino rangos de horarios: ⏳*"
+      ? "*No manejamos horarios fijos, sino rangos de horarios:*"
       : "*😊💐No manejamos horarios fijos, sino rangos de horarios:⏳*";
     return {
       paso: "PEDIR_HORARIO",
@@ -3062,7 +3064,7 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
       tipoVenta === "CONDOLENCIAS"
         ? `${resumenFechaHora}¿A qué dirección lo enviamos? Puede escribirla o compartir su ubicación 📍`
         : tipoVenta === "EVENTOS"
-          ? `${resumenFechaHora}Por favor compártenos el lugar donde se realizará el evento (enlace de Google Maps o sector) para confirmar la logística y agendar. 📍`
+          ? `${resumenFechaHora}Por favor compártanos el lugar donde se realizará el evento (enlace de Google Maps o sector) para confirmar la logística y agendar. 📍`
           : `${resumenFechaHora}¿A qué dirección lo enviamos? Puede escribirla o compartir su ubicación 📍`;
     return {
       paso: "PEDIR_UBICACION",
@@ -3105,19 +3107,23 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
     total > 0;
 
   if (tieneDesglose) {
-    const partesResumen: string[] = [`*${productoLimpio}* (${fmtUsd(precioProdNum)})`];
-    if (precioExtrasNum > 0) {
-      partesResumen.push(`extras (${fmtUsd(precioExtrasNum)})`);
-    }
-    if (costoEnvNum > 0) {
-      partesResumen.push(`envío (${fmtUsd(costoEnvNum)})`);
-    }
+    const partesPrecio: string[] = [`arreglo ${fmtUsd(precioProdNum)}`];
+    if (precioExtrasNum > 0) partesPrecio.push(`extras ${fmtUsd(precioExtrasNum)}`);
+    if (costoEnvNum > 0) partesPrecio.push(`envío ${fmtUsd(costoEnvNum)}`);
+    const lugarCorto = String(d.direccionReferencia || d.sector || "").split(",")[0].trim();
+    const fechaTxt = /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? formatearFechaConDiaSemanaEspanol(fecha) : "";
+    const franjaTxt = franjaHoraEnTextoNatural(horario);
+    const cuandoTxt = [fechaTxt, franjaTxt].filter(Boolean).join(" ");
+    const detalleEntrega = [lugarCorto ? `para ${lugarCorto}` : "", cuandoTxt ? `el *${cuandoTxt}*` : ""]
+      .filter(Boolean)
+      .join(", ");
     return {
       paso: "CONFIRMAR_Y_PEDIR_PAGO",
       marcarPagoSolicitado: true,
       mensaje:
-        `${prefijo}Resumen: ${partesResumen.join(" + ")} = *${totalTxt} USD*.\n\n` +
-        `Para agendar su pedido, ¿cómo prefiere realizar el pago? ${esCondolencias ? "🙏🤍" : "😊"}\n` +
+        `${prefijo}Le confirmo su pedido: *${productoLimpio}*${detalleEntrega ? ` ${detalleEntrega}` : ""}.\n` +
+        `${partesPrecio.join(" + ")}: *total ${totalTxt}*.\n\n` +
+        `¿Cómo prefiere pagar?${esCondolencias ? "" : " 😊"}\n` +
         `[BOTONES: Vía Transferencia | Tarjeta Crédito]`,
     };
   }
@@ -4256,7 +4262,7 @@ export const RESPUESTAS_RAPIDAS_POR_DEFECTO: RespuestaRapidaOmnicanal[] = [
     titulo: "Solicitar Ubicación GPS de Entrega",
     categoria: "Logística",
     contenido:
-      "Por favor compártenos la ubicación de entrega (enlace de Google Maps o sector) para cotizar el envío y coordinar la entrega 📍😊",
+      "Por favor compártanos la ubicación de entrega (enlace de Google Maps o sector) para cotizar el envío y coordinar la entrega 📍😊",
     usoConteo: 0,
   },
   {
@@ -6388,7 +6394,57 @@ export function esPreguntaDeFechaExactaBot(textoBot: string | null | undefined):
 }
 
 /**
+ * Ajusta un texto antes de enviarlo por WhatsApp:
+ *  - Negrita de WhatsApp: `**texto**` -> `*texto*` (WhatsApp usa un solo asterisco).
+ *  - Condolencias: sin emojis (tono sobrio).
+ */
+export function adaptarTextoWhatsappSegunTipoVenta(
+  texto: string,
+  tipoVenta?: TipoVentaOmnicanal | null
+): string {
+  let t = String(texto ?? "").replace(/\*\*([^*\n]+)\*\*/g, "*$1*");
+  if (tipoVenta === "CONDOLENCIAS") {
+    t = t
+      .replace(/\p{Extended_Pictographic}\uFE0F?[ \t]?/gu, "")
+      .replace(/[\uFE0F\u200D]/g, "")
+      .replace(/ +\*(?=\s|$)/gm, "*")
+      .replace(/[ \t]+$/gm, "")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  }
+  return t;
+}
+
+/**
+ * Convierte la franja guardada ("A) 09:00 - 13:00") en texto natural ("entre 9:00 am y 1:00 pm").
+ */
+export function franjaHoraEnTextoNatural(franja: string | null | undefined): string | null {
+  const letra = String(franja ?? "").trim().charAt(0).toUpperCase();
+  if (letra === "A") return "entre 9:00 am y 1:00 pm";
+  if (letra === "B") return "entre 1:00 pm y 5:00 pm";
+  if (letra === "C") return "entre 5:00 pm y 8:00 pm";
+  return null;
+}
+
+/**
+ * Detecta si un mensaje del cliente describe una dirección o un lugar (funeraria, avenida,
+ * calle, enlace de mapa). Evita leer como fecha nombres de calles como "Av. 12 de Octubre"
+ * o "Casa Girón 12 de octubre".
+ */
+export function pareceDireccionOUbicacionCliente(texto: string | null | undefined): boolean {
+  const s = String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (!s.trim()) return false;
+  return /(https?:\/\/|maps\.|waze|goo\.gl|funeraria|camposanto|cementerio|velacion|velatorio|sala\s+\w|casa\s+giron|monteolivo|memorial|vidanova|los\s+lirios|exequiales|\bsfn\b|\bav\b\.?|avenida|\bcalle\b|\bsector\b|\bbarrio\b|parroquia|urbanizacion|conjunto|edificio|\boe?\d+[-\s]\d+|\bn\d+[-\s]\d+|\bentre\s+(?:la|las|el)?\s*\w+\s+y\s+)/.test(
+    s
+  );
+}
+
+/**
  * Busca en los últimos mensajes del cliente (por defecto últimos 6) una fecha válida en español.
+ * Ignora mensajes que describen una dirección o lugar (ver `pareceDireccionOUbicacionCliente`).
  */
 export function extraerFechaDeMensajesPreviosCliente(
   mensajesCliente: string[],
@@ -6397,6 +6453,7 @@ export function extraerFechaDeMensajesPreviosCliente(
 ): Extract<ResultadoNormalizarFechaEspanol, { ok: true }> | null {
   const recientes = mensajesCliente.slice(-Math.max(1, limite));
   for (let i = recientes.length - 1; i >= 0; i -= 1) {
+    if (pareceDireccionOUbicacionCliente(recientes[i])) continue;
     const res = normalizarFechaEntregaEspanol(recientes[i], ahora);
     if (res.ok) return res;
   }
@@ -6519,7 +6576,7 @@ export function evaluarFeriadoEntregaTinkay(
     fechaIso: limpio,
     nombreFeriado: regla.nombre,
     permiteEntregaHoy: regla.permiteEntregaHoy,
-    mensajeDentroPlazo: `Perfecto, entrega el **${fechaConDia}** ${regla.emoji} Por ser feriado, ese día solo hacemos entregas agendadas con anticipación. ¡Su pedido llegó a tiempo! ✅`,
+    mensajeDentroPlazo: `Perfecto, entrega el *${fechaConDia}* ${regla.emoji} Por ser feriado, ese día solo hacemos entregas agendadas con anticipación. ¡Su pedido llegó a tiempo! ✅`,
   };
 }
 

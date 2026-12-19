@@ -106,7 +106,9 @@ describe("configuracion-tienda-checkout", () => {
       montoTotal: 45.5,
       concepto: "Bouquet 24 rosas",
     });
-    expect(msgConTarjeta).toContain("$45.50 USD (Bouquet 24 rosas)");
+    expect(msgConTarjeta).toContain("$45.50 (Bouquet 24 rosas)");
+    expect(msgConTarjeta).toContain("envíenos por favor el comprobante");
+    expect(msgConTarjeta).not.toMatch(/\b(?:tu|Puedes|envíanos|Respóndenos)\b/);
     expect(msgConTarjeta).toContain("https://deuna.app/pagar/tinkay-uio");
     expect(msgConTarjeta).toContain("Banco Pichincha");
     expect(msgConTarjeta).toContain("2211739080");
