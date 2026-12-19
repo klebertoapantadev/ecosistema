@@ -35,3 +35,25 @@
 - Parámetro `p_incluir_directorio` en la RPC para no construir el directorio cuando se descarta.
 - Filtrar la suscripción `postgres_changes` de `agc_mensaje` por negocio (hoy escucha todos).
 - Inicio del panel (`app/panel/page.tsx`) llama al tablero completo solo para contar chats pendientes.
+
+## Segunda vuelta (2026-12-19): ciclo sin fin y cola de Server Actions
+Medición en producción tras e7a783f9: el tablero ya pesa 228 KB (antes ~680), pero:
+- La consola recargaba el tablero cada ~11 s sin parar, y cada recarga tardaba 11–25 s.
+- Causa raíz: `com_fn_omnicanal_obtener_mensajes` hace `UPDATE agc_conversacion set
+  cnv_no_leidos_asesora = 0` en CADA lectura (aunque ya sea 0) → Realtime
+  (`postgres_changes` en agc_conversacion) → la consola relee mensajes y recarga el
+  tablero → nuevo UPDATE… Con varias personas en Chats, la base queda ocupada todo el
+  tiempo (también por eso la página de Chats tardaba 25 s y el Inicio 18 s).
+- Además Next.js ejecuta las Server Actions de una en una: abrir un chat o enviar un
+  mensaje esperaba detrás de la recarga del tablero (hasta 25 s).
+
+Cambios:
+- `supabase/migrations/20261219000001_omnicanal_leer_mensajes_sin_update_innecesario.sql`:
+  el UPDATE solo corre si hay no leídos (único cambio en la función).
+- `ConsolaVentasOmnicanal.tsx`: ignora el eco Realtime de la propia lectura (5 s, misma
+  conversación); con `recargasLigeras`: tablero como máximo cada 20 s, nada con la pestaña
+  oculta y suscripción de `agc_mensaje` filtrada por `msg_negocio`. Prop nueva `urlTablero`:
+  recargas por fetch a una ruta GET en vez de Server Action.
+- `apps/tinkay-web/app/api/omnicanal/tablero/route.ts` (nuevo): GET con los mismos permisos
+  que la página (`consola_chat`) y cabecera `Server-Timing`.
+- `apps/tinkay-web/app/panel/conversaciones/page.tsx`: pasa `urlTablero="/api/omnicanal/tablero"`.

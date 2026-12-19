@@ -82,6 +82,7 @@ export default async function PaginaConversacionesOmnicanalTinkay({
         disenoCompacto
         contactosBajoDemanda
         recargasLigeras
+        urlTablero="/api/omnicanal/tablero"
       />
     </div>
   );

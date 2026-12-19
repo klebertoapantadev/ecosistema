@@ -218,10 +218,17 @@ export interface PropsConsolaVentasOmnicanal {
    * pedidos web (cada conversación trae sus `comprasVinculadas` y el tablero un
    * `resumenPedidosWeb`); la lista se pide solo al abrir Compras, Estadísticas o la
    * ficha de un cliente. Además, los mensajes entrantes en tiempo real refrescan el
-   * chat abierto al instante, pero el tablero completo como máximo cada 12 s.
+   * chat abierto al instante, pero el tablero completo como máximo cada 20 s.
    * Requiere datosIniciales pedidos con `{ incluirPedidos: false }`.
    */
   recargasLigeras?: boolean;
+  /**
+   * URL de una ruta GET que devuelve el tablero (`{ ok, datos } | { ok, error }`).
+   * Si se pasa, las recargas del tablero usan fetch en vez de una Server Action:
+   * Next.js ejecuta las Server Actions de una en una, así que una recarga lenta del
+   * tablero hacía esperar a abrir un chat, enviar un mensaje o asignar.
+   */
+  urlTablero?: string;
 }
 
 type PestanaPrincipal =
@@ -1164,6 +1171,7 @@ export function ConsolaVentasOmnicanal({
   disenoCompacto = false,
   contactosBajoDemanda = false,
   recargasLigeras = false,
+  urlTablero,
 }: PropsConsolaVentasOmnicanal) {
   const negNorm = negocio.trim().toLowerCase();
   const cacheKey = `eco_omnicanal_tablero_${negNorm}`;
@@ -1555,7 +1563,20 @@ export function ConsolaVentasOmnicanal({
               ...(recargasLigeras ? { incluirPedidos: false } : {}),
             }
           : undefined;
-      const res = await obtenerTableroOmnicanalAction(negNorm, opcionesTablero);
+      let res: Awaited<ReturnType<typeof obtenerTableroOmnicanalAction>>;
+      if (urlTablero) {
+        try {
+          const resp = await fetch(urlTablero, { cache: "no-store", credentials: "same-origin" });
+          res = (await resp.json()) as Awaited<ReturnType<typeof obtenerTableroOmnicanalAction>>;
+          if (!res || typeof res !== "object" || !("ok" in res)) {
+            res = { ok: false, error: "Respuesta inválida al cargar las conversaciones." };
+          }
+        } catch {
+          res = { ok: false, error: "No se pudo cargar las conversaciones. Revisa tu conexión." };
+        }
+      } else {
+        res = await obtenerTableroOmnicanalAction(negNorm, opcionesTablero);
+      }
       if (!res.ok) {
         if (!silencioso) setErrorMsg(res.error);
         setCargando(false);
@@ -1599,7 +1620,7 @@ export function ConsolaVentasOmnicanal({
       }
       setCargando(false);
     },
-    [negNorm, cacheKey, contactosBajoDemanda, recargasLigeras]
+    [negNorm, cacheKey, contactosBajoDemanda, recargasLigeras, urlTablero]
   );
 
   // Una sola recarga del tablero a la vez: si llegan más pedidos mientras una está en
@@ -1732,6 +1753,7 @@ export function ConsolaVentasOmnicanal({
     }
   }, [datosIniciales, cacheKey, recargarTablero]);
 
+  const ultimaLecturaPropiaRef = useRef<{ id: string; en: number }>({ id: "", en: 0 });
   const cargarMensajesConversacion = useCallback(
     async (convId: string, silencioso = false) => {
       if (convId.startsWith("rt-")) {
@@ -1743,6 +1765,9 @@ export function ConsolaVentasOmnicanal({
       }
       if (!silencioso) setCargandoMensajes(true);
       const res = await obtenerMensajesConversacionAction(negNorm, convId);
+      // Leer mensajes marca la conversación como leída (UPDATE en agc_conversacion) y eso
+      // vuelve por Realtime: se recuerda para no tomarlo como un cambio nuevo.
+      ultimaLecturaPropiaRef.current = { id: convId, en: Date.now() };
       if (conversacionActivaIdRef.current !== convId) {
         if (!silencioso) setCargandoMensajes(false);
         return;
@@ -2010,16 +2035,19 @@ export function ConsolaVentasOmnicanal({
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
         if (!recargasLigeras) void recargarTablero(true);
+        if (recargasLigeras && typeof document !== "undefined" && document.visibilityState !== "visible") return;
         const idActual = conversacionActivaIdRef.current;
         if (idActual && !idActual.startsWith("rt-")) {
           void cargarMensajesConversacion(idActual, true);
         }
       }, 900);
       if (recargasLigeras && !tableroTimer) {
-        // El chat abierto se refresca enseguida; el tablero completo como máximo cada 12 s
-        const espera = Math.max(900, ultimaRecargaTableroRef.current + 12_000 - Date.now());
+        // El chat abierto se refresca enseguida; el tablero completo como máximo cada 20 s
+        const espera = Math.max(900, ultimaRecargaTableroRef.current + 20_000 - Date.now());
         tableroTimer = setTimeout(() => {
           tableroTimer = null;
+          // Con la pestaña oculta no se recarga: al volver, el respaldo por visibilidad lo hace
+          if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
           void recargarTablero(true);
         }, espera);
       }
@@ -2391,7 +2419,19 @@ export function ConsolaVentasOmnicanal({
           table: "agc_conversacion",
           filter: `cnv_negocio=eq.${negNorm}`,
         },
-        () => {
+        (payload: { eventType?: string; new?: { cnv_id?: string } | null }) => {
+          // Ignorar el eco de nuestra propia lectura (poner no leídos en 0); si no,
+          // leer → UPDATE → Realtime → leer otra vez forma un ciclo sin fin.
+          const idCambio = payload?.new?.cnv_id;
+          const lectura = ultimaLecturaPropiaRef.current;
+          if (
+            payload?.eventType === "UPDATE" &&
+            idCambio &&
+            idCambio === lectura.id &&
+            Date.now() - lectura.en < 5000
+          ) {
+            return;
+          }
           programarSincronizacionSuave();
         }
       )
@@ -2401,6 +2441,8 @@ export function ConsolaVentasOmnicanal({
           event: "INSERT",
           schema: "comun_agentes",
           table: "agc_mensaje",
+          // Recargas ligeras: solo mensajes de este negocio (antes llegaban los de todas las marcas)
+          ...(recargasLigeras ? { filter: `msg_negocio=eq.${negNorm}` } : {}),
         },
         () => {
           programarSincronizacionSuave();
