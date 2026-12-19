@@ -46,6 +46,7 @@ interface SupabaseVarianteRaw {
     personalizacion_floral_modo?: 'heredar' | 'personalizado';
     personalizacion_floral?: unknown;
     composicion_receta?: unknown;
+    categorias_extra_visibles?: string[];
     escalas_volumen?: unknown;
     destacado?: boolean;
   };
@@ -83,6 +84,7 @@ interface SupabaseProductoRaw {
     renta_config?: unknown;
     personalizacion_floral?: unknown;
     composicion_receta?: unknown;
+    categorias_extra_visibles?: string[];
     canales_visibilidad?: string[];
     categorias_secundarias?: string[];
     categoria_origen_slug?: string | null;
@@ -811,6 +813,11 @@ export const cargarCatalogoDinamicoTinkay = cache(async function cargarCatalogoD
           esCondolencias: esCondol,
           esComplemento: esExtra,
           esExtra,
+          categoriasExtraVisibles: Array.isArray(detalle.categorias_extra_visibles)
+            ? detalle.categorias_extra_visibles
+                .filter((x: unknown): x is string => typeof x === 'string' && x.trim().length > 0)
+                .map((x: string) => x.trim().toLowerCase())
+            : undefined,
           esCombo: esCombo && comboComponentes.length > 0,
           comboComponentes: esCombo && comboComponentes.length > 0 ? comboComponentes : undefined,
           tipoOferta: p.pro_tipo || 'FISICO',

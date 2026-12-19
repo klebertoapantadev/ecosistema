@@ -3885,6 +3885,7 @@ export async function crearProductoAction(datos: {
   comboComponentes?: ComponenteComboConfig[];
   escalasVolumen?: EscalaVolumenVariante[];
   personalizacionFloral?: Partial<ConfiguracionPersonalizacionFloral> | null;
+  categoriasExtraVisibles?: string[];
   negocio?: string;
 }): Promise<{ ok: boolean; producto?: ProductoCatalogo; error?: string }> {
   try {
@@ -4041,6 +4042,15 @@ export async function crearProductoAction(datos: {
             })
           : null,
         composicion_receta: datos.personalizacionFloral?.composicionReceta ?? [],
+        categorias_extra_visibles: Array.isArray(datos.categoriasExtraVisibles)
+          ? Array.from(
+              new Set(
+                datos.categoriasExtraVisibles
+                  .map((x) => String(x || "").trim().toLowerCase())
+                  .filter(Boolean)
+              )
+            )
+          : [],
         creado_desde_panel: true,
       },
       categoria: cat
@@ -4243,6 +4253,7 @@ export async function editarProductoAction(datos: {
   esCombo?: boolean;
   comboComponentes?: ComponenteComboConfig[];
   personalizacionFloral?: Partial<ConfiguracionPersonalizacionFloral> | null;
+  categoriasExtraVisibles?: string[];
   varianteId?: string;
   variantes?: Array<{
     var_id?: string;
@@ -4544,6 +4555,18 @@ export async function editarProductoAction(datos: {
             : prodActual.pro_detalle_producto?.composicion_receta ??
               prodActual.pro_detalle_producto?.personalizacion_floral?.composicionReceta ??
               [],
+        categorias_extra_visibles:
+          datos.categoriasExtraVisibles !== undefined
+            ? Array.from(
+                new Set(
+                  datos.categoriasExtraVisibles
+                    .map((x) => String(x || "").trim().toLowerCase())
+                    .filter(Boolean)
+                )
+              )
+            : Array.isArray(prodActual.pro_detalle_producto?.categorias_extra_visibles)
+              ? prodActual.pro_detalle_producto.categorias_extra_visibles
+              : [],
         editado_en: new Date().toISOString(),
       },
 

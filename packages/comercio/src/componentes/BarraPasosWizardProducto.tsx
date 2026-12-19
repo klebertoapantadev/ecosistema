@@ -8,6 +8,7 @@ import {
   ChevronRight,
   ChevronUp,
   FileText,
+  FolderKanban,
   Image as ImageIcon,
   LayoutList,
   Palette,
@@ -22,6 +23,7 @@ import { obtenerImagenFallbackNegocio } from "../utils/negocio";
 export type PasoWizardProducto =
   | "identidad_precio"
   | "colores_flores"
+  | "categorias_extra"
   | "caracteristicas"
   | "imagenes"
   | "logistica"
@@ -68,8 +70,43 @@ export const PASOS_WIZARD_PRODUCTO: DefinicionPasoWizardProducto[] = [
 ];
 
 export function obtenerPasosWizardProducto(
-  mostrarPasoColoresFlores = false
+  mostrarPasoColoresFlores = false,
+  esExtra = false
 ): DefinicionPasoWizardProducto[] {
+  if (esExtra) {
+    return [
+      {
+        id: "identidad_precio",
+        numero: 1,
+        tituloCorto: "Nombre y Precio",
+        subtitulo: "Categoría, oferta, IVA y PVP",
+      },
+      {
+        id: "categorias_extra",
+        numero: 2,
+        tituloCorto: "Categorías",
+        subtitulo: "Dónde presentar este extra",
+      },
+      {
+        id: "caracteristicas",
+        numero: 3,
+        tituloCorto: "Características",
+        subtitulo: "Descripción, qué incluye y entrega",
+      },
+      {
+        id: "imagenes",
+        numero: 4,
+        tituloCorto: "Imágenes y Galería",
+        subtitulo: "Portada, fotos, encuadre y video",
+      },
+      {
+        id: "canales_ia",
+        numero: 5,
+        tituloCorto: "Canales y Búsqueda",
+        subtitulo: "Web, WhatsApp IA, usos y tags",
+      },
+    ];
+  }
   if (!mostrarPasoColoresFlores) return PASOS_WIZARD_PRODUCTO;
   return [
     {
@@ -117,6 +154,8 @@ function iconoPaso(id: PasoWizardProducto, size = 14) {
       return <Tag size={size} />;
     case "colores_flores":
       return <Palette size={size} />;
+    case "categorias_extra":
+      return <FolderKanban size={size} />;
     case "caracteristicas":
       return <FileText size={size} />;
     case "imagenes":
@@ -137,6 +176,7 @@ export interface PropsBarraPasosWizardProducto {
   verTodo?: boolean;
   onAlternarVerTodo?: () => void;
   mostrarPasoColoresFlores?: boolean;
+  esExtra?: boolean;
 }
 
 export function BarraPasosWizardProducto({
@@ -148,8 +188,9 @@ export function BarraPasosWizardProducto({
   verTodo = false,
   onAlternarVerTodo,
   mostrarPasoColoresFlores = false,
+  esExtra = false,
 }: PropsBarraPasosWizardProducto) {
-  const pasosVisibles = obtenerPasosWizardProducto(mostrarPasoColoresFlores);
+  const pasosVisibles = obtenerPasosWizardProducto(mostrarPasoColoresFlores, esExtra);
   const indiceActivo = Math.max(
     0,
     pasosVisibles.findIndex((p) => p.id === pasoActivo)

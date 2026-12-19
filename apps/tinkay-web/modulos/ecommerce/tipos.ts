@@ -77,6 +77,7 @@ export interface ProductoEcommerce {
   esCondolencias?: boolean;
   esComplemento?: boolean;
   esExtra?: boolean; // Pertenece a categoría "Extras"
+  categoriasExtraVisibles?: string[]; // Slugs/IDs de categorías donde se presenta este extra (vacío = todas según ocasión)
   esCombo?: boolean; // Set / Combo compuesto por múltiples productos individuales
   comboComponentes?: ComponenteComboConfig[];
   comboAhorroPorcentaje?: number;

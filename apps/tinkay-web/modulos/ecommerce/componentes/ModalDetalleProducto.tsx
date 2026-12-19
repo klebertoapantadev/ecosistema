@@ -551,13 +551,36 @@ export function ModalDetalleProducto() {
       );
     }
 
-    if (esProductoCondolencias) {
-      // Condolencias & Funerarios: presenta Extras con uso "Condolencias"
-      return extras.filter((extra) => tieneUsoCondolencias(extra));
-    } else {
+    const catProdSlug = (producto.categoriaPrincipal || '').trim().toLowerCase();
+    const catProdNombre = (producto.categoriaNombre || '').trim().toLowerCase();
+    const coincideCategoriaExtra = (extra: ProductoEcommerce): boolean => {
+      const lista = extra.categoriasExtraVisibles;
+      if (!lista || lista.length === 0) return true;
+      return lista.some((raw) => {
+        const key = raw.trim().toLowerCase();
+        if (!key) return false;
+        return (
+          (catProdSlug && key === catProdSlug) ||
+          (catProdNombre && key === catProdNombre) ||
+          (producto.categoriaNombre ? key === producto.categoriaNombre.toLowerCase().replace(/\s+/g, '-') : false)
+        );
+      });
+    };
+
+    const extrasConCategoria = extras.filter((extra) => {
+      const lista = extra.categoriasExtraVisibles;
+      if (lista && lista.length > 0) {
+        return coincideCategoriaExtra(extra);
+      }
+      if (esProductoCondolencias) {
+        // Condolencias & Funerarios: presenta Extras con uso "Condolencias"
+        return tieneUsoCondolencias(extra);
+      }
       // Resto de productos: presenta Extras con uso DIFERENTE de "Condolencias"
-      return extras.filter((extra) => !tieneUsoCondolencias(extra));
-    }
+      return !tieneUsoCondolencias(extra);
+    });
+
+    return extrasConCategoria;
   }, [
     producto,
     esProductoRenta,

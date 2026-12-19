@@ -606,6 +606,18 @@ export function ModalEditarProducto({
   const [coberturaTransporte, setCoberturaTransporte] = useState<string>("Centro-Norte de Quito");
   const [recargoTransporteUsd, setRecargoTransporteUsd] = useState<number>(0);
   const [canalesSeleccionados, setCanalesSeleccionados] = useState<CanalVisibilidad[]>([...CANALES_POR_DEFECTO]);
+  const [categoriasExtraVisibles, setCategoriasExtraVisibles] = useState<string[]>([]);
+
+  const categoriaSeleccionadaObj = categorias.find(
+    (c) => c.ctg_id === categoriaId || c.ctg_slug === categoriaId
+  );
+  const esCategoriaExtraActiva = Boolean(
+    esFloristeria &&
+      (categoriaSeleccionadaObj
+        ? (categoriaSeleccionadaObj.ctg_slug || "").toLowerCase().includes("extra") ||
+          (categoriaSeleccionadaObj.ctg_nombre || "").toLowerCase().includes("extra")
+        : producto?.pro_detalle_producto?.es_complemento === true)
+  );
 
   useEffect(() => {
     if (!abierto) return;
@@ -1143,6 +1155,13 @@ export function ModalEditarProducto({
 
       const etiquetasCargadas = Array.isArray(det.etiquetas) ? det.etiquetas : [];
       setEtiquetasSeleccionadas(etiquetasCargadas);
+      setCategoriasExtraVisibles(
+        Array.isArray(det.categorias_extra_visibles)
+          ? det.categorias_extra_visibles
+              .filter((x: unknown): x is string => typeof x === "string" && x.trim().length > 0)
+              .map((x: string) => x.trim().toLowerCase())
+          : []
+      );
       setEsCombo(Boolean(det.es_combo));
       setComboComponentes(normalizarComponentesCombo(det.combo_componentes));
 
@@ -1286,12 +1305,22 @@ export function ModalEditarProducto({
       variantesLocales.length > 0 &&
       variantesLocales.every((v) => v.var_precio > 0),
     colores_flores: Boolean(personalizacionFloral.habilitada),
+    categorias_extra: true,
     caracteristicas:
       descripcion.trim().length > 0 || beneficiosLineasMaster.length > 0,
     imagenes: fotosMasterCount > 0,
     logistica: true,
     canales_ia: canalesSeleccionados.length > 0,
   };
+
+  useEffect(() => {
+    if (
+      esCategoriaExtraActiva &&
+      (pasoMaster === "colores_flores" || pasoMaster === "logistica")
+    ) {
+      setPasoMaster("identidad_precio");
+    }
+  }, [esCategoriaExtraActiva, pasoMaster]);
 
   const actualizarVariantePorIndex = (index: number, campo: keyof VarianteCatalogo, valor: any) => {
     setVariantesLocales((prev) => {
@@ -2081,7 +2110,10 @@ export function ModalEditarProducto({
         esCombo,
         comboComponentes: esCombo ? normalizarComponentesCombo(comboComponentes) : [],
         personalizacionFloral:
-          esFloristeria && !esOfertaRentaActiva ? personalizacionFloral : null,
+          esFloristeria && !esOfertaRentaActiva && !esCategoriaExtraActiva
+            ? personalizacionFloral
+            : null,
+        categoriasExtraVisibles: esCategoriaExtraActiva ? categoriasExtraVisibles : undefined,
         variantes: variantesParaGuardar,
         negocio,
       });
@@ -2629,7 +2661,8 @@ export function ModalEditarProducto({
             permitirModoTodo={true}
             verTodo={verTodoMaster}
             onAlternarVerTodo={() => setVerTodoMaster((prev) => !prev)}
-            mostrarPasoColoresFlores={esFloristeria && !esOfertaRentaActiva}
+            mostrarPasoColoresFlores={esFloristeria && !esOfertaRentaActiva && !esCategoriaExtraActiva}
+            esExtra={esCategoriaExtraActiva}
           />
         )}
 
@@ -3322,7 +3355,7 @@ export function ModalEditarProducto({
               )}
 
               {/* 2. CONTROL DE ESTADO ACTIVO & TEMPORALIDAD ESTACIONAL */}
-              {(verTodoMaster || pasoMaster === "logistica") && (
+              {!esCategoriaExtraActiva && (verTodoMaster || pasoMaster === "logistica") && (
                 <div>
               <div
                 style={{
@@ -3959,8 +3992,181 @@ export function ModalEditarProducto({
                 </div>
               )}
 
+              {/* PASO 2 (EXTRAS): CATEGORÍAS DE PRODUCTOS DONDE SE PRESENTA ESTE EXTRA */}
+              {esCategoriaExtraActiva && (verTodoMaster || pasoMaster === "categorias_extra") && (() => {
+                const categoriasDestino = categorias
+                  .filter((c) => {
+                    const slug = (c.ctg_slug || "").toLowerCase();
+                    const nom = (c.ctg_nombre || "").toLowerCase();
+                    return (
+                      slug !== "todos" &&
+                      !slug.includes("extra") &&
+                      !nom.includes("extra") &&
+                      !slug.includes("entrega-inmediata")
+                    );
+                  })
+                  .sort((a, b) => (a.ctg_nombre || "").localeCompare(b.ctg_nombre || "", "es"));
+                const toggleCategoriaExtra = (slugNorm: string) => {
+                  setCategoriasExtraVisibles((prev) =>
+                    prev.includes(slugNorm)
+                      ? prev.filter((s) => s !== slugNorm)
+                      : [...prev, slugNorm]
+                  );
+                };
+                return (
+                  <div
+                    style={{
+                      background: "var(--cf-fdfbf7, #FDFBF7)",
+                      border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                      borderRadius: "12px",
+                      padding: "16px",
+                      marginBottom: "14px",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "12px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: "8px",
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: "0.86rem", fontWeight: 800, color: "var(--ct-221e1b, #221E1B)" }}>
+                          Categorías donde se presenta este Extra
+                        </div>
+                        <div style={{ fontSize: "0.76rem", color: "var(--ct-6e6861, #6E6861)", marginTop: "2px", lineHeight: 1.4 }}>
+                          Sin selección específica, este extra sigue la regla automática (disponible en todas las categorías según ocasión). Al marcar una o más categorías, solo aparecerá en esas.
+                        </div>
+                      </div>
+                      <span
+                        style={{
+                          padding: "4px 10px",
+                          borderRadius: "999px",
+                          fontSize: "0.73rem",
+                          fontWeight: 700,
+                          background:
+                            categoriasExtraVisibles.length === 0
+                              ? "var(--cf-f0fdf4, #F0FDF4)"
+                              : "var(--cf-faf5ff, #FAF5FF)",
+                          color:
+                            categoriasExtraVisibles.length === 0
+                              ? "var(--ct-166534, #166534)"
+                              : "var(--ct-6b21a8, #6B21A8)",
+                          border:
+                            categoriasExtraVisibles.length === 0
+                              ? "1px solid var(--cb-bbf7d0, #BBF7D0)"
+                              : "1px solid var(--cb-ddd6fe, #DDD6FE)",
+                        }}
+                      >
+                        {categoriasExtraVisibles.length === 0
+                          ? "Todas las categorías"
+                          : `Solo en ${categoriasExtraVisibles.length} categoría(s)`}
+                      </span>
+                    </div>
+
+                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        onClick={() => setCategoriasExtraVisibles([])}
+                        style={{
+                          padding: "6px 12px",
+                          borderRadius: "8px",
+                          border:
+                            categoriasExtraVisibles.length === 0
+                              ? "1px solid var(--cb-1f1c19, #1F1C19)"
+                              : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          background:
+                            categoriasExtraVisibles.length === 0
+                              ? "#1F1C19"
+                              : "var(--cf-ffffff, #FFFFFF)",
+                          color:
+                            categoriasExtraVisibles.length === 0
+                              ? "#FFFFFF"
+                              : "var(--ct-3a3530, #3A3530)",
+                          fontSize: "0.76rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Todas las categorías
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCategoriasExtraVisibles(
+                            categoriasDestino.map((c) => (c.ctg_slug || c.ctg_id).toLowerCase())
+                          )
+                        }
+                        style={{
+                          padding: "6px 12px",
+                          borderRadius: "8px",
+                          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          background: "var(--cf-ffffff, #FFFFFF)",
+                          color: "var(--ct-3a3530, #3A3530)",
+                          fontSize: "0.76rem",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Marcar todas
+                      </button>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fill, minmax(195px, 1fr))",
+                        gap: "8px",
+                      }}
+                    >
+                      {categoriasDestino.map((cat) => {
+                        const keyNorm = (cat.ctg_slug || cat.ctg_id).toLowerCase();
+                        const marcada =
+                          categoriasExtraVisibles.includes(keyNorm) ||
+                          categoriasExtraVisibles.includes(cat.ctg_id.toLowerCase());
+                        return (
+                          <label
+                            key={cat.ctg_id}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "8px",
+                              padding: "9px 11px",
+                              borderRadius: "9px",
+                              border: marcada
+                                ? "1.5px solid #221E1B"
+                                : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                              background: marcada
+                                ? "var(--cf-f4f2ee, #F4F2EE)"
+                                : "var(--cf-ffffff, #FFFFFF)",
+                              cursor: "pointer",
+                              fontSize: "0.8rem",
+                              fontWeight: marcada ? 700 : 500,
+                              color: "var(--ct-221e1b, #221E1B)",
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={marcada}
+                              onChange={() => toggleCategoriaExtra(keyNorm)}
+                              style={{ accentColor: "#221E1B", cursor: "pointer" }}
+                            />
+                            <span>{cat.ctg_nombre}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* PASO 2 (FLORISTERÍA): COLORES, FLORES Y BASE/PAPEL (GLOBAL MASTER) */}
-              {esFloristeria && !esOfertaRentaActiva && (verTodoMaster || pasoMaster === "colores_flores") && (
+              {esFloristeria && !esOfertaRentaActiva && !esCategoriaExtraActiva && (verTodoMaster || pasoMaster === "colores_flores") && (
                 <div>
                   <div
                     style={{
@@ -4216,7 +4422,7 @@ export function ModalEditarProducto({
               )}
 
               {/* 5. MODALIDAD DE ATENCIÓN / LOGÍSTICA & TRANSPORTE */}
-              {(verTodoMaster || pasoMaster === "logistica") && (
+              {!esCategoriaExtraActiva && (verTodoMaster || pasoMaster === "logistica") && (
                 <div>
               <div
                 style={{
