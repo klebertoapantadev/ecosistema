@@ -40,7 +40,26 @@ export async function POST(req: NextRequest) {
     payload,
     origenTiendaUrl,
     ejecutarEnSegundoPlano: (tarea) => {
-      after(tarea);
+      // Cambio 14: medir cuánto tarda el procesamiento en segundo plano
+      // (anti-ráfaga + contexto + ARIA + envío YCloud) para cada mensaje entrante.
+      after(async () => {
+        const inicioMs = Date.now();
+        let ok = true;
+        try {
+          await tarea();
+        } catch (e) {
+          ok = false;
+          throw e;
+        } finally {
+          console.info(
+            JSON.stringify({
+              evento: "webhook_ycloud_segundo_plano",
+              ms: Date.now() - inicioMs,
+              ok,
+            })
+          );
+        }
+      });
     },
   });
 

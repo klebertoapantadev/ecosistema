@@ -124,6 +124,8 @@ Deno.serve(async (req: Request) => {
 
   const baseUrl = String(cfg.base_url).replace(/\/+$/, "");
 
+  // Cambio 14: medir la latencia real de ARIA por invocación (sin datos del cliente en el log).
+  const inicioAriaMs = Date.now();
   try {
     const r = await fetch(`${baseUrl}/v1/agents/${cfg.agente_id}/invoke`, {
       method: "POST",
@@ -142,6 +144,15 @@ Deno.serve(async (req: Request) => {
     });
 
     const datosAria = await r.json().catch(() => null);
+    console.info(
+      JSON.stringify({
+        evento: "invocar_aria_latencia",
+        ms: Date.now() - inicioAriaMs,
+        status: r.status,
+        runId: datosAria?.run_id ?? null,
+        promptChars: typeof prompt === "string" ? prompt.length : null,
+      }),
+    );
     if (!r.ok) {
       return respuesta(
         { error: datosAria?.detail ?? datosAria?.error ?? `ARIA respondio ${r.status}` },
@@ -159,7 +170,10 @@ Deno.serve(async (req: Request) => {
       200,
     );
   } catch (e) {
-    console.error("invocar-aria: fallo al llamar a ARIA", e);
+    console.error("invocar-aria: fallo al llamar a ARIA", {
+      ms: Date.now() - inicioAriaMs,
+      error: String((e as Error).message ?? e),
+    });
     return respuesta({ error: String((e as Error).message ?? e) }, 502);
   }
 });
