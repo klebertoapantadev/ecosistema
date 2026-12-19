@@ -25,6 +25,7 @@ import {
   FileText,
   Heart,
   CreditCard,
+  Images,
   Palette,
   Zap,
 } from 'lucide-react';
@@ -65,6 +66,13 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
   const favorito = esFavorito(producto.id);
   const likesGlobales = obtenerMeGustaProducto(producto, varianteSeleccionada.sku);
   const [compradoReciente, setCompradoReciente] = useState(false);
+
+  const albumFotosUrlRaw = (
+    varianteSeleccionada.albumFotosUrl ||
+    producto.albumFotosUrl ||
+    ''
+  ).trim();
+  const albumFotosUrlValida = /^https?:\/\//i.test(albumFotosUrlRaw) ? albumFotosUrlRaw : '';
 
   // Cálculo dinámico de Oferta y % de Descuento
   const tieneOferta = Boolean(
@@ -705,6 +713,37 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
               </button>
             )}
           </div>
+
+          {albumFotosUrlValida && (
+            <a
+              href={albumFotosUrlValida}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              title={`Ver más ejemplos reales de ${producto.nombre} en Google Photos`}
+              aria-label={`Ver más ejemplos reales de ${producto.nombre} en Google Photos`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '5px',
+                marginTop: '6px',
+                padding: '5px 8px',
+                borderRadius: '8px',
+                border: '1px solid #E6E2DA',
+                background: '#FCFBF9',
+                color: '#4A433B',
+                fontSize: '0.73rem',
+                fontWeight: 600,
+                textDecoration: 'none',
+                width: '100%',
+                boxSizing: 'border-box',
+              }}
+            >
+              <Images size={13} style={{ flexShrink: 0 }} />
+              <span>Ver ejemplos</span>
+            </a>
+          )}
         </div>
       </div>
     </article>
