@@ -11,7 +11,15 @@
 // Capacitor (§8 de las convenciones de codificacion). `process.env` con prefijo
 // NEXT_PUBLIC_ lo sustituye el empaquetador por el literal, no es una lectura
 // en runtime.
-export function SelloCompilacion({ className }: { className?: string }) {
+import type { CSSProperties } from "react";
+
+export function SelloCompilacion({
+  className,
+  style,
+}: {
+  className?: string;
+  style?: CSSProperties;
+}) {
   const compiladoEn = process.env.NEXT_PUBLIC_COMPILADO_EN;
   const commit = process.env.NEXT_PUBLIC_COMMIT;
 
@@ -20,7 +28,11 @@ export function SelloCompilacion({ className }: { className?: string }) {
   if (!compiladoEn) return null;
 
   return (
-    <span className={className} title={commit ? `Compilado desde el commit ${commit}` : undefined}>
+    <span
+      className={className}
+      style={style}
+      title={commit ? `Compilado desde el commit ${commit}` : undefined}
+    >
       v {compiladoEn}
       {commit ? ` · ${commit}` : ""}
     </span>

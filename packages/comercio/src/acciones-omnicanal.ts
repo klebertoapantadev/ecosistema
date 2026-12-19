@@ -3683,7 +3683,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             const lineasTexto = String(resMulti.lineas || "");
             const motivoMulti = String(
               resMulti.motivo ||
-                `Este contacto escribió a ${totalLineas} números de WhatsApp${lineasTexto ? ` (${lineasTexto})` : ""} — coordinar entre asesoras para no duplicar la atención.`
+                `Este contacto escribió a ${totalLineas} números de WhatsApp${lineasTexto ? ` (${lineasTexto})` : ""} — alerta informativa; la IA continúa atendiendo en ambos chats.`
             );
             const parcialMulti: Partial<DatosVentaConversacion> = {
               alertaAtencionHumana: true,
@@ -3711,11 +3711,12 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                     ? {
                         contenido: `⚠️ ${motivoMulti}`,
                         autorNombre: "Alerta Multi-WhatsApp",
+                        estadoAtencion:
+                          (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
                       }
                     : {}),
                   remitenteNombre: remitenteWa,
                   remitenteTelefono: rec.remitenteTelefono ? String(rec.remitenteTelefono) : null,
-                  estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
                   datosVentaParcial: parcialMulti,
                   creadoEn: new Date().toISOString(),
                 },

@@ -11814,7 +11814,11 @@ export function ConsolaVentasOmnicanal({
                             <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", flex: 1 }}>
                               <AlertTriangle size={15} style={{ flexShrink: 0, color: "#EA580C" }} />
                               <span>
-                                <strong>Requiere Atención Humana ({alertaAtencionHumanaActiva.etiquetaCorta}):</strong>{" "}
+                                <strong>
+                                  {alertaAtencionHumanaActiva.tipo === "MULTIPLES_LINEAS_WHATSAPP"
+                                    ? `Aviso Multi-WhatsApp (${alertaAtencionHumanaActiva.etiquetaCorta}) · IA activa:`
+                                    : `Requiere Atención Humana (${alertaAtencionHumanaActiva.etiquetaCorta}):`}
+                                </strong>{" "}
                                 {alertaAtencionHumanaActiva.motivo}
                               </span>
                             </span>
@@ -11894,7 +11898,8 @@ export function ConsolaVentasOmnicanal({
                                     Solo Admin valida
                                   </span>
                                 ))}
-                              {conversacionActiva?.estadoAtencion !== "EN_ATENCION_ASESORA" && (
+                              {conversacionActiva?.estadoAtencion !== "EN_ATENCION_ASESORA" &&
+                                alertaAtencionHumanaActiva.tipo !== "MULTIPLES_LINEAS_WHATSAPP" && (
                                 <button
                                   type="button"
                                   onClick={() => void handleCambiarEstado("EN_ATENCION_ASESORA")}

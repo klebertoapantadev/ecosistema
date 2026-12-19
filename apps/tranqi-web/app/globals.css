@@ -2495,7 +2495,7 @@ div.tarjeta-acceso-icono { display: grid; place-items: center; padding: 0; }
      solo mostraba nombre/correo/SuperAdmin, que aca ya estaban ocultos, asi
      que la version movil no tiene nada que enseñar. */
   .panel-usuario { display: none; }
-  .panel-sello-compilacion, .sello-compilacion { display: none !important; }
+  .panel-sello-compilacion { display: block; margin-top: 2px; }
   .panel-contenido { padding: 20px clamp(16px, 5vw, 28px) 40px; }
   .fila-dos-columnas { grid-template-columns: 1fr; }
   .tarjeta-proteccion-fila { flex-wrap: wrap; }
