@@ -25,10 +25,13 @@ import {
   construirReglasHorariosYBotonesParaAria,
   construirRespuestaEnvioClienteSinKm,
   construirRespuestaIncluirTarjetaChat,
+  construirRespuestaIntroduccionEventosChat,
   construirRespuestaServicioDomicilioChat,
   construirResumenEstadoChatParaReanudacion,
   construirSaludoInicialSinIntencionEcuador,
+  construirSaludoPresentacionCarolinaEcuador,
   construirUrlCatalogoFiltradaPorConsulta,
+  yaMostroIntroduccionEventosEnChat,
   describirCalificacionCliente,
   detectarIntencionExplicitaChat,
   detectarPagoYaSolicitadoEnChat,
@@ -2355,5 +2358,95 @@ describe("priorización de Entrega Inmediata en taller para ARIA", () => {
     });
     expect(pasoCondolenciasSala?.paso).toBe("PEDIR_RECEPTOR");
     expect(pasoCondolenciasSala?.mensaje).toContain("sala");
+  });
+
+  it("detecta categoría Eventos ('Quiero decorar un evento'), bloquea Entrega Inmediata genérica y construye respuesta rápida /Eventos con imagen y catálogo", () => {
+    // 1. Detección explícita y clasificación para frases reales de clientes
+    expect(detectarIntencionExplicitaChat("Quiero decorar un evento")).toBe("EVENTOS");
+    expect(detectarIntencionExplicitaChat("Hola\nQuiero decorar un evento")).toBe("EVENTOS");
+    expect(detectarIntencionExplicitaChat("Necesito decoración floral para mi boda")).toBe("EVENTOS");
+    expect(detectarIntencionExplicitaChat("Cotizar decoración de un bautizo")).toBe("EVENTOS");
+    expect(detectarIntencionExplicitaChat("Arco floral y centros de mesa")).toBe("EVENTOS");
+    expect(
+      clasificarTipoVentaOmnicanal({
+        mensajes: [
+          { origen: "CLIENTE", contenido: "Hola" },
+          { origen: "CLIENTE", contenido: "Quiero decorar un evento" },
+        ],
+      })
+    ).toBe("EVENTOS");
+
+    // Condolencias sigue teniendo prioridad sobre palabras genéricas
+    expect(detectarIntencionExplicitaChat("Necesito algo para un funeral")).toBe("CONDOLENCIAS");
+
+    // 2. URL de catálogo apunta a categoría Eventos (no arreglos-florales)
+    expect(
+      construirUrlCatalogoFiltradaPorConsulta({
+        dominioWeb: "https://www.tinkay.net",
+        textoCliente: "Quiero decorar un evento",
+        wref: "WA-1373JK",
+      })
+    ).toBe("https://www.tinkay.net/categoria/eventos?wref=WA-1373JK");
+
+    // 3. Nunca sugiere bouquets de Entrega Inmediata para solicitudes de Eventos
+    const itemsInmediata = [
+      {
+        nombre: "Bouquet Coreano — Grande (L)",
+        precio: 38,
+        imagenUrl: "https://cdn.tinkay.net/bouquet-l.jpg",
+        stockDisponible: 2,
+        activo: true,
+      },
+      {
+        nombre: "Orquídeas (2)",
+        precio: 25,
+        imagenUrl: "https://cdn.tinkay.net/orquideas.jpg",
+        stockDisponible: 1,
+        activo: true,
+      },
+    ];
+    expect(
+      filtrarArreglosEntregaInmediataParaConsulta(itemsInmediata, {
+        textoCliente: "Quiero decorar un evento",
+        tipoVenta: "EVENTOS",
+      })
+    ).toEqual([]);
+
+    // 4. Respuesta rápida /Eventos con foto oficial, pregunta de tipo de evento y link con wref
+    const saludo = construirSaludoPresentacionCarolinaEcuador(
+      new Date("2026-12-19T17:23:00.000Z") // 12:23 Ecuador -> buenas tardes
+    );
+    expect(saludo).toContain("buenas tardes");
+    expect(saludo).toContain("Carolina");
+
+    const evResp = construirRespuestaIntroduccionEventosChat({
+      dominioWeb: "https://www.tinkay.net",
+      urlCatalogoEventos: "https://www.tinkay.net/categoria/eventos?wref=WA-1373JK",
+      saludoInicial: saludo,
+    });
+    expect(evResp.atajo).toBe("/Eventos");
+    expect(evResp.imagenUrl).toBe(
+      "https://www.tinkay.net/img/eventos/decoracion-eventos-tinkay.jpg"
+    );
+    expect(evResp.texto).toContain("especialistas en decoración floral para eventos");
+    expect(evResp.texto).toContain("¿Qué tipo de evento desea decorar?");
+    expect(evResp.texto).toContain("https://www.tinkay.net/categoria/eventos?wref=WA-1373JK");
+    expect(evResp.texto.toLowerCase()).toContain("atentos a cualquier consulta");
+
+    // 5. Evita repetir la introducción de Eventos una vez ya enviada
+    expect(yaMostroIntroduccionEventosEnChat([])).toBe(false);
+    expect(yaMostroIntroduccionEventosEnChat([evResp.texto])).toBe(true);
+
+    // 6. Respeta personalización guardada en /Eventos y conserva wref
+    const evCustom = construirRespuestaIntroduccionEventosChat({
+      respuestaGuardada: {
+        contenido:
+          "Decoramos tu evento. Revisa https://www.tinkay.net/categoria/eventos y cuéntanos tu fecha.",
+        imagenUrl: "https://cdn.tinkay.net/mi-foto-evento.jpg",
+      },
+      urlCatalogoEventos: "https://www.tinkay.net/categoria/eventos?wref=WA-XYZ",
+    });
+    expect(evCustom.texto).toContain("https://www.tinkay.net/categoria/eventos?wref=WA-XYZ");
+    expect(evCustom.imagenUrl).toBe("https://cdn.tinkay.net/mi-foto-evento.jpg");
   });
 });

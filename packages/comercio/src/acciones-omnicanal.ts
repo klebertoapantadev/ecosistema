@@ -21,9 +21,11 @@ import {
   construirReglasHorariosYBotonesParaAria,
   construirRespuestaEnvioClienteSinKm,
   construirRespuestaIncluirTarjetaChat,
+  construirRespuestaIntroduccionEventosChat,
   construirRespuestaServicioDomicilioChat,
   construirResumenEstadoChatParaReanudacion,
   construirSaludoInicialSinIntencionEcuador,
+  construirSaludoPresentacionCarolinaEcuador,
   construirUrlCatalogoFiltradaPorConsulta,
   detectarContenidoSpamONoRelacionadoChat,
   detectarIntencionExplicitaChat,
@@ -52,6 +54,7 @@ import {
   limpiarNombreProductoDesdeBoton,
   resolverSiguientePasoFlujoGuiadoChat,
   ultimoMensajeBotYaPidioPaso,
+  yaMostroIntroduccionEventosEnChat,
   esPedidoUsuarioRegistrado,
   evaluarAlertaDistanciaEntregaKm,
   extraerCodigoRefWebDeTexto,
@@ -5553,6 +5556,55 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             }
           }
 
+          // 4c) Categoría Eventos: introducción con foto de decoración de eventos, consulta del tipo
+          // de evento y enlace directo al catálogo web de la categoría Eventos (editable vía /Eventos)
+          if (
+            negocio === "tinkay" &&
+            tipoVentaActualWa === "EVENTOS" &&
+            !productoYaIdentificadoWa &&
+            !datosVentaActualesWa.producto &&
+            !datosUbicacionParcialWa &&
+            !yaMostroIntroduccionEventosEnChat(respBotPrevias)
+          ) {
+            let rrpGuardadaEv: { contenido: string; imagenUrl?: string | null } | null = null;
+            try {
+              const { data: resRrpEv } = await esquemaComercio.rpc(
+                "com_fn_omnicanal_obtener_respuesta_rapida_webhook",
+                {
+                  p_token: entrada.token,
+                  p_atajo: "/Eventos",
+                }
+              );
+              if (resRrpEv?.ok && resRrpEv?.encontrada && resRrpEv?.contenido) {
+                rrpGuardadaEv = {
+                  contenido: String(resRrpEv.contenido),
+                  imagenUrl: resRrpEv.imagenUrl ? String(resRrpEv.imagenUrl) : null,
+                };
+              }
+            } catch {
+              // Usar plantilla por defecto si aún no aplica la migración
+            }
+            const urlCatEventosWa = sufijoWref
+              ? `https://www.tinkay.net/categoria/eventos${sufijoWref}`
+              : "https://www.tinkay.net/categoria/eventos";
+            const saludoEvWa =
+              listaResp.length === 0
+                ? construirSaludoPresentacionCarolinaEcuador(new Date())
+                : saludoRetornoWa.debeSaludarRetorno
+                  ? saludoRetornoWa.saludoCorto
+                  : null;
+            const evRes = construirRespuestaIntroduccionEventosChat({
+              respuestaGuardada: rrpGuardadaEv,
+              dominioWeb: "https://www.tinkay.net",
+              urlCatalogoEventos: urlCatEventosWa,
+              saludoInicial: saludoEvWa,
+            });
+            const envEv = await despacharRespuestaRapidaSistemaWa(evRes.texto, evRes.imagenUrl);
+            if (envEv) {
+              return { ok: true, status: 200, accion: "RESPUESTA_RAPIDA_INTRO_EVENTOS" };
+            }
+          }
+
           // Control estricto anti-repetición: nunca responder 2 veces la misma pregunta del cliente
           const chequeoRepeticion = detectarPreguntaRepetidaCliente(
             textoCliente,
@@ -10737,6 +10789,8 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
     const canalEntrada = String(entrada.canal || "whatsapp").trim().toLowerCase();
     let debeInvocarAriaAhora = modoEfectivo === "RESPONDER_IA";
     let promptRean: string | null = null;
+    let imagenDirectaLimpia: string | null = null;
+    let clasificacionDirectaRean: TipoVentaOmnicanal | null = null;
 
     if (debeInvocarAriaAhora) {
       // Re-leer el historial en vivo para consolidar ráfagas de mensajes pendientes del cliente
@@ -10832,7 +10886,7 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
       }
 
       // 4) Flujo comercial completo hacia ARIA con el mismo contexto del webhook en vivo
-      //    (Entrega Inmediata, tipo de venta, enlace de catálogo filtrado y formato foto+precio)
+      //    (Eventos con foto + catálogo, Entrega Inmediata, tipo de venta, enlace filtrado y formato foto+precio)
       if (debeInvocarAriaAhora) {
         const tipoVentaRean = clasificarTipoVentaOmnicanal({
           datosVenta: entrada.datosVenta ?? null,
@@ -10846,6 +10900,76 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
         const msgsBotPrevRean = mensajesHistRean
           .filter((m) => m.origen === "BOT_ARIA")
           .map((m) => m.contenido);
+        const wrefRean = generarCodigoRefWhatsapp(entrada.conversacionId);
+
+        // 4a) Categoría Eventos: enviar introducción oficial con foto de decoración de eventos,
+        // preguntar qué tipo de evento desea decorar y compartir el catálogo web de Eventos.
+        if (
+          neg === "tinkay" &&
+          tipoVentaRean === "EVENTOS" &&
+          !esCanalRedSocialOmnicanal(canalEntrada) &&
+          !entrada.datosVenta?.producto &&
+          !yaMostroIntroduccionEventosEnChat(msgsBotPrevRean)
+        ) {
+          let rrpGuardadaEvRean: { contenido: string; imagenUrl?: string | null } | null = null;
+          try {
+            const { data: filaEv } = await (supabase as any)
+              .schema("comun_agentes")
+              .from("agc_respuesta_rapida")
+              .select("rrp_contenido, rrp_detalle_respuesta")
+              .eq("rrp_negocio", neg)
+              .eq("rrp_activo", true)
+              .is("rrp_eliminado_en", null)
+              .ilike("rrp_atajo", "/eventos")
+              .limit(1)
+              .maybeSingle();
+            if (filaEv?.rrp_contenido) {
+              const detEv =
+                filaEv.rrp_detalle_respuesta && typeof filaEv.rrp_detalle_respuesta === "object"
+                  ? (filaEv.rrp_detalle_respuesta as Record<string, unknown>)
+                  : {};
+              rrpGuardadaEvRean = {
+                contenido: String(filaEv.rrp_contenido),
+                imagenUrl:
+                  typeof detEv.imagen_url === "string" && detEv.imagen_url.trim()
+                    ? detEv.imagen_url.trim()
+                    : null,
+              };
+            }
+          } catch {
+            // Continuar con plantilla por defecto
+          }
+
+          const urlEventosRean =
+            canalEntrada === "whatsapp"
+              ? `https://www.tinkay.net/categoria/eventos?wref=${encodeURIComponent(wrefRean)}`
+              : "https://www.tinkay.net/categoria/eventos";
+          const saludoRetornoEvRean = !esPrimerContactoBot
+            ? evaluarSaludoRetornoPorInactividad({
+                ultimoMensajeBotEn: entrada.ultimoMensajeBotEn,
+                ahora: ahoraRean,
+                umbralHoras: 3,
+              })
+            : null;
+          const saludoInicialEvRean = esPrimerContactoBot
+            ? construirSaludoPresentacionCarolinaEcuador(ahoraRean)
+            : saludoRetornoEvRean?.debeSaludarRetorno
+              ? saludoRetornoEvRean.saludoCorto
+              : null;
+
+          const evResRean = construirRespuestaIntroduccionEventosChat({
+            respuestaGuardada: rrpGuardadaEvRean,
+            dominioWeb: "https://www.tinkay.net",
+            urlCatalogoEventos: urlEventosRean,
+            saludoInicial: saludoInicialEvRean,
+          });
+          mensajeDirectoLimpio = evResRean.texto;
+          imagenDirectaLimpia = evResRean.imagenUrl;
+          clasificacionDirectaRean = "EVENTOS";
+          debeInvocarAriaAhora = false;
+        }
+
+        if (debeInvocarAriaAhora) {
         const imgsYaEnviadasRean: string[] = [];
         for (const m of mensajesHistRean) {
           if (m.origen !== "BOT_ARIA") continue;
@@ -10872,7 +10996,6 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
 
         const dominioRean =
           neg === "tinkay" ? "https://www.tinkay.net" : "https://www.tinkay.net";
-        const wrefRean = generarCodigoRefWhatsapp(entrada.conversacionId);
         const urlCatalogoExactaRean = construirUrlCatalogoFiltradaPorConsulta({
           dominioWeb: dominioRean,
           textoCliente: textoPendienteConsolidado,
@@ -10963,10 +11086,11 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
           bloqueTipoVentaRean +
           bloqueInmediataRean +
           `\n\n${reglasWa}`;
+        }
       }
     }
 
-    const { data: rpcRean, error: errRean } = await esquemaComercio.rpc(
+    let { data: rpcRean, error: errRean } = await esquemaComercio.rpc(
       "com_fn_omnicanal_reanudar_ia_con_resumen",
       {
         p_negocio: neg,
@@ -10976,8 +11100,28 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
         p_responder_pendiente: debeInvocarAriaAhora,
         p_prompt_pendiente: promptRean,
         p_mensaje_directo: mensajeDirectoLimpio || null,
+        p_imagen_url: imagenDirectaLimpia || null,
+        p_clasificacion_pedido: clasificacionDirectaRean || null,
       }
     );
+
+    // Fallback retrocompatible si el RPC en producción aún no tiene los parámetros p_imagen_url/p_clasificacion_pedido
+    if (errRean && /PGRST202|Could not find the function/i.test(errRean.message || "")) {
+      const retryRean = await esquemaComercio.rpc(
+        "com_fn_omnicanal_reanudar_ia_con_resumen",
+        {
+          p_negocio: neg,
+          p_conversacion_id: entrada.conversacionId,
+          p_contexto_para_aria: entrada.contextoParaAria,
+          p_resumen_ejecutivo: entrada.resumenEjecutivo,
+          p_responder_pendiente: debeInvocarAriaAhora,
+          p_prompt_pendiente: promptRean,
+          p_mensaje_directo: mensajeDirectoLimpio || null,
+        }
+      );
+      rpcRean = retryRean.data;
+      errRean = retryRean.error;
+    }
 
     // Fallback seguro si la migración todavía no fue aplicada en Supabase
     if (errRean && /PGRST202|Could not find the function/i.test(errRean.message || "")) {
@@ -11044,7 +11188,31 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
     const yaRespondido = Boolean(rpcRean.yaRespondido);
     const respuestaAria = rpcRean.respuestaAria ? String(rpcRean.respuestaAria) : null;
 
-    if (respondioPendiente && respuestaAria) {
+    if (envioMensajeDirecto && mensajeDirectoLimpio) {
+      await emitirBroadcastServidorOmnicanal(
+        supabase,
+        neg,
+        "actividad_chat_web",
+        {
+          eventoId: String(rpcRean.mensajeAriaId || `rean-dir-${Date.now()}`),
+          claveHilo: String(rpcRean.claveHilo || ""),
+          conversacionId: String(rpcRean.conversacionId || entrada.conversacionId),
+          canal: canalReal,
+          fase: "RESPUESTA_ARIA",
+          contenido: mensajeDirectoLimpio,
+          ...(imagenDirectaLimpia ? { imagenUrl: imagenDirectaLimpia } : {}),
+          autorNombre: String(rpcRean.autorAria || "Carolina · ARIA"),
+          remitenteNombre: String(rpcRean.remitenteNombre || "Cliente"),
+          remitenteTelefono: rpcRean.remitenteTelefono ? String(rpcRean.remitenteTelefono) : null,
+          estadoAtencion: "BOT_ACTIVO",
+          ...(clasificacionDirectaRean
+            ? { datosVentaParcial: { clasificacionPedido: clasificacionDirectaRean } }
+            : {}),
+          creadoEn: new Date().toISOString(),
+        },
+        esPrivado
+      );
+    } else if (respondioPendiente && respuestaAria) {
       await emitirBroadcastServidorOmnicanal(
         supabase,
         neg,

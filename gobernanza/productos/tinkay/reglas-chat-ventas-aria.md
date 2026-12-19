@@ -2,7 +2,7 @@
 
 > **Documento vivo de gobernanza operativa** — Consolida todas las reglas de negocio, atención omnicanal, logística y control de calidad implementadas para **Tinkay Floristería** (`WhatsApp / YCloud`, `Chat Web`, `Meta Facebook/Instagram` y `Consola de Ventas Omnicanal`).
 >
-> **Última actualización:** 2026-12-10
+> **Última actualización:** 2026-12-19
 
 ---
 
@@ -29,6 +29,7 @@
 | **Sin mención repetitiva de envío en opciones** | En las opciones de productos **NO** se incluye *"con entrega incluida"* ni *"entrega a domicilio"* (solo se indica *"entrega en 1 a 2 horas"* si corresponde a un Arreglo Listo de entrega inmediata). |
 | **Prohibido URL individual por cada producto** | Nunca se envían enlaces `/producto/{slug}` por cada producto recomendado (ni desde MCP `consultar_catalogo`, ni desde prompts ni desde SQL de despacho). |
 | **Link de la tienda con filtros SOLO UNA VEZ por chat + cierre separado** | Luego de compartir opciones de productos, **solo por una única ocasión** en toda la conversación activa, se envía el enlace filtrado con el texto **`Le comparto nuestro catálogo web en el enlace 🔗👉🏼 https://www.tinkay.net/?buscar=<filtro>`** (ej. `?buscar=girasoles+aniversario`, `?buscar=rosas+rojas`, `?buscar=condolencias`) y, en un **mensaje separado** (~2.5 s después), se cierra con **`Quedo pendiente a cualquier consulta.`**. Si ya se compartió una vez en el chat, no se vuelve a enviar. |
+| **Categoría Eventos y respuesta rápida `/Eventos` con imagen** | Cuando el cliente solicita decorar un evento (ej. *"Quiero decorar un evento"*, boda, matrimonio, bautizo, quinceañera, ceremonia, arco floral, centros de mesa, mobiliario), el sistema clasifica el chat como **`EVENTOS`**, **NO** ofrece arreglos genéricos de Entrega Inmediata y responde automáticamente (tanto en webhook en vivo como al **Reanudar IA**) con la respuesta rápida editable **`/Eventos`** acompañada de la foto oficial de decoración de eventos (`/img/eventos/decoracion-eventos-tinkay.jpg`), presentándonos como especialistas en decoración floral para eventos, consultando **qué tipo de evento desea decorar**, compartiendo el catálogo web de la categoría Eventos (`https://www.tinkay.net/categoria/eventos?wref=...`) y finalizando invitando a recorrer el catálogo web y quedando atentos a cualquier consulta. |
 
 ---
 

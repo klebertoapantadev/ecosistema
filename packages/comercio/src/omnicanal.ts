@@ -78,6 +78,7 @@ export interface EstadisticasRespuestasYClicsOmnicanal {
 
 export const RUTA_IMAGEN_AUTO_REPARTO_ARREGLOS = "/img/entregas/auto-reparto-arreglos.jpg";
 export const RUTA_IMAGEN_AUTO_REPARTO_CONDOLENCIAS = "/img/entregas/auto-reparto-condolencias.jpg";
+export const RUTA_IMAGEN_EVENTOS_DECORACION = "/img/eventos/decoracion-eventos-tinkay.jpg";
 
 export interface RespuestaRapidaOmnicanal {
   id: string;
@@ -1194,9 +1195,10 @@ export function eliminarSaludoRedundanteInicio(texto: string | null | undefined)
 }
 
 /**
- * Construye el saludo inicial cordial cuando el cliente solo saluda sin expresar aún intención.
+ * Construye el saludo breve de presentación de Carolina según la hora de Ecuador
+ * (sin pregunta de cierre, para anteponer a respuestas de introducción como /Eventos).
  */
-export function construirSaludoInicialSinIntencionEcuador(ahora: Date = new Date()): string {
+export function construirSaludoPresentacionCarolinaEcuador(ahora: Date = new Date()): string {
   const horaEc = Number(
     new Intl.DateTimeFormat("en-US", {
       hour: "numeric",
@@ -1210,7 +1212,14 @@ export function construirSaludoInicialSinIntencionEcuador(ahora: Date = new Date
       : horaEc >= 12 && horaEc < 19
         ? "buenas tardes"
         : "buenas noches";
-  return `¡Hola, ${saludo}! Soy Carolina de Tinkay Floristería en Quito. ¿En qué le puedo servir? ☺️`;
+  return `¡Hola, ${saludo}! Soy Carolina de Tinkay Floristería en Quito.`;
+}
+
+/**
+ * Construye el saludo inicial cordial cuando el cliente solo saluda sin expresar aún intención.
+ */
+export function construirSaludoInicialSinIntencionEcuador(ahora: Date = new Date()): string {
+  return `${construirSaludoPresentacionCarolinaEcuador(ahora)} ¿En qué le puedo servir? ☺️`;
 }
 
 /**
@@ -1511,6 +1520,12 @@ export function filtrarArreglosEntregaInmediataParaConsulta<
   const buscaEventos =
     intencionExplicita === "EVENTOS" ||
     (!intencionExplicita && params.tipoVenta === "EVENTOS");
+
+  // En consultas de Eventos (decoración/montaje) NUNCA ofrecer arreglos genéricos de Entrega Inmediata
+  // salvo que el cliente pida explícitamente entrega inmediata hoy.
+  if (buscaEventos && !pideEntregaInmediataExplicita) {
+    return [];
+  }
 
   const tokensCliente = textoNorm
     .split(" ")
@@ -2503,7 +2518,7 @@ const PATRON_VENTA_CONDOLENCIAS =
   /(?:condolencia|funeral|f[uú]nebre|velorio|velaci[oó]n|fallecid[oa]|falleci[oó]|p[eé]same|sepelio|entierro|cementerio|camposanto|funeraria|exequial|servicios?\s+exequiales|sala\s+de\s+velaci[oó]n|monteolivo|casa\s+gir[oó]n|funeraria\s+memorial|\bsfn\b|parque\s+de\s+la\s+paz|vidanova|los\s+lirios|corona\s*\(?[lmxs]|pedestal\s+floral|abanico\s*\/?\s*canasta|cruz\s+floral|cinta\s+condolencia)/i;
 
 const PATRON_VENTA_EVENTOS =
-  /(?:decoraci[oó]n\s+de\s+evento|decoraci[oó]n\s+(?:de\s+)?(?:boda|iglesia|recepci[oó]n|sal[oó]n|fiesta|matrimonio|quincea[ñn]era|bautizo|graduaci[oó]n)|para\s+(?:un\s+)?evento\b|para\s+(?:una\s+)?boda\b|matrimonio|quincea[ñn]era|15\s+a[ñn]os|primera\s+comuni[oó]n|arco\s+floral|centros?\s+de\s+mesa|montaje\s+(?:floral|de\s+evento)|mobiliario|cotizaci[oó]n\s+de\s+evento)/i;
+  /(?:decora(?:r|ci[oó]n|ciones|mos|ndo)\s+(?:de\s+|para\s+)?(?:un\s+|una\s+|mi\s+|nuestro\s+|el\s+|la\s+|los\s+|las\s+)?(?:eventos?|bodas?|matrimonios?|iglesias?|recepci[oó]n|sal[oó]n|salones|fiestas?|quincea[ñn]eras?|15\s+a[ñn]os|bautizos?|graduaciones?|ceremonias?|mesas?|cumplea[ñn]os|aniversarios?|baby\s+showers?|primeras?\s+comuni[oó]n|corporativos?|empresarial(?:es)?)|decoraci[oó]n\s+floral|\beventos?\b|\bbodas?\b|\bmatrimonios?\b|\bquincea[ñn]eras?\b|\b15\s+a[ñn]os\b|\bprimera\s+comuni[oó]n\b|\bbautizos?\b|\barcos?\s+florales?\b|\baros?\s+florales?\b|\bback(?:ing|drop)s?\b|\bcentros?\s+de\s+mesa\b|\bmontaje\s+(?:floral|de\s+evento)\b|\bmobiliario\b|\bcotizaci[oó]n\s+de\s+evento\b|\bcamino\s+al\s+altar\b|\bletreros?\s+de\s+bienvenida\b)/i;
 
 const PATRON_VENTA_FLORISTERIA_EXPLICITA =
   /(?:cumplea[ñn]os|aniversario|amor|enamorad|rom[aá]ntic|san\s+valent[ií]n|d[ií]a\s+de\s+la\s+madre|mam[aá]|novi[oa]|espos[oa]|agradecimiento|felicitaci[oó]n|graduaci[oó]n|regalo|detalle\s+floral|flores?\b|ramo|bouquet|rosas?\b|girasoles?\b|tulipanes?\b|orqu[ií]dea|box\s+floral|florero|arreglo\s+listo|entrega\s+inmediata|canasta\s+frutal|chocolates|peluche)/i;
@@ -2794,7 +2809,11 @@ export function construirBloqueReglasTipoVentaParaAria(params: {
   if (params.tipoVenta === "EVENTOS") {
     return (
       `[TIPO DE VENTA CLASIFICADO: EVENTOS Y DECORACIÓN${sufijoEstado}: ` +
-      `Los datos requeridos para la entrega/montaje son ÚNICAMENTE: lugar del evento, fecha, hora y (una vez ${esCredito ? "definidos los datos base" : "confirmado el pago"}) nombre/número de contacto de la persona encargada para coordinar la decoración. ` +
+      `1) Somos especialistas en decoración floral para eventos (bodas, ceremonias, bautizos, fiestas, quinceañeras y eventos corporativos). ` +
+      `2) PROHIBIDO ofrecer bouquets, box ni arreglos de Entrega Inmediata para solicitudes de decoración de eventos. ` +
+      `3) Si el cliente aún no ha indicado qué tipo de evento desea decorar, consúltale primero qué tipo de evento desea decorar e invítalo a revisar nuestro catálogo de eventos (${dominio}/categoria/eventos) si aún no se compartió. ` +
+      `4) Cuando ya indique el tipo de evento, consulta fecha aproximada, lugar/sector y qué elementos le interesan (arco floral, centros de mesa, iglesia, mobiliario, etc.) para asesorarle y cotizar. ` +
+      `5) Los datos requeridos para la entrega/montaje son ÚNICAMENTE: lugar del evento, fecha, hora y (una vez ${esCredito ? "definidos los datos base" : "confirmado el pago"}) nombre/número de contacto de la persona encargada para coordinar la decoración. ` +
       `NO solicites tarjeta de dedicatoria, firma de tarjeta ni datos de sala o persona fallecida.]`
     );
   }
@@ -3217,6 +3236,81 @@ export function construirRespuestaServicioDomicilioChat(params: {
   return {
     atajo,
     texto: textoCustom || plantillaDefecto,
+    imagenUrl: imagenFinal,
+  };
+}
+
+/**
+ * Verifica si en el historial activo del chat el bot ya envió la introducción de
+ * decoración de eventos o el enlace a la categoría Eventos para evitar repetirla.
+ */
+export function yaMostroIntroduccionEventosEnChat(
+  respuestasPreviasBot: string[] | null | undefined
+): boolean {
+  return (respuestasPreviasBot ?? []).some((resp) => {
+    const txt = String(resp || "");
+    return (
+      /\/categoria\/eventos\b/i.test(txt) ||
+      /especialistas\s+en\s+decoraci[oó]n\s+floral\s+(?:de|para)\s+eventos/i.test(txt) ||
+      /qu[eé]\s+tipo\s+de\s+evento\s+desea\s+decorar/i.test(txt)
+    );
+  });
+}
+
+/**
+ * Construye la respuesta rápida de introducción para consultas de la categoría Eventos:
+ * - Adjunta la foto oficial de decoración de eventos (`/img/eventos/decoracion-eventos-tinkay.jpg`)
+ *   o la imagen personalizada si la asesora editó `/Eventos`.
+ * - Presenta a Tinkay como especialistas en decoración floral de eventos.
+ * - Consulta qué tipo de evento desea decorar.
+ * - Comparte el catálogo web en la categoría Eventos (conservando `wref` en WhatsApp).
+ * - Finaliza invitando a recorrer el catálogo web y quedando atentos a cualquier consulta.
+ */
+export function construirRespuestaIntroduccionEventosChat(params: {
+  respuestaGuardada?: Pick<RespuestaRapidaOmnicanal, "contenido" | "imagenUrl"> | null;
+  dominioWeb?: string;
+  urlCatalogoEventos?: string | null;
+  saludoInicial?: string | null;
+}): {
+  atajo: "/Eventos";
+  texto: string;
+  imagenUrl: string;
+} {
+  const dominio = (params.dominioWeb || "https://www.tinkay.net").replace(/\/+$/, "");
+  const urlEventos =
+    String(params.urlCatalogoEventos || "").trim() || `${dominio}/categoria/eventos`;
+  const imagenDefecto = `${dominio}${RUTA_IMAGEN_EVENTOS_DECORACION}`;
+
+  const plantillaDefecto =
+    RESPUESTAS_RAPIDAS_POR_DEFECTO.find((r) => r.atajo.toLowerCase() === "/eventos")
+      ?.contenido ||
+    `Somos especialistas en decoración floral para eventos ✨🌿 (bodas, ceremonias, bautizos, fiestas, quinceañeras y eventos corporativos).\n\n¿Qué tipo de evento desea decorar?\n\nLe invitamos a recorrer nuestro catálogo web para revisar algunos ejemplos de nuestros trabajos 🔗👉🏼 ${urlEventos}\n\nQuedamos atentos a cualquier consulta.`;
+
+  const textoCustom = String(params.respuestaGuardada?.contenido || "").trim();
+  let cuerpo = textoCustom || plantillaDefecto;
+
+  if (cuerpo.includes("{{url_catalogo_eventos}}")) {
+    cuerpo = cuerpo.replace(/\{\{url_catalogo_eventos\}\}/g, urlEventos);
+  } else if (/https?:\/\/(?:www\.)?tinkay\.net\/categoria\/eventos(?:\?[^\s)]*)?/i.test(cuerpo)) {
+    cuerpo = cuerpo.replace(
+      /https?:\/\/(?:www\.)?tinkay\.net\/categoria\/eventos(?:\?[^\s)]*)?/gi,
+      urlEventos
+    );
+  }
+
+  const saludo = String(params.saludoInicial || "").trim();
+  const textoFinal = saludo ? `${saludo}\n\n${cuerpo}` : cuerpo;
+
+  const imgCustom = String(params.respuestaGuardada?.imagenUrl || "").trim();
+  const imagenFinal = imgCustom
+    ? /^https?:\/\//i.test(imgCustom)
+      ? imgCustom
+      : `${dominio}${imgCustom.startsWith("/") ? imgCustom : `/${imgCustom}`}`
+    : imagenDefecto;
+
+  return {
+    atajo: "/Eventos",
+    texto: textoFinal,
     imagenUrl: imagenFinal,
   };
 }
@@ -4036,6 +4130,7 @@ export const USO_SISTEMA_RESPUESTAS_RAPIDAS: Record<string, string> = {
   datostarjeta: 'Botón "Pedir Tarjeta"',
   domicilio: 'Auto-respuesta "Servicio a domicilio" (General)',
   domiciliocondolencias: 'Auto-respuesta "Servicio a domicilio" (Condolencias)',
+  eventos: 'Auto-respuesta inicial "Decoración de Eventos"',
 };
 
 export function obtenerUsoSistemaRespuestaRapida(
@@ -4144,6 +4239,16 @@ export const RESPUESTAS_RAPIDAS_POR_DEFECTO: RespuestaRapidaOmnicanal[] = [
     contenido:
       "Sí, contamos con servicio a domicilio propio en Quito y alrededores 🤍. El envío es *gratuito* en el Centro-Norte de la ciudad (para otros sectores se calcula según la ubicación).\n\nPor favor compárteme la ubicación de entrega (enlace de Google Maps, dirección o sector) para coordinar oportunamente su pedido. 📍",
     imagenUrl: "https://www.tinkay.net/img/entregas/auto-reparto-condolencias.jpg",
+    usoConteo: 0,
+  },
+  {
+    id: "rrp-eventos",
+    atajo: "/Eventos",
+    titulo: "Introducción — Decoración Floral de Eventos",
+    categoria: "Eventos",
+    contenido:
+      "Somos especialistas en decoración floral para eventos ✨🌿 (bodas, ceremonias, bautizos, fiestas, quinceañeras y eventos corporativos).\n\n¿Qué tipo de evento desea decorar?\n\nLe invitamos a recorrer nuestro catálogo web para revisar algunos ejemplos de nuestros trabajos 🔗👉🏼 https://www.tinkay.net/categoria/eventos\n\nQuedamos atentos a cualquier consulta.",
+    imagenUrl: "https://www.tinkay.net/img/eventos/decoracion-eventos-tinkay.jpg",
     usoConteo: 0,
   },
 ];
