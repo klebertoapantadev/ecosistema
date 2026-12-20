@@ -5,8 +5,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ModalConfirmarEliminacion, useVistaPanelQuery, validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import { DataGrid, type ColumnaDataGrid } from "@eco/datagrid";
 import {
+  abreviarNombreLineaWhatsapp,
   coincideBusquedaOmnicanal,
   estaEsperandoRespuestaClienteChat,
+  resolverEstadoIaListaChat,
   extraerBotonUrlMensaje,
   filtrarRespuestasRapidasOmnicanal,
   obtenerFrasesRetomarConversacionIa,
@@ -1212,6 +1214,11 @@ export function ConsolaVentasOmnicanal({
   const [etiquetaFiltroId, setEtiquetaFiltroId] = useState<string | null>(null);
   const [vendedorFiltroId, setVendedorFiltroId] = useState<string | null>(null);
   const [soloNoLeidos, setSoloNoLeidos] = useState<boolean>(false);
+  // Selección múltiple de chats para acciones masivas (claveGrupo → ids de conversaciones del grupo).
+  const [modoSeleccionMasiva, setModoSeleccionMasiva] = useState<boolean>(false);
+  const [seleccionMasiva, setSeleccionMasiva] = useState<Record<string, string[]>>({});
+  const [menuMasivo, setMenuMasivo] = useState<null | "cerrar" | "etiquetar">(null);
+  const [procesandoMasivo, setProcesandoMasivo] = useState<boolean>(false);
   const [soloAtencionHumana, setSoloAtencionHumana] = useState<boolean>(false);
   const [estadoAperturaFiltro, setEstadoAperturaFiltro] = useState<"abiertos" | "cerrados" | "todos">(
     "abiertos"
@@ -2269,6 +2276,12 @@ export function ConsolaVentasOmnicanal({
                     : payload.contenido.slice(0, 280),
                 ultimoMensajeOrigen:
                   origenMsg === "NOTA_INTERNA" ? existente.ultimoMensajeOrigen : origenMsg,
+                ...(origenMsg === "ASESORA_HUMANA"
+                  ? {
+                      ultimoHumanoNombre: payload.autorNombre || existente.ultimoHumanoNombre || null,
+                      ultimoHumanoEn: nuevoMsg.creadoEn,
+                    }
+                  : {}),
                 ultimoMensajeEn: nuevoMsg.creadoEn,
                 noLeidosAsesora:
                   origenMsg === "CLIENTE" && !estaAbierta
@@ -3471,6 +3484,10 @@ export function ConsolaVentasOmnicanal({
               asesoraNombre: c.asesoraNombre ?? tablero.usuarioActualNombre,
               ultimoMensajeTexto: modoNotaInterna ? c.ultimoMensajeTexto : res.mensaje.contenido,
               ultimoMensajeOrigen: modoNotaInterna ? c.ultimoMensajeOrigen : "ASESORA_HUMANA",
+              ultimoHumanoNombre: modoNotaInterna
+                ? c.ultimoHumanoNombre
+                : res.mensaje.autorNombre || tablero.usuarioActualNombre,
+              ultimoHumanoEn: modoNotaInterna ? c.ultimoHumanoEn : res.mensaje.creadoEn,
               ultimoMensajeEn: res.mensaje.creadoEn,
               mensajesHumanoConteo: res.mensajesHumanoConteo,
             }
@@ -3545,6 +3562,8 @@ export function ConsolaVentasOmnicanal({
               asesoraNombre: c.asesoraNombre ?? tablero.usuarioActualNombre,
               ultimoMensajeTexto: res.mensaje.contenido,
               ultimoMensajeOrigen: "ASESORA_HUMANA",
+              ultimoHumanoNombre: res.mensaje.autorNombre || tablero.usuarioActualNombre,
+              ultimoHumanoEn: res.mensaje.creadoEn,
               ultimoMensajeEn: res.mensaje.creadoEn,
               mensajesHumanoConteo: res.mensajesHumanoConteo,
             }
@@ -3627,6 +3646,8 @@ export function ConsolaVentasOmnicanal({
               asesoraNombre: c.asesoraNombre ?? tablero.usuarioActualNombre,
               ultimoMensajeTexto: res.mensaje.contenido,
               ultimoMensajeOrigen: "ASESORA_HUMANA",
+              ultimoHumanoNombre: res.mensaje.autorNombre || tablero.usuarioActualNombre,
+              ultimoHumanoEn: res.mensaje.creadoEn,
               ultimoMensajeEn: res.mensaje.creadoEn,
               mensajesHumanoConteo: res.mensajesHumanoConteo,
               datosVenta: datosActualizados ?? c.datosVenta,
@@ -4371,6 +4392,118 @@ export function ConsolaVentasOmnicanal({
         setErrorMsg(res.error);
       }
     }
+  };
+
+  const ejecutarAccionMasiva = async (
+    accion: "ABRIR" | "CERRAR" | "REINICIAR_IA" | "NO_LEIDO" | "ETIQUETAR",
+    valor?: string
+  ) => {
+    const ids = Array.from(new Set(Object.values(seleccionMasiva).flat())).filter(
+      (id) => !id.startsWith("rt-")
+    );
+    if (ids.length === 0 || procesandoMasivo) return;
+    if (
+      accion === "REINICIAR_IA" &&
+      typeof window !== "undefined" &&
+      !window.confirm(
+        `¿Reiniciar la IA en ${Object.keys(seleccionMasiva).length} chat(s)? Carolina responderá los próximos mensajes de esos clientes (no envía nada ahora).`
+      )
+    ) {
+      return;
+    }
+    if (
+      accion === "CERRAR" &&
+      typeof window !== "undefined" &&
+      !window.confirm(`¿Cerrar ${Object.keys(seleccionMasiva).length} chat(s)?`)
+    ) {
+      return;
+    }
+    setMenuMasivo(null);
+    setProcesandoMasivo(true);
+    const convsPorId = new Map(tablero.conversaciones.map((c) => [c.id, c] as const));
+    let hechos = 0;
+    const errores: string[] = [];
+    for (const id of ids) {
+      const c = convsPorId.get(id);
+      if (!c) continue;
+      let res: { ok: boolean; error?: string } = { ok: true };
+      if (accion === "ETIQUETAR") {
+        if (!valor || c.etiquetasIds.includes(valor)) {
+          hechos++;
+          continue;
+        }
+        res = await alternarEtiquetaOmnicanalAction({
+          negocio: negNorm,
+          etiquetaId: valor,
+          conversacionId: id,
+          clienteId: c.clienteId ?? null,
+        });
+      } else if (accion === "NO_LEIDO") {
+        res = await actualizarConversacionOmnicanalAction({
+          negocio: negNorm,
+          conversacionId: id,
+          marcarNoLeido: true,
+        });
+      } else if (accion === "ABRIR") {
+        if (c.estadoAtencion !== "CERRADO") {
+          hechos++;
+          continue;
+        }
+        res = await actualizarConversacionOmnicanalAction({
+          negocio: negNorm,
+          conversacionId: id,
+          nuevoEstado: "EN_ATENCION_ASESORA",
+        });
+      } else if (accion === "CERRAR") {
+        if (c.estadoAtencion === "CERRADO") {
+          hechos++;
+          continue;
+        }
+        res = await actualizarConversacionOmnicanalAction({
+          negocio: negNorm,
+          conversacionId: id,
+          nuevoEstado: "CERRADO",
+          motivoCierre: valor ?? null,
+          notaCierre: "Cierre masivo",
+        });
+      } else {
+        if (c.iaBloqueadaPermanente) {
+          errores.push(`${c.remitenteNombre}: IA bloqueada para este contacto`);
+          continue;
+        }
+        if (c.estadoAtencion === "BOT_ACTIVO") {
+          hechos++;
+          continue;
+        }
+        res = await actualizarConversacionOmnicanalAction({
+          negocio: negNorm,
+          conversacionId: id,
+          nuevoEstado: "BOT_ACTIVO",
+        });
+      }
+      if (res.ok) hechos++;
+      else errores.push(`${c.remitenteNombre}: ${res.error || "error"}`);
+    }
+    setProcesandoMasivo(false);
+    setSeleccionMasiva({});
+    setModoSeleccionMasiva(false);
+    const nombreAccion =
+      accion === "ABRIR"
+        ? "Abiertos"
+        : accion === "CERRAR"
+          ? "Cerrados"
+          : accion === "REINICIAR_IA"
+            ? "IA reiniciada en"
+            : accion === "NO_LEIDO"
+              ? "Marcados como no leídos"
+              : "Etiquetados";
+    setMensajeInfo(`✅ ${nombreAccion}: ${hechos} chat(s).`);
+    if (errores.length > 0) {
+      setErrorMsg(
+        `No se pudo en ${errores.length}: ${errores.slice(0, 3).join(" · ")}${errores.length > 3 ? "…" : ""}`
+      );
+    }
+    void recargarTablero(true);
   };
 
   const handleCompartirChatAlEquipo = () => {
@@ -6198,6 +6331,36 @@ export function ConsolaVentasOmnicanal({
                       </button>
                       )}
 
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setModoSeleccionMasiva((v) => !v);
+                          setSeleccionMasiva({});
+                          setMenuMasivo(null);
+                        }}
+                        title="Seleccionar varios chats para abrir, cerrar, reiniciar IA, marcar no leído o etiquetar"
+                        aria-pressed={modoSeleccionMasiva}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          padding: "5px 10px",
+                          borderRadius: "999px",
+                          border: modoSeleccionMasiva ? "1px solid #221E1B" : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                          background: modoSeleccionMasiva ? "#221E1B" : "var(--cf-ffffff, #FFFFFF)",
+                          color: modoSeleccionMasiva ? "#FFFFFF" : "var(--ct-57524c, #57524C)",
+                          fontSize: "0.73rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          whiteSpace: "nowrap",
+                          flexShrink: 0,
+                          marginLeft: "auto",
+                        }}
+                      >
+                        <Check size={12} />
+                        <span>{modoSeleccionMasiva ? "Cancelar" : "Seleccionar"}</span>
+                      </button>
+
                       {hayFiltrosInboxActivos && (
                         <button
                           type="button"
@@ -6218,7 +6381,7 @@ export function ConsolaVentasOmnicanal({
                             cursor: "pointer",
                             whiteSpace: "nowrap",
                             flexShrink: 0,
-                            marginLeft: "auto",
+                            
                           }}
                         >
                           <FunnelX size={12} />
@@ -6645,6 +6808,168 @@ export function ConsolaVentasOmnicanal({
                   overscrollBehaviorY: "contain",
                 }}
               >
+                {modoSeleccionMasiva && (() => {
+                  const cantSel = Object.keys(seleccionMasiva).length;
+                  const todosSel =
+                    gruposClientesFiltrados.length > 0 &&
+                    gruposClientesFiltrados.every((g) => Boolean(seleccionMasiva[g.claveGrupo]));
+                  const estiloBtn: React.CSSProperties = {
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    padding: "4px 8px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                    background: "var(--cf-ffffff, #FFFFFF)",
+                    color: "var(--ct-221e1b, #221E1B)",
+                    fontSize: "0.7rem",
+                    fontWeight: 700,
+                    cursor: cantSel > 0 && !procesandoMasivo ? "pointer" : "not-allowed",
+                    opacity: cantSel > 0 && !procesandoMasivo ? 1 : 0.5,
+                    whiteSpace: "nowrap",
+                  };
+                  const deshabilitado = cantSel === 0 || procesandoMasivo;
+                  return (
+                    <div
+                      style={{
+                        position: "sticky",
+                        top: 0,
+                        zIndex: 5,
+                        background: "var(--cf-f8f7f4, #F8F7F4)",
+                        borderBottom: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                        padding: "8px 10px",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "6px",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <label
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            fontSize: "0.74rem",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={todosSel}
+                            onChange={() => {
+                              if (todosSel) {
+                                setSeleccionMasiva({});
+                              } else {
+                                const nuevo: Record<string, string[]> = {};
+                                for (const g of gruposClientesFiltrados) {
+                                  nuevo[g.claveGrupo] = g.conversaciones.map((c) => c.id);
+                                }
+                                setSeleccionMasiva(nuevo);
+                              }
+                            }}
+                          />
+                          {cantSel > 0 ? `${cantSel} seleccionado${cantSel === 1 ? "" : "s"}` : "Seleccionar todos"}
+                        </label>
+                        {procesandoMasivo && <Loader2 size={13} className="animate-spin" />}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModoSeleccionMasiva(false);
+                            setSeleccionMasiva({});
+                            setMenuMasivo(null);
+                          }}
+                          title="Salir de la selección"
+                          aria-label="Salir de la selección"
+                          style={{
+                            marginLeft: "auto",
+                            border: "none",
+                            background: "transparent",
+                            cursor: "pointer",
+                            color: "var(--ct-57524c, #57524C)",
+                            display: "inline-flex",
+                          }}
+                        >
+                          <X size={15} />
+                        </button>
+                      </div>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "5px" }}>
+                        <button type="button" disabled={deshabilitado} style={estiloBtn} onClick={() => void ejecutarAccionMasiva("ABRIR")} title="Reabrir los chats cerrados seleccionados">
+                          Abrir
+                        </button>
+                        <button type="button" disabled={deshabilitado} style={estiloBtn} onClick={() => setMenuMasivo((m) => (m === "cerrar" ? null : "cerrar"))} title="Cerrar con un motivo">
+                          <DoorClosed size={12} /> Cerrar ▾
+                        </button>
+                        <button type="button" disabled={deshabilitado} style={estiloBtn} onClick={() => void ejecutarAccionMasiva("REINICIAR_IA")} title="Volver a activar a Carolina (IA) en los chats seleccionados">
+                          <Play size={12} /> Reiniciar IA
+                        </button>
+                        <button type="button" disabled={deshabilitado} style={estiloBtn} onClick={() => void ejecutarAccionMasiva("NO_LEIDO")} title="Marcar como no leído">
+                          <MailWarning size={12} /> No leído
+                        </button>
+                        <button type="button" disabled={deshabilitado} style={estiloBtn} onClick={() => setMenuMasivo((m) => (m === "etiquetar" ? null : "etiquetar"))} title="Agregar una etiqueta">
+                          <Tag size={12} /> Etiquetar ▾
+                        </button>
+                      </div>
+                      {menuMasivo === "cerrar" && (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                          {MOTIVOS_CIERRE_OMNICANAL.map((mot) => (
+                            <button
+                              key={mot.codigo}
+                              type="button"
+                              disabled={deshabilitado}
+                              onClick={() => void ejecutarAccionMasiva("CERRAR", mot.codigo)}
+                              style={{
+                                textAlign: "left",
+                                padding: "5px 8px",
+                                borderRadius: "7px",
+                                border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                                background: mot.fondo,
+                                color: mot.color,
+                                fontSize: "0.71rem",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                            >
+                              {mot.icono} {mot.etiqueta}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {menuMasivo === "etiquetar" && (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+                          {tablero.etiquetas.length === 0 && (
+                            <span style={{ fontSize: "0.7rem", color: "var(--ct-847d74, #847D74)" }}>
+                              No hay etiquetas creadas.
+                            </span>
+                          )}
+                          {tablero.etiquetas.map((etq) => (
+                            <button
+                              key={etq.id}
+                              type="button"
+                              disabled={deshabilitado}
+                              onClick={() => void ejecutarAccionMasiva("ETIQUETAR", etq.id)}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                                padding: "3px 8px",
+                                borderRadius: "999px",
+                                border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                                background: "var(--cf-ffffff, #FFFFFF)",
+                                fontSize: "0.7rem",
+                                fontWeight: 600,
+                                cursor: "pointer",
+                              }}
+                            >
+                              <span style={{ width: "7px", height: "7px", borderRadius: "999px", background: etq.color }} />
+                              {etq.nombre}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
                 {conversacionesFiltradas.length === 0 ? (
                   <div
                     style={{
@@ -6707,11 +7032,24 @@ export function ConsolaVentasOmnicanal({
                       grupo.conversaciones
                         .map((c) => evaluarRequiereAtencionHumanaConversacion(c))
                         .find((a) => a.requiere) ?? null;
+                    const marcadoMasivo = Boolean(seleccionMasiva[grupo.claveGrupo]);
+                    const alternarSeleccionGrupo = () => {
+                      setSeleccionMasiva((prev) => {
+                        const nuevo = { ...prev };
+                        if (nuevo[grupo.claveGrupo]) delete nuevo[grupo.claveGrupo];
+                        else nuevo[grupo.claveGrupo] = grupo.conversaciones.map((c) => c.id);
+                        return nuevo;
+                      });
+                    };
 
                     return (
                       <div
                         key={grupo.claveGrupo}
                         onClick={() => {
+                          if (modoSeleccionMasiva) {
+                            alternarSeleccionGrupo();
+                            return;
+                          }
                           setConversacionActivaId(convActivaEnGrupo.id);
                           setMostrarFichaTablet(false);
                           setVistaMovilInbox("chat");
@@ -6720,6 +7058,11 @@ export function ConsolaVentasOmnicanal({
                         tabIndex={0}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ") {
+                            if (modoSeleccionMasiva) {
+                              e.preventDefault();
+                              alternarSeleccionGrupo();
+                              return;
+                            }
                             setConversacionActivaId(convActivaEnGrupo.id);
                             setMostrarFichaTablet(false);
                             setVistaMovilInbox("chat");
@@ -6769,6 +7112,16 @@ export function ConsolaVentasOmnicanal({
                               width: "6px",
                               background: "#EA580C",
                             }}
+                          />
+                        )}
+                        {modoSeleccionMasiva && (
+                          <input
+                            type="checkbox"
+                            checked={marcadoMasivo}
+                            onChange={alternarSeleccionGrupo}
+                            onClick={(e) => e.stopPropagation()}
+                            aria-label={`Seleccionar chat de ${grupo.nombreMostrado}`}
+                            style={{ marginTop: "12px", width: "16px", height: "16px", flexShrink: 0, cursor: "pointer" }}
                           />
                         )}
                         <div
@@ -7089,7 +7442,13 @@ export function ConsolaVentasOmnicanal({
                             const esComentarioPost =
                               convActivaEnGrupo.id.startsWith("cmm-") ||
                               convActivaEnGrupo.claveHilo.startsWith("cmm:");
+                            const estadoIaItem = resolverEstadoIaListaChat(conv);
+                            const ultimoHumanoItem = String(conv.ultimoHumanoNombre || "")
+                              .trim()
+                              .split(/\s+/)[0];
                             const mostrarFilaChips =
+                              estadoIaItem !== "CERRADA" ||
+                              Boolean(ultimoHumanoItem) ||
                               esComentarioPost ||
                               Boolean(lineaWaItem) ||
                               Boolean(alertaHumanaGrupo) ||
@@ -7145,23 +7504,76 @@ export function ConsolaVentasOmnicanal({
                                       background: `${lineaWaItem.color}16`,
                                       color: lineaWaItem.color,
                                       border: `1px solid ${lineaWaItem.color}40`,
-                                      maxWidth: "155px",
-                                      overflow: "hidden",
-                                      textOverflow: "ellipsis",
                                       whiteSpace: "nowrap",
                                     }}
                                   >
                                     <Smartphone size={9} style={{ flexShrink: 0 }} />
-                                    <span
-                                      style={{
-                                        overflow: "hidden",
-                                        textOverflow: "ellipsis",
-                                        whiteSpace: "nowrap",
-                                      }}
-                                    >
-                                      {lineaWaItem.nombre}
-                                      {lineaWaItem.ultimos4 ? ` · ${lineaWaItem.ultimos4}` : ""}
-                                    </span>
+                                    <span>{abreviarNombreLineaWhatsapp(lineaWaItem.nombre)}</span>
+                                  </span>
+                                )}
+                                {estadoIaItem !== "CERRADA" && (
+                                  <span
+                                    title={
+                                      estadoIaItem === "ACTIVA"
+                                        ? "IA en ejecución: Carolina responde este chat"
+                                        : estadoIaItem === "ESCALADA"
+                                          ? `IA pausada: escalado a humano${conv.motivoEscalamiento ? ` (${conv.motivoEscalamiento})` : ""}`
+                                          : estadoIaItem === "BLOQUEADA"
+                                            ? "IA bloqueada para este contacto"
+                                            : "IA pausada: lo atiende una persona"
+                                    }
+                                    style={{
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: "3px",
+                                      fontSize: "0.63rem",
+                                      fontWeight: 700,
+                                      padding: "1px 6px",
+                                      borderRadius: "999px",
+                                      whiteSpace: "nowrap",
+                                      ...(estadoIaItem === "ACTIVA"
+                                        ? { background: "#DCFCE7", color: "#166534", border: "1px solid #86EFAC" }
+                                        : estadoIaItem === "ESCALADA"
+                                          ? { background: "var(--cf-faf2f2, #FAF2F2)", color: "var(--ct-8a2e2e, #8A2E2E)", border: "1px solid var(--cb-e5caca, #E5CACA)" }
+                                          : { background: "#FEF3C7", color: "#92400E", border: "1px solid #FCD34D" }),
+                                    }}
+                                  >
+                                    {estadoIaItem === "ACTIVA" ? <Play size={9} /> : <Pause size={9} />}
+                                    {estadoIaItem === "ACTIVA"
+                                      ? "IA"
+                                      : estadoIaItem === "ESCALADA"
+                                        ? "IA · Escalado"
+                                        : estadoIaItem === "BLOQUEADA"
+                                          ? "IA off"
+                                          : "IA pausada"}
+                                  </span>
+                                )}
+                                {ultimoHumanoItem && (
+                                  <span
+                                    title={`Último humano que respondió: ${conv.ultimoHumanoNombre}${
+                                      conv.ultimoHumanoEn
+                                        ? ` · ${new Date(conv.ultimoHumanoEn).toLocaleString("es-EC", {
+                                            dateStyle: "short",
+                                            timeStyle: "short",
+                                          })}`
+                                        : ""
+                                    }`}
+                                    style={{
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: "3px",
+                                      fontSize: "0.63rem",
+                                      fontWeight: 600,
+                                      padding: "1px 6px",
+                                      borderRadius: "999px",
+                                      background: "var(--cf-f4f2ee, #F4F2EE)",
+                                      color: "var(--ct-57524c, #57524C)",
+                                      border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                                      whiteSpace: "nowrap",
+                                    }}
+                                  >
+                                    <UserCheck size={9} />
+                                    {ultimoHumanoItem}
                                   </span>
                                 )}
                               {conv.recordatorioEn && (() => {
@@ -7225,38 +7637,6 @@ export function ConsolaVentasOmnicanal({
                                   }}
                                 >
                                   {alertaHumanaGrupo.etiquetaCorta}
-                                </span>
-                              )}
-
-                              {conv.estadoAtencion === "ESCALADO_HUMANO" && (
-                                <span
-                                  style={{
-                                    fontSize: "0.64rem",
-                                    fontWeight: 600,
-                                    padding: "1px 6px",
-                                    borderRadius: "999px",
-                                    background: "var(--cf-faf2f2, #FAF2F2)",
-                                    color: "var(--ct-8a2e2e, #8A2E2E)",
-                                    border: "1px solid var(--cb-e5caca, #E5CACA)",
-                                  }}
-                                >
-                                  Humano
-                                </span>
-                              )}
-
-                              {conv.estadoAtencion === "EN_ATENCION_ASESORA" && (
-                                <span
-                                  style={{
-                                    fontSize: "0.64rem",
-                                    fontWeight: 600,
-                                    padding: "1px 6px",
-                                    borderRadius: "999px",
-                                    background: "var(--cf-f4f2ee, #F4F2EE)",
-                                    color: "var(--ct-57524c, #57524C)",
-                                    border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-                                  }}
-                                >
-                                  {conv.asesoraNombre?.split(" ")[0] || "Manual"}
                                 </span>
                               )}
 

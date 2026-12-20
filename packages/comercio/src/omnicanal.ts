@@ -3801,6 +3801,9 @@ export interface ConversacionOmnicanal {
   estadoAtencion: EstadoAtencionOmnicanal;
   asesoraAsignadaId?: string | null;
   asesoraNombre?: string | null;
+  /** Último humano (asesora/vendedor) que respondió al cliente. */
+  ultimoHumanoNombre?: string | null;
+  ultimoHumanoEn?: string | null;
   ultimoMensajeTexto?: string | null;
   ultimoMensajeOrigen?: OrigenMensajeOmnicanal | string | null;
   ultimoMensajeEn: string;
@@ -7419,4 +7422,26 @@ export function construirAvisoClienteCambioDatos(
     partes.push(`El total de su pedido es de *${dinero(total)}*.`);
   }
   return partes.join(" ");
+}
+
+/** Abreviatura de 3 letras para la línea de WhatsApp en la lista de chats (ej. "Kleber" → "Kle"). */
+export function abreviarNombreLineaWhatsapp(nombre: string | null | undefined): string {
+  const limpio = String(nombre ?? "").trim();
+  if (!limpio) return "WA";
+  const letras = Array.from(limpio.replace(/\s+/g, ""));
+  return letras.slice(0, 3).join("");
+}
+
+export type EstadoIaListaChat = "ACTIVA" | "PAUSADA" | "ESCALADA" | "BLOQUEADA" | "CERRADA";
+
+/** Estado de la IA para el indicador de la lista de chats. */
+export function resolverEstadoIaListaChat(conv: {
+  estadoAtencion: EstadoAtencionOmnicanal | string;
+  iaBloqueadaPermanente?: boolean | null;
+}): EstadoIaListaChat {
+  if (conv.estadoAtencion === "CERRADO") return "CERRADA";
+  if (conv.iaBloqueadaPermanente) return "BLOQUEADA";
+  if (conv.estadoAtencion === "BOT_ACTIVO") return "ACTIVA";
+  if (conv.estadoAtencion === "ESCALADO_HUMANO") return "ESCALADA";
+  return "PAUSADA";
 }

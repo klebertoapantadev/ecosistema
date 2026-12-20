@@ -1142,6 +1142,49 @@ async function obtenerTableroOmnicanalCompleto(
         }
       }
 
+      // Último humano que respondió (lo mantiene un trigger en cnv_detalle_conversacion.ultimo_humano).
+      try {
+        const dbUlt: any = crearClienteAdmin() ?? supabase;
+        const idsUlt = conversacionesNormalizadas
+          .map((c) => c.id)
+          .filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+        if (idsUlt.length > 0) {
+          const { data: filasUlt } = await dbUlt
+            .schema("comun_agentes")
+            .from("agc_conversacion")
+            .select("cnv_id, ultimo_humano:cnv_detalle_conversacion->ultimo_humano")
+            .in("cnv_id", idsUlt);
+          if (Array.isArray(filasUlt) && filasUlt.length > 0) {
+            const mapaUlt = new Map<string, { nombre: string | null; en: string | null; usuarioId: string | null }>();
+            for (const f of filasUlt) {
+              const u = f?.ultimo_humano;
+              if (!f?.cnv_id || !u || typeof u !== "object") continue;
+              mapaUlt.set(String(f.cnv_id), {
+                nombre: u.nombre ? String(u.nombre) : null,
+                en: u.en ? String(u.en) : null,
+                usuarioId: u.usuario_id ? String(u.usuario_id) : null,
+              });
+            }
+            const nombresEquipo = new Map<string, string>(
+              (Array.isArray(rpcTablero.equipo) ? rpcTablero.equipo : [])
+                .filter((m: any) => m?.usuarioId && m?.nombre)
+                .map((m: any) => [String(m.usuarioId), String(m.nombre)] as [string, string])
+            );
+            conversacionesNormalizadas = conversacionesNormalizadas.map((c) => {
+              const u = mapaUlt.get(c.id);
+              if (!u) return c;
+              return {
+                ...c,
+                ultimoHumanoNombre: (u.usuarioId ? nombresEquipo.get(u.usuarioId) : null) ?? u.nombre,
+                ultimoHumanoEn: u.en,
+              };
+            });
+          }
+        }
+      } catch {
+        // Sin dato de último humano si la migración aún no está aplicada.
+      }
+
       marcar("detalleConversaciones");
       conversacionesNormalizadas = propagarFichaClienteEntreCanales(conversacionesNormalizadas);
 
@@ -1477,6 +1520,17 @@ async function obtenerTableroOmnicanalCompleto(
               asesoraAsignadaId: c.cnv_asesora_asignada_id ?? null,
               asesoraNombre: c.cnv_asesora_asignada_id
                 ? nombresUsuariosMap.get(String(c.cnv_asesora_asignada_id)) ?? null
+                : null,
+              ultimoHumanoNombre: c.cnv_detalle_conversacion?.ultimo_humano?.usuario_id
+                ? nombresUsuariosMap.get(String(c.cnv_detalle_conversacion.ultimo_humano.usuario_id)) ??
+                  (c.cnv_detalle_conversacion?.ultimo_humano?.nombre
+                    ? String(c.cnv_detalle_conversacion.ultimo_humano.nombre)
+                    : null)
+                : c.cnv_detalle_conversacion?.ultimo_humano?.nombre
+                  ? String(c.cnv_detalle_conversacion.ultimo_humano.nombre)
+                  : null,
+              ultimoHumanoEn: c.cnv_detalle_conversacion?.ultimo_humano?.en
+                ? String(c.cnv_detalle_conversacion.ultimo_humano.en)
                 : null,
               ultimoMensajeTexto: c.cnv_ultimo_mensaje_texto ?? null,
               ultimoMensajeOrigen: c.cnv_ultimo_mensaje_origen ?? null,
