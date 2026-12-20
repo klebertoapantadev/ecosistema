@@ -991,6 +991,13 @@ export function construirPreguntaDatoFaltanteChat(
         "¿En qué rango de horario prefiere la entrega? Tenemos de 9:00am a 1:00pm, de 1:00pm a 5:00pm o de 5:00pm a 8:00pm.",
     };
   }
+  if (clave.startsWith("sala")) {
+    return {
+      id: "pedir_sala",
+      etiqueta: "Pedir sala",
+      mensaje: "¿Me podría indicar el número o nombre de la sala de velación?",
+    };
+  }
   if (clave.startsWith("ubicacion") || clave.startsWith("direccion")) {
     return {
       id: "pedir_ubicacion",
@@ -4302,7 +4309,9 @@ export function autoCompletarDatosVentaDesdeMensajes(
     base.codigoPedido = ultimoCodigoPedido;
   }
 
-  if (ultimaFranjaCliente) {
+  // Una hora exacta puesta por el equipo no se pisa con el rango inferido de los mensajes
+  // (ej. "hasta las 12" se lee como rango A).
+  if (ultimaFranjaCliente && !(base.franjaHora === "HORA_EXACTA" && base.horaExacta?.trim())) {
     base.franjaHora = ultimaFranjaCliente;
   }
 

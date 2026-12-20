@@ -34,3 +34,19 @@ describe("Reanudar IA sin pendientes: pedir el dato que falta (chat a88e4569)", 
     expect(frases.filter((f) => f.mensaje.includes("servicios funerarios"))).toHaveLength(1);
   });
 });
+
+describe("Hora exacta manual no se pisa con el rango del chat", () => {
+  it("mantiene HORA_EXACTA aunque el cliente haya escrito un rango", async () => {
+    const { autoCompletarDatosVentaDesdeMensajes } = await import("./omnicanal");
+    const mensajes = [
+      { id: "1", origen: "CLIENTE", contenido: "9:00am a 1:00pm", creadoEn: "2026-12-20T15:00:00Z" },
+    ] as any;
+    const conHora = autoCompletarDatosVentaDesdeMensajes(
+      { franjaHora: "HORA_EXACTA", horaExacta: "11:30" },
+      mensajes
+    );
+    expect(conHora.franjaHora).toBe("HORA_EXACTA");
+    expect(conHora.horaExacta).toBe("11:30");
+    expect(autoCompletarDatosVentaDesdeMensajes({}, mensajes).franjaHora).toBe("A) 09:00 - 13:00");
+  });
+});

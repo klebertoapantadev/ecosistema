@@ -73,6 +73,15 @@ export interface PropsPanelCamposVentaChat {
     totalCalculado: number
   ) => void;
   onAbrirEditorRespuestasRapidas?: (atajoInicial?: string) => void;
+  /**
+   * Texto listo de una respuesta rápida (ya interpolado) para mostrarlo en el popup antes de enviarlo.
+   * `requiereCompositor` = la plantilla lleva botón o imagen y debe cargarse en el compositor.
+   */
+  resolverTextoRespuestaRapida?: (
+    atajo: string,
+    datosActuales: DatosVentaConversacion,
+    totalCalculado: number
+  ) => { texto: string; requiereCompositor: boolean } | null;
 }
 
 function PuntoEstadoDato({
@@ -118,6 +127,7 @@ export function PanelCamposVentaChat({
   onAbrirLinkPago,
   onInvocarRespuestaRapida,
   onAbrirEditorRespuestasRapidas,
+  resolverTextoRespuestaRapida,
 }: PropsPanelCamposVentaChat) {
   const [seccion, setSeccion] = useState<"pedido" | "entrega" | "tarjeta">("pedido");
   const mensajesPropios = useMemo(
@@ -169,8 +179,12 @@ export function PanelCamposVentaChat({
     };
   }, [negocio]);
 
+  // Campos que una persona editó en este chat: los datos inferidos de los mensajes no los pisan.
+  const camposEditadosManualRef = useRef<Set<keyof DatosVentaConversacion>>(new Set());
+
   // Sincronizar cuando cambia de conversación
   useEffect(() => {
+    camposEditadosManualRef.current = new Set();
     setForm(
       autoCompletarDatosVentaDesdeMensajes(conversacion.datosVenta, mensajesPropios, conversacion)
     );
@@ -235,6 +249,9 @@ export function PanelCamposVentaChat({
         mensajesPropios,
         conversacion
       );
+      for (const clave of camposEditadosManualRef.current) {
+        (sugerido as Record<string, unknown>)[clave as string] = prev[clave];
+      }
       if (
         sugerido.clasificacionPedido !== prev.clasificacionPedido ||
         sugerido.salaServicio !== prev.salaServicio ||
@@ -278,6 +295,7 @@ export function PanelCamposVentaChat({
   ) => {
     setGuardadoReciente(false);
     edicionPendienteRef.current = true;
+    camposEditadosManualRef.current.add(clave);
     setForm((prev) => ({ ...prev, [clave]: valor }));
   };
 
@@ -675,6 +693,66 @@ export function PanelCamposVentaChat({
     onInvocarRespuestaRapida?.(atajo, form, totalCalculado);
   };
 
+  // "??" dentro de un campo vacío: prepara el mensaje y lo muestra en el popup antes de enviarlo.
+  const pedirDatoPorAtajo = (atajo: string) => {
+    const r = resolverTextoRespuestaRapida?.(atajo, form, totalCalculado);
+    if (r && r.texto.trim() && !r.requiereCompositor) {
+      setAvisoCliente({ texto: r.texto.trim(), enviando: false, tipo: "PREGUNTA" });
+      return;
+    }
+    invocarAtajo(atajo);
+  };
+  const puedePedirDatos = !conversacion.id.startsWith("rt-");
+  const conBotonPedir = (
+    campo: React.ReactElement,
+    mostrar: boolean,
+    onPedir: () => void,
+    titulo: string,
+    esTextarea = false
+  ) => (
+    <div style={{ position: "relative" }}>
+      {mostrar && puedePedirDatos
+        ? React.cloneElement(campo as React.ReactElement<{ style?: React.CSSProperties }>, {
+            style: {
+              ...((campo.props as { style?: React.CSSProperties }).style ?? {}),
+              paddingRight: "38px",
+            },
+          })
+        : campo}
+      {mostrar && puedePedirDatos && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onPedir();
+          }}
+          title={titulo}
+          aria-label={titulo}
+          style={{
+            position: "absolute",
+            right: "6px",
+            top: esTextarea ? "6px" : "50%",
+            transform: esTextarea ? undefined : "translateY(-50%)",
+            minWidth: "28px",
+            height: "24px",
+            padding: "0 6px",
+            borderRadius: "7px",
+            border: "1px solid #93C5FD",
+            background: "#EFF6FF",
+            color: "#1D4ED8",
+            fontSize: "0.78rem",
+            fontWeight: 800,
+            cursor: "pointer",
+            lineHeight: 1,
+          }}
+        >
+          ??
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div
       style={{
@@ -1043,37 +1121,19 @@ export function PanelCamposVentaChat({
             <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
               <PuntoEstadoDato completo={tieneProducto} />
               <span>Producto / Arreglo</span>
-              {!tieneProducto && !conversacion.id.startsWith("rt-") && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    abrirPreguntaDatoCliente("Producto");
-                  }}
-                  title="Preguntarle al cliente qué arreglo desea"
-                  style={{
-                    marginLeft: "4px",
-                    padding: "1px 8px",
-                    borderRadius: "999px",
-                    border: "1px solid #93C5FD",
-                    background: "#EFF6FF",
-                    color: "#1D4ED8",
-                    fontSize: "0.68rem",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                >
-                  ❓ Preguntar
-                </button>
-              )}
             </span>
-            <input
-              type="text"
-              value={form.producto ?? ""}
-              onChange={(e) => actualizarCampo("producto", e.target.value)}
-              placeholder="Ej: Bouquet Coreano Mediano / Abanico XL"
-              style={estiloInput}
-            />
+            {conBotonPedir(
+              <input
+                type="text"
+                value={form.producto ?? ""}
+                onChange={(e) => actualizarCampo("producto", e.target.value)}
+                placeholder="Ej: Bouquet Coreano Mediano / Abanico XL"
+                style={estiloInput}
+              />,
+              !tieneProducto,
+              () => abrirPreguntaDatoCliente("Producto"),
+              "Preguntarle al cliente qué arreglo desea"
+            )}
           </label>
 
           <label style={estiloLabel}>
@@ -1518,6 +1578,7 @@ export function PanelCamposVentaChat({
                         : "Dirección / Referencia"}
                   </span>
                 </span>
+                {conBotonPedir(
                 <textarea
                   rows={2}
                   value={form.direccionReferencia ?? ""}
@@ -1530,7 +1591,12 @@ export function PanelCamposVentaChat({
                         : "Calle, edificio/casa o referencia…"
                   }
                   style={{ ...estiloInput, resize: "vertical" }}
-                />
+                />,
+                  !tieneDireccion,
+                  () => abrirPreguntaDatoCliente("Ubicación"),
+                  "Pedir la dirección o lugar de entrega",
+                  true
+                )}
               </label>
 
               {esCondolenciasForm && (
@@ -1733,13 +1799,18 @@ export function PanelCamposVentaChat({
                 <PuntoEstadoDato completo={tieneSala} />
                 <span>Número de Sala (Velación)</span>
               </span>
-              <input
-                type="text"
-                value={form.salaServicio ?? ""}
-                onChange={(e) => actualizarCampo("salaServicio", e.target.value)}
-                placeholder="Ej: Sala 2 / Capilla / Por confirmar"
-                style={estiloInput}
-              />
+              {conBotonPedir(
+                <input
+                  type="text"
+                  value={form.salaServicio ?? ""}
+                  onChange={(e) => actualizarCampo("salaServicio", e.target.value)}
+                  placeholder="Ej: Sala 2 / Capilla / Por confirmar"
+                  style={estiloInput}
+                />,
+                !tieneSala,
+                () => abrirPreguntaDatoCliente("Sala"),
+                "Preguntarle al cliente la sala de velación"
+              )}
             </label>
           )}
 
@@ -1763,19 +1834,8 @@ export function PanelCamposVentaChat({
                         : "Quién Recibe el Presente (Nombre y Celular)"}
                 </span>
               </span>
-              {!tieneQuienRecibe && onInvocarRespuestaRapida && (
-                <button
-                  type="button"
-                  onClick={() => invocarAtajo("/QuienRecibe")}
-                  title="Solicitar datos de quién recibe con /QuienRecibe"
-                  aria-label="Pedir Receptor"
-                  style={estiloBtnPedirDato}
-                >
-                  <Send size={10} />
-                  <span>{esEventosForm ? "Pedir Contacto" : esCondolenciasForm ? "Pedir Datos" : "Pedir Receptor"}</span>
-                </button>
-              )}
             </span>
+            {conBotonPedir(
             <input
               type="text"
               value={form.quienRecibe ?? ""}
@@ -1792,7 +1852,15 @@ export function PanelCamposVentaChat({
                   ? { ...estiloInput, border: "1.5px solid #4A453F" }
                   : estiloInput
               }
-            />
+            />,
+              !tieneQuienRecibe && Boolean(onInvocarRespuestaRapida),
+              () => pedirDatoPorAtajo("/QuienRecibe"),
+              esEventosForm
+                ? "Pedir el contacto para coordinar"
+                : esCondolenciasForm
+                  ? "Pedir el nombre de la persona fallecida"
+                  : "Pedir quién recibe"
+            )}
           </label>
 
           {!esExequialesForm && !esEventosForm && (
@@ -1807,19 +1875,8 @@ export function PanelCamposVentaChat({
                         : "Mensaje de Dedicatoria (Tarjeta)"}
                     </span>
                   </span>
-                  {(!tieneDedicatoria || !tieneFirma) && onInvocarRespuestaRapida && (
-                    <button
-                      type="button"
-                      onClick={() => invocarAtajo("/DatosTarjeta")}
-                      title="Solicitar mensaje y firma con /DatosTarjeta"
-                      aria-label="Pedir Tarjeta"
-                      style={estiloBtnPedirDato}
-                    >
-                      <Send size={10} />
-                      <span>{esCondolenciasForm ? "Pedir Pesar" : "Pedir Tarjeta"}</span>
-                    </button>
-                  )}
                 </span>
+                {conBotonPedir(
                 <textarea
                   rows={3}
                   value={form.dedicatoriaTarjeta ?? ""}
@@ -1830,7 +1887,12 @@ export function PanelCamposVentaChat({
                       : "Texto exacto para imprimir en la tarjeta…"
                   }
                   style={{ ...estiloInput, resize: "vertical" }}
-                />
+                />,
+                  !tieneDedicatoria && Boolean(onInvocarRespuestaRapida),
+                  () => pedirDatoPorAtajo("/DatosTarjeta"),
+                  esCondolenciasForm ? "Pedir el mensaje de pesar" : "Pedir el mensaje de la tarjeta",
+                  true
+                )}
               </label>
 
               <label style={estiloLabel}>
@@ -1838,17 +1900,22 @@ export function PanelCamposVentaChat({
                   <PuntoEstadoDato completo={tieneFirma} />
                   <span>{esCondolenciasForm ? "Firma / Familia" : "Quién Firma la Tarjeta"}</span>
                 </span>
-                <input
-                  type="text"
-                  value={form.firmaTarjeta ?? ""}
-                  onChange={(e) => actualizarCampo("firmaTarjeta", e.target.value)}
-                  placeholder={
-                    esCondolenciasForm
-                      ? "Ej: Familia Pérez / Amigos de la oficina"
-                      : "Ej: Con amor, Carlos / Anónimo"
-                  }
-                  style={estiloInput}
-                />
+                {conBotonPedir(
+                  <input
+                    type="text"
+                    value={form.firmaTarjeta ?? ""}
+                    onChange={(e) => actualizarCampo("firmaTarjeta", e.target.value)}
+                    placeholder={
+                      esCondolenciasForm
+                        ? "Ej: Familia Pérez / Amigos de la oficina"
+                        : "Ej: Con amor, Carlos / Anónimo"
+                    }
+                    style={estiloInput}
+                  />,
+                  !tieneFirma && Boolean(onInvocarRespuestaRapida),
+                  () => pedirDatoPorAtajo("/DatosTarjeta"),
+                  "Pedir quién firma la tarjeta"
+                )}
               </label>
             </>
           )}

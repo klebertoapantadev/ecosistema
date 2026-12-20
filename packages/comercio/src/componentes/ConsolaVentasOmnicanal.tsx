@@ -12732,6 +12732,29 @@ export function ConsolaVentasOmnicanal({
                     onInvocarRespuestaRapida={(atajo, datosActuales, totalCalc) => {
                       handleInvocarRespuestaRapidaDesdeCampos(atajo, datosActuales, totalCalc);
                     }}
+                    resolverTextoRespuestaRapida={(atajo, datosActuales, totalCalc) => {
+                      const plantilla = resolverRespuestaRapidaPorAtajo(atajo, tablero.respuestasRapidas);
+                      if (!plantilla) return null;
+                      const interpolado = interpolarRespuestaRapida(plantilla.contenido, {
+                        nombre: conversacionActiva?.remitenteNombre,
+                        asesor: tablero.usuarioActualNombre,
+                        negocio: negNorm.toUpperCase(),
+                        orden:
+                          datosActuales.codigoPedido || comprasDeConversacionActiva[0]?.codigoOrden,
+                        total: totalCalc > 0 ? totalCalc : null,
+                        producto: datosActuales.producto ?? null,
+                        sector: datosActuales.sector ?? null,
+                        direccion: datosActuales.direccionReferencia ?? null,
+                        ubicacionUrl: datosActuales.ubicacionUrl ?? null,
+                        linkDatos: resolverLinkDatosPedidoChat(datosActuales),
+                      });
+                      const conBoton = Boolean(extraerBotonUrlMensaje(interpolado).botonUrl);
+                      return {
+                        texto: interpolado,
+                        requiereCompositor:
+                          Boolean(plantilla.botonUrl) || Boolean(plantilla.imagenUrl) || conBoton,
+                      };
+                    }}
                     onAbrirEditorRespuestasRapidas={(atajoIni) => {
                       handleAbrirEditorRespuestasRapidas(atajoIni);
                     }}
