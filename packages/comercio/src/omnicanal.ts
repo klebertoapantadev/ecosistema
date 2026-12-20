@@ -495,7 +495,7 @@ export function detectarSolicitudHorarioEspecifico(texto: string | null | undefi
   }
 
   if (
-    /\b(?:a\s+las?|para\s+las?|antes\s+de\s+las?|despues\s+de\s+las?|exactamente\s+a\s+las?|puntual\s+a\s+las?|tipo|sobre\s+las?)\s+\d{1,2}(?:[:h]\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|h|hrs?|de\s+la\s+(?:manana|tarde|noche))?\b/.test(
+    /\b(?:hasta\s+(?:max(?:imo)?\s+)?(?:a\s+)?las?|a\s+mas\s+tardar\s+(?:a\s+)?las?|maximo\s+(?:a\s+|hasta\s+)?las?|no\s+mas\s+tarde\s+de\s+las?|a\s+las?|para\s+las?|antes\s+de\s+las?|despues\s+de\s+las?|exactamente\s+a\s+las?|puntual\s+a\s+las?|tipo|sobre\s+las?)\s+\d{1,2}(?:[:h]\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|h|hrs?|de\s+la\s+(?:manana|tarde|noche))?\b/.test(
       sinRangos
     )
   ) {
@@ -7205,7 +7205,7 @@ export function extraerHoraSolicitadaCliente(texto: string | null | undefined): 
     .replace(/\s+/g, " ");
   const m =
     norm.match(
-      /\b(?:a\s+las?|para\s+las?|antes\s+de\s+las?|despues\s+de\s+las?|tipo|sobre\s+las?|exactamente\s+a\s+las?|puntual\s+a\s+las?)\s+(\d{1,2})(?:\s*[:h]\s*(\d{2}))?\s*(am|pm|a\.\s*m\.?|p\.\s*m\.?|de\s+la\s+(?:manana|tarde|noche))?/
+      /\b(?:hasta\s+(?:las?\s+|max(?:imo)?\s+(?:a\s+)?las?\s+)|a\s+mas\s+tardar\s+(?:a\s+)?las?\s+|maximo\s+(?:a\s+|hasta\s+)?las?\s+|no\s+mas\s+tarde\s+de\s+las?\s+|a\s+las?\s+|para\s+las?\s+|antes\s+de\s+las?\s+|despues\s+de\s+las?\s+|tipo\s+|sobre\s+las?\s+|exactamente\s+a\s+las?\s+|puntual\s+a\s+las?\s+)(\d{1,2})(?:\s*[:h]\s*(\d{2}))?\s*(am|pm|a\.\s*m\.?|p\.\s*m\.?|de\s+la\s+(?:manana|tarde|noche))?/
     ) ||
     norm.match(/\b(\d{1,2})\s*:\s*(\d{2})\s*(am|pm|a\.\s*m\.?|p\.\s*m\.?|de\s+la\s+(?:manana|tarde|noche))?/) ||
     norm.match(/\b(\d{1,2})()\s*(am|pm|a\.\s*m\.?|p\.\s*m\.?)\b/);
@@ -7254,7 +7254,7 @@ export function esHoraLimiteCliente(texto: string | null | undefined): boolean {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
-  return /\b(?:antes\s+de\s+las?|misa|servicio|ceremonia|sepelio|velacion|velorio|entierro|cremacion|boda|evento|reunion|fiesta|empieza|comienza|inicia)\b/.test(
+  return /\b(?:antes\s+de\s+las?|hasta\s+(?:max(?:imo)?\s+)?(?:a\s+)?las?|a\s+mas\s+tardar|maximo\s+(?:a\s+|hasta\s+)?las?|no\s+mas\s+tarde|misa|servicio|ceremonia|sepelio|velacion|velorio|entierro|cremacion|boda|evento|reunion|fiesta|empieza|comienza|inicia)\b/.test(
     norm
   );
 }
@@ -7271,29 +7271,41 @@ export function construirRespuestaHoraExactaCliente(params: {
 }): string | null {
   const minutos = extraerHoraSolicitadaCliente(params.texto);
   if (minutos === null) return null;
-  // Hora límite (ej. "la misa es a las 12"): proponer la hora anterior, para que llegue a tiempo.
   const esLimite = esHoraLimiteCliente(params.texto);
-  const inicio = esLimite ? minutos - 90 : minutos - 30;
-  const fin = esLimite ? minutos - 30 : minutos + 30;
+  const ultimoBot = String(params.ultimoMensajeBot || "");
+  const yaExplicado =
+    /rango\s+de\s+1\s+hora|rango\s+de\s+una\s+hora|no\s+manejamos\s+horas?\s+exactas?/i.test(ultimoBot);
+  if (esLimite) {
+    // Hora límite (ej. "hasta las 12", "la misa es a las 12"): no se promete; se valida con costo adicional.
+    if (minutos < 10 * 60 || minutos > 20 * 60) return null;
+    const limite = formatearHoraAmPm(minutos);
+    const limiteTxt = `${limite.hora === "1:00" ? "la" : "las"} ${limite.hora} ${limite.sufijo}`;
+    if (yaExplicado) {
+      return `Entiendo. Ya estoy revisando con el equipo si podemos coordinar la entrega antes de ${limiteTxt}; en unos minutos le confirmo.`;
+    }
+    return (
+      `No manejamos horas exactas, pero permítame revisar si podemos coordinar la entrega antes de ${limiteTxt} (tendría un costo adicional). ` +
+      `En unos minutos le confirmo.`
+    );
+  }
+  const inicio = minutos - 30;
+  const fin = minutos + 30;
   if (inicio < 9 * 60 || fin > 20 * 60) return null;
   const rango = construirRangoHorasTexto(inicio, fin);
-  const yaExplicado = /rango\s+de\s+1\s+hora|rango\s+de\s+una\s+hora/i.test(
-    String(params.ultimoMensajeBot || "")
-  );
   if (yaExplicado) {
     return `Entiendo. Ya estoy validando con el equipo si podemos coordinar la entrega ${rango}; en unos minutos le confirmo.`;
   }
-  if (esLimite) {
-    return (
-      `No le puedo ofrecer una hora exacta por temas de movilidad y tráfico en la ciudad; necesitamos al menos un rango de 1 hora. Para que llegue a tiempo, podríamos entregarlo ${rango}.\n\n` +
-      `Permítame validar si podemos coordinar la entrega en ese horario.`
-    );
-  }
   return (
     `No le puedo ofrecer una hora exacta por temas de movilidad y tráfico en la ciudad; necesitamos al menos un rango de 1 hora, por ejemplo ${rango}.\n\n` +
-    `Permítame validar si podemos coordinar la entrega en ese horario.`
+    `Permítame validar si podemos coordinar la entrega en ese horario (tendría un costo adicional).`
   );
 }
+
+/** Instrucción para reintentar ARIA cuando quiso reenviar las mismas fotos: responder solo con texto. */
+export const INSTRUCCION_REINTENTO_SIN_FOTOS_REPETIDAS =
+  "\n\n[REINTENTO — NO REPITAS FOTOS: las opciones ya se mostraron al cliente. NO incluyas imágenes, enlaces de catálogo ni la lista de arreglos otra vez. " +
+  "Responde SOLO con texto, en 1 a 3 líneas, a lo último que escribió el cliente y pide el siguiente dato que falta. " +
+  "NUNCA digas que una asesora o alguien más le escribirá.]";
 
 /** true si el cliente pide la entrega con urgencia sin dar una hora ("lo antes posible", "urgente", "ya mismo"). */
 export function esPedidoUrgenteSinHora(texto: string | null | undefined): boolean {

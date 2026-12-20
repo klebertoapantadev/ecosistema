@@ -27,6 +27,7 @@ import {
   extraerFechaDeMensajesPreviosCliente,
   formatearFechaConDiaSemanaEspanol,
   MENSAJE_ESPERA_ESCALAMIENTO_HUMANO,
+  INSTRUCCION_REINTENTO_SIN_FOTOS_REPETIDAS,
   normalizarFechaEntregaEspanol,
   pareceDireccionOUbicacionCliente,
   adaptarTextoWhatsappSegunTipoVenta,
@@ -6206,8 +6207,8 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               }
             }
             bloqueHorarioEspecificoWa = respuestaHoraExactaWa
-              ? `\n[HORA EXACTA PEDIDA — ya alertamos a una asesora: NO confirmes una hora fija. Responde con este texto (puedes adaptarlo mínimamente si el cliente preguntó algo más): "${respuestaHoraExactaWa.replace(/\n+/g, " ")}"]`
-              : "\n[ALERTA INTERNA: El cliente pidió un horario específico/fijo y ya alertamos a una asesora humana. NO confirmes una hora fija. Explica en 1 o 2 líneas que no podemos ofrecer una hora exacta por temas de movilidad y tráfico en la ciudad, que necesitamos al menos un rango de 1 hora, y que una asesora validará si se puede coordinar.]";
+              ? `\n[HORA EXACTA PEDIDA — el equipo ya está validando: NO confirmes una hora fija. Responde con este texto (puedes adaptarlo mínimamente si el cliente preguntó algo más): "${respuestaHoraExactaWa.replace(/\n+/g, " ")}"]`
+              : "\n[ALERTA INTERNA: El cliente pidió un horario específico/fijo y ya alertamos a una asesora humana. NO confirmes una hora fija. Explica en 1 o 2 líneas que no manejamos horas exactas (por movilidad y tráfico en la ciudad necesitamos al menos un rango de 1 hora) y di: «permítame revisar si podemos coordinar la entrega en ese horario (tendría un costo adicional)». NUNCA digas que una asesora o alguien más le escribirá.]";
           }
 
           conteoLinksTiendaPreviosWa = listaResp.filter((r: any) =>
@@ -6575,6 +6576,43 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         }
       );
       resAria = fallback4.data;
+    }
+
+    // Si ARIA quiso reenviar las mismas fotos, se reintenta una vez pidiendo solo texto, en lugar de
+    // pausar la IA y decirle al cliente que una asesora le escribirá.
+    if (resAria?.ok && resAria?.alertaAtencionHumana && resAria?.tipoAlerta === "CATALOGO_REPETIDO") {
+      const { data: resReintento } = await esquemaComercio.rpc(
+        "com_fn_omnicanal_responder_whatsapp_con_aria",
+        {
+          p_token: entrada.token,
+          p_conversacion_id: rec.conversacionId,
+          p_prompt: `${promptCompleto}${INSTRUCCION_REINTENTO_SIN_FOTOS_REPETIDAS}`,
+          p_imagen_url: imagenParaAriaWa,
+          p_inbound_message_id: inboundMessageIdWa,
+        }
+      );
+      if (resReintento?.ok && !resReintento?.alertaAtencionHumana && !resReintento?.silenciado) {
+        await ejecutarRpcSeguro(
+          esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+            p_token: entrada.token,
+            p_conversacion_id: rec.conversacionId,
+            p_parcial: {
+              alertaAtencionHumana: false,
+              alertaAtencionHumanaRevisada: true,
+            },
+          })
+        );
+        await ejecutarRpcSeguro(
+          esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+            p_token: entrada.token,
+            p_conversacion_id: rec.conversacionId,
+            p_autor: "Log Pedido",
+            p_contenido: "↪️ Se evitó repetir las mismas fotos: Carolina respondió solo con texto.",
+            p_detalle: { tipo_nota: "REINTENTO_SIN_FOTOS_REPETIDAS" },
+          })
+        );
+        resAria = resReintento;
+      }
     }
 
     const datosParcialesBroadcastWa: Partial<DatosVentaConversacion> | undefined =

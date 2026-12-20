@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  detectarSolicitudHorarioEspecifico,
+  INSTRUCCION_REINTENTO_SIN_FOTOS_REPETIDAS,
   construirBloqueProformasEventosParaAria,
   construirBloqueReglasTipoVentaParaAria,
   calcularFechaElaboracionPedido,
@@ -708,7 +710,7 @@ describe("Hora exacta: rango de 1 hora (chat 5285b05f)", () => {
     const r = construirRespuestaHoraExactaCliente({ texto: "Pueden entregar a las 10 am en punto" });
     expect(r).toContain("No le puedo ofrecer una hora exacta por temas de movilidad y tráfico");
     expect(r).toContain("al menos un rango de 1 hora, por ejemplo entre las 9:30 y 10:30 am");
-    expect(r).toContain("Permítame validar si podemos coordinar la entrega en ese horario.");
+    expect(r).toContain("Permítame validar si podemos coordinar la entrega en ese horario (tendría un costo adicional).");
   });
 
   it("si el cliente insiste, no repite la explicación", () => {
@@ -766,9 +768,11 @@ describe("Chat 1a7d5a71 (condolencias): producto, cobro, hora límite y comproba
   it("hora límite: 'la misa es a las 12' propone llegar antes", () => {
     expect(
       construirRespuestaHoraExactaCliente({ texto: "La misa es a las 12  a qué hora se puede entregar" })
-    ).toContain("Para que llegue a tiempo, podríamos entregarlo entre las 10:30 y 11:30 am.");
+    ).toBe(
+      "No manejamos horas exactas, pero permítame revisar si podemos coordinar la entrega antes de las 12:00 pm (tendría un costo adicional). En unos minutos le confirmo."
+    );
     expect(construirRespuestaHoraExactaCliente({ texto: "antes de las 3 de la tarde" })).toContain(
-      "entre la 1:30 y 2:30 pm"
+      "antes de las 3:00 pm"
     );
   });
 
@@ -875,5 +879,31 @@ describe("Chat ecc51345: cambios manuales y mensajes sin respuesta al reanudar",
     });
     expect(r.hayMensajePendienteCliente).toBe(false);
     expect(r.mensajesClienteSinRespuestaIa).toEqual(["Es en Monteolivo de la 6 de diciembre"]);
+  });
+});
+
+describe("Chat e41a606f: 'hasta las 12' sin pasar a una asesora", () => {
+  it("detecta la hora límite y responde con validación y costo adicional", () => {
+    expect(extraerHoraSolicitadaCliente("pueden entregarlo hasta las 12 ??")).toBe(12 * 60);
+    expect(detectarSolicitudHorarioEspecifico("pueden entregarlo hasta las 12 ??")).toBe(true);
+    const r = construirRespuestaHoraExactaCliente({ texto: "pueden entregarlo hasta las 12 ??" });
+    expect(r).toBe(
+      "No manejamos horas exactas, pero permítame revisar si podemos coordinar la entrega antes de las 12:00 pm (tendría un costo adicional). En unos minutos le confirmo."
+    );
+    expect(r).not.toMatch(/asesora/i);
+    expect(construirRespuestaHoraExactaCliente({ texto: "a más tardar a las 4" })).toContain("antes de las 4:00 pm");
+    expect(construirRespuestaHoraExactaCliente({ texto: "máximo a las 11 am" })).toContain("antes de las 11:00 am");
+  });
+
+  it("si insiste, confirma que se está revisando sin repetir", () => {
+    const primera = construirRespuestaHoraExactaCliente({ texto: "hasta las 12" });
+    expect(
+      construirRespuestaHoraExactaCliente({ texto: "pero hasta las 12 por favor", ultimoMensajeBot: primera })
+    ).toBe("Entiendo. Ya estoy revisando con el equipo si podemos coordinar la entrega antes de las 12:00 pm; en unos minutos le confirmo.");
+  });
+
+  it("el reintento por fotos repetidas pide solo texto y prohíbe derivar a una asesora", () => {
+    expect(INSTRUCCION_REINTENTO_SIN_FOTOS_REPETIDAS).toContain("NO REPITAS FOTOS");
+    expect(INSTRUCCION_REINTENTO_SIN_FOTOS_REPETIDAS).toContain("NUNCA digas que una asesora");
   });
 });
