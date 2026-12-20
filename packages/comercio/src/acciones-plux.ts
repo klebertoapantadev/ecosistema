@@ -2425,7 +2425,9 @@ export async function crearPedidoPendienteChatMcpAction(entrada: {
     }
 
     const origenPublico = resolverOrigenPublicoLink(negPrincipal, entrada.originUrl, null, null);
-    const urlPedidoYPago = `${origenPublico}/pagar/${tokenAprobacion}`;
+    const urlPedidoYPago = `${origenPublico}/pagar/${tokenAprobacion}${
+      entrada.metodoPago ? `?metodo=${entrada.metodoPago}` : ""
+    }`;
     const tokenEdicionTarjeta = generarTokenEdicionTarjetaServidor(tokenAprobacion);
     const urlEditarTarjeta = `${origenPublico}/tarjeta-editar/${encodeURIComponent(tokenEdicionTarjeta)}`;
 

@@ -11,10 +11,16 @@ export const dynamic = "force-dynamic";
 
 export default async function PaginaLinkPagoTinkay({
   params,
+  searchParams,
 }: {
   params: Promise<{ token: string }>;
+  searchParams?: Promise<{ metodo?: string | string[] }>;
 }) {
   const { token } = await params;
+  const metodoRaw = (await searchParams)?.metodo;
+  const metodoTexto = String(Array.isArray(metodoRaw) ? metodoRaw[0] : metodoRaw || "").toLowerCase();
+  const metodoPreferido =
+    metodoTexto === "tarjeta" ? "tarjeta" : metodoTexto === "transferencia" ? "transferencia" : null;
 
   const [resProforma, resPasarelas, configCheckout] = await Promise.all([
     obtenerProformaPorTokenAction(token),
@@ -87,6 +93,7 @@ export default async function PaginaLinkPagoTinkay({
       ambientePlux={ambientePlux}
       tarjetaHabilitada={tarjetaHabilitada}
       configCheckoutInicial={configCheckout}
+      metodoPreferido={metodoPreferido}
     />
   );
 }

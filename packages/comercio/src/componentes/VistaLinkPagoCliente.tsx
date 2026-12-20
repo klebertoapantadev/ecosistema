@@ -50,6 +50,12 @@ export interface PropsVistaLinkPagoCliente {
   ambientePlux: string;
   tarjetaHabilitada: boolean;
   configCheckoutInicial?: ConfiguracionTiendaCheckout | null;
+  /**
+   * Método elegido por el cliente en el chat (`?metodo=tarjeta|transferencia`).
+   * Tarjeta: Plux primero y transferencia colapsada abajo. Transferencia: datos bancarios
+   * primero y Plux al final, listo para pagar.
+   */
+  metodoPreferido?: "tarjeta" | "transferencia" | null;
 }
 
 const ESTADOS_PAGADOS = new Set([
@@ -74,6 +80,7 @@ export function VistaLinkPagoCliente({
   ambientePlux,
   tarjetaHabilitada,
   configCheckoutInicial = null,
+  metodoPreferido = null,
 }: PropsVistaLinkPagoCliente) {
   const [proforma, setProforma] = useState<ProformaEventoPublica>(proformaInicial);
   const [configCheckout, setConfigCheckout] = useState<ConfiguracionTiendaCheckout>(
@@ -86,9 +93,11 @@ export function VistaLinkPagoCliente({
     linkUnicoActivo || (tarjetaHabilitada && configCheckout.tarjetaCreditoHabilitada !== false);
   const transferenciaDisponible = configCheckout.transferencia.habilitada !== false;
 
-  const [mostrarPagoTarjeta, setMostrarPagoTarjeta] = useState<boolean>(
-    !transferenciaDisponible && tarjetaDisponible
-  );
+  // La tarjeta (Plux) siempre se muestra lista para pagar, primero o al final según el método elegido.
+  const [mostrarPagoTarjeta, setMostrarPagoTarjeta] = useState<boolean>(tarjetaDisponible);
+  const tarjetaPrimero =
+    tarjetaDisponible && (metodoPreferido === "tarjeta" || !transferenciaDisponible);
+  const [mostrarTransferencia, setMostrarTransferencia] = useState<boolean>(!tarjetaPrimero);
 
   const [emailOpcionalInput, setEmailOpcionalInput] = useState(
     proformaInicial.comprador.correo || ""
@@ -709,9 +718,48 @@ export function VistaLinkPagoCliente({
               </div>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-                {/* 1. PRIORIDAD: TRANSFERENCIA / DEPÓSITO BANCARIO Y QR DEUNA */}
+                {/* TRANSFERENCIA / DEPÓSITO BANCARIO Y QR DEUNA (primero, o colapsada abajo si eligió tarjeta) */}
                 {transferenciaDisponible && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "14px",
+                      order: tarjetaPrimero ? 2 : 1,
+                      ...(tarjetaPrimero
+                        ? { paddingTop: "14px", borderTop: "1px solid var(--cb-e7e5e4, #E7E5E4)" }
+                        : {}),
+                    }}
+                  >
+                    {tarjetaPrimero && (
+                      <button
+                        type="button"
+                        onClick={() => setMostrarTransferencia((prev) => !prev)}
+                        title="Pagar por transferencia o DeUna"
+                        aria-label="Pagar por transferencia o DeUna"
+                        aria-expanded={mostrarTransferencia}
+                        style={{
+                          width: "100%",
+                          padding: "11px 14px",
+                          borderRadius: "12px",
+                          border: "1px solid var(--cb-d6d3d1, #D6D3D1)",
+                          background: mostrarTransferencia ? "var(--cf-faf8f5, #FAF8F5)" : "var(--cf-ffffff, #FFFFFF)",
+                          color: "var(--ct-44403c, #44403C)",
+                          fontWeight: 700,
+                          fontSize: "0.84rem",
+                          cursor: "pointer",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "8px",
+                        }}
+                      >
+                        <span>Prefiero pagar por Transferencia / DeUna</span>
+                        {mostrarTransferencia ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                      </button>
+                    )}
+                    {mostrarTransferencia && (
+                    <>
                     {/* Datos bancarios primero */}
                     <div
                       style={{
@@ -992,48 +1040,38 @@ export function VistaLinkPagoCliente({
                         </p>
                       )}
                     </div>
+                    </>
+                    )}
                   </div>
                 )}
 
-                {/* 2. ÚLTIMA OPCIÓN AL FINAL: PAGO CON TARJETA (DÉBITO / CRÉDITO) */}
+                {/* PAGO CON TARJETA (PLUX): primero si eligió tarjeta, al final si eligió transferencia; siempre listo */}
                 {tarjetaDisponible && (
                   <div
                     style={{
-                      paddingTop: transferenciaDisponible ? "14px" : "0",
-                      borderTop: transferenciaDisponible ? "1px solid var(--cb-e7e5e4, #E7E5E4)" : "none",
+                      order: tarjetaPrimero ? 1 : 2,
+                      paddingTop: !tarjetaPrimero && transferenciaDisponible ? "14px" : "0",
+                      borderTop:
+                        !tarjetaPrimero && transferenciaDisponible
+                          ? "1px solid var(--cb-e7e5e4, #E7E5E4)"
+                          : "none",
                       display: "flex",
                       flexDirection: "column",
                       gap: "12px",
                     }}
                   >
-                    {transferenciaDisponible && (
-                      <button
-                        type="button"
-                        onClick={() => setMostrarPagoTarjeta((prev) => !prev)}
-                        title="Pagar con tarjeta de débito o crédito"
-                        aria-label="Pagar con tarjeta"
-                        aria-expanded={mostrarPagoTarjeta}
-                        style={{
-                          width: "100%",
-                          padding: "11px 14px",
-                          borderRadius: "12px",
-                          border: "1px solid var(--cb-d6d3d1, #D6D3D1)",
-                          background: mostrarPagoTarjeta ? "var(--cf-faf8f5, #FAF8F5)" : "var(--cf-ffffff, #FFFFFF)",
-                          color: "var(--ct-44403c, #44403C)",
-                          fontWeight: 700,
-                          fontSize: "0.84rem",
-                          cursor: "pointer",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          gap: "8px",
-                        }}
-                      >
-                        <CreditCard size={16} color="#57534E" />
-                        <span>Pagar con Tarjeta (Débito / Crédito)</span>
-                        {mostrarPagoTarjeta ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                      </button>
-                    )}
+                    <strong
+                      style={{
+                        fontSize: "0.86rem",
+                        color: "var(--ct-1c1917, #1C1917)",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "8px",
+                      }}
+                    >
+                      <CreditCard size={16} color="#57534E" />
+                      Pago con Tarjeta (Débito / Crédito)
+                    </strong>
 
                     {mostrarPagoTarjeta && (
                       <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>

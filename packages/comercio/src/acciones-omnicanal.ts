@@ -133,6 +133,56 @@ import {
 } from "./contactos-omnicanal";
 import { normalizarIdentificadorNegocio } from "./utils/negocio";
 
+/**
+ * Obtiene (o crea) el enlace web de pago `/pagar/<token>` del pedido pendiente del chat.
+ * Reutiliza el enlace ya creado si el total no cambió, para no duplicar pedidos pendientes
+ * cuando el cliente pasa de transferencia a tarjeta o viceversa.
+ */
+async function obtenerOCrearTokenLinkPagoChatWa(params: {
+  esquemaComercio: any;
+  tokenWebhook: string;
+  conversacionId: string;
+  datosVenta: DatosVentaConversacion;
+  totalUsd: number;
+  concepto: string;
+  clienteNombre: string;
+  clienteTelefono: string;
+}): Promise<{ tokenAprobacion: string; codigo: string | null } | null> {
+  const dv = params.datosVenta;
+  if (
+    dv.linkPagoToken &&
+    typeof dv.linkPagoTotal === "number" &&
+    Math.abs(dv.linkPagoTotal - params.totalUsd) < 0.005 &&
+    dv.estadoCobro !== "PAGADO"
+  ) {
+    return { tokenAprobacion: String(dv.linkPagoToken), codigo: dv.codigoPedido || null };
+  }
+  const { data } = await params.esquemaComercio.rpc("com_fn_omnicanal_crear_link_pago_webhook", {
+    p_token: params.tokenWebhook,
+    p_conversacion_id: params.conversacionId,
+    p_monto_total: params.totalUsd,
+    p_concepto: params.concepto,
+    p_costo_envio: dv.costoEnvio != null ? Number(dv.costoEnvio) : 0,
+    p_cliente_nombre: params.clienteNombre,
+    p_cliente_telefono: params.clienteTelefono,
+    p_fecha_entrega: dv.fechaEntrega || null,
+    p_franja_hora: dv.franjaHora || null,
+    p_direccion_entrega: [dv.sector, dv.direccionReferencia].filter(Boolean).join(" · ") || null,
+  });
+  if (!data?.ok || !data?.tokenAprobacion) return null;
+  const tokenAprobacion = String(data.tokenAprobacion);
+  try {
+    await params.esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+      p_token: params.tokenWebhook,
+      p_conversacion_id: params.conversacionId,
+      p_parcial: { linkPagoToken: tokenAprobacion, linkPagoTotal: params.totalUsd },
+    });
+  } catch {
+    // No bloquear el envío del enlace
+  }
+  return { tokenAprobacion, codigo: data.codigo ? String(data.codigo) : null };
+}
+
 function normalizarNegocioComercio(negocio?: string): string {
   return normalizarIdentificadorNegocio(negocio).principal;
 }
@@ -5664,6 +5714,38 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                 ) || null,
               incluirOpcionTarjeta: false,
             });
+            // Enlace web del pedido: transferencia primero (subir comprobante) y Plux al final, listo para pagar.
+            let urlWebTransferencia: string | null = null;
+            if (totalAct > 0) {
+              try {
+                const resLinkTr = await obtenerOCrearTokenLinkPagoChatWa({
+                  esquemaComercio,
+                  tokenWebhook: entrada.token,
+                  conversacionId: String(rec.conversacionId),
+                  datosVenta: datosVentaActualesWa,
+                  totalUsd: totalAct,
+                  concepto:
+                    limpiarNombreProductoConversacional(
+                      datosVentaActualesWa.producto || productoYaIdentificadoWa
+                    ) || "Pedido Floral Tinkay",
+                  clienteNombre:
+                    datosVentaActualesWa.nombreCliente || nombreCorto || "Cliente WhatsApp",
+                  clienteTelefono: tel || "",
+                });
+                if (resLinkTr) {
+                  const dominioWebTr =
+                    negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda;
+                  urlWebTransferencia = `${dominioWebTr}/pagar/${String(
+                    resLinkTr.tokenAprobacion
+                  )}?metodo=transferencia`;
+                }
+              } catch {
+                // Si falla, se envían solo los datos bancarios por el chat
+              }
+            }
+            const msgTransferFinal = urlWebTransferencia
+              ? `${msgTransfer}\n\nTambién puede subir su comprobante aquí o, si prefiere, pagar con tarjeta:\n${urlWebTransferencia}`
+              : msgTransfer;
             const dominioQr =
               negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda;
             const qrRaw = (cfgCheckout.transferencia.qrDeunaUrl || "").trim();
@@ -5672,7 +5754,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                 ? qrRaw
                 : `${dominioQr}${qrRaw.startsWith("/") ? qrRaw : `/${qrRaw}`}`
               : null;
-            const enviado = await despacharRespuestaRapidaSistemaWa(msgTransfer, qrUrl);
+            const enviado = await despacharRespuestaRapidaSistemaWa(msgTransferFinal, qrUrl);
             if (enviado) {
               // Como en la atención manual: tras pedir el pago, mensaje de confianza (una sola vez).
               if (negocio === "tinkay" && !chatYaRecibioMensajeConfianza(respBotPrevias)) {
@@ -5741,29 +5823,21 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                 let urlPagoGenerada: string | null = null;
                 let codigoLinkGenerado: string | null = null;
 
-                // Vía principal: RPC transaccional SECURITY DEFINER en `comun_comercio` (no requiere service_role)
-                const { data: resLinkRpc } = await esquemaComercio.rpc(
-                  "com_fn_omnicanal_crear_link_pago_webhook",
-                  {
-                    p_token: entrada.token,
-                    p_conversacion_id: rec.conversacionId,
-                    p_monto_total: totalAct,
-                    p_concepto: conceptoPago,
-                    p_costo_envio:
-                      datosVentaActualesWa.costoEnvio != null
-                        ? Number(datosVentaActualesWa.costoEnvio)
-                        : 0,
-                    p_cliente_nombre:
-                      datosVentaActualesWa.nombreCliente || nombreCorto || "Cliente WhatsApp",
-                    p_cliente_telefono: tel || "",
-                    p_fecha_entrega: datosVentaActualesWa.fechaEntrega || null,
-                    p_franja_hora: datosVentaActualesWa.franjaHora || null,
-                    p_direccion_entrega: direccionEntregaPago,
-                  }
-                );
+                // Vía principal: RPC transaccional SECURITY DEFINER (reutiliza el enlace pendiente si el total no cambió)
+                const resLinkRpc = await obtenerOCrearTokenLinkPagoChatWa({
+                  esquemaComercio,
+                  tokenWebhook: entrada.token,
+                  conversacionId: String(rec.conversacionId),
+                  datosVenta: datosVentaActualesWa,
+                  totalUsd: totalAct,
+                  concepto: conceptoPago,
+                  clienteNombre:
+                    datosVentaActualesWa.nombreCliente || nombreCorto || "Cliente WhatsApp",
+                  clienteTelefono: tel || "",
+                });
 
-                if (resLinkRpc?.ok && resLinkRpc?.tokenAprobacion) {
-                  urlPagoGenerada = `${dominioPago}/pagar/${String(resLinkRpc.tokenAprobacion)}`;
+                if (resLinkRpc) {
+                  urlPagoGenerada = `${dominioPago}/pagar/${String(resLinkRpc.tokenAprobacion)}?metodo=tarjeta`;
                   codigoLinkGenerado = resLinkRpc.codigo ? String(resLinkRpc.codigo) : null;
                 } else {
                   // Respaldo secundario si hubiera service_role configurado
@@ -5787,7 +5861,9 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                     originUrl: dominioPago,
                   });
                   if (resLink.ok && resLink.urlPedidoYPago) {
-                    urlPagoGenerada = resLink.urlPedidoYPago;
+                    urlPagoGenerada = resLink.urlPedidoYPago.includes("?")
+                      ? resLink.urlPedidoYPago
+                      : `${resLink.urlPedidoYPago}?metodo=tarjeta`;
                     codigoLinkGenerado = resLink.codigoPedido;
                   }
                 }
