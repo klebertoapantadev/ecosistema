@@ -31,6 +31,10 @@ import {
   pareceDireccionOUbicacionCliente,
   adaptarTextoWhatsappSegunTipoVenta,
   construirBloquePedidosClienteParaAria,
+  chatYaRecibioMensajeConfianza,
+  construirMensajeConfianzaPagoTinkay,
+  detectarConsultaPagoParcialCliente,
+  detectarSolicitudEntregaMuyTemprana,
   construirBloqueProformasEventosParaAria,
   type ProformaEventoClienteChat,
   detectarIntencionNuevoPedidoCliente,
@@ -5604,6 +5608,22 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             }
           }
 
+          // Política de pago completo: si el cliente pide abonar, pagar una parte o contra entrega,
+          // se le explica la política y se comparte el mensaje de confianza (tienda física + testimonios).
+          if (
+            negocio === "tinkay" &&
+            !esClienteCreditoWa &&
+            datosVentaActualesWa.estadoCobro !== "PAGADO" &&
+            detectarConsultaPagoParcialCliente(textoCliente)
+          ) {
+            const envPolitica = await despacharRespuestaRapidaSistemaWa(
+              construirMensajeConfianzaPagoTinkay({ incluirPoliticaPagoCompleto: true })
+            );
+            if (envPolitica) {
+              return { ok: true, status: 200, accion: "POLITICA_PAGO_COMPLETO_CONFIANZA" };
+            }
+          }
+
           // Flujo automático de pago con 2 botones:
           // A) "¿Cómo pago / cómo realizo el pago?" -> 2 botones: Vía Transferencia | Tarjeta Crédito
           const preguntaComoPagar = detectarPreguntaComoPagar(textoCliente);
@@ -5654,6 +5674,10 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               : null;
             const enviado = await despacharRespuestaRapidaSistemaWa(msgTransfer, qrUrl);
             if (enviado) {
+              // Como en la atención manual: tras pedir el pago, mensaje de confianza (una sola vez).
+              if (negocio === "tinkay" && !chatYaRecibioMensajeConfianza(respBotPrevias)) {
+                await despacharRespuestaRapidaSistemaWa(construirMensajeConfianzaPagoTinkay());
+              }
               return { ok: true, status: 200, accion: "RESPUESTA_RAPIDA_TRANSFERENCIA" };
             }
           } else if (seleccionPago === "TARJETA") {
@@ -5694,6 +5718,9 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                   imgGuiaUrl
                 );
                 if (enviadoUnico) {
+                  if (negocio === "tinkay" && !chatYaRecibioMensajeConfianza(respBotPrevias)) {
+                    await despacharRespuestaRapidaSistemaWa(construirMensajeConfianzaPagoTinkay());
+                  }
                   return { ok: true, status: 200, accion: "RESPUESTA_RAPIDA_LINK_UNICO_TARJETA" };
                 }
               }
@@ -5776,6 +5803,9 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                   )} USD* (${conceptoPago}${refCodigo}):\n\n${urlPagoGenerada}\n\n${cierreLinkTarjeta}`;
                   const enviado = await despacharRespuestaRapidaSistemaWa(msgLinkTarjeta);
                   if (enviado) {
+                    if (negocio === "tinkay" && !chatYaRecibioMensajeConfianza(respBotPrevias)) {
+                      await despacharRespuestaRapidaSistemaWa(construirMensajeConfianzaPagoTinkay());
+                    }
                     return { ok: true, status: 200, accion: "RESPUESTA_RAPIDA_LINK_TARJETA" };
                   }
                 }
@@ -6272,6 +6302,13 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     })}`;
 
     const bloqueFiltroRelevanciaWa = construirBloqueFiltroRelevanciaFloralParaAria(negocio);
+    const bloqueRescateTempranoWa = detectarSolicitudEntregaMuyTemprana(textoCliente)
+      ? `\n[ENTREGA MUY TEMPRANO SOLICITADA: no prometas una hora antes de las 9:00 am. Ofrece como alternativa entregar la noche anterior entre 5:00 pm y 8:00 pm${
+          tipoVentaActualWa === "CONDOLENCIAS"
+            ? "; en condolencias, si todavía es hoy antes de las 8:00 pm y el arreglo está listo en el taller, ofrece llevarlo hoy mismo"
+            : ""
+        }. Si el cliente insiste en una hora exacta, indica que una asesora revisará si es posible.]`
+      : "";
     let bloquePedidosClienteWa = "";
     try {
       const { data: resPedidosCli } = await esquemaComercio.rpc(
@@ -6300,7 +6337,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     }
     const promptCompleto =
       `${encabezadoUsuario}${bloqueFiltroRelevanciaWa}${bloqueSaludoInicial}${bloqueTipoVentaWa}${bloqueReanudacionIaWa}${bloqueCitaActualWa}${bloqueDatosConfirmadosWa}${bloqueDatosFaltantesWa}${bloqueMemoriaVisualWa}${bloqueHorarioEspecificoWa}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
-      `${bloquePedidosClienteWa}${reglasHorarioBotonesWa}\n` +
+      `${bloqueRescateTempranoWa}${bloquePedidosClienteWa}${reglasHorarioBotonesWa}\n` +
       bloqueProductosCatalogoWa +
       bloqueCotizacionGps;
 

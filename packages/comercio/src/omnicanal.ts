@@ -3127,16 +3127,14 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
     typeof d.costoEnvio === "number" && Number.isFinite(d.costoEnvio) && d.costoEnvio > 0
       ? d.costoEnvio
       : 0;
-  const tieneDesglose =
-    productoLimpio &&
-    precioProdNum > 0 &&
-    (costoEnvNum > 0 || precioExtrasNum > 0) &&
-    total > 0;
+  // Confirmación natural siempre que haya producto y precio (también con envío gratuito).
+  const tieneDesglose = productoLimpio && precioProdNum > 0 && total > 0;
 
   if (tieneDesglose) {
     const partesPrecio: string[] = [`arreglo ${fmtUsd(precioProdNum)}`];
     if (precioExtrasNum > 0) partesPrecio.push(`extras ${fmtUsd(precioExtrasNum)}`);
     if (costoEnvNum > 0) partesPrecio.push(`envío ${fmtUsd(costoEnvNum)}`);
+    else if (ubicacion) partesPrecio.push("envío gratuito");
     const lugarCorto = (String(d.direccionReferencia || d.sector || "").split(",")[0] ?? "").trim();
     const fechaTxt = /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? formatearFechaConDiaSemanaEspanol(fecha) : "";
     const franjaTxt = franjaHoraEnTextoNatural(horario);
@@ -3149,7 +3147,9 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
       marcarPagoSolicitado: true,
       mensaje:
         `${prefijo}Le confirmo su pedido: *${productoLimpio}*${detalleEntrega ? ` ${detalleEntrega}` : ""}.\n` +
-        `${partesPrecio.join(" + ")}: *total ${totalTxt}*.\n\n` +
+        (partesPrecio.length > 1
+          ? `${partesPrecio.join(" + ")}: *total ${totalTxt}*.\n\n`
+          : `Total: *${totalTxt}*.\n\n`) +
         `¿Cómo prefiere pagar?${esCondolencias ? "" : " 😊"}\n` +
         `[BOTONES: Vía Transferencia | Tarjeta Crédito]`,
     };
@@ -6824,4 +6824,76 @@ export function construirBloqueProformasEventosParaAria(
       .join(" · ")}`;
   });
   return `\n[PROFORMAS DE EVENTOS DEL CLIENTE (armadas en la web):\n${lineas.join("\n")}]`;
+}
+
+// =====================================================================================
+// Política de pago completo y mensaje de confianza
+// =====================================================================================
+
+/** URL de testimonios de clientes de Tinkay. */
+export const URL_TESTIMONIOS_TINKAY = "https://www.tinkay.net/#testimonios";
+
+/**
+ * Detecta cuando el cliente pide pagar una parte ahora y el resto después, abonar,
+ * pagar al recibir o contra entrega (ej. "¿Puedo pagar una parte este momento y otra
+ * cuando realicen la entrega?", "50% y 50%", "pago contra entrega").
+ */
+export function detectarConsultaPagoParcialCliente(texto: string | null | undefined): boolean {
+  const s = String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (!s.trim()) return false;
+  if (/\b(?:ya\s+(?:pague|transferi|deposite)|le\s+envio\s+el\s+comprobante)\b/.test(s)) return false;
+  return (
+    /\bcontra\s*-?\s*entrega\b/.test(s) ||
+    /\b50\s*%?\s*(?:y|\/)\s*50\b/.test(s) ||
+    /\bpag\w*\s+(?:al|cuando)\s+(?:recibir|entregar|reciba|entreguen|llegue|lleguen|realicen)\b/.test(s) ||
+    /\b(?:pagar|pago|abonar|abono|dejar|dar)\b[^.?!]{0,40}\b(?:una\s+parte|la\s+mitad|mitad|un\s+abono|un\s+anticipo|un\s+adelanto|el\s+resto|el\s+saldo|porcentaje)\b/.test(
+      s
+    ) ||
+    /\b(?:una\s+parte|la\s+mitad|el\s+resto|el\s+saldo)\b[^.?!]{0,50}\b(?:entrega|entreguen|reciba|recibir|despues|luego)\b/.test(s)
+  );
+}
+
+/**
+ * Mensaje de confianza (tienda física + testimonios con botón URL de WhatsApp).
+ * Con `incluirPoliticaPagoCompleto`, antes explica que trabajamos con pago completo.
+ */
+export function construirMensajeConfianzaPagoTinkay(opciones?: {
+  incluirPoliticaPagoCompleto?: boolean;
+  urlTestimonios?: string;
+}): string {
+  const url = opciones?.urlTestimonios || URL_TESTIMONIOS_TINKAY;
+  const politica = opciones?.incluirPoliticaPagoCompleto
+    ? "Para agendar y preparar su pedido trabajamos con el pago completo por adelantado; así reservamos las flores y su horario de entrega.\n\n"
+    : "";
+  return (
+    `${politica}😊 Para su tranquilidad, somos una tienda física en Quito con años en el mercado (Av. De los Granados E14-619, frente a Medicity).\n\n` +
+    `Le comparto algunos testimonios de nuestros clientes 👇\n` +
+    `[BOTON_URL: Nuestros Clientes | ${url}]`
+  );
+}
+
+/** Detecta si el chat ya recibió el mensaje de confianza (para no repetirlo). */
+export function chatYaRecibioMensajeConfianza(respuestasBot: string[]): boolean {
+  return respuestasBot.some((r) => /para su tranquilidad, somos una tienda f[ií]sica/i.test(String(r || "")));
+}
+
+/**
+ * Detecta pedidos de entrega muy temprano (antes de las 9:00 am), p. ej.
+ * "¿podrían entregar antes de las 8am?", "a las 7 de la mañana", "a primera hora".
+ */
+export function detectarSolicitudEntregaMuyTemprana(texto: string | null | undefined): boolean {
+  const s = String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (!s.trim()) return false;
+  if (/\b(?:a\s+)?primera\s+hora\b|\bmuy\s+temprano\b|\bde\s+madrugada\b/.test(s)) return true;
+  const m = s.match(/\b(?:antes\s+de\s+las?|a\s+las?|tipo|desde\s+las?)\s*(\d{1,2})(?::\d{2})?\s*(am|a\.\s*m\.?|de\s+la\s+manana)?/);
+  if (!m) return false;
+  const hora = Number(m[1]);
+  if (/\b(?:pm|p\.\s*m\.?|de\s+la\s+(?:tarde|noche))\b/.test(s)) return false;
+  return hora >= 4 && hora <= 8;
 }

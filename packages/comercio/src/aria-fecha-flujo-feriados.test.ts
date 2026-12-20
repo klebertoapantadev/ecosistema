@@ -22,6 +22,10 @@ import {
   normalizarFechaEntregaEspanol,
   resolverPuntuacionConCita,
   resolverSiguientePasoFlujoGuiadoChat,
+  chatYaRecibioMensajeConfianza,
+  construirMensajeConfianzaPagoTinkay,
+  detectarConsultaPagoParcialCliente,
+  detectarSolicitudEntregaMuyTemprana,
 } from "./omnicanal";
 import {
   consultarHorariosEntregaValidado,
@@ -456,5 +460,62 @@ describe("Eventos: chat informativo que lleva a armar la proforma en la web", ()
     );
     expect(bloque).toContain("PRF-0042 · Enviada, pendiente de confirmar · $380.00 · Ver: https://www.tinkay.net/proforma/abc-123");
     expect(construirBloqueProformasEventosParaAria([], "x")).toBe("");
+  });
+});
+
+describe("Pago completo, confianza, envío gratuito y entrega temprana (chat 628754cc)", () => {
+  it("detecta pedidos de pago parcial, abono o contra entrega", () => {
+    expect(
+      detectarConsultaPagoParcialCliente(
+        "Se puede pagar una parte este momento y otra cuando realicen la entrega?"
+      )
+    ).toBe(true);
+    expect(detectarConsultaPagoParcialCliente("puedo pagar la mitad ahora?")).toBe(true);
+    expect(detectarConsultaPagoParcialCliente("hacen pago contra entrega?")).toBe(true);
+    expect(detectarConsultaPagoParcialCliente("50% y 50%?")).toBe(true);
+    expect(detectarConsultaPagoParcialCliente("puedo dejar un abono")).toBe(true);
+    expect(detectarConsultaPagoParcialCliente("pago al recibir?")).toBe(true);
+    expect(detectarConsultaPagoParcialCliente("Cómo pago?")).toBe(false);
+    expect(detectarConsultaPagoParcialCliente("ya pagué, le envío el comprobante")).toBe(false);
+    expect(detectarConsultaPagoParcialCliente("quiero entregar a las 10am")).toBe(false);
+  });
+
+  it("mensaje de confianza con política y botón de testimonios", () => {
+    const m = construirMensajeConfianzaPagoTinkay({ incluirPoliticaPagoCompleto: true });
+    expect(m).toContain("pago completo");
+    expect(m).toContain("Para su tranquilidad, somos una tienda física");
+    expect(m).toContain("[BOTON_URL: Nuestros Clientes | https://www.tinkay.net/#testimonios]");
+    expect(construirMensajeConfianzaPagoTinkay()).not.toContain("pago completo");
+    expect(chatYaRecibioMensajeConfianza([m])).toBe(true);
+    expect(chatYaRecibioMensajeConfianza(["Hola"])).toBe(false);
+  });
+
+  it("confirmación natural también con envío gratuito", () => {
+    const paso = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        producto: "Arreglo Fúnebre Blanco",
+        precioProducto: 50,
+        costoEnvio: 0,
+        fechaEntrega: "2026-12-20",
+        franjaHora: "A) 09:00 - 13:00",
+        sector: "La Carolina",
+        direccionReferencia: "Funeraria Memorial, La Carolina, Quito",
+        clasificacionPedido: "CONDOLENCIAS",
+      },
+      ahora: REF_2026_12_19_1509,
+      tipoVenta: "CONDOLENCIAS",
+    });
+    expect(paso?.paso).toBe("CONFIRMAR_Y_PEDIR_PAGO");
+    expect(paso?.mensaje).toContain("Le confirmo su pedido: *Arreglo Fúnebre Blanco* para Funeraria Memorial");
+    expect(paso?.mensaje).toContain("arreglo $50 + envío gratuito: *total $50*.");
+    expect(paso?.mensaje).not.toContain("Para agendar su pedido");
+  });
+
+  it("detecta entregas muy temprano", () => {
+    expect(detectarSolicitudEntregaMuyTemprana("pueden entregar antes de las 8am?")).toBe(true);
+    expect(detectarSolicitudEntregaMuyTemprana("a las 7 de la mañana")).toBe(true);
+    expect(detectarSolicitudEntregaMuyTemprana("a primera hora por favor")).toBe(true);
+    expect(detectarSolicitudEntregaMuyTemprana("a las 7 de la noche")).toBe(false);
+    expect(detectarSolicitudEntregaMuyTemprana("a las 10am")).toBe(false);
   });
 });
