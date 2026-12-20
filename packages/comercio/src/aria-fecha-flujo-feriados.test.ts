@@ -23,6 +23,8 @@ import {
   resolverPuntuacionConCita,
   resolverSiguientePasoFlujoGuiadoChat,
   chatYaRecibioMensajeConfianza,
+  construirBloquePreguntarFechaAntesDeOfrecer,
+  resolverOfertaInicialArreglos,
   construirUrlCatalogoFiltradaPorConsulta,
   detectarIntencionExplicitaChat,
   construirMensajeConfianzaPagoTinkay,
@@ -550,5 +552,80 @@ describe("Aniversario de matrimonio no es Eventos (chat 56bda580)", () => {
         wref: "WA-W8ZUL3",
       })
     ).toBe("https://www.tinkay.net/?buscar=aniversario&wref=WA-W8ZUL3");
+  });
+});
+
+describe("Primera oferta: preguntar la fecha antes de mostrar lo disponible (chat 8345a88a)", () => {
+  const hoy = "2026-12-20";
+  it("ocasiones sin fecha: pregunta primero", () => {
+    expect(
+      resolverOfertaInicialArreglos({
+        tipoVenta: "FLORISTERIA_OCASIONES",
+        hoyYmd: hoy,
+        textosCliente: ["Hola.. necesito algo para mí aniversario de bodas .."],
+      })
+    ).toBe("PREGUNTAR_FECHA");
+    expect(
+      resolverOfertaInicialArreglos({
+        tipoVenta: "FLORISTERIA_OCASIONES",
+        hoyYmd: hoy,
+        textosCliente: ["Hola, buenos días, busco un ramo"],
+      })
+    ).toBe("PREGUNTAR_FECHA");
+  });
+
+  it("ocasiones para hoy: entrega inmediata; para otra fecha: catálogo bajo pedido", () => {
+    expect(
+      resolverOfertaInicialArreglos({
+        tipoVenta: "FLORISTERIA_OCASIONES",
+        hoyYmd: hoy,
+        textosCliente: ["necesito un ramo para hoy"],
+      })
+    ).toBe("ENTREGA_INMEDIATA");
+    expect(
+      resolverOfertaInicialArreglos({
+        tipoVenta: "FLORISTERIA_OCASIONES",
+        hoyYmd: hoy,
+        textosCliente: ["es para el 24 de diciembre"],
+      })
+    ).toBe("CATALOGO_BAJO_PEDIDO");
+    expect(
+      resolverOfertaInicialArreglos({
+        tipoVenta: "FLORISTERIA_OCASIONES",
+        fechaEntrega: "2026-12-20",
+        hoyYmd: hoy,
+        textosCliente: ["hola"],
+      })
+    ).toBe("ENTREGA_INMEDIATA");
+    expect(
+      resolverOfertaInicialArreglos({
+        tipoVenta: "FLORISTERIA_OCASIONES",
+        fechaEntrega: "2026-12-23",
+        hoyYmd: hoy,
+        textosCliente: ["hola"],
+      })
+    ).toBe("CATALOGO_BAJO_PEDIDO");
+  });
+
+  it("condolencias: siempre lo listo en el taller", () => {
+    expect(
+      resolverOfertaInicialArreglos({
+        tipoVenta: "CONDOLENCIAS",
+        hoyYmd: hoy,
+        textosCliente: ["necesito un arreglo para un velorio"],
+      })
+    ).toBe("ENTREGA_INMEDIATA");
+  });
+
+  it("no insiste si ya preguntó la fecha", () => {
+    expect(
+      resolverOfertaInicialArreglos({
+        tipoVenta: "FLORISTERIA_OCASIONES",
+        hoyYmd: hoy,
+        textosCliente: ["no sé todavía"],
+        ultimoMensajeBot: "Con gusto 🌸 ¿Para qué fecha lo necesita? Así le muestro las opciones disponibles.",
+      })
+    ).toBe("ENTREGA_INMEDIATA");
+    expect(construirBloquePreguntarFechaAntesDeOfrecer()).toContain("¿Para qué fecha lo necesita?");
   });
 });

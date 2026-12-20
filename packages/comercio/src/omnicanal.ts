@@ -6924,3 +6924,67 @@ export function detectarSolicitudEntregaMuyTemprana(texto: string | null | undef
   if (/\b(?:pm|p\.\s*m\.?|de\s+la\s+(?:tarde|noche))\b/.test(s)) return false;
   return hora >= 4 && hora <= 8;
 }
+
+// =====================================================================================
+// Primera oferta de arreglos: preguntar la fecha antes de mostrar lo disponible
+// =====================================================================================
+
+export type OfertaInicialArreglos = "PREGUNTAR_FECHA" | "ENTREGA_INMEDIATA" | "CATALOGO_BAJO_PEDIDO";
+
+const PATRON_PIDE_PARA_HOY =
+  /\b(?:hoy|ahora|ahorita|ya\s+mismo|urgente|urgencia|lo\s+(?:mas\s+)?antes\s+posible|cuanto\s+antes|de\s+inmediato|inmediat[oa]|en\s+(?:una|1|dos|2|un\s+par\s+de)\s+horas?|esta\s+(?:tarde|noche|manana))\b/;
+
+const PATRON_FECHA_FUTURA =
+  /\b(?:manana|pasado\s+manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|proxim[oa]s?\s+(?:semana|mes|dia)|fin\s+de\s+semana|navidad|nochebuena|ano\s+nuevo|san\s+valentin|\d{1,2}\s+de\s+(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)|el\s+\d{1,2}\b|\d{1,2}\s*[\/-]\s*\d{1,2})/;
+
+/** Texto normalizado (sin tildes, minúsculas) sin los saludos "buenos días / buenas tardes / buenas noches". */
+function normalizarTextoOfertaInicial(texto: string): string {
+  return texto
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\bbuen[oa]s?\s+(?:dias|tardes|noches)\b/g, " ");
+}
+
+/**
+ * Decide qué mostrar en la primera oferta de arreglos:
+ * - Condolencias: siempre lo que está listo en el taller (suelen necesitarlo hoy o mañana).
+ * - Ocasiones sin fecha conocida: primero preguntar para cuándo lo necesita.
+ *   Si dice hoy/urgente → arreglos listos (entrega inmediata). Si da otra fecha → catálogo bajo pedido.
+ * - Eventos: no aplica (se maneja con su propio flujo); devuelve ENTREGA_INMEDIATA para no cambiar nada.
+ */
+export function resolverOfertaInicialArreglos(params: {
+  tipoVenta: TipoVentaOmnicanal;
+  fechaEntrega?: string | null;
+  hoyYmd: string;
+  textosCliente: Array<string | null | undefined>;
+  ultimoMensajeBot?: string | null;
+}): OfertaInicialArreglos {
+  if (params.tipoVenta !== "FLORISTERIA_OCASIONES") return "ENTREGA_INMEDIATA";
+  const fecha = String(params.fechaEntrega || "").slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+    return fecha <= params.hoyYmd ? "ENTREGA_INMEDIATA" : "CATALOGO_BAJO_PEDIDO";
+  }
+  const textos = params.textosCliente.map((t) => normalizarTextoOfertaInicial(String(t || "")));
+  if (textos.some((t) => PATRON_PIDE_PARA_HOY.test(t))) return "ENTREGA_INMEDIATA";
+  if (textos.some((t) => PATRON_FECHA_FUTURA.test(t))) return "CATALOGO_BAJO_PEDIDO";
+  // Si ya preguntamos la fecha y el cliente no la dio, no insistir: mostrar lo disponible.
+  if (esPreguntaFechaOfertaInicialBot(params.ultimoMensajeBot)) return "ENTREGA_INMEDIATA";
+  return "PREGUNTAR_FECHA";
+}
+
+/** true si el bot ya hizo la pregunta de fecha de la primera oferta. */
+export function esPreguntaFechaOfertaInicialBot(texto: string | null | undefined): boolean {
+  return /para\s+qu[eé]\s+fecha\s+lo\s+necesita/i.test(String(texto || ""));
+}
+
+/** Instrucción para ARIA: preguntar la fecha antes de mostrar arreglos (ocasiones). */
+export function construirBloquePreguntarFechaAntesDeOfrecer(): string {
+  return (
+    `\n[PRIMERO LA FECHA — OBLIGATORIO EN ESTA RESPUESTA: el cliente todavía no dijo para cuándo necesita el arreglo. ` +
+    `NO muestres fotos, productos, precios ni el enlace del catálogo en este mensaje. ` +
+    `Responde en 2 líneas como máximo: muestra interés por la ocasión que mencionó (ej. "Con gusto le ayudo con un detalle para su aniversario 🌸") ` +
+    `y pregunta ÚNICAMENTE: "¿Para qué fecha lo necesita? Así le muestro las opciones disponibles." ` +
+    `NO agregues botones. Cuando responda: si es para hoy, ofrece primero los arreglos listos en el taller; si es para otra fecha, muestra opciones del catálogo para esa ocasión.]`
+  );
+}

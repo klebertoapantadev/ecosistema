@@ -31,6 +31,8 @@ import {
   pareceDireccionOUbicacionCliente,
   adaptarTextoWhatsappSegunTipoVenta,
   construirBloquePedidosClienteParaAria,
+  construirBloquePreguntarFechaAntesDeOfrecer,
+  resolverOfertaInicialArreglos,
   chatYaRecibioMensajeConfianza,
   construirMensajeConfianzaPagoTinkay,
   detectarConsultaPagoParcialCliente,
@@ -4425,6 +4427,9 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     let yaCompartioLinkTiendaWa = false;
     let conteoLinksTiendaPreviosWa = 0;
     let yaMostroCatalogoOpcionesWa = false;
+    // Primera oferta (ocasiones): textos recientes del cliente y última respuesta del bot.
+    let textosClienteOfertaWa: string[] = [];
+    let ultimoBotOfertaWa = "";
     let clientePidioCambiarArregloWa = false;
     let cambioCategoriaCatalogoWa = false;
     let productoYaIdentificadoWa: string | null = datosProductoCitadoWa?.producto ?? null;
@@ -5524,7 +5529,16 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             const prefijoPaso = saludoRetornoWa.debeSaludarRetorno
               ? [saludoRetornoWa.saludoCorto, prefijoBase].filter(Boolean).join("\n\n")
               : prefijoBase;
-            const siguientePaso = resolverSiguientePasoFlujoGuiadoChat({
+            const fechaSinOpcionesAunWa =
+              esBotonFechaHoyOManana &&
+              !productoSeleccionadoBotonWa &&
+              !retornoCompraWebWa?.producto &&
+              !datosVentaActualesWa.producto &&
+              tipoVentaActualWa === "FLORISTERIA_OCASIONES" &&
+              !analizarContextoCatalogoEnChat(respBotPrevias, null).yaMostroCatalogoOpciones;
+            const siguientePaso = fechaSinOpcionesAunWa
+              ? null
+              : resolverSiguientePasoFlujoGuiadoChat({
               datosVenta: datosVentaActualesWa,
               ahora: ahoraEcPaso,
               prefijoConfirmacion: prefijoPaso,
@@ -6127,6 +6141,11 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           );
           yaMostroCatalogoOpcionesWa = ctxCatalogoWa.yaMostroCatalogoOpciones;
           imagenesYaEnviadasWa = ctxCatalogoWa.imagenesYaEnviadas;
+          ultimoBotOfertaWa = String(respBotPrevias[respBotPrevias.length - 1] || "");
+          textosClienteOfertaWa = mensajesHistTipados
+            .filter((m) => m.origen === "CLIENTE")
+            .slice(-6)
+            .map((m) => String(m.contenido || ""));
           if (!clientePidioCambiarArregloWa) {
             productoYaIdentificadoWa =
               productoYaIdentificadoWa || ctxCatalogoWa.productoYaIdentificado;
@@ -6224,8 +6243,22 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       ? `3) YA SE COMPARTIÓ EL LINK DE LA TIENDA PARA ESTA BÚSQUEDA: NO repitas el mismo enlace (${dominioWebPublico}) ni frases vacías.`
       : `3) Al cerrar las opciones, en un párrafo separado usa EXACTAMENTE este texto y enlace sin modificar ni agregar palabras de filtro en la URL: "${fraseLinkVariadaWa}". NO agregues ninguna pregunta, NO agregues "¿Para cuándo desea realizar su pedido?" ni botones [Hoy | Deseo Reservar] debajo del enlace porque el cierre "${cierrePostCatalogoWa}" se envía en un mensaje separado.`;
 
+    // Ocasiones: preguntar primero para cuándo lo necesita; si es para otra fecha, no ofrecer
+    // arreglos de entrega inmediata. Condolencias: siempre lo que está listo en el taller.
+    const ofertaInicialWa = resolverOfertaInicialArreglos({
+      tipoVenta: tipoVentaActualWa,
+      fechaEntrega: datosVentaActualesWa.fechaEntrega || null,
+      hoyYmd: new Date().toLocaleDateString("sv-SE", { timeZone: "America/Guayaquil" }),
+      textosCliente: [...textosClienteOfertaWa, textoCliente],
+      ultimoMensajeBot: ultimoBotOfertaWa,
+    });
+    const preguntarFechaPrimeroWa =
+      ofertaInicialWa === "PREGUNTAR_FECHA" &&
+      !yaMostroCatalogoOpcionesWa &&
+      !productoYaIdentificadoWa &&
+      !datosVentaActualesWa.producto;
     const itemsInmediataCoincidentesWa = filtrarArreglosEntregaInmediataParaConsulta(
-      itemsEntregaInmediataWa,
+      ofertaInicialWa === "CATALOGO_BAJO_PEDIDO" ? [] : itemsEntregaInmediataWa,
       {
         textoCliente,
         tipoVenta: tipoVentaActualWa,
@@ -6240,7 +6273,9 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       tipoVenta: tipoVentaActualWa,
     });
 
-    const bloqueProductosCatalogoWa = permitirCatalogoOpcionesWa
+    const bloqueProductosCatalogoWa = preguntarFechaPrimeroWa
+      ? construirBloquePreguntarFechaAntesDeOfrecer()
+      : permitirCatalogoOpcionesWa
       ? `${
           pideMasOpcionesWa || clientePidioCambiarArregloWa || cambioCategoriaCatalogoWa
             ? "[PERMITIR_NUEVAS_OPCIONES_CATALOGO: El cliente pidió ver opciones de otra categoría/ocasión o cambiar de arreglo. Muestra hasta 3 opciones NUEVAS acordes a lo que acaba de pedir.]\n"
@@ -11433,8 +11468,23 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
             ? canalEntrada
             : "whatsapp";
 
+        // Ocasiones: preguntar primero la fecha; condolencias: siempre lo listo en el taller.
+        const ofertaInicialRean = resolverOfertaInicialArreglos({
+          tipoVenta: tipoVentaRean,
+          fechaEntrega: entrada.datosVenta?.fechaEntrega || null,
+          hoyYmd: new Date().toLocaleDateString("sv-SE", { timeZone: "America/Guayaquil" }),
+          textosCliente: [textoPendienteConsolidado],
+          ultimoMensajeBot: msgsBotPrevRean[msgsBotPrevRean.length - 1] || "",
+        });
+        const preguntarFechaPrimeroRean =
+          esCatalogoInicialRean && ofertaInicialRean === "PREGUNTAR_FECHA";
+
         let bloqueInmediataRean = "";
-        if (esCatalogoInicialRean || clienteSolicitaMasOpcionesCatalogo(textoPendienteConsolidado)) {
+        if (
+          !preguntarFechaPrimeroRean &&
+          ofertaInicialRean !== "CATALOGO_BAJO_PEDIDO" &&
+          (esCatalogoInicialRean || clienteSolicitaMasOpcionesCatalogo(textoPendienteConsolidado))
+        ) {
           try {
             const { listarEntregaInmediataAction } = await import("./acciones-operaciones-taller");
             const resInmRean = await listarEntregaInmediataAction(neg, false);
@@ -11480,7 +11530,11 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
             ? "¿Me podría indicar en dónde se realizarán los servicios funerarios?"
             : "Quedo pendiente a cualquier consulta.";
 
-        const reglaCatalogoYFotosRean = esCatalogoInicialRean
+        const reglaCatalogoYFotosRean = preguntarFechaPrimeroRean
+          ? `[INICIO DE CONVERSACIÓN — PRIMER CONTACTO REAL]: El chat inició en modo manual y todavía NO se ha saludado al cliente. ` +
+            `1) Inicia EXACTAMENTE con este saludo según la hora real de Ecuador: "${construirSaludoPresentacionCarolinaEcuador(ahoraRean)}". ` +
+            `2) ${construirBloquePreguntarFechaAntesDeOfrecer().trim()}`
+          : esCatalogoInicialRean
           ? `[INICIO DE CONVERSACIÓN — PRIMER CONTACTO REAL]: El chat inició en modo manual y todavía NO se ha saludado ni mostrado catálogo al cliente. ` +
             `1) Inicia EXACTAMENTE con este saludo según la hora real de Ecuador: "${construirSaludoPresentacionCarolinaEcuador(ahoraRean)}"${tipoVentaRean === "CONDOLENCIAS" ? " (en condolencias, sin signos de exclamación ni emojis)" : ""}. ` +
             `2) Muestra MÁXIMO 3 opciones relevantes y OBLIGATORIAMENTE incluye la fotografía real de CADA producto en formato Markdown \`![Nombre exacto](URL_de_la_foto)\` seguido de una línea breve con su nombre y precio en USD (PROHIBIDO responder solo lista de texto con guiones sin fotos). ` +
