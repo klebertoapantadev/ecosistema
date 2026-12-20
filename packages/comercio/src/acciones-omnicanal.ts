@@ -32,6 +32,7 @@ import {
   adaptarTextoWhatsappSegunTipoVenta,
   construirBloquePedidosClienteParaAria,
   construirBloquePreguntarFechaAntesDeOfrecer,
+  construirLineasCambiosDatosVentaManual,
   resolverOfertaInicialArreglos,
   chatYaRecibioMensajeConfianza,
   construirMensajeConfianzaPagoTinkay,
@@ -2581,6 +2582,13 @@ export async function guardarDatosVentaOmnicanalAction(entrada: {
   negocio: string;
   conversacionId: string;
   datosVenta: DatosVentaConversacion;
+  /**
+   * Datos guardados antes de este cambio. Si se envían, se deja en el chat una nota interna
+   * con lo que cambió y quién lo cambió (autor = usuario de la sesión).
+   */
+  datosAnteriores?: DatosVentaConversacion | null;
+  /** Texto corto del origen del cambio para la nota (ej. "autoguardado"). */
+  origenCambio?: string | null;
 }): Promise<
   | { ok: true; datosVenta: DatosVentaConversacion; remitenteNombre?: string }
   | { ok: false; error: string }
@@ -2598,9 +2606,31 @@ export async function guardarDatosVentaOmnicanalAction(entrada: {
         p_datos_venta: entrada.datosVenta,
       });
       if (!error && data?.ok) {
+        const datosGuardados = (data.datosVenta as DatosVentaConversacion) || entrada.datosVenta;
+        // Log en el chat interno: qué cambió y quién lo cambió (la nota no pausa la IA).
+        if (entrada.datosAnteriores) {
+          try {
+            const lineasCambio = construirLineasCambiosDatosVentaManual(
+              entrada.datosAnteriores,
+              datosGuardados
+            );
+            if (lineasCambio.length > 0) {
+              await enviarMensajeAsesorOmnicanalAction({
+                negocio: neg,
+                conversacionId: entrada.conversacionId,
+                esNotaInterna: true,
+                contenido:
+                  `✏️ Datos del pedido actualizados${entrada.origenCambio ? ` (${entrada.origenCambio})` : ""}:\n` +
+                  lineasCambio.map((l) => `• ${l}`).join("\n"),
+              });
+            }
+          } catch {
+            // El guardado ya se hizo; si la nota falla no se bloquea al operador.
+          }
+        }
         return {
           ok: true,
-          datosVenta: (data.datosVenta as DatosVentaConversacion) || entrada.datosVenta,
+          datosVenta: datosGuardados,
           remitenteNombre: data.remitenteNombre ? String(data.remitenteNombre) : undefined,
         };
       }

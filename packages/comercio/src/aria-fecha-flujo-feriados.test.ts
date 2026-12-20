@@ -23,6 +23,7 @@ import {
   resolverPuntuacionConCita,
   resolverSiguientePasoFlujoGuiadoChat,
   chatYaRecibioMensajeConfianza,
+  construirLineasCambiosDatosVentaManual,
   construirBloquePreguntarFechaAntesDeOfrecer,
   resolverOfertaInicialArreglos,
   construirUrlCatalogoFiltradaPorConsulta,
@@ -627,5 +628,31 @@ describe("Primera oferta: preguntar la fecha antes de mostrar lo disponible (cha
       })
     ).toBe("ENTREGA_INMEDIATA");
     expect(construirBloquePreguntarFechaAntesDeOfrecer()).toContain("¿Para qué fecha lo necesita?");
+  });
+});
+
+describe("Log de cambios manuales en los datos del pedido", () => {
+  it("lista solo lo que cambió, con valor anterior y nuevo", () => {
+    const lineas = construirLineasCambiosDatosVentaManual(
+      { producto: "Box (XXL)", precioProducto: 80, costoEnvio: 5, estadoCobro: "COTIZANDO", alertaAtencionHumana: true },
+      { producto: "Box (XXXL)", precioProducto: 100, costoEnvio: 7, estadoCobro: "COTIZANDO", alertaAtencionHumana: false }
+    );
+    expect(lineas).toEqual([
+      "Producto: Box (XXL) → Box (XXXL)",
+      "$ Producto: $80 → $100",
+      "$ Envío: $5 → $7",
+    ]);
+  });
+
+  it("no registra cambios de formato ni campos internos", () => {
+    expect(
+      construirLineasCambiosDatosVentaManual(
+        { precioProducto: 100, producto: "Box  (XXXL)", distanciaVialKm: 3 },
+        { precioProducto: 100.0, producto: "Box (XXXL)", distanciaVialKm: 9 }
+      )
+    ).toEqual([]);
+    expect(
+      construirLineasCambiosDatosVentaManual({}, { costoEnvio: 0, estadoCobro: "PAGADO" })
+    ).toEqual(["$ Envío: (vacío) → $0", "Estado cobro: (vacío) → Pagado"]);
   });
 });

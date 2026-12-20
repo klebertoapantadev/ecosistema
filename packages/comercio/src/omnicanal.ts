@@ -6988,3 +6988,97 @@ export function construirBloquePreguntarFechaAntesDeOfrecer(): string {
     `NO agregues botones. Cuando responda: si es para hoy, ofrece primero los arreglos listos en el taller; si es para otra fecha, muestra opciones del catálogo para esa ocasión.]`
   );
 }
+
+// =====================================================================================
+// Log de cambios manuales en los datos del pedido (panel del chat)
+// =====================================================================================
+
+const CAMPOS_LOG_CAMBIOS_MANUALES: Array<{
+  clave: keyof DatosVentaConversacion;
+  etiqueta: string;
+  tipo: "texto" | "dinero" | "clasificacion" | "cobro";
+}> = [
+  { clave: "clasificacionPedido", etiqueta: "Tipo de pedido", tipo: "clasificacion" },
+  { clave: "producto", etiqueta: "Producto", tipo: "texto" },
+  { clave: "preferenciasDetalle", etiqueta: "Notas taller", tipo: "texto" },
+  { clave: "precioProducto", etiqueta: "$ Producto", tipo: "dinero" },
+  { clave: "costoEnvio", etiqueta: "$ Envío", tipo: "dinero" },
+  { clave: "extras", etiqueta: "Extras", tipo: "texto" },
+  { clave: "precioExtras", etiqueta: "$ Extras", tipo: "dinero" },
+  { clave: "totalManual", etiqueta: "Total manual", tipo: "dinero" },
+  { clave: "estadoCobro", etiqueta: "Estado cobro", tipo: "cobro" },
+  { clave: "codigoPedido", etiqueta: "Código pedido", tipo: "texto" },
+  { clave: "fechaEntrega", etiqueta: "Fecha", tipo: "texto" },
+  { clave: "franjaHora", etiqueta: "Horario", tipo: "texto" },
+  { clave: "horaExacta", etiqueta: "Hora exacta", tipo: "texto" },
+  { clave: "sector", etiqueta: "Sector", tipo: "texto" },
+  { clave: "direccionReferencia", etiqueta: "Dirección", tipo: "texto" },
+  { clave: "ubicacionUrl", etiqueta: "Ubicación (mapa)", tipo: "texto" },
+  { clave: "salaServicio", etiqueta: "Sala", tipo: "texto" },
+  { clave: "nombreCliente", etiqueta: "Cliente", tipo: "texto" },
+  { clave: "quienRecibe", etiqueta: "Quién recibe", tipo: "texto" },
+  { clave: "dedicatoriaTarjeta", etiqueta: "Mensaje tarjeta", tipo: "texto" },
+  { clave: "firmaTarjeta", etiqueta: "Firma tarjeta", tipo: "texto" },
+];
+
+const ETIQUETAS_COBRO_LOG: Record<string, string> = {
+  COTIZANDO: "Cotizando",
+  PAGO_SOLICITADO: "Pago solicitado",
+  PENDIENTE_PAGO: "Pendiente de pago",
+  PAGADO: "Pagado",
+  CREDITO_PENDIENTE: "Crédito",
+};
+
+function valorLegibleLogCambio(
+  valor: unknown,
+  tipo: "texto" | "dinero" | "clasificacion" | "cobro"
+): string {
+  if (valor === null || valor === undefined || String(valor).trim() === "") return "(vacío)";
+  if (tipo === "dinero") {
+    const n = Number(valor);
+    if (!Number.isFinite(n)) return "(vacío)";
+    return `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
+  }
+  if (tipo === "clasificacion") {
+    const v = String(valor).toUpperCase();
+    return v === "CONDOLENCIAS" || v === "EXEQUIALES"
+      ? "Condolencias"
+      : v === "EVENTOS"
+        ? "Eventos"
+        : "Pedido";
+  }
+  if (tipo === "cobro") return ETIQUETAS_COBRO_LOG[String(valor)] || String(valor);
+  const txt = String(valor).replace(/\s+/g, " ").trim();
+  return txt.length > 60 ? `${txt.slice(0, 57)}…` : txt;
+}
+
+function valorComparableLogCambio(valor: unknown, tipo: string): string {
+  if (valor === null || valor === undefined) return "";
+  if (tipo === "dinero") {
+    const n = Number(valor);
+    return Number.isFinite(n) && String(valor).trim() !== "" ? n.toFixed(2) : "";
+  }
+  return String(valor).replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Líneas legibles con los cambios que hizo una persona en los datos del pedido
+ * (ej. "$ Envío: $5 → $7"). Se ignoran campos internos (alertas, distancia, tokens).
+ */
+export function construirLineasCambiosDatosVentaManual(
+  anterior: DatosVentaConversacion | null | undefined,
+  nuevo: DatosVentaConversacion | null | undefined
+): string[] {
+  const a = anterior ?? {};
+  const n = nuevo ?? {};
+  const lineas: string[] = [];
+  for (const campo of CAMPOS_LOG_CAMBIOS_MANUALES) {
+    const va = (a as Record<string, unknown>)[campo.clave as string];
+    const vn = (n as Record<string, unknown>)[campo.clave as string];
+    if (valorComparableLogCambio(va, campo.tipo) === valorComparableLogCambio(vn, campo.tipo)) continue;
+    lineas.push(
+      `${campo.etiqueta}: ${valorLegibleLogCambio(va, campo.tipo)} → ${valorLegibleLogCambio(vn, campo.tipo)}`
+    );
+  }
+  return lineas;
+}

@@ -1,7 +1,7 @@
 "use client";
 import { SelectConBuscador } from "@eco/datagrid";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -235,22 +235,43 @@ export function PanelCamposVentaChat({
   const totalCalculado = calcularTotalDatosVenta(form);
   const progreso = calcularProgresoDatosVenta(form);
 
+  // Autoguardado: solo cuando una persona edita un campo (no cuando llegan datos del servidor o de la IA).
+  const edicionPendienteRef = useRef<boolean>(false);
+  const formRef = useRef<DatosVentaConversacion>(form);
+  formRef.current = form;
+  // Línea base del log de cambios por chat (no se pisa con los datos de otro chat al cambiar de conversación).
+  const datosServidorRef = useRef<{ id: string; datos: DatosVentaConversacion }>({
+    id: conversacion.id,
+    datos: conversacion.datosVenta ?? {},
+  });
+  if (datosServidorRef.current.id === conversacion.id) {
+    datosServidorRef.current.datos = conversacion.datosVenta ?? {};
+  }
+
   const actualizarCampo = <K extends keyof DatosVentaConversacion>(
     clave: K,
     valor: DatosVentaConversacion[K]
   ) => {
     setGuardadoReciente(false);
+    edicionPendienteRef.current = true;
     setForm((prev) => ({ ...prev, [clave]: valor }));
   };
 
-  const persistirDatos = async (datosGuardar: DatosVentaConversacion = form) => {
+  const persistirDatos = async (
+    datosGuardar: DatosVentaConversacion = form,
+    origenCambio?: string
+  ) => {
     if (conversacion.id.startsWith("rt-")) return;
+    edicionPendienteRef.current = false;
     setGuardando(true);
     setErrorLocal(null);
     const res = await guardarDatosVentaOmnicanalAction({
       negocio,
       conversacionId: conversacion.id,
       datosVenta: datosGuardar,
+      // Línea base para el log de cambios (lo que estaba guardado antes de esta edición).
+      datosAnteriores: datosServidorRef.current.datos,
+      origenCambio: origenCambio ?? null,
     });
     setGuardando(false);
 
@@ -259,9 +280,35 @@ export function PanelCamposVentaChat({
       return;
     }
 
+    if (datosServidorRef.current.id === conversacion.id) {
+      datosServidorRef.current.datos = res.datosVenta;
+    }
     setGuardadoReciente(true);
     onGuardado?.(res.datosVenta, res.remitenteNombre);
   };
+
+  // Autoguardar 1,5 s después de la última edición manual.
+  useEffect(() => {
+    if (!edicionPendienteRef.current) return;
+    const temporizador = window.setTimeout(() => {
+      if (edicionPendienteRef.current) {
+        void persistirDatos(formRef.current, "autoguardado");
+      }
+    }, 1500);
+    return () => window.clearTimeout(temporizador);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form]);
+
+  // Al cambiar de chat o cerrar el panel con una edición pendiente, guardarla de inmediato.
+  useEffect(() => {
+    datosServidorRef.current = { id: conversacion.id, datos: conversacion.datosVenta ?? {} };
+    return () => {
+      if (edicionPendienteRef.current) {
+        void persistirDatos(formRef.current, "autoguardado");
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversacion.id]);
 
   const handleCotizarGps = async () => {
     const entradaGps = (form.ubicacionUrl || form.direccionReferencia || "").trim();
@@ -1779,7 +1826,7 @@ export function PanelCamposVentaChat({
           ) : (
             <Save size={14} />
           )}
-          <span>{guardadoReciente ? "Guardado" : "Guardar"}</span>
+          <span>{guardando ? "Guardando…" : guardadoReciente ? "Guardado" : "Guardar"}</span>
         </button>
 
         <button
