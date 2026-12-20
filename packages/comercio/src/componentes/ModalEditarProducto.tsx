@@ -709,6 +709,10 @@ export function ModalEditarProducto({
     return list;
   }, [imagenUrl, galeriaTexto]);
 
+  // Reordenar fotos con arrastrar y soltar (estado declarado antes de cualquier retorno temprano).
+  const [fotoArrastrada, setFotoArrastrada] = useState<{ zona: "master" | "variante"; idx: number } | null>(null);
+  const [fotoDestinoArrastre, setFotoDestinoArrastre] = useState<{ zona: "master" | "variante"; idx: number } | null>(null);
+
   const toggleCanal = (clave: CanalVisibilidad) => {
     if (CANALES_REQUIEREN_IMAGEN.includes(clave) && !canalesSeleccionados.includes(clave) && !tieneAlMenosUnaImagen) {
       setError("Para activar la visibilidad en E-Commerce Web o App Clientes, es obligatorio configurar al menos una imagen en la Portada, Galería o Variantes.");
@@ -1651,6 +1655,117 @@ export function ModalEditarProducto({
       e.target.value = "";
     }
   };
+
+  // Reordenar fotos (arrastrar y soltar o flechas). La foto #1 siempre es la portada.
+
+  const moverElementoLista = (lista: string[], desde: number, hasta: number): string[] => {
+    if (desde === hasta || desde < 0 || hasta < 0 || desde >= lista.length || hasta >= lista.length) {
+      return lista;
+    }
+    const copia = [...lista];
+    const [movida] = copia.splice(desde, 1);
+    copia.splice(hasta, 0, movida as string);
+    return copia;
+  };
+
+  const handleMoverFotoMaster = (desde: number, hasta: number) => {
+    const reordenadas = moverElementoLista(fotosMaster, desde, hasta);
+    if (reordenadas === fotosMaster) return;
+    setImagenUrl(reordenadas[0] || "");
+    setGaleriaTexto(reordenadas.slice(1).join("\n"));
+  };
+
+  const handleMoverFotoGaleriaVariante = (desde: number, hasta: number) => {
+    const actuales: string[] = Array.isArray(varianteActual?.var_detalle_variante?.galeria_urls)
+      ? [...varianteActual.var_detalle_variante.galeria_urls]
+      : [];
+    const portActual = varianteActual?.var_detalle_variante?.portada_url;
+    if (portActual && !actuales.includes(portActual)) {
+      actuales.unshift(portActual);
+    }
+    const reordenadas = moverElementoLista(actuales, desde, hasta);
+    if (reordenadas === actuales) return;
+    const det = {
+      ...(varianteActual?.var_detalle_variante || {}),
+      galeria_urls: reordenadas,
+      portada_url: reordenadas[0] || null,
+    };
+    actualizarVarianteActual("var_detalle_variante", det);
+  };
+
+  const propsArrastreFoto = (zona: "master" | "variante", idx: number, mover: (d: number, h: number) => void) => ({
+    draggable: true,
+    onDragStart: (e: React.DragEvent<HTMLDivElement>) => {
+      setFotoArrastrada({ zona, idx });
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", String(idx));
+    },
+    onDragOver: (e: React.DragEvent<HTMLDivElement>) => {
+      if (!fotoArrastrada || fotoArrastrada.zona !== zona) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      if (fotoDestinoArrastre?.idx !== idx || fotoDestinoArrastre?.zona !== zona) {
+        setFotoDestinoArrastre({ zona, idx });
+      }
+    },
+    onDrop: (e: React.DragEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      if (fotoArrastrada && fotoArrastrada.zona === zona) {
+        mover(fotoArrastrada.idx, idx);
+      }
+      setFotoArrastrada(null);
+      setFotoDestinoArrastre(null);
+    },
+    onDragEnd: () => {
+      setFotoArrastrada(null);
+      setFotoDestinoArrastre(null);
+    },
+  });
+
+  const estiloArrastreFoto = (zona: "master" | "variante", idx: number): React.CSSProperties => ({
+    cursor: "grab",
+    opacity: fotoArrastrada?.zona === zona && fotoArrastrada.idx === idx ? 0.45 : 1,
+    outline:
+      fotoDestinoArrastre?.zona === zona &&
+      fotoDestinoArrastre.idx === idx &&
+      fotoArrastrada?.idx !== idx
+        ? "3px dashed #C08A2E"
+        : undefined,
+    outlineOffset: "-3px",
+  });
+
+  const botonFlechaFoto = (
+    direccion: "izq" | "der",
+    deshabilitado: boolean,
+    onMover: () => void
+  ) => (
+    <button
+      type="button"
+      disabled={deshabilitado}
+      onClick={(e) => {
+        e.stopPropagation();
+        onMover();
+      }}
+      title={direccion === "izq" ? "Mover a la izquierda" : "Mover a la derecha"}
+      aria-label={direccion === "izq" ? "Mover foto a la izquierda" : "Mover foto a la derecha"}
+      style={{
+        background: "rgba(0,0,0,0.55)",
+        color: "#FFFFFF",
+        border: "none",
+        borderRadius: "3px",
+        width: "18px",
+        height: "18px",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        cursor: deshabilitado ? "default" : "pointer",
+        opacity: deshabilitado ? 0.3 : 1,
+        padding: 0,
+      }}
+    >
+      {direccion === "izq" ? <ChevronLeft size={12} /> : <ChevronRight size={12} />}
+    </button>
+  );
 
   const handleEstablecerPortadaMaster = (urlSeleccionada: string) => {
     if (!urlSeleccionada || urlSeleccionada === imagenUrl) return;
@@ -3774,6 +3889,7 @@ export function ModalEditarProducto({
                         return (
                           <div
                             key={`${gUrl}-${idx}`}
+                            {...propsArrastreFoto("master", idx, handleMoverFotoMaster)}
                             style={{
                               position: "relative",
                               borderRadius: "8px",
@@ -3785,7 +3901,7 @@ export function ModalEditarProducto({
                               flexDirection: "column",
                               justifyContent: "space-between",
                               boxShadow: esPortada ? "0 0 0 2px rgba(16, 185, 129, 0.25)" : "none",
-                              cursor: esPortada ? "default" : "pointer",
+                              ...estiloArrastreFoto("master", idx),
                             }}
                             onClick={() => {
                               if (!esPortada) handleEstablecerPortadaMaster(gUrl);
@@ -3827,6 +3943,13 @@ export function ModalEditarProducto({
                                 }}
                               >
                                 {esPortada ? "★ Portada" : `#${idx + 1}`}
+                              </span>
+
+                              <span style={{ display: "inline-flex", gap: "2px" }}>
+                                {botonFlechaFoto("izq", idx === 0, () => handleMoverFotoMaster(idx, idx - 1))}
+                                {botonFlechaFoto("der", idx === fotosMaster.length - 1, () =>
+                                  handleMoverFotoMaster(idx, idx + 1)
+                                )}
                               </span>
 
                               <button
@@ -6166,6 +6289,8 @@ export function ModalEditarProducto({
                                 return (
                                   <div
                                     key={`${gUrl}-${idx}`}
+                                    {...propsArrastreFoto("variante", idx, handleMoverFotoGaleriaVariante)}
+                                    title="Arrastre la foto para cambiar su orden"
                                     style={{
                                       position: "relative",
                                       borderRadius: "6px",
@@ -6177,6 +6302,7 @@ export function ModalEditarProducto({
                                       flexDirection: "column",
                                       justifyContent: "space-between",
                                       boxShadow: esPortada ? "0 0 0 2px rgba(16, 185, 129, 0.25)" : "none",
+                                      ...estiloArrastreFoto("variante", idx),
                                     }}
                                   >
                                     <img
@@ -6213,6 +6339,14 @@ export function ModalEditarProducto({
                                         }}
                                       >
                                         #{idx + 1}
+                                      </span>
+                                      <span style={{ display: "inline-flex", gap: "2px" }}>
+                                        {botonFlechaFoto("izq", idx === 0, () =>
+                                          handleMoverFotoGaleriaVariante(idx, idx - 1)
+                                        )}
+                                        {botonFlechaFoto("der", idx === fotosVariante.length - 1, () =>
+                                          handleMoverFotoGaleriaVariante(idx, idx + 1)
+                                        )}
                                       </span>
                                       <button
                                         type="button"
