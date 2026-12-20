@@ -23,6 +23,9 @@ import {
   resolverPuntuacionConCita,
   resolverSiguientePasoFlujoGuiadoChat,
   chatYaRecibioMensajeConfianza,
+  construirRangoUnaHoraTexto,
+  construirRespuestaHoraExactaCliente,
+  extraerHoraSolicitadaCliente,
   anexarWrefEnlacesTinkay,
   construirLineasCambiosDatosVentaManual,
   construirBloquePreguntarFechaAntesDeOfrecer,
@@ -691,5 +694,42 @@ describe("Enlaces de la web con retorno a WhatsApp (chat 5285b05f)", () => {
       expect(anexarWrefEnlacesTinkay(u, "WA-1")).toBe(u);
     }
     expect(construirMensajeConfianzaPagoTinkay()).toContain("https://www.tinkay.net/nuestros-clientes]");
+  });
+});
+
+describe("Hora exacta: rango de 1 hora (chat 5285b05f)", () => {
+  it("propone un rango de 1 hora alrededor de la hora pedida", () => {
+    const r = construirRespuestaHoraExactaCliente({ texto: "Pueden entregar a las 10 am en punto" });
+    expect(r).toContain("No le puedo ofrecer una hora exacta por temas de movilidad y tráfico");
+    expect(r).toContain("al menos un rango de 1 hora, por ejemplo entre las 9:30 y 10:30 am");
+    expect(r).toContain("Permítame validar si podemos coordinar la entrega en ese horario.");
+  });
+
+  it("si el cliente insiste, no repite la explicación", () => {
+    const primera = construirRespuestaHoraExactaCliente({ texto: "a las 10 am en punto" });
+    const segunda = construirRespuestaHoraExactaCliente({
+      texto: "Ya le dije que lo necesito a las 10 am en punto",
+      ultimoMensajeBot: primera,
+    });
+    expect(segunda).toBe(
+      "Entiendo. Ya estoy validando con el equipo si podemos coordinar la entrega entre las 9:30 y 10:30 am; en unos minutos le confirmo."
+    );
+  });
+
+  it("interpreta tarde, minutos y cruce del mediodía", () => {
+    expect(construirRangoUnaHoraTexto(extraerHoraSolicitadaCliente("a las 3 de la tarde")!)).toBe(
+      "entre las 2:30 y 3:30 pm"
+    );
+    expect(construirRangoUnaHoraTexto(extraerHoraSolicitadaCliente("tipo 12:00")!)).toBe(
+      "entre las 11:30 am y 12:30 pm"
+    );
+    expect(extraerHoraSolicitadaCliente("a las 4")).toBe(16 * 60);
+    expect(extraerHoraSolicitadaCliente("10:15 am")).toBe(10 * 60 + 15);
+  });
+
+  it("fuera del horario de entregas o sin hora clara: no responde con rango", () => {
+    expect(construirRespuestaHoraExactaCliente({ texto: "a las 7 am" })).toBeNull();
+    expect(construirRespuestaHoraExactaCliente({ texto: "a las 9 de la noche" })).toBeNull();
+    expect(construirRespuestaHoraExactaCliente({ texto: "lo antes posible" })).toBeNull();
   });
 });

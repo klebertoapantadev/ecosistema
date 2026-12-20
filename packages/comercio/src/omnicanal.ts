@@ -7112,3 +7112,80 @@ export function anexarWrefEnlacesTinkay(texto: string, wref: string | null | und
     }
   );
 }
+
+// =====================================================================================
+// Hora exacta: no se ofrecen horas exactas, se propone un rango de 1 hora
+// =====================================================================================
+
+/**
+ * Extrae la hora que pide el cliente (ej. "a las 10 am en punto", "10:30", "a las 3 de la tarde").
+ * Devuelve minutos desde las 00:00 o null si no hay una hora clara.
+ * Sin am/pm: de 1 a 7 se asume pm (13:00 a 19:00); de 8 a 12 se toma tal cual.
+ */
+export function extraerHoraSolicitadaCliente(texto: string | null | undefined): number | null {
+  const norm = String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+  const m =
+    norm.match(
+      /\b(?:a\s+las?|para\s+las?|tipo|sobre\s+las?|exactamente\s+a\s+las?|puntual\s+a\s+las?)\s+(\d{1,2})(?:\s*[:h]\s*(\d{2}))?\s*(am|pm|a\.\s*m\.?|p\.\s*m\.?|de\s+la\s+(?:manana|tarde|noche))?/
+    ) ||
+    norm.match(/\b(\d{1,2})\s*:\s*(\d{2})\s*(am|pm|a\.\s*m\.?|p\.\s*m\.?|de\s+la\s+(?:manana|tarde|noche))?/) ||
+    norm.match(/\b(\d{1,2})()\s*(am|pm|a\.\s*m\.?|p\.\s*m\.?)\b/);
+  if (!m) return null;
+  let hora = Number(m[1]);
+  const minutos = m[2] ? Number(m[2]) : 0;
+  const sufijo = String(m[3] || "").replace(/\s+/g, "");
+  if (!Number.isFinite(hora) || hora > 23 || minutos > 59) return null;
+  const esPm = /^p|tarde|noche/.test(sufijo);
+  const esAm = /^a|manana/.test(sufijo);
+  if (esPm && hora < 12) hora += 12;
+  else if (esAm && hora === 12) hora = 0;
+  else if (!esPm && !esAm && hora >= 1 && hora <= 7) hora += 12;
+  return hora * 60 + minutos;
+}
+
+function formatearHoraAmPm(minutosDia: number): { hora: string; sufijo: "am" | "pm" } {
+  const h24 = Math.floor(minutosDia / 60);
+  const min = minutosDia % 60;
+  const sufijo: "am" | "pm" = h24 >= 12 ? "pm" : "am";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return { hora: `${h12}:${String(min).padStart(2, "0")}`, sufijo };
+}
+
+/** Rango de 1 hora centrado en la hora pedida, en texto (ej. "entre las 9:30 y 10:30 am"). */
+export function construirRangoUnaHoraTexto(minutosDia: number): string {
+  const ini = formatearHoraAmPm(minutosDia - 30);
+  const fin = formatearHoraAmPm(minutosDia + 30);
+  return ini.sufijo === fin.sufijo
+    ? `entre las ${ini.hora} y ${fin.hora} ${fin.sufijo}`
+    : `entre las ${ini.hora} ${ini.sufijo} y ${fin.hora} ${fin.sufijo}`;
+}
+
+/**
+ * Respuesta a un pedido de hora exacta. Política: no se ofrecen horas exactas por movilidad
+ * y tráfico; se requiere al menos un rango de 1 hora y una asesora valida si se puede coordinar.
+ * Devuelve null si no hay una hora clara o si está fuera del horario de entregas (9:00 am a 8:00 pm),
+ * para que lo atienda la regla correspondiente (ej. entrega muy temprano).
+ */
+export function construirRespuestaHoraExactaCliente(params: {
+  texto: string | null | undefined;
+  ultimoMensajeBot?: string | null;
+}): string | null {
+  const minutos = extraerHoraSolicitadaCliente(params.texto);
+  if (minutos === null) return null;
+  if (minutos - 30 < 9 * 60 || minutos + 30 > 20 * 60) return null;
+  const rango = construirRangoUnaHoraTexto(minutos);
+  const yaExplicado = /rango\s+de\s+1\s+hora|rango\s+de\s+una\s+hora/i.test(
+    String(params.ultimoMensajeBot || "")
+  );
+  if (yaExplicado) {
+    return `Entiendo. Ya estoy validando con el equipo si podemos coordinar la entrega ${rango}; en unos minutos le confirmo.`;
+  }
+  return (
+    `No le puedo ofrecer una hora exacta por temas de movilidad y tráfico en la ciudad; necesitamos al menos un rango de 1 hora, por ejemplo ${rango}.\n\n` +
+    `Permítame validar si podemos coordinar la entrega en ese horario.`
+  );
+}

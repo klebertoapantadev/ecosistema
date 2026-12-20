@@ -34,6 +34,7 @@ import {
   construirBloquePreguntarFechaAntesDeOfrecer,
   construirLineasCambiosDatosVentaManual,
   anexarWrefEnlacesTinkay,
+  construirRespuestaHoraExactaCliente,
   resolverOfertaInicialArreglos,
   chatYaRecibioMensajeConfianza,
   construirMensajeConfianzaPagoTinkay,
@@ -6155,8 +6156,22 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               resolverUrlPorRol: () =>
                 `/panel/conversaciones?chat=${encodeURIComponent(String(rec.conversacionId))}`,
             });
-            bloqueHorarioEspecificoWa =
-              "\n[ALERTA INTERNA: El cliente pidió un horario específico/fijo y ya alertamos a una asesora humana. NO confirmes una hora fija; dile con calidez en 1 línea que manejamos rangos de horarios y que nuestra asesora revisará si es posible coordinar esa hora específica.]";
+            // Política: no horas exactas; se propone un rango de 1 hora y una asesora valida.
+            const respuestaHoraExactaWa = construirRespuestaHoraExactaCliente({
+              texto: textoCliente,
+              ultimoMensajeBot: respBotPrevias[respBotPrevias.length - 1] || "",
+            });
+            const mensajeSoloHoraWa =
+              textoCliente.length <= 140 && !/https?:\/\//i.test(textoCliente);
+            if (respuestaHoraExactaWa && mensajeSoloHoraWa) {
+              const envHoraExacta = await despacharRespuestaRapidaSistemaWa(respuestaHoraExactaWa);
+              if (envHoraExacta) {
+                return { ok: true, status: 200, accion: "HORA_EXACTA_RANGO_UNA_HORA" };
+              }
+            }
+            bloqueHorarioEspecificoWa = respuestaHoraExactaWa
+              ? `\n[HORA EXACTA PEDIDA — ya alertamos a una asesora: NO confirmes una hora fija. Responde con este texto (puedes adaptarlo mínimamente si el cliente preguntó algo más): "${respuestaHoraExactaWa.replace(/\n+/g, " ")}"]`
+              : "\n[ALERTA INTERNA: El cliente pidió un horario específico/fijo y ya alertamos a una asesora humana. NO confirmes una hora fija. Explica en 1 o 2 líneas que no podemos ofrecer una hora exacta por temas de movilidad y tráfico en la ciudad, que necesitamos al menos un rango de 1 hora, y que una asesora validará si se puede coordinar.]";
           }
 
           conteoLinksTiendaPreviosWa = listaResp.filter((r: any) =>
