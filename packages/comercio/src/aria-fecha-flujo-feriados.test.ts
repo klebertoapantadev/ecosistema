@@ -23,6 +23,8 @@ import {
   resolverPuntuacionConCita,
   resolverSiguientePasoFlujoGuiadoChat,
   chatYaRecibioMensajeConfianza,
+  construirAvisoClienteCambioDatos,
+  construirResumenEstadoChatParaReanudacion,
   construirBloqueConsultaProductoFoto,
   esConsultaProductoEspecifico,
   esPedidoUrgenteSinHora,
@@ -830,5 +832,48 @@ describe("Chat 4392c509: foto + 'algo así, cuánto cuesta'", () => {
   it("sin foto ni referencia a un arreglo sigue preguntando la fecha", () => {
     expect(esConsultaProductoEspecifico(["Busco algo para mi aniversario"])).toBe(false);
     expect(construirBloqueConsultaProductoFoto()).toContain("consultar_catalogo");
+  });
+});
+
+describe("Chat ecc51345: cambios manuales y mensajes sin respuesta al reanudar", () => {
+  it("propone avisar al cliente el costo de envío y el total", () => {
+    expect(
+      construirAvisoClienteCambioDatos(
+        { producto: "Corona (L)", precioProducto: 70 },
+        { producto: "Corona (L)", precioProducto: 70, costoEnvio: 3 }
+      )
+    ).toBe("El servicio de entrega a la ubicación indicada es de $3. El total de su pedido es de *$73*.");
+    expect(
+      construirAvisoClienteCambioDatos({ costoEnvio: 3, precioProducto: 70 }, { costoEnvio: 0, precioProducto: 70 })
+    ).toBe("El servicio de entrega a la ubicación indicada es gratuito. El total de su pedido es de *$70*.");
+  });
+
+  it("no propone aviso si el cambio no afecta al cliente", () => {
+    expect(
+      construirAvisoClienteCambioDatos({ preferenciasDetalle: "" }, { preferenciasDetalle: "rosas blancas" })
+    ).toBeNull();
+  });
+
+  it("el log de cambios no registra valores por defecto autocompletados", () => {
+    expect(
+      construirLineasCambiosDatosVentaManual(
+        {},
+        { estadoCobro: "COTIZANDO", nombreCliente: "Familia TG", costoEnvio: 3 }
+      )
+    ).toEqual(["$ Envío: (vacío) → $3"]);
+  });
+
+  it("detecta mensajes del cliente sin respuesta cuando después respondió la asesora", () => {
+    const r = construirResumenEstadoChatParaReanudacion({
+      mensajes: [
+        { origen: "CLIENTE", contenido: "Pueden entregar antes de las 10 am que es la misa", autorNombre: null, creadoEn: "2026-12-20T13:34:05Z" },
+        { origen: "BOT_ARIA", contenido: "Una asesora está validando...", autorNombre: null, creadoEn: "2026-12-20T13:34:14Z" },
+        { origen: "CLIENTE", contenido: "Es en Monteolivo de la 6 de diciembre", autorNombre: null, creadoEn: "2026-12-20T13:34:50Z" },
+        { origen: "ASESORA_HUMANA", contenido: "Si me confirma hasta las 9am...", autorNombre: "Kleber", creadoEn: "2026-12-20T13:36:02Z" },
+      ],
+      datosVenta: null,
+    });
+    expect(r.hayMensajePendienteCliente).toBe(false);
+    expect(r.mensajesClienteSinRespuestaIa).toEqual(["Es en Monteolivo de la 6 de diciembre"]);
   });
 });

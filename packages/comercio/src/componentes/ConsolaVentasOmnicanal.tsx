@@ -1503,6 +1503,8 @@ export function ConsolaVentasOmnicanal({
     modoAccion: ModoAccionReanudacionIa;
     mensajeRetomar: string;
     tipoVenta: TipoVentaOmnicanal;
+    /** Que Carolina responda los mensajes del cliente que quedaron sin atender durante la pausa. */
+    forzarPendientes: boolean;
   } | null>(null);
   // Reanudaciones de IA que corren en segundo plano (el modal se cierra al confirmar).
   const [reanudacionesEnCurso, setReanudacionesEnCurso] = useState<
@@ -3832,6 +3834,7 @@ export function ConsolaVentasOmnicanal({
         modoAccion: "SILENCIOSO",
         mensajeRetomar: frasesInicialesModal[0]!.mensaje,
         tipoVenta: tipoVentaInicialModal,
+        forzarPendientes: false,
       });
       const resPrep = await prepararReanudacionIaOmnicanalAction({
         negocio: negNorm,
@@ -3854,9 +3857,13 @@ export function ConsolaVentasOmnicanal({
               ...prev,
               cargando: false,
               resumen: resPrep.resumen,
-              modoAccion: resPrep.resumen.hayMensajePendienteCliente
-                ? "RESPONDER_IA"
-                : "SILENCIOSO",
+              modoAccion:
+                resPrep.resumen.hayMensajePendienteCliente ||
+                (resPrep.resumen.mensajesClienteSinRespuestaIa?.length ?? 0) > 0
+                  ? "RESPONDER_IA"
+                  : "SILENCIOSO",
+              // Por defecto: que Carolina atienda lo que el cliente escribió y nadie respondió.
+              forzarPendientes: (resPrep.resumen.mensajesClienteSinRespuestaIa?.length ?? 0) > 0,
             }
           : prev
       );
@@ -3963,6 +3970,10 @@ export function ConsolaVentasOmnicanal({
         resumenEjecutivo: resumenActual.resumenEjecutivo,
         modoAccion: modoSeleccionado,
         responderPendiente: modoSeleccionado === "RESPONDER_IA",
+        forzarRespuestaPendiente:
+          modoSeleccionado === "RESPONDER_IA" &&
+          modalReanudarIa.forzarPendientes &&
+          (resumenActual.mensajesClienteSinRespuestaIa?.length ?? 0) > 0,
         mensajeRetomar: modoSeleccionado === "MENSAJE_RETOMAR" ? fraseRetomar : null,
         ultimoMensajeCliente: resumenActual.ultimoMensajeCliente,
         ultimoMensajeBotEn: ultimoBotMsg?.creadoEn ?? null,
@@ -14859,6 +14870,51 @@ export function ConsolaVentasOmnicanal({
                 </div>
               ) : modalReanudarIa.resumen ? (
                 <>
+                  {(modalReanudarIa.resumen.mensajesClienteSinRespuestaIa?.length ?? 0) > 0 && (
+                    <div
+                      role="alert"
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "6px",
+                        padding: "10px 12px",
+                        borderRadius: "10px",
+                        background: "#FFFBEB",
+                        border: "1.5px solid #F59E0B",
+                        fontSize: "0.78rem",
+                        color: "#78350F",
+                      }}
+                    >
+                      <strong>
+                        ⚠️ El cliente escribió durante la pausa y estos mensajes pueden haber quedado sin respuesta:
+                      </strong>
+                      <ul style={{ margin: 0, paddingLeft: "18px", display: "flex", flexDirection: "column", gap: "3px" }}>
+                        {modalReanudarIa.resumen.mensajesClienteSinRespuestaIa.map((txt, i) => (
+                          <li key={i}>“{txt}”</li>
+                        ))}
+                      </ul>
+                      <label style={{ display: "flex", alignItems: "center", gap: "7px", cursor: "pointer", fontWeight: 700 }}>
+                        <input
+                          type="checkbox"
+                          checked={modalReanudarIa.forzarPendientes}
+                          onChange={(e) => {
+                            const marcar = e.target.checked;
+                            setModalReanudarIa((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    forzarPendientes: marcar,
+                                    modoAccion: marcar ? "RESPONDER_IA" : prev.modoAccion,
+                                    error: null,
+                                  }
+                                : prev
+                            );
+                          }}
+                        />
+                        Que Carolina los responda al reanudar
+                      </label>
+                    </div>
+                  )}
                   <div
                     style={{
                       display: "flex",

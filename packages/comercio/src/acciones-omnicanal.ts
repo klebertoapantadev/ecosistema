@@ -11319,6 +11319,11 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
   ultimoMensajeBotEn?: string | null;
   canal?: string | null;
   datosVenta?: DatosVentaConversacion | null;
+  /**
+   * El vendedor confirmó que Carolina responda los mensajes del cliente que llegaron durante
+   * la pausa, aunque después haya respondido una asesora (ej. la ubicación que nadie atendió).
+   */
+  forzarRespuestaPendiente?: boolean;
 }): Promise<
   | {
       ok: true;
@@ -11341,8 +11346,9 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
       return { ok: false, error: "Debes iniciar sesión para confirmar la reanudación de IA." };
     }
 
-    const modoEfectivo: ModoAccionReanudacionIa =
-      entrada.modoAccion ??
+    const modoEfectivo: ModoAccionReanudacionIa = entrada.forzarRespuestaPendiente
+      ? "RESPONDER_IA"
+      : entrada.modoAccion ??
       (entrada.mensajeRetomar?.trim()
         ? "MENSAJE_RETOMAR"
         : entrada.responderPendiente
@@ -11400,8 +11406,25 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
 
       const rafagaPendiente = extraerRafagaPendienteClienteDesdeMensajes(mensajesHistRean);
       imagenClienteRean = rafagaPendiente.imagenUrlPendiente || null;
+      // Si el vendedor pidió responder lo pendiente y después de esos mensajes respondió una asesora,
+      // tomar los mensajes del cliente posteriores a la última respuesta de Carolina.
+      let textoForzadoRean = "";
+      if (entrada.forzarRespuestaPendiente && !rafagaPendiente.textoConsolidado) {
+        let idxUltimoBotRean = -1;
+        mensajesHistRean.forEach((m, i) => {
+          if (String(m.origen || "").toUpperCase() === "BOT_ARIA") idxUltimoBotRean = i;
+        });
+        textoForzadoRean = mensajesHistRean
+          .slice(idxUltimoBotRean + 1)
+          .filter((m) => String(m.origen || "").toUpperCase() === "CLIENTE")
+          .map((m) => String(m.contenido || "").trim())
+          .filter(Boolean)
+          .join("\n");
+      }
       const textoPendienteConsolidado =
-        rafagaPendiente.textoConsolidado || String(entrada.ultimoMensajeCliente || "").trim();
+        rafagaPendiente.textoConsolidado ||
+        textoForzadoRean ||
+        String(entrada.ultimoMensajeCliente || "").trim();
       const esPrimerContactoBot =
         mensajesHistRean.length > 0
           ? rafagaPendiente.mensajesIaPrevios === 0
@@ -11741,8 +11764,28 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
           ? imagenDirectaLimpia || null
           : imagenDirectaLimpia || imagenClienteRean || null,
         p_clasificacion_pedido: clasificacionDirectaRean || null,
+        p_forzar_respuesta: Boolean(entrada.forzarRespuestaPendiente),
       }
     );
+
+    // Si producción aún no tiene `p_forzar_respuesta`, reintentar sin ese parámetro.
+    if (errRean && /PGRST202|Could not find the function/i.test(errRean.message || "")) {
+      const retrySinForzar = await esquemaComercio.rpc("com_fn_omnicanal_reanudar_ia_con_resumen", {
+        p_negocio: neg,
+        p_conversacion_id: entrada.conversacionId,
+        p_contexto_para_aria: entrada.contextoParaAria,
+        p_resumen_ejecutivo: entrada.resumenEjecutivo,
+        p_responder_pendiente: debeInvocarAriaAhora,
+        p_prompt_pendiente: promptRean,
+        p_mensaje_directo: mensajeDirectoLimpio || null,
+        p_imagen_url: mensajeDirectoLimpio
+          ? imagenDirectaLimpia || null
+          : imagenDirectaLimpia || imagenClienteRean || null,
+        p_clasificacion_pedido: clasificacionDirectaRean || null,
+      });
+      rpcRean = retrySinForzar.data;
+      errRean = retrySinForzar.error;
+    }
 
     // Fallback retrocompatible si el RPC en producción aún no tiene los parámetros p_imagen_url/p_clasificacion_pedido
     if (errRean && /PGRST202|Could not find the function/i.test(errRean.message || "")) {

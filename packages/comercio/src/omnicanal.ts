@@ -1003,6 +1003,11 @@ export interface ResumenReanudacionIaChat {
   ultimoMensajeHumano: string | null;
   totalMensajesLeidos: number;
   contextoParaAria: string;
+  /**
+   * Mensajes del cliente que Carolina no respondió porque llegaron durante la pausa humana
+   * y después respondió la asesora (pueden haber quedado sin atender, ej. la ubicación).
+   */
+  mensajesClienteSinRespuestaIa: string[];
 }
 
 /**
@@ -1039,6 +1044,27 @@ export function construirResumenEstadoChatParaReanudacion(params: {
 
   const ultimoRelevante = relevantes[relevantes.length - 1] ?? null;
   const hayMensajePendienteCliente = ultimoRelevante?.origen === "CLIENTE";
+
+  // Mensajes del cliente posteriores a la última respuesta de Carolina, cuando después respondió
+  // una asesora: la respuesta humana pudo atender solo una parte (ej. el horario y no la ubicación).
+  let idxUltimoBot = -1;
+  relevantes.forEach((m, i) => {
+    if (m.origen === "BOT_ARIA") idxUltimoBot = i;
+  });
+  const mensajesClienteSinRespuestaIa =
+    !hayMensajePendienteCliente && ultimoRelevante?.origen === "ASESORA_HUMANA"
+      ? relevantes
+          .slice(idxUltimoBot + 1)
+          .filter((m) => m.origen === "CLIENTE")
+          .map((m) =>
+            String(m.contenido || "")
+              .replace(/!\s*\[[^\]]*\]\s*\([^)]+\)/g, "[Foto]")
+              .replace(/\s+/g, " ")
+              .trim()
+              .slice(0, 160)
+          )
+          .filter(Boolean)
+      : [];
 
   const ultClienteObj = [...relevantes].reverse().find((m) => m.origen === "CLIENTE") ?? null;
   const ultHumanoObj = [...relevantes].reverse().find((m) => m.origen === "ASESORA_HUMANA") ?? null;
@@ -1138,6 +1164,7 @@ export function construirResumenEstadoChatParaReanudacion(params: {
     ultimoMensajeCliente: ultClienteTxt,
     ultimoMensajeHumano: ultHumanoTxt,
     totalMensajesLeidos: relevantes.length,
+    mensajesClienteSinRespuestaIa,
     contextoParaAria,
   };
 }
@@ -7121,6 +7148,10 @@ export function construirLineasCambiosDatosVentaManual(
     const va = (a as Record<string, unknown>)[campo.clave as string];
     const vn = (n as Record<string, unknown>)[campo.clave as string];
     if (valorComparableLogCambio(va, campo.tipo) === valorComparableLogCambio(vn, campo.tipo)) continue;
+    const anteriorVacio = valorComparableLogCambio(va, campo.tipo) === "";
+    // Valores por defecto que el panel completa solo (no son cambios de la persona).
+    if (anteriorVacio && campo.clave === "estadoCobro" && String(vn) === "COTIZANDO") continue;
+    if (anteriorVacio && (campo.clave === "nombreCliente" || campo.clave === "clasificacionPedido")) continue;
     lineas.push(
       `${campo.etiqueta}: ${valorLegibleLogCambio(va, campo.tipo)} → ${valorLegibleLogCambio(vn, campo.tipo)}`
     );
@@ -7317,4 +7348,63 @@ export function construirBloqueConsultaProductoFoto(): string {
     `3) Si no estás segura del tamaño, muestra hasta 2 opciones o tamaños parecidos con su foto y precio. ` +
     `4) PROHIBIDO responder solo con una pregunta de fecha ignorando la foto, y PROHIBIDO ofrecer arreglos que no se parecen a lo que pidió.]`
   );
+}
+
+/**
+ * Mensaje sugerido para avisar al cliente cuando una persona cambia a mano datos que le afectan
+ * (precio, envío, extras, fecha u horario). Devuelve null si el cambio no le interesa al cliente.
+ * Ej.: "El servicio de entrega a la ubicación indicada es de $3. El total de su pedido es de *$73*."
+ */
+export function construirAvisoClienteCambioDatos(
+  anterior: DatosVentaConversacion | null | undefined,
+  nuevo: DatosVentaConversacion | null | undefined
+): string | null {
+  const a = anterior ?? {};
+  const n = nuevo ?? {};
+  const dinero = (v: unknown): string => {
+    const x = Number(v);
+    return `$${Number.isInteger(x) ? x : x.toFixed(2)}`;
+  };
+  const cambio = (clave: keyof DatosVentaConversacion, tipo: "texto" | "dinero" = "texto") =>
+    valorComparableLogCambio((a as Record<string, unknown>)[clave as string], tipo) !==
+    valorComparableLogCambio((n as Record<string, unknown>)[clave as string], tipo);
+
+  const partes: string[] = [];
+  let cambioDinero = false;
+
+  const producto = limpiarNombreProductoConversacional(n.producto) || String(n.producto || "").trim();
+  if ((cambio("producto") || cambio("precioProducto", "dinero")) && producto && Number(n.precioProducto) > 0) {
+    partes.push(`El *${producto}* tiene un valor de ${dinero(n.precioProducto)}.`);
+    cambioDinero = true;
+  }
+  if (cambio("costoEnvio", "dinero") && n.costoEnvio !== null && n.costoEnvio !== undefined && String(n.costoEnvio) !== "") {
+    partes.push(
+      Number(n.costoEnvio) === 0
+        ? "El servicio de entrega a la ubicación indicada es gratuito."
+        : `El servicio de entrega a la ubicación indicada es de ${dinero(n.costoEnvio)}.`
+    );
+    cambioDinero = true;
+  }
+  if ((cambio("extras") || cambio("precioExtras", "dinero")) && Number(n.precioExtras) > 0) {
+    const ext = String(n.extras || "").trim();
+    partes.push(`${ext ? `Los extras (${ext})` : "Los extras"} tienen un valor de ${dinero(n.precioExtras)}.`);
+    cambioDinero = true;
+  }
+  if (cambio("fechaEntrega") || cambio("franjaHora")) {
+    const fecha = /^\d{4}-\d{2}-\d{2}/.test(String(n.fechaEntrega || ""))
+      ? formatearFechaConDiaSemanaEspanol(String(n.fechaEntrega).slice(0, 10))
+      : "";
+    const franja = franjaHoraEnTextoNatural(String(n.franjaHora || ""));
+    const cuando = [fecha, franja].filter(Boolean).join(" ");
+    if (cuando) partes.push(`Su entrega queda para el *${cuando}*.`);
+  }
+  if (cambio("totalManual", "dinero") && Number(n.totalManual) > 0) {
+    cambioDinero = true;
+  }
+  if (partes.length === 0 && !cambioDinero) return null;
+  const total = calcularTotalDatosVenta(n);
+  if (cambioDinero && total > 0) {
+    partes.push(`El total de su pedido es de *${dinero(total)}*.`);
+  }
+  return partes.join(" ");
 }

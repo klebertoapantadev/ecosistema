@@ -24,7 +24,11 @@ import {
   UBICACIONES_FRECUENTES_FUNERARIAS_QUITO,
   type UbicacionFrecuenteLogistica,
 } from "../logistica";
-import { guardarDatosVentaOmnicanalAction } from "../acciones-omnicanal";
+import {
+  actualizarConversacionOmnicanalAction,
+  enviarMensajeAsesorOmnicanalAction,
+  guardarDatosVentaOmnicanalAction,
+} from "../acciones-omnicanal";
 import { PedidosClienteChat } from "./PedidosClienteChat";
 import { crearOActualizarPedidoOperadorAction } from "../acciones-operaciones-taller";
 import {
@@ -42,6 +46,7 @@ import {
   autoCompletarDatosVentaDesdeMensajes,
   calcularProgresoDatosVenta,
   calcularTotalDatosVenta,
+  construirAvisoClienteCambioDatos,
   detectarPagoYaSolicitadoEnChat,
   evaluarAlertaDistanciaEntregaKm,
   UMBRAL_ALERTA_DISTANCIA_HUMANA_KM,
@@ -125,6 +130,8 @@ export function PanelCamposVentaChat({
   const [enviandoTaller, setEnviandoTaller] = useState<boolean>(false);
   const [guardadoReciente, setGuardadoReciente] = useState<boolean>(false);
   const [errorLocal, setErrorLocal] = useState<string | null>(null);
+  // Aviso sugerido al cliente cuando una persona cambia precio, envío, extras, fecha u horario.
+  const [avisoCliente, setAvisoCliente] = useState<{ texto: string; enviando: boolean } | null>(null);
   const [catalogoUbicaciones, setCatalogoUbicaciones] = useState<UbicacionFrecuenteLogistica[]>(
     () =>
       negocio === "tinkay" || negocio === "margaritas"
@@ -153,6 +160,7 @@ export function PanelCamposVentaChat({
     );
     setErrorLocal(null);
     setGuardadoReciente(false);
+    setAvisoCliente(null);
   }, [conversacion.id]);
 
   // Huella de datosVenta persistidos en servidor (cuando webhook/MCP actualiza ubicación, sector, envío o alerta >10 km)
@@ -263,6 +271,7 @@ export function PanelCamposVentaChat({
   ) => {
     if (conversacion.id.startsWith("rt-")) return;
     edicionPendienteRef.current = false;
+    const anteriorParaAviso = datosServidorRef.current.datos;
     setGuardando(true);
     setErrorLocal(null);
     const res = await guardarDatosVentaOmnicanalAction({
@@ -282,9 +291,37 @@ export function PanelCamposVentaChat({
 
     if (datosServidorRef.current.id === conversacion.id) {
       datosServidorRef.current.datos = res.datosVenta;
+      const textoAviso = construirAvisoClienteCambioDatos(anteriorParaAviso, res.datosVenta);
+      if (textoAviso) setAvisoCliente({ texto: textoAviso, enviando: false });
     }
     setGuardadoReciente(true);
     onGuardado?.(res.datosVenta, res.remitenteNombre);
+  };
+
+  // Enviar el aviso al cliente sin dejar a Carolina en pausa si estaba activa.
+  const handleEnviarAvisoCliente = async () => {
+    if (!avisoCliente?.texto.trim() || conversacion.id.startsWith("rt-")) return;
+    const estabaIaActiva = conversacion.estadoAtencion === "BOT_ACTIVO";
+    setAvisoCliente((prev) => (prev ? { ...prev, enviando: true } : prev));
+    const res = await enviarMensajeAsesorOmnicanalAction({
+      negocio,
+      conversacionId: conversacion.id,
+      contenido: avisoCliente.texto.trim(),
+    });
+    if (!res.ok) {
+      setAvisoCliente((prev) => (prev ? { ...prev, enviando: false } : prev));
+      setErrorLocal(res.error);
+      return;
+    }
+    if (estabaIaActiva && res.estadoAtencion !== "BOT_ACTIVO") {
+      await actualizarConversacionOmnicanalAction({
+        negocio,
+        conversacionId: conversacion.id,
+        nuevoEstado: "BOT_ACTIVO",
+      }).catch(() => null);
+    }
+    setAvisoCliente(null);
+    onNotificar?.("📣 Aviso enviado al cliente.");
   };
 
   // Autoguardar 1,5 s después de la última edición manual.
@@ -1791,6 +1828,74 @@ export function PanelCamposVentaChat({
           }}
         >
           {errorLocal}
+        </div>
+      )}
+
+      {avisoCliente && (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "6px",
+            padding: "8px 10px",
+            borderRadius: "9px",
+            background: "#EFF6FF",
+            border: "1px solid #93C5FD",
+          }}
+        >
+          <strong style={{ fontSize: "0.74rem", color: "#1E3A8A" }}>
+            📣 Cambiaste datos que el cliente debe conocer. ¿Le avisamos?
+          </strong>
+          <textarea
+            value={avisoCliente.texto}
+            onChange={(e) =>
+              setAvisoCliente((prev) => (prev ? { ...prev, texto: e.target.value } : prev))
+            }
+            rows={3}
+            style={{
+              width: "100%",
+              boxSizing: "border-box",
+              fontSize: "0.76rem",
+              padding: "6px 8px",
+              borderRadius: "7px",
+              border: "1px solid #BFDBFE",
+              resize: "vertical",
+            }}
+          />
+          <div style={{ display: "flex", gap: "6px", justifyContent: "flex-end" }}>
+            <button
+              type="button"
+              onClick={() => setAvisoCliente(null)}
+              disabled={avisoCliente.enviando}
+              style={{
+                padding: "5px 10px",
+                borderRadius: "7px",
+                border: "1px solid #CBD5E1",
+                background: "#FFFFFF",
+                fontSize: "0.74rem",
+                cursor: "pointer",
+              }}
+            >
+              No avisar
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleEnviarAvisoCliente()}
+              disabled={avisoCliente.enviando || !avisoCliente.texto.trim()}
+              style={{
+                padding: "5px 12px",
+                borderRadius: "7px",
+                border: "none",
+                background: "#1D4ED8",
+                color: "#FFFFFF",
+                fontWeight: 700,
+                fontSize: "0.74rem",
+                cursor: avisoCliente.enviando ? "wait" : "pointer",
+              }}
+            >
+              {avisoCliente.enviando ? "Enviando…" : "Enviar al cliente"}
+            </button>
+          </div>
         </div>
       )}
 
