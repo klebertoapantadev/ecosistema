@@ -3437,6 +3437,34 @@
   box-shadow: 0 14px 32px rgba(0, 0, 0, 0.35);
 }
 
+.btn-flotante-whatsapp-tinkay {
+  position: fixed;
+  bottom: 20px;
+  left: 18px;
+  z-index: 80;
+  width: 54px;
+  height: 54px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #25D366;
+  color: #FFFFFF;
+  border: 2px solid #FFFFFF;
+  border-radius: 50% 50% 50% 8px;
+  text-decoration: none;
+  box-shadow: 0 8px 22px rgba(37, 211, 102, 0.38);
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, background 0.2s ease;
+}
+.btn-flotante-whatsapp-tinkay:hover {
+  background: #1FB858;
+  transform: scale(1.07);
+  box-shadow: 0 10px 26px rgba(37, 211, 102, 0.48);
+}
+.btn-flotante-whatsapp-tinkay:focus-visible {
+  outline: 3px solid rgba(37, 211, 102, 0.55);
+  outline-offset: 2px;
+}
+
 .btn-ocultar-flotante-chat {
   position: absolute;
   top: -7px;
@@ -5113,6 +5141,12 @@
   .btn-flotante-chat-tinkay {
     bottom: max(16px, env(safe-area-inset-bottom));
     right: 14px;
+    width: 50px;
+    height: 50px;
+  }
+  .btn-flotante-whatsapp-tinkay {
+    bottom: max(16px, env(safe-area-inset-bottom));
+    left: 14px;
     width: 50px;
     height: 50px;
   }

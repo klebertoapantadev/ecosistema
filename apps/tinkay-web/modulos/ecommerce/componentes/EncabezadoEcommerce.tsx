@@ -602,39 +602,27 @@ export function EncabezadoEcommerce() {
             className="franja-categorias-movil"
             aria-label="Me gusta del cliente y categorías base"
           >
-            {/* 1. Me gusta (cliente) siempre al inicio de la línea deslizable */}
-            <button
-              type="button"
-              onClick={() => handleSeleccionCategoriaRapida('grupo-favoritos')}
-              aria-pressed={clasificacionActiva === 'grupo-favoritos'}
-              title={
-                totalFavoritos > 0
-                  ? `Ver mis ${totalFavoritos} arreglos marcados con Me gusta`
-                  : 'Ver mis arreglos marcados con Me gusta'
-              }
-              aria-label="Me gusta"
-              className={[
-                'chip-cat-cabecera-movil favoritos',
-                totalFavoritos > 0 ? 'con-likes' : '',
-                clasificacionActiva === 'grupo-favoritos' ? 'activa' : '',
-              ]
-                .filter(Boolean)
-                .join(' ')}
-              style={{ cursor: 'pointer', fontFamily: 'inherit' }}
-            >
-              <Heart
-                size={13}
-                fill={
-                  clasificacionActiva === 'grupo-favoritos' || totalFavoritos > 0
-                    ? 'currentColor'
-                    : 'none'
-                }
-              />
-              <span>Me gusta</span>
-              {totalFavoritos > 0 && (
+            {/* 1. Me gusta (cliente) visible únicamente si tiene al menos 1 arreglo marcado */}
+            {totalFavoritos > 0 && (
+              <button
+                type="button"
+                onClick={() => handleSeleccionCategoriaRapida('grupo-favoritos')}
+                aria-pressed={clasificacionActiva === 'grupo-favoritos'}
+                title={`Ver mis ${totalFavoritos} arreglos marcados con Me gusta`}
+                aria-label="Me gusta"
+                className={[
+                  'chip-cat-cabecera-movil favoritos con-likes',
+                  clasificacionActiva === 'grupo-favoritos' ? 'activa' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                style={{ cursor: 'pointer', fontFamily: 'inherit' }}
+              >
+                <Heart size={13} fill="currentColor" />
+                <span>Me gusta</span>
                 <span className="badge-chip-movil">{totalFavoritos}</span>
-              )}
-            </button>
+              </button>
+            )}
 
             {/* 2. Categorías base en la misma línea deslizable */}
             {CLASIFICACIONES_PRINCIPALES_TINKAY.map((clasif) => {
@@ -1314,37 +1302,37 @@ export function EncabezadoEcommerce() {
               >
                 Clasificación Principal
               </span>
-              <a
-                href="/categoria/me-gusta"
-                onClick={(e) => {
-                  handleSeleccionMenu(e, 'grupo-favoritos');
-                  setMenuMovilAbierto(false);
-                }}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '8px',
-                  padding: '9px 12px',
-                  borderRadius: '10px',
-                  textDecoration: 'none',
-                  fontSize: '0.88rem',
-                  fontWeight: 700,
-                  background:
-                    clasificacionActiva === 'grupo-favoritos'
-                      ? 'rgba(190, 18, 60, 0.14)'
-                      : '#FFF1F2',
-                  color: '#BE123C',
-                }}
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                  <Heart size={15} fill={totalFavoritos > 0 ? 'currentColor' : 'none'} />
-                  <span>Me gusta</span>
-                </span>
-                {totalFavoritos > 0 && (
+              {totalFavoritos > 0 && (
+                <a
+                  href="/categoria/me-gusta"
+                  onClick={(e) => {
+                    handleSeleccionMenu(e, 'grupo-favoritos');
+                    setMenuMovilAbierto(false);
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                    padding: '9px 12px',
+                    borderRadius: '10px',
+                    textDecoration: 'none',
+                    fontSize: '0.88rem',
+                    fontWeight: 700,
+                    background:
+                      clasificacionActiva === 'grupo-favoritos'
+                        ? 'rgba(190, 18, 60, 0.14)'
+                        : '#FFF1F2',
+                    color: '#BE123C',
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                    <Heart size={15} fill="currentColor" />
+                    <span>Me gusta</span>
+                  </span>
                   <span className="badge-nav-contador">{totalFavoritos}</span>
-                )}
-              </a>
+                </a>
+              )}
               {CLASIFICACIONES_PRINCIPALES_TINKAY.map((clasif) => {
                 const estaActiva = clasificacionActiva === clasif.id;
                 return (

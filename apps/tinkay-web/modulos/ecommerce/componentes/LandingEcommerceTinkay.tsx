@@ -350,6 +350,25 @@ function ContenidoPaginaEcommerceTinkay() {
       {/* Modal de Checkout PLUX y Transferencia */}
       <ModalCheckoutTinkay />
 
+      {/* Botón flotante de contacto directo vía WhatsApp */}
+      <a
+        href={urlWhatsappPie}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="btn-flotante-whatsapp-tinkay"
+        title="Iniciar conversación directa por WhatsApp"
+        aria-label="Contactar por WhatsApp"
+        onClick={(e) => {
+          e.preventDefault();
+          abrirWhatsappTiendaConPuenteOmnicanal({
+            whatsappTienda: telefonoTienda,
+            consultaInicial: mensajeWaContextual,
+          });
+        }}
+      >
+        <IconoWhatsappVector size={26} color="#FFFFFF" />
+      </a>
+
       {/* Agente de Chat ARIA ("Mía") */}
       <ChatAriaFlotante />
     </div>
