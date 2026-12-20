@@ -23,6 +23,8 @@ import {
   resolverPuntuacionConCita,
   resolverSiguientePasoFlujoGuiadoChat,
   chatYaRecibioMensajeConfianza,
+  construirBloqueConsultaProductoFoto,
+  esConsultaProductoEspecifico,
   esPedidoUrgenteSinHora,
   extraerProductoConfirmadoPorAria,
   construirRangoUnaHoraTexto,
@@ -793,5 +795,40 @@ describe("Chat 1a7d5a71 (condolencias): producto, cobro, hora límite y comproba
     expect(paso?.paso).toBe("COMPROBANTE_EN_VALIDACION");
     expect(paso?.mensaje).toContain("Su comprobante ya está en validación");
     expect(paso?.mensaje).not.toContain("¿Cómo prefiere pagar?");
+  });
+});
+
+describe("Chat 4392c509: foto + 'algo así, cuánto cuesta'", () => {
+  const hoy = "2026-12-20";
+  it("con foto o 'algo así' primero identifica el arreglo (no pregunta la fecha)", () => {
+    expect(
+      resolverOfertaInicialArreglos({
+        tipoVenta: "FLORISTERIA_OCASIONES",
+        hoyYmd: hoy,
+        textosCliente: [
+          "Buenos días algo así cuánto cuesta\n![Imagen adjunta](https://api.ycloud.com/v2/whatsapp/media/download/2102016363815264?sig=x)",
+        ],
+      })
+    ).toBe("CONSULTA_PRODUCTO");
+    expect(
+      resolverOfertaInicialArreglos({
+        tipoVenta: "FLORISTERIA_OCASIONES",
+        hoyYmd: hoy,
+        textosCliente: ["cuánto cuesta"],
+        clienteEnvioFoto: true,
+      })
+    ).toBe("CONSULTA_PRODUCTO");
+    expect(
+      resolverOfertaInicialArreglos({
+        tipoVenta: "CONDOLENCIAS",
+        hoyYmd: hoy,
+        textosCliente: ["quiero uno como este"],
+      })
+    ).toBe("CONSULTA_PRODUCTO");
+  });
+
+  it("sin foto ni referencia a un arreglo sigue preguntando la fecha", () => {
+    expect(esConsultaProductoEspecifico(["Busco algo para mi aniversario"])).toBe(false);
+    expect(construirBloqueConsultaProductoFoto()).toContain("consultar_catalogo");
   });
 });

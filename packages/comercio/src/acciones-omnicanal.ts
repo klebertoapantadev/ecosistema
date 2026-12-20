@@ -32,6 +32,7 @@ import {
   adaptarTextoWhatsappSegunTipoVenta,
   construirBloquePedidosClienteParaAria,
   construirBloquePreguntarFechaAntesDeOfrecer,
+  construirBloqueConsultaProductoFoto,
   construirLineasCambiosDatosVentaManual,
   anexarWrefEnlacesTinkay,
   construirRespuestaHoraExactaCliente,
@@ -6333,14 +6334,17 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       hoyYmd: new Date().toLocaleDateString("sv-SE", { timeZone: "America/Guayaquil" }),
       textosCliente: [...textosClienteOfertaWa, textoCliente],
       ultimoMensajeBot: ultimoBotOfertaWa,
+      clienteEnvioFoto: Boolean(imagenUrlCliente),
     });
+    const consultaProductoFotoWa =
+      ofertaInicialWa === "CONSULTA_PRODUCTO" && !datosVentaActualesWa.producto;
     const preguntarFechaPrimeroWa =
       ofertaInicialWa === "PREGUNTAR_FECHA" &&
       !yaMostroCatalogoOpcionesWa &&
       !productoYaIdentificadoWa &&
       !datosVentaActualesWa.producto;
     const itemsInmediataCoincidentesWa = filtrarArreglosEntregaInmediataParaConsulta(
-      ofertaInicialWa === "CATALOGO_BAJO_PEDIDO" ? [] : itemsEntregaInmediataWa,
+      ofertaInicialWa === "CATALOGO_BAJO_PEDIDO" || consultaProductoFotoWa ? [] : itemsEntregaInmediataWa,
       {
         textoCliente,
         tipoVenta: tipoVentaActualWa,
@@ -6355,7 +6359,9 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       tipoVenta: tipoVentaActualWa,
     });
 
-    const bloqueProductosCatalogoWa = preguntarFechaPrimeroWa
+    const bloqueProductosCatalogoWa = consultaProductoFotoWa
+      ? construirBloqueConsultaProductoFoto()
+      : preguntarFechaPrimeroWa
       ? construirBloquePreguntarFechaAntesDeOfrecer()
       : permitirCatalogoOpcionesWa
       ? `${
@@ -11359,6 +11365,8 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
     let debeInvocarAriaAhora = modoEfectivo === "RESPONDER_IA";
     let promptRean: string | null = null;
     let imagenDirectaLimpia: string | null = null;
+    // Foto que mandó el cliente mientras el chat estaba en pausa (se envía a ARIA para identificarla).
+    let imagenClienteRean: string | null = null;
     let clasificacionDirectaRean: TipoVentaOmnicanal | null = null;
 
     if (debeInvocarAriaAhora) {
@@ -11391,6 +11399,7 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
       }
 
       const rafagaPendiente = extraerRafagaPendienteClienteDesdeMensajes(mensajesHistRean);
+      imagenClienteRean = rafagaPendiente.imagenUrlPendiente || null;
       const textoPendienteConsolidado =
         rafagaPendiente.textoConsolidado || String(entrada.ultimoMensajeCliente || "").trim();
       const esPrimerContactoBot =
@@ -11584,13 +11593,17 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
           hoyYmd: new Date().toLocaleDateString("sv-SE", { timeZone: "America/Guayaquil" }),
           textosCliente: [textoPendienteConsolidado],
           ultimoMensajeBot: msgsBotPrevRean[msgsBotPrevRean.length - 1] || "",
+          clienteEnvioFoto: Boolean(imagenClienteRean),
         });
+        const consultaProductoFotoRean =
+          ofertaInicialRean === "CONSULTA_PRODUCTO" && !entrada.datosVenta?.producto;
         const preguntarFechaPrimeroRean =
           esCatalogoInicialRean && ofertaInicialRean === "PREGUNTAR_FECHA";
 
         let bloqueInmediataRean = "";
         if (
           !preguntarFechaPrimeroRean &&
+          !consultaProductoFotoRean &&
           ofertaInicialRean !== "CATALOGO_BAJO_PEDIDO" &&
           (esCatalogoInicialRean || clienteSolicitaMasOpcionesCatalogo(textoPendienteConsolidado))
         ) {
@@ -11639,7 +11652,13 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
             ? "¿Me podría indicar en dónde se realizarán los servicios funerarios?"
             : "Quedo pendiente a cualquier consulta.";
 
-        const reglaCatalogoYFotosRean = preguntarFechaPrimeroRean
+        const reglaCatalogoYFotosRean = consultaProductoFotoRean
+          ? `${
+              esCatalogoInicialRean
+                ? `[INICIO DE CONVERSACIÓN — PRIMER CONTACTO REAL]: inicia EXACTAMENTE con este saludo: "${construirSaludoPresentacionCarolinaEcuador(ahoraRean)}". `
+                : ""
+            }${construirBloqueConsultaProductoFoto().trim()}`
+          : preguntarFechaPrimeroRean
           ? `[INICIO DE CONVERSACIÓN — PRIMER CONTACTO REAL]: El chat inició en modo manual y todavía NO se ha saludado al cliente. ` +
             `1) Inicia EXACTAMENTE con este saludo según la hora real de Ecuador: "${construirSaludoPresentacionCarolinaEcuador(ahoraRean)}". ` +
             `2) ${construirBloquePreguntarFechaAntesDeOfrecer().trim()}`
@@ -11717,7 +11736,10 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
         p_responder_pendiente: debeInvocarAriaAhora,
         p_prompt_pendiente: promptRean,
         p_mensaje_directo: mensajeDirectoLimpio || null,
-        p_imagen_url: imagenDirectaLimpia || null,
+        // Con mensaje directo: su imagen. Sin mensaje directo: la foto del cliente, para que ARIA la vea.
+        p_imagen_url: mensajeDirectoLimpio
+          ? imagenDirectaLimpia || null
+          : imagenDirectaLimpia || imagenClienteRean || null,
         p_clasificacion_pedido: clasificacionDirectaRean || null,
       }
     );

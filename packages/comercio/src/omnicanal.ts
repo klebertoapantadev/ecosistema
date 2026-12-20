@@ -6939,7 +6939,33 @@ export function detectarSolicitudEntregaMuyTemprana(texto: string | null | undef
 // Primera oferta de arreglos: preguntar la fecha antes de mostrar lo disponible
 // =====================================================================================
 
-export type OfertaInicialArreglos = "PREGUNTAR_FECHA" | "ENTREGA_INMEDIATA" | "CATALOGO_BAJO_PEDIDO";
+export type OfertaInicialArreglos =
+  | "PREGUNTAR_FECHA"
+  | "ENTREGA_INMEDIATA"
+  | "CATALOGO_BAJO_PEDIDO"
+  | "CONSULTA_PRODUCTO";
+
+/**
+ * true si el cliente pregunta por un arreglo concreto: mandó una foto o escribió
+ * "algo así", "como este", "el de la foto", etc.
+ */
+export function esConsultaProductoEspecifico(
+  textosCliente: Array<string | null | undefined>,
+  clienteEnvioFoto = false
+): boolean {
+  if (clienteEnvioFoto) return true;
+  return textosCliente.some((t) => {
+    const txt = String(t || "");
+    if (/!\[[^\]]*\]\(https?:\/\//.test(txt)) return true;
+    const norm = txt
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+    return /\b(?:algo\s+asi|como\s+(?:este|esta|ese|esa)|el\s+de\s+la\s+foto|la\s+de\s+la\s+foto|este\s+arreglo|esta\s+foto|de\s+la\s+imagen)\b/.test(
+      norm
+    );
+  });
+}
 
 const PATRON_PIDE_PARA_HOY =
   /\b(?:hoy|ahora|ahorita|ya\s+mismo|urgente|urgencia|lo\s+(?:mas\s+)?antes\s+posible|cuanto\s+antes|de\s+inmediato|inmediat[oa]|en\s+(?:una|1|dos|2|un\s+par\s+de)\s+horas?|esta\s+(?:tarde|noche|manana))\b/;
@@ -6969,7 +6995,16 @@ export function resolverOfertaInicialArreglos(params: {
   hoyYmd: string;
   textosCliente: Array<string | null | undefined>;
   ultimoMensajeBot?: string | null;
+  /** true si el cliente mandó una foto en los mensajes pendientes. */
+  clienteEnvioFoto?: boolean;
 }): OfertaInicialArreglos {
+  // Pregunta por un arreglo concreto (foto, "algo así"): primero identificarlo y dar su precio.
+  if (
+    params.tipoVenta !== "EVENTOS" &&
+    esConsultaProductoEspecifico(params.textosCliente, Boolean(params.clienteEnvioFoto))
+  ) {
+    return "CONSULTA_PRODUCTO";
+  }
   if (params.tipoVenta !== "FLORISTERIA_OCASIONES") return "ENTREGA_INMEDIATA";
   const fecha = String(params.fechaEntrega || "").slice(0, 10);
   if (/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
@@ -7271,4 +7306,15 @@ export function extraerProductoConfirmadoPorAria(
     return { producto, precioProducto: precio };
   }
   return null;
+}
+
+/** Instrucción para ARIA cuando el cliente pregunta por un arreglo concreto (foto o "algo así"). */
+export function construirBloqueConsultaProductoFoto(): string {
+  return (
+    `\n[CONSULTA POR UN ARREGLO CONCRETO — OBLIGATORIO: el cliente envió una foto o preguntó por un arreglo específico (ej. "algo así, ¿cuánto cuesta?"). ` +
+    `1) Mira la foto y busca en el catálogo con consultar_catalogo el arreglo igual o más parecido (tipo de arreglo, flor, color, cantidad/tamaño y envoltorio). ` +
+    `2) Si lo encuentras, responde su nombre exacto y su precio, y guárdalo con actualizar_campos_venta_chat (producto y precio_producto). Luego pregunta para qué fecha lo necesita. ` +
+    `3) Si no estás segura del tamaño, muestra hasta 2 opciones o tamaños parecidos con su foto y precio. ` +
+    `4) PROHIBIDO responder solo con una pregunta de fecha ignorando la foto, y PROHIBIDO ofrecer arreglos que no se parecen a lo que pidió.]`
+  );
 }
