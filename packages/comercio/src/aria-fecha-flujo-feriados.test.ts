@@ -23,6 +23,8 @@ import {
   resolverPuntuacionConCita,
   resolverSiguientePasoFlujoGuiadoChat,
   chatYaRecibioMensajeConfianza,
+  construirUrlCatalogoFiltradaPorConsulta,
+  detectarIntencionExplicitaChat,
   construirMensajeConfianzaPagoTinkay,
   detectarConsultaPagoParcialCliente,
   detectarSolicitudEntregaMuyTemprana,
@@ -517,5 +519,36 @@ describe("Pago completo, confianza, envío gratuito y entrega temprana (chat 628
     expect(detectarSolicitudEntregaMuyTemprana("a primera hora por favor")).toBe(true);
     expect(detectarSolicitudEntregaMuyTemprana("a las 7 de la noche")).toBe(false);
     expect(detectarSolicitudEntregaMuyTemprana("a las 10am")).toBe(false);
+  });
+});
+
+describe("Aniversario de matrimonio no es Eventos (chat 56bda580)", () => {
+  it("clasifica como arreglo floral, no como evento", () => {
+    expect(
+      detectarIntencionExplicitaChat("Hola.. busco unas flores para mi aniversario de matrimonio")
+    ).toBe("FLORISTERIA_OCASIONES");
+    expect(
+      detectarIntencionExplicitaChat(
+        "No...no un evento. Más bien un arreglo para mi esposa en nuestro aniversario"
+      )
+    ).toBe("FLORISTERIA_OCASIONES");
+    expect(detectarIntencionExplicitaChat("Flores por nuestras bodas de oro")).toBe(
+      "FLORISTERIA_OCASIONES"
+    );
+    // Siguen siendo Eventos
+    expect(detectarIntencionExplicitaChat("Necesito decoración para mi matrimonio")).toBe("EVENTOS");
+    expect(detectarIntencionExplicitaChat("quiero decorar el aniversario de la empresa")).toBe("EVENTOS");
+    expect(detectarIntencionExplicitaChat("¿ustedes hacen eventos?")).toBe("EVENTOS");
+  });
+
+  it("enlace del catálogo con un solo filtro y el código para volver a WhatsApp", () => {
+    expect(
+      construirUrlCatalogoFiltradaPorConsulta({
+        dominioWeb: "https://www.tinkay.net",
+        textoCliente: "un arreglo de rosas para mi esposa en nuestro aniversario de matrimonio",
+        tipoVenta: "FLORISTERIA_OCASIONES",
+        wref: "WA-W8ZUL3",
+      })
+    ).toBe("https://www.tinkay.net/?buscar=aniversario&wref=WA-W8ZUL3");
   });
 });

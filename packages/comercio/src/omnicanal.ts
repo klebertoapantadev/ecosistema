@@ -1418,16 +1418,20 @@ export function construirUrlCatalogoFiltradaPorConsulta(params: {
     { token: "pedida", patron: /\b(?:pedida\s+de\s+mano|compromiso)\b/ },
   ];
 
-  const tokensUnicos: string[] = [];
-  for (const regla of reglasTokens) {
-    if (regla.patron.test(norm) && !tokensUnicos.includes(regla.token)) {
-      tokensUnicos.push(regla.token);
-      if (tokensUnicos.length >= 3) break;
-    }
-  }
+  // La búsqueda de la web suma resultados por cada palabra (lógica OR): varias palabras muestran
+  // casi todo el catálogo. Se usa UN solo filtro, el más específico: ocasión > formato > flor > color.
+  const ordenGrupos = [
+    new Set(["cumpleanos", "aniversario", "amor", "graduacion", "nacimiento", "agradecimiento", "recuperate", "madre", "mujer", "pedida"]),
+    new Set(["bouquet", "box", "florero", "corazon", "coreano", "canasta"]),
+    new Set(["rosas", "girasoles", "orquideas", "tulipanes", "lirios", "gerberas", "claveles", "hortensias"]),
+  ];
+  const tokensDetectados = reglasTokens.filter((r) => r.patron.test(norm)).map((r) => r.token);
+  const tokenFiltro =
+    ordenGrupos.map((g) => tokensDetectados.find((t) => g.has(t))).find(Boolean) ||
+    tokensDetectados[0];
 
-  if (tokensUnicos.length > 0) {
-    return anexarWref(`${dominio}/?buscar=${tokensUnicos.join("+")}`);
+  if (tokenFiltro) {
+    return anexarWref(`${dominio}/?buscar=${tokenFiltro}`);
   }
 
   if (
@@ -2593,6 +2597,27 @@ const PATRON_VENTA_FLORISTERIA_EXPLICITA =
   /(?:cumplea[ñn]os|aniversario|amor|enamorad|rom[aá]ntic|san\s+valent[ií]n|d[ií]a\s+de\s+la\s+madre|mam[aá]|novi[oa]|espos[oa]|agradecimiento|felicitaci[oó]n|graduaci[oó]n|regalo|detalle\s+floral|flores?\b|ramo|bouquet|rosas?\b|girasoles?\b|tulipanes?\b|orqu[ií]dea|box\s+floral|florero|arreglo\s+listo|entrega\s+inmediata|canasta\s+frutal|chocolates|peluche)/i;
 
 /**
+ * Quita frases que parecen de Eventos pero no lo son, antes de clasificar:
+ * - "aniversario de matrimonio / de bodas", "bodas de oro/plata…" (es un regalo, no una decoración);
+ * - el cliente aclara que NO es un evento ("no, no un evento", "no es para un evento").
+ */
+export function quitarFalsosPositivosEventos(texto: string | null | undefined): string {
+  return String(texto || "")
+    .replace(
+      /\baniversarios?\s+(?:de\s+)?(?:matrimonio|bodas?|casad[oa]s|novios)\b/gi,
+      "aniversario"
+    )
+    .replace(
+      /\bbodas?\s+de\s+(?:oro|plata|diamante|perla|rub[ií]|cristal|papel|madera|bronce|lino|algod[oó]n|seda|porcelana|esmeralda|zafiro)\b/gi,
+      "aniversario"
+    )
+    .replace(
+      /\bno\s+(?:es\s+)?(?:para\s+)?(?:un|una|el|la)?\s*(?:eventos?|decoraci[oó]n(?:\s+de\s+eventos?)?|boda|matrimonio)\b/gi,
+      " "
+    );
+}
+
+/**
  * Detecta intención explícita del cliente en un mensaje (sin asignar un default
  * cuando el mensaje es solo un saludo o texto ambiguo).
  */
@@ -2602,7 +2627,7 @@ export function detectarIntencionExplicitaChat(
   const raw = String(texto || "").trim();
   if (!raw || esSaludoSimpleSinIntencion(raw)) return null;
   if (PATRON_VENTA_CONDOLENCIAS.test(raw)) return "CONDOLENCIAS";
-  if (PATRON_VENTA_EVENTOS.test(raw)) return "EVENTOS";
+  if (PATRON_VENTA_EVENTOS.test(quitarFalsosPositivosEventos(raw))) return "EVENTOS";
   if (PATRON_VENTA_FLORISTERIA_EXPLICITA.test(raw)) return "FLORISTERIA_OCASIONES";
   return null;
 }
@@ -2834,7 +2859,7 @@ export function clasificarTipoVentaOmnicanal(params: {
   ].join(" ");
 
   if (PATRON_VENTA_CONDOLENCIAS.test(bolsa)) return "CONDOLENCIAS";
-  if (PATRON_VENTA_EVENTOS.test(bolsa)) return "EVENTOS";
+  if (PATRON_VENTA_EVENTOS.test(quitarFalsosPositivosEventos(bolsa))) return "EVENTOS";
   return "FLORISTERIA_OCASIONES";
 }
 

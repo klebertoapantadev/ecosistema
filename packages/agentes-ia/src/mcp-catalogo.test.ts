@@ -173,9 +173,17 @@ describe("consultar_catalogo por MCP", () => {
 
   it("no incluye URL individual por producto y entrega url_tienda_filtro_sugerido con ?buscar=", async () => {
     const resultado = await consultar({ termino: "notaria poder" });
-    expect(resultado.url_tienda_filtro_sugerido).toContain("/?buscar=notaria+poder");
+    expect(resultado.url_tienda_filtro_sugerido).toContain("/?buscar=notaria");
+    expect(resultado.url_tienda_filtro_sugerido).not.toContain("+");
     expect(resultado.productos[0].url_tienda_producto).toBeUndefined();
     expect(resultado.productos[0].variantes[0].url_tienda_variante).toBeUndefined();
+  });
+
+  it("enlace de tienda con un solo filtro: prioriza la ocasión y descarta palabras genéricas", async () => {
+    const resultado = await consultar({ termino: "rosas aniversario box florales" });
+    expect(resultado.url_tienda_filtro_sugerido).toMatch(/\/\?buscar=aniversario$/);
+    const soloGenericas = await consultar({ termino: "arreglos florales" });
+    expect(soloGenericas.url_tienda_filtro_sugerido).toMatch(/#catalogo$/);
   });
 });
 

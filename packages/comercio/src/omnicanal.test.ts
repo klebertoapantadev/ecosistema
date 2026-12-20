@@ -2029,7 +2029,7 @@ describe("priorización de Entrega Inmediata en taller para ARIA", () => {
         tipoVenta: "FLORISTERIA_OCASIONES",
         wref: "WA-1E9CF9",
       })
-    ).toBe("https://www.tinkay.net/?buscar=girasoles+aniversario&wref=WA-1E9CF9");
+    ).toBe("https://www.tinkay.net/?buscar=aniversario&wref=WA-1E9CF9");
 
     expect(
       construirUrlCatalogoFiltradaPorConsulta({
@@ -2038,7 +2038,7 @@ describe("priorización de Entrega Inmediata en taller para ARIA", () => {
         tipoVenta: "FLORISTERIA_OCASIONES",
         wref: "WA-1E9CF9",
       })
-    ).toBe("https://www.tinkay.net/?buscar=box+rosas+rojas&wref=WA-1E9CF9");
+    ).toBe("https://www.tinkay.net/?buscar=box&wref=WA-1E9CF9");
 
     expect(
       construirUrlCatalogoFiltradaPorConsulta({

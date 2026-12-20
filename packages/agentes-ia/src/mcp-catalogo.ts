@@ -90,6 +90,18 @@ function construirUrlProductoMcp(
 }
 
 // Palabras que no aportan a la búsqueda: "permiso de salida para mi hijo" busca "permiso salida hijo".
+/** Palabras que casi todo el catálogo contiene: no sirven como filtro del enlace a la tienda. */
+const PALABRAS_GENERICAS_FILTRO_URL = new Set([
+  "flores", "flor", "floral", "florales", "arreglo", "arreglos", "detalle", "detalles", "regalo",
+  "opciones", "catalogo", "productos", "producto", "bonito", "bonitos", "lindo", "lindos",
+]);
+
+/** Ocasiones: son el mejor filtro del enlace a la tienda cuando el cliente las menciona. */
+const PALABRAS_OCASION_FILTRO_URL = new Set([
+  "aniversario", "cumpleanos", "amor", "graduacion", "nacimiento", "agradecimiento", "condolencias",
+  "madre", "mujer", "boda", "eventos", "recuperate", "pedida", "navidad",
+]);
+
 const PALABRAS_VACIAS = new Set([
   "de", "del", "la", "el", "los", "las", "un", "una", "para", "por", "mi", "con", "y", "a", "en",
 ]);
@@ -341,7 +353,7 @@ export function crearServidorMcpCatalogo(opciones: OpcionesServidorMcpCatalogo) 
     consultar_catalogo: {
       descripcion:
         "Busca productos, ramos, sets de eventos, servicios y tarifas del catálogo oficial con precios, fotos y variantes. " +
-        "REGLA ESTRICTA DE ENLACES: NO incluyas URL individual por cada producto. Luego de compartir opciones (máximo 3) y SOLO UNA VEZ en toda la conversación, comparte `url_tienda_filtro_sugerido` (link de tienda con filtros de búsqueda útiles como ?buscar=girasoles+aniversario, ?buscar=rosas+rojas o ?buscar=condolencias). " +
+        "REGLA ESTRICTA DE ENLACES: NO incluyas URL individual por cada producto. Si tus instrucciones del sistema ya traen un enlace de catálogo ([REGLA DE ENLACES] o «comparte EXACTAMENTE este enlace»), usa SIEMPRE ese enlace sin cambiarlo (lleva el código para volver al chat). Solo si no lo traen, comparte `url_tienda_filtro_sugerido` una vez, después de mostrar opciones (máximo 3). " +
         "pvp_total_usd es el precio final con IVA; frecuencia indica si se cobra de forma recurrente (p. ej. MENSUAL) o es un pago único (null).",
       esquema: {
         type: "object",
@@ -439,14 +451,22 @@ export function crearServidorMcpCatalogo(opciones: OpcionesServidorMcpCatalogo) 
           });
         }
 
+        // La búsqueda de la tienda suma resultados por palabra (OR): con varias palabras muestra casi
+        // todo el catálogo. Se usa UNA sola palabra, la más específica (ocasión/uso primero) y sin genéricas.
         const palabrasFiltroUrl = Array.from(
           new Set([
-            ...palabrasSignificativas(typeof args.termino === "string" ? args.termino : ""),
-            ...palabrasSignificativas(typeof args.uso === "string" ? args.uso : ""),
             ...palabrasSignificativas(typeof args.ocasion === "string" ? args.ocasion : ""),
+            ...palabrasSignificativas(typeof args.uso === "string" ? args.uso : ""),
+            ...palabrasSignificativas(typeof args.termino === "string" ? args.termino : ""),
             ...palabrasSignificativas(typeof args.categoria === "string" ? args.categoria : ""),
           ])
-        ).slice(0, 4);
+        )
+          .filter((p) => !PALABRAS_GENERICAS_FILTRO_URL.has(p))
+          .sort(
+            (a, b) =>
+              Number(PALABRAS_OCASION_FILTRO_URL.has(b)) - Number(PALABRAS_OCASION_FILTRO_URL.has(a))
+          )
+          .slice(0, 1);
         const urlTiendaFiltroSugerido =
           palabrasFiltroUrl.length > 0
             ? `${baseTienda}/?buscar=${palabrasFiltroUrl.map((p) => encodeURIComponent(p)).join("+")}`
@@ -457,7 +477,7 @@ export function crearServidorMcpCatalogo(opciones: OpcionesServidorMcpCatalogo) 
           negocio: ctx.negocioId,
           url_tienda_filtro_sugerido: urlTiendaFiltroSugerido,
           instruccion_enlaces:
-            "NO incluyas URL individual por producto. Comparte url_tienda_filtro_sugerido SOLO UNA VEZ en toda la conversación después de mostrar opciones (máx. 3).",
+            "NO incluyas URL individual por producto. Si tus instrucciones del sistema traen un enlace de catálogo, usa ESE enlace exacto y no este. Si no, comparte url_tienda_filtro_sugerido SOLO UNA VEZ en toda la conversación después de mostrar opciones (máx. 3).",
           productos: filtrados.map((p) => {
             const catNombre =
               p.categoria?.ctg_nombre || p.categoria?.nombre || p.categoria_nombre || null;
