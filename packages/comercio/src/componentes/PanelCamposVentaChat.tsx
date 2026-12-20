@@ -48,6 +48,7 @@ import {
   calcularProgresoDatosVenta,
   calcularTotalDatosVenta,
   construirAvisoClienteCambioDatos,
+  construirPreguntaDatoFaltanteChat,
   detectarPagoYaSolicitadoEnChat,
   evaluarAlertaDistanciaEntregaKm,
   UMBRAL_ALERTA_DISTANCIA_HUMANA_KM,
@@ -132,7 +133,21 @@ export function PanelCamposVentaChat({
   const [guardadoReciente, setGuardadoReciente] = useState<boolean>(false);
   const [errorLocal, setErrorLocal] = useState<string | null>(null);
   // Aviso sugerido al cliente cuando una persona cambia precio, envío, extras, fecha u horario.
-  const [avisoCliente, setAvisoCliente] = useState<{ texto: string; enviando: boolean } | null>(null);
+  const [avisoCliente, setAvisoCliente] = useState<{
+    texto: string;
+    enviando: boolean;
+    /** "PREGUNTA": el vendedor pide un dato al cliente (ej. el arreglo); por defecto es un aviso de cambio. */
+    tipo?: "AVISO" | "PREGUNTA";
+  } | null>(null);
+
+  const abrirPreguntaDatoCliente = (dato: string) => {
+    const pregunta = construirPreguntaDatoFaltanteChat(
+      dato,
+      form.clasificacionPedido === "CONDOLENCIAS" ? "CONDOLENCIAS" : "FLORISTERIA_OCASIONES"
+    );
+    if (!pregunta) return;
+    setAvisoCliente({ texto: pregunta.mensaje, enviando: false, tipo: "PREGUNTA" });
+  };
   const [catalogoUbicaciones, setCatalogoUbicaciones] = useState<UbicacionFrecuenteLogistica[]>(
     () =>
       negocio === "tinkay" || negocio === "margaritas"
@@ -1028,6 +1043,29 @@ export function PanelCamposVentaChat({
             <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
               <PuntoEstadoDato completo={tieneProducto} />
               <span>Producto / Arreglo</span>
+              {!tieneProducto && !conversacion.id.startsWith("rt-") && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    abrirPreguntaDatoCliente("Producto");
+                  }}
+                  title="Preguntarle al cliente qué arreglo desea"
+                  style={{
+                    marginLeft: "4px",
+                    padding: "1px 8px",
+                    borderRadius: "999px",
+                    border: "1px solid #93C5FD",
+                    background: "#EFF6FF",
+                    color: "#1D4ED8",
+                    fontSize: "0.68rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  ❓ Preguntar
+                </button>
+              )}
             </span>
             <input
               type="text"
@@ -1892,11 +1930,20 @@ export function PanelCamposVentaChat({
                     id="titulo-aviso-cliente"
                     style={{ display: "block", fontSize: "1.08rem", color: "#1E3A8A", lineHeight: 1.3 }}
                   >
-                    ¿Le avisamos al cliente?
+                    {avisoCliente.tipo === "PREGUNTA" ? "¿Le preguntamos al cliente?" : "¿Le avisamos al cliente?"}
                   </strong>
                   <span style={{ fontSize: "0.84rem", color: "#475569" }}>
-                    Cambiaste datos del pedido de <strong>{conversacion.remitenteNombre || "este cliente"}</strong> que
-                    el cliente debe conocer. Revisa el mensaje antes de enviarlo.
+                    {avisoCliente.tipo === "PREGUNTA" ? (
+                      <>
+                        Este mensaje le pide a <strong>{conversacion.remitenteNombre || "el cliente"}</strong> el dato
+                        que falta. Puedes editarlo antes de enviarlo; Carolina sigue activa si lo estaba.
+                      </>
+                    ) : (
+                      <>
+                        Cambiaste datos del pedido de <strong>{conversacion.remitenteNombre || "este cliente"}</strong> que
+                        el cliente debe conocer. Revisa el mensaje antes de enviarlo.
+                      </>
+                    )}
                   </span>
                 </div>
               </div>

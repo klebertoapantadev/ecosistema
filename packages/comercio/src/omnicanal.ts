@@ -953,12 +953,74 @@ export const FRASES_RETOMAR_CONVERSACION_CONDOLENCIAS_IA: FraseRetomarConversaci
   },
 ];
 
-export function obtenerFrasesRetomarConversacionIa(
+/**
+ * Pregunta lista para pedirle al cliente un dato que falta para cerrar el pedido
+ * ("Producto", "Fecha", "Horario" o "Ubicación", como los nombra el progreso de cierre).
+ */
+export function construirPreguntaDatoFaltanteChat(
+  dato: string | null | undefined,
   tipoVenta?: TipoVentaOmnicanal | null
+): FraseRetomarConversacionIa | null {
+  const clave = String(dato ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+  const condolencias = tipoVenta === "CONDOLENCIAS";
+  if (clave.startsWith("producto") || clave.startsWith("arreglo")) {
+    return {
+      id: "pedir_producto",
+      etiqueta: "Pedir arreglo",
+      mensaje: condolencias
+        ? "Para avanzar con su pedido, ¿cuál de los arreglos desea? Puede elegirlo en las fotos que le compartí o escribirme su nombre."
+        : "Para avanzar con su pedido, ¿cuál de los arreglos le gustó? 🌸 Puede elegirlo en las fotos que le compartí o escribirme su nombre.",
+    };
+  }
+  if (clave.startsWith("fecha")) {
+    return {
+      id: "pedir_fecha",
+      etiqueta: "Pedir fecha",
+      mensaje: "¿Para qué fecha necesita la entrega?",
+    };
+  }
+  if (clave.startsWith("horario") || clave.startsWith("hora")) {
+    return {
+      id: "pedir_horario",
+      etiqueta: "Pedir horario",
+      mensaje:
+        "¿En qué rango de horario prefiere la entrega? Tenemos de 9:00am a 1:00pm, de 1:00pm a 5:00pm o de 5:00pm a 8:00pm.",
+    };
+  }
+  if (clave.startsWith("ubicacion") || clave.startsWith("direccion")) {
+    return {
+      id: "pedir_ubicacion",
+      etiqueta: "Pedir ubicación",
+      mensaje: condolencias
+        ? "¿Me podría indicar en dónde se realizarán los servicios funerarios?"
+        : "¿Me comparte la dirección o la ubicación de entrega, por favor?",
+    };
+  }
+  return null;
+}
+
+export function obtenerFrasesRetomarConversacionIa(
+  tipoVenta?: TipoVentaOmnicanal | null,
+  faltantesCierre?: string[] | null
 ): FraseRetomarConversacionIa[] {
-  return tipoVenta === "CONDOLENCIAS"
-    ? FRASES_RETOMAR_CONVERSACION_CONDOLENCIAS_IA
-    : FRASES_RETOMAR_CONVERSACION_IA;
+  const base =
+    tipoVenta === "CONDOLENCIAS"
+      ? FRASES_RETOMAR_CONVERSACION_CONDOLENCIAS_IA
+      : FRASES_RETOMAR_CONVERSACION_IA;
+  const preguntas = (faltantesCierre ?? [])
+    .map((f) => construirPreguntaDatoFaltanteChat(f, tipoVenta))
+    .filter((f): f is FraseRetomarConversacionIa => Boolean(f));
+  if (preguntas.length === 0) return base;
+  const vistos = new Set<string>();
+  return [...preguntas, ...base].filter((f) => {
+    if (vistos.has(f.mensaje)) return false;
+    vistos.add(f.mensaje);
+    return true;
+  });
 }
 
 /**

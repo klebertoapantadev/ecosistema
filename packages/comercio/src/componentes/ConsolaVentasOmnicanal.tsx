@@ -12,6 +12,7 @@ import {
   extraerBotonUrlMensaje,
   filtrarRespuestasRapidasOmnicanal,
   obtenerFrasesRetomarConversacionIa,
+  construirPreguntaDatoFaltanteChat,
   type ModoAccionReanudacionIa,
   type TipoVentaOmnicanal,
 } from "../omnicanal";
@@ -3872,22 +3873,31 @@ export function ConsolaVentasOmnicanal({
         );
         return;
       }
-      setModalReanudarIa((prev) =>
-        prev && prev.conversacionId === convId
+      setModalReanudarIa((prev) => {
+        if (!prev || prev.conversacionId !== convId) return prev;
+        const hayPendientes =
+          resPrep.resumen.hayMensajePendienteCliente ||
+          (resPrep.resumen.mensajesClienteSinRespuestaIa?.length ?? 0) > 0;
+        // Sin nada pendiente del cliente: proponer pedir el primer dato que falta (ej. el arreglo).
+        const preguntaFaltante = hayPendientes
+          ? null
+          : construirPreguntaDatoFaltanteChat(resPrep.resumen.faltantesCierre[0], prev.tipoVenta);
+        return prev
           ? {
               ...prev,
               cargando: false,
               resumen: resPrep.resumen,
-              modoAccion:
-                resPrep.resumen.hayMensajePendienteCliente ||
-                (resPrep.resumen.mensajesClienteSinRespuestaIa?.length ?? 0) > 0
-                  ? "RESPONDER_IA"
+              modoAccion: hayPendientes
+                ? "RESPONDER_IA"
+                : preguntaFaltante
+                  ? "MENSAJE_RETOMAR"
                   : "SILENCIOSO",
+              mensajeRetomar: preguntaFaltante?.mensaje ?? prev.mensajeRetomar,
               // Por defecto: que Carolina atienda lo que el cliente escribió y nadie respondió.
               forzarPendientes: (resPrep.resumen.mensajesClienteSinRespuestaIa?.length ?? 0) > 0,
             }
-          : prev
-      );
+          : prev;
+      });
       return;
     }
 
@@ -15429,7 +15439,9 @@ export function ConsolaVentasOmnicanal({
                             Enviar frase para reiniciar conversación
                           </div>
                           <div style={{ fontSize: "0.72rem", color: "#57524C" }}>
-                            Envía una pregunta cordial de seguimiento y deja a ARIA activa.
+                            {(modalReanudarIa.resumen?.faltantesCierre?.length ?? 0) > 0
+                              ? `Pide el dato que falta (${modalReanudarIa.resumen!.faltantesCierre.join(", ")}) y deja a ARIA activa.`
+                              : "Envía una pregunta cordial de seguimiento y deja a ARIA activa."}
                           </div>
                         </div>
                       </label>
@@ -15447,7 +15459,10 @@ export function ConsolaVentasOmnicanal({
                         }}
                       >
                         <div style={{ display: "flex", flexWrap: "wrap", gap: "5px" }}>
-                          {obtenerFrasesRetomarConversacionIa(modalReanudarIa.tipoVenta).map((f) => {
+                          {obtenerFrasesRetomarConversacionIa(
+                            modalReanudarIa.tipoVenta,
+                            modalReanudarIa.resumen?.faltantesCierre
+                          ).map((f) => {
                             const activa = modalReanudarIa.mensajeRetomar.trim() === f.mensaje;
                             return (
                               <button

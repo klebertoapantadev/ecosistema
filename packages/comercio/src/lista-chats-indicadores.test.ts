@@ -17,3 +17,20 @@ describe("Lista de chats: línea abreviada y estado de la IA", () => {
     expect(resolverEstadoIaListaChat({ estadoAtencion: "CERRADO" })).toBe("CERRADA");
   });
 });
+
+describe("Reanudar IA sin pendientes: pedir el dato que falta (chat a88e4569)", () => {
+  it("propone pedir el arreglo cuando falta el producto", async () => {
+    const { construirPreguntaDatoFaltanteChat, obtenerFrasesRetomarConversacionIa } = await import("./omnicanal");
+    expect(construirPreguntaDatoFaltanteChat("Producto", "CONDOLENCIAS")?.mensaje).toBe(
+      "Para avanzar con su pedido, ¿cuál de los arreglos desea? Puede elegirlo en las fotos que le compartí o escribirme su nombre."
+    );
+    expect(construirPreguntaDatoFaltanteChat("Ubicación", "CONDOLENCIAS")?.mensaje).toContain("servicios funerarios");
+    expect(construirPreguntaDatoFaltanteChat("Horario", "FLORISTERIA_OCASIONES")?.mensaje).toContain("9:00am a 1:00pm");
+    expect(construirPreguntaDatoFaltanteChat("Fecha", null)?.mensaje).toBe("¿Para qué fecha necesita la entrega?");
+    expect(construirPreguntaDatoFaltanteChat("Otro", null)).toBeNull();
+    const frases = obtenerFrasesRetomarConversacionIa("CONDOLENCIAS", ["Producto", "Ubicación"]);
+    expect(frases[0]!.id).toBe("pedir_producto");
+    // la pregunta del lugar no se repite con la frase "Lugar velación"
+    expect(frases.filter((f) => f.mensaje.includes("servicios funerarios"))).toHaveLength(1);
+  });
+});
