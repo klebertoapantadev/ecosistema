@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  construirBloqueProformasEventosParaAria,
+  construirBloqueReglasTipoVentaParaAria,
   calcularFechaElaboracionPedido,
   construirBloquePedidosClienteParaAria,
   detectarIntencionNuevoPedidoCliente,
@@ -422,5 +424,37 @@ describe("Pedidos del cliente en el chat", () => {
     expect(bloque).toContain("https://www.tinkay.net/seguimiento/0123456789abcdef0123456789abcdef");
     expect(bloque).toContain("(pedido en curso en este chat)");
     expect(construirBloquePedidosClienteParaAria([], { dominioWeb: "x" })).toBe("");
+  });
+});
+
+describe("Eventos: chat informativo que lleva a armar la proforma en la web", () => {
+  it("las reglas de eventos invitan a la web con wref y prohíben cobrar en el chat", () => {
+    const reglas = construirBloqueReglasTipoVentaParaAria({
+      tipoVenta: "EVENTOS",
+      estadoCobro: "COTIZANDO",
+      dominioWeb: "https://www.tinkay.net",
+      wref: "WA-ABC123",
+    });
+    expect(reglas).toContain("https://www.tinkay.net/categoria/eventos?wref=WA-ABC123");
+    expect(reglas).toContain("Agregar a Proforma");
+    expect(reglas).toContain("PROHIBIDO cotizar precios cerrados de eventos, pedir pago");
+  });
+
+  it("el flujo guiado no pide fecha, horario, ubicación ni pago en eventos antes del pago", () => {
+    const paso = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: { producto: "Arco floral", clasificacionPedido: "EVENTOS", fechaEntrega: "2027-02-14" },
+      ahora: REF_2026_12_19_1509,
+      tipoVenta: "EVENTOS",
+    });
+    expect(paso).toBeNull();
+  });
+
+  it("resume las proformas que el cliente armó en la web", () => {
+    const bloque = construirBloqueProformasEventosParaAria(
+      [{ codigo: "PRF-0042", estado: "ENVIADA", totalUsd: 380, tokenAprobacion: "abc-123" }],
+      "https://www.tinkay.net"
+    );
+    expect(bloque).toContain("PRF-0042 · Enviada, pendiente de confirmar · $380.00 · Ver: https://www.tinkay.net/proforma/abc-123");
+    expect(construirBloqueProformasEventosParaAria([], "x")).toBe("");
   });
 });

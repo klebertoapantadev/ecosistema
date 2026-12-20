@@ -31,6 +31,8 @@ import {
   pareceDireccionOUbicacionCliente,
   adaptarTextoWhatsappSegunTipoVenta,
   construirBloquePedidosClienteParaAria,
+  construirBloqueProformasEventosParaAria,
+  type ProformaEventoClienteChat,
   detectarIntencionNuevoPedidoCliente,
   type PedidoClienteChat,
   resolverPuntuacionConCita,
@@ -6266,6 +6268,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       esClienteCredito: esCreditoWaPrompt,
       urlTarjetaVirtual: datosVentaActualesWa.urlTarjetaVirtual,
       dominioWeb: dominioWebPublico,
+      wref: wrefActual,
     })}`;
 
     const bloqueFiltroRelevanciaWa = construirBloqueFiltroRelevanciaFloralParaAria(negocio);
@@ -6280,13 +6283,17 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         }
       );
       if (resPedidosCli?.ok && Array.isArray(resPedidosCli.pedidos)) {
-        bloquePedidosClienteWa = construirBloquePedidosClienteParaAria(
-          resPedidosCli.pedidos as PedidoClienteChat[],
-          {
+        bloquePedidosClienteWa =
+          construirBloquePedidosClienteParaAria(resPedidosCli.pedidos as PedidoClienteChat[], {
             dominioWeb: dominioWebPublico,
             codigoPedidoActual: datosVentaActualesWa.codigoPedido || null,
-          }
-        );
+          }) +
+          construirBloqueProformasEventosParaAria(
+            Array.isArray(resPedidosCli.proformasEventos)
+              ? (resPedidosCli.proformasEventos as ProformaEventoClienteChat[])
+              : [],
+            dominioWebPublico
+          );
       }
     } catch {
       // Sin bloque de pedidos si la migración aún no está aplicada.
@@ -11343,6 +11350,7 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
           esClienteCredito: entrada.datosVenta?.estadoCobro === "CREDITO_PENDIENTE",
           urlTarjetaVirtual: entrada.datosVenta?.urlTarjetaVirtual,
           dominioWeb: dominioRean,
+          wref: generarCodigoRefWhatsapp(entrada.conversacionId),
         });
         const reglasWa = construirReglasHorariosYBotonesParaAria(ahoraRean, "whatsapp", {
           yaPagado:
@@ -11394,13 +11402,17 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
             { p_negocio: neg, p_conversacion_id: entrada.conversacionId, p_token: null }
           );
           if (resPedidosRean?.ok && Array.isArray(resPedidosRean.pedidos)) {
-            bloquePedidosRean = construirBloquePedidosClienteParaAria(
-              resPedidosRean.pedidos as PedidoClienteChat[],
-              {
+            bloquePedidosRean =
+              construirBloquePedidosClienteParaAria(resPedidosRean.pedidos as PedidoClienteChat[], {
                 dominioWeb: dominioRean,
                 codigoPedidoActual: entrada.datosVenta?.codigoPedido || null,
-              }
-            );
+              }) +
+              construirBloqueProformasEventosParaAria(
+                Array.isArray(resPedidosRean.proformasEventos)
+                  ? (resPedidosRean.proformasEventos as ProformaEventoClienteChat[])
+                  : [],
+                dominioRean
+              );
           }
         } catch {
           // Sin bloque de pedidos si la migración aún no está aplicada.

@@ -2434,7 +2434,7 @@ describe("priorización de Entrega Inmediata en taller para ARIA", () => {
     expect(evResp.texto).toContain("especialistas en decoración floral para eventos");
     expect(evResp.texto).toContain("¿Qué tipo de evento desea decorar?");
     expect(evResp.texto).toContain("https://www.tinkay.net/categoria/eventos?wref=WA-1373JK");
-    expect(evResp.texto.toLowerCase()).toContain("atentos a cualquier consulta");
+    expect(evResp.texto.toLowerCase()).toContain("armar su propia proforma");
 
     // 5. Evita repetir la introducción de Eventos una vez ya enviada
     expect(yaMostroIntroduccionEventosEnChat([])).toBe(false);

@@ -2847,6 +2847,8 @@ export function construirBloqueReglasTipoVentaParaAria(params: {
   esClienteCredito?: boolean;
   urlTarjetaVirtual?: string | null;
   dominioWeb?: string;
+  /** Código de referencia del chat (WA-XXXXXX) para enlaces a la web. */
+  wref?: string | null;
 }): string {
   const dominio = (params.dominioWeb || "https://www.tinkay.net").replace(/\/+$/, "");
   const urlEditableReal = params.urlTarjetaVirtual?.trim() || "";
@@ -2874,13 +2876,20 @@ export function construirBloqueReglasTipoVentaParaAria(params: {
   }
 
   if (params.tipoVenta === "EVENTOS") {
+    const urlEventos = `${dominio}/categoria/eventos${
+      params.wref ? `?wref=${encodeURIComponent(params.wref)}` : ""
+    }`;
     return (
       `[TIPO DE VENTA CLASIFICADO: EVENTOS Y DECORACIÓN${sufijoEstado}: ` +
-      `1) Somos especialistas en decoración floral para eventos (bodas, ceremonias, bautizos, fiestas, quinceañeras y eventos corporativos). ` +
-      `2) PROHIBIDO ofrecer bouquets, box ni arreglos de Entrega Inmediata para solicitudes de decoración de eventos. ` +
-      `3) Si el cliente aún no ha indicado qué tipo de evento desea decorar, consúltale primero qué tipo de evento desea decorar e invítalo a revisar nuestro catálogo de eventos (${dominio}/categoria/eventos) si aún no se compartió. ` +
-      `4) Cuando ya indique el tipo de evento, consulta fecha aproximada, lugar/sector y qué elementos le interesan (arco floral, centros de mesa, iglesia, mobiliario, etc.) para asesorarle y cotizar. ` +
-      `5) Los datos requeridos para la entrega/montaje son ÚNICAMENTE: lugar del evento, fecha, hora y (una vez ${esCredito ? "definidos los datos base" : "confirmado el pago"}) nombre/número de contacto de la persona encargada para coordinar la decoración. ` +
+      `OBJETIVO: el chat es informativo; la meta es que el cliente arme su propia proforma en la web eligiendo las decoraciones que le interesan. ` +
+      `1) Somos especialistas en decoración floral para eventos (bodas, ceremonias, bautizos, quinceañeras, fiestas y eventos corporativos). PROHIBIDO ofrecer bouquets, box o arreglos de Entrega Inmediata para decorar eventos. ` +
+      `2) Pregunta, de a una cosa por mensaje, el tipo de evento y la fecha aproximada. Conversa con naturalidad sobre estilo, colores y flores, y sugiere 2 o 3 ideas breves acordes a lo que cuente (ej. tonos pastel con rosas y follaje para un bautizo). ` +
+      `3) Invita a armar la proforma en la web con este enlace exacto: ${urlEventos} . Explícalo en una línea: "Ahí puede ver las decoraciones con precios, tocar «Agregar a Proforma» en las que le gusten y enviarla; nosotros la revisamos con usted." Comparte el enlace una sola vez, salvo que el cliente lo pida de nuevo. ` +
+      `4) PROHIBIDO cotizar precios cerrados de eventos, pedir pago, pedir hora exacta, dirección o datos de contacto en el chat antes de que el cliente arme su proforma. ` +
+      `5) Si el cliente ya armó una proforma (ver [PROFORMAS DE EVENTOS DEL CLIENTE]), menciónala por su código y ofrécele ayuda para afinarla (colores, flores, elementos); si quiere confirmarla, coordinar una visita técnica o un diseño a medida, responde [ESCALAR_HUMANO]. ` +
+      (habilitadoCoordinarEntrega
+        ? `6) PAGO CONFIRMADO: solicita únicamente el nombre y número de contacto de la persona encargada en el lugar del evento. `
+        : "") +
       `NO solicites tarjeta de dedicatoria, firma de tarjeta ni datos de sala o persona fallecida.]`
     );
   }
@@ -3007,6 +3016,9 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
   const productoLimpio =
     productoNorm && !esTextoOperativoNoProducto(productoNorm) ? productoNorm : "";
   if (!productoLimpio && !fecha && !horario && !ubicacion) return null;
+  // Eventos: el chat es informativo y la proforma se arma en la web; sin pasos de fecha,
+  // horario, ubicación ni cobro en el chat antes del pago.
+  if (tipoVenta === "EVENTOS") return null;
 
   const dispHoy = evaluarDisponibilidadEntregaHoyEcuador(ahora, tipoVenta);
   const esCondolencias = tipoVenta === "CONDOLENCIAS";
@@ -3079,12 +3091,8 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
       fechaCapUb && horarioLegibleUb
         ? `¡Listo! ✅ ${fechaCapUb}, ${horarioLegibleUb}. `
         : "";
-    const msgUbicacion =
-      tipoVenta === "CONDOLENCIAS"
-        ? `${resumenFechaHora}¿A qué dirección lo enviamos? Puede escribirla o compartir su ubicación 📍`
-        : tipoVenta === "EVENTOS"
-          ? `${resumenFechaHora}Por favor compártanos el lugar donde se realizará el evento (enlace de Google Maps o sector) para confirmar la logística y agendar. 📍`
-          : `${resumenFechaHora}¿A qué dirección lo enviamos? Puede escribirla o compartir su ubicación 📍`;
+    // (Eventos no llega aquí: su flujo guiado termina antes, la proforma se arma en la web.)
+    const msgUbicacion = `${resumenFechaHora}¿A qué dirección lo enviamos? Puede escribirla o compartir su ubicación 📍`;
     return {
       paso: "PEDIR_UBICACION",
       mensaje: `${prefijo}${msgUbicacion}`,
@@ -3374,7 +3382,7 @@ export function construirRespuestaIntroduccionEventosChat(params: {
   const plantillaDefecto =
     RESPUESTAS_RAPIDAS_POR_DEFECTO.find((r) => r.atajo.toLowerCase() === "/eventos")
       ?.contenido ||
-    `Somos especialistas en decoración floral para eventos ✨🌿 (bodas, ceremonias, bautizos, fiestas, quinceañeras y eventos corporativos).\n\n¿Qué tipo de evento desea decorar?\n\nLe invitamos a recorrer nuestro catálogo web para revisar algunos ejemplos de nuestros trabajos 🔗👉🏼 ${urlEventos}\n\nQuedamos atentos a cualquier consulta.`;
+    `Somos especialistas en decoración floral para eventos ✨🌿 (bodas, ceremonias, bautizos, fiestas, quinceañeras y eventos corporativos).\n\n¿Qué tipo de evento desea decorar?\n\nEn nuestra web puede ver las decoraciones con precios y armar su propia proforma: toque «Agregar a Proforma» en las que le gusten y envíenosla 🔗👉🏼 ${urlEventos}\n\nCon gusto le ayudamos a elegir colores y flores.`;
 
   const textoCustom = String(params.respuestaGuardada?.contenido || "").trim();
   let cuerpo = textoCustom || plantillaDefecto;
@@ -4337,7 +4345,7 @@ export const RESPUESTAS_RAPIDAS_POR_DEFECTO: RespuestaRapidaOmnicanal[] = [
     titulo: "Introducción — Decoración Floral de Eventos",
     categoria: "Eventos",
     contenido:
-      "Somos especialistas en decoración floral para eventos ✨🌿 (bodas, ceremonias, bautizos, fiestas, quinceañeras y eventos corporativos).\n\n¿Qué tipo de evento desea decorar?\n\nLe invitamos a recorrer nuestro catálogo web para revisar algunos ejemplos de nuestros trabajos 🔗👉🏼 https://www.tinkay.net/categoria/eventos\n\nQuedamos atentos a cualquier consulta.",
+      "Somos especialistas en decoración floral para eventos ✨🌿 (bodas, ceremonias, bautizos, fiestas, quinceañeras y eventos corporativos).\n\n¿Qué tipo de evento desea decorar?\n\nEn nuestra web puede ver las decoraciones con precios y armar su propia proforma: toque «Agregar a Proforma» en las que le gusten y envíenosla 🔗👉🏼 {{url_catalogo_eventos}}\n\nCon gusto le ayudamos a elegir colores y flores.",
     imagenUrl: "https://www.tinkay.net/img/eventos/decoracion-eventos-tinkay.jpg",
     usoConteo: 0,
   },
@@ -6776,4 +6784,44 @@ export function construirBloquePedidosClienteParaAria(
     `Si el cliente quiere otro arreglo, trátalo como un pedido NUEVO e independiente: no cambies ni mezcles los datos de los pedidos anteriores. ` +
     `Si pide cambiar algo de un pedido ya pagado (fecha, dirección o arreglo), no lo confirmes: responde [ESCALAR_HUMANO].]`
   );
+}
+
+export interface ProformaEventoClienteChat {
+  codigo: string;
+  estado?: string | null;
+  totalUsd?: number | null;
+  creadoEn?: string | null;
+  tokenAprobacion?: string | null;
+}
+
+/** Estado de una proforma de evento en palabras para el cliente. */
+export function estadoProformaEventoTexto(estado: string | null | undefined): string {
+  const e = String(estado ?? "").toUpperCase();
+  if (["ENVIADA", "PENDIENTE_PAGO", "BORRADOR"].includes(e)) return "Enviada, pendiente de confirmar";
+  if (["RESERVADA_70", "APROBADA", "ORDEN_CONFIRMADA", "FACTURADA", "PAGADO"].includes(e)) return "Confirmada";
+  if (["EN_PREPARACION", "DESPACHADO"].includes(e)) return "En preparación";
+  if (e === "ENTREGADO") return "Realizada";
+  if (["CANCELADO", "RECHAZADA", "VENCIDA"].includes(e)) return "Sin efecto";
+  return "Enviada";
+}
+
+/** Bloque para ARIA con las proformas de eventos que el cliente armó en la web. */
+export function construirBloqueProformasEventosParaAria(
+  proformas: ProformaEventoClienteChat[] | null | undefined,
+  dominioWeb: string
+): string {
+  const lista = (proformas ?? []).filter((p) => p && p.codigo);
+  if (lista.length === 0) return "";
+  const dominio = String(dominioWeb || "https://www.tinkay.net").replace(/\/+$/, "");
+  const lineas = lista.map((p) => {
+    const total =
+      typeof p.totalUsd === "number" && p.totalUsd > 0 ? `$${p.totalUsd.toFixed(2)}` : "";
+    const url = p.tokenAprobacion
+      ? `${dominio}/proforma/${encodeURIComponent(p.tokenAprobacion)}`
+      : "";
+    return `- ${[p.codigo, estadoProformaEventoTexto(p.estado), total, url ? `Ver: ${url}` : ""]
+      .filter(Boolean)
+      .join(" · ")}`;
+  });
+  return `\n[PROFORMAS DE EVENTOS DEL CLIENTE (armadas en la web):\n${lineas.join("\n")}]`;
 }
