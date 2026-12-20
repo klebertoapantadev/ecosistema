@@ -11471,6 +11471,8 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
   | {
       ok: true;
       respondioPendiente: boolean;
+      iaNoRespondio?: boolean;
+      errorAria?: string | null;
       envioMensajeDirecto?: boolean;
       yaRespondido?: boolean;
       respuestaAria?: string | null;
@@ -12071,7 +12073,25 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
       );
     }
 
-    return { ok: true, respondioPendiente, envioMensajeDirecto, yaRespondido, respuestaAria };
+    // Se pidió que Carolina respondiera lo pendiente y no lo hizo (ARIA no disponible, error, etc.).
+    const iaNoRespondio =
+      Boolean(entrada.responderPendiente) && !respondioPendiente && !envioMensajeDirecto && !yaRespondido;
+    if (iaNoRespondio) {
+      console.warn(
+        "[reanudar-ia] Carolina no respondió el pendiente",
+        JSON.stringify({ conversacionId: entrada.conversacionId, rpc: rpcRean })
+      );
+    }
+
+    return {
+      ok: true,
+      respondioPendiente,
+      envioMensajeDirecto,
+      yaRespondido,
+      respuestaAria,
+      iaNoRespondio,
+      errorAria: rpcRean.errorAria ? String(rpcRean.errorAria) : null,
+    };
   } catch (err) {
     return {
       ok: false,

@@ -4029,6 +4029,13 @@ export function ConsolaVentasOmnicanal({
         asesoraAsignadaId: asesoraIdRean,
         asesoraNombre: asesoraNombreRean,
       });
+      if (res.iaNoRespondio) {
+        setErrorMsg(
+          `IA reactivada, pero Carolina no respondió el mensaje pendiente${
+            res.errorAria ? ` (${res.errorAria})` : ""
+          }. Responde manualmente o vuelve a intentarlo en un momento.`
+        );
+      }
       setMensajeInfo(
         res.envioMensajeDirecto
           ? "▶ Frase enviada para retomar el chat y IA ARIA activa."
