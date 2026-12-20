@@ -2,6 +2,7 @@
 import { SelectConBuscador } from "@eco/datagrid";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   Check,
@@ -1831,73 +1832,133 @@ export function PanelCamposVentaChat({
         </div>
       )}
 
-      {avisoCliente && (
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: "6px",
-            padding: "8px 10px",
-            borderRadius: "9px",
-            background: "#EFF6FF",
-            border: "1px solid #93C5FD",
-          }}
-        >
-          <strong style={{ fontSize: "0.74rem", color: "#1E3A8A" }}>
-            📣 Cambiaste datos que el cliente debe conocer. ¿Le avisamos?
-          </strong>
-          <textarea
-            value={avisoCliente.texto}
-            onChange={(e) =>
-              setAvisoCliente((prev) => (prev ? { ...prev, texto: e.target.value } : prev))
-            }
-            rows={3}
-            style={{
-              width: "100%",
-              boxSizing: "border-box",
-              fontSize: "0.76rem",
-              padding: "6px 8px",
-              borderRadius: "7px",
-              border: "1px solid #BFDBFE",
-              resize: "vertical",
+      {avisoCliente &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="titulo-aviso-cliente"
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && !avisoCliente.enviando) setAvisoCliente(null);
             }}
-          />
-          <div style={{ display: "flex", gap: "6px", justifyContent: "flex-end" }}>
-            <button
-              type="button"
-              onClick={() => setAvisoCliente(null)}
-              disabled={avisoCliente.enviando}
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 10000,
+              background: "rgba(15, 23, 42, 0.55)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "16px",
+            }}
+          >
+            <style>{`@keyframes entradaAvisoCliente{from{opacity:0;transform:translateY(12px) scale(.96)}to{opacity:1;transform:none}}@keyframes latidoAvisoCliente{0%,100%{box-shadow:0 0 0 0 rgba(29,78,216,.45)}50%{box-shadow:0 0 0 10px rgba(29,78,216,0)}}`}</style>
+            <div
               style={{
-                padding: "5px 10px",
-                borderRadius: "7px",
-                border: "1px solid #CBD5E1",
+                width: "min(520px, 100%)",
+                maxHeight: "90vh",
+                overflowY: "auto",
                 background: "#FFFFFF",
-                fontSize: "0.74rem",
-                cursor: "pointer",
+                borderRadius: "16px",
+                border: "3px solid #1D4ED8",
+                boxShadow: "0 24px 60px rgba(15, 23, 42, 0.35)",
+                padding: "20px 20px 16px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "12px",
+                animation: "entradaAvisoCliente 220ms ease-out, latidoAvisoCliente 1.6s ease-in-out 220ms 3",
               }}
             >
-              No avisar
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleEnviarAvisoCliente()}
-              disabled={avisoCliente.enviando || !avisoCliente.texto.trim()}
-              style={{
-                padding: "5px 12px",
-                borderRadius: "7px",
-                border: "none",
-                background: "#1D4ED8",
-                color: "#FFFFFF",
-                fontWeight: 700,
-                fontSize: "0.74rem",
-                cursor: avisoCliente.enviando ? "wait" : "pointer",
-              }}
-            >
-              {avisoCliente.enviando ? "Enviando…" : "Enviar al cliente"}
-            </button>
-          </div>
-        </div>
-      )}
+              <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    fontSize: "1.9rem",
+                    width: "52px",
+                    height: "52px",
+                    borderRadius: "999px",
+                    background: "#DBEAFE",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                  }}
+                >
+                  📣
+                </span>
+                <div>
+                  <strong
+                    id="titulo-aviso-cliente"
+                    style={{ display: "block", fontSize: "1.08rem", color: "#1E3A8A", lineHeight: 1.3 }}
+                  >
+                    ¿Le avisamos al cliente?
+                  </strong>
+                  <span style={{ fontSize: "0.84rem", color: "#475569" }}>
+                    Cambiaste datos del pedido de <strong>{conversacion.remitenteNombre || "este cliente"}</strong> que
+                    el cliente debe conocer. Revisa el mensaje antes de enviarlo.
+                  </span>
+                </div>
+              </div>
+              <textarea
+                value={avisoCliente.texto}
+                autoFocus
+                onChange={(e) =>
+                  setAvisoCliente((prev) => (prev ? { ...prev, texto: e.target.value } : prev))
+                }
+                rows={5}
+                style={{
+                  width: "100%",
+                  boxSizing: "border-box",
+                  fontSize: "0.95rem",
+                  lineHeight: 1.45,
+                  padding: "10px 12px",
+                  borderRadius: "10px",
+                  border: "1.5px solid #93C5FD",
+                  background: "#F8FAFF",
+                  resize: "vertical",
+                }}
+              />
+              <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  onClick={() => setAvisoCliente(null)}
+                  disabled={avisoCliente.enviando}
+                  style={{
+                    padding: "10px 16px",
+                    borderRadius: "10px",
+                    border: "1px solid #CBD5E1",
+                    background: "#FFFFFF",
+                    color: "#334155",
+                    fontSize: "0.9rem",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  No avisar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleEnviarAvisoCliente()}
+                  disabled={avisoCliente.enviando || !avisoCliente.texto.trim()}
+                  style={{
+                    padding: "10px 20px",
+                    borderRadius: "10px",
+                    border: "none",
+                    background: "#1D4ED8",
+                    color: "#FFFFFF",
+                    fontWeight: 700,
+                    fontSize: "0.95rem",
+                    cursor: avisoCliente.enviando ? "wait" : "pointer",
+                  }}
+                >
+                  {avisoCliente.enviando ? "Enviando…" : "📤 Enviar al cliente"}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Botonera inferior: Guardar Campos + Enviar directo a Taller */}
       <div style={{ display: "flex", gap: "8px", paddingTop: "2px" }}>

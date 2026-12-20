@@ -6808,6 +6808,7 @@ export function ConsolaVentasOmnicanal({
                   overscrollBehaviorY: "contain",
                 }}
               >
+                <style>{`@keyframes brilloFranjaAlertaChat{0%,100%{opacity:1;box-shadow:-2px 0 6px rgba(234,88,12,.35);background-position:0 0}50%{opacity:.55;box-shadow:-4px 0 16px rgba(249,115,22,.9);background-position:0 100%}}.franja-alerta-chat{animation:brilloFranjaAlertaChat 1.2s ease-in-out infinite}@media (prefers-reduced-motion: reduce){.franja-alerta-chat{animation:none}}`}</style>
                 {modoSeleccionMasiva && (() => {
                   const cantSel = Object.keys(seleccionMasiva).length;
                   const todosSel =
@@ -7070,7 +7071,11 @@ export function ConsolaVentasOmnicanal({
                         }}
                         aria-current={seleccionada ? "true" : undefined}
                         style={{
-                          padding: alertaHumanaGrupo ? "10px 16px 10px 12px" : "10px 12px",
+                          padding: alertaHumanaGrupo
+                            ? modoLayoutInbox === "movil"
+                              ? "10px 22px 10px 12px"
+                              : "10px 18px 10px 12px"
+                            : "10px 12px",
                           borderTop: seleccionada
                             ? "1px solid var(--cb-86efac, #86EFAC)"
                             : "none",
@@ -7102,6 +7107,7 @@ export function ConsolaVentasOmnicanal({
                       >
                         {alertaHumanaGrupo && (
                           <span
+                            className="franja-alerta-chat"
                             title={`Requiere Atención Humana: ${alertaHumanaGrupo.motivo}`}
                             aria-label={`Requiere atención humana: ${alertaHumanaGrupo.motivo}`}
                             style={{
@@ -7109,8 +7115,9 @@ export function ConsolaVentasOmnicanal({
                               top: 0,
                               right: 0,
                               bottom: 0,
-                              width: "6px",
-                              background: "#EA580C",
+                              width: modoLayoutInbox === "movil" ? "14px" : "10px",
+                              background: "linear-gradient(180deg, #F97316 0%, #EA580C 50%, #F97316 100%)",
+                              backgroundSize: "100% 200%",
                             }}
                           />
                         )}
