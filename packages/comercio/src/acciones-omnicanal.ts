@@ -35,6 +35,8 @@ import {
   construirLineasCambiosDatosVentaManual,
   anexarWrefEnlacesTinkay,
   construirRespuestaHoraExactaCliente,
+  esPedidoUrgenteSinHora,
+  extraerProductoConfirmadoPorAria,
   resolverOfertaInicialArreglos,
   chatYaRecibioMensajeConfianza,
   construirMensajeConfianzaPagoTinkay,
@@ -5728,6 +5730,25 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             ? null
             : detectarSeleccionMetodoPagoBoton(textoCliente);
 
+          // Nunca cobrar sin el arreglo: sin producto y precio el total sería solo el envío.
+          const faltaProductoParaCobroWa =
+            (preguntaComoPagar || seleccionPago) &&
+            !(Number(datosVentaActualesWa.totalManual) > 0) &&
+            !(
+              limpiarNombreProductoConversacional(datosVentaActualesWa.producto) &&
+              Number(datosVentaActualesWa.precioProducto) > 0
+            );
+          if (faltaProductoParaCobroWa) {
+            const envSinProducto = await despacharRespuestaRapidaSistemaWa(
+              tipoVentaActualWa === "CONDOLENCIAS"
+                ? "Antes de enviarle los datos de pago, ¿me confirma qué arreglo eligió? Puede tocar «Comprar» en la foto del arreglo o escribirme su nombre."
+                : "Antes de enviarle los datos de pago, ¿me confirma qué arreglo eligió? Puede tocar «Comprar» en la foto del arreglo o escribirme su nombre 🌸"
+            );
+            if (envSinProducto) {
+              return { ok: true, status: 200, accion: "PAGO_SIN_PRODUCTO_CONFIRMAR_ARREGLO" };
+            }
+          }
+
           if (preguntaComoPagar) {
             const { construirMensajeComoPagarConBotonesChat } = await import(
               "./configuracion-tienda-checkout"
@@ -6090,12 +6111,25 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             return { ok: true, status: 200, accion: "PREGUNTA_REPETIDA_ALERTA_HUMANA" };
           }
 
-          // Control de horario específico: si el cliente pide una hora fija, alertar a humano
-          if (detectarSolicitudHorarioEspecifico(textoCliente)) {
-            const motivoHora = `El cliente solicitó un horario específico ("${textoCliente.slice(
+          // Control de horario específico. Se evalúa SOLO el mensaje actual (no la ráfaga ya respondida),
+          // para no repetir alertas ni respuestas con mensajes anteriores.
+          const textoHoraWa = transcripcionNotaVoz ? textoCliente : textoBaseActualWa || textoCliente;
+          const urgenteSinHoraWa = esPedidoUrgenteSinHora(textoHoraWa);
+          if (urgenteSinHoraWa) {
+            bloqueHorarioEspecificoWa =
+              "\n[URGENCIA SIN HORA: el cliente quiere la entrega lo antes posible. NO digas que una asesora revisará ni pidas hora exacta. Si el arreglo elegido está listo en el taller (entrega inmediata), di que se entrega en 1 a 2 horas; si es bajo pedido o todavía no eligió, dile que lo priorizamos para el primer rango disponible de hoy. Luego pide solo el siguiente dato que falta.]";
+          }
+          const yaAlertadoHoraWa = Boolean(
+            datosVentaActualesWa.alertaAtencionHumana &&
+              datosVentaActualesWa.alertaAtencionHumanaTipo === "HORARIO_ESPECIFICO" &&
+              !datosVentaActualesWa.alertaAtencionHumanaRevisada
+          );
+          if (!urgenteSinHoraWa && detectarSolicitudHorarioEspecifico(textoHoraWa)) {
+            const motivoHora = `El cliente solicitó un horario específico ("${textoHoraWa.slice(
               0,
               90
             )}") — requiere confirmación humana.`;
+            if (!yaAlertadoHoraWa) {
             alertaHumanaParcialWa = {
               alertaAtencionHumana: true,
               alertaAtencionHumanaTipo: "HORARIO_ESPECIFICO",
@@ -6156,13 +6190,14 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               resolverUrlPorRol: () =>
                 `/panel/conversaciones?chat=${encodeURIComponent(String(rec.conversacionId))}`,
             });
+            }
             // Política: no horas exactas; se propone un rango de 1 hora y una asesora valida.
             const respuestaHoraExactaWa = construirRespuestaHoraExactaCliente({
-              texto: textoCliente,
+              texto: textoHoraWa,
               ultimoMensajeBot: respBotPrevias[respBotPrevias.length - 1] || "",
             });
             const mensajeSoloHoraWa =
-              textoCliente.length <= 140 && !/https?:\/\//i.test(textoCliente);
+              textoHoraWa.length <= 140 && !/https?:\/\//i.test(textoHoraWa);
             if (respuestaHoraExactaWa && mensajeSoloHoraWa) {
               const envHoraExacta = await despacharRespuestaRapidaSistemaWa(respuestaHoraExactaWa);
               if (envHoraExacta) {
@@ -6460,6 +6495,15 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     })}`;
 
     const bloqueFiltroRelevanciaWa = construirBloqueFiltroRelevanciaFloralParaAria(negocio);
+    const bloqueComprobanteEnValidacionWa =
+      datosVentaActualesWa.comprobantePendienteValidacion &&
+      datosVentaActualesWa.estadoCobro !== "PAGADO"
+        ? `\n[COMPROBANTE EN VALIDACIÓN: el cliente YA envió su comprobante de pago y un administrador lo está validando. PROHIBIDO pedir pago, mostrar métodos de pago, mostrar catálogo o fotos${
+            datosVentaActualesWa.producto
+              ? `, o preguntar de nuevo qué arreglo eligió (eligió: ${datosVentaActualesWa.producto})`
+              : ". Si todavía no tenemos registrado el arreglo, pregunta en UNA línea cuál eligió (sin fotos ni precios) y guárdalo con actualizar_campos_venta_chat"
+          }. Si el cliente envía el texto de la tarjeta o datos de entrega, agradécelo en una línea y guárdalos con actualizar_campos_venta_chat. Si pregunta por su pedido, dile que su comprobante está en validación y que en unos minutos le confirmamos.]`
+        : "";
     const bloqueRescateTempranoWa = detectarSolicitudEntregaMuyTemprana(textoCliente)
       ? `\n[ENTREGA MUY TEMPRANO SOLICITADA: no prometas una hora antes de las 9:00 am. Ofrece como alternativa entregar la noche anterior entre 5:00 pm y 8:00 pm${
           tipoVentaActualWa === "CONDOLENCIAS"
@@ -6495,7 +6539,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     }
     const promptCompleto =
       `${encabezadoUsuario}${bloqueFiltroRelevanciaWa}${bloqueSaludoInicial}${bloqueTipoVentaWa}${bloqueReanudacionIaWa}${bloqueCitaActualWa}${bloqueDatosConfirmadosWa}${bloqueDatosFaltantesWa}${bloqueMemoriaVisualWa}${bloqueHorarioEspecificoWa}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
-      `${bloqueRescateTempranoWa}${bloquePedidosClienteWa}${reglasHorarioBotonesWa}\n` +
+      `${bloqueComprobanteEnValidacionWa}${bloqueRescateTempranoWa}${bloquePedidosClienteWa}${reglasHorarioBotonesWa}\n` +
       bloqueProductosCatalogoWa +
       bloqueCotizacionGps;
 
@@ -6639,6 +6683,24 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         return { ok: true, status: 200, accion: "GUARDA_FECHA_NO_GUARDADA" };
       }
       let datosBroadcastConPago = datosParcialesBroadcastWa;
+      // Red de seguridad: si ARIA confirmó un producto con precio y no quedó guardado, guardarlo.
+      // Sin esto, el flujo vuelve a preguntar qué arreglo eligió y el cobro sale sin el valor del arreglo.
+      const productoConfirmadoAria = !datosVentaActualesWa.producto
+        ? extraerProductoConfirmadoPorAria(respTextoAria)
+        : null;
+      if (rec.conversacionId && productoConfirmadoAria) {
+        const prevProdAria = { ...datosVentaActualesWa };
+        await ejecutarRpcSeguro(
+          esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+            p_token: entrada.token,
+            p_conversacion_id: rec.conversacionId,
+            p_parcial: productoConfirmadoAria,
+          })
+        );
+        datosVentaActualesWa = { ...datosVentaActualesWa, ...productoConfirmadoAria };
+        await registrarLogDatosPedidoWa(prevProdAria, productoConfirmadoAria);
+        datosBroadcastConPago = { ...(datosBroadcastConPago ?? {}), ...productoConfirmadoAria };
+      }
       if (
         rec.conversacionId &&
         !datosVentaActualesWa.pagoSolicitadoEn &&

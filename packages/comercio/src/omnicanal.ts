@@ -2477,7 +2477,8 @@ export interface PasoFlujoGuiadoChat {
     | "PEDIR_DATOS_POSTPAGO"
     | "PEDIR_RECEPTOR"
     | "PEDIR_TARJETA"
-    | "CONFIRMAR_COORDINACION";
+    | "CONFIRMAR_COORDINACION"
+    | "COMPROBANTE_EN_VALIDACION";
   mensaje: string;
   marcarPagoSolicitado?: boolean;
   marcarCreditoPendiente?: boolean;
@@ -3132,6 +3133,14 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
     return {
       paso: "PEDIR_PRODUCTO",
       mensaje: `${prefijo}¿Cuál de los arreglos desea elegir para agendar su pedido? ${iconoProd}`,
+    };
+  }
+
+  // El cliente ya envió su comprobante: NO volver a pedir pago; solo confirmar que está en validación.
+  if (d.comprobantePendienteValidacion && !esCredito) {
+    return {
+      paso: "COMPROBANTE_EN_VALIDACION",
+      mensaje: `${prefijo}Su comprobante ya está en validación; en unos minutos le confirmamos su pedido de *${productoLimpio}*.`,
     };
   }
 
@@ -6535,7 +6544,7 @@ export function ariaConfirmaFechaSinGuardar(
 }
 
 export const MENSAJE_ESPERA_ESCALAMIENTO_HUMANO =
-  "Gracias por su paciencia 🌸 Una de nuestras asesoras revisará su pedido y le escribirá en unos minutos.";
+  "Gracias por su paciencia. Una de nuestras asesoras revisará su pedido y le escribirá en unos minutos 🌸";
 
 export interface FeriadoAnticipacionRegla {
   mesDia: string; // "12-25" | "01-01"
@@ -7130,7 +7139,7 @@ export function extraerHoraSolicitadaCliente(texto: string | null | undefined): 
     .replace(/\s+/g, " ");
   const m =
     norm.match(
-      /\b(?:a\s+las?|para\s+las?|tipo|sobre\s+las?|exactamente\s+a\s+las?|puntual\s+a\s+las?)\s+(\d{1,2})(?:\s*[:h]\s*(\d{2}))?\s*(am|pm|a\.\s*m\.?|p\.\s*m\.?|de\s+la\s+(?:manana|tarde|noche))?/
+      /\b(?:a\s+las?|para\s+las?|antes\s+de\s+las?|despues\s+de\s+las?|tipo|sobre\s+las?|exactamente\s+a\s+las?|puntual\s+a\s+las?)\s+(\d{1,2})(?:\s*[:h]\s*(\d{2}))?\s*(am|pm|a\.\s*m\.?|p\.\s*m\.?|de\s+la\s+(?:manana|tarde|noche))?/
     ) ||
     norm.match(/\b(\d{1,2})\s*:\s*(\d{2})\s*(am|pm|a\.\s*m\.?|p\.\s*m\.?|de\s+la\s+(?:manana|tarde|noche))?/) ||
     norm.match(/\b(\d{1,2})()\s*(am|pm|a\.\s*m\.?|p\.\s*m\.?)\b/);
@@ -7155,13 +7164,33 @@ function formatearHoraAmPm(minutosDia: number): { hora: string; sufijo: "am" | "
   return { hora: `${h12}:${String(min).padStart(2, "0")}`, sufijo };
 }
 
+/** Rango en texto entre dos horas (minutos del día), ej. "entre las 10:30 y 11:30 am". */
+export function construirRangoHorasTexto(inicioMin: number, finMin: number): string {
+  const ini = formatearHoraAmPm(inicioMin);
+  const fin = formatearHoraAmPm(finMin);
+  const articulo = ini.hora.startsWith("1:") ? "la" : "las";
+  return ini.sufijo === fin.sufijo
+    ? `entre ${articulo} ${ini.hora} y ${fin.hora} ${fin.sufijo}`
+    : `entre ${articulo} ${ini.hora} ${ini.sufijo} y ${fin.hora} ${fin.sufijo}`;
+}
+
 /** Rango de 1 hora centrado en la hora pedida, en texto (ej. "entre las 9:30 y 10:30 am"). */
 export function construirRangoUnaHoraTexto(minutosDia: number): string {
-  const ini = formatearHoraAmPm(minutosDia - 30);
-  const fin = formatearHoraAmPm(minutosDia + 30);
-  return ini.sufijo === fin.sufijo
-    ? `entre las ${ini.hora} y ${fin.hora} ${fin.sufijo}`
-    : `entre las ${ini.hora} ${ini.sufijo} y ${fin.hora} ${fin.sufijo}`;
+  return construirRangoHorasTexto(minutosDia - 30, minutosDia + 30);
+}
+
+/**
+ * true si la hora que menciona el cliente es un LÍMITE (la entrega debe llegar antes):
+ * "la misa es a las 12", "antes de las 11", "el velorio empieza a las 3".
+ */
+export function esHoraLimiteCliente(texto: string | null | undefined): boolean {
+  const norm = String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  return /\b(?:antes\s+de\s+las?|misa|servicio|ceremonia|sepelio|velacion|velorio|entierro|cremacion|boda|evento|reunion|fiesta|empieza|comienza|inicia)\b/.test(
+    norm
+  );
 }
 
 /**
@@ -7176,16 +7205,70 @@ export function construirRespuestaHoraExactaCliente(params: {
 }): string | null {
   const minutos = extraerHoraSolicitadaCliente(params.texto);
   if (minutos === null) return null;
-  if (minutos - 30 < 9 * 60 || minutos + 30 > 20 * 60) return null;
-  const rango = construirRangoUnaHoraTexto(minutos);
+  // Hora límite (ej. "la misa es a las 12"): proponer la hora anterior, para que llegue a tiempo.
+  const esLimite = esHoraLimiteCliente(params.texto);
+  const inicio = esLimite ? minutos - 90 : minutos - 30;
+  const fin = esLimite ? minutos - 30 : minutos + 30;
+  if (inicio < 9 * 60 || fin > 20 * 60) return null;
+  const rango = construirRangoHorasTexto(inicio, fin);
   const yaExplicado = /rango\s+de\s+1\s+hora|rango\s+de\s+una\s+hora/i.test(
     String(params.ultimoMensajeBot || "")
   );
   if (yaExplicado) {
     return `Entiendo. Ya estoy validando con el equipo si podemos coordinar la entrega ${rango}; en unos minutos le confirmo.`;
   }
+  if (esLimite) {
+    return (
+      `No le puedo ofrecer una hora exacta por temas de movilidad y tráfico en la ciudad; necesitamos al menos un rango de 1 hora. Para que llegue a tiempo, podríamos entregarlo ${rango}.\n\n` +
+      `Permítame validar si podemos coordinar la entrega en ese horario.`
+    );
+  }
   return (
     `No le puedo ofrecer una hora exacta por temas de movilidad y tráfico en la ciudad; necesitamos al menos un rango de 1 hora, por ejemplo ${rango}.\n\n` +
     `Permítame validar si podemos coordinar la entrega en ese horario.`
   );
+}
+
+/** true si el cliente pide la entrega con urgencia sin dar una hora ("lo antes posible", "urgente", "ya mismo"). */
+export function esPedidoUrgenteSinHora(texto: string | null | undefined): boolean {
+  const norm = String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (extraerHoraSolicitadaCliente(texto) !== null) return false;
+  return /\b(?:lo\s+(?:mas\s+)?antes\s+posible|urgente|urgencia|ya\s+mismo|ahorita|de\s+inmediato|para\s+ya|cuanto\s+antes|en\s+(?:15|20|30|45)\s*(?:min|minutos)|en\s+media\s+hora|en\s+(?:una|1)\s+hora)\b/.test(
+    norm
+  );
+}
+
+const PATRON_NOMBRE_PRODUCTO_FLORAL =
+  /\b(?:corona|abanico|canasta|pedestal|bouquet|ramo|box|arreglo|orquidea|girasol|rosas?|tulipan|cruz|florero|corazon|lagrima|cojin|base|mix)\b/i;
+
+/**
+ * Producto y precio que ARIA confirmó en su respuesta (ej. "le ayudo con la Corona XL (Solo Rosas).
+ * Su valor es de $120.00"), para guardarlo aunque ARIA no haya llamado a la herramienta de guardado.
+ * Solo aplica a respuestas sobre UN producto (no a listados con varias fotos).
+ */
+export function extraerProductoConfirmadoPorAria(
+  texto: string | null | undefined
+): { producto: string; precioProducto: number } | null {
+  const t = String(texto ?? "");
+  if (!t.trim()) return null;
+  if (extraerUrlsImagenesMarkdown(t).length > 1) return null;
+  const patrones: RegExp[] = [
+    // "le ayudo con la Corona XL (Solo Rosas). Su valor es de $120.00"
+    /(?:le\s+ayudo\s+con|ha\s+elegido|eligi[oó]|seleccion[oó]|le\s+confirmo|registr[eé]|anot[eé])\s+(?:el|la|los|las)?\s*\*?([^.\n*$]{3,70}?)\*?\s*[.,:]?\s*(?:su|con\s+un|que\s+tiene\s+un|tiene\s+un|el)?\s*(?:valor|precio|costo)\s+(?:es\s+)?(?:de\s+)?\*?\$\s?(\d{1,4}(?:[.,]\d{1,2})?)/i,
+    // "el total de la Corona XL (Solo Rosas) ... ($120.00 del arreglo y $3.00 de envío)"
+    /(?:total\s+de|pedido\s+de)\s+(?:el|la)\s+\*?([^.\n*$]{3,60}?)\*?\s+(?:entregad[oa]|para|es\s+de|hoy)[^\n]{0,160}?\(\s*\$\s?(\d{1,4}(?:[.,]\d{1,2})?)\s+del\s+arreglo/i,
+  ];
+  for (const patron of patrones) {
+    const m = t.match(patron);
+    if (!m?.[1] || !m[2]) continue;
+    const producto = limpiarNombreProductoConversacional(m[1].trim()) || m[1].trim();
+    const precio = Number(String(m[2]).replace(",", "."));
+    if (!producto || !PATRON_NOMBRE_PRODUCTO_FLORAL.test(producto)) continue;
+    if (!Number.isFinite(precio) || precio <= 0) continue;
+    return { producto, precioProducto: precio };
+  }
+  return null;
 }

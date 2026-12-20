@@ -23,6 +23,8 @@ import {
   resolverPuntuacionConCita,
   resolverSiguientePasoFlujoGuiadoChat,
   chatYaRecibioMensajeConfianza,
+  esPedidoUrgenteSinHora,
+  extraerProductoConfirmadoPorAria,
   construirRangoUnaHoraTexto,
   construirRespuestaHoraExactaCliente,
   extraerHoraSolicitadaCliente,
@@ -227,7 +229,7 @@ describe("Reproducción chat d9407982 y Cambio 4/5/6", () => {
 
   it("define el mensaje de espera estándar para escalamiento humano", () => {
     expect(MENSAJE_ESPERA_ESCALAMIENTO_HUMANO).toBe(
-      "Gracias por su paciencia 🌸 Una de nuestras asesoras revisará su pedido y le escribirá en unos minutos."
+      "Gracias por su paciencia. Una de nuestras asesoras revisará su pedido y le escribirá en unos minutos 🌸"
     );
   });
 });
@@ -731,5 +733,65 @@ describe("Hora exacta: rango de 1 hora (chat 5285b05f)", () => {
     expect(construirRespuestaHoraExactaCliente({ texto: "a las 7 am" })).toBeNull();
     expect(construirRespuestaHoraExactaCliente({ texto: "a las 9 de la noche" })).toBeNull();
     expect(construirRespuestaHoraExactaCliente({ texto: "lo antes posible" })).toBeNull();
+  });
+});
+
+describe("Chat 1a7d5a71 (condolencias): producto, cobro, hora límite y comprobante", () => {
+  it("guarda el producto que ARIA confirmó tras la foto del cliente", () => {
+    expect(
+      extraerProductoConfirmadoPorAria(
+        "Entendido, con gusto le ayudo con la Corona XL (Solo Rosas). Su valor es de $120.00. \n\n¿Para cuándo desea realizar su pedido?"
+      )
+    ).toEqual({ producto: "Corona XL (Solo Rosas)", precioProducto: 120 });
+    expect(
+      extraerProductoConfirmadoPorAria(
+        "Para poder agendarlo, el total de la Corona XL (Solo Rosas) entregada hoy en la Funeraria Memorial Av. América es de $123.00 ($120.00 del arreglo y $3.00 de envío)."
+      )
+    ).toEqual({ producto: "Corona XL (Solo Rosas)", precioProducto: 120 });
+  });
+
+  it("no confunde listados de catálogo ni textos sin producto floral", () => {
+    expect(
+      extraerProductoConfirmadoPorAria(
+        "Estos arreglos están listos:\n![A](https://x/a.jpg)\n*Abanico L* — $33.00\n![B](https://x/b.jpg)\n*Abanico XL* — $45.00"
+      )
+    ).toBeNull();
+    expect(extraerProductoConfirmadoPorAria("El costo de envío es de $3.")).toBeNull();
+  });
+
+  it("hora límite: 'la misa es a las 12' propone llegar antes", () => {
+    expect(
+      construirRespuestaHoraExactaCliente({ texto: "La misa es a las 12  a qué hora se puede entregar" })
+    ).toContain("Para que llegue a tiempo, podríamos entregarlo entre las 10:30 y 11:30 am.");
+    expect(construirRespuestaHoraExactaCliente({ texto: "antes de las 3 de la tarde" })).toContain(
+      "entre la 1:30 y 2:30 pm"
+    );
+  });
+
+  it("'lo antes posible' es urgencia sin hora, no hora exacta", () => {
+    expect(esPedidoUrgenteSinHora("Lo antes posible")).toBe(true);
+    expect(esPedidoUrgenteSinHora("lo necesito urgente a las 10")).toBe(false);
+    expect(esPedidoUrgenteSinHora("A qué hora sería")).toBe(false);
+  });
+
+  it("con comprobante en validación el flujo no vuelve a pedir pago", () => {
+    const paso = resolverSiguientePasoFlujoGuiadoChat({
+      datosVenta: {
+        producto: "Corona XL",
+        precioProducto: 120,
+        costoEnvio: 3,
+        fechaEntrega: "2026-12-20",
+        franjaHora: "A) 09:00 - 13:00",
+        sector: "Av. América / Rumipamba",
+        direccionReferencia: "Funeraria Memorial (Av. América), Quito",
+        clasificacionPedido: "CONDOLENCIAS",
+        comprobantePendienteValidacion: true,
+      },
+      ahora: REF_2026_12_19_1509,
+      tipoVenta: "CONDOLENCIAS",
+    });
+    expect(paso?.paso).toBe("COMPROBANTE_EN_VALIDACION");
+    expect(paso?.mensaje).toContain("Su comprobante ya está en validación");
+    expect(paso?.mensaje).not.toContain("¿Cómo prefiere pagar?");
   });
 });
