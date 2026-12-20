@@ -1958,6 +1958,9 @@ export function detectarPreguntaSiEsBotOIA(texto?: string | null): boolean {
   return false;
 }
 
+/** Minutos sin respuesta (IA activa, último mensaje del cliente) para mostrar la alerta. */
+export const MINUTOS_ALERTA_CLIENTE_SIN_RESPUESTA = 2;
+
 export interface EstadoAlertaAtencionHumana {
   requiere: boolean;
   etiquetaCorta: string;
@@ -1973,7 +1976,12 @@ export function evaluarRequiereAtencionHumanaConversacion(
   conv:
     | Pick<
         ConversacionOmnicanal,
-        "estadoAtencion" | "motivoEscalamiento" | "datosVenta" | "ultimoMensajeOrigen" | "ultimoMensajeEn"
+        | "estadoAtencion"
+        | "motivoEscalamiento"
+        | "datosVenta"
+        | "ultimoMensajeOrigen"
+        | "ultimoMensajeEn"
+        | "ultimoMensajeTexto"
       >
     | Pick<ConversacionOmnicanal, "estadoAtencion" | "motivoEscalamiento" | "datosVenta">
     | null
@@ -2074,6 +2082,34 @@ export function evaluarRequiereAtencionHumanaConversacion(
       motivo: conv.motivoEscalamiento || "Chat escalado para atención humana.",
       tipo: "ESCALADO_IA",
     };
+  }
+
+  // Con la IA activa, el último mensaje es del cliente y nadie respondió en 2 minutos
+  // (ej. la respuesta de Carolina se cortó): avisar para que nadie quede sin atender.
+  if (
+    conv.estadoAtencion === "BOT_ACTIVO" &&
+    "ultimoMensajeOrigen" in conv &&
+    conv.ultimoMensajeOrigen === "CLIENTE"
+  ) {
+    const ultimoEnSr = "ultimoMensajeEn" in conv ? conv.ultimoMensajeEn : null;
+    const textoUltSr = "ultimoMensajeTexto" in conv ? String(conv.ultimoMensajeTexto ?? "") : "";
+    const msUlt = ultimoEnSr ? new Date(ultimoEnSr).getTime() : NaN;
+    const esperaMs = ahoraMs - msUlt;
+    const esReaccion = /\(\s*reaction\s*\)/i.test(textoUltSr);
+    if (
+      Number.isFinite(msUlt) &&
+      !esReaccion &&
+      esperaMs >= MINUTOS_ALERTA_CLIENTE_SIN_RESPUESTA * 60_000 &&
+      esperaMs <= 12 * 60 * 60_000
+    ) {
+      const mins = Math.max(MINUTOS_ALERTA_CLIENTE_SIN_RESPUESTA, Math.floor(esperaMs / 60_000));
+      return {
+        requiere: true,
+        etiquetaCorta: `💬 Sin respuesta ${mins}m`,
+        motivo: `El cliente escribió hace ${mins} min y nadie le respondió (la IA está activa pero no contestó). Revisa el chat.`,
+        tipo: "CLIENTE_SIN_RESPUESTA",
+      };
+    }
   }
 
   return {

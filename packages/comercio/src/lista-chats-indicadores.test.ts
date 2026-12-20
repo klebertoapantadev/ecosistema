@@ -50,3 +50,39 @@ describe("Hora exacta manual no se pisa con el rango del chat", () => {
     expect(autoCompletarDatosVentaDesdeMensajes({}, mensajes).franjaHora).toBe("A) 09:00 - 13:00");
   });
 });
+
+describe("Alerta: cliente sin respuesta con la IA activa (chat f77d1cc1)", () => {
+  it("avisa a los 2 minutos si el último mensaje es del cliente", async () => {
+    const { evaluarRequiereAtencionHumanaConversacion } = await import("./omnicanal");
+    const ahora = Date.parse("2026-12-20T17:04:00Z");
+    const base = {
+      estadoAtencion: "BOT_ACTIVO" as const,
+      motivoEscalamiento: null,
+      datosVenta: {},
+      ultimoMensajeOrigen: "CLIENTE",
+      ultimoMensajeTexto: "No, necesito para un funeral ... Tiene algo listo ?",
+    };
+    const a = evaluarRequiereAtencionHumanaConversacion(
+      { ...base, ultimoMensajeEn: "2026-12-20T17:00:54Z" },
+      ahora
+    );
+    expect(a.requiere).toBe(true);
+    expect(a.tipo).toBe("CLIENTE_SIN_RESPUESTA");
+    expect(a.etiquetaCorta).toBe("💬 Sin respuesta 3m");
+    expect(
+      evaluarRequiereAtencionHumanaConversacion({ ...base, ultimoMensajeEn: "2026-12-20T17:03:00Z" }, ahora).requiere
+    ).toBe(false);
+    expect(
+      evaluarRequiereAtencionHumanaConversacion(
+        { ...base, ultimoMensajeTexto: "Mensaje (reaction)", ultimoMensajeEn: "2026-12-20T17:00:00Z" },
+        ahora
+      ).requiere
+    ).toBe(false);
+    expect(
+      evaluarRequiereAtencionHumanaConversacion(
+        { ...base, ultimoMensajeOrigen: "BOT_ARIA", ultimoMensajeEn: "2026-12-20T17:00:00Z" },
+        ahora
+      ).requiere
+    ).toBe(false);
+  });
+});

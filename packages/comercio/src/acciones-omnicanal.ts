@@ -3258,6 +3258,10 @@ async function transcribirAudioConEnvOpcional(
  * como `NOTA_INTERNA`, emite broadcast en tiempo real hacia `/panel/conversaciones`
  * y delega la respuesta a Mía (ARIA) salvo cuando una asesora humana haya pulsado `Tomar Control`.
  */
+/** Esperas (cada ~3 s) mientras Carolina termina de enviar una respuesta antes de atender lo nuevo. */
+const MAX_ESPERAS_RESPUESTA_EN_CURSO = 5;
+const ESPERA_RESPUESTA_EN_CURSO_MS = 3000;
+
 export async function procesarWebhookYcloudOmnicanalAction(entrada: {
   token: string;
   firmaHeader?: string | null;
@@ -4104,19 +4108,37 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     let textoRafagaConsolidadoWa: string | null = null;
     if (!btnReplyIdEntrante && rec.conversacionId && rec.mensajeId) {
       await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_RAFAGA_CLIENTE_MS));
-      const { data: resRafagaRaw } = await ejecutarRpcSeguro(
-        esquemaComercio.rpc("com_fn_omnicanal_reclamar_rafaga_cliente_webhook", {
-          p_token: entrada.token,
-          p_conversacion_id: rec.conversacionId,
-          p_mensaje_id: rec.mensajeId,
-          p_espera_minima_seg: 4.5,
-        }),
-        { data: null }
-      );
-      const resRafaga =
-        resRafagaRaw && typeof resRafagaRaw === "object"
-          ? (resRafagaRaw as Record<string, unknown>)
-          : null;
+      const reclamarRafagaWa = async (ignorarEnCurso: boolean) => {
+        const { data } = await ejecutarRpcSeguro(
+          esquemaComercio.rpc("com_fn_omnicanal_reclamar_rafaga_cliente_webhook", {
+            p_token: entrada.token,
+            p_conversacion_id: rec.conversacionId,
+            p_mensaje_id: rec.mensajeId,
+            p_espera_minima_seg: 4.5,
+            ...(ignorarEnCurso ? { p_ignorar_en_curso: true } : {}),
+          }),
+          { data: null }
+        );
+        return data && typeof data === "object" ? (data as Record<string, unknown>) : null;
+      };
+      let resRafaga = await reclamarRafagaWa(false);
+      // Si Carolina todavía está enviando la respuesta anterior (fotos y textos), esperar a que
+      // termine para responder lo nuevo con esa respuesta en el historial y sin mezclar mensajes.
+      for (
+        let intentoEnCurso = 0;
+        intentoEnCurso < MAX_ESPERAS_RESPUESTA_EN_CURSO &&
+        resRafaga?.ok &&
+        resRafaga.debeProcesar === false &&
+        resRafaga.motivo === "RESPUESTA_EN_CURSO";
+        intentoEnCurso += 1
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, ESPERA_RESPUESTA_EN_CURSO_MS));
+        resRafaga = await reclamarRafagaWa(false);
+      }
+      if (resRafaga?.ok && resRafaga.debeProcesar === false && resRafaga.motivo === "RESPUESTA_EN_CURSO") {
+        // La respuesta anterior no terminó (o se cortó): responder igual para no dejar al cliente sin respuesta.
+        resRafaga = await reclamarRafagaWa(true);
+      }
       if (resRafaga?.ok && resRafaga.debeProcesar === false) {
         return {
           ok: true,
@@ -6667,6 +6689,35 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         );
         resAria = resReintento;
       }
+    }
+
+    // Si la RPC de ARIA falló (tiempo de espera u otro error), no dejar el chat en silencio:
+    // nota interna + alerta para que el equipo revise qué recibió el cliente.
+    if (errResAria && !esFuncionRpcPendienteMigracion(errResAria.message) && !resAria) {
+      const motivoFalloIa = /timeout|statement|cancel/i.test(String(errResAria.message || ""))
+        ? "Carolina no alcanzó a completar su respuesta (tiempo de espera). Revisa qué recibió el cliente y responde lo que falte."
+        : `Carolina no pudo responder (${String(errResAria.message || "error").slice(0, 120)}). Revisa el chat y responde manualmente.`;
+      await ejecutarRpcSeguro(
+        esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+          p_token: entrada.token,
+          p_conversacion_id: rec.conversacionId,
+          p_parcial: {
+            alertaAtencionHumana: true,
+            alertaAtencionHumanaTipo: "ESCALADO_IA",
+            alertaAtencionHumanaMotivo: motivoFalloIa,
+            alertaAtencionHumanaRevisada: false,
+          },
+        })
+      );
+      await ejecutarRpcSeguro(
+        esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+          p_token: entrada.token,
+          p_conversacion_id: rec.conversacionId,
+          p_autor: "Alerta Atención Humana",
+          p_contenido: `⚠️ ${motivoFalloIa}`,
+          p_detalle: { tipo_nota: "ALERTA_RESPUESTA_IA_FALLIDA" },
+        })
+      );
     }
 
     const datosParcialesBroadcastWa: Partial<DatosVentaConversacion> | undefined =
