@@ -12732,6 +12732,16 @@ export function ConsolaVentasOmnicanal({
                     onInvocarRespuestaRapida={(atajo, datosActuales, totalCalc) => {
                       handleInvocarRespuestaRapidaDesdeCampos(atajo, datosActuales, totalCalc);
                     }}
+                    onEstadoAtencionCambiado={(estado) => {
+                      const idConv = conversacionActiva.id;
+                      setTablero((prev) => ({
+                        ...prev,
+                        conversaciones: prev.conversaciones.map((c) =>
+                          c.id === idConv ? { ...c, estadoAtencion: estado } : c
+                        ),
+                      }));
+                      void cargarMensajesConversacion(idConv, true);
+                    }}
                     resolverTextoRespuestaRapida={(atajo, datosActuales, totalCalc) => {
                       const plantilla = resolverRespuestaRapidaPorAtajo(atajo, tablero.respuestasRapidas);
                       if (!plantilla) return null;

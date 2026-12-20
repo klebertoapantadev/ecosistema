@@ -77,6 +77,8 @@ export interface PropsPanelCamposVentaChat {
    * Texto listo de una respuesta rápida (ya interpolado) para mostrarlo en el popup antes de enviarlo.
    * `requiereCompositor` = la plantilla lleva botón o imagen y debe cargarse en el compositor.
    */
+  /** Avisa a la consola cuando el panel cambió el estado de atención (ej. reinició la IA). */
+  onEstadoAtencionCambiado?: (estado: ConversacionOmnicanal["estadoAtencion"]) => void;
   resolverTextoRespuestaRapida?: (
     atajo: string,
     datosActuales: DatosVentaConversacion,
@@ -128,6 +130,7 @@ export function PanelCamposVentaChat({
   onInvocarRespuestaRapida,
   onAbrirEditorRespuestasRapidas,
   resolverTextoRespuestaRapida,
+  onEstadoAtencionCambiado,
 }: PropsPanelCamposVentaChat) {
   const [seccion, setSeccion] = useState<"pedido" | "entrega" | "tarjeta">("pedido");
   const mensajesPropios = useMemo(
@@ -333,9 +336,10 @@ export function PanelCamposVentaChat({
   };
 
   // Enviar el aviso al cliente sin dejar a Carolina en pausa si estaba activa.
-  const handleEnviarAvisoCliente = async () => {
+  const handleEnviarAvisoCliente = async (opciones?: { reiniciarIa?: boolean }) => {
     if (!avisoCliente?.texto.trim() || conversacion.id.startsWith("rt-")) return;
     const estabaIaActiva = conversacion.estadoAtencion === "BOT_ACTIVO";
+    const dejarIaActiva = estabaIaActiva || Boolean(opciones?.reiniciarIa);
     setAvisoCliente((prev) => (prev ? { ...prev, enviando: true } : prev));
     const res = await enviarMensajeAsesorOmnicanalAction({
       negocio,
@@ -347,15 +351,25 @@ export function PanelCamposVentaChat({
       setErrorLocal(res.error);
       return;
     }
-    if (estabaIaActiva && res.estadoAtencion !== "BOT_ACTIVO") {
-      await actualizarConversacionOmnicanalAction({
+    let estadoFinal = res.estadoAtencion;
+    if (dejarIaActiva && res.estadoAtencion !== "BOT_ACTIVO") {
+      const resIa = await actualizarConversacionOmnicanalAction({
         negocio,
         conversacionId: conversacion.id,
         nuevoEstado: "BOT_ACTIVO",
       }).catch(() => null);
+      if (resIa?.ok) estadoFinal = "BOT_ACTIVO";
     }
+    if (estadoFinal) onEstadoAtencionCambiado?.(estadoFinal);
+    const eraPregunta = avisoCliente.tipo === "PREGUNTA";
     setAvisoCliente(null);
-    onNotificar?.("📣 Aviso enviado al cliente.");
+    onNotificar?.(
+      opciones?.reiniciarIa && !estabaIaActiva
+        ? "▶ Mensaje enviado y Carolina (IA) reanudada."
+        : eraPregunta
+          ? "📣 Pregunta enviada al cliente."
+          : "📣 Aviso enviado al cliente."
+    );
   };
 
   // Autoguardar 1,5 s después de la última edición manual.
@@ -2033,42 +2047,72 @@ export function PanelCamposVentaChat({
                   resize: "vertical",
                 }}
               />
-              <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", flexWrap: "wrap" }}>
-                <button
-                  type="button"
-                  onClick={() => setAvisoCliente(null)}
-                  disabled={avisoCliente.enviando}
-                  style={{
-                    padding: "10px 16px",
-                    borderRadius: "10px",
-                    border: "1px solid #CBD5E1",
-                    background: "#FFFFFF",
-                    color: "#334155",
-                    fontSize: "0.9rem",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  No avisar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleEnviarAvisoCliente()}
-                  disabled={avisoCliente.enviando || !avisoCliente.texto.trim()}
-                  style={{
-                    padding: "10px 20px",
-                    borderRadius: "10px",
-                    border: "none",
-                    background: "#1D4ED8",
-                    color: "#FFFFFF",
-                    fontWeight: 700,
-                    fontSize: "0.95rem",
-                    cursor: avisoCliente.enviando ? "wait" : "pointer",
-                  }}
-                >
-                  {avisoCliente.enviando ? "Enviando…" : "📤 Enviar al cliente"}
-                </button>
-              </div>
+              {(() => {
+                const esPregunta = avisoCliente.tipo === "PREGUNTA";
+                const iaPausada = conversacion.estadoAtencion !== "BOT_ACTIVO";
+                const deshabilitado = avisoCliente.enviando || !avisoCliente.texto.trim();
+                const estiloSecundario: React.CSSProperties = {
+                  padding: "10px 16px",
+                  borderRadius: "10px",
+                  border: "1px solid #CBD5E1",
+                  background: "#FFFFFF",
+                  color: "#334155",
+                  fontSize: "0.9rem",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                };
+                const estiloPrincipal = (fondo: string): React.CSSProperties => ({
+                  padding: "10px 18px",
+                  borderRadius: "10px",
+                  border: "none",
+                  background: fondo,
+                  color: "#FFFFFF",
+                  fontWeight: 700,
+                  fontSize: "0.92rem",
+                  cursor: avisoCliente.enviando ? "wait" : deshabilitado ? "not-allowed" : "pointer",
+                  opacity: deshabilitado && !avisoCliente.enviando ? 0.6 : 1,
+                });
+                return (
+                  <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      onClick={() => setAvisoCliente(null)}
+                      disabled={avisoCliente.enviando}
+                      style={estiloSecundario}
+                    >
+                      {esPregunta ? "Cancelar" : "No avisar"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleEnviarAvisoCliente()}
+                      disabled={deshabilitado}
+                      title={
+                        iaPausada
+                          ? "Envía el mensaje; la IA sigue pausada"
+                          : "Envía el mensaje; Carolina (IA) sigue activa"
+                      }
+                      style={estiloPrincipal("#1D4ED8")}
+                    >
+                      {avisoCliente.enviando
+                        ? "Enviando…"
+                        : esPregunta
+                          ? "📤 Revisar y enviar"
+                          : "📤 Enviar al cliente"}
+                    </button>
+                    {iaPausada && (
+                      <button
+                        type="button"
+                        onClick={() => void handleEnviarAvisoCliente({ reiniciarIa: true })}
+                        disabled={deshabilitado}
+                        title="Envía el mensaje y vuelve a activar a Carolina (IA) en este chat"
+                        style={estiloPrincipal("#15803D")}
+                      >
+                        ▶ Enviar y reiniciar IA
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </div>,
           document.body

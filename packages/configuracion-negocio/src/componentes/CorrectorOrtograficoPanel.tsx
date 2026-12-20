@@ -110,8 +110,21 @@ export function CorrectorOrtograficoPanel() {
     }
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const topBase = Math.min(vh - 38, rect.bottom + 4);
-    const leftBase = Math.max(8, Math.min(vw - 165, rect.right - 150));
+    // Ícono pequeño DENTRO del campo (esquina inferior derecha en textareas, centrado a la derecha en
+    // inputs), corrido a la izquierda del padding derecho para no tapar botones del propio campo
+    // (ej. "??") ni los botones que estén debajo del campo.
+    const TAM_ICONO = 22;
+    const estilos = window.getComputedStyle(el);
+    const paddingDerecho = Number.parseFloat(estilos.paddingRight || "0") || 0;
+    const reservaDerecha = paddingDerecho > 16 ? paddingDerecho + 2 : 6;
+    const esArea = el instanceof HTMLTextAreaElement;
+    const topBase = esArea
+      ? rect.bottom - TAM_ICONO - 6
+      : rect.top + Math.max(0, (rect.height - TAM_ICONO) / 2);
+    const leftBase = Math.max(
+      8,
+      Math.min(vw - TAM_ICONO - 8, rect.right - reservaDerecha - TAM_ICONO - (esArea ? 12 : 0))
+    );
     const abrirArriba = rect.bottom + 240 > vh && rect.top > 240;
 
     setPosicion({
@@ -333,7 +346,7 @@ export function CorrectorOrtograficoPanel() {
   const anchoPopover = Math.min(340, Math.max(250, window.innerWidth - 20));
   const leftPopover = Math.max(
     10,
-    Math.min(window.innerWidth - anchoPopover - 10, posicion.left + 140 - anchoPopover)
+    Math.min(window.innerWidth - anchoPopover - 10, posicion.left + 22 - anchoPopover)
   );
 
   return (
@@ -363,73 +376,49 @@ export function CorrectorOrtograficoPanel() {
         title={
           hayErrores
             ? `${sugerencias.length} sugerencia(s) de ortografía en español — clic para corregir`
-            : "Revisar ortografía en español"
+            : errorServicio
+              ? `Corrector no disponible: ${errorServicio}`
+              : revisadoOk
+                ? "Ortografía OK"
+                : "Revisar ortografía en español"
         }
         aria-label="Corrector ortográfico en español"
+        className="eco-corrector-icono"
         style={{
           display: "inline-flex",
           alignItems: "center",
-          gap: "5px",
-          padding: "4px 10px",
+          justifyContent: "center",
+          gap: "2px",
+          minWidth: "22px",
+          height: "22px",
+          padding: hayErrores ? "0 6px" : "0",
           borderRadius: "999px",
-          border: hayErrores
-            ? "1px solid #DC2626"
-            : revisadoOk
-              ? "1px solid #86EFAC"
-              : "1px solid rgba(34, 29, 26, 0.18)",
-          background: hayErrores
-            ? "#FEF2F2"
-            : revisadoOk
-              ? "#F0FDF4"
-              : "#FFFFFF",
+          border: hayErrores ? "1px solid #FCA5A5" : "none",
+          background: hayErrores ? "rgba(254, 242, 242, 0.92)" : "transparent",
           color: hayErrores ? "#B91C1C" : revisadoOk ? "#15803D" : "#57524C",
-          fontSize: "0.72rem",
+          opacity: hayErrores ? 0.95 : 0.4,
+          fontSize: "0.66rem",
           fontWeight: 700,
           cursor: "pointer",
-          boxShadow: "0 4px 12px rgba(24, 20, 16, 0.12)",
-          lineHeight: 1.2,
+          lineHeight: 1,
           whiteSpace: "nowrap",
+          transition: "opacity 120ms ease",
         }}
       >
+        <style>{`.eco-corrector-icono:hover,.eco-corrector-icono:focus-visible{opacity:1 !important}`}</style>
         {revisando ? (
-          <>
-            <Loader2 size={12} className="eco-spin" />
-            <span>Revisando...</span>
-          </>
+          <Loader2 size={13} className="eco-spin" />
         ) : hayErrores ? (
           <>
             <SpellCheck size={13} />
-            <span>
-              {sugerencias.length} {sugerencias.length === 1 ? "error" : "errores"}
-            </span>
+            <span>{sugerencias.length}</span>
           </>
         ) : revisadoOk ? (
-          <>
-            <Check size={12} />
-            <span>Ortografía OK</span>
-          </>
+          <CheckCheck size={14} />
         ) : (
-          <>
-            <SpellCheck size={12} />
-            <span>Ortografía</span>
-          </>
+          <SpellCheck size={13} />
         )}
       </button>
-
-      {errorServicio && !revisando && !hayErrores && (
-        <span
-          style={{
-            fontSize: "0.68rem",
-            color: "#9A3412",
-            background: "#FFF7ED",
-            border: "1px solid #FDBA74",
-            borderRadius: "999px",
-            padding: "3px 7px",
-          }}
-        >
-          {errorServicio}
-        </span>
-      )}
 
       {panelAbierto && hayErrores && (
         <div
