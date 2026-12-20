@@ -1289,6 +1289,7 @@ export async function confirmarPagoPluxAction(entrada: {
             origenTipo: "MANUAL_ADMIN",
             clasificacionPedido: tipoVentaVinc,
             enviarATaller: true,
+            enviarSegunFecha: true,
             fechaEntrega: String(dvCnvV.fechaEntrega || "").trim() || hoyEcV,
             franjaHoraria: String(dvCnvV.franjaHora || "").trim() || undefined,
             horaEspecifica: String(dvCnvV.horaExacta || "").trim() || undefined,

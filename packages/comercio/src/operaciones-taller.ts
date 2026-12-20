@@ -2255,7 +2255,59 @@ const ESTADOS_OCULTOS_TALLER_DEFECTO = new Set([
   "ENTREGADO_CONFIRMADO",
   "NO_ACEPTADA",
   "CANCELADO",
+  "RESERVA_CONFIRMADA",
 ]);
+
+/** Estado de un pedido pagado cuya fecha de elaboración todavía no llega (aún no va al taller). */
+export const ESTADO_RESERVA_CONFIRMADA = "RESERVA_CONFIRMADA";
+
+const CONFIG_ESTADO_RESERVA_CONFIRMADA: EstadoPedidoConfig = {
+  valor: "RESERVA_CONFIRMADA",
+  etiqueta: "Reserva Confirmada",
+  colorFondo: "#EDE9FE",
+  colorTexto: "#5B21B6",
+  orden: 45,
+  activo: true,
+  visibleEnTaller: false,
+};
+
+/** Estados de pago que indican un pedido ya pagado / autorizado (listo para reservar o elaborar). */
+export const ESTADOS_PAGO_PEDIDO_CONFIRMADO = new Set([
+  "PAGADO",
+  "VALIDADO",
+  "CREDITO_PENDIENTE",
+  "CREDITO_PARCIAL",
+  "NUEVO_CONFIRMADO",
+  "APROBADA",
+  "RESERVA_CONFIRMADA",
+  "CONVENIO_IESS",
+]);
+
+/**
+ * Fecha en que el taller elabora el pedido: el mismo día de la entrega, o el día anterior
+ * si la entrega es en el primer rango (A, 9:00 am a 1:00 pm).
+ */
+export function calcularFechaElaboracionTaller(
+  fechaEntrega: string | null | undefined,
+  franjaHoraria: string | null | undefined
+): string | null {
+  const f = String(fechaEntrega ?? "").trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return null;
+  const franja = String(franjaHoraria ?? "").trim().toUpperCase();
+  const esRangoA = franja.startsWith("A") || /^0?9:00/.test(franja);
+  return esRangoA ? sumarDiasYmd(f, -1) : f;
+}
+
+/** true si el pedido ya debe estar en el taller hoy (hoy >= fecha de elaboración). */
+export function esPedidoParaTallerHoy(
+  fechaEntrega: string | null | undefined,
+  franjaHoraria: string | null | undefined,
+  hoyYmd: string
+): boolean {
+  const elab = calcularFechaElaboracionTaller(fechaEntrega, franjaHoraria);
+  if (!elab) return true;
+  return elab <= hoyYmd;
+}
 
 export function estadoVisibleEnTallerPorDefecto(valorEstado: string): boolean {
   const cod = String(valorEstado || "").trim().toUpperCase();
@@ -2318,6 +2370,7 @@ export const ESTADOS_PEDIDO_DEFECTO: EstadoPedidoConfig[] = [
     activo: true,
     visibleEnTaller: true,
   },
+  CONFIG_ESTADO_RESERVA_CONFIRMADA,
   {
     valor: "APROBADA",
     etiqueta: "Confirmado",
@@ -2434,6 +2487,11 @@ export function normalizarEstadosPedidosConfig(
       activo: true,
       visibleEnTaller: false,
     });
+  }
+
+  // Asegurar el estado "Reserva Confirmada" (pedidos pagados con fecha futura)
+  if (!vistos.has("RESERVA_CONFIRMADA")) {
+    limpios.push({ ...CONFIG_ESTADO_RESERVA_CONFIRMADA });
   }
 
   return limpios.sort((a, b) => a.orden - b.orden);

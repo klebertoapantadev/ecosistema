@@ -662,6 +662,30 @@ export function BandejaPedidosTienda({
 
   const cambiarEstado = useCallback(
     async (pedidoId: string, nuevoEstado: string) => {
+      // Enviar a taller antes de tiempo: se permite, pero se advierte si la entrega es en más de 1 día.
+      if (nuevoEstado === "EN_PREPARACION" && typeof window !== "undefined") {
+        const ped = pedidos.find((x) => x.id === pedidoId);
+        const fechaEnt = String(ped?.logistica?.fechaEntrega || "").slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(fechaEnt) && ped?.estado !== "EN_PREPARACION") {
+          const hoyEc = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Guayaquil" });
+          const [y, m, d] = hoyEc.split("-").map(Number);
+          const mananaEc = new Date(Date.UTC(y!, (m || 1) - 1, (d || 1) + 1)).toISOString().slice(0, 10);
+          if (fechaEnt > mananaEc) {
+            const fechaLegible = new Date(`${fechaEnt}T12:00:00Z`).toLocaleDateString("es-EC", {
+              weekday: "long",
+              day: "numeric",
+              month: "long",
+              timeZone: "UTC",
+            });
+            const seguir = window.confirm(
+              `Atención: el pedido ${ped?.codigoOrden || ""} se entrega el ${fechaLegible}.\n\n` +
+                "Normalmente pasa al taller el mismo día de la entrega (o el día anterior si es Rango A). " +
+                "¿Desea enviarlo al taller ahora de todas formas?"
+            );
+            if (!seguir) return;
+          }
+        }
+      }
       setActualizandoId(pedidoId);
       setErrorMsg(null);
       const res = await actualizarEstadoPedidoTiendaAction(negocio, pedidoId, nuevoEstado);
@@ -682,7 +706,7 @@ export function BandejaPedidosTienda({
         return nuevaLista;
       });
     },
-    [negocio, cacheKey]
+    [negocio, cacheKey, pedidos]
   );
 
   const cambiarClasificacion = useCallback(
@@ -1454,7 +1478,7 @@ export function BandejaPedidosTienda({
                     <Printer size={11} />
                     <span>
                       {impresiones > 0
-                        ? `Tarjeta (x${impresiones})`
+                        ? `Tarjeta ✓ impresa x${impresiones}`
                         : editadaCliente
                           ? "Tarjeta · Cliente"
                           : "Tarjeta"}
@@ -2727,9 +2751,34 @@ export function BandejaPedidosTienda({
                                   flexWrap: "wrap",
                                 }}
                               >
-                                <strong style={{ fontSize: "0.82rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
-                                  {p.codigoOrden}
-                                </strong>
+                                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                                  <strong style={{ fontSize: "0.82rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
+                                    {p.codigoOrden}
+                                  </strong>
+                                  {impresiones > 0 && (
+                                    <span
+                                      title={`Tarjeta impresa ${impresiones} ${impresiones === 1 ? "vez" : "veces"}${
+                                        p.tarjeta?.metadata?.ultimo_impreso_por
+                                          ? ` (última: ${p.tarjeta.metadata.ultimo_impreso_por})`
+                                          : ""
+                                      }`}
+                                      style={{
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: "3px",
+                                        padding: "1px 6px",
+                                        borderRadius: "999px",
+                                        background: "#E8F3EC",
+                                        border: "1px solid #9CC3A8",
+                                        color: "#24543A",
+                                        fontSize: "0.64rem",
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      <Printer size={10} /> Tarjeta impresa
+                                    </span>
+                                  )}
+                                </span>
                                 <InsigniaClasificacionPedido
                                   clasificacion={clasif}
                                   sufijoTexto={sala}
@@ -3014,8 +3063,8 @@ export function BandejaPedidosTienda({
                                           cursor: "pointer",
                                         }}
                                       >
-                                        <Printer size={11} />
-                                        <span>Tarjeta</span>
+                                        {impresiones > 0 ? <CheckCircle2 size={11} /> : <Printer size={11} />}
+                                        <span>{impresiones > 0 ? `Tarjeta ✓ x${impresiones}` : "Tarjeta"}</span>
                                       </button>
                                     )}
 

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
-import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
+import { PDFDocument } from "pdf-lib";
 import {
   AlertTriangle,
   Check,
@@ -15,6 +15,7 @@ import {
   Lock,
   MessageCircle,
   Palette,
+  Pencil,
   Printer,
   QrCode,
   Save,
@@ -26,7 +27,6 @@ import {
   X,
 } from "lucide-react";
 import type {
-  ClaveFuenteTarjeta,
   DisenoVisualTarjeta,
   ModoImpresionTarjeta,
   OrdenTrabajoTaller,
@@ -41,7 +41,6 @@ import {
   ajustarTextoParaDoblezDiptico,
   esFirmaVisibleValida,
   LienzoDisenadorTarjeta,
-  normalizarClaveFuenteTarjeta,
   normalizarDisenoTarjeta,
   renderizarTarjetaEnCanvasPng,
   resolverFontFamilyCss,
@@ -61,14 +60,6 @@ type FormatoTarjeta = "DIPTICO" | "CONDOLENCIAS_PLANA" | "SOLO_DIGITAL";
 const MEDIDAS_DEDICATORIA_VERTICAL = { anchoMm: 113, altoMm: 168 };
 const MEDIDAS_CONDOLENCIAS_HORIZONTAL = { anchoMm: 168, altoMm: 113 };
 
-function limpiarCaracteresWinAnsi(texto: string): string {
-  return texto
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
-    .replace(/[“”]/g, '"')
-    .replace(/[‘’]/g, "'")
-    .replace(/—/g, "-");
-}
-
 function formatearFechaSegura(valor: unknown): string {
   if (valor === null || valor === undefined || valor === "") return "";
   const fecha = new Date(String(valor));
@@ -79,59 +70,6 @@ function formatearFechaSegura(valor: unknown): string {
     hour: "2-digit",
     minute: "2-digit",
   });
-}
-
-function envolverLineasPdf(
-  texto: string,
-  font: any,
-  fontSize: number,
-  maxWidthPt: number
-): Array<{ texto: string; finParrafo: boolean }> {
-  const parrafos = texto.split(/\r?\n/);
-  const lineasFinales: Array<{ texto: string; finParrafo: boolean }> = [];
-
-  for (const parrafo of parrafos) {
-    const limpio = parrafo.trim();
-    if (!limpio) {
-      lineasFinales.push({ texto: "", finParrafo: true });
-      continue;
-    }
-    const palabras = limpio.split(/\s+/);
-    let actual = "";
-    for (const palabra of palabras) {
-      const prueba = actual ? `${actual} ${palabra}` : palabra;
-      const ancho = font.widthOfTextAtSize(prueba, fontSize);
-      if (ancho <= maxWidthPt || !actual) {
-        actual = prueba;
-      } else {
-        lineasFinales.push({ texto: actual, finParrafo: false });
-        actual = palabra;
-      }
-    }
-    if (actual) lineasFinales.push({ texto: actual, finParrafo: true });
-  }
-  return lineasFinales;
-}
-
-function seleccionarFuentePdf(
-  fuente: ClaveFuenteTarjeta | string | undefined,
-  negrita: boolean,
-  italica: boolean
-) {
-  const clave = normalizarClaveFuenteTarjeta(fuente);
-  if (clave === "moderna") {
-    if (negrita && italica) return StandardFonts.HelveticaBoldOblique;
-    if (negrita) return StandardFonts.HelveticaBold;
-    if (italica) return StandardFonts.HelveticaOblique;
-    return StandardFonts.Helvetica;
-  }
-  if (clave === "cursiva" || clave === "caligrafia" || clave === "manuscrita") {
-    return negrita ? StandardFonts.TimesRomanBoldItalic : StandardFonts.TimesRomanItalic;
-  }
-  if (negrita && italica) return StandardFonts.TimesRomanBoldItalic;
-  if (negrita) return StandardFonts.TimesRomanBold;
-  if (italica) return StandardFonts.TimesRomanItalic;
-  return StandardFonts.TimesRoman;
 }
 
 export function ModalImprimirTarjetaTaller({
@@ -235,6 +173,11 @@ export function ModalImprimirTarjetaTaller({
   );
   const [tabMovil, setTabMovil] = useState<"diseno" | "texto" | "ajustes">("diseno");
   const [alertaClienteAbierta, setAlertaClienteAbierta] = useState<boolean>(false);
+  // Si el cliente o un operador ya editó la tarjeta, se abre la tarjeta lista para imprimir (sin diseñador).
+  const [modoVistaLista, setModoVistaLista] = useState<boolean>(() =>
+    Boolean(orden?.tarjetaMetadata?.editado_por_cliente || orden?.tarjetaMetadata?.editado_por_staff)
+  );
+  const [urlVistaLista, setUrlVistaLista] = useState<string>("");
   const inputAudioRef = useRef<HTMLInputElement | null>(null);
   const ultimoOrdenIdInicializadoRef = useRef<string | null>(null);
 
@@ -313,7 +256,50 @@ export function ModalImprimirTarjetaTaller({
     setErrorMsg(null);
     setTabMovil("diseno");
     setAlertaClienteAbierta(false);
+    setModoVistaLista(
+      Boolean(orden.tarjetaMetadata?.editado_por_cliente || orden.tarjetaMetadata?.editado_por_staff)
+    );
   }, [abierto, orden, formatoInicial]);
+
+  // Render de la tarjeta lista para imprimir (mismo render que el PDF y "Compartir").
+  useEffect(() => {
+    if (!abierto || !modoVistaLista) return;
+    let cancelado = false;
+    let urlCreada = "";
+    const esCond = formato === "CONDOLENCIAS_PLANA";
+    const disenoVista = normalizarDisenoTarjeta(diseno, esCond, mensajeEditable);
+    const soloQrVista = !esCond && modoDigitalAvanzado && confidencialSoloQr;
+    void renderizarTarjetaEnCanvasPng({
+      esCondolencias: esCond,
+      soloQr: soloQrVista,
+      mensaje: mensajeEditable,
+      firma: deEditable,
+      diseno: disenoVista,
+      qrDataUrl,
+      anchoMm,
+      altoMm,
+    }).then((blob) => {
+      if (cancelado || !blob) return;
+      urlCreada = URL.createObjectURL(blob);
+      setUrlVistaLista(urlCreada);
+    });
+    return () => {
+      cancelado = true;
+      if (urlCreada) URL.revokeObjectURL(urlCreada);
+    };
+  }, [
+    abierto,
+    modoVistaLista,
+    formato,
+    diseno,
+    mensajeEditable,
+    deEditable,
+    qrDataUrl,
+    anchoMm,
+    altoMm,
+    modoDigitalAvanzado,
+    confidencialSoloQr,
+  ]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !orden) return;
@@ -570,207 +556,29 @@ export function ModalImprimirTarjetaTaller({
       const pdfDoc = await PDFDocument.create();
       const page = pdfDoc.addPage([pageW, pageH]);
 
-      if (soloQrEfectivo) {
-        // DEDICATORIA SOLO QR: ÚNICAMENTE QR CENTRADO EN LA MITAD INFERIOR (SIN MENSAJE NI IMAGEN)
-        if (qrDataUrl) {
-          const base64Qr = qrDataUrl.split(",")[1];
-          if (base64Qr) {
-            const qrBytes = Uint8Array.from(atob(base64Qr), (c) => c.charCodeAt(0));
-            const qrImg = await pdfDoc.embedPng(qrBytes);
-            const qrDim = 28 * MM_TO_PT;
-            const qrX = (pageW - qrDim) / 2 + offsetX * MM_TO_PT;
-            const qrY = pageH * 0.25 - qrDim / 2 - offsetY * MM_TO_PT;
-            page.drawImage(qrImg, { x: qrX, y: qrY, width: qrDim, height: qrDim });
-          }
-        }
-      } else {
-        // MODO MENSAJE (+ HASTA 3 IMÁGENES + MÚLTIPLES CUADROS DE TEXTO Y FIRMA) — SIN QR
-        const imgsOrdenadas = [
-          ...disenoNorm.imagenes.filter((im) => im.cubrirTarjeta),
-          ...disenoNorm.imagenes.filter((im) => !im.cubrirTarjeta),
-        ];
-
-        for (const im of imgsOrdenadas) {
-          try {
-            const respImg = await fetch(im.url);
-            const arrBuf = await respImg.arrayBuffer();
-            const bytesImg = new Uint8Array(arrBuf);
-            const esPng =
-              bytesImg.length >= 4 &&
-              bytesImg[0] === 0x89 &&
-              bytesImg[1] === 0x50 &&
-              bytesImg[2] === 0x4e &&
-              bytesImg[3] === 0x47;
-            const pdfImg = esPng
-              ? await pdfDoc.embedPng(bytesImg)
-              : await pdfDoc.embedJpg(bytesImg);
-            const opacidadImg = typeof im.opacidad === "number" ? im.opacidad : 1;
-
-            const rotDeg = im.rotacionDeg || 0;
-            // En pdf-lib la rotación gira en sentido antihorario alrededor de (x, y) (esquina inferior izquierda).
-            // Para rotar exactamente alrededor del centro (cx, cy):
-            const dibujarRotada = (cx: number, cy: number, w: number, h: number) => {
-              const rad = (-rotDeg * Math.PI) / 180;
-              const cos = Math.cos(rad);
-              const sin = Math.sin(rad);
-              const x = cx - (w / 2) * cos + (h / 2) * sin;
-              const y = cy - (w / 2) * sin - (h / 2) * cos;
-              page.drawImage(pdfImg, {
-                x,
-                y,
-                width: w,
-                height: h,
-                opacity: opacidadImg,
-                ...(rotDeg !== 0 ? { rotate: degrees(-rotDeg) } : {}),
-              });
-            };
-
-            if (im.cubrirTarjeta) {
-              const ratioPage = pageW / pageH;
-              const ratioImg = pdfImg.width / Math.max(1, pdfImg.height);
-              let drawW = pageW;
-              let drawH = pageH;
-              if (ratioImg > ratioPage) {
-                drawH = pageH;
-                drawW = pageH * ratioImg;
-              } else {
-                drawW = pageW;
-                drawH = pageW / ratioImg;
-              }
-              dibujarRotada(
-                pageW / 2 + offsetX * MM_TO_PT,
-                pageH / 2 - offsetY * MM_TO_PT,
-                drawW,
-                drawH
-              );
-            } else {
-              const imgW = Math.min(pageW, im.anchoMm * MM_TO_PT);
-              const imgH = imgW * (pdfImg.height / Math.max(1, pdfImg.width));
-              const cx = (im.xPct / 100) * pageW + offsetX * MM_TO_PT;
-              const cy = pageH - (im.yPct / 100) * pageH - offsetY * MM_TO_PT;
-              dibujarRotada(cx, cy, imgW, imgH);
-            }
-          } catch {
-            // Continuar si una imagen remota no pudo incrustarse
-          }
-        }
-
-        const fuentesCache = new Map<string, any>();
-        const obtenerPdfFont = async (
-          f: ClaveFuenteTarjeta | undefined,
-          neg: boolean,
-          ita: boolean
-        ) => {
-          const enumF = seleccionarFuentePdf(f, neg, ita);
-          if (!fuentesCache.has(enumF)) {
-            fuentesCache.set(enumF, await pdfDoc.embedFont(enumF));
-          }
-          return fuentesCache.get(enumF);
-        };
-
-        for (const blk of disenoNorm.bloquesTexto) {
-          let textoRaw = "";
-          if (blk.rol === "mensaje") {
-            const rawMsg =
-              mensajeEditable.trim() ||
-              (esCondolencias
-                ? "Expresamos nuestras mas sentidas condolencias."
-                : "Con todo nuestro carino.");
-            textoRaw = ajustarTextoParaDoblezDiptico(
-              rawMsg,
-              esCondolencias,
-              blk.yPct,
-              blk.tamanoPt || 18,
-              blk.anchoPct || 84
-            );
-          } else if (blk.rol === "firma") {
-            if (!disenoNorm.mostrarFirma || !esFirmaVisibleValida(deEditable)) continue;
-            textoRaw = deEditable.trim();
-          } else {
-            textoRaw = (blk.texto || "").trim();
-            if (!textoRaw) continue;
-          }
-
-          const textoBase = limpiarCaracteresWinAnsi(textoRaw);
-          const fontBlk = await obtenerPdfFont(blk.fuente, Boolean(blk.negrita), Boolean(blk.italica));
-          const boxW = (blk.anchoPct / 100) * pageW;
-          const boxCenterX = (blk.xPct / 100) * pageW + offsetX * MM_TO_PT;
-          const boxLeft = boxCenterX - boxW / 2;
-
-          const sizePt = Math.max(9, Math.min(38, blk.tamanoPt || 18));
-          const interlineado = sizePt * 1.36;
-          const lineas = envolverLineasPdf(textoBase, fontBlk, sizePt, boxW);
-          const altoBloque = lineas.length * interlineado;
-          const boxCenterY = pageH - (blk.yPct / 100) * pageH - offsetY * MM_TO_PT;
-          let cursorY = boxCenterY + altoBloque / 2 - sizePt * 0.82;
-          const alin = blk.alineacion || "center";
-
-          for (const item of lineas) {
-            const lin = item.texto;
-            if (lin) {
-              const wLin = fontBlk.widthOfTextAtSize(lin, sizePt);
-              if (alin === "justify" && !item.finParrafo) {
-                const palabras = lin.split(/\s+/).filter(Boolean);
-                if (palabras.length > 1) {
-                  const anchoPalabras = palabras.reduce(
-                    (acc, p) => acc + fontBlk.widthOfTextAtSize(p, sizePt),
-                    0
-                  );
-                  const espacioExtra = Math.max(0, (boxW - anchoPalabras) / (palabras.length - 1));
-                  let xPal = boxLeft;
-                  for (const pal of palabras) {
-                    page.drawText(pal, {
-                      x: xPal,
-                      y: cursorY,
-                      size: sizePt,
-                      font: fontBlk,
-                      color: rgb(0.09, 0.09, 0.11),
-                    });
-                    xPal += fontBlk.widthOfTextAtSize(pal, sizePt) + espacioExtra;
-                  }
-                } else {
-                  page.drawText(lin, {
-                    x: boxLeft,
-                    y: cursorY,
-                    size: sizePt,
-                    font: fontBlk,
-                    color: rgb(0.09, 0.09, 0.11),
-                  });
-                }
-              } else {
-                const xLinea =
-                  alin === "left" || alin === "justify"
-                    ? boxLeft
-                    : alin === "right"
-                      ? boxLeft + Math.max(0, boxW - wLin)
-                      : boxLeft + Math.max(0, (boxW - wLin) / 2);
-                page.drawText(lin, {
-                  x: xLinea,
-                  y: cursorY,
-                  size: sizePt,
-                  font: fontBlk,
-                  color: rgb(0.09, 0.09, 0.11),
-                });
-              }
-            }
-            cursorY -= interlineado;
-          }
-        }
-
-        // Si es modo Mensaje + QR digital, estampar QR compacto en esquina inferior derecha
-        if (incluirQrEnEsquina && qrDataUrl) {
-          const base64Qr = qrDataUrl.split(",")[1];
-          if (base64Qr) {
-            const qrBytes = Uint8Array.from(atob(base64Qr), (c) => c.charCodeAt(0));
-            const qrImg = await pdfDoc.embedPng(qrBytes);
-            const qrDim = 16 * MM_TO_PT;
-            const margenPt = 4 * MM_TO_PT;
-            const qrX = pageW - qrDim - margenPt + offsetX * MM_TO_PT;
-            const qrY = margenPt - offsetY * MM_TO_PT;
-            page.drawImage(qrImg, { x: qrX, y: qrY, width: qrDim, height: qrDim });
-          }
-        }
-      }
+      // El PDF se arma con el MISMO render del diseñador (fuentes, emojis, imágenes y posiciones),
+      // a ~305 dpi y sobre fondo blanco, para que coincida con la vista previa y la impresión.
+      const pngDiseno = await renderizarTarjetaEnCanvasPng({
+        esCondolencias,
+        soloQr: soloQrEfectivo,
+        mensaje: mensajeEditable,
+        firma: deEditable,
+        diseno: disenoNorm,
+        qrDataUrl,
+        anchoMm,
+        altoMm,
+        pxPorMm: 12,
+        fondoBlanco: true,
+      });
+      if (!pngDiseno) throw new Error("No se pudo generar el diseño de la tarjeta para el PDF.");
+      const imgDiseno = await pdfDoc.embedPng(new Uint8Array(await pngDiseno.arrayBuffer()));
+      // Ajuste fino de impresora (mm): X positivo a la derecha, Y positivo hacia abajo.
+      page.drawImage(imgDiseno, {
+        x: offsetX * MM_TO_PT,
+        y: -offsetY * MM_TO_PT,
+        width: pageW,
+        height: pageH,
+      });
 
       const bytes = await pdfDoc.save();
       const blob = new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" });
@@ -1358,6 +1166,7 @@ export function ModalImprimirTarjetaTaller({
           )}
 
           {/* BARRA DE PESTAÑAS SOLO ÍCONOS EN MÓVIL (Diseño | Texto | Ajustes y Enlaces) */}
+          {!modoVistaLista && (
           <div className="eco-modal-tarjeta-tabs-movil" role="tablist" aria-label="Secciones del editor de tarjeta">
             {(
               [
@@ -1408,8 +1217,87 @@ export function ModalImprimirTarjetaTaller({
               );
             })}
           </div>
+          )}
 
-          {/* CUERPO: 2 COLUMNAS EN DESKTOP / VISTA POR PESTAÑA LIMPIA EN MÓVIL */}
+          {/* TARJETA LISTA PARA IMPRIMIR (ya editada por el cliente o un operador) */}
+          {modoVistaLista ? (
+            <div
+              style={{
+                flex: 1,
+                overflowY: "auto",
+                padding: "18px",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: "12px",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "10px",
+                  flexWrap: "wrap",
+                  justifyContent: "center",
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: "0.78rem",
+                    fontWeight: 700,
+                    color: "#2B4A36",
+                    background: "#F2F6F3",
+                    padding: "4px 10px",
+                    borderRadius: "8px",
+                  }}
+                >
+                  {fueEditadaPorCliente ? "Diseñada por el cliente" : "Diseñada por el equipo"} · Lista para imprimir
+                  {conteoImpresiones > 0 ? ` · Impresa ${conteoImpresiones}x` : ""}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setModoVistaLista(false)}
+                  title="Abrir el diseñador para editar la tarjeta"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    padding: "6px 12px",
+                    borderRadius: "10px",
+                    border: "1px solid #D6D3D1",
+                    background: "#FFFFFF",
+                    color: "#221E1B",
+                    fontWeight: 700,
+                    fontSize: "0.8rem",
+                    cursor: "pointer",
+                  }}
+                >
+                  <Pencil size={14} /> Editar
+                </button>
+              </div>
+              {urlVistaLista ? (
+                <img
+                  src={urlVistaLista}
+                  alt={`Tarjeta lista para imprimir del pedido ${orden.codigo || ""}`}
+                  style={{
+                    width: "100%",
+                    maxWidth: anchoMm >= altoMm ? "560px" : "360px",
+                    height: "auto",
+                    borderRadius: "6px",
+                    boxShadow: "0 6px 24px rgba(34, 30, 27, 0.14)",
+                    border: "1px solid #E7E5E4",
+                  }}
+                />
+              ) : (
+                <div style={{ padding: "40px", color: "#78716C", display: "flex", gap: "8px", alignItems: "center" }}>
+                  <Loader2 size={18} className="eco-spin" /> Preparando la tarjeta…
+                </div>
+              )}
+              <span style={{ fontSize: "0.72rem", color: "#78716C" }}>
+                {anchoMm} × {altoMm} mm · lo que ve aquí es lo que se imprime y se descarga en PDF
+              </span>
+            </div>
+          ) : (
           <div className="eco-modal-tarjeta-cuerpo">
             {/* COLUMNA IZQUIERDA (Desktop: todo | Móvil: Lienzo en tab "diseno", Trazabilidad+Enlaces en tab "ajustes") */}
             {(!esMovil || tabMovil === "diseno" || tabMovil === "ajustes") && (
@@ -2369,6 +2257,7 @@ export function ModalImprimirTarjetaTaller({
               </div>
             )}
           </div>
+          )}
 
           {/* MENSAJES DE ESTADO GLOBALES (siempre visibles desde cualquier pestaña móvil o desktop) */}
           {(errorMsg || avisoOk) && (

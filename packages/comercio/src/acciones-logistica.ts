@@ -39,6 +39,7 @@ import {
   type ZonaCoberturaLogistica,
 } from "./logistica";
 import {
+  ESTADOS_PAGO_PEDIDO_CONFIRMADO,
   ESTADOS_PEDIDO_DEFECTO,
   esEstadoVisibleEnTaller,
   inferirClasificacionPedido,
@@ -3190,9 +3191,13 @@ export async function obtenerPedidosTiendaAction(
                   ? "EN_PREPARACION"
                   : estTaller === "ANULADO"
                     ? "CANCELADO"
-                    : estPagoRaw && clavesEstadosConfig.has(estPagoRaw)
-                      ? estPagoRaw
-                      : "ORDEN_CONFIRMADA";
+                    : !esExeq &&
+                        estTaller === "PENDIENTE_ENVIO" &&
+                        ESTADOS_PAGO_PEDIDO_CONFIRMADO.has(estPagoRaw)
+                      ? "RESERVA_CONFIRMADA"
+                      : estPagoRaw && clavesEstadosConfig.has(estPagoRaw)
+                        ? estPagoRaw
+                        : "ORDEN_CONFIRMADA";
 
       const itemsOta = Array.isArray(o.items) && o.items.length > 0
         ? o.items
@@ -3653,6 +3658,7 @@ export async function actualizarEstadoPedidoTiendaAction(
     "ENVIADA",
     "PENDIENTE_PAGO",
     "ORDEN_CONFIRMADA",
+    "RESERVA_CONFIRMADA",
     "RESERVADA_70",
     "APROBADA",
     "NO_ACEPTADA",
@@ -4771,6 +4777,7 @@ export async function generarProformaEventoAction(
 
 const ESTADOS_PROFORMA_CON_PEDIDO_O_PAGO = new Set([
   "NUEVO_CONFIRMADO",
+  "RESERVA_CONFIRMADA",
   "NUEVO_POR_CONFIRMAR",
   "RESERVADA_70",
   "APROBADA",

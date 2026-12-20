@@ -19,6 +19,8 @@ import {
   normalizarCaracteristicasEntregaInmediata,
   obtenerFechaHoraLocalEcuadorInput,
   obtenerFechaHoyEcuadorYmd,
+  calcularFechaElaboracionTaller,
+  esPedidoParaTallerHoy,
   obtenerFechaYmdEcuador,
   resolverSalaExequialEfectiva,
   type ArregloEntregaInmediata,
@@ -3589,6 +3591,11 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
   origenTipo: OrigenOrdenTaller;
   clasificacionPedido?: ClasificacionOperativaPedido;
   enviarATaller?: boolean;
+  /**
+   * Con `enviarATaller: true`, va al taller solo si hoy es la fecha de elaboración (día de entrega,
+   * o el día anterior si es Rango A). Si la fecha es futura queda como "Reserva Confirmada".
+   */
+  enviarSegunFecha?: boolean;
   fechaEntrega: string;
   fechaElaboracion?: string;
   franjaHoraria?: string;
@@ -3703,7 +3710,17 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
         }
       : null;
 
-    const enviar = entrada.enviarATaller ?? entrada.origenTipo === "EXEQUIALES_LLAMADA";
+    const esExeqEntrada = entrada.origenTipo === "EXEQUIALES_LLAMADA";
+    const fechaElabSegunEntrega = calcularFechaElaboracionTaller(
+      entrada.fechaEntrega,
+      entrada.franjaHoraria
+    );
+    const aplicaReglaFecha = Boolean(entrada.enviarSegunFecha && entrada.enviarATaller && !esExeqEntrada);
+    const enviar = aplicaReglaFecha
+      ? esPedidoParaTallerHoy(entrada.fechaEntrega, entrada.franjaHoraria, obtenerFechaHoyEcuadorYmd())
+      : entrada.enviarATaller ?? esExeqEntrada;
+    // Pagado con fecha futura: se guarda como Reserva Confirmada y pasa al taller en su fecha de elaboración.
+    const esReservaConfirmada = aplicaReglaFecha && !enviar;
 
     const { data, error } = await invocarRpcComercio(
       supabase,
@@ -3713,6 +3730,9 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
         p_payload: {
           ...entrada,
           enviarATaller: enviar,
+          ...(esReservaConfirmada && fechaElabSegunEntrega && !entrada.fechaElaboracion
+            ? { fechaElaboracion: fechaElabSegunEntrega }
+            : {}),
         },
       }
     );
@@ -3912,7 +3932,9 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
             },
             prf_estado: enviar
               ? "EN_PREPARACION"
-              : entrada.estadoPago || String(detPrevio.estado_pago || "APROBADA"),
+              : esReservaConfirmada
+                ? "RESERVA_CONFIRMADA"
+                : entrada.estadoPago || String(detPrevio.estado_pago || "APROBADA"),
             prf_observaciones: entrada.observaciones || null,
             prf_detalle_proforma: {
               ...detPrevio,
@@ -3920,7 +3942,9 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
               estado_taller: enviar ? "ENVIADO_TALLER" : detPrevio.estado_taller || "PENDIENTE_ENVIO",
               fecha_elaboracion: enviar
                 ? obtenerFechaHoyEcuadorYmd()
-                : entrada.fechaElaboracion || detPrevio.fecha_elaboracion,
+                : entrada.fechaElaboracion ||
+                  (esReservaConfirmada ? fechaElabSegunEntrega : null) ||
+                  detPrevio.fecha_elaboracion,
               enviado_taller_en: enviar
                 ? detPrevio.enviado_taller_en || new Date().toISOString()
                 : detPrevio.enviado_taller_en || null,
@@ -3973,7 +3997,11 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
       .insert({
         prf_negocio: neg,
         prf_cliente_nombre: nombreClienteLimpio,
-        prf_estado: enviar ? "EN_PREPARACION" : entrada.estadoPago || "APROBADA",
+        prf_estado: enviar
+          ? "EN_PREPARACION"
+          : esReservaConfirmada
+            ? "RESERVA_CONFIRMADA"
+            : entrada.estadoPago || "APROBADA",
         prf_subtotal: montoTotal,
         prf_descuento: 0,
         prf_iva: 0,
@@ -3996,7 +4024,9 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
               }
             : {}),
           estado_taller: estTaller,
-          fecha_elaboracion: enviar ? obtenerFechaHoyEcuadorYmd() : entrada.fechaElaboracion,
+          fecha_elaboracion: enviar
+            ? obtenerFechaHoyEcuadorYmd()
+            : entrada.fechaElaboracion || (esReservaConfirmada ? fechaElabSegunEntrega : undefined),
           enviado_taller_en: enviar ? new Date().toISOString() : null,
           metodo_pago: entrada.metodoPago || "manual",
           comprador: {
@@ -8422,6 +8452,7 @@ export async function crearPedidoDesdeMensajeAriaAction(entrada: {
       estadoPago: estadoInicial,
       metodoPago: metodoPagoFinal,
       enviarATaller,
+      enviarSegunFecha: true,
     });
 
     if (!resCrear.ok) return resCrear;

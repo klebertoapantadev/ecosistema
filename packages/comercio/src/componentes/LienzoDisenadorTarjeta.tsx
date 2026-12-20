@@ -493,6 +493,10 @@ export async function renderizarTarjetaEnCanvasPng(params: {
   qrDataUrl?: string;
   anchoMm: number;
   altoMm: number;
+  /** Resolución (px por mm). 10 ≈ 254 dpi; 12 ≈ 305 dpi para PDF de impresión. */
+  pxPorMm?: number;
+  /** Fondo blanco (PDF para imprimir sobre cartulina) en lugar del tono cartulina de la vista previa. */
+  fondoBlanco?: boolean;
 }): Promise<Blob | null> {
   if (typeof document === "undefined") return null;
   try {
@@ -501,7 +505,7 @@ export async function renderizarTarjetaEnCanvasPng(params: {
     }
   } catch {}
 
-  const PX_PER_MM = 10;
+  const PX_PER_MM = params.pxPorMm && params.pxPorMm > 0 ? params.pxPorMm : 10;
   const wPx = Math.round(params.anchoMm * PX_PER_MM);
   const hPx = Math.round(params.altoMm * PX_PER_MM);
   const canvas = document.createElement("canvas");
@@ -511,7 +515,7 @@ export async function renderizarTarjetaEnCanvasPng(params: {
   if (!ctx) return null;
 
   // Fondo de cartulina
-  ctx.fillStyle = "#F6F4EE";
+  ctx.fillStyle = params.fondoBlanco ? "#FFFFFF" : "#F6F4EE";
   ctx.fillRect(0, 0, wPx, hPx);
 
   if (params.soloQr && !params.esCondolencias) {

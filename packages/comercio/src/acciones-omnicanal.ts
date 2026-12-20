@@ -11802,6 +11802,7 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
               origenTipo: "MANUAL_ADMIN",
               clasificacionPedido: tipoVentaPrev,
               enviarATaller: true,
+              enviarSegunFecha: true,
               fechaEntrega: dvPrev.fechaEntrega?.trim() || hoyEc,
               franjaHoraria: dvPrev.franjaHora?.trim() || undefined,
               horaEspecifica: dvPrev.horaExacta?.trim() || undefined,
