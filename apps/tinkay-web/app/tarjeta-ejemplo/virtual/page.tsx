@@ -1,6 +1,6 @@
 import React from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import { AccionesRetornoWhatsappTinkay } from "../../../modulos/ecommerce/componentes/AccionesRetornoWhatsappTinkay";
 import { TarjetaDedicatoriaDigitalInteractiva } from "@eco/comercio";
 
 export const dynamic = "force-dynamic";
@@ -86,20 +86,11 @@ export default function TarjetaEjemploVirtualPage() {
           >
             Nuestra tarjeta virtual interactiva permite incluir portada con «Para:», dedicatoria personalizada, música de fondo y letra sincronizada (los datos se coordinan tras el pago).
           </p>
-          <Link
-            href="/"
-            style={{
-              padding: "9px 18px",
-              borderRadius: "999px",
-              background: "#F5EFE6",
-              color: "#1C1917",
-              textDecoration: "none",
-              fontSize: "0.8rem",
-              fontWeight: 700,
-            }}
-          >
-            Volver a Tinkay
-          </Link>
+          <AccionesRetornoWhatsappTinkay
+            textoSecundario="Volver a Tinkay"
+            hrefSecundario="/"
+            tonoOscuro
+          />
         </div>
       }
     />

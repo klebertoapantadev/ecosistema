@@ -1,6 +1,6 @@
 import React from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import { AccionesRetornoWhatsappTinkay } from "../../../modulos/ecommerce/componentes/AccionesRetornoWhatsappTinkay";
 import { TarjetaDedicatoriaDigitalInteractiva } from "@eco/comercio";
 
 export const dynamic = "force-dynamic";
@@ -54,20 +54,11 @@ export default function TarjetaEjemploDedicatoriaPage() {
           >
             Tu arreglo incluye esta tarjeta impresa en el interior (11,3 × 16,8 cm abierta) con el mensaje de tu preferencia. Podrás editarla en línea hasta momentos antes de coordinar la entrega.
           </p>
-          <Link
-            href="/"
-            style={{
-              padding: "9px 18px",
-              borderRadius: "999px",
-              background: "#F5EFE6",
-              color: "#1C1917",
-              textDecoration: "none",
-              fontSize: "0.8rem",
-              fontWeight: 700,
-            }}
-          >
-            Volver a Tinkay
-          </Link>
+          <AccionesRetornoWhatsappTinkay
+            textoSecundario="Volver a Tinkay"
+            hrefSecundario="/"
+            tonoOscuro
+          />
         </div>
       }
     />

@@ -33,6 +33,7 @@ import {
   construirBloquePedidosClienteParaAria,
   construirBloquePreguntarFechaAntesDeOfrecer,
   construirLineasCambiosDatosVentaManual,
+  anexarWrefEnlacesTinkay,
   resolverOfertaInicialArreglos,
   chatYaRecibioMensajeConfianza,
   construirMensajeConfianzaPagoTinkay,
@@ -4522,9 +4523,10 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     ): Promise<boolean> => {
       if (!rec.conversacionId) return false;
       // Negrita de WhatsApp con un asterisco y condolencias sin emojis.
-      const textoRespuesta = adaptarTextoWhatsappSegunTipoVenta(
-        textoRespuestaOriginal,
-        tipoVentaActualWa
+      // + código del chat en los enlaces de la web para que muestren "Volver a WhatsApp".
+      const textoRespuesta = anexarWrefEnlacesTinkay(
+        adaptarTextoWhatsappSegunTipoVenta(textoRespuestaOriginal, tipoVentaActualWa),
+        wrefActual
       );
       const { data: resSys, error: errSys } = await esquemaComercio.rpc(
         "com_fn_omnicanal_enviar_respuesta_sistema_whatsapp",

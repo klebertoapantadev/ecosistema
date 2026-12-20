@@ -1,6 +1,6 @@
 import React from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import { AccionesRetornoWhatsappTinkay } from "../../../modulos/ecommerce/componentes/AccionesRetornoWhatsappTinkay";
 import { TarjetaDedicatoriaDigitalInteractiva } from "@eco/comercio";
 
 export const dynamic = "force-dynamic";
@@ -54,20 +54,11 @@ export default function TarjetaEjemploCondolenciasPage() {
           >
             Nuestros arreglos de condolencias incluyen esta tarjeta preimpresa (16,8 × 11,3 cm) con «Nuestras sentidas condolencias» y tu mensaje personalizado. Podrás editarla en línea hasta momentos antes de coordinar la entrega.
           </p>
-          <Link
-            href="/?buscar=condolencias"
-            style={{
-              padding: "9px 18px",
-              borderRadius: "999px",
-              background: "#F3EFE6",
-              color: "#18181B",
-              textDecoration: "none",
-              fontSize: "0.8rem",
-              fontWeight: 700,
-            }}
-          >
-            Ver arreglos de condolencias
-          </Link>
+          <AccionesRetornoWhatsappTinkay
+            textoSecundario="Ver arreglos de condolencias"
+            hrefSecundario="/?buscar=condolencias"
+            tonoOscuro
+          />
         </div>
       }
     />

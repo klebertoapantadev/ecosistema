@@ -518,7 +518,7 @@ export function construirMensajeConfianzaChat(
 
   const baseRaw = opciones?.urlBase?.trim() || basePorDefecto[neg] || "https://tinkay-web.vercel.app";
   const baseLimpia = baseRaw.replace(/\/+$/, "");
-  const urlTestimonios = `${baseLimpia}/#testimonios`;
+  const urlTestimonios = `${baseLimpia}/nuestros-clientes`;
   const marca = nombresMarca[neg] || negocio || "Tinkay";
 
   if (neg === "tinkay") {

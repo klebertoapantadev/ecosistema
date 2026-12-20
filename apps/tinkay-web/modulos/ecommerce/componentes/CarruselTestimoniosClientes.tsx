@@ -188,13 +188,25 @@ export function CarruselTestimoniosClientes() {
     if (typeof window === 'undefined') return;
     const hash = window.location.hash.toLowerCase();
     if (hash === '#testimonios' || hash === '#nuestros-clientes') {
-      const timer = setTimeout(() => {
-        const el = document.getElementById('testimonios');
-        if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-      }, 250);
-      return () => clearTimeout(timer);
+      // El catálogo y las fotos de arriba cargan después y empujan la sección hacia abajo:
+      // se reposiciona varias veces hasta que la página termina de acomodarse.
+      const timers = [250, 900, 1800, 3000].map((ms) =>
+        setTimeout(() => {
+          const el = document.getElementById('testimonios');
+          if (el) {
+            el.scrollIntoView({ behavior: ms === 250 ? 'smooth' : 'auto', block: 'start' });
+          }
+        }, ms)
+      );
+      // Si el cliente empieza a desplazarse, no volver a moverlo.
+      const cancelar = () => timers.forEach((t) => clearTimeout(t));
+      window.addEventListener('wheel', cancelar, { once: true, passive: true });
+      window.addEventListener('touchstart', cancelar, { once: true, passive: true });
+      return () => {
+        cancelar();
+        window.removeEventListener('wheel', cancelar);
+        window.removeEventListener('touchstart', cancelar);
+      };
     }
   }, []);
 

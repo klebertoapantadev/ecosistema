@@ -234,14 +234,14 @@ describe("configuracion-tienda-checkout", () => {
 
   it("construye el mensaje de respuesta rápida /Confianza con link a testimonios de clientes", () => {
     const msgTinkay = construirMensajeConfianzaChat("tinkay");
-    expect(msgTinkay).toContain("https://tinkay-web.vercel.app/#testimonios");
+    expect(msgTinkay).toContain("https://tinkay-web.vercel.app/nuestros-clientes");
     expect(msgTinkay).toContain("https://photos.app.goo.gl/pARRDFJCASyUW4vRA");
     expect(msgTinkay).toContain("Tinkay");
 
     const msgCustom = construirMensajeConfianzaChat("tinkay", {
       urlBase: "https://tinkay.ec/",
     });
-    expect(msgCustom).toContain("https://tinkay.ec/#testimonios");
+    expect(msgCustom).toContain("https://tinkay.ec/nuestros-clientes");
   });
 
   it("detecta solicitudes de pago con tarjeta sin confundirlas con tarjetas de dedicatoria floral", () => {

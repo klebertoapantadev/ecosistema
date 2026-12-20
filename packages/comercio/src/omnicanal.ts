@@ -2889,7 +2889,7 @@ export function construirBloqueReglasTipoVentaParaAria(params: {
       : " (PAGO AÚN PENDIENTE)";
 
   if (params.tipoVenta === "CONDOLENCIAS") {
-    const urlEjemploCond = `${dominio}/tarjeta-ejemplo/condolencias`;
+    const urlEjemploCond = anexarWrefEnlacesTinkay(`${dominio}/tarjeta-ejemplo/condolencias`, params.wref);
     const urlEditableCond = urlEditableReal || urlEjemploCond;
     return (
       `[TIPO DE VENTA CLASIFICADO: CONDOLENCIAS / SERVICIOS EXEQUIALES${sufijoEstado}: ` +
@@ -2921,8 +2921,9 @@ export function construirBloqueReglasTipoVentaParaAria(params: {
     );
   }
 
-  const urlEjemploDed = `${dominio}/tarjeta-ejemplo/dedicatoria`;
-  const urlEditableDed = urlEditableReal || `${dominio}/tarjeta-ejemplo/virtual`;
+  const urlEjemploDed = anexarWrefEnlacesTinkay(`${dominio}/tarjeta-ejemplo/dedicatoria`, params.wref);
+  const urlEditableDed =
+    urlEditableReal || anexarWrefEnlacesTinkay(`${dominio}/tarjeta-ejemplo/virtual`, params.wref);
   return (
     `[TIPO DE VENTA CLASIFICADO: PEDIDO GENERAL${sufijoEstado}: ` +
     `1) Si el cliente pregunta si puede incluir una tarjeta o un mensaje, responde EXACTAMENTE: "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo: ${urlEjemploDed}" (SIN pedir todavía quién recibe ni dedicatoria). ` +
@@ -6858,7 +6859,7 @@ export function construirBloqueProformasEventosParaAria(
 // =====================================================================================
 
 /** URL de testimonios de clientes de Tinkay. */
-export const URL_TESTIMONIOS_TINKAY = "https://www.tinkay.net/#testimonios";
+export const URL_TESTIMONIOS_TINKAY = "https://www.tinkay.net/nuestros-clientes";
 
 /**
  * Detecta cuando el cliente pide pagar una parte ahora y el resto después, abonar,
@@ -7081,4 +7082,33 @@ export function construirLineasCambiosDatosVentaManual(
     );
   }
   return lineas;
+}
+
+/**
+ * Agrega el código del chat (`wref=WA-XXXXXX`) a los enlaces de la web de Tinkay que se envían
+ * por WhatsApp (tarjetas de ejemplo, nuestros clientes, catálogo, categorías, productos), para que
+ * la página muestre "Volver a WhatsApp" y registre la visita en el chat. No toca enlaces que ya
+ * traen `wref` ni los de pago, seguimiento o edición de tarjeta (tienen su propio retorno).
+ */
+export function anexarWrefEnlacesTinkay(texto: string, wref: string | null | undefined): string {
+  const codigo = String(wref || "").trim();
+  if (!codigo || !texto) return texto;
+  return texto.replace(
+    /https?:\/\/(?:www\.)?tinkay\.net(\/[^\s\]|)"'<>]*)?/gi,
+    (url: string, ruta: string | undefined) => {
+      if (/[?&]wref=/i.test(url)) return url;
+      const path = ruta || "/";
+      const permitido =
+        /^\/(?:tarjeta-ejemplo\/|nuestros-clientes|categoria\/|producto\/|politicas-entrega|\?|#|$)/i.test(path);
+      if (!permitido) return url;
+      const posHash = url.indexOf("#");
+      const base = posHash >= 0 ? url.slice(0, posHash) : url;
+      const hash = posHash >= 0 ? url.slice(posHash) : "";
+      const sinPuntoFinal = base.match(/^(.*?)([.,;:!?]+)$/);
+      const baseLimpia = sinPuntoFinal ? sinPuntoFinal[1]! : base;
+      const puntuacion = sinPuntoFinal && !hash ? sinPuntoFinal[2]! : "";
+      const separador = baseLimpia.includes("?") ? "&" : "?";
+      return `${baseLimpia}${separador}wref=${encodeURIComponent(codigo)}${hash}${puntuacion}`;
+    }
+  );
 }

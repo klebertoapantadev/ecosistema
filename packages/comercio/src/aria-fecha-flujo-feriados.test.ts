@@ -23,6 +23,7 @@ import {
   resolverPuntuacionConCita,
   resolverSiguientePasoFlujoGuiadoChat,
   chatYaRecibioMensajeConfianza,
+  anexarWrefEnlacesTinkay,
   construirLineasCambiosDatosVentaManual,
   construirBloquePreguntarFechaAntesDeOfrecer,
   resolverOfertaInicialArreglos,
@@ -489,7 +490,7 @@ describe("Pago completo, confianza, envío gratuito y entrega temprana (chat 628
     const m = construirMensajeConfianzaPagoTinkay({ incluirPoliticaPagoCompleto: true });
     expect(m).toContain("pago completo");
     expect(m).toContain("Para su tranquilidad, somos una tienda física");
-    expect(m).toContain("[BOTON_URL: Nuestros Clientes | https://www.tinkay.net/#testimonios]");
+    expect(m).toContain("[BOTON_URL: Nuestros Clientes | https://www.tinkay.net/nuestros-clientes]");
     expect(construirMensajeConfianzaPagoTinkay()).not.toContain("pago completo");
     expect(chatYaRecibioMensajeConfianza([m])).toBe(true);
     expect(chatYaRecibioMensajeConfianza(["Hola"])).toBe(false);
@@ -654,5 +655,41 @@ describe("Log de cambios manuales en los datos del pedido", () => {
     expect(
       construirLineasCambiosDatosVentaManual({}, { costoEnvio: 0, estadoCobro: "PAGADO" })
     ).toEqual(["$ Envío: (vacío) → $0", "Estado cobro: (vacío) → Pagado"]);
+  });
+});
+
+describe("Enlaces de la web con retorno a WhatsApp (chat 5285b05f)", () => {
+  it("agrega wref a tarjetas de ejemplo, nuestros clientes y catálogo", () => {
+    expect(
+      anexarWrefEnlacesTinkay(
+        "Le comparto un ejemplo:\nhttps://www.tinkay.net/tarjeta-ejemplo/dedicatoria",
+        "WA-1R32MX"
+      )
+    ).toBe("Le comparto un ejemplo:\nhttps://www.tinkay.net/tarjeta-ejemplo/dedicatoria?wref=WA-1R32MX");
+    expect(
+      anexarWrefEnlacesTinkay(
+        "[BOTON_URL: Nuestros Clientes | https://www.tinkay.net/nuestros-clientes]",
+        "WA-1R32MX"
+      )
+    ).toBe("[BOTON_URL: Nuestros Clientes | https://www.tinkay.net/nuestros-clientes?wref=WA-1R32MX]");
+    expect(anexarWrefEnlacesTinkay("Vea https://www.tinkay.net/#testimonios.", "WA-1")).toBe(
+      "Vea https://www.tinkay.net/?wref=WA-1#testimonios."
+    );
+    expect(anexarWrefEnlacesTinkay("https://www.tinkay.net/?buscar=aniversario", "WA-1")).toBe(
+      "https://www.tinkay.net/?buscar=aniversario&wref=WA-1"
+    );
+  });
+
+  it("no duplica wref ni toca pagos, seguimiento o edición de tarjeta", () => {
+    const yaTiene = "https://www.tinkay.net/?buscar=amor&wref=WA-9";
+    expect(anexarWrefEnlacesTinkay(yaTiene, "WA-1")).toBe(yaTiene);
+    for (const u of [
+      "https://www.tinkay.net/pagar/abc?metodo=tarjeta",
+      "https://www.tinkay.net/seguimiento/xyz",
+      "https://www.tinkay.net/tarjeta-editar/tok",
+    ]) {
+      expect(anexarWrefEnlacesTinkay(u, "WA-1")).toBe(u);
+    }
+    expect(construirMensajeConfianzaPagoTinkay()).toContain("https://www.tinkay.net/nuestros-clientes]");
   });
 });
