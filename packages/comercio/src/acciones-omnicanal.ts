@@ -4538,8 +4538,15 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           const pedidoActualPagadoWa =
             datosDesdeDb.estadoCobro === "PAGADO" ||
             datosDesdeDb.estadoCobro === "CREDITO_PENDIENTE";
+          // Eventos: se cotizan por proforma y el cliente suele agregar elementos al mismo evento
+          // ("también necesito una arco"); no se cambia de pedido automáticamente.
+          const esChatEventosWa =
+            datosDesdeDb.clasificacionPedido === "EVENTOS" ||
+            clasificarTipoVentaOmnicanal({ datosVenta: datosDesdeDb, mensajes: mensajesHistTipados }) ===
+              "EVENTOS";
           if (
             pedidoActualPagadoWa &&
+            !esChatEventosWa &&
             (Boolean(productoSeleccionadoBotonWa) || detectarIntencionNuevoPedidoCliente(textoCliente))
           ) {
             try {
