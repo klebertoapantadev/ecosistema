@@ -862,23 +862,23 @@ describe("personalizacionFloral", () => {
     // Cinta Dedicatoria y Cinta Condolencias son mutuamente excluyentes
     expect(cfgCondolencias.incluyeCintaCondolencias).toBe(true);
     expect(cfgCondolencias.incluyeCintaDedicatoria).toBe(false);
-    // Trípode/Pedestal de madera no requiere seleccionar color de base
+    // Trípode/Pedestal no requiere seleccionar color de base
     expect(cfgCondolencias.tipoEnvoltorio).toBe("tripode_pedestal_madera");
     expect(cfgCondolencias.mostrarColorBase).toBe(false);
     expect(formatearComposicionCompletaCliente(cfgCondolencias)).toBe(
-      'Aprox. 36 rosas, follaje natural de temporada, Trípode/Pedestal de madera, Incluye tarjeta "Nota de Pesar" personalizada., cinta de condolencias'
+      'Aprox. 36 rosas, follaje natural de temporada, Trípode/Pedestal, Incluye tarjeta "Nota de Pesar" personalizada., cinta de condolencias'
     );
     const carCondol = obtenerCaracteristicasComposicionCliente(cfgCondolencias);
-    expect(carCondol).toContain("Trípode/Pedestal de madera");
+    expect(carCondol).toContain("Trípode/Pedestal");
     expect(carCondol).toContain('Incluye tarjeta "Nota de Pesar" personalizada.');
     expect(carCondol).toContain("Cinta de condolencias");
     expect(
       combinarCaracteristicasConBeneficios(carCondol, [
         'Incluye tarjeta "Nota de Pesar" personalizada.',
         "Cinta fúnebre.",
-        "Trípode/Pedestal de madera.",
+        "Trípode/Pedestal.",
       ])
-    ).toEqual([...carCondol, "Trípode/Pedestal de madera."].filter((v, i, arr) => arr.findIndex((x) => x.toLowerCase().replace(/[.]+$/, "") === v.toLowerCase().replace(/[.]+$/, "")) === i));
+    ).toEqual([...carCondol, "Trípode/Pedestal."].filter((v, i, arr) => arr.findIndex((x) => x.toLowerCase().replace(/[.]+$/, "") === v.toLowerCase().replace(/[.]+$/, "")) === i));
 
     const sinMensajeCintaCond = validarSeleccionPersonalizacionFloral(cfgCondolencias, {
       modoFlores: "solo_rosas",
@@ -902,7 +902,7 @@ describe("personalizacionFloral", () => {
     }
   });
 
-  it("incluye Trípode/Pedestal de madera, follaje, cinta y tarjeta en características incluso cuando la receta floral está en 0", () => {
+  it("incluye Trípode/Pedestal, follaje, cinta y tarjeta en características incluso cuando la receta floral está en 0", () => {
     const cfgCoronaSinReceta = normalizarConfiguracionPersonalizacionFloral(
       {
         habilitada: true,
@@ -918,13 +918,13 @@ describe("personalizacionFloral", () => {
     const caracteristicas = obtenerCaracteristicasComposicionCliente(cfgCoronaSinReceta);
     expect(caracteristicas).toEqual([
       "Follaje natural de temporada",
-      "Trípode/Pedestal de madera",
+      "Trípode/Pedestal",
       "Cinta de condolencias",
       'Incluye tarjeta "Nota de Pesar" personalizada.',
     ]);
 
     expect(formatearComposicionCompletaCliente(cfgCoronaSinReceta)).toBe(
-      'Follaje natural de temporada, Trípode/Pedestal de madera, Incluye tarjeta "Nota de Pesar" personalizada., cinta de condolencias'
+      'Follaje natural de temporada, Trípode/Pedestal, Incluye tarjeta "Nota de Pesar" personalizada., cinta de condolencias'
     );
 
     const beneficioCorona =
@@ -933,13 +933,13 @@ describe("personalizacionFloral", () => {
       combinarCaracteristicasConBeneficios(caracteristicas, [
         beneficioCorona,
         "Follaje natural",
-        "Trípode/Pedestal de madera.",
+        "Trípode/Pedestal.",
         "Cinta fúnebre.",
         'Incluye tarjeta "Nota de Pesar" personalizada.',
       ])
     ).toEqual([
       "Follaje natural de temporada",
-      "Trípode/Pedestal de madera",
+      "Trípode/Pedestal",
       "Cinta de condolencias",
       'Incluye tarjeta "Nota de Pesar" personalizada.',
       beneficioCorona,
@@ -1172,5 +1172,21 @@ describe("personalizacionFloral", () => {
     expect(resumirConfiguracionPersonalizacionAdmin(cfgEvento)).toContain(
       "Composición según evento"
     );
+  });
+});
+
+describe("nuevos tipos de base/envoltorio", () => {
+  it("Base plástica no pide color y aparece en características", async () => {
+    const m = await import("./personalizacionFloral");
+    expect(m.obtenerEtiquetaTipoEnvoltorio("base_plastica")).toBe("Base plástica");
+    expect(m.obtenerEtiquetaTipoEnvoltorio("tripode_pedestal_madera")).toBe("Trípode/Pedestal");
+    expect(m.resolverTipoEnvoltorioSeleccionable({ mostrarColorBase: true, tipoEnvoltorio: "base_plastica" })).toBeNull();
+    expect(m.obtenerColoresPorDefectoEnvoltorio("base_plastica")).toEqual([]);
+  });
+  it("Base + Espuma + papel coreano ofrece los colores del papel", async () => {
+    const m = await import("./personalizacionFloral");
+    expect(m.obtenerColoresPorDefectoEnvoltorio("base_espuma_papel_coreano")).toEqual(["claros", "oscuros", "rosa"]);
+    expect(m.resolverTipoEnvoltorioSeleccionable({ mostrarColorBase: true, tipoEnvoltorio: "base_espuma_papel_coreano" })).toBe("papel_envoltorio");
+    expect(m.OPCIONES_TIPO_ENVOLTORIO_FLORAL.map((o) => o.id)).toContain("base_espuma_papel_coreano");
   });
 });

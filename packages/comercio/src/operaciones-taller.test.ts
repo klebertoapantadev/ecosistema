@@ -922,12 +922,12 @@ describe("operaciones-taller y pdf-informe-iess", () => {
   it("normaliza características, calcula rebajas de precio y sugiere soporte IA al copiar productos del catálogo", () => {
     expect(
       normalizarCaracteristicasEntregaInmediata(
-        "• Aprox. 60 rosas\n- Follaje natural de temporada\n• Follaje natural de temporada.\n✓ Trípode/Pedestal de madera"
+        "• Aprox. 60 rosas\n- Follaje natural de temporada\n• Follaje natural de temporada.\n✓ Trípode/Pedestal"
       )
     ).toEqual([
       "Aprox. 60 rosas",
       "Follaje natural de temporada",
-      "Trípode/Pedestal de madera",
+      "Trípode/Pedestal",
     ]);
 
     // Primera rebaja fija: conserva el precio anterior como Antes ($)

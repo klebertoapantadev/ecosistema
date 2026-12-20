@@ -272,6 +272,7 @@ export function EditorPersonalizacionFloralProducto({
         nuevoTipo !== "tripode_pedestal_madera" &&
         nuevoTipo !== "base_ceramica" &&
         nuevoTipo !== "canasta_artesanal" &&
+        nuevoTipo !== "base_plastica" &&
         nuevoTipo !== "estructura_mobiliario",
       coloresBaseDisponibles: obtenerColoresPorDefectoEnvoltorio(nuevoTipo),
     });
@@ -1507,6 +1508,7 @@ export function EditorPersonalizacionFloralProducto({
                       valor.tipoEnvoltorio !== "tripode_pedestal_madera" &&
                       valor.tipoEnvoltorio !== "base_ceramica" &&
                       valor.tipoEnvoltorio !== "canasta_artesanal" &&
+                      valor.tipoEnvoltorio !== "base_plastica" &&
                       valor.tipoEnvoltorio !== "estructura_mobiliario" &&
                       opEnv.id === "no_aplica");
                   return (
@@ -1551,6 +1553,10 @@ export function EditorPersonalizacionFloralProducto({
                                   ? "🏛️ "
                                   : opEnv.id === "papel_envoltorio"
                                     ? "🎀 "
+                                    : opEnv.id === "base_espuma_papel_coreano"
+                                    ? "💐 "
+                                    : opEnv.id === "base_plastica"
+                                    ? "🥡 "
                                     : opEnv.id === "tripode_pedestal_madera"
                                       ? "🪵 "
                                       : "🚫 "}
@@ -1565,6 +1571,7 @@ export function EditorPersonalizacionFloralProducto({
             {valor.tipoEnvoltorio === "tripode_pedestal_madera" ||
             valor.tipoEnvoltorio === "base_ceramica" ||
             valor.tipoEnvoltorio === "canasta_artesanal" ||
+            valor.tipoEnvoltorio === "base_plastica" ||
             valor.tipoEnvoltorio === "estructura_mobiliario" ? (
               <div
                 style={{
@@ -1587,6 +1594,11 @@ export function EditorPersonalizacionFloralProducto({
                     <strong>🧺 Canasta Artesanal incluida:</strong> aparecerá en la composición y
                     características del arreglo (el cliente no necesita elegir color de base).
                   </>
+                ) : valor.tipoEnvoltorio === "base_plastica" ? (
+                  <>
+                    <strong>🥡 Base plástica incluida:</strong> aparecerá en la composición y
+                    características del arreglo (el cliente no necesita elegir color de base).
+                  </>
                 ) : valor.tipoEnvoltorio === "base_ceramica" ? (
                   <>
                     <strong>🪴 Base cerámica incluida:</strong> aparecerá en la composición y
@@ -1594,7 +1606,7 @@ export function EditorPersonalizacionFloralProducto({
                   </>
                 ) : (
                   <>
-                    <strong>🪵 Trípode/Pedestal de madera incluido:</strong> aparecerá en la
+                    <strong>🪵 Trípode/Pedestal incluido:</strong> aparecerá en la
                     composición y características del arreglo (el cliente no necesita elegir color
                     de base).
                   </>

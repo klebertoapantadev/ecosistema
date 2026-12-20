@@ -27,6 +27,7 @@ import {
   obtenerMensajesCintaPorTipo,
   obtenerModosFlorDisponibles,
   obtenerOpcionesColorEnvoltorio,
+  resolverTipoEnvoltorioSeleccionable,
   obtenerResumenFloresReceta,
   resolverPersonalizacionFloralEfectiva,
   validarMensajeCintaPersonalizada,
@@ -1186,21 +1187,9 @@ export function ModalDetalleProducto() {
         cantidadOrquideas: cantidadOrquideasSel,
         colorOrquidea: colorOrquideaSel,
         tipoEnvoltorio:
-          configPersonalizacionFloral.mostrarColorBase &&
-          configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica' &&
-          configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera' &&
-          configPersonalizacionFloral.tipoEnvoltorio !== 'base_ceramica' &&
-          configPersonalizacionFloral.tipoEnvoltorio !== 'canasta_artesanal' &&
-          configPersonalizacionFloral.tipoEnvoltorio !== 'estructura_mobiliario'
-            ? configPersonalizacionFloral.tipoEnvoltorio
-            : null,
+          resolverTipoEnvoltorioSeleccionable(configPersonalizacionFloral),
         colorBasePapel:
-          configPersonalizacionFloral.mostrarColorBase &&
-          configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica' &&
-          configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera' &&
-          configPersonalizacionFloral.tipoEnvoltorio !== 'base_ceramica' &&
-          configPersonalizacionFloral.tipoEnvoltorio !== 'canasta_artesanal' &&
-          configPersonalizacionFloral.tipoEnvoltorio !== 'estructura_mobiliario'
+          resolverTipoEnvoltorioSeleccionable(configPersonalizacionFloral) !== null
             ? colorBasePapelSel
             : null,
         mensajeCinta: incluyeCintaProducto
@@ -2898,14 +2887,7 @@ export function ModalDetalleProducto() {
                 modoFloresSel
               );
               const tipoEnvEfectivo: TipoEnvoltorioSeleccionado | null =
-                configPersonalizacionFloral.mostrarColorBase &&
-                configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica' &&
-                configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera' &&
-                configPersonalizacionFloral.tipoEnvoltorio !== 'base_ceramica' &&
-                configPersonalizacionFloral.tipoEnvoltorio !== 'canasta_artesanal' &&
-                configPersonalizacionFloral.tipoEnvoltorio !== 'estructura_mobiliario'
-                  ? configPersonalizacionFloral.tipoEnvoltorio
-                  : null;
+                resolverTipoEnvoltorioSeleccionable(configPersonalizacionFloral);
               const opcionesBaseDisponibles = obtenerOpcionesColorEnvoltorio(tipoEnvEfectivo).filter(
                 (op) => configPersonalizacionFloral.coloresBaseDisponibles.includes(op.id)
               );
@@ -5384,21 +5366,9 @@ export function ModalDetalleProducto() {
                       cantidadOrquideas: cantidadOrquideasSel,
                       colorOrquidea: colorOrquideaSel,
                       tipoEnvoltorio:
-                        configPersonalizacionFloral.mostrarColorBase &&
-                        configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica' &&
-                        configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera' &&
-                        configPersonalizacionFloral.tipoEnvoltorio !== 'base_ceramica' &&
-                        configPersonalizacionFloral.tipoEnvoltorio !== 'canasta_artesanal' &&
-                        configPersonalizacionFloral.tipoEnvoltorio !== 'estructura_mobiliario'
-                          ? configPersonalizacionFloral.tipoEnvoltorio
-                          : null,
+                        resolverTipoEnvoltorioSeleccionable(configPersonalizacionFloral),
                       colorBasePapel:
-                        configPersonalizacionFloral.mostrarColorBase &&
-                        configPersonalizacionFloral.tipoEnvoltorio !== 'no_aplica' &&
-                        configPersonalizacionFloral.tipoEnvoltorio !== 'tripode_pedestal_madera' &&
-                        configPersonalizacionFloral.tipoEnvoltorio !== 'base_ceramica' &&
-                        configPersonalizacionFloral.tipoEnvoltorio !== 'canasta_artesanal' &&
-                        configPersonalizacionFloral.tipoEnvoltorio !== 'estructura_mobiliario'
+                        resolverTipoEnvoltorioSeleccionable(configPersonalizacionFloral) !== null
                           ? colorBasePapelSel
                           : null,
                       mensajeCinta: incluyeCintaProducto

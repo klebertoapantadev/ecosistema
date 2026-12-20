@@ -53,6 +53,8 @@ export type TipoEnvoltorioFloral =
   | "canasta_artesanal"
   | "estructura_mobiliario"
   | "papel_envoltorio"
+  | "base_espuma_papel_coreano"
+  | "base_plastica"
   | "tripode_pedestal_madera"
   | "no_aplica";
 export type TipoEnvoltorioSeleccionado = "base" | "base_cristal" | "papel_envoltorio";
@@ -98,9 +100,20 @@ export const OPCIONES_TIPO_ENVOLTORIO_FLORAL: readonly OpcionTipoEnvoltorioFlora
     descripcion: "Para Florero / Estilo Coreano: papel en Colores Claros, Oscuros o Tonos Pastel",
   },
   {
+    id: "base_espuma_papel_coreano",
+    etiqueta: "Base + Espuma Floral + Envoltorio de papel coreano",
+    descripcion:
+      "Base con espuma floral y envoltorio de papel coreano (listo para regalar): papel en Colores Claros, Oscuros o Tonos Pastel",
+  },
+  {
+    id: "base_plastica",
+    etiqueta: "Base plástica",
+    descripcion: "Base plástica incluida en el arreglo (no requiere elegir color)",
+  },
+  {
     id: "tripode_pedestal_madera",
-    etiqueta: "Trípode/Pedestal de madera",
-    descripcion: "Pedestal o trípode de madera para arreglos de condolencias (no requiere elegir color)",
+    etiqueta: "Trípode/Pedestal",
+    descripcion: "Trípode o pedestal para arreglos de condolencias (no requiere elegir color)",
   },
   {
     id: "no_aplica",
@@ -116,7 +129,9 @@ export function obtenerEtiquetaTipoEnvoltorio(tipo?: TipoEnvoltorioFloral | null
   if (tipo === "canasta_artesanal") return "Canasta Artesanal";
   if (tipo === "estructura_mobiliario") return "Estructura/mobiliario";
   if (tipo === "papel_envoltorio") return "Papel";
-  if (tipo === "tripode_pedestal_madera") return "Trípode/Pedestal de madera";
+  if (tipo === "base_espuma_papel_coreano") return "Base + Espuma Floral + Envoltorio de papel coreano";
+  if (tipo === "base_plastica") return "Base plástica";
+  if (tipo === "tripode_pedestal_madera") return "Trípode/Pedestal";
   if (tipo === "no_aplica") return "No aplica";
   return "Base / Papel";
 }
@@ -253,7 +268,7 @@ export function obtenerOpcionesColorEnvoltorio(
 ): readonly OpcionColorBasePapel[] {
   if (tipo === "base") return OPCIONES_COLOR_BASE;
   if (tipo === "base_cristal") return OPCIONES_BASE_CRISTAL;
-  if (tipo === "papel_envoltorio") return OPCIONES_COLOR_PAPEL;
+  if (tipo === "papel_envoltorio" || tipo === "base_espuma_papel_coreano") return OPCIONES_COLOR_PAPEL;
   return [];
 }
 
@@ -262,7 +277,9 @@ export function obtenerColoresPorDefectoEnvoltorio(
 ): ColorBasePapelId[] {
   if (tipo === "base") return ["blanco", "negro", "rosado"];
   if (tipo === "base_cristal") return ["florero_grande_cristal", "base_tipo_pecera"];
-  if (tipo === "papel_envoltorio") return ["claros", "oscuros", "rosa"];
+  if (tipo === "papel_envoltorio" || tipo === "base_espuma_papel_coreano") {
+    return ["claros", "oscuros", "rosa"];
+  }
   return [];
 }
 
@@ -592,6 +609,7 @@ export function crearConfiguracionPersonalizacionFloralPorDefecto(
       tipoEnvoltorio !== "tripode_pedestal_madera" &&
       tipoEnvoltorio !== "base_ceramica" &&
       tipoEnvoltorio !== "canasta_artesanal" &&
+      tipoEnvoltorio !== "base_plastica" &&
       tipoEnvoltorio !== "estructura_mobiliario",
     tipoEnvoltorio,
     coloresBaseDisponibles: obtenerColoresPorDefectoEnvoltorio(tipoEnvoltorio),
@@ -648,8 +666,10 @@ function esTipoEnvoltorioValido(v: unknown): v is TipoEnvoltorioFloral {
     v === "base_cristal" ||
     v === "base_ceramica" ||
     v === "canasta_artesanal" ||
+    v === "base_plastica" ||
     v === "estructura_mobiliario" ||
     v === "papel_envoltorio" ||
+    v === "base_espuma_papel_coreano" ||
     v === "tripode_pedestal_madera" ||
     v === "no_aplica"
   );
@@ -740,6 +760,7 @@ export function normalizarConfiguracionPersonalizacionFloral(
     tipoEnvoltorio === "tripode_pedestal_madera" ||
     tipoEnvoltorio === "base_ceramica" ||
     tipoEnvoltorio === "canasta_artesanal" ||
+    tipoEnvoltorio === "base_plastica" ||
     tipoEnvoltorio === "estructura_mobiliario"
       ? false
       : typeof mostrarColorBaseRaw === "boolean"
@@ -750,6 +771,7 @@ export function normalizarConfiguracionPersonalizacionFloral(
     tipoEnvoltorio !== "tripode_pedestal_madera" &&
     tipoEnvoltorio !== "base_ceramica" &&
     tipoEnvoltorio !== "canasta_artesanal" &&
+    tipoEnvoltorio !== "base_plastica" &&
     tipoEnvoltorio !== "estructura_mobiliario"
   ) {
     tipoEnvoltorio = "no_aplica";
@@ -770,6 +792,7 @@ export function normalizarConfiguracionPersonalizacionFloral(
     tipoEnvoltorio === "tripode_pedestal_madera" ||
     tipoEnvoltorio === "base_ceramica" ||
     tipoEnvoltorio === "canasta_artesanal" ||
+    tipoEnvoltorio === "base_plastica" ||
     tipoEnvoltorio === "estructura_mobiliario"
       ? []
       : baseFiltrados.length > 0
@@ -1805,6 +1828,7 @@ export function validarSeleccionPersonalizacionFloral(
     config.tipoEnvoltorio !== "tripode_pedestal_madera" &&
     config.tipoEnvoltorio !== "base_ceramica" &&
     config.tipoEnvoltorio !== "canasta_artesanal" &&
+    config.tipoEnvoltorio !== "base_plastica" &&
     config.tipoEnvoltorio !== "estructura_mobiliario"
   ) {
     tipoEnvoltorioFinal =
@@ -1947,6 +1971,7 @@ export function resumirConfiguracionPersonalizacionAdmin(
     config.tipoEnvoltorio === "tripode_pedestal_madera" ||
     config.tipoEnvoltorio === "base_ceramica" ||
     config.tipoEnvoltorio === "canasta_artesanal" ||
+    config.tipoEnvoltorio === "base_plastica" ||
     config.tipoEnvoltorio === "estructura_mobiliario" ||
     (config.mostrarColorBase && config.tipoEnvoltorio !== "no_aplica")
   ) {
@@ -1989,9 +2014,11 @@ function tieneConfiguracionComposicionSinReceta(
     config.tipoEnvoltorio === "tripode_pedestal_madera" ||
     config.tipoEnvoltorio === "base_ceramica" ||
     config.tipoEnvoltorio === "canasta_artesanal" ||
+    config.tipoEnvoltorio === "base_plastica" ||
     config.tipoEnvoltorio === "estructura_mobiliario" ||
     config.tipoEnvoltorio === "base_cristal" ||
     config.tipoEnvoltorio === "base" ||
+    config.tipoEnvoltorio === "base_espuma_papel_coreano" ||
     config.tipoEnvoltorio === "papel_envoltorio";
   const tieneCinta =
     config.incluyeCintaCondolencias === true || config.incluyeCintaDedicatoria === true;
@@ -2030,8 +2057,12 @@ export function formatearComposicionCompletaCliente(
     partes.push("envoltorio/wrapping papel coreano");
   } else if (config.tipoEnvoltorio === "base") {
     partes.push("Base de madera");
+  } else if (config.tipoEnvoltorio === "base_espuma_papel_coreano") {
+    partes.push("base con espuma floral y envoltorio de papel coreano");
+  } else if (config.tipoEnvoltorio === "base_plastica") {
+    partes.push("Base plástica");
   } else if (config.tipoEnvoltorio === "tripode_pedestal_madera") {
-    partes.push("Trípode/Pedestal de madera");
+    partes.push("Trípode/Pedestal");
   } else if (config.tipoEnvoltorio === "base_ceramica") {
     partes.push("Base cerámica");
   } else if (config.tipoEnvoltorio === "canasta_artesanal") {
@@ -2133,8 +2164,12 @@ export function obtenerCaracteristicasComposicionCliente(
     items.push("Envoltorio/wrapping papel coreano");
   } else if (config.tipoEnvoltorio === "base") {
     items.push("Base de madera");
+  } else if (config.tipoEnvoltorio === "base_espuma_papel_coreano") {
+    items.push("Base con espuma floral y envoltorio de papel coreano");
+  } else if (config.tipoEnvoltorio === "base_plastica") {
+    items.push("Base plástica");
   } else if (config.tipoEnvoltorio === "tripode_pedestal_madera") {
-    items.push("Trípode/Pedestal de madera");
+    items.push("Trípode/Pedestal");
   } else if (config.tipoEnvoltorio === "base_ceramica") {
     items.push("Base cerámica");
   } else if (config.tipoEnvoltorio === "canasta_artesanal") {
@@ -2507,4 +2542,29 @@ export function resolverExtrasConfiguradosProductoCatalogo(params: {
     extras,
     etiquetaModo: "Automático",
   };
+}
+
+/** Tipos de base/envoltorio fijos: van incluidos y el cliente no elige color. */
+export const TIPOS_ENVOLTORIO_SIN_COLOR: ReadonlySet<TipoEnvoltorioFloral> = new Set<TipoEnvoltorioFloral>([
+  "no_aplica",
+  "tripode_pedestal_madera",
+  "base_ceramica",
+  "canasta_artesanal",
+  "estructura_mobiliario",
+  "base_plastica",
+]);
+
+/**
+ * Tipo de envoltorio con selección de color para el cliente (base, cristal o papel), o null si
+ * el producto no ofrece elegir color. "Base + espuma + papel coreano" se elige como papel.
+ */
+export function resolverTipoEnvoltorioSeleccionable(config: {
+  mostrarColorBase?: boolean | null;
+  tipoEnvoltorio?: TipoEnvoltorioFloral | null;
+}): TipoEnvoltorioSeleccionado | null {
+  const tipo = config.tipoEnvoltorio;
+  if (!config.mostrarColorBase || !tipo || TIPOS_ENVOLTORIO_SIN_COLOR.has(tipo)) return null;
+  if (tipo === "base") return "base";
+  if (tipo === "base_cristal") return "base_cristal";
+  return "papel_envoltorio";
 }

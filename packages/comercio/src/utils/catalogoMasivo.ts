@@ -307,6 +307,15 @@ function parsearTipoEnvoltorioFlexible(valor: unknown): TipoEnvoltorioFloral | u
     return "canasta_artesanal";
   }
   if (
+    s === "base_espuma_papel_coreano" ||
+    (s.includes("espuma") && (s.includes("papel") || s.includes("coreano")))
+  ) {
+    return "base_espuma_papel_coreano";
+  }
+  if (s === "base_plastica" || s === "base plastica" || s.includes("plastic")) {
+    return "base_plastica";
+  }
+  if (
     s === "estructura_mobiliario" ||
     s === "estructura/mobiliario" ||
     s.includes("estructura") ||

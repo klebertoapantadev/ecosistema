@@ -2059,7 +2059,7 @@ export function ConsolaEntregaInmediata({
                 value={caracteristicasTexto}
                 onChange={(e) => setCaracteristicasTexto(e.target.value)}
                 rows={4}
-                placeholder={"Una característica por línea...\nEj. Aprox. 60 rosas\nTrípode/Pedestal de madera"}
+                placeholder={"Una característica por línea...\nEj. Aprox. 60 rosas\nTrípode/Pedestal"}
                 aria-label="Características del arreglo"
                 style={{
                   width: "100%",
