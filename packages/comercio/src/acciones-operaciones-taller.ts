@@ -5799,6 +5799,10 @@ function mapearTarjetaDesdeProformaRpc(
   estadoTaller?: string;
   bloqueadoEdicion: boolean;
   vistas?: number;
+  clienteNombre?: string | null;
+  ubicacionEntrega?: string | null;
+  enlaceMapa?: string | null;
+  entregaConfirmadaEn?: string | null;
 } {
   const det = (f.detalle ?? f.prf_detalle_proforma ?? {}) as Record<string, any>;
   const log = (det.logistica_entrega ?? {}) as Record<string, any>;
@@ -5874,6 +5878,13 @@ function mapearTarjetaDesdeProformaRpc(
     estadoTaller: estadoPrf,
     bloqueadoEdicion: bloqueado,
     vistas: Number(meta.vistas_cliente ?? 0),
+    clienteNombre: String(f.cliente_nombre || f.prf_cliente_nombre || "").trim() || null,
+    ubicacionEntrega: String(log.direccion || "").trim() || null,
+    enlaceMapa: String(log.enlace_mapa || log.ubicacion_url || "").trim() || null,
+    entregaConfirmadaEn:
+      typeof det.confirmacion_entrega_cliente?.confirmadoEn === "string"
+        ? det.confirmacion_entrega_cliente.confirmadoEn
+        : null,
   };
 }
 
@@ -6117,20 +6128,26 @@ export async function obtenerTarjetaParaEdicionAction(tokenEdicion: string): Pro
   try {
     const tokenVista = verificarTokenEdicionTarjetaServidor(tokenEdicion);
     const srv = await import("./pedido-chat-servidor");
+    const limpiarDir = (v: string | null | undefined) => srv.limpiarDireccionParaCliente(v) || null;
+    const baseTarjeta: TarjetaParaEdicionCliente = {
+      ...res.tarjeta,
+      ubicacionEntrega: limpiarDir(res.tarjeta.ubicacionEntrega),
+      enlaceMapa: String(res.tarjeta.enlaceMapa || "").trim() || null,
+    };
     // Orden de taller o, si el pedido aún es una reserva a futuro, su proforma.
     const pedido = tokenVista ? await srv.buscarPedidoDeTarjeta(tokenVista, res.tarjeta.ordenId) : null;
-    if (!pedido) return res;
+    if (!pedido) return { ...res, tarjeta: baseTarjeta };
     const base = srv.datosBasePedido(pedido);
     const ubic = await srv.obtenerUbicacionEntregaPedido(pedido).catch(() => null);
     return {
       ...res,
       tarjeta: {
-        ...res.tarjeta,
-        clienteNombre: base.clienteNombre || null,
-        ubicacionEntrega: ubic?.direccion || base.direccion || null,
-        enlaceMapa: ubic?.enlaceMapa || base.enlaceMapa || null,
-        retiroEnLocal: res.tarjeta.retiroEnLocal ?? base.retiroEnLocal,
-        entregaConfirmadaEn: srv.confirmacionEntregaPedido(pedido),
+        ...baseTarjeta,
+        clienteNombre: base.clienteNombre || baseTarjeta.clienteNombre || null,
+        ubicacionEntrega: ubic?.direccion || base.direccion || baseTarjeta.ubicacionEntrega || null,
+        enlaceMapa: ubic?.enlaceMapa || base.enlaceMapa || baseTarjeta.enlaceMapa || null,
+        retiroEnLocal: baseTarjeta.retiroEnLocal ?? base.retiroEnLocal,
+        entregaConfirmadaEn: srv.confirmacionEntregaPedido(pedido) || baseTarjeta.entregaConfirmadaEn || null,
       },
     };
   } catch {
@@ -6188,6 +6205,10 @@ async function obtenerTarjetaParaEdicionBase(tokenEdicion: string): Promise<{
     fechaEntrega?: string;
     franjaHoraria?: string;
     bloqueadoEdicion: boolean;
+    clienteNombre?: string | null;
+    ubicacionEntrega?: string | null;
+    enlaceMapa?: string | null;
+    entregaConfirmadaEn?: string | null;
   };
   error?: string;
 }> {
@@ -6292,6 +6313,12 @@ async function obtenerTarjetaParaEdicionBase(tokenEdicion: string): Promise<{
           fechaEntrega: String(dataPub.fechaEntrega || "").slice(0, 10),
           franjaHoraria: franjaHorariaRes,
           bloqueadoEdicion: Boolean(dataPub.bloqueadoEdicion),
+          clienteNombre: dataPub.clienteNombre ? String(dataPub.clienteNombre) : null,
+          ubicacionEntrega: dataPub.ubicacionEntrega ? String(dataPub.ubicacionEntrega) : null,
+          enlaceMapa: dataPub.enlaceMapa ? String(dataPub.enlaceMapa) : null,
+          entregaConfirmadaEn: dataPub.entregaConfirmadaEn
+            ? String(dataPub.entregaConfirmadaEn)
+            : null,
         },
       };
     }
