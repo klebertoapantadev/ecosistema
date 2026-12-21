@@ -11,6 +11,8 @@ import {
   calcularRelevanciaBusquedaProducto,
   esIdentificadorClasificacionVirtual,
   esProductoEntregaInmediata,
+  entregaInmediataDisponibleAhora,
+  TEXTO_HORARIO_ENTREGA_INMEDIATA_WEB,
   expandirProductosVitrina,
   obtenerCategoriasVisibles,
   obtenerClasificacionPrincipalDeCategoria,
@@ -626,7 +628,9 @@ export function VitrinaCatalogoTinkay() {
             <p>
               {categoriaActiva === 'grupo-favoritos'
                 ? 'Aún no has marcado productos con Me gusta. Pulsa el corazón en cualquier arreglo para guardarlo aquí.'
-                : 'No encontramos arreglos con los filtros seleccionados.'}
+                : categoriaActiva === 'grupo-entrega-inmediata' && !entregaInmediataDisponibleAhora()
+                  ? `Los arreglos de entrega inmediata están disponibles de ${TEXTO_HORARIO_ENTREGA_INMEDIATA_WEB}. Mientras tanto, puede reservar cualquiera de nuestros arreglos para la fecha que necesite.`
+                  : 'No encontramos arreglos con los filtros seleccionados.'}
             </p>
             <button
               type="button"

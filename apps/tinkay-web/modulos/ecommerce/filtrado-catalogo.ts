@@ -339,6 +339,28 @@ const IDS_CLASIFICACION_VIRTUAL = new Set<string>([
   'col-arreglos-florales',
 ]);
 
+/** Horario en que la web muestra los arreglos de entrega inmediata (hora de Ecuador): 8:30 a 17:30. */
+export const VENTANA_ENTREGA_INMEDIATA_WEB = { desdeMin: 8 * 60 + 30, hastaMin: 17 * 60 + 30 } as const;
+export const TEXTO_HORARIO_ENTREGA_INMEDIATA_WEB = '8:30 am a 5:30 pm';
+
+/** true si ahora (hora de Ecuador) se muestran los arreglos de entrega inmediata en la web. */
+export function entregaInmediataDisponibleAhora(ahora: Date = new Date()): boolean {
+  try {
+    const partes = new Intl.DateTimeFormat('en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: 'America/Guayaquil',
+    }).formatToParts(ahora);
+    const h = Number(partes.find((x) => x.type === 'hour')?.value ?? '0') % 24;
+    const m = Number(partes.find((x) => x.type === 'minute')?.value ?? '0');
+    const min = h * 60 + m;
+    return min >= VENTANA_ENTREGA_INMEDIATA_WEB.desdeMin && min < VENTANA_ENTREGA_INMEDIATA_WEB.hastaMin;
+  } catch {
+    return true;
+  }
+}
+
 export function esProductoEntregaInmediata(p: ProductoEcommerce): boolean {
   if (esProductoExtraOComplemento(p)) return false;
   if (p.esEntregaInmediata === true) return true;

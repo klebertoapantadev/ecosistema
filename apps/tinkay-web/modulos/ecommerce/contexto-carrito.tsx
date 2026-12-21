@@ -22,6 +22,8 @@ import {
   obtenerSlugCategoriaPublico,
   resolverCategoriaPorIdentificador,
   resolverProductoPorIdentificador,
+  esProductoEntregaInmediata,
+  entregaInmediataDisponibleAhora,
 } from './filtrado-catalogo';
 import {
   notificarAgregarCarritoDesdeWhatsapp,
@@ -296,6 +298,21 @@ export function ProveedorCarrito({
   const [productos, setProductos] = useState<ProductoEcommerce[]>(() =>
     productosIniciales && productosIniciales.length > 0 ? productosIniciales : PRODUCTOS_TINKAY
   );
+  // Entrega inmediata: la web solo la muestra de 8:30 a 17:30 (hora de Ecuador). Se revisa cada minuto.
+  const [entregaInmediataAbierta, setEntregaInmediataAbierta] = useState<boolean>(() =>
+    entregaInmediataDisponibleAhora()
+  );
+  useEffect(() => {
+    const revisar = () => setEntregaInmediataAbierta(entregaInmediataDisponibleAhora());
+    revisar();
+    const id = window.setInterval(revisar, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+  const productosVisibles = useMemo(
+    () =>
+      entregaInmediataAbierta ? productos : productos.filter((p) => !esProductoEntregaInmediata(p)),
+    [productos, entregaInmediataAbierta]
+  );
   const [categorias, setCategorias] = useState<CategoriaEcommerce[]>(() =>
     categoriasIniciales && categoriasIniciales.length > 0 ? categoriasIniciales : CATEGORIAS_TINKAY
   );
@@ -446,7 +463,7 @@ export function ProveedorCarrito({
 
   const navegarACategoria = React.useCallback(
     (identificador: string) => {
-      const desplegados = expandirProductosVitrina(productos);
+      const desplegados = expandirProductosVitrina(productosVisibles);
       const visibles = obtenerCategoriasVisibles(categorias, desplegados);
       const destino = resolverCategoriaPorIdentificador(
         identificador,
@@ -473,12 +490,12 @@ export function ProveedorCarrito({
         }
       }
     },
-    [productos, categorias, sincronizarRutaNavegador]
+    [productosVisibles, categorias, sincronizarRutaNavegador]
   );
 
   const abrirProductoPorIdentificador = React.useCallback(
     (identificador: string, varianteSku?: string): boolean => {
-      const resuelto = resolverProductoPorIdentificador(identificador, productos, varianteSku);
+      const resuelto = resolverProductoPorIdentificador(identificador, productosVisibles, varianteSku);
       if (!resuelto) return false;
       if (resuelto.categoriaPrincipal && resuelto.categoriaPrincipal !== 'cat-detalles') {
         const catRes = resolverCategoriaPorIdentificador(resuelto.categoriaPrincipal, categorias);
@@ -490,7 +507,7 @@ export function ProveedorCarrito({
       sincronizarRutaNavegador(obtenerEnlaceProducto(resuelto, resuelto.varianteInicialSku));
       return true;
     },
-    [productos, categorias, obtenerEnlaceProducto, sincronizarRutaNavegador]
+    [productosVisibles, categorias, obtenerEnlaceProducto, sincronizarRutaNavegador]
   );
 
   useEffect(() => {
@@ -1479,7 +1496,7 @@ export function ProveedorCarrito({
         productoSeleccionadoModal,
         checkoutAbierto,
         ordenConfirmadaId,
-        productos,
+        productos: productosVisibles,
         categorias,
         categoriaActiva,
         terminoBusqueda,
