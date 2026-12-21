@@ -723,6 +723,11 @@ export function PanelCamposVentaChat({
   const tieneFirma = Boolean(form.firmaTarjeta?.trim());
   const esExequialesForm = form.clasificacionPedido === "EXEQUIALES";
   const esCondolenciasForm = form.clasificacionPedido === "CONDOLENCIAS";
+  // Funerarias y cementerios solo tienen sentido en condolencias; en arreglos florales
+  // se muestran los demás lugares frecuentes (iglesias, hospitales…), si hay.
+  const ubicacionesFrecuentesVisibles = esCondolenciasForm
+    ? catalogoUbicaciones
+    : catalogoUbicaciones.filter((u) => u.tipo !== "FUNERARIA" && u.tipo !== "CEMENTERIO");
   const esEventosForm = form.clasificacionPedido === "EVENTOS";
 
   const pedidoCompleto = tieneProducto && tienePrecioProd && estadoPagoChat !== "PENDIENTE";
@@ -1550,12 +1555,16 @@ export function PanelCamposVentaChat({
             </label>
           ) : (
             <>
-              {catalogoUbicaciones.length > 0 && (
+              {ubicacionesFrecuentesVisibles.length > 0 && (
                 <label style={estiloLabel}>
-                  <span>Funeraria / Ubicación frecuente (Quito)</span>
+                  <span>
+                    {esCondolenciasForm
+                      ? "Funeraria / Ubicación frecuente (Quito)"
+                      : "Lugar frecuente (Quito)"}
+                  </span>
                   <SelectConBuscador
                     value={
-                      catalogoUbicaciones.find(
+                      ubicacionesFrecuentesVisibles.find(
                         (u) =>
                           (u.urlMaps && form.ubicacionUrl && u.urlMaps === form.ubicacionUrl) ||
                           (form.direccionReferencia &&
@@ -1565,8 +1574,12 @@ export function PanelCamposVentaChat({
                     onChange={(e) => void handleSeleccionarUbicacionFrecuente(e.target.value)}
                     style={estiloInput}
                   >
-                    <option value="">Seleccionar funeraria frecuente…</option>
-                    {catalogoUbicaciones.map((u) => {
+                    <option value="">
+                      {esCondolenciasForm
+                        ? "Seleccionar funeraria frecuente…"
+                        : "Seleccionar lugar frecuente…"}
+                    </option>
+                    {ubicacionesFrecuentesVisibles.map((u) => {
                       const etiquetaTarifa =
                         typeof u.tarifaEnvioUsd === "number" && Number.isFinite(u.tarifaEnvioUsd)
                           ? u.tarifaEnvioUsd === 0

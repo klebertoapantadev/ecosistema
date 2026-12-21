@@ -53,6 +53,11 @@ import {
   normalizarDisenoTarjeta,
 } from "./LienzoDisenadorTarjeta";
 import { TarjetaDedicatoriaDigitalInteractiva } from "./TarjetaDedicatoriaDigitalInteractiva";
+import {
+  AsistenteConfirmarEntregaTarjeta,
+  IndicadorPasosEntrega,
+  type PasoConfirmarEntrega,
+} from "./AsistenteConfirmarEntregaTarjeta";
 
 export interface PropsEditorTarjetaPublicoCliente {
   datosIniciales: {
@@ -76,6 +81,13 @@ export interface PropsEditorTarjetaPublicoCliente {
     fechaEntrega?: string;
     franjaHoraria?: string;
     bloqueadoEdicion: boolean;
+    /** Nombre del cliente que compra (para proponer la firma "Att: …"). */
+    clienteNombre?: string | null;
+    /** Dirección / lugar de entrega y enlace del mapa (resumen para que el cliente valide). */
+    ubicacionEntrega?: string | null;
+    enlaceMapa?: string | null;
+    /** Fecha en que el cliente confirmó los datos de entrega (si ya lo hizo). */
+    entregaConfirmadaEn?: string | null;
   };
   tokenEdicion: string;
   configLogistica?: ConfiguracionLogisticaNegocio;
@@ -136,6 +148,26 @@ const FRASES_CONDOLENCIAS = [
   "Nuestras más sinceras condolencias para toda la familia. Paz en su descanso.",
 ];
 
+/** "Att: Nombre" sin duplicar el prefijo. */
+function agregarPrefijoAtt(nombre: string): string {
+  const limpio = nombre.trim();
+  if (!limpio) return "";
+  return /^att\b\.?:?/i.test(limpio) ? limpio : `Att: ${limpio}`;
+}
+
+/**
+ * Firma inicial de la tarjeta: si la firma guardada es solo el nombre del cliente (ej. "Familia TG"),
+ * se propone "Att: Familia TG". Firmas personalizadas ("Con amor, Carlos") se respetan tal cual.
+ */
+function firmaInicialConAtt(remitente: string, clienteNombre?: string | null): string {
+  const limpio = remitente.trim();
+  if (!limpio || /^att\b/i.test(limpio)) return limpio;
+  const esNombreSimple = /^[\p{L}][\p{L} .'-]{1,40}$/u.test(limpio) && limpio.split(/\s+/).length <= 4;
+  const coincideCliente =
+    !clienteNombre || clienteNombre.trim().toLowerCase() === limpio.toLowerCase();
+  return esNombreSimple && coincideCliente ? `Att: ${limpio}` : limpio;
+}
+
 function textoALyrics(
   texto: string,
   previas: Array<{ tiempo?: number; texto: string }>
@@ -172,41 +204,6 @@ export function EditorTarjetaPublicoCliente({
     [configLogistica, negNorm]
   );
   const hoyEcuadorYmd = useMemo(() => obtenerFechaHoraEcuador().fecha, []);
-
-  // Datos de entrega y privacidad editables desde la tarjeta
-  const [fechaEntregaEdit, setFechaEntregaEdit] = useState<string>(() => {
-    const val = validarFechaYHorarioEntrega(
-      configLogistica ?? crearConfiguracionLogisticaPorDefecto(negNorm || "tinkay"),
-      datosIniciales.fechaEntrega,
-      datosIniciales.franjaHoraria
-    );
-    return val.valida ? val.fechaNormalizada : datosIniciales.fechaEntrega || val.fechaNormalizada;
-  });
-  const [franjaHorariaEdit, setFranjaHorariaEdit] = useState<string>(() => {
-    const val = validarFechaYHorarioEntrega(
-      configLogistica ?? crearConfiguracionLogisticaPorDefecto(negNorm || "tinkay"),
-      datosIniciales.fechaEntrega,
-      datosIniciales.franjaHoraria
-    );
-    return datosIniciales.franjaHoraria || val.franjaNormalizada;
-  });
-  const [destinatarioTelEdit, setDestinatarioTelEdit] = useState<string>(
-    datosIniciales.destinatarioTelefono || ""
-  );
-  const [instruccionesEdit, setInstruccionesEdit] = useState<string>(
-    datosIniciales.instruccionesEntrega || ""
-  );
-  const [envioAnonimoEdit, setEnvioAnonimoEdit] = useState<boolean>(
-    Boolean(datosIniciales.envioAnonimo)
-  );
-  const [guardandoEntrega, setGuardandoEntrega] = useState<boolean>(false);
-  const [exitoEntregaMsg, setExitoEntregaMsg] = useState<string | null>(null);
-  const [errorEntregaMsg, setErrorEntregaMsg] = useState<string | null>(null);
-
-  const horariosFechaEdit = useMemo(
-    () => resolverHorariosRepartoParaFecha(configLogEfectiva, fechaEntregaEdit),
-    [configLogEfectiva, fechaEntregaEdit]
-  );
 
   // Modalidad Básica (Impresa interior sin audio) vs Avanzada (Tarjeta digital interactiva con audio y QR)
   const [modoDigitalAvanzado, setModoDigitalAvanzado] = useState<boolean>(() => {
@@ -248,10 +245,17 @@ export function EditorTarjetaPublicoCliente({
 
   // Fase inicial: vista 3D real del díptico (igual a /dedicatoria/[token]) con botón para editar
   const [modo, setModo] = useState<"vista" | "wizard">("vista");
+  // Después de la tarjeta: asistente para validar la entrega (1 Tarjeta · 2 Quién recibe · 3 Resumen · 4 Listo).
+  const [pasoEntrega, setPasoEntrega] = useState<PasoConfirmarEntrega>(1);
   const [pasoIdx, setPasoIdx] = useState<number>(0);
 
   const [para, setPara] = useState<string>(datosIniciales.destinatario || "");
-  const [de, setDe] = useState<string>(datosIniciales.remitente || "");
+  const nombreClienteFirma = String(datosIniciales.clienteNombre || datosIniciales.remitente || "").trim();
+  const [de, setDe] = useState<string>(() =>
+    esCondolencias
+      ? datosIniciales.remitente || ""
+      : firmaInicialConAtt(datosIniciales.remitente || "", datosIniciales.clienteNombre)
+  );
   const [mensaje, setMensaje] = useState<string>(datosIniciales.dedicatoria || "");
   const [modoImpresion, setModoImpresion] = useState<ModoImpresionTarjeta>(() => {
     if (esCondolencias) return "SOLO_MENSAJE";
@@ -377,6 +381,10 @@ export function EditorTarjetaPublicoCliente({
 
   const handleToggleIncluirFirma = (incluir: boolean) => {
     marcarCambio();
+    // Al elegir firmar, proponer "Att: <Cliente>" (editable) si todavía no hay firma.
+    if (incluir && !esCondolencias && !de.trim() && nombreClienteFirma) {
+      setDe(agregarPrefijoAtt(nombreClienteFirma));
+    }
     setDiseno((prev) => {
       const norm = normalizarDisenoTarjeta(prev, esCondolencias, mensaje);
       return {
@@ -753,51 +761,6 @@ export function EditorTarjetaPublicoCliente({
     }
   };
 
-  const handleGuardarDatosEntrega = async () => {
-    if (guardandoEntrega || datosIniciales.bloqueadoEdicion) return;
-    setErrorEntregaMsg(null);
-    setExitoEntregaMsg(null);
-
-    const val = validarFechaYHorarioEntrega(
-      configLogEfectiva,
-      fechaEntregaEdit,
-      franjaHorariaEdit
-    );
-    if (!val.valida) {
-      setErrorEntregaMsg(val.motivo || "Selecciona una fecha y rango horario válidos.");
-      if (val.fechaSugerida && val.franjaSugerida) {
-        setFechaEntregaEdit(val.fechaSugerida);
-        setFranjaHorariaEdit(val.franjaSugerida);
-      }
-      return;
-    }
-
-    setGuardandoEntrega(true);
-    try {
-      const res = await actualizarDatosEntregaPostPagoAction({
-        tokenEdicion,
-        negocio: datosIniciales.negocio,
-        fechaEntrega: val.fechaNormalizada,
-        franjaHoraria: val.franjaNormalizada,
-        destinatarioNombre: para.trim(),
-        destinatarioTelefono: destinatarioTelEdit.trim(),
-        instruccionesEntrega: instruccionesEdit.trim(),
-        envioAnonimo: envioAnonimoEdit,
-      });
-      if (!res.ok) {
-        setErrorEntregaMsg(res.error || "No se pudieron guardar los datos de entrega.");
-        return;
-      }
-      if (res.fechaNormalizada) setFechaEntregaEdit(res.fechaNormalizada);
-      if (res.franjaNormalizada) setFranjaHorariaEdit(res.franjaNormalizada);
-      setExitoEntregaMsg("Listo, los datos de entrega quedaron guardados.");
-    } catch {
-      setErrorEntregaMsg("Error inesperado al guardar los datos de entrega.");
-    } finally {
-      setGuardandoEntrega(false);
-    }
-  };
-
   const botonVolverWhatsapp = (destacado: boolean) =>
     whatsappRetornoUrl ? (
       <a
@@ -827,490 +790,6 @@ export function EditorTarjetaPublicoCliente({
       </a>
     ) : null;
 
-  const bloqueEntregaYDestinatario = (
-    <section
-      style={{
-        width: "100%",
-        backgroundColor: "#FFFFFF",
-        color: "#1F1C19",
-        borderRadius: "18px",
-        border: "1px solid #E6E2DA",
-        boxShadow: "0 10px 28px rgba(31, 28, 25, 0.06)",
-        padding: "18px",
-        display: "flex",
-        flexDirection: "column",
-        gap: "12px",
-        boxSizing: "border-box",
-      }}
-    >
-      <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
-        <h2 style={{ margin: 0, fontSize: "1rem", fontWeight: 800, color: "#1F1C19" }}>
-          {esCondolencias ? "Datos de entrega" : "Datos de entrega y quien recibe"}
-        </h2>
-        <p style={{ margin: 0, fontSize: "0.78rem", color: "#57524C", lineHeight: 1.45 }}>
-          {esCondolencias
-            ? "Confirme la fecha, el horario y el nombre de la persona fallecida."
-            : "Confirme la fecha y el horario de entrega, quién recibe y si el detalle es anónimo."}
-        </p>
-      </div>
-
-      {/* 1. Fecha y horario de entrega */}
-      <div
-        style={{
-          backgroundColor: "#FAF8F5",
-          border: "1px solid #EAE5DC",
-          borderRadius: "12px",
-          padding: "12px",
-          display: "flex",
-          flexDirection: "column",
-          gap: "8px",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "8px",
-            flexWrap: "wrap",
-          }}
-        >
-          <span
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "5px",
-              fontSize: "0.8rem",
-              fontWeight: 800,
-              color: "#2D4734",
-            }}
-          >
-            <Calendar size={14} />
-            <span>1. Fecha y rango horario de entrega</span>
-          </span>
-          <a
-            href="/politicas-entrega"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{
-              fontSize: "0.74rem",
-              fontWeight: 700,
-              color: "#2D4734",
-              textDecoration: "underline",
-            }}
-          >
-            Política de horarios ↗
-          </a>
-        </div>
-
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
-            gap: "8px",
-          }}
-        >
-          <div>
-            <label
-              style={{
-                display: "block",
-                fontSize: "0.72rem",
-                fontWeight: 700,
-                color: "#57524C",
-                marginBottom: "3px",
-              }}
-            >
-              Fecha de entrega
-            </label>
-            <input
-              type="date"
-              min={hoyEcuadorYmd}
-              disabled={datosIniciales.bloqueadoEdicion}
-              value={fechaEntregaEdit}
-              onChange={(e) => {
-                const nf = e.target.value;
-                const hn = resolverHorariosRepartoParaFecha(configLogEfectiva, nf);
-                setErrorEntregaMsg(null);
-                setExitoEntregaMsg(null);
-                setFechaEntregaEdit(nf);
-                if (hn.franjas.length > 0 && !hn.franjas.some((f) => f.etiqueta === franjaHorariaEdit)) {
-                  setFranjaHorariaEdit(hn.franjas[0]!.etiqueta);
-                }
-              }}
-              style={{
-                width: "100%",
-                padding: "9px 10px",
-                borderRadius: "9px",
-                border: "1px solid #D6D1C7",
-                backgroundColor: datosIniciales.bloqueadoEdicion ? "#F3F1EC" : "#FFFFFF",
-                color: "#1F1C19",
-                fontSize: "0.84rem",
-                boxSizing: "border-box",
-              }}
-            />
-          </div>
-
-          <div>
-            <label
-              style={{
-                display: "block",
-                fontSize: "0.72rem",
-                fontWeight: 700,
-                color: "#57524C",
-                marginBottom: "3px",
-              }}
-            >
-              Rango configurado
-            </label>
-            <select
-              disabled={
-                datosIniciales.bloqueadoEdicion ||
-                horariosFechaEdit.cerradoTotal ||
-                horariosFechaEdit.franjas.length === 0
-              }
-              value={franjaHorariaEdit}
-              onChange={(e) => {
-                setErrorEntregaMsg(null);
-                setExitoEntregaMsg(null);
-                setFranjaHorariaEdit(e.target.value);
-              }}
-              style={{
-                width: "100%",
-                padding: "9px 10px",
-                borderRadius: "9px",
-                border: "1px solid #D6D1C7",
-                backgroundColor: datosIniciales.bloqueadoEdicion ? "#F3F1EC" : "#FFFFFF",
-                color: "#1F1C19",
-                fontSize: "0.84rem",
-                boxSizing: "border-box",
-              }}
-            >
-              {horariosFechaEdit.franjas.map((franja) => (
-                <option key={franja.id} value={franja.etiqueta}>
-                  {franja.etiqueta}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {(horariosFechaEdit.cerradoTotal || horariosFechaEdit.franjas.length === 0) && (
-          <div
-            style={{
-              fontSize: "0.74rem",
-              color: "#92400E",
-              backgroundColor: "#FEF3C7",
-              border: "1px solid #FDE68A",
-              borderRadius: "8px",
-              padding: "7px 10px",
-            }}
-          >
-            {horariosFechaEdit.cerradoTotal
-              ? horariosFechaEdit.notaCliente || "Sin entregas en esta fecha. Elige otro día."
-              : `El corte para entregas hoy es ${horariosFechaEdit.horaCorteMismoDia}. Selecciona a partir de mañana.`}
-          </div>
-        )}
-      </div>
-
-      {/* 2. Datos de quien recibe y anonimato */}
-      <div
-        style={{
-          backgroundColor: "#FDF4F7",
-          border: "1px solid #ECCCD8",
-          borderRadius: "12px",
-          padding: "12px",
-          display: "flex",
-          flexDirection: "column",
-          gap: "8px",
-        }}
-      >
-        <span
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "5px",
-            fontSize: "0.8rem",
-            fontWeight: 800,
-            color: "#9D3B63",
-          }}
-        >
-          <User size={14} />
-          <span>2. Quien recibe y privacidad del envío</span>
-        </span>
-
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
-            gap: "8px",
-          }}
-        >
-          <div>
-            <label
-              style={{
-                display: "block",
-                fontSize: "0.72rem",
-                fontWeight: 700,
-                color: "#57524C",
-                marginBottom: "3px",
-              }}
-            >
-              {esCondolencias ? "Nombre de la persona fallecida" : "Nombre de quien recibe"}
-            </label>
-            <input
-              type="text"
-              disabled={datosIniciales.bloqueadoEdicion}
-              placeholder="Ej. Ana María López"
-              value={para}
-              onChange={(e) => {
-                setExitoEntregaMsg(null);
-                setPara(e.target.value);
-              }}
-              style={{
-                width: "100%",
-                padding: "9px 10px",
-                borderRadius: "9px",
-                border: "1px solid #DFC6D0",
-                backgroundColor: datosIniciales.bloqueadoEdicion ? "#F3F1EC" : "#FFFFFF",
-                color: "#1F1C19",
-                fontSize: "0.84rem",
-                boxSizing: "border-box",
-              }}
-            />
-          </div>
-
-          <div>
-            <label
-              style={{
-                display: "block",
-                fontSize: "0.72rem",
-                fontWeight: 700,
-                color: "#57524C",
-                marginBottom: "3px",
-              }}
-            >
-              Teléfono / WhatsApp de quien recibe
-            </label>
-            <input
-              type="tel"
-              disabled={datosIniciales.bloqueadoEdicion}
-              placeholder="Ej. 099 123 4567"
-              value={destinatarioTelEdit}
-              onChange={(e) => {
-                setExitoEntregaMsg(null);
-                setDestinatarioTelEdit(e.target.value);
-              }}
-              style={{
-                width: "100%",
-                padding: "9px 10px",
-                borderRadius: "9px",
-                border: "1px solid #DFC6D0",
-                backgroundColor: datosIniciales.bloqueadoEdicion ? "#F3F1EC" : "#FFFFFF",
-                color: "#1F1C19",
-                fontSize: "0.84rem",
-                boxSizing: "border-box",
-              }}
-            />
-          </div>
-        </div>
-
-        <div>
-          <label
-            style={{
-              display: "block",
-              fontSize: "0.72rem",
-              fontWeight: 700,
-              color: "#57524C",
-              marginBottom: "3px",
-            }}
-          >
-            Instrucciones adicionales de entrega
-          </label>
-          <textarea
-            rows={2}
-            disabled={datosIniciales.bloqueadoEdicion}
-            placeholder="Ej. Llamar antes de llegar, dejar en recepción, edificio / piso / departamento..."
-            value={instruccionesEdit}
-            onChange={(e) => {
-              setExitoEntregaMsg(null);
-              setInstruccionesEdit(e.target.value);
-            }}
-            style={{
-              width: "100%",
-              padding: "9px 10px",
-              borderRadius: "9px",
-              border: "1px solid #DFC6D0",
-              backgroundColor: datosIniciales.bloqueadoEdicion ? "#F3F1EC" : "#FFFFFF",
-              color: "#1F1C19",
-              fontSize: "0.84rem",
-              fontFamily: "inherit",
-              resize: "vertical",
-              boxSizing: "border-box",
-            }}
-          />
-        </div>
-
-        <div style={{ display: esCondolencias ? "none" : "flex", flexDirection: "column", gap: "5px" }}>
-          <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "#4B3A41" }}>
-            ¿El detalle es anónimo o podemos indicar quién envía el presente?
-          </span>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-              gap: "8px",
-            }}
-          >
-            <button
-              type="button"
-              disabled={datosIniciales.bloqueadoEdicion}
-              onClick={() => {
-                setExitoEntregaMsg(null);
-                setEnvioAnonimoEdit(false);
-              }}
-              title="Autorizar indicar tu nombre si quien recibe pregunta"
-              aria-label="Indicar remitente"
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "flex-start",
-                gap: "2px",
-                padding: "9px 10px",
-                borderRadius: "10px",
-                border: !envioAnonimoEdit ? "1.5px solid #2D4734" : "1px solid #DFC6D0",
-                backgroundColor: !envioAnonimoEdit ? "#ECF7F0" : "#FFFFFF",
-                color: "#1F1C19",
-                cursor: datosIniciales.bloqueadoEdicion ? "default" : "pointer",
-                textAlign: "left",
-              }}
-            >
-              <strong style={{ fontSize: "0.78rem", color: "#2D4734" }}>Indicar remitente</strong>
-              <span style={{ fontSize: "0.7rem", color: "#57524C", lineHeight: 1.3 }}>
-                Pueden decir quién envía si preguntan
-              </span>
-            </button>
-
-            <button
-              type="button"
-              disabled={datosIniciales.bloqueadoEdicion}
-              onClick={() => {
-                setExitoEntregaMsg(null);
-                setEnvioAnonimoEdit(true);
-              }}
-              title="Envío anónimo: no dar información de quién envía el presente"
-              aria-label="Envío anónimo"
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "flex-start",
-                gap: "2px",
-                padding: "9px 10px",
-                borderRadius: "10px",
-                border: envioAnonimoEdit ? "1.5px solid #9D3B63" : "1px solid #DFC6D0",
-                backgroundColor: envioAnonimoEdit ? "#FCE7F0" : "#FFFFFF",
-                color: "#1F1C19",
-                cursor: datosIniciales.bloqueadoEdicion ? "default" : "pointer",
-                textAlign: "left",
-              }}
-            >
-              <strong
-                style={{
-                  fontSize: "0.78rem",
-                  color: "#9D3B63",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "4px",
-                }}
-              >
-                <EyeOff size={13} />
-                <span>Envío anónimo</span>
-              </strong>
-              <span style={{ fontSize: "0.7rem", color: "#57524C", lineHeight: 1.3 }}>
-                No dar información de quién envía
-              </span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {errorEntregaMsg && (
-        <div
-          role="alert"
-          style={{
-            fontSize: "0.77rem",
-            color: "#B91C1C",
-            backgroundColor: "#FEF2F2",
-            border: "1px solid #FECACA",
-            borderRadius: "9px",
-            padding: "8px 11px",
-            fontWeight: 600,
-          }}
-        >
-          {errorEntregaMsg}
-        </div>
-      )}
-
-      {exitoEntregaMsg && (
-        <div
-          role="status"
-          style={{
-            fontSize: "0.77rem",
-            color: "#166534",
-            backgroundColor: "#DCFCE7",
-            border: "1px solid #86EFAC",
-            borderRadius: "9px",
-            padding: "8px 11px",
-            fontWeight: 700,
-            display: "flex",
-            alignItems: "center",
-            gap: "6px",
-          }}
-        >
-          <Check size={14} />
-          <span>{exitoEntregaMsg}</span>
-        </div>
-      )}
-      {exitoEntregaMsg ? botonVolverWhatsapp(true) : null}
-
-      {!datosIniciales.bloqueadoEdicion && (
-        <button
-          type="button"
-          onClick={handleGuardarDatosEntrega}
-          disabled={guardandoEntrega}
-          title="Guardar fecha, horario, destinatario y preferencia de anonimato"
-          aria-label="Guardar entrega"
-          style={{
-            width: "100%",
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: "7px",
-            padding: "11px 16px",
-            borderRadius: "11px",
-            border: "none",
-            backgroundColor: "#2D4734",
-            color: "#FFFFFF",
-            fontSize: "0.86rem",
-            fontWeight: 700,
-            cursor: guardandoEntrega ? "wait" : "pointer",
-            opacity: guardandoEntrega ? 0.8 : 1,
-          }}
-        >
-          {guardandoEntrega ? (
-            <Loader2 size={15} />
-          ) : (
-            <Clock size={15} />
-          )}
-          <span>{guardandoEntrega ? "Guardando..." : "Guardar entrega"}</span>
-        </button>
-      )}
-      {!exitoEntregaMsg ? botonVolverWhatsapp(false) : null}
-    </section>
-  );
-
-  // =========================================================================
-  // FASE 1: VISUALIZACIÓN REAL EN DÍPTICO 3D ANIMADO (IMPRESA, DIGITAL Y CONDOLENCIAS)
-  // =========================================================================
   if (modo === "vista") {
     const tieneAudioActivo =
       !esCondolencias && modoDigitalAvanzado && incluirAudio && Boolean(musicaUrl.trim());
@@ -1427,6 +906,41 @@ export function EditorTarjetaPublicoCliente({
           )}
         </div>
 
+        <div style={{ width: "100%", display: "flex", justifyContent: "center", marginTop: "10px" }}>
+          <IndicadorPasosEntrega
+            paso={pasoEntrega}
+            esCondolencias={esCondolencias}
+            onIr={(p) => setPasoEntrega(p)}
+            oscuro
+          />
+        </div>
+
+        {pasoEntrega !== 1 ? (
+          <div style={{ width: "100%", display: "flex", justifyContent: "center", margin: "16px 0 auto" }}>
+            <AsistenteConfirmarEntregaTarjeta
+              paso={pasoEntrega as 2 | 3 | 4}
+              onCambiarPaso={setPasoEntrega}
+              esCondolencias={esCondolencias}
+              negocio={datosIniciales.negocio}
+              tokenEdicion={tokenEdicion}
+              bloqueadoEdicion={datosIniciales.bloqueadoEdicion}
+              para={para}
+              onCambiarPara={setPara}
+              telefonoInicial={datosIniciales.destinatarioTelefono}
+              instruccionesIniciales={datosIniciales.instruccionesEntrega}
+              envioAnonimoInicial={datosIniciales.envioAnonimo}
+              retiroEnLocal={datosIniciales.retiroEnLocal}
+              fechaEntrega={datosIniciales.fechaEntrega}
+              franjaHoraria={datosIniciales.franjaHoraria}
+              ubicacionEntrega={datosIniciales.ubicacionEntrega}
+              enlaceMapa={datosIniciales.enlaceMapa}
+              entregaConfirmadaEn={datosIniciales.entregaConfirmadaEn}
+              configLogistica={configLogEfectiva}
+              whatsappRetornoUrl={whatsappRetornoUrl}
+            />
+          </div>
+        ) : (
+        <>
         {/* Escenario central: Tarjeta real con apertura 3D en díptico */}
         <div style={{ width: "100%", display: "flex", justifyContent: "center", margin: "auto 0" }}>
           <TarjetaDedicatoriaDigitalInteractiva
@@ -1468,7 +982,6 @@ export function EditorTarjetaPublicoCliente({
                     <span>{exitoMsg}</span>
                   </div>
                 )}
-                {exitoMsg ? botonVolverWhatsapp(true) : null}
 
                 {!datosIniciales.bloqueadoEdicion && (
                   <p
@@ -1689,9 +1202,50 @@ export function EditorTarjetaPublicoCliente({
           />
         </div>
 
-        <div style={{ width: "100%", maxWidth: "560px", marginTop: "14px" }}>
-          {bloqueEntregaYDestinatario}
+        <div
+          style={{
+            width: "100%",
+            maxWidth: "480px",
+            marginTop: "14px",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: "10px",
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setPasoEntrega(2);
+              if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+            style={{
+              width: "100%",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "8px",
+              padding: "15px 16px",
+              borderRadius: "14px",
+              border: "none",
+              backgroundColor: "#4ADE80",
+              color: "#0F2A1A",
+              fontSize: "1rem",
+              fontWeight: 800,
+              cursor: "pointer",
+            }}
+          >
+            {datosIniciales.entregaConfirmadaEn ? "Revisar datos de entrega" : "Continuar: confirmar la entrega"}
+            <ChevronRight size={18} />
+          </button>
+          {datosIniciales.entregaConfirmadaEn && (
+            <span style={{ fontSize: "0.8rem", color: "#BBF7D0", fontWeight: 600 }}>
+              ✓ Ya confirmó sus datos de entrega
+            </span>
+          )}
         </div>
+        </>
+        )}
 
         <div style={{ height: "8px" }} />
       </div>

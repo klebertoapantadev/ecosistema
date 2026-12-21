@@ -156,6 +156,7 @@ export interface DatosVentaConversacion {
     | "CONSULTA_BOT_O_IA"
     | "SEGUIMIENTO_RED_SOCIAL"
     | "MULTIPLES_LINEAS_WHATSAPP"
+    | "CAMBIO_ENTREGA_CLIENTE"
     | null;
   alertaAtencionHumanaMotivo?: string | null;
   alertaAtencionHumanaRevisada?: boolean;
@@ -2029,7 +2030,9 @@ export function evaluarRequiereAtencionHumanaConversacion(
                             ? "📱 Red social"
                             : tipo === "MULTIPLES_LINEAS_WHATSAPP"
                               ? "📱 +1 WhatsApp"
-                              : "⚠️ Humano";
+                              : tipo === "CAMBIO_ENTREGA_CLIENTE"
+                                ? "✏️ Cambio cliente"
+                                : "⚠️ Humano";
     return {
       requiere: true,
       etiquetaCorta,
