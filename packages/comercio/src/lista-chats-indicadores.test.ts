@@ -86,3 +86,32 @@ describe("Alerta: cliente sin respuesta con la IA activa (chat f77d1cc1)", () =>
     ).toBe(false);
   });
 });
+
+describe("Cliente con varios pedidos: enlaces sin pagar no son reservas (chat a2477571)", () => {
+  it("Carolina solo ve como agendados los pedidos pagados", async () => {
+    const { construirBloquePedidosClienteParaAria, esPedidoClienteSinPagar } = await import("./omnicanal");
+    const pedidos = [
+      { codigo: "PED-261226-9B7F", producto: "Box Florales", fechaEntrega: "2026-12-26", franjaHora: "A) 09:00 - 13:00",
+        estadoCliente: "Agendado", estadoPago: "PAGADO", estadoTaller: "PENDIENTE_ENVIO", pendiente: true },
+      { codigo: "TNK-LNK-0066", producto: "Corona XXL", fechaEntrega: "2026-12-20", estadoPago: "PENDIENTE_PAGO",
+        estadoTaller: "PENDIENTE_ENVIO", pendiente: true },
+      { codigo: "TNK-LNK-0067", producto: "Box Florales", fechaEntrega: "2026-12-20", estadoPago: "PENDIENTE_PAGO",
+        estadoTaller: "PENDIENTE_ENVIO", pendiente: true },
+    ];
+    expect(esPedidoClienteSinPagar(pedidos[0]!)).toBe(false);
+    expect(esPedidoClienteSinPagar(pedidos[1]!)).toBe(true);
+    // Un pedido sin pagar que ya pasó al taller (ej. exequiales por convenio) sí cuenta.
+    expect(esPedidoClienteSinPagar({ estadoPago: "PENDIENTE_PAGO", estadoTaller: "ENVIADO_TALLER" })).toBe(false);
+
+    const bloque = construirBloquePedidosClienteParaAria(pedidos, {
+      dominioWeb: "https://www.tinkay.net",
+      codigoPedidoActual: "TNK-LNK-0067",
+    });
+    expect(bloque).toContain("PED-261226-9B7F · Box Florales");
+    expect(bloque).toContain("TNK-LNK-0067");
+    expect(bloque).toContain("Pendiente de pago (aún NO está reservado)");
+    expect(bloque).not.toContain("TNK-LNK-0066");
+    expect(bloque).toContain("Hay 1 enlace(s) de pago anteriores que el cliente NO pagó");
+    expect(bloque).toContain("NO asumas la fecha, la dirección ni la tarjeta de otro pedido");
+  });
+});

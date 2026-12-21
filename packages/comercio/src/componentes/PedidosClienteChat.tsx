@@ -8,6 +8,7 @@ import {
 } from "../acciones-omnicanal";
 import {
   construirUrlSeguimientoPedido,
+  esPedidoClienteSinPagar,
   formatearFechaConDiaSemanaEspanol,
   franjaHoraEnTextoNatural,
   type DatosVentaConversacion,
@@ -53,6 +54,7 @@ export function PedidosClienteChat({
   const [error, setError] = useState<string | null>(null);
   const [confirmandoNuevo, setConfirmandoNuevo] = useState<boolean>(false);
   const [creandoNuevo, setCreandoNuevo] = useState<boolean>(false);
+  const [verSinPagar, setVerSinPagar] = useState<boolean>(false);
 
   const cargar = useCallback(async () => {
     setCargando(true);
@@ -93,8 +95,15 @@ export function PedidosClienteChat({
     void cargar();
   };
 
-  const pendientes = pedidos.filter((p) => p.pendiente);
-  const entregados = pedidos.filter((p) => !p.pendiente);
+  // Enlaces de pago que el cliente no pagó: no son reservas, van aparte y no cuentan como pendientes
+  // (salvo el pedido en curso de este chat, que se muestra arriba como "Sin pagar").
+  const esActualPedido = (p: PedidoClienteChat) =>
+    Boolean(codigoPedidoActual) && codigoPedidoActual === p.codigo;
+  const sinPagar = pedidos.filter((p) => esPedidoClienteSinPagar(p) && !esActualPedido(p));
+  const pagados = pedidos.filter((p) => !esPedidoClienteSinPagar(p) || esActualPedido(p));
+  const pendientes = pagados.filter((p) => p.pendiente && !esPedidoClienteSinPagar(p));
+  const actualSinPagar = pagados.filter((p) => esPedidoClienteSinPagar(p));
+  const entregados = pagados.filter((p) => !p.pendiente && !esPedidoClienteSinPagar(p));
   const puedeIniciarNuevo = pedidoActualPagado || Boolean(codigoPedidoActual);
 
   if (!cargando && !error && pedidos.length === 0 && !puedeIniciarNuevo) {
@@ -174,10 +183,17 @@ export function PedidosClienteChat({
         <span style={{ fontSize: "0.72rem", color: "var(--ct-78716c, #78716C)" }}>
           El pedido en curso todavía no está registrado en el taller.
         </span>
+      ) : pagados.length === 0 && !verSinPagar ? (
+        <span style={{ fontSize: "0.72rem", color: "var(--ct-78716c, #78716C)" }}>
+          Sin pedidos pagados pendientes.
+        </span>
       ) : (
         <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "6px" }}>
-          {[...pendientes, ...entregados].map((p) => {
-            const color = colorEstado(p.estadoCliente, p.pendiente);
+          {[...actualSinPagar, ...pendientes, ...entregados, ...(verSinPagar ? sinPagar : [])].map((p) => {
+            const esSinPagar = esPedidoClienteSinPagar(p);
+            const color = esSinPagar
+              ? { fondo: "#F1F5F9", texto: "#64748B" }
+              : colorEstado(p.estadoCliente, p.pendiente);
             const fechaTxt = p.fechaEntrega
               ? formatearFechaConDiaSemanaEspanol(String(p.fechaEntrega).slice(0, 10))
               : "";
@@ -195,6 +211,7 @@ export function PedidosClienteChat({
                   borderRadius: "8px",
                   background: "var(--cf-ffffff, #FFFFFF)",
                   border: esActual ? "1px solid #2D4734" : "1px solid var(--cb-eee9e1, #EEE9E1)",
+                  opacity: esSinPagar && !esActual ? 0.7 : 1,
                 }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
@@ -209,7 +226,7 @@ export function PedidosClienteChat({
                       fontWeight: 700,
                     }}
                   >
-                    {p.estadoCliente || "Agendado"}
+                    {esSinPagar ? "Sin pagar · no reservado" : p.estadoCliente || "Agendado"}
                   </span>
                   {esActual ? (
                     <span style={{ fontSize: "0.66rem", color: "#2D4734", fontWeight: 700 }}>En curso en este chat</span>
@@ -236,6 +253,27 @@ export function PedidosClienteChat({
           })}
         </ul>
       )}
+      {!cargando && !error && sinPagar.length > 0 ? (
+        <button
+          type="button"
+          onClick={() => setVerSinPagar((v) => !v)}
+          title="Enlaces de pago que el cliente abrió pero no pagó: no son pedidos reservados"
+          style={{
+            alignSelf: "flex-start",
+            border: "none",
+            background: "transparent",
+            padding: 0,
+            color: "var(--ct-78716c, #78716C)",
+            fontSize: "0.7rem",
+            textDecoration: "underline",
+            cursor: "pointer",
+          }}
+        >
+          {verSinPagar
+            ? "Ocultar enlaces sin pagar"
+            : `${sinPagar.length} enlace${sinPagar.length === 1 ? "" : "s"} de pago sin pagar (no reservado${sinPagar.length === 1 ? "" : "s"})`}
+        </button>
+      ) : null}
     </section>
   );
 }

@@ -6921,41 +6921,74 @@ export function detectarIntencionNuevoPedidoCliente(texto: string | null | undef
   );
 }
 
+/** Estados de pago que significan que el pedido NO está pagado (enlace de pago sin usar, etc.). */
+const ESTADOS_PAGO_SIN_PAGAR = new Set(["PENDIENTE_PAGO", "PENDIENTE", "RECHAZADO", "FALLIDO"]);
+
+/**
+ * true si el pedido es un enlace de pago / pedido que el cliente no pagó y que todavía no pasó
+ * al taller: NO es una reserva (el pago completo es lo que reserva el arreglo y el horario).
+ */
+export function esPedidoClienteSinPagar(p: Pick<PedidoClienteChat, "estadoPago" | "estadoTaller">): boolean {
+  const pago = String(p.estadoPago ?? "").trim().toUpperCase();
+  const taller = String(p.estadoTaller ?? "PENDIENTE_ENVIO").trim().toUpperCase();
+  return ESTADOS_PAGO_SIN_PAGAR.has(pago) && (taller === "" || taller === "PENDIENTE_ENVIO");
+}
+
 /**
  * Bloque de contexto para ARIA con los pedidos del cliente (datos reales del sistema).
+ * Solo los pedidos pagados (o a crédito/convenio) cuentan como reservas; los enlaces de pago
+ * sin pagar no se presentan como pedidos agendados.
  */
 export function construirBloquePedidosClienteParaAria(
   pedidos: PedidoClienteChat[] | null | undefined,
   opciones: { dominioWeb: string; codigoPedidoActual?: string | null }
 ): string {
-  const lista = (pedidos ?? []).filter((p) => p && p.codigo);
-  if (lista.length === 0) return "";
-  const lineas = lista.map((p) => {
+  const todos = (pedidos ?? []).filter((p) => p && p.codigo);
+  if (todos.length === 0) return "";
+  const esActual = (p: PedidoClienteChat) =>
+    Boolean(opciones.codigoPedidoActual) && opciones.codigoPedidoActual === p.codigo;
+  const confirmados = todos.filter((p) => !esPedidoClienteSinPagar(p));
+  const actualSinPagar = todos.find((p) => esPedidoClienteSinPagar(p) && esActual(p)) ?? null;
+  const otrosSinPagar = todos.filter((p) => esPedidoClienteSinPagar(p) && !esActual(p)).length;
+
+  const describir = (p: PedidoClienteChat, estadoTexto: string, conSeguimiento: boolean) => {
     const fechaTxt = p.fechaEntrega
       ? formatearFechaConDiaSemanaEspanol(String(p.fechaEntrega).slice(0, 10))
       : "";
     const franjaTxt = franjaHoraEnTextoNatural(p.franjaHora);
     const elab = calcularFechaElaboracionPedido(p.fechaEntrega, p.franjaHora);
-    const url = construirUrlSeguimientoPedido(opciones.dominioWeb, p.tokenSeguimiento);
+    const url = conSeguimiento ? construirUrlSeguimientoPedido(opciones.dominioWeb, p.tokenSeguimiento) : null;
     const partes = [
       p.codigo,
       p.producto || "",
       [fechaTxt, franjaTxt].filter(Boolean).join(", "),
       p.ubicacion || "",
-      `Estado: ${p.estadoCliente || "Agendado"}`,
-      p.pendiente && elab ? `Se elabora el ${formatearFechaConDiaSemanaEspanol(elab)}` : "",
+      `Estado: ${estadoTexto}`,
+      conSeguimiento && p.pendiente && elab ? `Se elabora el ${formatearFechaConDiaSemanaEspanol(elab)}` : "",
       url ? `Seguimiento: ${url}` : "",
-      opciones.codigoPedidoActual && opciones.codigoPedidoActual === p.codigo
-        ? "(pedido en curso en este chat)"
-        : "",
+      esActual(p) ? "(pedido en curso en este chat)" : "",
     ].filter(Boolean);
     return `- ${partes.join(" · ")}`;
-  });
+  };
+
+  const lineas = confirmados.map((p) => describir(p, p.estadoCliente || "Agendado", true));
+  if (actualSinPagar) {
+    lineas.push(describir(actualSinPagar, "Pendiente de pago (aún NO está reservado)", false));
+  }
+  if (lineas.length === 0 && otrosSinPagar === 0) return "";
+
+  const notaSinPagar =
+    otrosSinPagar > 0
+      ? `Hay ${otrosSinPagar} enlace(s) de pago anteriores que el cliente NO pagó: NO son pedidos ni reservas; no los menciones salvo que el cliente pregunte por ellos (en ese caso explica que no se registró el pago y que el pedido no quedó reservado). `
+      : "";
   return (
-    `\n[PEDIDOS DEL CLIENTE (datos reales del sistema):\n${lineas.join("\n")}\n` +
+    `\n[PEDIDOS DEL CLIENTE (datos reales del sistema):\n${lineas.length > 0 ? lineas.join("\n") : "- Ningún pedido pagado pendiente."}\n` +
+    notaSinPagar +
     `Reglas: Si el cliente pregunta por su pedido, responde con su número, la fecha, la franja, el lugar y el estado, y comparte su enlace de seguimiento. ` +
     `Los arreglos se elaboran el mismo día de la entrega; si la entrega es entre 9:00 am y 1:00 pm, se elaboran el día anterior. "Agendado" significa que todavía no empieza la elaboración. ` +
-    `Si el cliente quiere otro arreglo, trátalo como un pedido NUEVO e independiente: no cambies ni mezcles los datos de los pedidos anteriores. ` +
+    `Si el cliente quiere otro arreglo, trátalo como un pedido NUEVO e independiente: no cambies ni mezcles los datos de los pedidos anteriores, y NO asumas la fecha, la dirección ni la tarjeta de otro pedido: pregúntalas. ` +
+    `Si el nuevo pedido es para la misma fecha y dirección que un pedido ya agendado, menciónalo en una línea y pregunta si es una entrega adicional al mismo lugar. ` +
+    `Si el pedido en curso de este chat todavía no está pagado y el cliente quiere OTRO arreglo además de ese (no en lugar de ese), pregunta si es para la misma entrega (se suma al total) o para otra fecha o dirección; si es otra entrega, primero termina el pago del pedido en curso y luego toma el nuevo. ` +
     `Si pide cambiar algo de un pedido ya pagado (fecha, dirección o arreglo), no lo confirmes: responde [ESCALAR_HUMANO].]`
   );
 }
