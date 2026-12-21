@@ -211,6 +211,11 @@ export interface PropsConsolaVentasOmnicanal {
    */
   disenoCompacto?: boolean;
   /**
+   * Cada vista (Chats, Compras, Clientes, Respuestas…) se abre desde el menú lateral del panel
+   * (`?vista=`): no se muestra la barra de pestañas y cada vista usa todo el alto disponible.
+   */
+  vistasEnMenuLateral?: boolean;
+  /**
    * Directorio de clientes bajo demanda (Tinkay, 2026-12): el tablero llega sin la
    * lista completa de contactos; se pide solo al abrir Clientes o Estadísticas y no
    * se guarda en localStorage. Requiere que la página pase datosIniciales obtenidos
@@ -1179,6 +1184,7 @@ export function ConsolaVentasOmnicanal({
   errorInicial,
   vistaInicial,
   disenoCompacto = false,
+  vistasEnMenuLateral = false,
   contactosBajoDemanda = false,
   recargasLigeras = false,
   urlTablero,
@@ -5419,6 +5425,75 @@ export function ConsolaVentasOmnicanal({
     </div>
   );
 
+  // Sincronizar fotos de Google (admin) y Actualizar: en la barra de pestañas o, con las vistas
+  // en el menú lateral, junto al buscador de Chats y en la cabecera de cada vista.
+  const botonesActualizarConsola = (
+    <>
+            {esAdminAplicacion && (
+              <button
+                type="button"
+                disabled={sincronizandoFotosGoogle}
+                onClick={() => void handleSincronizarFotosGoogle()}
+                title="Traer fotos y nombres de tus contactos de Google a los chats"
+                aria-label="Sincronizar fotos de Google"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  width: "38px",
+                  height: "38px",
+                  borderRadius: "9px",
+                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  background: "var(--cf-ffffff, #FFFFFF)",
+                  color: "var(--ct-3a3530, #3A3530)",
+                  cursor: sincronizandoFotosGoogle ? "wait" : "pointer",
+                }}
+              >
+                {sincronizandoFotosGoogle ? <Loader2 size={15} /> : <Camera size={15} />}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void recargarTablero(false)}
+              title="Actualizar conversaciones"
+              aria-label="Actualizar"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: "38px",
+                height: "38px",
+                borderRadius: "9px",
+                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                background: "var(--cf-ffffff, #FFFFFF)",
+                color: "var(--ct-1f1c19, #1F1C19)",
+                cursor: "pointer",
+              }}
+            >
+              {cargando ? <Loader2 size={15} /> : <RefreshCw size={15} />}
+            </button>
+    </>
+  );
+
+  const NOMBRES_VISTA_CONSOLA: Record<PestanaPrincipal, string> = {
+    inbox: "Chats",
+    chat_equipo: "Chat del equipo",
+    simulador_ia: "Simulador IA",
+    compras: "Compras",
+    ventas_comisiones: "Ventas y comisiones",
+    usuarios: "Clientes",
+    respuestas_rapidas: "Respuestas",
+    estadisticas_uso: "Estadísticas de chats",
+  };
+  const conteoVistaConsola: number | null =
+    pestana === "compras"
+      ? metricas.totalComprasWeb
+      : pestana === "usuarios"
+        ? tablero.usuariosYClientes.length || tablero.totalContactos || 0
+        : pestana === "respuestas_rapidas"
+          ? respuestasRapidasCombinadas.length
+          : null;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: modoLayoutInbox === "movil" ? "0px" : "9px" }}>
       {/* En celular, si se abrió una pestaña auxiliar vía enlace directo, ofrecer retorno rápido al menú o chats */}
@@ -5482,7 +5557,52 @@ export function ConsolaVentasOmnicanal({
 
       {/* DISEÑO COMPACTO (Tinkay): pestañas principales subrayadas, el resto en "Más",
           y acciones como iconos. Las cifras ARIA/Humanas/Ventas viven en Estadísticas. */}
-      {disenoCompacto && !ocultarCabeceraModulosEnMovil && (
+      {vistasEnMenuLateral && pestana !== "inbox" && (
+        <div
+          className="ocultar-en-movil"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "10px",
+            minWidth: 0,
+          }}
+        >
+          <h1
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
+              margin: 0,
+              fontSize: "1.15rem",
+              fontWeight: 600,
+              color: "var(--ct-1f1c19, #1F1C19)",
+              letterSpacing: "-0.01em",
+            }}
+          >
+            {NOMBRES_VISTA_CONSOLA[pestana]}
+            {conteoVistaConsola !== null && (
+              <span
+                style={{
+                  fontSize: "0.74rem",
+                  fontWeight: 600,
+                  padding: "1px 8px",
+                  borderRadius: "999px",
+                  background: "var(--cf-efebe4, #EFEBE4)",
+                  color: "var(--ct-3a3530, #3A3530)",
+                }}
+              >
+                {conteoVistaConsola}
+              </span>
+            )}
+          </h1>
+          <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+            {botonesActualizarConsola}
+          </div>
+        </div>
+      )}
+
+      {disenoCompacto && !vistasEnMenuLateral && !ocultarCabeceraModulosEnMovil && (
         <div
           className="ocultar-en-movil"
           style={{
@@ -5598,49 +5718,7 @@ export function ConsolaVentasOmnicanal({
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: "6px", paddingBottom: "6px", flexShrink: 0 }}>
-            {esAdminAplicacion && (
-              <button
-                type="button"
-                disabled={sincronizandoFotosGoogle}
-                onClick={() => void handleSincronizarFotosGoogle()}
-                title="Traer fotos y nombres de tus contactos de Google a los chats"
-                aria-label="Sincronizar fotos de Google"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  width: "38px",
-                  height: "38px",
-                  borderRadius: "9px",
-                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                  background: "var(--cf-ffffff, #FFFFFF)",
-                  color: "var(--ct-3a3530, #3A3530)",
-                  cursor: sincronizandoFotosGoogle ? "wait" : "pointer",
-                }}
-              >
-                {sincronizandoFotosGoogle ? <Loader2 size={15} /> : <Camera size={15} />}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => void recargarTablero(false)}
-              title="Actualizar conversaciones"
-              aria-label="Actualizar"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: "38px",
-                height: "38px",
-                borderRadius: "9px",
-                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                background: "var(--cf-ffffff, #FFFFFF)",
-                color: "var(--ct-1f1c19, #1F1C19)",
-                cursor: "pointer",
-              }}
-            >
-              {cargando ? <Loader2 size={15} /> : <RefreshCw size={15} />}
-            </button>
+            {botonesActualizarConsola}
           </div>
         </div>
       )}
@@ -5977,7 +6055,13 @@ export function ConsolaVentasOmnicanal({
           style={{
             display: "flex",
             flexDirection: "column",
-            height: modoLayoutInbox === "movil" ? "100dvh" : "calc(100vh - 132px)",
+            // Sin título ni pestañas (vistas en el menú lateral) solo se descuenta el margen del panel.
+            height:
+              modoLayoutInbox === "movil"
+                ? "100dvh"
+                : vistasEnMenuLateral
+                  ? "calc(100vh - 48px)"
+                  : "calc(100vh - 132px)",
             minHeight: modoLayoutInbox === "movil" ? "100dvh" : "580px",
             background: "var(--cf-ffffff, #FFFFFF)",
             border:
@@ -6171,6 +6255,7 @@ export function ConsolaVentasOmnicanal({
                       )}
                     </>
                   )}
+                  {vistasEnMenuLateral && modoLayoutInbox !== "movil" && botonesActualizarConsola}
                 </div>
 
                 {/* En escritorio/tablet los canales permanecen visibles junto al buscador */}

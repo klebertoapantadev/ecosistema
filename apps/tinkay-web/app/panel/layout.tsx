@@ -29,8 +29,9 @@ const NEGOCIO = "tinkay";
 // Menú del panel organizado por tareas (propuesta visual 2026-12-17, ver
 // gobernanza/productos/tinkay/sistema-visual.md §9). Las `clave` NO cambian:
 // son las que habilitan el acceso por rol (seg_widget / seg_rol_widget).
-// Las vistas internas de Taller, Enviar al taller, Entrega inmediata y Chats ya
-// tienen pestañas dentro de la página, por eso no se repiten como subítems aquí.
+// Las vistas internas de Taller, Enviar al taller y Entrega inmediata ya tienen pestañas
+// dentro de la página, por eso no se repiten como subítems aquí. Chats no: cada vista
+// (Chats, Compras, Clientes, Respuestas…) es independiente y se abre desde el menú.
 const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
   {
     clave: "resumen",
@@ -95,6 +96,15 @@ const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
     icono: "conversaciones",
     grupo: "operacion",
     seccion: "Ventas",
+    subitems: [
+      { clave: "chat_bandeja", nombre: "Chats", ruta: "/panel/conversaciones?vista=inbox" },
+      { clave: "chat_compras", nombre: "Compras", ruta: "/panel/conversaciones?vista=compras" },
+      { clave: "chat_clientes", nombre: "Clientes", ruta: "/panel/conversaciones?vista=usuarios" },
+      { clave: "chat_respuestas", nombre: "Respuestas", ruta: "/panel/conversaciones?vista=respuestas_rapidas" },
+      { clave: "chat_simulador", nombre: "Simulador IA", ruta: "/panel/conversaciones?vista=simulador_ia" },
+      { clave: "chat_comisiones", nombre: "Ventas y comisiones", ruta: "/panel/conversaciones?vista=ventas_comisiones" },
+      { clave: "chat_estadisticas", nombre: "Estadísticas de chats", ruta: "/panel/conversaciones?vista=estadisticas_uso" },
+    ],
   },
   {
     clave: "directorio_contactos",

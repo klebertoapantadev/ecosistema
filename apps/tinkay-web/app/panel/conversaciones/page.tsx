@@ -20,6 +20,7 @@ export default async function PaginaConversacionesOmnicanalTinkay({
     redirect("/panel");
   }
 
+  // Cada vista (Chats, Compras, Clientes, Respuestas…) se abre desde el menú lateral con ?vista=.
   const { vista, pestana } = await searchParams;
   // La página ya no espera al tablero en el servidor: se pinta al instante con los chats
   // guardados en el navegador (si son de este mismo usuario) y la consola los actualiza
@@ -35,36 +36,12 @@ export default async function PaginaConversacionesOmnicanalTinkay({
         gap: "10px",
       }}
     >
-      <div
-        className="ocultar-en-movil"
-        style={{
-          display: "flex",
-          alignItems: "baseline",
-          justifyContent: "space-between",
-          gap: "12px",
-          flexWrap: "wrap",
-        }}
-      >
-        <h1
-          style={{
-            fontSize: "1.5rem",
-            fontWeight: 600, margin: 0,
-            color: "#1F1C19",
-            letterSpacing: "-0.01em",
-          }}
-        >
-          Chats
-        </h1>
-        <span style={{ fontSize: "0.875rem", color: "#57524C" }}>
-          WhatsApp, web, Facebook e Instagram, con la ayuda de Mía.
-        </span>
-      </div>
-
       <ConsolaVentasOmnicanal
         negocio={NEGOCIO}
         usuarioActualId={usuarioActualId}
         vistaInicial={vista || pestana}
         disenoCompacto
+        vistasEnMenuLateral
         contactosBajoDemanda
         recargasLigeras
         urlTablero="/api/omnicanal/tablero"
