@@ -4792,6 +4792,162 @@ export async function subirImagenTarjetaAction(entrada: {
   }
 }
 
+export async function obtenerDetalleCompletoPedidoAction(entrada: {
+  negocio: string;
+  pedidoId: string;
+  ordenTallerId?: string | null;
+}): Promise<{
+  ok: boolean;
+  colores?: string | null;
+  extras?: string | null;
+  sectorReparto?: string | null;
+  destinatarioTelefono?: string | null;
+  instruccionesEntrega?: string | null;
+  enlaceMapa?: string | null;
+  desgloseValores?: {
+    precioProductoUsd?: number | null;
+    precioExtrasUsd?: number | null;
+    costoEnvioUsd?: number | null;
+    recargoHorarioExactoUsd?: number | null;
+    descuentoUsd?: number | null;
+    ivaUsd?: number | null;
+    totalUsd?: number | null;
+  } | null;
+  historialCambios?: Array<{
+    fecha: string;
+    responsableNombre: string;
+    responsableRol?: string | null;
+    responsableCorreo?: string | null;
+    nota?: string | null;
+    cambios: Array<{ campo: string; antes: string; despues: string }>;
+  }>;
+  error?: string;
+}> {
+  try {
+    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return { ok: false, error: "Sesión requerida." };
+
+    const db: any = crearClienteAdmin() ?? supabase;
+    const idOta = entrada.ordenTallerId || entrada.pedidoId;
+    let detOta: Record<string, any> = {};
+    let otaRow: Record<string, any> | null = null;
+    let detPrf: Record<string, any> = {};
+    let prfRow: Record<string, any> | null = null;
+
+    if (/^[0-9a-f-]{36}$/i.test(idOta)) {
+      const { data: ota } = await db
+        .schema("comun_comercio")
+        .from("com_orden_taller")
+        .select("ota_id, ota_proforma_id, ota_colores, ota_extras, ota_enlace_mapa, ota_total_usd, ota_detalle_orden")
+        .or(`ota_id.eq.${idOta},ota_proforma_id.eq.${entrada.pedidoId}`)
+        .limit(1)
+        .maybeSingle();
+      if (ota?.ota_id) {
+        otaRow = ota;
+        detOta = (ota.ota_detalle_orden && typeof ota.ota_detalle_orden === "object"
+          ? ota.ota_detalle_orden
+          : {}) as Record<string, any>;
+      }
+    }
+
+    const prfIdBuscar =
+      (otaRow?.ota_proforma_id && /^[0-9a-f-]{36}$/i.test(String(otaRow.ota_proforma_id))
+        ? String(otaRow.ota_proforma_id)
+        : null) || (/^[0-9a-f-]{36}$/i.test(entrada.pedidoId) ? entrada.pedidoId : null);
+
+    if (prfIdBuscar) {
+      const { data: prf } = await db
+        .schema("comun_comercio")
+        .from("com_proforma")
+        .select("prf_id, prf_subtotal, prf_iva, prf_total, prf_detalle_proforma")
+        .eq("prf_id", prfIdBuscar)
+        .maybeSingle();
+      if (prf?.prf_id) {
+        prfRow = prf;
+        detPrf = (prf.prf_detalle_proforma && typeof prf.prf_detalle_proforma === "object"
+          ? prf.prf_detalle_proforma
+          : {}) as Record<string, any>;
+      }
+    }
+
+    const logPrf = (detPrf.logistica_entrega ?? {}) as Record<string, any>;
+    const desgRaw = detOta.desglose_valores ?? detPrf.desglose_valores ?? null;
+    const histRaw = Array.isArray(detOta.historial_cambios_pedido)
+      ? detOta.historial_cambios_pedido
+      : Array.isArray(detPrf.historial_cambios_pedido)
+        ? detPrf.historial_cambios_pedido
+        : [];
+
+    const numOpt = (v: unknown) =>
+      v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
+
+    const desgloseValores =
+      desgRaw && typeof desgRaw === "object"
+        ? {
+            precioProductoUsd: numOpt(desgRaw.precioProductoUsd ?? desgRaw.precio_producto_usd),
+            precioExtrasUsd: numOpt(desgRaw.precioExtrasUsd ?? desgRaw.precio_extras_usd),
+            costoEnvioUsd: numOpt(desgRaw.costoEnvioUsd ?? desgRaw.costo_envio_usd),
+            recargoHorarioExactoUsd: numOpt(
+              desgRaw.recargoHorarioExactoUsd ?? desgRaw.recargo_horario_exacto_usd
+            ),
+            descuentoUsd: numOpt(desgRaw.descuentoUsd ?? desgRaw.descuento_usd),
+            ivaUsd: numOpt(desgRaw.ivaUsd ?? desgRaw.iva_usd),
+            totalUsd: numOpt(desgRaw.totalUsd ?? desgRaw.total_usd),
+          }
+        : prfRow
+          ? {
+              precioProductoUsd: numOpt(prfRow.prf_subtotal),
+              precioExtrasUsd: null,
+              costoEnvioUsd: numOpt(logPrf.costo_envio_usd ?? detPrf.total_flete),
+              recargoHorarioExactoUsd: numOpt(detPrf.total_recargo_horario_exacto),
+              descuentoUsd: numOpt(detPrf.descuento),
+              ivaUsd: numOpt(prfRow.prf_iva),
+              totalUsd: numOpt(prfRow.prf_total),
+            }
+          : null;
+
+    return {
+      ok: true,
+      colores: String(otaRow?.ota_colores || detPrf.colores || "").trim() || null,
+      extras: String(otaRow?.ota_extras || detPrf.extras || "").trim() || null,
+      sectorReparto: String(detOta.sector_reparto || logPrf.sector_reparto || "").trim() || null,
+      destinatarioTelefono:
+        String(detOta.destinatario_telefono || logPrf.destinatario_telefono || "").trim() || null,
+      instruccionesEntrega:
+        String(detOta.instrucciones_entrega || logPrf.instrucciones_entrega || "").trim() || null,
+      enlaceMapa:
+        String(otaRow?.ota_enlace_mapa || logPrf.enlace_mapa || logPrf.ubicacion_url || "").trim() ||
+        null,
+      desgloseValores,
+      historialCambios: histRaw
+        .filter((x: any) => x && typeof x === "object")
+        .map((x: any) => ({
+          fecha: String(x.fecha || ""),
+          responsableNombre: String(x.responsableNombre || x.responsable_nombre || x.autor || "Staff"),
+          responsableRol: x.responsableRol || x.responsable_rol || x.rol || null,
+          responsableCorreo: x.responsableCorreo || x.responsable_correo || null,
+          nota: x.nota ? String(x.nota) : null,
+          cambios: Array.isArray(x.cambios)
+            ? x.cambios.map((c: any) => ({
+                campo: String(c?.campo || ""),
+                antes: String(c?.antes ?? ""),
+                despues: String(c?.despues ?? ""),
+              }))
+            : [],
+        })),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "No se pudo consultar el detalle del pedido.",
+    };
+  }
+}
+
 export async function guardarEdicionPedidoYTarjetaAction(entrada: {
   negocio: string;
   pedidoId: string;
@@ -4801,7 +4957,10 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
   compradorNombre?: string;
   compradorTelefono?: string;
   destinatarioNombre?: string;
+  destinatarioTelefono?: string;
+  instruccionesEntrega?: string;
   direccionEntrega?: string;
+  sectorReparto?: string;
   enlaceMapa?: string;
   retiroEnLocal?: boolean;
   salaServicio?: string | null;
@@ -4809,7 +4968,17 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
   franjaHoraria?: string | null;
   horaEspecifica?: string | null;
   productoResumen?: string;
+  colores?: string;
+  extras?: string;
   observaciones?: string;
+  precioProductoUsd?: number | null;
+  precioExtrasUsd?: number | null;
+  costoEnvioUsd?: number | null;
+  recargoHorarioExactoUsd?: number | null;
+  descuentoUsd?: number | null;
+  ivaUsd?: number | null;
+  totalUsd?: number | null;
+  notaCambio?: string;
   dedicatoria?: string;
   tarjetaTipo?: "DIPTICO" | "CONDOLENCIAS_PLANA" | "SOLO_DIGITAL";
   tarjetaConfidencial?: boolean;
@@ -4823,6 +4992,14 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
   tarjetaTokenEdicion?: string;
   tarjetaConfidencial?: boolean;
   tarjetaMetadata?: Record<string, any>;
+  historialCambios?: Array<{
+    fecha: string;
+    responsableNombre: string;
+    responsableRol?: string | null;
+    responsableCorreo?: string | null;
+    nota?: string | null;
+    cambios: Array<{ campo: string; antes: string; despues: string }>;
+  }>;
   error?: string;
 }> {
   try {
@@ -4881,6 +5058,9 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
     const esSoloEdicionTarjeta =
       entrada.clasificacionPedido === undefined &&
       entrada.direccionEntrega === undefined &&
+      entrada.sectorReparto === undefined &&
+      entrada.destinatarioTelefono === undefined &&
+      entrada.instruccionesEntrega === undefined &&
       entrada.enlaceMapa === undefined &&
       entrada.retiroEnLocal === undefined &&
       entrada.salaServicio === undefined &&
@@ -4888,7 +5068,46 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
       entrada.franjaHoraria === undefined &&
       entrada.horaEspecifica === undefined &&
       entrada.productoResumen === undefined &&
-      entrada.observaciones === undefined;
+      entrada.colores === undefined &&
+      entrada.extras === undefined &&
+      entrada.observaciones === undefined &&
+      entrada.precioProductoUsd === undefined &&
+      entrada.precioExtrasUsd === undefined &&
+      entrada.costoEnvioUsd === undefined &&
+      entrada.recargoHorarioExactoUsd === undefined &&
+      entrada.descuentoUsd === undefined &&
+      entrada.totalUsd === undefined;
+
+    const tieneCambioValores =
+      entrada.precioProductoUsd !== undefined ||
+      entrada.precioExtrasUsd !== undefined ||
+      entrada.costoEnvioUsd !== undefined ||
+      entrada.recargoHorarioExactoUsd !== undefined ||
+      entrada.descuentoUsd !== undefined ||
+      entrada.ivaUsd !== undefined ||
+      entrada.totalUsd !== undefined;
+
+    const fmtVal = (v: unknown): string => {
+      if (v === null || v === undefined || String(v).trim() === "") return "—";
+      return String(v).trim();
+    };
+    const fmtUsd = (v: unknown): string => {
+      if (v === null || v === undefined || v === "" || !Number.isFinite(Number(v))) return "—";
+      return `$${Number(v).toFixed(2)}`;
+    };
+    const numSeguro = (v: unknown): number | null =>
+      v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v))
+        ? Number(Number(v).toFixed(2))
+        : null;
+
+    let historialFinal: Array<{
+      fecha: string;
+      responsableNombre: string;
+      responsableRol?: string | null;
+      responsableCorreo?: string | null;
+      nota?: string | null;
+      cambios: Array<{ campo: string; antes: string; despues: string }>;
+    }> | undefined;
 
     // 0. Vía principal transaccional SECURITY DEFINER para guardar diseño completo de tarjeta sin depender de GRANT UPDATE
     if (esSoloEdicionTarjeta) {
@@ -5015,6 +5234,214 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
         const tokenOta =
           filaOta.ota_tarjeta_token || crypto.randomUUID().replace(/-/g, "").slice(0, 18);
 
+        const detOtaPrev =
+          filaOta.ota_detalle_orden && typeof filaOta.ota_detalle_orden === "object"
+            ? { ...filaOta.ota_detalle_orden }
+            : {};
+        const desgPrevOta =
+          detOtaPrev.desglose_valores && typeof detOtaPrev.desglose_valores === "object"
+            ? { ...detOtaPrev.desglose_valores }
+            : {};
+
+        const cambiosOta: Array<{ campo: string; antes: string; despues: string }> = [];
+        const diffCampo = (campo: string, antes: unknown, despues: unknown, esMonto = false) => {
+          const a = esMonto ? fmtUsd(antes) : fmtVal(antes);
+          const d = esMonto ? fmtUsd(despues) : fmtVal(despues);
+          if (a !== d) cambiosOta.push({ campo, antes: a, despues: d });
+        };
+
+        const prodNuevoOta = entrada.productoResumen?.trim() || filaOta.ota_producto_resumen;
+        const coloresNuevoOta =
+          entrada.colores !== undefined ? entrada.colores.trim() || null : filaOta.ota_colores;
+        const extrasNuevoOta =
+          entrada.extras !== undefined ? entrada.extras.trim() || null : filaOta.ota_extras;
+        const dirNuevaOta =
+          entrada.clasificacionPedido === "EXEQUIALES"
+            ? "Exequiales"
+            : entrada.direccionEntrega !== undefined
+              ? entrada.direccionEntrega.trim()
+              : filaOta.ota_ubicacion_entrega;
+        const mapaNuevoOta =
+          entrada.clasificacionPedido === "EXEQUIALES"
+            ? null
+            : entrada.enlaceMapa !== undefined
+              ? entrada.enlaceMapa.trim() || null
+              : filaOta.ota_enlace_mapa;
+        const sectorNuevoOta =
+          entrada.clasificacionPedido === "EXEQUIALES" || entrada.retiroEnLocal
+            ? null
+            : entrada.sectorReparto !== undefined
+              ? entrada.sectorReparto.trim() || null
+              : detOtaPrev.sector_reparto ?? null;
+        const destTelNuevoOta =
+          entrada.destinatarioTelefono !== undefined
+            ? entrada.destinatarioTelefono.trim() || null
+            : detOtaPrev.destinatario_telefono ?? null;
+        const instrNuevaOta =
+          entrada.instruccionesEntrega !== undefined
+            ? entrada.instruccionesEntrega.trim() || null
+            : detOtaPrev.instrucciones_entrega ?? null;
+        const fechaNuevaOta =
+          entrada.fechaEntrega?.slice(0, 10) || String(filaOta.ota_fecha_entrega || "").slice(0, 10);
+        const franjaNuevaOta =
+          entrada.franjaHoraria !== undefined
+            ? entrada.franjaHoraria
+              ? normalizarFranjaHorariaTienda(entrada.franjaHoraria)
+              : null
+            : filaOta.ota_franja_horaria;
+        const horaNuevaOta =
+          entrada.horaEspecifica !== undefined
+            ? entrada.horaEspecifica || null
+            : filaOta.ota_hora_especifica;
+        const compNombreNuevoOta =
+          entrada.compradorNombre?.trim() || filaOta.ota_cliente_solicita;
+        const compTelNuevoOta =
+          entrada.clasificacionPedido === "EXEQUIALES"
+            ? null
+            : entrada.compradorTelefono !== undefined
+              ? entrada.compradorTelefono.trim() || null
+              : filaOta.ota_cliente_telefono;
+        const destNombreNuevoOta =
+          entrada.destinatarioNombre !== undefined
+            ? entrada.destinatarioNombre.trim()
+            : filaOta.ota_destinatario_fallecido;
+        const obsNuevaOta =
+          entrada.observaciones !== undefined
+            ? entrada.observaciones.trim() || null
+            : filaOta.ota_observaciones;
+
+        if (entrada.clasificacionPedido) {
+          diffCampo("Tipo de pedido", filaOta.ota_clasificacion_pedido, entrada.clasificacionPedido);
+        }
+        if (entrada.productoResumen !== undefined) {
+          diffCampo("Producto", filaOta.ota_producto_resumen, prodNuevoOta);
+        }
+        if (entrada.colores !== undefined) diffCampo("Colores", filaOta.ota_colores, coloresNuevoOta);
+        if (entrada.extras !== undefined) diffCampo("Extras", filaOta.ota_extras, extrasNuevoOta);
+        if (entrada.fechaEntrega !== undefined) {
+          diffCampo("Fecha entrega", String(filaOta.ota_fecha_entrega || "").slice(0, 10), fechaNuevaOta);
+        }
+        if (entrada.franjaHoraria !== undefined) {
+          diffCampo("Rango horario", filaOta.ota_franja_horaria, franjaNuevaOta);
+        }
+        if (entrada.horaEspecifica !== undefined) {
+          diffCampo("Hora exacta", filaOta.ota_hora_especifica, horaNuevaOta);
+        }
+        if (entrada.compradorNombre !== undefined) {
+          diffCampo("Comprador", filaOta.ota_cliente_solicita, compNombreNuevoOta);
+        }
+        if (entrada.compradorTelefono !== undefined) {
+          diffCampo("Tel. comprador", filaOta.ota_cliente_telefono, compTelNuevoOta);
+        }
+        if (entrada.destinatarioNombre !== undefined) {
+          diffCampo("Destinatario", filaOta.ota_destinatario_fallecido, destNombreNuevoOta);
+        }
+        if (entrada.destinatarioTelefono !== undefined) {
+          diffCampo("Tel. destinatario", detOtaPrev.destinatario_telefono, destTelNuevoOta);
+        }
+        if (entrada.sectorReparto !== undefined) {
+          diffCampo("Sector reparto", detOtaPrev.sector_reparto, sectorNuevoOta);
+        }
+        if (entrada.direccionEntrega !== undefined) {
+          diffCampo("Dirección", filaOta.ota_ubicacion_entrega, dirNuevaOta);
+        }
+        if (entrada.enlaceMapa !== undefined) {
+          diffCampo("Link Maps", filaOta.ota_enlace_mapa, mapaNuevoOta);
+        }
+        if (entrada.instruccionesEntrega !== undefined) {
+          diffCampo("Indicaciones entrega", detOtaPrev.instrucciones_entrega, instrNuevaOta);
+        }
+        if (entrada.observaciones !== undefined) {
+          diffCampo("Notas taller", filaOta.ota_observaciones, obsNuevaOta);
+        }
+        if (entrada.dedicatoria !== undefined) {
+          diffCampo("Tarjeta", filaOta.ota_dedicatoria, dedNueva);
+        }
+
+        const desgNuevoOta = tieneCambioValores
+          ? {
+              ...desgPrevOta,
+              ...(entrada.precioProductoUsd !== undefined
+                ? { precioProductoUsd: numSeguro(entrada.precioProductoUsd) }
+                : {}),
+              ...(entrada.precioExtrasUsd !== undefined
+                ? { precioExtrasUsd: numSeguro(entrada.precioExtrasUsd) }
+                : {}),
+              ...(entrada.costoEnvioUsd !== undefined
+                ? { costoEnvioUsd: numSeguro(entrada.costoEnvioUsd) }
+                : {}),
+              ...(entrada.recargoHorarioExactoUsd !== undefined
+                ? { recargoHorarioExactoUsd: numSeguro(entrada.recargoHorarioExactoUsd) }
+                : {}),
+              ...(entrada.descuentoUsd !== undefined
+                ? { descuentoUsd: numSeguro(entrada.descuentoUsd) }
+                : {}),
+              ...(entrada.ivaUsd !== undefined ? { ivaUsd: numSeguro(entrada.ivaUsd) } : {}),
+              ...(entrada.totalUsd !== undefined ? { totalUsd: numSeguro(entrada.totalUsd) } : {}),
+            }
+          : desgPrevOta;
+
+        const totalNuevoOta =
+          entrada.totalUsd !== undefined && numSeguro(entrada.totalUsd) !== null
+            ? numSeguro(entrada.totalUsd)!
+            : Number(filaOta.ota_total_usd ?? 0);
+
+        if (entrada.precioProductoUsd !== undefined) {
+          diffCampo("Valor producto", desgPrevOta.precioProductoUsd, desgNuevoOta.precioProductoUsd, true);
+        }
+        if (entrada.precioExtrasUsd !== undefined) {
+          diffCampo("Valor extras", desgPrevOta.precioExtrasUsd, desgNuevoOta.precioExtrasUsd, true);
+        }
+        if (entrada.costoEnvioUsd !== undefined) {
+          diffCampo("Delivery", desgPrevOta.costoEnvioUsd, desgNuevoOta.costoEnvioUsd, true);
+        }
+        if (entrada.recargoHorarioExactoUsd !== undefined) {
+          diffCampo(
+            "Recargo hora exacta",
+            desgPrevOta.recargoHorarioExactoUsd,
+            desgNuevoOta.recargoHorarioExactoUsd,
+            true
+          );
+        }
+        if (entrada.descuentoUsd !== undefined) {
+          diffCampo("Descuento", desgPrevOta.descuentoUsd, desgNuevoOta.descuentoUsd, true);
+        }
+        if (entrada.totalUsd !== undefined) {
+          diffCampo("Total pedido", filaOta.ota_total_usd, totalNuevoOta, true);
+        }
+
+        const histPedidoPrevOta = Array.isArray(detOtaPrev.historial_cambios_pedido)
+          ? [...detOtaPrev.historial_cambios_pedido]
+          : [];
+        if (cambiosOta.length > 0 || entrada.notaCambio?.trim()) {
+          histPedidoPrevOta.unshift({
+            fecha: ahoraIso,
+            responsableNombre: autorNombre,
+            responsableRol: autorRol,
+            responsableCorreo: user.email || null,
+            nota: entrada.notaCambio?.trim() || null,
+            cambios: cambiosOta,
+          });
+        }
+
+        const detOtaNuevo = {
+          ...detOtaPrev,
+          ...(entrada.sectorReparto !== undefined || entrada.retiroEnLocal !== undefined
+            ? { sector_reparto: sectorNuevoOta }
+            : {}),
+          ...(entrada.destinatarioTelefono !== undefined
+            ? { destinatario_telefono: destTelNuevoOta }
+            : {}),
+          ...(entrada.instruccionesEntrega !== undefined
+            ? { instrucciones_entrega: instrNuevaOta }
+            : {}),
+          ...(tieneCambioValores ? { desglose_valores: desgNuevoOta } : {}),
+          historial_cambios_pedido: histPedidoPrevOta.slice(0, 60),
+          ultimo_editor_nombre: autorNombre,
+          ultimo_editor_rol: autorRol,
+          ultima_edicion_en: ahoraIso,
+        };
+
         const { error: errOta } = await db
           .schema("comun_comercio")
           .from("com_orden_taller")
@@ -5022,30 +5449,11 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
             ...(entrada.clasificacionPedido
               ? { ota_clasificacion_pedido: entrada.clasificacionPedido }
               : {}),
-            ota_cliente_solicita:
-              entrada.compradorNombre?.trim() || filaOta.ota_cliente_solicita,
-            ota_cliente_telefono:
-              entrada.clasificacionPedido === "EXEQUIALES"
-                ? null
-                : entrada.compradorTelefono !== undefined
-                  ? entrada.compradorTelefono.trim() || null
-                  : filaOta.ota_cliente_telefono,
-            ota_destinatario_fallecido:
-              entrada.destinatarioNombre !== undefined
-                ? entrada.destinatarioNombre.trim()
-                : filaOta.ota_destinatario_fallecido,
-            ota_ubicacion_entrega:
-              entrada.clasificacionPedido === "EXEQUIALES"
-                ? "Exequiales"
-                : entrada.direccionEntrega !== undefined
-                  ? entrada.direccionEntrega.trim()
-                  : filaOta.ota_ubicacion_entrega,
-            ota_enlace_mapa:
-              entrada.clasificacionPedido === "EXEQUIALES"
-                ? null
-                : entrada.enlaceMapa !== undefined
-                  ? entrada.enlaceMapa.trim() || null
-                  : filaOta.ota_enlace_mapa,
+            ota_cliente_solicita: compNombreNuevoOta,
+            ota_cliente_telefono: compTelNuevoOta,
+            ota_destinatario_fallecido: destNombreNuevoOta,
+            ota_ubicacion_entrega: dirNuevaOta,
+            ota_enlace_mapa: mapaNuevoOta,
             ota_retiro_en_local:
               entrada.clasificacionPedido === "EXEQUIALES"
                 ? false
@@ -5056,24 +5464,15 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
               entrada.salaServicio !== undefined
                 ? entrada.salaServicio || null
                 : filaOta.ota_sala_servicio,
-            ota_fecha_entrega:
-              entrada.fechaEntrega?.slice(0, 10) || filaOta.ota_fecha_entrega,
-            ota_franja_horaria:
-              entrada.franjaHoraria !== undefined
-                ? entrada.franjaHoraria
-                  ? normalizarFranjaHorariaTienda(entrada.franjaHoraria)
-                  : null
-                : filaOta.ota_franja_horaria,
-            ota_hora_especifica:
-              entrada.horaEspecifica !== undefined
-                ? entrada.horaEspecifica || null
-                : filaOta.ota_hora_especifica,
-            ota_producto_resumen:
-              entrada.productoResumen?.trim() || filaOta.ota_producto_resumen,
-            ota_observaciones:
-              entrada.observaciones !== undefined
-                ? entrada.observaciones.trim() || null
-                : filaOta.ota_observaciones,
+            ota_fecha_entrega: fechaNuevaOta,
+            ota_franja_horaria: franjaNuevaOta,
+            ota_hora_especifica: horaNuevaOta,
+            ota_producto_resumen: prodNuevoOta,
+            ota_colores: coloresNuevoOta,
+            ota_extras: extrasNuevoOta,
+            ota_total_usd: totalNuevoOta,
+            ota_observaciones: obsNuevaOta,
+            ota_detalle_orden: detOtaNuevo,
             ota_dedicatoria:
               entrada.clasificacionPedido === "EXEQUIALES" ? null : dedNueva || null,
             ota_tarjeta_token: tokenOta,
@@ -5098,6 +5497,7 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
           actualizadoEnBdd = true;
           tokenFinal = tokenOta;
           metaFinal = nuevaMeta;
+          historialFinal = detOtaNuevo.historial_cambios_pedido;
         } else {
           ultimoErrorDb = errOta.message;
           // Respaldo inmediato vía RPC SECURITY DEFINER ya desplegada (20261118000009) si falta GRANT UPDATE
@@ -5261,12 +5661,138 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
                 },
               ];
 
+        const desgPrevPrf =
+          det.desglose_valores && typeof det.desglose_valores === "object"
+            ? { ...det.desglose_valores }
+            : {};
+        const desgNuevoPrf = tieneCambioValores
+          ? {
+              ...desgPrevPrf,
+              ...(entrada.precioProductoUsd !== undefined
+                ? { precioProductoUsd: numSeguro(entrada.precioProductoUsd) }
+                : {}),
+              ...(entrada.precioExtrasUsd !== undefined
+                ? { precioExtrasUsd: numSeguro(entrada.precioExtrasUsd) }
+                : {}),
+              ...(entrada.costoEnvioUsd !== undefined
+                ? { costoEnvioUsd: numSeguro(entrada.costoEnvioUsd) }
+                : {}),
+              ...(entrada.recargoHorarioExactoUsd !== undefined
+                ? { recargoHorarioExactoUsd: numSeguro(entrada.recargoHorarioExactoUsd) }
+                : {}),
+              ...(entrada.descuentoUsd !== undefined
+                ? { descuentoUsd: numSeguro(entrada.descuentoUsd) }
+                : {}),
+              ...(entrada.ivaUsd !== undefined ? { ivaUsd: numSeguro(entrada.ivaUsd) } : {}),
+              ...(entrada.totalUsd !== undefined ? { totalUsd: numSeguro(entrada.totalUsd) } : {}),
+            }
+          : desgPrevPrf;
+
+        const cambiosPrf: Array<{ campo: string; antes: string; despues: string }> = [];
+        const diffPrf = (campo: string, antes: unknown, despues: unknown, esMonto = false) => {
+          const a = esMonto ? fmtUsd(antes) : fmtVal(antes);
+          const d = esMonto ? fmtUsd(despues) : fmtVal(despues);
+          if (a !== d) cambiosPrf.push({ campo, antes: a, despues: d });
+        };
+        if (entrada.clasificacionPedido) {
+          diffPrf("Tipo de pedido", det.clasificacion_pedido, entrada.clasificacionPedido);
+        }
+        if (entrada.productoResumen !== undefined) {
+          diffPrf(
+            "Producto",
+            itemsPrevios[0]?.descripcion || itemsPrevios[0]?.producto_nombre,
+            entrada.productoResumen.trim()
+          );
+        }
+        if (entrada.colores !== undefined) diffPrf("Colores", det.colores, entrada.colores.trim());
+        if (entrada.extras !== undefined) diffPrf("Extras", det.extras, entrada.extras.trim());
+        if (entrada.fechaEntrega !== undefined) {
+          diffPrf("Fecha entrega", String(logPrevio.fecha_entrega || "").slice(0, 10), entrada.fechaEntrega.slice(0, 10));
+        }
+        if (entrada.franjaHoraria !== undefined) {
+          diffPrf("Rango horario", logPrevio.franja_horaria, entrada.franjaHoraria);
+        }
+        if (entrada.horaEspecifica !== undefined) {
+          diffPrf("Hora exacta", logPrevio.hora_exacta, entrada.horaEspecifica);
+        }
+        if (entrada.compradorNombre !== undefined) {
+          diffPrf("Comprador", prf.prf_cliente_nombre, nombreCompradorNuevo);
+        }
+        if (entrada.compradorTelefono !== undefined) {
+          diffPrf("Tel. comprador", compPrevio.whatsapp || compPrevio.telefono, telCompradorNuevo);
+        }
+        if (entrada.destinatarioNombre !== undefined) {
+          diffPrf("Destinatario", logPrevio.destinatario_nombre, destNuevo);
+        }
+        if (entrada.destinatarioTelefono !== undefined) {
+          diffPrf("Tel. destinatario", logPrevio.destinatario_telefono, entrada.destinatarioTelefono.trim());
+        }
+        if (entrada.sectorReparto !== undefined) {
+          diffPrf("Sector reparto", logPrevio.sector_reparto, entrada.sectorReparto.trim());
+        }
+        if (entrada.direccionEntrega !== undefined) {
+          diffPrf("Dirección", logPrevio.direccion, entrada.direccionEntrega.trim());
+        }
+        if (entrada.enlaceMapa !== undefined) {
+          diffPrf("Link Maps", logPrevio.enlace_mapa, entrada.enlaceMapa.trim());
+        }
+        if (entrada.instruccionesEntrega !== undefined) {
+          diffPrf("Indicaciones entrega", logPrevio.instrucciones_entrega, entrada.instruccionesEntrega.trim());
+        }
+        if (entrada.observaciones !== undefined) {
+          diffPrf("Notas taller", det.notas_taller || prf.prf_observaciones, entrada.observaciones.trim());
+        }
+        if (entrada.dedicatoria !== undefined) diffPrf("Tarjeta", primerDedPrevio, dedNueva);
+        if (entrada.precioProductoUsd !== undefined) {
+          diffPrf("Valor producto", desgPrevPrf.precioProductoUsd ?? prf.prf_subtotal, desgNuevoPrf.precioProductoUsd, true);
+        }
+        if (entrada.precioExtrasUsd !== undefined) {
+          diffPrf("Valor extras", desgPrevPrf.precioExtrasUsd, desgNuevoPrf.precioExtrasUsd, true);
+        }
+        if (entrada.costoEnvioUsd !== undefined) {
+          diffPrf("Delivery", logPrevio.costo_envio_usd ?? det.total_flete, desgNuevoPrf.costoEnvioUsd, true);
+        }
+        if (entrada.recargoHorarioExactoUsd !== undefined) {
+          diffPrf("Recargo hora exacta", det.total_recargo_horario_exacto, desgNuevoPrf.recargoHorarioExactoUsd, true);
+        }
+        if (entrada.descuentoUsd !== undefined) {
+          diffPrf("Descuento", det.descuento, desgNuevoPrf.descuentoUsd, true);
+        }
+        if (entrada.totalUsd !== undefined) {
+          diffPrf("Total pedido", prf.prf_total, numSeguro(entrada.totalUsd), true);
+        }
+
+        const histPedidoPrevPrf = Array.isArray(det.historial_cambios_pedido)
+          ? [...det.historial_cambios_pedido]
+          : [];
+        if (cambiosPrf.length > 0 || entrada.notaCambio?.trim()) {
+          histPedidoPrevPrf.unshift({
+            fecha: ahoraIso,
+            responsableNombre: autorNombre,
+            responsableRol: autorRol,
+            responsableCorreo: user.email || null,
+            nota: entrada.notaCambio?.trim() || null,
+            cambios: cambiosPrf,
+          });
+        }
+
+        const totalNuevoPrf =
+          entrada.totalUsd !== undefined && numSeguro(entrada.totalUsd) !== null
+            ? numSeguro(entrada.totalUsd)!
+            : Number(prf.prf_total ?? 0);
+        const subtotalNuevoPrf =
+          entrada.precioProductoUsd !== undefined && numSeguro(entrada.precioProductoUsd) !== null
+            ? numSeguro(entrada.precioProductoUsd)!
+            : Number(prf.prf_subtotal ?? 0);
+
         const { error: errPrf } = await db
           .schema("comun_comercio")
           .from("com_proforma")
           .update({
             prf_cliente_nombre: nombreCompradorNuevo,
             prf_token_aprobacion: prf.prf_token_aprobacion || tokenPrf,
+            prf_subtotal: subtotalNuevoPrf,
+            prf_total: totalNuevoPrf,
             prf_cliente_contacto: {
               ...(prf.prf_cliente_contacto ?? {}),
               nombre: nombreCompradorNuevo,
@@ -5283,6 +5809,22 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
               ...(entrada.clasificacionPedido
                 ? { clasificacion_pedido: entrada.clasificacionPedido }
                 : {}),
+              ...(entrada.colores !== undefined ? { colores: entrada.colores.trim() || null } : {}),
+              ...(entrada.extras !== undefined ? { extras: entrada.extras.trim() || null } : {}),
+              ...(entrada.costoEnvioUsd !== undefined
+                ? { total_flete: numSeguro(entrada.costoEnvioUsd) ?? 0 }
+                : {}),
+              ...(entrada.recargoHorarioExactoUsd !== undefined
+                ? { total_recargo_horario_exacto: numSeguro(entrada.recargoHorarioExactoUsd) ?? 0 }
+                : {}),
+              ...(entrada.descuentoUsd !== undefined
+                ? { descuento: numSeguro(entrada.descuentoUsd) ?? 0 }
+                : {}),
+              ...(tieneCambioValores ? { desglose_valores: desgNuevoPrf } : {}),
+              historial_cambios_pedido: (historialFinal ?? histPedidoPrevPrf).slice(0, 60),
+              ultimo_editor_nombre: autorNombre,
+              ultimo_editor_rol: autorRol,
+              ultima_edicion_en: ahoraIso,
               comprador: {
                 ...compPrevio,
                 nombreCompleto: nombreCompradorNuevo,
@@ -5294,6 +5836,23 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
               logistica_entrega: {
                 ...logPrevio,
                 destinatario_nombre: destNuevo,
+                ...(entrada.destinatarioTelefono !== undefined
+                  ? { destinatario_telefono: entrada.destinatarioTelefono.trim() }
+                  : {}),
+                ...(entrada.instruccionesEntrega !== undefined
+                  ? { instrucciones_entrega: entrada.instruccionesEntrega.trim() }
+                  : {}),
+                ...(entrada.sectorReparto !== undefined || entrada.retiroEnLocal !== undefined
+                  ? {
+                      sector_reparto:
+                        entrada.clasificacionPedido === "EXEQUIALES" || entrada.retiroEnLocal
+                          ? null
+                          : entrada.sectorReparto?.trim() || null,
+                    }
+                  : {}),
+                ...(entrada.costoEnvioUsd !== undefined
+                  ? { costo_envio_usd: numSeguro(entrada.costoEnvioUsd) ?? 0 }
+                  : {}),
                 direccion:
                   entrada.clasificacionPedido === "EXEQUIALES"
                     ? ""
@@ -5366,6 +5925,7 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
         actualizadoEnBdd = true;
         tokenFinal = tokenPrf;
         metaFinal = nuevaMetaPrf;
+        if (!historialFinal) historialFinal = histPedidoPrevPrf.slice(0, 60);
       }
     }
 
@@ -5549,6 +6109,7 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
       tarjetaTokenEdicion: tokenEdicionFinal,
       tarjetaConfidencial: Boolean(metaFinal?.confidencial_solo_qr),
       tarjetaMetadata: metaFinal,
+      historialCambios: historialFinal,
     };
   } catch (err) {
     return {

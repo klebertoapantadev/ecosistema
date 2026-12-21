@@ -1120,6 +1120,31 @@ export interface EntradaPedidoTienda {
   } | null;
 }
 
+export interface CambioCampoPedido {
+  campo: string;
+  antes: string;
+  despues: string;
+}
+
+export interface HistorialCambioPedido {
+  fecha: string;
+  responsableNombre: string;
+  responsableRol?: string | null;
+  responsableCorreo?: string | null;
+  nota?: string | null;
+  cambios: CambioCampoPedido[];
+}
+
+export interface DesgloseValoresPedido {
+  precioProductoUsd?: number | null;
+  precioExtrasUsd?: number | null;
+  costoEnvioUsd?: number | null;
+  recargoHorarioExactoUsd?: number | null;
+  descuentoUsd?: number | null;
+  ivaUsd?: number | null;
+  totalUsd?: number | null;
+}
+
 export interface PedidoTiendaRegistrado {
   id: string;
   secuencial: number;
@@ -1289,6 +1314,11 @@ export interface PedidoTiendaRegistrado {
       ultimo_impreso_por?: string;
     };
   };
+  /** Colores y extras registrados en taller / pedido */
+  colores?: string | null;
+  extras?: string | null;
+  desgloseValores?: DesgloseValoresPedido | null;
+  historialCambios?: HistorialCambioPedido[];
   /** Auditoría de borrado lógico (solo poblado para Administrador / Superadmin) */
   eliminadoEn?: string | null;
   eliminadoPorNombre?: string | null;
@@ -2485,6 +2515,68 @@ export async function guardarEstadosPedidosAdminAction(entrada: {
   }
 }
 
+function normalizarHistorialCambiosPedido(raw: unknown): HistorialCambioPedido[] {
+  if (!Array.isArray(raw)) return [];
+  const lista: HistorialCambioPedido[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const r = item as Record<string, unknown>;
+    const cambiosRaw = Array.isArray(r.cambios) ? r.cambios : [];
+    const cambios: CambioCampoPedido[] = cambiosRaw
+      .map((c: any) =>
+        c && typeof c === "object"
+          ? {
+              campo: String(c.campo || "").trim(),
+              antes: String(c.antes ?? ""),
+              despues: String(c.despues ?? ""),
+            }
+          : null
+      )
+      .filter((c): c is CambioCampoPedido => Boolean(c && c.campo));
+    const fecha = String(r.fecha || "").trim();
+    const responsableNombre = String(
+      r.responsableNombre || r.responsable_nombre || r.autor || "Staff"
+    ).trim();
+    if (!fecha && cambios.length === 0) continue;
+    lista.push({
+      fecha,
+      responsableNombre,
+      responsableRol: r.responsableRol
+        ? String(r.responsableRol)
+        : r.responsable_rol
+          ? String(r.responsable_rol)
+          : r.rol
+            ? String(r.rol)
+            : null,
+      responsableCorreo: r.responsableCorreo
+        ? String(r.responsableCorreo)
+        : r.responsable_correo
+          ? String(r.responsable_correo)
+          : null,
+      nota: r.nota ? String(r.nota) : null,
+      cambios,
+    });
+  }
+  return lista;
+}
+
+function normalizarDesgloseValoresPedido(raw: unknown): DesgloseValoresPedido | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const num = (v: unknown) =>
+    v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
+  const d: DesgloseValoresPedido = {
+    precioProductoUsd: num(r.precioProductoUsd ?? r.precio_producto_usd),
+    precioExtrasUsd: num(r.precioExtrasUsd ?? r.precio_extras_usd),
+    costoEnvioUsd: num(r.costoEnvioUsd ?? r.costo_envio_usd),
+    recargoHorarioExactoUsd: num(r.recargoHorarioExactoUsd ?? r.recargo_horario_exacto_usd),
+    descuentoUsd: num(r.descuentoUsd ?? r.descuento_usd),
+    ivaUsd: num(r.ivaUsd ?? r.iva_usd),
+    totalUsd: num(r.totalUsd ?? r.total_usd),
+  };
+  return Object.values(d).some((v) => v !== null) ? d : null;
+}
+
 export async function obtenerPedidosTiendaAction(
   negocio: string
 ): Promise<
@@ -2847,6 +2939,10 @@ export async function obtenerPedidosTiendaAction(
                   : { origen: "AUTOMATICO_SISTEMA", vistas_cliente: 0, impresiones: 0 },
             }
           : undefined,
+      colores: det.colores ? String(det.colores) : null,
+      extras: det.extras ? String(det.extras) : null,
+      desgloseValores: normalizarDesgloseValoresPedido(det.desglose_valores),
+      historialCambios: normalizarHistorialCambiosPedido(det.historial_cambios_pedido),
     };
   });
 
@@ -3325,17 +3421,61 @@ export async function obtenerPedidosTiendaAction(
         compradorIdentificacion: "",
         compradorCorreo: "",
         compradorTelefono: String(o.clienteTelefono || ""),
-        subtotal: totalOta,
-        iva: 0,
-        costoEnvio: 0,
-        recargoHorarioExacto: 0,
+        subtotal: (() => {
+          const detO =
+            (o.detalleOrden && typeof o.detalleOrden === "object"
+              ? o.detalleOrden
+              : o.detalle && typeof o.detalle === "object"
+                ? o.detalle
+                : {}) as Record<string, any>;
+          const desg = normalizarDesgloseValoresPedido(detO.desglose_valores);
+          return desg?.precioProductoUsd != null ? desg.precioProductoUsd : totalOta;
+        })(),
+        iva: (() => {
+          const detO =
+            (o.detalleOrden && typeof o.detalleOrden === "object"
+              ? o.detalleOrden
+              : o.detalle && typeof o.detalle === "object"
+                ? o.detalle
+                : {}) as Record<string, any>;
+          const desg = normalizarDesgloseValoresPedido(detO.desglose_valores);
+          return desg?.ivaUsd ?? 0;
+        })(),
+        costoEnvio: (() => {
+          const detO =
+            (o.detalleOrden && typeof o.detalleOrden === "object"
+              ? o.detalleOrden
+              : o.detalle && typeof o.detalle === "object"
+                ? o.detalle
+                : {}) as Record<string, any>;
+          const desg = normalizarDesgloseValoresPedido(detO.desglose_valores);
+          return desg?.costoEnvioUsd ?? 0;
+        })(),
+        recargoHorarioExacto: (() => {
+          const detO =
+            (o.detalleOrden && typeof o.detalleOrden === "object"
+              ? o.detalleOrden
+              : o.detalle && typeof o.detalle === "object"
+                ? o.detalle
+                : {}) as Record<string, any>;
+          const desg = normalizarDesgloseValoresPedido(detO.desglose_valores);
+          return desg?.recargoHorarioExactoUsd ?? 0;
+        })(),
         total: totalOta,
         creadoEn: String(o.fechaPedido || new Date().toISOString()),
         logistica: {
           modalidadEntrega: "unificada",
           retiroEnLocal: Boolean(o.retiroEnLocal),
           destinatarioNombre: String(o.destinatarioFallecido || o.clienteSolicita || ""),
-          destinatarioTelefono: String(o.clienteTelefono || ""),
+          destinatarioTelefono: (() => {
+            const detO =
+              (o.detalleOrden && typeof o.detalleOrden === "object"
+                ? o.detalleOrden
+                : o.detalle && typeof o.detalle === "object"
+                  ? o.detalle
+                  : {}) as Record<string, any>;
+            return String(detO.destinatario_telefono || o.clienteTelefono || "");
+          })(),
           direccion: String(
             esExeq
               ? [o.ubicacionEntrega || "Exequiales del IESS", o.salaServicio]
@@ -3344,6 +3484,15 @@ export async function obtenerPedidosTiendaAction(
               : o.ubicacionEntrega || ""
           ),
           referencia: o.observaciones ? String(o.observaciones) : "",
+          instruccionesEntrega: (() => {
+            const detO =
+              (o.detalleOrden && typeof o.detalleOrden === "object"
+                ? o.detalleOrden
+                : o.detalle && typeof o.detalle === "object"
+                  ? o.detalle
+                  : {}) as Record<string, any>;
+            return detO.instrucciones_entrega ? String(detO.instrucciones_entrega) : undefined;
+          })(),
           fechaEntrega: String(o.fechaEntrega || ""),
           franjaHoraria: String(o.franjaHoraria || ""),
           horaExacta: o.horaEspecifica ? String(o.horaEspecifica) : undefined,
@@ -3351,6 +3500,19 @@ export async function obtenerPedidosTiendaAction(
           zonaDetectada: esExeq
             ? String(o.salaServicio || "Exequiales IESS")
             : String(o.ubicacionEntrega || "Pedido Manual"),
+          sectorReparto: (() => {
+            const detO =
+              (o.detalleOrden && typeof o.detalleOrden === "object"
+                ? o.detalleOrden
+                : o.detalle && typeof o.detalle === "object"
+                  ? o.detalle
+                  : {}) as Record<string, any>;
+            return o.sectorReparto
+              ? String(o.sectorReparto)
+              : detO.sector_reparto
+                ? String(detO.sector_reparto)
+                : undefined;
+          })(),
           formulaCalculoInterno: esExeq
             ? `🕯️ Convenio Exequiales${o.salaServicio ? ` · ${o.salaServicio}` : ""}${
                 o.destinatarioFallecido ? ` · Fallecido: ${o.destinatarioFallecido}` : ""
@@ -3468,6 +3630,26 @@ export async function obtenerPedidosTiendaAction(
               ? o.tarjetaMetadata
               : {},
         },
+        colores: o.colores ? String(o.colores) : null,
+        extras: o.extras ? String(o.extras) : null,
+        desgloseValores: (() => {
+          const detO =
+            (o.detalleOrden && typeof o.detalleOrden === "object"
+              ? o.detalleOrden
+              : o.detalle && typeof o.detalle === "object"
+                ? o.detalle
+                : {}) as Record<string, any>;
+          return normalizarDesgloseValoresPedido(detO.desglose_valores);
+        })(),
+        historialCambios: (() => {
+          const detO =
+            (o.detalleOrden && typeof o.detalleOrden === "object"
+              ? o.detalleOrden
+              : o.detalle && typeof o.detalle === "object"
+                ? o.detalle
+                : {}) as Record<string, any>;
+          return normalizarHistorialCambiosPedido(detO.historial_cambios_pedido);
+        })(),
       });
     }
 

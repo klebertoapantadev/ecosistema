@@ -13,6 +13,7 @@ import {
   DollarSign,
   Edit3,
   ExternalLink,
+  Eye,
   FilePlus2,
   Loader2,
   MapPin,
@@ -90,6 +91,7 @@ import {
   type DeliveryCandidatoCascada,
 } from "./ModalDespachoDeliveryCascada";
 import { ModalEditarVariacionProforma } from "./ModalEditarVariacionProforma";
+import { ModalDetallePedidoCompleto } from "./ModalDetallePedidoCompleto";
 import { ModalImprimirTarjetaTaller } from "./ModalImprimirTarjetaTaller";
 import { ModalWizardPedidoAria } from "./ModalWizardPedidoAria";
 
@@ -538,38 +540,17 @@ export function BandejaPedidosTienda({
     setBusquedaKanban("");
   }, []);
 
-  const abrirEdicionDatosPedido = useCallback((p: PedidoTiendaRegistrado) => {
-    const primerDed = p.items.find((it) => it.dedicatoria?.mensaje)?.dedicatoria;
-    const clasif = resolverClasificacionPedidoTienda(p);
-    const esExeq = clasif === "EXEQUIALES";
-    const destinatarioRaw =
-      p.exequiales?.nombreFallecido || p.logistica.destinatarioNombre || "";
-    const horarioIni = resolverEstadoInicialHorario({
-      franjaHoraria: p.logistica.franjaHoraria,
-      horaEspecifica: p.logistica.horaExacta || p.exequiales?.horaServicio || null,
-      esExequiales: esExeq,
-    });
+  const [modalDetallePedido, setModalDetallePedido] = useState<{
+    pedido: PedidoTiendaRegistrado;
+    modo: "ver" | "editar";
+  } | null>(null);
 
-    setErrorModalEdicion(null);
-    setFormEdicionPedido({
-      pedidoBase: p,
-      clasificacionPedido: clasif,
-      compradorNombre: p.exequiales?.quienSolicita || p.compradorNombre || "",
-      compradorTelefono: p.compradorTelefono || p.logistica.destinatarioTelefono || "",
-      destinatarioNombre:
-        esExeq && esNombreFallecidoPendiente(destinatarioRaw) ? "" : destinatarioRaw,
-      direccionEntrega: p.logistica.direccion || "",
-      enlaceMapa: p.logistica.enlaceMapa || "",
-      retiroEnLocal: Boolean(p.logistica.retiroEnLocal),
-      salaServicio: p.exequiales?.salaServicio ?? p.salaServicio ?? "",
-      fechaEntrega: (p.logistica.fechaEntrega || "").slice(0, 10),
-      modoHorario: horarioIni.modo,
-      horaExacta: horarioIni.horaExacta,
-      productoResumen:
-        p.items.map((it) => it.descripcion).join(" + ") || "Arreglo floral",
-      observaciones: p.logistica.referencia || "",
-      dedicatoria: p.tarjeta?.mensaje ?? primerDed?.mensaje ?? "",
-    });
+  const abrirDetallePedido = useCallback((p: PedidoTiendaRegistrado) => {
+    setModalDetallePedido({ pedido: p, modo: "ver" });
+  }, []);
+
+  const abrirEdicionDatosPedido = useCallback((p: PedidoTiendaRegistrado) => {
+    setModalDetallePedido({ pedido: p, modo: "editar" });
   }, []);
 
   const handleGuardarEdicionPedido = async (e: React.FormEvent) => {
@@ -1511,6 +1492,28 @@ export function BandejaPedidosTienda({
               <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
                 <button
                   type="button"
+                  onClick={() => abrirDetallePedido(p)}
+                  title="Ver detalle completo, valores, mapa e historial de cambios"
+                  aria-label="Ver Detalle"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    padding: "4px 8px",
+                    borderRadius: "7px",
+                    border: "1px solid #221E1B",
+                    background: "#221E1B",
+                    color: "#FFFFFF",
+                    fontSize: "0.71rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  <Eye size={11} />
+                  <span>Detalle</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => abrirEdicionDatosPedido(p)}
                   title="Editar tipo de pedido, destinatario, horario y detalles"
                   aria-label="Editar Pedido"
@@ -1676,6 +1679,7 @@ export function BandejaPedidosTienda({
       cambiarEstado,
       cambiarClasificacion,
       abrirModalEvidencia,
+      abrirDetallePedido,
       abrirEdicionDatosPedido,
       abrirModalDeliveryPedido,
       abrirModalComisionPedido,
@@ -2840,9 +2844,26 @@ export function BandejaPedidosTienda({
                                 }}
                               >
                                 <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                                  <strong style={{ fontSize: "0.82rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => abrirDetallePedido(p)}
+                                    title="Abrir detalle completo del pedido"
+                                    aria-label={`Ver detalle de ${p.codigoOrden}`}
+                                    style={{
+                                      border: "none",
+                                      background: "transparent",
+                                      padding: 0,
+                                      cursor: "pointer",
+                                      fontSize: "0.82rem",
+                                      fontWeight: 800,
+                                      color: "var(--ct-1f1c19, #1F1C19)",
+                                      textDecoration: "underline",
+                                      textDecorationColor: "rgba(31, 28, 25, 0.25)",
+                                      textUnderlineOffset: "2px",
+                                    }}
+                                  >
                                     {p.codigoOrden}
-                                  </strong>
+                                  </button>
                                   {impresiones > 0 && (
                                     <span
                                       title={`Tarjeta impresa ${impresiones} ${impresiones === 1 ? "vez" : "veces"}${
@@ -3108,6 +3129,29 @@ export function BandejaPedidosTienda({
                                         <span>Ver Foto</span>
                                       </button>
                                     )}
+
+                                    <button
+                                      type="button"
+                                      onClick={() => abrirDetallePedido(p)}
+                                      title="Ver detalle completo, valores, mapa e historial de cambios"
+                                      aria-label="Ver Detalle"
+                                      style={{
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: "4px",
+                                        padding: "4px 8px",
+                                        borderRadius: "6px",
+                                        border: "1px solid #221E1B",
+                                        background: "#221E1B",
+                                        color: "#FFFFFF",
+                                        fontSize: "0.7rem",
+                                        fontWeight: 700,
+                                        cursor: "pointer",
+                                      }}
+                                    >
+                                      <Eye size={11} />
+                                      <span>Detalle</span>
+                                    </button>
 
                                     <button
                                       type="button"
@@ -5447,6 +5491,27 @@ export function BandejaPedidosTienda({
             setMensajeInfo(
               `✅ Comisión registrada para #${ventaGuardada.codigoPedido || "Pedido"} (Venta $${ventaGuardada.desglose.ventaTotalUsd.toFixed(2)} · Comisión $${ventaGuardada.totalComisionUsd.toFixed(2)}).`
             );
+          }}
+        />
+      )}
+
+      {modalDetallePedido && (
+        <ModalDetallePedidoCompleto
+          negocio={negocio}
+          pedido={modalDetallePedido.pedido}
+          modoInicial={modalDetallePedido.modo}
+          sectoresReparto={sectoresReparto}
+          onCerrar={() => setModalDetallePedido(null)}
+          onGuardado={async () => {
+            await cargarPedidos();
+          }}
+          onAbrirTarjeta={(ped) => {
+            setModalDetallePedido(null);
+            setPedidoParaTarjeta(ped);
+          }}
+          onAbrirEvidencia={(ped) => {
+            setModalDetallePedido(null);
+            abrirModalEvidencia(ped);
           }}
         />
       )}
