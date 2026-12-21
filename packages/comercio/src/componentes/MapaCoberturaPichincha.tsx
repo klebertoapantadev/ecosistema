@@ -549,7 +549,7 @@ export function MapaCoberturaPichincha({
               className: "eco-etiqueta-zona-mapa",
               iconSize: [0, 0],
               iconAnchor: [0, 0],
-              html: `<div style="transform:translate(-50%,-50%);width:max-content;max-width:175px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:2px 8px;border-radius:999px;background:${bgPill};border:1.5px solid ${borderPill};color:${fgPill};font-size:10.5px;font-weight:800;letter-spacing:0.01em;box-shadow:0 1px 5px rgba(15,23,42,0.2);pointer-events:none;user-select:none;line-height:1.3;">${puntoSectorHtml}${textoEscapado}</div>`,
+              html: `<div style="transform:translate(-50%,-50%);width:max-content;max-width:${modoSectores ? "148px" : "175px"};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:${modoSectores ? "1.5px 6px" : "2px 8px"};border-radius:999px;background:${bgPill};border:1.5px solid ${borderPill};color:${fgPill};font-size:${modoSectores ? "9.5px" : "10.5px"};font-weight:800;letter-spacing:0.01em;box-shadow:0 1px 5px rgba(15,23,42,0.2);pointer-events:none;user-select:none;line-height:1.25;">${puntoSectorHtml}${textoEscapado}</div>`,
             }),
           }).addTo(capaZonasRef.current);
         } catch {

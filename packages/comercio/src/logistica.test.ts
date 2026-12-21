@@ -814,5 +814,24 @@ describe("Inventario de funerarias frecuentes en Quito y reconocimiento por nomb
       lng: -78.435,
     });
   });
+
+  it("garantiza que los 11 sectores base de Quito no se solapen en ningún punto interior", () => {
+    const sectores = normalizarSectoresReparto(undefined);
+    const solapes: string[] = [];
+
+    // Muestreo fino en todo el Distrito Metropolitano de Quito (evitando exactamente líneas de frontera)
+    for (let lat = -0.415; lat <= 0.04; lat += 0.0023) {
+      for (let lng = -78.615; lng <= -78.29; lng += 0.0023) {
+        const coincidentes = sectores.filter((s) => puntoEnPoligono({ lat, lng }, s.poligono));
+        if (coincidentes.length > 1) {
+          solapes.push(
+            `(${lat.toFixed(4)}, ${lng.toFixed(4)}): ${coincidentes.map((c) => c.nombre).join(" & ")}`
+          );
+        }
+      }
+    }
+
+    expect(solapes).toEqual([]);
+  });
 });
 
