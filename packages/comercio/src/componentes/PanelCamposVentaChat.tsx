@@ -58,6 +58,26 @@ import {
   type MensajeOmnicanal,
 } from "../omnicanal";
 
+/**
+ * La fecha, el rango y la hora guardados en el servidor (por el webhook, la lista de fechas o
+ * una persona) mandan sobre lo que se deduce de los mensajes, salvo que alguien los esté editando.
+ */
+function preferirEntregaGuardada(
+  sugerido: DatosVentaConversacion,
+  servidor: DatosVentaConversacion | null | undefined,
+  editadosManual: Set<keyof DatosVentaConversacion>
+): DatosVentaConversacion {
+  const srv = servidor ?? {};
+  const resultado: DatosVentaConversacion = { ...sugerido };
+  for (const clave of ["fechaEntrega", "franjaHora", "horaExacta"] as const) {
+    const valor = srv[clave];
+    if (typeof valor === "string" && valor.trim() && !editadosManual.has(clave)) {
+      resultado[clave] = valor;
+    }
+  }
+  return resultado;
+}
+
 export interface PropsPanelCamposVentaChat {
   negocio: string;
   conversacion: ConversacionOmnicanal;
@@ -189,7 +209,11 @@ export function PanelCamposVentaChat({
   useEffect(() => {
     camposEditadosManualRef.current = new Set();
     setForm(
-      autoCompletarDatosVentaDesdeMensajes(conversacion.datosVenta, mensajesPropios, conversacion)
+      preferirEntregaGuardada(
+        autoCompletarDatosVentaDesdeMensajes(conversacion.datosVenta, mensajesPropios, conversacion),
+        conversacion.datosVenta,
+        camposEditadosManualRef.current
+      )
     );
     setErrorLocal(null);
     setGuardadoReciente(false);
@@ -210,6 +234,7 @@ export function PanelCamposVentaChat({
     alertaRevisionHumanaRevisada: conversacion.datosVenta?.alertaRevisionHumanaRevisada ?? null,
     fechaEntrega: conversacion.datosVenta?.fechaEntrega ?? null,
     franjaHora: conversacion.datosVenta?.franjaHora ?? null,
+    horaExacta: conversacion.datosVenta?.horaExacta ?? null,
     producto: conversacion.datosVenta?.producto ?? null,
     precioProducto: conversacion.datosVenta?.precioProducto ?? null,
     codigoPedido: conversacion.datosVenta?.codigoPedido ?? null,
@@ -252,6 +277,10 @@ export function PanelCamposVentaChat({
         mensajesPropios,
         conversacion
       );
+      Object.assign(
+        sugerido,
+        preferirEntregaGuardada(sugerido, srv, camposEditadosManualRef.current)
+      );
       for (const clave of camposEditadosManualRef.current) {
         (sugerido as Record<string, unknown>)[clave as string] = prev[clave];
       }
@@ -268,6 +297,7 @@ export function PanelCamposVentaChat({
         sugerido.alertaRevisionHumanaRevisada !== prev.alertaRevisionHumanaRevisada ||
         sugerido.codigoPedido !== prev.codigoPedido ||
         sugerido.franjaHora !== prev.franjaHora ||
+        sugerido.horaExacta !== prev.horaExacta ||
         sugerido.fechaEntrega !== prev.fechaEntrega
       ) {
         return sugerido;
