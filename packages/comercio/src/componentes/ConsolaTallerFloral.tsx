@@ -16,6 +16,7 @@ import {
   Hammer,
   Loader2,
   MapPinCheck,
+  MessageSquare,
   Printer,
   RefreshCw,
   Send,
@@ -530,7 +531,11 @@ export function ConsolaTallerFloral({
           const clasif = resolverClasifTaller(o);
           const conf = esEntregaConfirmadaOrden(o);
           const fotoRefOrden = o.items.find((it) => it.fotoReferenciaUrl || it.imagenUrl);
-          const fotoRefUrl = fotoRefOrden?.fotoReferenciaUrl || fotoRefOrden?.imagenUrl || null;
+          const fotoRefUrl =
+            fotoRefOrden?.fotoReferenciaUrl ||
+            fotoRefOrden?.imagenUrl ||
+            o.fotoReferenciaUrl ||
+            null;
           return (
             <div style={{ display: "flex", alignItems: "flex-start", gap: "8px", maxWidth: "360px" }}>
               {fotoRefUrl && (
@@ -572,6 +577,30 @@ export function ConsolaTallerFloral({
                     compacto
                     sufijoTexto={clasif === "EXEQUIALES" && o.salaServicio ? o.salaServicio : null}
                   />
+                  {o.conversacionId && (
+                    <a
+                      href={`/panel/conversaciones?chat=${encodeURIComponent(o.conversacionId)}`}
+                      onClick={(e) => e.stopPropagation()}
+                      title="Abrir historial del chat vinculado"
+                      aria-label="Ver chat"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "3px",
+                        padding: "1px 7px",
+                        borderRadius: "999px",
+                        border: "1px solid #1E7E45",
+                        background: "#ECFDF3",
+                        color: "#14532D",
+                        fontSize: "0.68rem",
+                        fontWeight: 700,
+                        textDecoration: "none",
+                      }}
+                    >
+                      <MessageSquare size={10} />
+                      <span>Ver chat</span>
+                    </a>
+                  )}
                 </div>
                 <strong style={{ fontSize: "0.85rem", color: "var(--ct-221e1b, #221E1B)" }}>
                   {o.productoResumen}

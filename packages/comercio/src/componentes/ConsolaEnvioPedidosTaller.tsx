@@ -12,6 +12,7 @@ import {
   Clock,
   Edit3,
   Loader2,
+  MessageSquare,
   PhoneCall,
   Plus,
   Printer,
@@ -1071,20 +1072,75 @@ export function ConsolaEnvioPedidosTaller({
         render: (o) => {
           const clasif = resolverClasif(o);
           const confirmada = esEntregaConfirmadaOrden(o);
+          const fotoRefOrden = o.items.find((it) => it.fotoReferenciaUrl || it.imagenUrl);
+          const fotoRefUrl =
+            fotoRefOrden?.fotoReferenciaUrl ||
+            fotoRefOrden?.imagenUrl ||
+            o.fotoReferenciaUrl ||
+            null;
           return (
-            <div style={{ display: "flex", flexDirection: "column", gap: "4px", maxWidth: "335px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                <strong style={{ fontSize: "0.83rem", color: "var(--ct-1f1c19, #1F1C19)" }}>{o.codigo}</strong>
-                <InsigniaClasificacionPedido
-                  clasificacion={clasif}
-                  opaco={confirmada}
-                  compacto
-                  sufijoTexto={clasif === "EXEQUIALES" && o.salaServicio ? o.salaServicio : null}
-                />
+            <div style={{ display: "flex", alignItems: "flex-start", gap: "8px", maxWidth: "350px" }}>
+              {fotoRefUrl && (
+                <a
+                  href={fotoRefUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Ver foto de referencia para Taller"
+                  onClick={(e) => e.stopPropagation()}
+                  style={{ flexShrink: 0, display: "block" }}
+                >
+                  <img
+                    src={fotoRefUrl}
+                    alt={`Referencia ${o.codigo}`}
+                    style={{
+                      width: "40px",
+                      height: "40px",
+                      objectFit: "cover",
+                      borderRadius: "7px",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      display: "block",
+                    }}
+                  />
+                </a>
+              )}
+              <div style={{ display: "flex", flexDirection: "column", gap: "4px", minWidth: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                  <strong style={{ fontSize: "0.83rem", color: "var(--ct-1f1c19, #1F1C19)" }}>{o.codigo}</strong>
+                  <InsigniaClasificacionPedido
+                    clasificacion={clasif}
+                    opaco={confirmada}
+                    compacto
+                    sufijoTexto={clasif === "EXEQUIALES" && o.salaServicio ? o.salaServicio : null}
+                  />
+                  {o.conversacionId && (
+                    <a
+                      href={`/panel/conversaciones?chat=${encodeURIComponent(o.conversacionId)}`}
+                      onClick={(e) => e.stopPropagation()}
+                      title="Abrir historial del chat vinculado"
+                      aria-label="Ver chat"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "3px",
+                        padding: "1px 7px",
+                        borderRadius: "999px",
+                        border: "1px solid #1E7E45",
+                        background: "#ECFDF3",
+                        color: "#14532D",
+                        fontSize: "0.68rem",
+                        fontWeight: 700,
+                        textDecoration: "none",
+                      }}
+                    >
+                      <MessageSquare size={10} />
+                      <span>Ver chat</span>
+                    </a>
+                  )}
+                </div>
+                <span style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--ct-221e1b, #221E1B)" }}>
+                  {o.productoResumen}
+                </span>
               </div>
-              <span style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--ct-221e1b, #221E1B)" }}>
-                {o.productoResumen}
-              </span>
             </div>
           );
         },
@@ -2041,6 +2097,40 @@ export function ConsolaEnvioPedidosTaller({
                 >
                   <div>
                     <strong>Detalle de Productos:</strong>
+                    {(() => {
+                      const fotoDet =
+                        o.fotoReferenciaUrl ||
+                        o.items.find((it) => it.fotoReferenciaUrl || it.imagenUrl)?.fotoReferenciaUrl ||
+                        o.items.find((it) => it.fotoReferenciaUrl || it.imagenUrl)?.imagenUrl ||
+                        null;
+                      if (!fotoDet) return null;
+                      return (
+                        <div style={{ marginTop: "6px", display: "flex", alignItems: "center", gap: "8px" }}>
+                          <a href={fotoDet} target="_blank" rel="noopener noreferrer" title="Abrir foto de referencia">
+                            <img
+                              src={fotoDet}
+                              alt={`Referencia ${o.codigo}`}
+                              style={{
+                                width: "58px",
+                                height: "58px",
+                                objectFit: "cover",
+                                borderRadius: "8px",
+                                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                display: "block",
+                              }}
+                            />
+                          </a>
+                          <a
+                            href={fotoDet}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ fontSize: "0.74rem", fontWeight: 700, color: "#2563EB", textDecoration: "none" }}
+                          >
+                            Ver foto referencia ↗
+                          </a>
+                        </div>
+                      );
+                    })()}
                     <ul style={{ margin: "6px 0 0 18px", padding: 0 }}>
                       {o.items.map((it, idx) => (
                         <li key={idx}>
@@ -2048,6 +2138,31 @@ export function ConsolaEnvioPedidosTaller({
                         </li>
                       ))}
                     </ul>
+                    {o.conversacionId && (
+                      <div style={{ marginTop: "7px" }}>
+                        <a
+                          href={`/panel/conversaciones?chat=${encodeURIComponent(o.conversacionId)}`}
+                          title="Abrir historial del chat vinculado"
+                          aria-label="Ver chat"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "5px",
+                            padding: "4px 9px",
+                            borderRadius: "7px",
+                            border: "1px solid #1E7E45",
+                            background: "#ECFDF3",
+                            color: "#14532D",
+                            fontSize: "0.74rem",
+                            fontWeight: 700,
+                            textDecoration: "none",
+                          }}
+                        >
+                          <MessageSquare size={12} />
+                          <span>Ver chat</span>
+                        </a>
+                      </div>
+                    )}
                     {resolverClasif(o) !== "EXEQUIALES" && o.dedicatoria && (
                       <div style={{ marginTop: "6px", color: "var(--ct-745622, #745622)" }}>
                         💌 <strong>Dedicatoria:</strong> {o.dedicatoria}

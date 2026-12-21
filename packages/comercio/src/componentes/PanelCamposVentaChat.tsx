@@ -683,11 +683,14 @@ export function PanelCamposVentaChat({
         negocio,
         origenTipo: esExeq ? "EXEQUIALES_LLAMADA" : "MANUAL_ADMIN",
         clasificacionPedido: clasifResuelta,
+        conversacionId: /^[0-9a-f-]{36}$/i.test(conversacion.id) ? conversacion.id : undefined,
         enviarATaller: true,
         fechaEntrega: fechaFinal,
         franjaHoraria: horarioChat.franjaHoraria ?? undefined,
         horaEspecifica: horarioChat.horaEspecifica ?? undefined,
         productoResumen: resumenProd,
+        fotoReferenciaUrl: form.fotoReferenciaUrl?.trim() || undefined,
+        extras: form.extras?.trim() || undefined,
         clienteId: clienteId ?? conversacion.clienteId ?? null,
         clienteSolicita: form.nombreCliente?.trim() || conversacion.remitenteNombre,
         clienteTelefono: esExeq ? undefined : conversacion.remitenteTelefono || undefined,
@@ -704,13 +707,19 @@ export function PanelCamposVentaChat({
         enlaceMapa: esExeq ? undefined : form.ubicacionUrl?.trim() || undefined,
         dedicatoria: esExeq ? undefined : dedicatoriaCompleta || undefined,
         tarjetaTipo: clasifResuelta === "CONDOLENCIAS" ? "CONDOLENCIAS_PLANA" : undefined,
-        observaciones:
-          [
-            form.preferenciasDetalle?.trim(),
-            form.fotoReferenciaUrl?.trim() ? `Foto de referencia: ${form.fotoReferenciaUrl.trim()}` : null,
-          ]
-            .filter(Boolean)
-            .join("\n") || undefined,
+        observaciones: form.preferenciasDetalle?.trim() || undefined,
+        precioProductoUsd:
+          form.precioProducto != null && Number.isFinite(Number(form.precioProducto))
+            ? Number(form.precioProducto)
+            : undefined,
+        precioExtrasUsd:
+          form.precioExtras != null && Number.isFinite(Number(form.precioExtras))
+            ? Number(form.precioExtras)
+            : undefined,
+        costoEnvioUsd:
+          form.costoEnvio != null && Number.isFinite(Number(form.costoEnvio))
+            ? Number(form.costoEnvio)
+            : undefined,
         totalUsd: totalCalculado > 0 ? totalCalculado : undefined,
         estadoPago: esExeq
           ? "CONVENIO_IESS"

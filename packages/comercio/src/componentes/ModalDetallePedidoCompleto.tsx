@@ -14,8 +14,10 @@ import {
   FileText,
   Flower2,
   History,
+  Image as ImageIcon,
   Loader2,
   MapPin,
+  MessageSquare,
   Navigation,
   Printer,
   Save,
@@ -192,6 +194,12 @@ export function ModalDetallePedidoCompleto({
   const [productoResumen, setProductoResumen] = useState<string>(
     pedido.items.map((it) => it.descripcion).join(" + ") || "Arreglo floral"
   );
+  const [conversacionId, setConversacionId] = useState<string>(
+    pedido.conversacionId || pedido.conversacionWebId || ""
+  );
+  const [fotoReferenciaUrl, setFotoReferenciaUrl] = useState<string>(
+    pedido.fotoReferenciaUrl || pedido.items.find((it) => it.imagen)?.imagen || ""
+  );
   const [colores, setColores] = useState<string>(pedido.colores || "");
   const [extras, setExtras] = useState<string>(pedido.extras || "");
   const [observaciones, setObservaciones] = useState<string>(pedido.logistica.referencia || "");
@@ -273,6 +281,8 @@ export function ModalDetallePedidoCompleto({
     })
       .then((res) => {
         if (cancelado || !res.ok) return;
+        if (res.conversacionId) setConversacionId(res.conversacionId);
+        if (res.fotoReferenciaUrl) setFotoReferenciaUrl(res.fotoReferenciaUrl);
         if (res.colores) setColores(res.colores);
         if (res.extras) setExtras(res.extras);
         if (res.sectorReparto) setSectorReparto(res.sectorReparto);
@@ -419,6 +429,7 @@ export function ModalDetallePedidoCompleto({
         franjaHoraria: horarioFinal.franjaHoraria,
         horaEspecifica: horarioFinal.horaEspecifica,
         productoResumen: productoResumen.trim(),
+        fotoReferenciaUrl: fotoReferenciaUrl.trim(),
         colores: colores.trim(),
         extras: extras.trim(),
         observaciones: observaciones.trim(),
@@ -552,6 +563,30 @@ export function ModalDetallePedidoCompleto({
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: "7px", flexWrap: "wrap" }}>
+            {conversacionId && (
+              <a
+                href={`/panel/conversaciones?chat=${encodeURIComponent(conversacionId)}`}
+                title="Abrir conversación vinculada en Chats de ventas"
+                aria-label="Ver chat"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "5px",
+                  padding: "7px 11px",
+                  borderRadius: "8px",
+                  border: "1px solid #1E7E45",
+                  background: "#ECFDF3",
+                  color: "#14532D",
+                  fontSize: "0.78rem",
+                  fontWeight: 700,
+                  textDecoration: "none",
+                }}
+              >
+                <MessageSquare size={14} />
+                <span>Ver chat</span>
+                <ExternalLink size={12} />
+              </a>
+            )}
             {modo === "ver" ? (
               <button
                 type="button"
@@ -766,30 +801,102 @@ export function ModalDetallePedidoCompleto({
             )}
 
             {modo === "ver" ? (
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(min(200px, 100%), 1fr))",
-                  gap: "10px",
-                }}
-              >
-                <div>
-                  <div style={estiloDatoEtiqueta}>Resumen Producto</div>
-                  <div style={estiloDatoValor}>{productoResumen || "—"}</div>
+              <>
+                {fotoReferenciaUrl && (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "12px",
+                      padding: "9px 11px",
+                      borderRadius: "10px",
+                      background: "var(--cf-ffffff, #FFFFFF)",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    }}
+                  >
+                    <a
+                      href={fotoReferenciaUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Abrir foto de referencia en tamaño completo"
+                      style={{ flexShrink: 0, display: "block" }}
+                    >
+                      <img
+                        src={fotoReferenciaUrl}
+                        alt={`Foto de referencia ${pedido.codigoOrden}`}
+                        style={{
+                          width: "68px",
+                          height: "68px",
+                          objectFit: "cover",
+                          borderRadius: "8px",
+                          border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                          display: "block",
+                        }}
+                      />
+                    </a>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "4px", minWidth: 0 }}>
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          fontSize: "0.75rem",
+                          fontWeight: 800,
+                          color: "var(--ct-2f4737, #2F4737)",
+                        }}
+                      >
+                        <ImageIcon size={13} />
+                        <span>Foto de referencia para Taller</span>
+                      </span>
+                      <span style={{ fontSize: "0.72rem", color: "var(--ct-57524c, #57524C)" }}>
+                        Visible también en la pantalla del Taller para elaborar el arreglo según la referencia elegida.
+                      </span>
+                      <a
+                        href={fotoReferenciaUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          fontSize: "0.74rem",
+                          fontWeight: 700,
+                          color: "#2563EB",
+                          textDecoration: "none",
+                          alignSelf: "flex-start",
+                        }}
+                      >
+                        <span>Abrir foto</span>
+                        <ExternalLink size={12} />
+                      </a>
+                    </div>
+                  </div>
+                )}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(min(200px, 100%), 1fr))",
+                    gap: "10px",
+                  }}
+                >
+                  <div>
+                    <div style={estiloDatoEtiqueta}>Resumen Producto</div>
+                    <div style={estiloDatoValor}>{productoResumen || "—"}</div>
+                  </div>
+                  <div>
+                    <div style={estiloDatoEtiqueta}>Colores / Estilo</div>
+                    <div style={estiloDatoValor}>{colores || "Sin especificar"}</div>
+                  </div>
+                  <div>
+                    <div style={estiloDatoEtiqueta}>Extras / Complementos</div>
+                    <div style={estiloDatoValor}>{extras || "Sin extras"}</div>
+                  </div>
+                  <div>
+                    <div style={estiloDatoEtiqueta}>Notas para Taller</div>
+                    <div style={estiloDatoValor}>{observaciones || "—"}</div>
+                  </div>
                 </div>
-                <div>
-                  <div style={estiloDatoEtiqueta}>Colores / Estilo</div>
-                  <div style={estiloDatoValor}>{colores || "Sin especificar"}</div>
-                </div>
-                <div>
-                  <div style={estiloDatoEtiqueta}>Extras / Complementos</div>
-                  <div style={estiloDatoValor}>{extras || "Sin extras"}</div>
-                </div>
-                <div>
-                  <div style={estiloDatoEtiqueta}>Notas para Taller</div>
-                  <div style={estiloDatoValor}>{observaciones || "—"}</div>
-                </div>
-              </div>
+              </>
             ) : (
               <div
                 style={{
@@ -807,6 +914,40 @@ export function ModalDetallePedidoCompleto({
                     onChange={(e) => setProductoResumen(e.target.value)}
                     style={estiloInput}
                   />
+                </div>
+                <div style={{ gridColumn: "1 / -1" }}>
+                  <label style={estiloLabel}>URL Foto de Referencia (visible en Taller)</label>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <input
+                      type="url"
+                      value={fotoReferenciaUrl}
+                      onChange={(e) => setFotoReferenciaUrl(e.target.value)}
+                      placeholder="https://... enlace de imagen de referencia del arreglo"
+                      style={{ ...estiloInput, flex: 1 }}
+                    />
+                    {fotoReferenciaUrl.trim() && (
+                      <a
+                        href={fotoReferenciaUrl.trim()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Previsualizar foto de referencia"
+                        style={{ flexShrink: 0 }}
+                      >
+                        <img
+                          src={fotoReferenciaUrl.trim()}
+                          alt="Referencia"
+                          style={{
+                            width: "36px",
+                            height: "36px",
+                            objectFit: "cover",
+                            borderRadius: "6px",
+                            border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                            display: "block",
+                          }}
+                        />
+                      </a>
+                    )}
+                  </div>
                 </div>
                 <div>
                   <label style={estiloLabel}>Colores / Combinación</label>

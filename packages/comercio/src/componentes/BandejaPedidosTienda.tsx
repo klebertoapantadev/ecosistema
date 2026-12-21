@@ -17,6 +17,7 @@ import {
   FilePlus2,
   Loader2,
   MapPin,
+  MessageSquare,
   Music,
   PackageCheck,
   Printer,
@@ -1512,6 +1513,31 @@ export function BandejaPedidosTienda({
                   <Eye size={11} />
                   <span>Detalle</span>
                 </button>
+                {(p.conversacionId || p.conversacionWebId) && (
+                  <a
+                    href={`/panel/conversaciones?chat=${encodeURIComponent(
+                      String(p.conversacionId || p.conversacionWebId)
+                    )}`}
+                    title="Abrir historial del chat vinculado"
+                    aria-label="Ver chat"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "4px",
+                      padding: "4px 8px",
+                      borderRadius: "6px",
+                      border: "1px solid #1E7E45",
+                      background: "#ECFDF3",
+                      color: "#14532D",
+                      fontSize: "0.7rem",
+                      fontWeight: 700,
+                      textDecoration: "none",
+                    }}
+                  >
+                    <MessageSquare size={11} />
+                    <span>Ver chat</span>
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={() => abrirEdicionDatosPedido(p)}
@@ -2895,9 +2921,50 @@ export function BandejaPedidosTienda({
                                 />
                               </div>
 
-                              <div style={{ fontSize: "0.78rem", color: "var(--ct-221e1b, #221E1B)", fontWeight: 600 }}>
-                                {p.items.map((it) => `${it.cantidad}× ${it.descripcion}`).join(" + ") ||
-                                  "Arreglo floral"}
+                              <div
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: "8px",
+                                  fontSize: "0.78rem",
+                                  color: "var(--ct-221e1b, #221E1B)",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {(() => {
+                                  const fotoRef =
+                                    p.fotoReferenciaUrl ||
+                                    p.items.find((it) => it.imagen)?.imagen ||
+                                    null;
+                                  if (!fotoRef) return null;
+                                  return (
+                                    <a
+                                      href={fotoRef}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      title="Ver foto de referencia para Taller"
+                                      onClick={(ev) => ev.stopPropagation()}
+                                      style={{ flexShrink: 0, display: "block" }}
+                                    >
+                                      <img
+                                        src={fotoRef}
+                                        alt={`Referencia ${p.codigoOrden}`}
+                                        style={{
+                                          width: "40px",
+                                          height: "40px",
+                                          objectFit: "cover",
+                                          borderRadius: "7px",
+                                          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                          display: "block",
+                                        }}
+                                      />
+                                    </a>
+                                  );
+                                })()}
+                                <span style={{ minWidth: 0 }}>
+                                  {p.items.map((it) => `${it.cantidad}× ${it.descripcion}`).join(" + ") ||
+                                    "Arreglo floral"}
+                                </span>
                               </div>
 
                               <div style={{ fontSize: "0.74rem", color: "var(--ct-57524c, #57524C)", lineHeight: 1.35 }}>
@@ -3152,6 +3219,32 @@ export function BandejaPedidosTienda({
                                       <Eye size={11} />
                                       <span>Detalle</span>
                                     </button>
+
+                                    {(p.conversacionId || p.conversacionWebId) && (
+                                      <a
+                                        href={`/panel/conversaciones?chat=${encodeURIComponent(
+                                          String(p.conversacionId || p.conversacionWebId)
+                                        )}`}
+                                        title="Abrir historial del chat vinculado"
+                                        aria-label="Ver chat"
+                                        style={{
+                                          display: "inline-flex",
+                                          alignItems: "center",
+                                          gap: "4px",
+                                          padding: "4px 8px",
+                                          borderRadius: "6px",
+                                          border: "1px solid #1E7E45",
+                                          background: "#ECFDF3",
+                                          color: "#14532D",
+                                          fontSize: "0.7rem",
+                                          fontWeight: 700,
+                                          textDecoration: "none",
+                                        }}
+                                      >
+                                        <MessageSquare size={11} />
+                                        <span>Ver chat</span>
+                                      </a>
+                                    )}
 
                                     <button
                                       type="button"

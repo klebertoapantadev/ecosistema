@@ -1299,6 +1299,8 @@ export interface OrdenTrabajoTaller {
   clasificacionPedido?: ClasificacionOperativaPedido;
   proformaId?: string | null;
   entregaId?: string | null;
+  conversacionId?: string | null;
+  fotoReferenciaUrl?: string | null;
   estadoTaller: EstadoOrdenTaller;
   estadoPago?: string;
   metodoPago?: string;

@@ -3256,16 +3256,74 @@ export async function obtenerConsolaTallerYDespachoAction(
           }))
         : [];
 
+      const dbMetaConsola: any = crearClienteAdmin() ?? supabase;
+      const mapaExtraOta = new Map<
+        string,
+        { conversacionId: string | null; detalleOrden: Record<string, any> }
+      >();
+      const idsOtaConsola = ordenes
+        .map((o) => String(o.id || ""))
+        .filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+      if (idsOtaConsola.length > 0) {
+        try {
+          const { data: filasExtraOta } = await dbMetaConsola
+            .schema("comun_comercio")
+            .from("com_orden_taller")
+            .select("ota_id, ota_conversacion_id, ota_detalle_orden")
+            .in("ota_id", idsOtaConsola);
+          if (Array.isArray(filasExtraOta)) {
+            for (const f of filasExtraOta as any[]) {
+              const detF =
+                f.ota_detalle_orden && typeof f.ota_detalle_orden === "object"
+                  ? (f.ota_detalle_orden as Record<string, any>)
+                  : {};
+              const convF =
+                (f.ota_conversacion_id ? String(f.ota_conversacion_id).trim() : "") ||
+                (detF.conversacion_id ? String(detF.conversacion_id).trim() : "") ||
+                null;
+              mapaExtraOta.set(String(f.ota_id), {
+                conversacionId: convF,
+                detalleOrden: detF,
+              });
+            }
+          }
+        } catch {
+          // Respaldo seguro si falla la consulta auxiliar
+        }
+      }
+
       const ordenesEnriquecidas = ordenes.map((o) => {
         const tokVista = String(o.tarjetaToken || o.proformaId || o.id);
         const esCondolOta = o.tarjetaTipo === "CONDOLENCIAS_PLANA";
-        const detOrd = (o as any).detalleOrden ?? (o as any).ota_detalle_orden;
+        const extraOta = mapaExtraOta.get(String(o.id));
+        const detOrd =
+          extraOta?.detalleOrden ?? (o as any).detalleOrden ?? (o as any).ota_detalle_orden;
         const sectorExplicito =
           o.sectorReparto ??
           (detOrd && typeof detOrd === "object" ? detOrd.sector_reparto : null) ??
           null;
+        const fotoRefDet =
+          detOrd && typeof detOrd === "object" && detOrd.foto_referencia_url
+            ? String(detOrd.foto_referencia_url).trim()
+            : null;
+        const fotoRefItem =
+          o.items.find((it) => it.fotoReferenciaUrl || it.imagenUrl)?.fotoReferenciaUrl ||
+          o.items.find((it) => it.fotoReferenciaUrl || it.imagenUrl)?.imagenUrl ||
+          null;
+        const fotoRefFinal = fotoRefItem || fotoRefDet || null;
+        const itemsFinal =
+          fotoRefFinal && o.items.length > 0 && !fotoRefItem
+            ? o.items.map((it, idx) =>
+                idx === 0
+                  ? { ...it, imagenUrl: fotoRefFinal, fotoReferenciaUrl: fotoRefFinal }
+                  : it
+              )
+            : o.items;
         return {
           ...o,
+          items: itemsFinal,
+          conversacionId: extraOta?.conversacionId ?? o.conversacionId ?? null,
+          fotoReferenciaUrl: fotoRefFinal,
           sectorReparto: resolverSectorOrden({
             sectorReparto: sectorExplicito ? String(sectorExplicito) : null,
             retiroEnLocal: o.retiroEnLocal,
@@ -3634,6 +3692,7 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
   ordenId?: string | null;
   origenTipo: OrigenOrdenTaller;
   clasificacionPedido?: ClasificacionOperativaPedido;
+  conversacionId?: string | null;
   enviarATaller?: boolean;
   /**
    * Con `enviarATaller: true`, va al taller solo si hoy es la fecha de elaboración (día de entrega,
@@ -3645,6 +3704,7 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
   franjaHoraria?: string;
   horaEspecifica?: string;
   productoResumen: string;
+  fotoReferenciaUrl?: string;
   items?: ItemOrdenTaller[];
   colores?: string;
   extras?: string;
@@ -3664,6 +3724,9 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
   tarjetaMusicaTitulo?: string;
   tarjetaLyrics?: any;
   observaciones?: string;
+  precioProductoUsd?: number;
+  precioExtrasUsd?: number;
+  costoEnvioUsd?: number;
   totalUsd?: number;
   clienteId?: string | null;
   estadoPago?: string;
@@ -3767,6 +3830,34 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
     // Pagado con fecha futura: se guarda como Reserva Confirmada y pasa al taller en su fecha de elaboración.
     const esReservaConfirmada = aplicaReglaFecha && !enviar;
 
+    const fotoRefEntrada = entrada.fotoReferenciaUrl?.trim() || null;
+    const itemsParaRpc: ItemOrdenTaller[] | undefined = (() => {
+      if (Array.isArray(entrada.items) && entrada.items.length > 0) {
+        if (!fotoRefEntrada) return entrada.items;
+        return entrada.items.map((it, idx) =>
+          idx === 0 && !it.fotoReferenciaUrl && !it.imagenUrl
+            ? { ...it, imagenUrl: fotoRefEntrada, fotoReferenciaUrl: fotoRefEntrada }
+            : it
+        );
+      }
+      if (fotoRefEntrada) {
+        return [
+          {
+            descripcion: entrada.productoResumen.trim() || "Arreglo floral",
+            cantidad: 1,
+            ...(entrada.precioProductoUsd != null && Number.isFinite(Number(entrada.precioProductoUsd))
+              ? { precioUnitario: Number(entrada.precioProductoUsd) }
+              : entrada.totalUsd != null && Number.isFinite(Number(entrada.totalUsd))
+                ? { precioUnitario: Number(entrada.totalUsd) }
+                : {}),
+            imagenUrl: fotoRefEntrada,
+            fotoReferenciaUrl: fotoRefEntrada,
+          },
+        ];
+      }
+      return undefined;
+    })();
+
     const { data, error } = await invocarRpcComercio(
       supabase,
       "com_fn_crear_o_actualizar_pedido_operador",
@@ -3774,6 +3865,7 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
         p_negocio: neg,
         p_payload: {
           ...entrada,
+          ...(itemsParaRpc ? { items: itemsParaRpc } : {}),
           enviarATaller: enviar,
           ...(esReservaConfirmada && fechaElabSegunEntrega && !entrada.fechaElaboracion
             ? { fechaElaboracion: fechaElabSegunEntrega }
@@ -3798,11 +3890,42 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
               otaActual.ota_detalle_orden && typeof otaActual.ota_detalle_orden === "object"
                 ? otaActual.ota_detalle_orden
                 : {};
+            const convIdValido =
+              entrada.conversacionId && /^[0-9a-f-]{36}$/i.test(entrada.conversacionId.trim())
+                ? entrada.conversacionId.trim()
+                : null;
+            const tieneDesgloseEntrada =
+              entrada.precioProductoUsd !== undefined ||
+              entrada.precioExtrasUsd !== undefined ||
+              entrada.costoEnvioUsd !== undefined;
             const detNuevo: Record<string, any> = {
               ...detPrev,
               creado_por: detPrev.creado_por || creadorPedidoSnap,
+              ...(convIdValido ? { conversacion_id: convIdValido } : {}),
+              ...(fotoRefEntrada ? { foto_referencia_url: fotoRefEntrada } : {}),
               ...(entrada.sectorReparto !== undefined
                 ? { sector_reparto: entrada.sectorReparto.trim() || null }
+                : {}),
+              ...(tieneDesgloseEntrada
+                ? {
+                    desglose_valores: {
+                      ...(detPrev.desglose_valores && typeof detPrev.desglose_valores === "object"
+                        ? detPrev.desglose_valores
+                        : {}),
+                      ...(entrada.precioProductoUsd !== undefined
+                        ? { precioProductoUsd: Number(entrada.precioProductoUsd) }
+                        : {}),
+                      ...(entrada.precioExtrasUsd !== undefined
+                        ? { precioExtrasUsd: Number(entrada.precioExtrasUsd) }
+                        : {}),
+                      ...(entrada.costoEnvioUsd !== undefined
+                        ? { costoEnvioUsd: Number(entrada.costoEnvioUsd) }
+                        : {}),
+                      ...(entrada.totalUsd !== undefined
+                        ? { totalUsd: Number(entrada.totalUsd) }
+                        : {}),
+                    },
+                  }
                 : {}),
               ...(entrada.estadoPago === "CREDITO_PENDIENTE" || entrada.metodoPago === "CREDITO"
                 ? { es_cliente_credito: true }
@@ -3823,6 +3946,9 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
               ota_detalle_orden: detNuevo,
               ota_actualizado_en: new Date().toISOString(),
             };
+            if (convIdValido) {
+              patchMeta.ota_conversacion_id = convIdValido;
+            }
             if (entrada.clienteId && /^[0-9a-f-]{36}$/i.test(entrada.clienteId)) {
               patchMeta.ota_cliente_id = entrada.clienteId;
             }
@@ -4798,6 +4924,8 @@ export async function obtenerDetalleCompletoPedidoAction(entrada: {
   ordenTallerId?: string | null;
 }): Promise<{
   ok: boolean;
+  conversacionId?: string | null;
+  fotoReferenciaUrl?: string | null;
   colores?: string | null;
   extras?: string | null;
   sectorReparto?: string | null;
@@ -4842,7 +4970,9 @@ export async function obtenerDetalleCompletoPedidoAction(entrada: {
       const { data: ota } = await db
         .schema("comun_comercio")
         .from("com_orden_taller")
-        .select("ota_id, ota_proforma_id, ota_colores, ota_extras, ota_enlace_mapa, ota_total_usd, ota_detalle_orden")
+        .select(
+          "ota_id, ota_proforma_id, ota_conversacion_id, ota_items, ota_colores, ota_extras, ota_enlace_mapa, ota_total_usd, ota_detalle_orden"
+        )
         .or(`ota_id.eq.${idOta},ota_proforma_id.eq.${entrada.pedidoId}`)
         .limit(1)
         .maybeSingle();
@@ -4910,8 +5040,55 @@ export async function obtenerDetalleCompletoPedidoAction(entrada: {
             }
           : null;
 
+    const otaItemsArr = Array.isArray(otaRow?.ota_items) ? (otaRow!.ota_items as any[]) : [];
+    const prfItemsArr = Array.isArray(detPrf.items) ? (detPrf.items as any[]) : [];
+    const fotoDeItemOta = otaItemsArr
+      .map(
+        (it) =>
+          it?.personalizacion_floral?.fotoReferenciaUrl ||
+          it?.personalizacionFloral?.fotoReferenciaUrl ||
+          it?.fotoReferenciaUrl ||
+          it?.foto_referencia_url ||
+          it?.imagenUrl ||
+          it?.imagen ||
+          ""
+      )
+      .find((u) => String(u || "").trim());
+    const fotoDeItemPrf = prfItemsArr
+      .map(
+        (it) =>
+          it?.personalizacion_floral?.fotoReferenciaUrl ||
+          it?.personalizacionFloral?.fotoReferenciaUrl ||
+          it?.foto_referencia_url ||
+          it?.fotoReferenciaUrl ||
+          it?.imagen ||
+          it?.imagenUrl ||
+          ""
+      )
+      .find((u) => String(u || "").trim());
+
+    const conversacionIdRes =
+      String(
+        otaRow?.ota_conversacion_id ||
+          detOta.conversacion_id ||
+          detPrf.conversacion_id ||
+          detPrf.conversacion_web_id ||
+          ""
+      ).trim() || null;
+
+    const fotoReferenciaRes =
+      String(
+        fotoDeItemOta ||
+          detOta.foto_referencia_url ||
+          fotoDeItemPrf ||
+          detPrf.foto_referencia_url ||
+          ""
+      ).trim() || null;
+
     return {
       ok: true,
+      conversacionId: conversacionIdRes,
+      fotoReferenciaUrl: fotoReferenciaRes,
       colores: String(otaRow?.ota_colores || detPrf.colores || "").trim() || null,
       extras: String(otaRow?.ota_extras || detPrf.extras || "").trim() || null,
       sectorReparto: String(detOta.sector_reparto || logPrf.sector_reparto || "").trim() || null,
@@ -4968,6 +5145,7 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
   franjaHoraria?: string | null;
   horaEspecifica?: string | null;
   productoResumen?: string;
+  fotoReferenciaUrl?: string;
   colores?: string;
   extras?: string;
   observaciones?: string;
@@ -5068,6 +5246,7 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
       entrada.franjaHoraria === undefined &&
       entrada.horaEspecifica === undefined &&
       entrada.productoResumen === undefined &&
+      entrada.fotoReferenciaUrl === undefined &&
       entrada.colores === undefined &&
       entrada.extras === undefined &&
       entrada.observaciones === undefined &&
@@ -5251,6 +5430,40 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
         };
 
         const prodNuevoOta = entrada.productoResumen?.trim() || filaOta.ota_producto_resumen;
+        const itemsPrevOta = Array.isArray(filaOta.ota_items) ? [...filaOta.ota_items] : [];
+        const fotoPrevOta =
+          String(
+            itemsPrevOta[0]?.fotoReferenciaUrl ||
+              itemsPrevOta[0]?.imagenUrl ||
+              detOtaPrev.foto_referencia_url ||
+              ""
+          ).trim() || null;
+        const fotoNuevaOta =
+          entrada.fotoReferenciaUrl !== undefined
+            ? entrada.fotoReferenciaUrl.trim() || null
+            : fotoPrevOta;
+        const itemsNuevoOta =
+          entrada.fotoReferenciaUrl !== undefined
+            ? itemsPrevOta.length > 0
+              ? itemsPrevOta.map((it: any, idx: number) =>
+                  idx === 0
+                    ? {
+                        ...it,
+                        imagenUrl: fotoNuevaOta || undefined,
+                        fotoReferenciaUrl: fotoNuevaOta || undefined,
+                      }
+                    : it
+                )
+              : [
+                  {
+                    descripcion: prodNuevoOta || "Arreglo floral",
+                    cantidad: 1,
+                    ...(fotoNuevaOta
+                      ? { imagenUrl: fotoNuevaOta, fotoReferenciaUrl: fotoNuevaOta }
+                      : {}),
+                  },
+                ]
+            : undefined;
         const coloresNuevoOta =
           entrada.colores !== undefined ? entrada.colores.trim() || null : filaOta.ota_colores;
         const extrasNuevoOta =
@@ -5315,6 +5528,9 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
         }
         if (entrada.productoResumen !== undefined) {
           diffCampo("Producto", filaOta.ota_producto_resumen, prodNuevoOta);
+        }
+        if (entrada.fotoReferenciaUrl !== undefined) {
+          diffCampo("Foto referencia", fotoPrevOta, fotoNuevaOta);
         }
         if (entrada.colores !== undefined) diffCampo("Colores", filaOta.ota_colores, coloresNuevoOta);
         if (entrada.extras !== undefined) diffCampo("Extras", filaOta.ota_extras, extrasNuevoOta);
@@ -5426,6 +5642,7 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
 
         const detOtaNuevo = {
           ...detOtaPrev,
+          ...(entrada.fotoReferenciaUrl !== undefined ? { foto_referencia_url: fotoNuevaOta } : {}),
           ...(entrada.sectorReparto !== undefined || entrada.retiroEnLocal !== undefined
             ? { sector_reparto: sectorNuevoOta }
             : {}),
@@ -5468,6 +5685,7 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
             ota_franja_horaria: franjaNuevaOta,
             ota_hora_especifica: horaNuevaOta,
             ota_producto_resumen: prodNuevoOta,
+            ...(itemsNuevoOta ? { ota_items: itemsNuevoOta } : {}),
             ota_colores: coloresNuevoOta,
             ota_extras: extrasNuevoOta,
             ota_total_usd: totalNuevoOta,

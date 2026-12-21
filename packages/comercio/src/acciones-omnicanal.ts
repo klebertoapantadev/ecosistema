@@ -12423,12 +12423,15 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
               negocio: neg,
               origenTipo: "MANUAL_ADMIN",
               clasificacionPedido: tipoVentaPrev,
+              conversacionId: entrada.conversacionId,
               enviarATaller: true,
               enviarSegunFecha: true,
               fechaEntrega: dvPrev.fechaEntrega?.trim() || hoyEc,
               franjaHoraria: dvPrev.franjaHora?.trim() || undefined,
               horaEspecifica: dvPrev.horaExacta?.trim() || undefined,
               productoResumen: resumenProd,
+              fotoReferenciaUrl: dvPrev.fotoReferenciaUrl?.trim() || undefined,
+              extras: dvPrev.extras?.trim() || undefined,
               clienteSolicita:
                 dvPrev.nombreCliente?.trim() ||
                 String(ctxPago.remitenteNombre || "Cliente WhatsApp"),
@@ -12442,10 +12445,23 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
                 [dvPrev.sector?.trim(), dvPrev.direccionReferencia?.trim()]
                   .filter(Boolean)
                   .join(" · ") || undefined,
+              sectorReparto: dvPrev.sectorReparto?.trim() || undefined,
               enlaceMapa: dvPrev.ubicacionUrl?.trim() || undefined,
               dedicatoria: dedicatoriaComp || undefined,
               tarjetaTipo: tipoVentaPrev === "CONDOLENCIAS" ? "CONDOLENCIAS_PLANA" : "DIPTICO",
               observaciones: dvPrev.preferenciasDetalle?.trim() || undefined,
+              precioProductoUsd:
+                dvPrev.precioProducto != null && Number.isFinite(Number(dvPrev.precioProducto))
+                  ? Number(dvPrev.precioProducto)
+                  : undefined,
+              precioExtrasUsd:
+                dvPrev.precioExtras != null && Number.isFinite(Number(dvPrev.precioExtras))
+                  ? Number(dvPrev.precioExtras)
+                  : undefined,
+              costoEnvioUsd:
+                dvPrev.costoEnvio != null && Number.isFinite(Number(dvPrev.costoEnvio))
+                  ? Number(dvPrev.costoEnvio)
+                  : undefined,
               totalUsd: totalCalc > 0 ? totalCalc : undefined,
               estadoPago: "PAGADO",
             });

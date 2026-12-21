@@ -1277,6 +1277,8 @@ export interface PedidoTiendaRegistrado {
     creadoEn?: string | null;
   } | null;
   conversacionWebId?: string;
+  conversacionId?: string | null;
+  fotoReferenciaUrl?: string | null;
   ordenTallerId?: string | null;
   entregaId?: string | null;
   salaServicio?: string | null;
@@ -2939,6 +2941,27 @@ export async function obtenerPedidosTiendaAction(
                   : { origen: "AUTOMATICO_SISTEMA", vistas_cliente: 0, impresiones: 0 },
             }
           : undefined,
+      conversacionId:
+        String(det.conversacion_id || det.conversacion_web_id || "").trim() || null,
+      fotoReferenciaUrl:
+        String(
+          det.foto_referencia_url ||
+            (Array.isArray(det.items)
+              ? det.items
+                  .map(
+                    (it: any) =>
+                      it?.personalizacion_floral?.fotoReferenciaUrl ||
+                      it?.personalizacionFloral?.fotoReferenciaUrl ||
+                      it?.foto_referencia_url ||
+                      it?.fotoReferenciaUrl ||
+                      it?.imagen ||
+                      it?.imagenUrl ||
+                      ""
+                  )
+                  .find((u: string) => String(u || "").trim())
+              : "") ||
+            ""
+        ).trim() || null,
       colores: det.colores ? String(det.colores) : null,
       extras: det.extras ? String(det.extras) : null,
       desgloseValores: normalizarDesgloseValoresPedido(det.desglose_valores),
@@ -2967,6 +2990,43 @@ export async function obtenerPedidosTiendaAction(
 
     if (!resRpcTaller.error && resRpcTaller.data?.ok && Array.isArray(resRpcTaller.data.ordenes)) {
       ordenesTallerExtra = resRpcTaller.data.ordenes;
+      const idsOtaExtra = ordenesTallerExtra
+        .map((o: any) => String(o.id || ""))
+        .filter((id: string) => /^[0-9a-f-]{36}$/i.test(id));
+      if (idsOtaExtra.length > 0) {
+        try {
+          const { data: filasDetOta } = await dbLectura
+            .schema("comun_comercio")
+            .from("com_orden_taller")
+            .select("ota_id, ota_conversacion_id, ota_detalle_orden")
+            .in("ota_id", idsOtaExtra);
+          if (Array.isArray(filasDetOta) && filasDetOta.length > 0) {
+            const mapaDetOta = new Map<string, any>();
+            for (const f of filasDetOta as any[]) {
+              mapaDetOta.set(String(f.ota_id), f);
+            }
+            ordenesTallerExtra = ordenesTallerExtra.map((o: any) => {
+              const f = mapaDetOta.get(String(o.id));
+              if (!f) return o;
+              const detObj =
+                f.ota_detalle_orden && typeof f.ota_detalle_orden === "object"
+                  ? f.ota_detalle_orden
+                  : o.detalleOrden ?? {};
+              return {
+                ...o,
+                conversacionId:
+                  (f.ota_conversacion_id ? String(f.ota_conversacion_id).trim() : "") ||
+                  (detObj.conversacion_id ? String(detObj.conversacion_id).trim() : "") ||
+                  o.conversacionId ||
+                  null,
+                detalleOrden: detObj,
+              };
+            });
+          }
+        } catch {
+          // Respaldo seguro si falla el enriquecimiento de ota_detalle_orden / ota_conversacion_id
+        }
+      }
       const rolRpc = String(resRpcTaller.data.rolOperativo || "").toUpperCase();
       esAdminEstricto =
         typeof resRpcTaller.data.esAdminEstricto === "boolean"
@@ -3070,6 +3130,11 @@ export async function obtenerPedidosTiendaAction(
           origenTipo: String(o.ota_origen_tipo || "MANUAL_ADMIN"),
           proformaId: o.ota_proforma_id ? String(o.ota_proforma_id) : null,
           entregaId: o.ota_entrega_id ? String(o.ota_entrega_id) : null,
+          conversacionId: o.ota_conversacion_id
+            ? String(o.ota_conversacion_id)
+            : o.ota_detalle_orden?.conversacion_id
+              ? String(o.ota_detalle_orden.conversacion_id)
+              : null,
           estadoTaller: String(o.ota_estado_taller || "PENDIENTE_ENVIO"),
           estadoPago: String(o.ota_estado_pago || "PENDIENTE_PAGO"),
           metodoPago: o.ota_metodo_pago ? String(o.ota_metodo_pago) : null,
@@ -3203,6 +3268,35 @@ export async function obtenerPedidosTiendaAction(
             : oVinc.detalle && typeof oVinc.detalle === "object"
               ? oVinc.detalle
               : {}) as Record<string, any>;
+        const convOtaVinc =
+          String(oVinc.conversacionId || detOtaVinc.conversacion_id || "").trim() || null;
+        if (!p.conversacionId && convOtaVinc) {
+          p.conversacionId = convOtaVinc;
+        }
+        const fotoOtaVinc =
+          String(
+            (Array.isArray(oVinc.items)
+              ? oVinc.items
+                  .map(
+                    (it: any) =>
+                      it?.fotoReferenciaUrl ||
+                      it?.foto_referencia_url ||
+                      it?.imagenUrl ||
+                      it?.imagen ||
+                      ""
+                  )
+                  .find((u: string) => String(u || "").trim())
+              : "") ||
+              detOtaVinc.foto_referencia_url ||
+              ""
+          ).trim() || null;
+        if (!p.fotoReferenciaUrl && fotoOtaVinc) {
+          p.fotoReferenciaUrl = fotoOtaVinc;
+        }
+        const primerItemP = p.items[0];
+        if (fotoOtaVinc && primerItemP && !primerItemP.imagen) {
+          p.items[0] = { ...primerItemP, imagen: fotoOtaVinc };
+        }
         if (!p.comprobanteTransferencia?.url) {
           const compOta = detOtaVinc.comprobante_transferencia || detOtaVinc.evidencias?.comprobante_pago;
           if (compOta && typeof compOta === "object" && compOta.url) {
@@ -3373,6 +3467,32 @@ export async function obtenerPedidosTiendaAction(
         Boolean(o.evidenciaFotoUrl) ||
         (o.estadoEvidencia && o.estadoEvidencia !== "PROGRAMADA" && o.estadoEvidencia !== "ANULADA");
 
+      const detOtaUnif =
+        (o.detalleOrden && typeof o.detalleOrden === "object"
+          ? o.detalleOrden
+          : o.detalle && typeof o.detalle === "object"
+            ? o.detalle
+            : {}) as Record<string, any>;
+      const fotoRefOtaUnif =
+        String(
+          itemsOta
+            .map(
+              (it: any) =>
+                it?.personalizacion_floral?.fotoReferenciaUrl ||
+                it?.personalizacionFloral?.fotoReferenciaUrl ||
+                it?.fotoReferenciaUrl ||
+                it?.foto_referencia_url ||
+                it?.imagenUrl ||
+                it?.imagen ||
+                ""
+            )
+            .find((u: string) => String(u || "").trim()) ||
+            detOtaUnif.foto_referencia_url ||
+            ""
+        ).trim() || null;
+      const convIdOtaUnif =
+        String(o.conversacionId || detOtaUnif.conversacion_id || "").trim() || null;
+
       pedidos.push({
         id: String(o.id),
         secuencial: 0,
@@ -3520,24 +3640,38 @@ export async function obtenerPedidosTiendaAction(
             : `📝 Pedido manual${o.observaciones ? ` · ${o.observaciones}` : ""}`,
           detalleDireccionGeo: null,
         },
-        items: itemsOta.map((it: any, idx: number) => ({
-          descripcion: String(it.descripcion || it.producto_nombre || o.productoResumen || "Arreglo"),
-          varianteNombre: it.sku ? String(it.sku) : "",
-          cantidad: Number(it.cantidad ?? 1),
-          precioUnitario: Number(it.precioUnitario ?? it.pvp_unitario ?? (idx === 0 ? totalOta : 0)),
-          impuesto: "IVA_0",
-          totalLinea:
-            Number(it.precioUnitario ?? it.pvp_unitario ?? (idx === 0 ? totalOta : 0)) *
-            Number(it.cantidad ?? 1),
-          dedicatoria:
-            idx === 0 && o.dedicatoria
-              ? {
-                  para: String(o.destinatarioFallecido || ""),
-                  de: String(o.clienteSolicita || ""),
-                  mensaje: String(o.dedicatoria),
-                }
-              : undefined,
-        })),
+        items: itemsOta.map((it: any, idx: number) => {
+          const imgIt =
+            String(
+              it.personalizacion_floral?.fotoReferenciaUrl ||
+                it.personalizacionFloral?.fotoReferenciaUrl ||
+                it.fotoReferenciaUrl ||
+                it.foto_referencia_url ||
+                it.imagenUrl ||
+                it.imagen ||
+                (idx === 0 ? fotoRefOtaUnif : "") ||
+                ""
+            ).trim() || undefined;
+          return {
+            descripcion: String(it.descripcion || it.producto_nombre || o.productoResumen || "Arreglo"),
+            varianteNombre: it.sku ? String(it.sku) : "",
+            cantidad: Number(it.cantidad ?? 1),
+            precioUnitario: Number(it.precioUnitario ?? it.pvp_unitario ?? (idx === 0 ? totalOta : 0)),
+            impuesto: "IVA_0",
+            totalLinea:
+              Number(it.precioUnitario ?? it.pvp_unitario ?? (idx === 0 ? totalOta : 0)) *
+              Number(it.cantidad ?? 1),
+            imagen: imgIt,
+            dedicatoria:
+              idx === 0 && o.dedicatoria
+                ? {
+                    para: String(o.destinatarioFallecido || ""),
+                    de: String(o.clienteSolicita || ""),
+                    mensaje: String(o.dedicatoria),
+                  }
+                : undefined,
+          };
+        }),
         comprobanteTransferencia: (() => {
           const detO =
             (o.detalleOrden && typeof o.detalleOrden === "object"
@@ -3606,6 +3740,8 @@ export async function obtenerPedidosTiendaAction(
           }
           return null;
         })(),
+        conversacionId: convIdOtaUnif,
+        fotoReferenciaUrl: fotoRefOtaUnif,
         ordenTallerId: String(o.id),
         entregaId: o.entregaId ? String(o.entregaId) : null,
         salaServicio: o.salaServicio ? String(o.salaServicio) : null,
