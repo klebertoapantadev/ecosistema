@@ -16,7 +16,7 @@ declare
   v_anclas text[] := array[
     $a$  v_botones_arr jsonb := '[]'::jsonb;
 $a$,
-    $a$  -- 1. Extraer botones interactivos `[BOTONES: Opción 1 | Opción 2 | Opción 3]`
+    $a$  v_botones_raw := substring(v_texto_limpio from '\[\s*BOTONES\s*:\s*([^\]]+)\]');
 $a$,
     $a$  elsif jsonb_array_length(v_botones_arr) > 0 then
     v_cuerpo := jsonb_build_object($a$,
