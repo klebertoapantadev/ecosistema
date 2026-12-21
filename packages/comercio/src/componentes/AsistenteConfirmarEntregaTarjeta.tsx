@@ -781,7 +781,7 @@ export function AsistenteConfirmarEntregaTarjeta(props: PropsAsistenteConfirmarE
                 </div>
               </div>
             )}
-            {enlaceCambio("Solicitar cambio de dirección", "DIRECCION")}
+            {enlaceCambio(direccion ? "Solicitar cambio de dirección" : "Agregar la dirección de entrega", "DIRECCION")}
           </>
         )
       )}

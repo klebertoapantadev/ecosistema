@@ -6119,22 +6119,8 @@ async function buscarOrdenPorTokenTarjeta(
   tokenVista: string,
   ordenId?: string | null
 ): Promise<Record<string, any> | null> {
-  const { crearClienteAdmin } = await import("@eco/supabase/servidor");
-  const db: any = crearClienteAdmin();
-  if (!db) return null;
-  const tabla = () =>
-    db
-      .schema("comun_comercio")
-      .from("com_orden_taller")
-      .select("*")
-      .is("ota_eliminado_en", null)
-      .limit(1);
-  if (ordenId && /^[0-9a-f-]{36}$/i.test(ordenId)) {
-    const { data } = await tabla().or(`ota_id.eq.${ordenId},ota_proforma_id.eq.${ordenId}`).maybeSingle();
-    if (data?.ota_id) return data;
-  }
-  const { data } = await tabla().eq("ota_tarjeta_token", tokenVista).maybeSingle();
-  return data?.ota_id ? data : null;
+  const { buscarOrdenTallerDeTarjeta } = await import("./pedido-chat-servidor");
+  return buscarOrdenTallerDeTarjeta(tokenVista, ordenId);
 }
 
 async function obtenerTarjetaParaEdicionBase(tokenEdicion: string): Promise<{
@@ -9152,8 +9138,10 @@ export async function solicitarCambioEntregaClienteAction(entrada: {
       entrada.tipo === "FECHA"
         ? `El cliente pide ${detalleTexto} (pedido ${codigo}). Coordinar y confirmarle.`
         : `El cliente pide ${detalleTexto} (pedido ${codigo}). Revisar si cambia la tarifa de entrega y confirmarle.`;
+    const { resolverChatWhatsappDePedido } = await import("./pedido-chat-servidor");
+    const chatPedido = await resolverChatWhatsappDePedido({ ota, negocio }).catch(() => null);
     await registrarAvisoEnChatDelPedido({
-      conversacionId: ota.ota_conversacion_id,
+      conversacionId: chatPedido?.conversacionId || ota.ota_conversacion_id,
       negocio,
       autor: "Cliente · Solicitud de cambio",
       contenido: `${entrada.tipo === "FECHA" ? "📅" : "📍"} ${motivo}`,
@@ -9212,8 +9200,10 @@ export async function confirmarDatosEntregaClienteAction(entrada: {
       : String(ota.ota_ubicacion_entrega || "").split("\n")[0]!.trim();
     const resumen = [fecha && `${fecha}${franja ? `, ${franja}` : ""}`, lugar].filter(Boolean).join(" · ");
 
+    const { resolverChatWhatsappDePedido } = await import("./pedido-chat-servidor");
+    const chatPedido = await resolverChatWhatsappDePedido({ ota, negocio }).catch(() => null);
     await registrarAvisoEnChatDelPedido({
-      conversacionId: ota.ota_conversacion_id,
+      conversacionId: chatPedido?.conversacionId || ota.ota_conversacion_id,
       negocio,
       autor: "Cliente · Datos de entrega",
       contenido: `✅ El cliente confirmó los datos de entrega del pedido ${codigo}${resumen ? `: ${resumen}` : ""}.`,
@@ -9222,7 +9212,7 @@ export async function confirmarDatosEntregaClienteAction(entrada: {
 
     // WhatsApp al cliente con el enlace para revisar o solicitar cambios.
     let whatsappEnviado = false;
-    const convId = String(ota.ota_conversacion_id || "");
+    const convId = String(chatPedido?.conversacionId || ota.ota_conversacion_id || "");
     if (db && /^[0-9a-f-]{36}$/i.test(convId)) {
       try {
         const { data: cnv } = await db

@@ -12860,7 +12860,17 @@ export async function obtenerWhatsappRetornoTarjetaAction(entrada: {
       }
     }
   } catch {
-    // Continuar con el número de la tienda.
+    // Continuar con el chat del cliente.
+  }
+  if (!digitos) {
+    // El pedido no quedó vinculado al chat: buscar el chat por la proforma o por el teléfono del cliente.
+    try {
+      const { resolverChatWhatsappDePedido } = await import("./pedido-chat-servidor");
+      const chat = await resolverChatWhatsappDePedido({ ordenId: entrada.ordenId, negocio: entrada.negocio });
+      digitos = chat.lineaDigitos;
+    } catch {
+      digitos = null;
+    }
   }
   if (!digitos) {
     try {
