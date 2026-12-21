@@ -11,6 +11,8 @@
 // apps/tranqi-web/app/tema-oscuro.generado.css, que este script regenera
 // a partir de los nombres que encuentra en el código (es idempotente: se
 // puede volver a pasar sobre código nuevo).
+// Después, `node scripts/tema-oscuro/respaldo.mjs` regenera el respaldo para
+// navegadores sin light-dark() (sin él, todo se ve violeta en Safari < 17.5).
 //
 // Qué NO toca, a propósito:
 //  · literales fuera de una propiedad de color reconocible (llamadas como
