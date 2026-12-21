@@ -21,6 +21,7 @@ import {
   IconoWhatsappVector,
   abrirWhatsappTiendaConPuenteOmnicanal,
   capturarWrefEntranteNavegador,
+  useModoCompraWhatsapp,
 } from '../puente-omnicanal-cliente';
 import { Sparkles, ShieldCheck, Heart, Truck, Phone, MapPin } from 'lucide-react';
 
@@ -48,6 +49,9 @@ function ContenidoPaginaEcommerceTinkay() {
   const { navegarACategoria, configTiendaCheckout, categoriaActiva, productoSeleccionadoModal } =
     useCarrito();
   const telefonoTienda = configTiendaCheckout?.whatsappTienda || '+593 99 292 2343';
+  // Si el cliente llegó desde un chat de WhatsApp, no se muestra el botón flotante de WhatsApp:
+  // ya está conversando con nosotros y vuelve al chat desde "Comprar".
+  const modoWhatsapp = useModoCompraWhatsapp();
   const [mensajeWaContextual, setMensajeWaContextual] = React.useState(
     'Hola Tinkay, deseo asesoría para elegir un arreglo floral.'
   );
@@ -350,7 +354,8 @@ function ContenidoPaginaEcommerceTinkay() {
       {/* Modal de Checkout PLUX y Transferencia */}
       <ModalCheckoutTinkay />
 
-      {/* Botón flotante de contacto directo vía WhatsApp */}
+      {/* Botón flotante de contacto directo vía WhatsApp (oculto si ya viene desde WhatsApp) */}
+      {!modoWhatsapp.activo && (
       <a
         href={urlWhatsappPie}
         target="_blank"
@@ -368,6 +373,7 @@ function ContenidoPaginaEcommerceTinkay() {
       >
         <IconoWhatsappVector size={26} color="#FFFFFF" />
       </a>
+      )}
 
       {/* Agente de Chat ARIA ("Mía") */}
       <ChatAriaFlotante />
