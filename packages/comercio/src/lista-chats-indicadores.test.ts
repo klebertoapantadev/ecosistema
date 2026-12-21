@@ -206,3 +206,34 @@ describe("Chat bf338d62: compra desde la web con emojis dañados y foto de refer
     expect(conFoto?.fotoReferenciaUrl).toBe("https://x.supabase.co/storage/v1/object/public/catalogo/box_m_2.jpg");
   });
 });
+
+describe("¿Puedo cambiar mi pedido? → autoservicio en la web", () => {
+  it("detecta la pregunta general y no los cambios de fecha, dirección o por un arreglo concreto", async () => {
+    const { clientePreguntaCambiarPedidoSinDetalle: f } = await import("./omnicanal");
+    for (const t of ["puedo cambiar mi pedido ??", "Quisiera cambiar el arreglo", "se puede cambiar?", "quiero cambiar mi compra", "Puedo cambiarlo?"]) {
+      expect(f(t)).toBe(true);
+    }
+    for (const t of ["puedo cambiar la fecha?", "quiero cambiar la dirección", "cambiarlo por rosas rojas", "puedo cambiar el mensaje de la tarjeta", "hola"]) {
+      expect(f(t)).toBe(false);
+    }
+  });
+
+  it("arma los dos mensajes y la respuesta rápida /Catalogo usa el enlace con el código del chat", async () => {
+    const { construirMensajesCambioPedidoAutoservicio, interpolarRespuestaRapida, RESPUESTAS_RAPIDAS_POR_DEFECTO } = await import("./omnicanal");
+    const [m1, m2] = construirMensajesCambioPedidoAutoservicio({
+      urlCatalogo: "https://www.tinkay.net/categoria/arreglos-florales?wref=WA-ABC123",
+    });
+    expect(m1).toContain("¡Claro que sí!");
+    expect(m1).toContain("https://www.tinkay.net/categoria/arreglos-florales?wref=WA-ABC123");
+    expect(m2).toContain("cuénteme qué le gustaría cambiar");
+    const [c1] = construirMensajesCambioPedidoAutoservicio({ urlCatalogo: "https://x", esCondolencias: true });
+    expect(c1).not.toMatch(/😊|🌸/);
+    const plantilla = RESPUESTAS_RAPIDAS_POR_DEFECTO.find((r) => r.atajo === "/Catalogo");
+    expect(plantilla).toBeTruthy();
+    const txt = interpolarRespuestaRapida(plantilla!.contenido, {
+      linkCatalogo: "https://www.tinkay.net/categoria/arreglos-florales?wref=WA-ABC123",
+    });
+    expect(txt).toContain("?wref=WA-ABC123");
+    expect(txt).not.toContain("{{");
+  });
+});

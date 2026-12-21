@@ -10,6 +10,8 @@ import {
   calcularTotalDatosVenta,
   clasificarTipoVentaOmnicanal,
   clienteSolicitaCambiarOCancelarArreglo,
+  clientePreguntaCambiarPedidoSinDetalle,
+  construirMensajesCambioPedidoAutoservicio,
   clienteSolicitaMasOpcionesCatalogo,
   construirBloqueFiltroRelevanciaFloralParaAria,
   construirBloquePrioridadEntregaInmediataParaAria,
@@ -2064,6 +2066,28 @@ export async function enviarMensajeAsesorOmnicanalAction(entrada: {
     const { crearClienteServidor } = await import("@eco/supabase/servidor");
     const supabase = await crearClienteServidor();
     const esquemaComercio = supabase.schema("comun_comercio") as any;
+
+    // Enlaces a la web en chats de WhatsApp: con el código del chat (wref), para que la web muestre
+    // "Comprar" por WhatsApp y el cliente vuelva a este mismo chat con su selección.
+    if (
+      !entrada.esNotaInterna &&
+      /tinkay\.net/i.test(texto) &&
+      /^[0-9a-f-]{36}$/i.test(entrada.conversacionId)
+    ) {
+      try {
+        const { data: cnvCanal } = await (supabase as any)
+          .schema("comun_agentes")
+          .from("agc_conversacion")
+          .select("cnv_canal")
+          .eq("cnv_id", entrada.conversacionId)
+          .maybeSingle();
+        if (cnvCanal?.cnv_canal === "whatsapp") {
+          texto = anexarWrefEnlacesTinkay(texto, generarCodigoRefWhatsapp(entrada.conversacionId));
+        }
+      } catch {
+        // Enviar sin el código si no se pudo leer el canal.
+      }
+    }
 
     if (/^[0-9a-f-]{36}$/i.test(entrada.conversacionId)) {
       const argsBase5 = {
@@ -4935,6 +4959,33 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             mensajes: mensajesHistTipados,
             textoAdicional: textoCliente,
           });
+
+          // "¿Puedo cambiar mi pedido?" (sin pagar y sin decir por cuál): sí; puede elegir y personalizar
+          // otro arreglo en la web (vuelve al chat con "Comprar") o contarnos qué quiere cambiar.
+          if (
+            !productoSeleccionadoBotonWa &&
+            !infoProductoSolicitadaBotonWa &&
+            datosVentaActualesWa.estadoCobro !== "PAGADO" &&
+            datosVentaActualesWa.estadoCobro !== "CREDITO_PENDIENTE" &&
+            !esClienteCreditoWa &&
+            clientePreguntaCambiarPedidoSinDetalle(textoCliente)
+          ) {
+            const urlCambioWa = construirUrlCatalogoFiltradaPorConsulta({
+              dominioWeb: negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda,
+              textoCliente: "",
+              tipoVenta: tipoVentaActualWa,
+              wref: wrefActual,
+            });
+            const [msgCambio1, msgCambio2] = construirMensajesCambioPedidoAutoservicio({
+              urlCatalogo: urlCambioWa,
+              esCondolencias: tipoVentaActualWa === "CONDOLENCIAS",
+            });
+            const envCambio1 = await despacharRespuestaRapidaSistemaWa(msgCambio1);
+            if (envCambio1) {
+              await despacharRespuestaRapidaSistemaWa(msgCambio2);
+              return { ok: true, status: 200, accion: "CAMBIO_PEDIDO_AUTOSERVICIO_WEB" };
+            }
+          }
 
           // Si el cliente pidió explícitamente cambiar o cancelar el arreglo actual, limpiar producto
           // para que pueda explorar otras opciones/categorías sin quedar atrapado en el anterior.

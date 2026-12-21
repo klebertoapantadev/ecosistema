@@ -1265,6 +1265,50 @@ export function clienteSolicitaMasOpcionesCatalogo(texto: string | null | undefi
 }
 
 /**
+ * El cliente pregunta si puede cambiar su pedido sin decir por qué arreglo
+ * ("¿puedo cambiar mi pedido?", "quisiera cambiar el arreglo", "se puede cambiar?").
+ * No aplica si habla de fecha, hora, dirección o tarjeta, ni si ya dice por qué cambiarlo
+ * ("cambiarlo por rosas"): eso lo atiende Carolina o el flujo correspondiente.
+ */
+export function clientePreguntaCambiarPedidoSinDetalle(texto: string | null | undefined): boolean {
+  const norm = String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!norm || norm.length > 90 || !/cambi/.test(norm)) return false;
+  if (/\b(?:fecha|hora|horario|rango|direccion|ubicacion|dia|tarjeta|dedicatoria|mensaje|firma|telefono|numero)\b/.test(norm)) {
+    return false;
+  }
+  if (/\bcambiar(?:lo|la)?\s+(?:por|a)\s+\S+/.test(norm)) return false;
+  return (
+    /\b(?:puedo|podria|podemos|se\s+puede|quisiera|quiero|deseo|necesito|me\s+gustaria)\s+cambiar(?:lo|la)?\b/.test(norm) ||
+    /\bcambiar(?:lo|la)?\s+(?:mi|el|de|ese|este|esta|la|mis)?\s*(?:pedido|arreglo|producto|compra|orden|opcion|eleccion|seleccion)\b/.test(norm)
+  );
+}
+
+/**
+ * Respuesta a "¿puedo cambiar mi pedido?" (pedido aún sin pagar): sí, y el cliente puede elegir y
+ * personalizar otro arreglo en la web (vuelve al chat con "Comprar"), o contar qué quiere cambiar.
+ */
+export function construirMensajesCambioPedidoAutoservicio(params: {
+  urlCatalogo: string;
+  esCondolencias?: boolean;
+}): [string, string] {
+  if (params.esCondolencias) {
+    return [
+      `Claro que sí. Puede elegir otro arreglo en nuestra web y personalizarlo; al tocar *Comprar* regresa a este chat con su selección:\n${params.urlCatalogo}`,
+      "O si prefiere, cuénteme qué le gustaría cambiar y con gusto le ayudo.",
+    ];
+  }
+  return [
+    `¡Claro que sí! 😊 Puede elegir otro arreglo en nuestra web y personalizarlo (colores, tamaño y extras). Al tocar *Comprar* regresa a este chat con su selección:\n${params.urlCatalogo}`,
+    "O si prefiere, cuénteme qué le gustaría cambiar y con gusto le ayudo 🌸",
+  ];
+}
+
+/**
  * Detecta cuando el cliente solicita explícitamente cancelar o cambiar el arreglo
  * previamente consultado/seleccionado (ej. "ya no deseo ese arreglo quiero cambiar",
  * "esa ya no cancelala", "quiero hacer otra compra").
@@ -4485,6 +4529,15 @@ export function obtenerUsoSistemaRespuestaRapida(
  */
 export const RESPUESTAS_RAPIDAS_POR_DEFECTO: RespuestaRapidaOmnicanal[] = [
   {
+    id: "rrp-catalogo-web",
+    atajo: "/Catalogo",
+    titulo: "Catálogo web: elegir, personalizar y volver al chat",
+    categoria: "Catálogo",
+    contenido:
+      "Le comparto nuestro catálogo para que elija y personalice su arreglo (colores, tamaño y extras) 🌸\nAl tocar *Comprar* regresa a este chat con su selección y le ayudo a completar su pedido 👇\n{{link_catalogo}}",
+    usoConteo: 0,
+  },
+  {
     id: "rrp-solicitar-pago",
     atajo: "/SolicitarPago",
     titulo: "Solicitar Confirmación de Pago",
@@ -4645,6 +4698,8 @@ export function interpolarRespuestaRapida(
     direccion?: string | null;
     ubicacionUrl?: string | null;
     linkDatos?: string | null;
+    /** Catálogo web con el código del chat: el cliente elige y vuelve al chat con "Comprar". */
+    linkCatalogo?: string | null;
   }
 ): string {
   const primerNombre =
@@ -4704,6 +4759,12 @@ export function interpolarRespuestaRapida(
       .replace(/\n{1,2}[^\n]*\n?\{\{\s*(?:link_datos|link_tarjeta|enlace_datos)\s*\}\}/gi, "")
       .replace(/\{\{\s*(?:link_datos|link_tarjeta|enlace_datos)\s*\}\}/gi, "");
   }
+
+  const linkCatalogo = (variables.linkCatalogo || "").trim();
+  resultado = resultado.replace(
+    /\{\{\s*(?:link_catalogo|catalogo|link_tienda)\s*\}\}/gi,
+    linkCatalogo || "https://www.tinkay.net/categoria/arreglos-florales"
+  );
 
   if (totalTxt) {
     resultado = resultado.replace(/\{\{\s*total\s*\}\}/gi, totalTxt);

@@ -143,6 +143,7 @@ import {
   extraerTodasLasImagenesMensaje,
   formatearEtiquetaEnlaceVisible,
   generarCodigoRefWhatsapp,
+  construirUrlCatalogoFiltradaPorConsulta,
   interpolarRespuestaRapida,
   limpiarVistaPreviaMensajeOmnicanal,
   MOTIVOS_CIERRE_OMNICANAL,
@@ -3182,6 +3183,29 @@ export function ConsolaVentasOmnicanal({
     void aplicarComandoDatosPago();
   };
 
+  /** Catálogo web con el código del chat (WhatsApp ↔ web): el cliente elige y vuelve con "Comprar". */
+  const resolverLinkCatalogoChat = (datosActuales?: DatosVentaConversacion | null): string | null => {
+    if (!conversacionActiva) return null;
+    const clasif = String(datosActuales?.clasificacionPedido || "").toUpperCase();
+    const tipo =
+      clasif === "CONDOLENCIAS" || clasif === "EXEQUIALES"
+        ? "CONDOLENCIAS"
+        : clasif === "EVENTOS"
+          ? "EVENTOS"
+          : null;
+    return construirUrlCatalogoFiltradaPorConsulta({
+      dominioWeb:
+        negNorm === "tinkay"
+          ? "https://www.tinkay.net"
+          : typeof window !== "undefined"
+            ? window.location.origin
+            : "https://www.tinkay.net",
+      textoCliente: "",
+      tipoVenta: tipo,
+      wref: conversacionActiva.canal === "whatsapp" ? generarCodigoRefWhatsapp(conversacionActiva.id) : null,
+    });
+  };
+
   const resolverLinkDatosPedidoChat = (datosActuales?: DatosVentaConversacion | null): string | null => {
     const cod = (datosActuales?.codigoPedido || "").trim();
     const pedidoMatch =
@@ -3222,6 +3246,7 @@ export function ConsolaVentasOmnicanal({
       direccion: datosAuto?.direccionReferencia ?? null,
       ubicacionUrl: datosAuto?.ubicacionUrl ?? null,
       linkDatos: resolverLinkDatosPedidoChat(datosAuto),
+      linkCatalogo: resolverLinkCatalogoChat(datosAuto),
     });
     const { textoLimpio, botonUrl: btnInline } = extraerBotonUrlMensaje(interpolado);
     if (r.botonUrl) {
@@ -3267,6 +3292,7 @@ export function ConsolaVentasOmnicanal({
       direccion: datosActuales.direccionReferencia ?? null,
       ubicacionUrl: datosActuales.ubicacionUrl ?? null,
       linkDatos: resolverLinkDatosPedidoChat(datosActuales),
+      linkCatalogo: resolverLinkCatalogoChat(datosActuales),
     });
     const { textoLimpio, botonUrl: btnInline } = extraerBotonUrlMensaje(interpolado);
     setModoNotaInterna(false);
@@ -12893,6 +12919,7 @@ export function ConsolaVentasOmnicanal({
                         direccion: datosActuales.direccionReferencia ?? null,
                         ubicacionUrl: datosActuales.ubicacionUrl ?? null,
                         linkDatos: resolverLinkDatosPedidoChat(datosActuales),
+                        linkCatalogo: resolverLinkCatalogoChat(datosActuales),
                       });
                       const conBoton = Boolean(extraerBotonUrlMensaje(interpolado).botonUrl);
                       return {
