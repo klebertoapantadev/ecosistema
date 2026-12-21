@@ -393,10 +393,11 @@ export function extraerBotonesInteractivosMensaje(texto: string | null | undefin
   textoLimpio: string;
   botones: string[];
 } {
-  const bruto = String(texto ?? "");
+  const lista = extraerListaInteractivaMensaje(texto);
+  const bruto = lista.botonLista ? lista.textoLimpio : String(texto ?? "");
   const match = bruto.match(/\[\s*BOTONES\s*:\s*([^\]]+)\]/i);
   if (!match) {
-    return { textoLimpio: bruto.trim(), botones: [] };
+    return { textoLimpio: bruto.trim(), botones: lista.botonLista ? [`📅 ${lista.botonLista}`] : [] };
   }
   const botones = String(match[1] ?? "")
     .split("|")
@@ -5562,6 +5563,7 @@ export function normalizarHandleMencion(texto?: string | null): string {
  */
 export function limpiarVistaPreviaMensajeOmnicanal(texto?: string | null): string {
   if (!texto) return "Conversación iniciada";
+  texto = texto.replace(/\[\s*LISTA\s*:\s*([^|\]]+)[^\]]*\]/gi, (_m, boton: string) => `📅 ${String(boton).trim()}`);
   if (/^mensaje\s*\(\s*unsupported\s*\)$/i.test(texto.trim())) {
     return "⚠️ Aviso no compatible (ver en celular)";
   }
@@ -6591,7 +6593,7 @@ export function esPreguntaDeFechaExactaBot(textoBot: string | null | undefined):
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
-  return /para\s+que\s+fecha\s+exacta\s+desea|me\s+confirma\s+la\s+fecha/.test(s);
+  return /para\s+que\s+fecha\s+exacta\s+desea|me\s+confirma\s+la\s+fecha|elija\s+la\s+fecha|\[\s*lista\s*:\s*elegir\s+fecha/.test(s);
 }
 
 /**
@@ -7194,13 +7196,17 @@ export function esPreguntaFechaOfertaInicialBot(texto: string | null | undefined
 }
 
 /** Instrucción para ARIA: preguntar la fecha antes de mostrar arreglos (ocasiones). */
-export function construirBloquePreguntarFechaAntesDeOfrecer(): string {
+export function construirBloquePreguntarFechaAntesDeOfrecer(listaFechas?: string | null): string {
+  const lineaLista = String(listaFechas ?? "").trim();
   return (
     `\n[PRIMERO LA FECHA — OBLIGATORIO EN ESTA RESPUESTA: el cliente todavía no dijo para cuándo necesita el arreglo. ` +
     `NO muestres fotos, productos, precios ni el enlace del catálogo en este mensaje. ` +
     `Responde en 2 líneas como máximo: muestra interés por la ocasión que mencionó (ej. "Con gusto le ayudo con un detalle para su aniversario 🌸") ` +
     `y pregunta ÚNICAMENTE: "¿Para qué fecha lo necesita? Así le muestro las opciones disponibles." ` +
-    `NO agregues botones. Cuando responda: si es para hoy, ofrece primero los arreglos listos en el taller; si es para otra fecha, muestra opciones del catálogo para esa ocasión.]`
+    (lineaLista
+      ? `Termina el mensaje con esta línea EXACTA, copiada sin cambios (es el selector de fechas de WhatsApp): ${lineaLista} `
+      : `NO agregues botones. `) +
+    `Cuando responda: si es para hoy, ofrece primero los arreglos listos en el taller; si es para otra fecha, muestra opciones del catálogo para esa ocasión.]`
   );
 }
 
@@ -7584,4 +7590,84 @@ export function resolverEstadoIaListaChat(conv: {
   if (conv.estadoAtencion === "BOT_ACTIVO") return "ACTIVA";
   if (conv.estadoAtencion === "ESCALADO_HUMANO") return "ESCALADA";
   return "PAUSADA";
+}
+
+// =====================================================================================
+// Lista de fechas para WhatsApp (mensaje interactivo tipo lista)
+// Marcador en el texto: [LISTA: Texto del botón | id=Título~Descripción | ...]
+// =====================================================================================
+
+/** Prefijo de los ids de fila de la lista de fechas. */
+export const PREFIJO_ID_LISTA_FECHA = "fecha::";
+
+/**
+ * Arma el marcador `[LISTA: ...]` con las próximas fechas de entrega para que el cliente elija
+ * con un toque. Omite el 25/12 y 01/01 cuando no cumplen la anticipación mínima.
+ * WhatsApp permite hasta 10 filas: hasta 9 fechas y la última fila "Otra fecha".
+ */
+export function construirListaFechasWhatsapp(opciones: {
+  hoyIso: string;
+  incluirHoy?: boolean;
+  incluirManana?: boolean;
+  cantidadFechas?: number;
+}): string {
+  const hoy = String(opciones.hoyIso || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(hoy)) return "";
+  const cantidad = Math.max(1, Math.min(9, opciones.cantidadFechas ?? 8));
+  const desde = opciones.incluirHoy ? 0 : opciones.incluirManana === false ? 2 : 1;
+  const filas: string[] = [];
+  for (let offset = desde; filas.length < cantidad && offset < desde + 30; offset += 1) {
+    const fecha = sumarDiasFechaCalendarioIso(hoy, offset);
+    if (!evaluarFeriadoEntregaTinkay(fecha, hoy).ok) continue;
+    const [, m, d] = fecha.split("-").map(Number);
+    const mes = (MESES_ES_NOMBRE[(m || 1) - 1] ?? "").slice(0, 3);
+    const diaSem = obtenerDiaSemanaEspanol(fecha);
+    const diaSemCap = diaSem.charAt(0).toUpperCase() + diaSem.slice(1);
+    const titulo =
+      offset === 0
+        ? `Hoy · ${diaSem.slice(0, 3)} ${d} ${mes}`
+        : offset === 1
+          ? `Mañana · ${diaSem.slice(0, 3)} ${d} ${mes}`
+          : `${diaSemCap} ${d} ${mes}`;
+    filas.push(`${PREFIJO_ID_LISTA_FECHA}${fecha}=${titulo.slice(0, 24)}`);
+  }
+  filas.push(`${PREFIJO_ID_LISTA_FECHA}otra=Otra fecha~La escribo en el chat`);
+  return `[LISTA: Elegir fecha | ${filas.join(" | ")}]`;
+}
+
+/** Interpreta el id de una fila de la lista de fechas. */
+export function parsearIdListaFecha(
+  id: string | null | undefined
+): { tipo: "fecha"; fechaIso: string } | { tipo: "otra" } | null {
+  const limpio = String(id ?? "").trim();
+  if (!limpio.startsWith(PREFIJO_ID_LISTA_FECHA)) return null;
+  const valor = limpio.slice(PREFIJO_ID_LISTA_FECHA.length);
+  if (valor === "otra") return { tipo: "otra" };
+  return /^\d{4}-\d{2}-\d{2}$/.test(valor) ? { tipo: "fecha", fechaIso: valor } : null;
+}
+
+/** Quita el marcador `[LISTA: ...]` y devuelve el texto del botón de la lista (para mostrar en la consola). */
+export function extraerListaInteractivaMensaje(texto: string | null | undefined): {
+  textoLimpio: string;
+  botonLista: string | null;
+  opciones: string[];
+} {
+  const bruto = String(texto ?? "");
+  const match = bruto.match(/\[\s*LISTA\s*:\s*([^\]]+)\]/i);
+  if (!match) return { textoLimpio: bruto.trim(), botonLista: null, opciones: [] };
+  const partes = String(match[1] ?? "")
+    .split("|")
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const botonLista = (partes[0] || "Ver opciones").slice(0, 20);
+  const opciones = partes
+    .slice(1)
+    .map((x) => (x.includes("=") ? x.slice(x.indexOf("=") + 1) : x).split("~")[0]!.trim())
+    .filter(Boolean)
+    .slice(0, 10);
+  return {
+    textoLimpio: bruto.replace(/\[\s*LISTA\s*:\s*[^\]]+\]/gi, "").trim(),
+    botonLista,
+    opciones,
+  };
 }

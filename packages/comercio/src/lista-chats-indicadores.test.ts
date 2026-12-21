@@ -115,3 +115,30 @@ describe("Cliente con varios pedidos: enlaces sin pagar no son reservas (chat a2
     expect(bloque).toContain("NO asumas la fecha, la dirección ni la tarjeta de otro pedido");
   });
 });
+
+describe("Lista de fechas para WhatsApp", () => {
+  it("arma la lista con hoy, mañana y los días siguientes, y 'Otra fecha' al final", async () => {
+    const { construirListaFechasWhatsapp, parsearIdListaFecha, extraerListaInteractivaMensaje } = await import("./omnicanal");
+    const lista = construirListaFechasWhatsapp({ hoyIso: "2026-12-20", incluirHoy: true, cantidadFechas: 4 });
+    expect(lista).toBe(
+      "[LISTA: Elegir fecha | fecha::2026-12-20=Hoy · dom 20 dic | fecha::2026-12-21=Mañana · lun 21 dic | fecha::2026-12-22=Martes 22 dic | fecha::2026-12-23=Miércoles 23 dic | fecha::otra=Otra fecha~La escribo en el chat]"
+    );
+    expect(parsearIdListaFecha("fecha::2026-12-22")).toEqual({ tipo: "fecha", fechaIso: "2026-12-22" });
+    expect(parsearIdListaFecha("fecha::otra")).toEqual({ tipo: "otra" });
+    expect(parsearIdListaFecha("btn_1")).toBeNull();
+    const ext = extraerListaInteractivaMensaje(`¿Para qué fecha?\n${lista}`);
+    expect(ext.textoLimpio).toBe("¿Para qué fecha?");
+    expect(ext.botonLista).toBe("Elegir fecha");
+    expect(ext.opciones[0]).toBe("Hoy · dom 20 dic");
+  });
+
+  it("omite el 25 de diciembre si no hay 2 días de anticipación", async () => {
+    const { construirListaFechasWhatsapp } = await import("./omnicanal");
+    const lista = construirListaFechasWhatsapp({ hoyIso: "2026-12-24", incluirHoy: false, cantidadFechas: 3 });
+    expect(lista).not.toContain("2026-12-25");
+    expect(lista).toContain("fecha::2026-12-26");
+    expect(construirListaFechasWhatsapp({ hoyIso: "2026-12-20", incluirHoy: false, cantidadFechas: 9 })).toContain(
+      "fecha::2026-12-25=Viernes 25 dic"
+    );
+  });
+});

@@ -33,6 +33,8 @@ import {
   adaptarTextoWhatsappSegunTipoVenta,
   construirBloquePedidosClienteParaAria,
   construirBloquePreguntarFechaAntesDeOfrecer,
+  construirListaFechasWhatsapp,
+  parsearIdListaFecha,
   construirBloqueConsultaProductoFoto,
   construirLineasCambiosDatosVentaManual,
   anexarWrefEnlacesTinkay,
@@ -3652,7 +3654,10 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     let productoSeleccionadoBotonWa: { producto: string; precioProducto: number } | null = null;
     let infoProductoSolicitadaBotonWa: { producto: string; precioHint: number | null } | null = null;
     const btnReplyIdEntrante = String(
-      rec.buttonReplyId || inboundWa?.interactive?.button_reply?.id || ""
+      rec.buttonReplyId ||
+        inboundWa?.interactive?.button_reply?.id ||
+        inboundWa?.interactive?.list_reply?.id ||
+        ""
     ).trim();
     if (btnReplyIdEntrante.startsWith("info_prod::")) {
       const partesInfo = btnReplyIdEntrante.split("::");
@@ -5263,7 +5268,33 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
 
           // Cambio 7: aceptar botón "Sí, el 26" (día alternativo de feriado)
           const matchSiDiaAlt = txtLimpioPaso.match(/^s[ií],?\s+el\s+(\d{1,2})$/i);
-          if (matchSiDiaAlt?.[1]) {
+          // Fecha elegida en la lista interactiva de WhatsApp ("Elegir fecha").
+          const fechaListaWa = parsearIdListaFecha(btnReplyIdEntrante);
+          if (fechaListaWa?.tipo === "otra") {
+            const envOtraLista = await despacharRespuestaRapidaSistemaWa(
+              "Con gusto 📅 Escríbame la fecha que necesita (por ejemplo: 28 de diciembre)."
+            );
+            if (envOtraLista) {
+              return { ok: true, status: 200, accion: "LISTA_FECHA_OTRA" };
+            }
+          } else if (fechaListaWa?.tipo === "fecha") {
+            const evalLista = evaluarFeriadoEntregaTinkay(fechaListaWa.fechaIso, hoyIsoPaso);
+            if (!evalLista.ok) {
+              const envFerLista = await despacharRespuestaRapidaSistemaWa(evalLista.mensajeCliente);
+              if (envFerLista) {
+                return { ok: true, status: 200, accion: "FERIADO_SIN_ANTICIPACION" };
+              }
+            } else if (fechaListaWa.fechaIso === hoyIsoPaso && !dispHoyPaso.disponibleHoy) {
+              esBotonHoyFueraDeHorario = true;
+            } else {
+              parcialPasoActual.fechaEntrega = fechaListaWa.fechaIso;
+              esBotonFechaHoyOManana = true;
+              fechaGuardadaEnEsteTurnoWa = true;
+              if (evalLista.esFeriado) {
+                prefijoFechaFeriadoWa = evalLista.mensajeDentroPlazo;
+              }
+            }
+          } else if (matchSiDiaAlt?.[1]) {
             const resAlt = normalizarFechaEntregaEspanol(
               `${matchSiDiaAlt[1]} de ${hoyIsoPaso.slice(5, 7) === "12" ? "diciembre" : "enero"}`,
               ahoraEcPaso
@@ -5546,10 +5577,17 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             const prefSaludoRes = saludoRetornoWa.debeSaludarRetorno
               ? `${saludoRetornoWa.saludoCorto}\n\n`
               : "";
+            const listaFechasRes = construirListaFechasWhatsapp({
+              hoyIso: hoyIsoPaso,
+              incluirHoy: false,
+              incluirManana: false,
+              cantidadFechas: 9,
+            });
             const msgReservar =
-              tipoVentaActualWa === "CONDOLENCIAS"
-                ? `${prefSaludoRes}Con gusto. 📅 ¿Para qué fecha exacta desea agendar la entrega? 🤍`
-                : `${prefSaludoRes}¡Con gusto! 📅 ¿Para qué fecha exacta desea reservar su entrega?`;
+              (tipoVentaActualWa === "CONDOLENCIAS"
+                ? `${prefSaludoRes}Con gusto. 📅 Elija la fecha de entrega o escríbala.`
+                : `${prefSaludoRes}¡Con gusto! 📅 Elija la fecha de entrega o escríbala 👇`) +
+              (listaFechasRes ? `\n${listaFechasRes}` : "");
             const envRes = await despacharRespuestaRapidaSistemaWa(msgReservar);
             if (envRes) {
               return { ok: true, status: 200, accion: "FLUJO_GUIADO_PEDIR_FECHA_RESERVA" };
@@ -6439,7 +6477,16 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     const bloqueProductosCatalogoWa = consultaProductoFotoWa
       ? construirBloqueConsultaProductoFoto()
       : preguntarFechaPrimeroWa
-      ? construirBloquePreguntarFechaAntesDeOfrecer()
+      ? construirBloquePreguntarFechaAntesDeOfrecer(
+          (() => {
+            const dispListaWa = evaluarDisponibilidadEntregaHoyEcuador(new Date(), tipoVentaActualWa);
+            return construirListaFechasWhatsapp({
+              hoyIso: dispListaWa.hoyIso,
+              incluirHoy: dispListaWa.disponibleHoy,
+              cantidadFechas: 8,
+            });
+          })()
+        )
       : permitirCatalogoOpcionesWa
       ? `${
           pideMasOpcionesWa || clientePidioCambiarArregloWa || cambioCategoriaCatalogoWa
@@ -11829,7 +11876,17 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
           : preguntarFechaPrimeroRean
           ? `[INICIO DE CONVERSACIÓN — PRIMER CONTACTO REAL]: El chat inició en modo manual y todavía NO se ha saludado al cliente. ` +
             `1) Inicia EXACTAMENTE con este saludo según la hora real de Ecuador: "${construirSaludoPresentacionCarolinaEcuador(ahoraRean)}". ` +
-            `2) ${construirBloquePreguntarFechaAntesDeOfrecer().trim()}`
+            `2) ${construirBloquePreguntarFechaAntesDeOfrecer(
+              (() => {
+                if (canalEntrada !== "whatsapp") return null;
+                const dispListaRean = evaluarDisponibilidadEntregaHoyEcuador(ahoraRean, tipoVentaRean);
+                return construirListaFechasWhatsapp({
+                  hoyIso: dispListaRean.hoyIso,
+                  incluirHoy: dispListaRean.disponibleHoy,
+                  cantidadFechas: 8,
+                });
+              })()
+            ).trim()}`
           : esCatalogoInicialRean
           ? `[INICIO DE CONVERSACIÓN — PRIMER CONTACTO REAL]: El chat inició en modo manual y todavía NO se ha saludado ni mostrado catálogo al cliente. ` +
             `1) Inicia EXACTAMENTE con este saludo según la hora real de Ecuador: "${construirSaludoPresentacionCarolinaEcuador(ahoraRean)}"${tipoVentaRean === "CONDOLENCIAS" ? " (en condolencias, sin signos de exclamación ni emojis)" : ""}. ` +
