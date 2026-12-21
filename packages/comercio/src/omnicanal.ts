@@ -117,6 +117,7 @@ export interface DatosVentaConversacion {
   clasificacionPedido?: string; // 'FLORISTERIA_OCASIONES' | 'CONDOLENCIAS' | 'EVENTOS' | 'EXEQUIALES'
   producto?: string;
   preferenciasDetalle?: string; // Unifica Colores, NumGirasoles/tallos y NOTAS de elaboración
+  fotoReferenciaUrl?: string; // Foto que eligió el cliente en la web ("Mismos colores de la foto")
   precioProducto?: number | null;
   extras?: string;
   precioExtras?: number | null;
@@ -5717,7 +5718,9 @@ export function generarCodigoRefWhatsapp(conversacionId: string): string {
  *   `Hola, deseo comprar: *Corona XXL (Solo Rosas)* — $150 💐`
  *   `• Detalle: Rosas blancas · Base madera`
  *   `• Extras: Cinta condolencias ($5.00)`
+ *   `📷 Foto de referencia: https://…/foto.jpg`
  *   `🔗 https://www.tinkay.net/producto/corona?variante=TIN-CORONA-XXL&ref=TNK-XXXXXX`
+ * Los emojis pueden llegar dañados ("�") según el teléfono: no se dependen de ellos.
  */
 export function parsearRetornoCompraWebWhatsapp(
   texto: string | null | undefined
@@ -5726,11 +5729,11 @@ export function parsearRetornoCompraWebWhatsapp(
   if (!raw) return null;
 
   const matchConAsteriscos = raw.match(
-    /(?:hola,?\s*)?deseo\s+comprar\s*:\s*\*([^*\n]{2,160}?)\*(?:\s*[—–-]\s*\$\s*([0-9]+(?:[.,][0-9]{1,2})?)(?:\s*usd)?)?(?:\s*[💐🌸🌿✨🎁])*\s*(?:\r?\n|$)/i
+    /(?:hola,?\s*)?deseo\s+comprar\s*:\s*\*([^*\n]{2,160}?)\*(?:\s*[—–-]\s*\$\s*([0-9]+(?:[.,][0-9]{1,2})?)(?:\s*usd)?)?[^\p{L}\p{N}\n]*(?:\r?\n|$)/iu
   );
   const matchSinAsteriscos = !matchConAsteriscos
     ? raw.match(
-        /(?:hola,?\s*)?deseo\s+comprar\s*:\s*([^\n$]{2,160}?)(?:\s*[—–-]\s*\$\s*([0-9]+(?:[.,][0-9]{1,2})?)(?:\s*usd)?)?(?:\s*[💐🌸🌿✨🎁])*\s*(?:\r?\n|$)/i
+        /(?:hola,?\s*)?deseo\s+comprar\s*:\s*([^\n$]{2,160}?)(?:\s*[—–-]\s*\$\s*([0-9]+(?:[.,][0-9]{1,2})?)(?:\s*usd)?)?[^\p{L}\p{N}\n]*(?:\r?\n|$)/iu
       )
     : null;
   const matchPrincipal = matchConAsteriscos ?? matchSinAsteriscos;
@@ -5750,6 +5753,8 @@ export function parsearRetornoCompraWebWhatsapp(
   const matchDetalle = raw.match(/(?:^|\n)\s*[•\-*]\s*Detalle\s*:\s*([^\n]{2,320})/i);
   const matchExtras = raw.match(/(?:^|\n)\s*[•\-*]\s*Extras\s*:\s*([^\n]{2,240})/i);
 
+  const matchFoto = raw.match(/(?:^|\n)[^\n]*?foto\s+de\s+referencia\s*:\s*(https?:\/\/[^\s]+)/i);
+  const fotoReferenciaUrl = matchFoto?.[1]?.trim() || undefined;
   const preferenciasDetalle = matchDetalle?.[1]?.trim() || undefined;
   const extras = matchExtras?.[1]?.trim() || undefined;
 
@@ -5779,6 +5784,7 @@ export function parsearRetornoCompraWebWhatsapp(
     producto,
     ...(precioProducto != null ? { precioProducto } : {}),
     ...(preferenciasDetalle ? { preferenciasDetalle } : {}),
+    ...(fotoReferenciaUrl ? { fotoReferenciaUrl } : {}),
     ...(extras ? { extras } : {}),
     ...(precioExtras > 0 ? { precioExtras } : {}),
   };

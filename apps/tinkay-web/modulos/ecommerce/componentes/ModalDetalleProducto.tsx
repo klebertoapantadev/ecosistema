@@ -5500,6 +5500,8 @@ export function ModalDetalleProducto() {
                     detallesSeleccionados: detalles,
                     extrasSeleccionados: extrasTxt,
                     urlProducto: obtenerEnlaceProducto(producto, varianteSeleccionada.sku),
+                    // La foto que el cliente estaba viendo, como referencia para el taller.
+                    fotoReferenciaUrl: fotos[indiceFotoSeguro] || null,
                   });
                 };
 

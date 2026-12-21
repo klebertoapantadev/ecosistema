@@ -179,3 +179,30 @@ describe("Chat b9d9b8b8: vendedora única y horario de la tienda", () => {
     expect(reglasDia).not.toContain("ANTES DE ABRIR");
   });
 });
+
+describe("Chat bf338d62: compra desde la web con emojis dañados y foto de referencia", () => {
+  it("lee producto, precio sin extras, detalle, extras y foto aunque los emojis lleguen como �", async () => {
+    const { parsearRetornoCompraWebWhatsapp } = await import("./omnicanal");
+    const r = parsearRetornoCompraWebWhatsapp(
+      "Hola, deseo comprar: *Box Floral (M)* — $41.50 \uFFFD\n" +
+        "• Detalle: Mismos colores de la foto\n" +
+        "• Extras: Bombones Chocolates (Ferrero x1 en esfera acrílica) ($1.50)\n" +
+        "\uFFFD https://www.tinkay.net/producto/box-florales?variante=TIN-BOXFLORA&ref=TNK-U7TGDN"
+    );
+    expect(r).toEqual({
+      producto: "Box Floral (M)",
+      precioProducto: 40,
+      preferenciasDetalle: "Mismos colores de la foto",
+      extras: "Bombones Chocolates (Ferrero x1 en esfera acrílica) ($1.50)",
+      precioExtras: 1.5,
+    });
+    const conFoto = parsearRetornoCompraWebWhatsapp(
+      "Hola, deseo comprar: *3× Box Floral (M)* — $120 💐\n" +
+        "• Detalle: Mismos colores de la foto\n" +
+        "📷 Foto de referencia: https://x.supabase.co/storage/v1/object/public/catalogo/box_m_2.jpg\n" +
+        "🔗 https://www.tinkay.net/producto/box-florales?variante=TIN-BOXFLORA"
+    );
+    expect(conFoto?.producto).toBe("3× Box Floral (M)");
+    expect(conFoto?.fotoReferenciaUrl).toBe("https://x.supabase.co/storage/v1/object/public/catalogo/box_m_2.jpg");
+  });
+});

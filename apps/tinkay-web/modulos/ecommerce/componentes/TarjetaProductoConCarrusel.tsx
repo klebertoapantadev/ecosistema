@@ -222,6 +222,7 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
       varianteNombre: varianteSeleccionada.nombre,
       precioUsd: varianteSeleccionada.pvp,
       urlProducto: obtenerEnlaceProducto(producto, varianteSeleccionada.sku),
+      fotoReferenciaUrl: fotoActual,
     });
   };
 

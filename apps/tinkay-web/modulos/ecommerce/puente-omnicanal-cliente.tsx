@@ -469,6 +469,8 @@ export function comprarProductoRegresandoAWhatsapp(params: {
   detallesSeleccionados?: string[] | null;
   extrasSeleccionados?: string[] | null;
   urlProducto?: string | null;
+  /** Foto que el cliente estaba viendo: referencia para el taller ("Mismos colores de la foto"). */
+  fotoReferenciaUrl?: string | null;
 }): void {
   const ctx = obtenerContextoVisitanteOmnicanal();
   const sesionWa = leerEstadoOrigenWhatsappStorage();
@@ -542,6 +544,14 @@ export function comprarProductoRegresandoAWhatsapp(params: {
     .filter(Boolean);
   if (extrasLimpios.length > 0) {
     lineas.push(`• Extras: ${extrasLimpios.join(', ')}`);
+  }
+
+  let fotoRef = String(params.fotoReferenciaUrl || '').trim();
+  if (fotoRef.startsWith('/') && typeof window !== 'undefined') {
+    fotoRef = `${window.location.origin}${fotoRef}`;
+  }
+  if (/^https?:\/\//i.test(fotoRef)) {
+    lineas.push(`📷 Foto de referencia: ${fotoRef}`);
   }
 
   if (urlConRef) {

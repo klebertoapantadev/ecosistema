@@ -237,6 +237,10 @@ export function PanelCamposVentaChat({
     horaExacta: conversacion.datosVenta?.horaExacta ?? null,
     producto: conversacion.datosVenta?.producto ?? null,
     precioProducto: conversacion.datosVenta?.precioProducto ?? null,
+    preferenciasDetalle: conversacion.datosVenta?.preferenciasDetalle ?? null,
+    extras: conversacion.datosVenta?.extras ?? null,
+    precioExtras: conversacion.datosVenta?.precioExtras ?? null,
+    fotoReferenciaUrl: conversacion.datosVenta?.fotoReferenciaUrl ?? null,
     codigoPedido: conversacion.datosVenta?.codigoPedido ?? null,
     estadoCobro: conversacion.datosVenta?.estadoCobro ?? null,
   });
@@ -270,6 +274,12 @@ export function PanelCamposVentaChat({
           : {}),
         ...(!prev.producto && srv.producto ? { producto: srv.producto } : {}),
         ...(!prev.precioProducto && srv.precioProducto ? { precioProducto: srv.precioProducto } : {}),
+        ...(!prev.preferenciasDetalle && srv.preferenciasDetalle
+          ? { preferenciasDetalle: srv.preferenciasDetalle }
+          : {}),
+        ...(!prev.extras && srv.extras ? { extras: srv.extras } : {}),
+        ...(!prev.precioExtras && srv.precioExtras ? { precioExtras: srv.precioExtras } : {}),
+        ...(srv.fotoReferenciaUrl ? { fotoReferenciaUrl: srv.fotoReferenciaUrl } : {}),
         ...(!prev.codigoPedido && srv.codigoPedido ? { codigoPedido: srv.codigoPedido } : {}),
       };
       const sugerido = autoCompletarDatosVentaDesdeMensajes(
@@ -298,7 +308,13 @@ export function PanelCamposVentaChat({
         sugerido.codigoPedido !== prev.codigoPedido ||
         sugerido.franjaHora !== prev.franjaHora ||
         sugerido.horaExacta !== prev.horaExacta ||
-        sugerido.fechaEntrega !== prev.fechaEntrega
+        sugerido.fechaEntrega !== prev.fechaEntrega ||
+        sugerido.producto !== prev.producto ||
+        sugerido.precioProducto !== prev.precioProducto ||
+        sugerido.preferenciasDetalle !== prev.preferenciasDetalle ||
+        sugerido.extras !== prev.extras ||
+        sugerido.precioExtras !== prev.precioExtras ||
+        sugerido.fotoReferenciaUrl !== prev.fotoReferenciaUrl
       ) {
         return sugerido;
       }
@@ -639,7 +655,13 @@ export function PanelCamposVentaChat({
         enlaceMapa: esExeq ? undefined : form.ubicacionUrl?.trim() || undefined,
         dedicatoria: esExeq ? undefined : dedicatoriaCompleta || undefined,
         tarjetaTipo: clasifResuelta === "CONDOLENCIAS" ? "CONDOLENCIAS_PLANA" : undefined,
-        observaciones: form.preferenciasDetalle?.trim() || undefined,
+        observaciones:
+          [
+            form.preferenciasDetalle?.trim(),
+            form.fotoReferenciaUrl?.trim() ? `Foto de referencia: ${form.fotoReferenciaUrl.trim()}` : null,
+          ]
+            .filter(Boolean)
+            .join("\n") || undefined,
         totalUsd: totalCalculado > 0 ? totalCalculado : undefined,
         estadoPago: esExeq
           ? "CONVENIO_IESS"
@@ -1195,6 +1217,38 @@ export function PanelCamposVentaChat({
               style={{ ...estiloInput, resize: "vertical" }}
             />
           </label>
+
+          {form.fotoReferenciaUrl && /^https?:\/\//i.test(form.fotoReferenciaUrl) && (
+            <a
+              href={form.fotoReferenciaUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Foto que eligió el cliente en la web (abrir en grande)"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                padding: "6px",
+                borderRadius: "10px",
+                border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                background: "var(--cf-faf9f6, #FAF9F6)",
+                textDecoration: "none",
+                color: "var(--ct-1f1c19, #1F1C19)",
+              }}
+            >
+              <img
+                src={form.fotoReferenciaUrl}
+                alt="Foto de referencia del cliente"
+                style={{ width: "48px", height: "48px", objectFit: "cover", borderRadius: "7px", flexShrink: 0 }}
+              />
+              <span style={{ display: "flex", flexDirection: "column", gap: "1px", minWidth: 0 }}>
+                <strong style={{ fontSize: "0.76rem" }}>📷 Foto de referencia</strong>
+                <span style={{ fontSize: "0.7rem", color: "var(--ct-6e6861, #6E6861)" }}>
+                  La que eligió el cliente en la web · se envía al taller
+                </span>
+              </span>
+            </a>
+          )}
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>
             <label style={estiloLabel}>
