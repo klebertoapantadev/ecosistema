@@ -98,6 +98,7 @@ import {
   confirmarReanudacionIaOmnicanalAction,
   eliminarConversacionOmnicanalAction,
   eliminarRespuestaRapidaOmnicanalAction,
+  obtenerPedidosChatParaEliminarAction,
   enviarMensajeAsesorOmnicanalAction,
   guardarDatosVentaOmnicanalAction,
   guardarRespuestaRapidaOmnicanalAction,
@@ -1315,8 +1316,46 @@ export function ConsolaVentasOmnicanal({
     titulo?: string;
   } | null>(null);
 
+  // Datos del pedido al eliminar un chat: por defecto se eliminan (solo los no pagados).
+  const [eliminarPedidosConChat, setEliminarPedidosConChat] = useState<boolean>(true);
+  const [pedidosChatAEliminar, setPedidosChatAEliminar] = useState<{
+    cargando: boolean;
+    lista: Array<{
+      tipo: "ORDEN" | "ENLACE";
+      id: string;
+      codigo: string;
+      estado: string;
+      totalUsd: number | null;
+      fechaEntrega: string | null;
+      eliminable: boolean;
+      motivoConserva: string | null;
+    }>;
+    error: string | null;
+  }>({ cargando: false, lista: [], error: null });
+
   useEffect(() => {
     setTextoConfirmarEliminarConv("");
+    setEliminarPedidosConChat(true);
+    if (!conversacionAEliminar || !/^[0-9a-f-]{36}$/i.test(conversacionAEliminar.id)) {
+      setPedidosChatAEliminar({ cargando: false, lista: [], error: null });
+      return;
+    }
+    let cancelado = false;
+    setPedidosChatAEliminar({ cargando: true, lista: [], error: null });
+    void obtenerPedidosChatParaEliminarAction({
+      negocio: negocio,
+      conversacionId: conversacionAEliminar.id,
+    }).then((res) => {
+      if (cancelado) return;
+      setPedidosChatAEliminar(
+        res.ok
+          ? { cargando: false, lista: res.pedidos, error: null }
+          : { cargando: false, lista: [], error: res.error }
+      );
+    });
+    return () => {
+      cancelado = true;
+    };
   }, [conversacionAEliminar]);
   const [actualizandoPrivacidad, setActualizandoPrivacidad] = useState<boolean>(false);
   const [sincronizandoFotosGoogle, setSincronizandoFotosGoogle] = useState<boolean>(false);
@@ -4563,6 +4602,7 @@ export function ConsolaVentasOmnicanal({
       negocio: negNorm,
       conversacionId: objetivo.id,
       claveHilo: objetivo.claveHilo,
+      eliminarPedidos: eliminarPedidosConChat,
     });
     setEliminandoConversacion(false);
 
@@ -4610,8 +4650,12 @@ export function ConsolaVentasOmnicanal({
         : nombreLegibleCanal(objetivo.canal);
     setMenuCabeceraAbierto(null);
     setConversacionAEliminar(null);
+    const elim = res.pedidosEliminados ?? [];
+    const cons = res.pedidosConservados ?? [];
     setMensajeInfo(
-      `🗑️ Chat (${etiquetaCanalElim}) de ${objetivo.remitenteNombre} eliminado permanentemente.`
+      `🗑️ Chat (${etiquetaCanalElim}) de ${objetivo.remitenteNombre} eliminado.` +
+        (elim.length ? ` Pedidos sin pagar eliminados: ${elim.join(", ")}.` : "") +
+        (cons.length ? ` Se conservan: ${cons.join(", ")}.` : "")
     );
   };
 
@@ -14217,6 +14261,97 @@ export function ConsolaVentasOmnicanal({
               ⚠️ Acción exclusiva de Administrador. Si la persona vuelve a escribir en el futuro,
               se abrirá una conversación nueva limpia.
             </div>
+
+            {(() => {
+              const lista = pedidosChatAEliminar.lista;
+              const eliminables = lista.filter((p) => p.eliminable);
+              const conservados = lista.filter((p) => !p.eliminable);
+              const filaPedido = (p: (typeof lista)[number]) => (
+                <li key={p.id} style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
+                  <span>
+                    <strong>{p.codigo}</strong>
+                    {p.fechaEntrega ? ` · ${p.fechaEntrega.split("-").reverse().join("/")}` : ""}
+                    {p.totalUsd ? ` · $${p.totalUsd.toFixed(2)}` : ""}
+                  </span>
+                  <span style={{ whiteSpace: "nowrap" }}>{p.estado}</span>
+                </li>
+              );
+              return (
+                <div
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: "10px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    background: "var(--cf-faf9f6, #FAF9F6)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "8px",
+                  }}
+                >
+                  <label
+                    style={{
+                      display: "flex",
+                      alignItems: "flex-start",
+                      gap: "9px",
+                      cursor: eliminandoConversacion ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={eliminarPedidosConChat}
+                      disabled={eliminandoConversacion}
+                      onChange={(e) => setEliminarPedidosConChat(e.target.checked)}
+                      style={{ marginTop: "2px", width: "16px", height: "16px", accentColor: "#8A2E2E" }}
+                    />
+                    <span style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                      <strong style={{ fontSize: "0.84rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
+                        Eliminar también los datos del pedido
+                      </strong>
+                      <span style={{ fontSize: "0.76rem", color: "var(--ct-57524c, #57524C)", lineHeight: 1.4 }}>
+                        Datos del panel (producto, entrega, tarjeta) y enlaces de pago o pedidos{" "}
+                        <strong>sin pagar</strong> de este chat. Los pedidos pagados nunca se eliminan desde el
+                        chat.
+                      </span>
+                    </span>
+                  </label>
+
+                  {pedidosChatAEliminar.cargando ? (
+                    <span style={{ fontSize: "0.76rem", color: "var(--ct-57524c, #57524C)" }}>
+                      Revisando pedidos de este chat…
+                    </span>
+                  ) : pedidosChatAEliminar.error ? (
+                    <span style={{ fontSize: "0.76rem", color: "#B91C1C" }}>
+                      No se pudieron revisar los pedidos: {pedidosChatAEliminar.error}
+                    </span>
+                  ) : lista.length === 0 ? (
+                    <span style={{ fontSize: "0.76rem", color: "var(--ct-57524c, #57524C)" }}>
+                      Este chat no tiene pedidos ni enlaces de pago vinculados.
+                    </span>
+                  ) : (
+                    <>
+                      {eliminables.length > 0 && (
+                        <div style={{ fontSize: "0.76rem", color: eliminarPedidosConChat ? "#8A2E2E" : "var(--ct-57524c, #57524C)" }}>
+                          <div style={{ fontWeight: 700, marginBottom: "3px" }}>
+                            {eliminarPedidosConChat ? "🗑️ Se eliminarán (sin pagar):" : "Sin pagar (se conservarán):"}
+                          </div>
+                          <ul style={{ margin: 0, paddingLeft: "16px", display: "flex", flexDirection: "column", gap: "2px" }}>
+                            {eliminables.map(filaPedido)}
+                          </ul>
+                        </div>
+                      )}
+                      {conservados.length > 0 && (
+                        <div style={{ fontSize: "0.76rem", color: "#2F4737" }}>
+                          <div style={{ fontWeight: 700, marginBottom: "3px" }}>🔒 Se conservan (pagados o en taller):</div>
+                          <ul style={{ margin: 0, paddingLeft: "16px", display: "flex", flexDirection: "column", gap: "2px" }}>
+                            {conservados.map(filaPedido)}
+                          </ul>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              );
+            })()}
 
             <div>
               <label

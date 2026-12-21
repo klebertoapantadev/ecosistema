@@ -2334,12 +2334,63 @@ export async function actualizarConversacionOmnicanalAction(entrada: {
  * Elimina de forma completa una conversación y todos sus mensajes de la Bandeja Omnicanal.
  * Exclusivo para Administradores (`SUPERADMIN` / `ADMINISTRADOR`).
  */
+/**
+ * Pedidos ligados a un chat (para el diálogo de eliminar chat): cuáles se eliminarían con el chat
+ * (no pagados) y cuáles se conservan (pagados, convenio, crédito o ya en taller).
+ */
+export async function obtenerPedidosChatParaEliminarAction(entrada: {
+  negocio: string;
+  conversacionId: string;
+}): Promise<
+  | { ok: true; pedidos: import("./pedidos-conversacion-servidor").PedidoDeChat[] }
+  | { ok: false; error: string }
+> {
+  try {
+    const neg = normalizarNegocioComercio(entrada.negocio);
+    const convId = String(entrada.conversacionId || "").trim();
+    if (!/^[0-9a-f-]{36}$/i.test(convId)) return { ok: true, pedidos: [] };
+    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return { ok: false, error: "Sesión expirada. Vuelve a iniciar sesión." };
+    const db: any = crearClienteAdmin();
+    if (!db) return { ok: true, pedidos: [] };
+    const { data: cnv } = await db
+      .schema("comun_agentes")
+      .from("agc_conversacion")
+      .select("cnv_detalle_conversacion")
+      .eq("cnv_id", convId)
+      .eq("cnv_negocio", neg)
+      .maybeSingle();
+    const { listarPedidosDeConversacion } = await import("./pedidos-conversacion-servidor");
+    const pedidos = await listarPedidosDeConversacion(
+      db,
+      neg,
+      convId,
+      (cnv?.cnv_detalle_conversacion as any)?.datos_venta ?? null
+    );
+    return { ok: true, pedidos };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "No se pudieron consultar los pedidos." };
+  }
+}
+
 export async function eliminarConversacionOmnicanalAction(entrada: {
   negocio: string;
   conversacionId: string;
   claveHilo?: string | null;
+  /** Eliminar también los datos del pedido (panel y pedidos sin pagar). Por defecto sí. */
+  eliminarPedidos?: boolean;
 }): Promise<
-  | { ok: true; conversacionId: string; remitenteNombre?: string }
+  | {
+      ok: true;
+      conversacionId: string;
+      remitenteNombre?: string;
+      pedidosEliminados?: string[];
+      pedidosConservados?: string[];
+    }
   | { ok: false; error: string }
 > {
   try {
@@ -2348,6 +2399,8 @@ export async function eliminarConversacionOmnicanalAction(entrada: {
     if (!convId) {
       return { ok: false, error: "Conversación no especificada." };
     }
+    const eliminarPedidos = entrada.eliminarPedidos !== false;
+    let decisionRespaldo: { eliminados: string[]; conservados: string[] } | null = null;
 
     const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
     const supabase = await crearClienteServidor();
@@ -2419,6 +2472,63 @@ export async function eliminarConversacionOmnicanalAction(entrada: {
       return { permitido: false, actorNombre };
     };
 
+    // Datos del pedido del chat, leídos ANTES de eliminarlo (al eliminar el chat se borra datos_venta).
+    let datosVentaPrevios: Record<string, any> | null = null;
+    let pedidosDelChat: import("./pedidos-conversacion-servidor").PedidoDeChat[] = [];
+    if (/^[0-9a-f-]{36}$/i.test(convId)) {
+      try {
+        const { data: filaPrev } = await adminDb
+          .schema("comun_agentes")
+          .from("agc_conversacion")
+          .select("cnv_detalle_conversacion")
+          .eq("cnv_id", convId)
+          .maybeSingle();
+        const dvPrev = (filaPrev?.cnv_detalle_conversacion as any)?.datos_venta;
+        datosVentaPrevios = dvPrev && typeof dvPrev === "object" ? { ...dvPrev } : null;
+        const { listarPedidosDeConversacion } = await import("./pedidos-conversacion-servidor");
+        pedidosDelChat = await listarPedidosDeConversacion(adminDb, neg, convId, datosVentaPrevios);
+      } catch {
+        pedidosDelChat = [];
+      }
+    }
+
+    /**
+     * Tras eliminar el chat: si se pidió, elimina los pedidos NO pagados del chat (los pagados se
+     * conservan siempre); si no se pidió, devuelve los datos del pedido al chat eliminado.
+     */
+    const aplicarDecisionPedidos = async (): Promise<{ eliminados: string[]; conservados: string[] }> => {
+      if (!/^[0-9a-f-]{36}$/i.test(convId)) return { eliminados: [], conservados: [] };
+      if (!eliminarPedidos) {
+        if (datosVentaPrevios) {
+          try {
+            const { data: filaPost } = await adminDb
+              .schema("comun_agentes")
+              .from("agc_conversacion")
+              .select("cnv_detalle_conversacion")
+              .eq("cnv_id", convId)
+              .maybeSingle();
+            const detPost = { ...((filaPost?.cnv_detalle_conversacion as Record<string, unknown>) ?? {}) };
+            detPost.datos_venta = datosVentaPrevios;
+            await adminDb
+              .schema("comun_agentes")
+              .from("agc_conversacion")
+              .update({ cnv_detalle_conversacion: detPost })
+              .eq("cnv_id", convId);
+          } catch {
+            // No bloquear.
+          }
+        }
+        return { eliminados: [], conservados: pedidosDelChat.map((p) => p.codigo) };
+      }
+      try {
+        const { eliminarPedidosNoPagados } = await import("./pedidos-conversacion-servidor");
+        const r = await eliminarPedidosNoPagados(adminDb, pedidosDelChat);
+        return { eliminados: r.eliminados.map((p) => p.codigo), conservados: r.conservados.map((p) => p.codigo) };
+      } catch {
+        return { eliminados: [], conservados: pedidosDelChat.map((p) => p.codigo) };
+      }
+    };
+
     if (/^[0-9a-f-]{36}$/i.test(convId)) {
       const esquemaComercio = supabase.schema("comun_comercio") as any;
       const { data, error } = await esquemaComercio.rpc("com_fn_omnicanal_eliminar_conversacion", {
@@ -2440,7 +2550,7 @@ export async function eliminarConversacionOmnicanalAction(entrada: {
             typeof filaDel.cnv_detalle_conversacion === "object"
               ? { ...(filaDel.cnv_detalle_conversacion as Record<string, unknown>) }
               : {};
-          if ("datos_venta" in detActual) {
+          if (eliminarPedidos && "datos_venta" in detActual) {
             delete detActual.datos_venta;
             await adminDb
               .schema("comun_agentes")
@@ -2452,6 +2562,7 @@ export async function eliminarConversacionOmnicanalAction(entrada: {
           // Continuar sin bloquear eliminación
         }
 
+        const decision = await aplicarDecisionPedidos();
         await emitirBroadcastServidorOmnicanal(supabase, neg, "intervencion_asesor", {
           eventoId: `del-${Date.now()}`,
           claveHilo: entrada.claveHilo || "",
@@ -2463,6 +2574,8 @@ export async function eliminarConversacionOmnicanalAction(entrada: {
           ok: true,
           conversacionId: convId,
           remitenteNombre: data.remitenteNombre ? String(data.remitenteNombre) : undefined,
+          pedidosEliminados: decision.eliminados,
+          pedidosConservados: decision.conservados,
         };
       }
 
@@ -2521,6 +2634,7 @@ export async function eliminarConversacionOmnicanalAction(entrada: {
       if (errDelConv) {
         return { ok: false, error: errDelConv.message };
       }
+      decisionRespaldo = await aplicarDecisionPedidos();
     } else {
       const checkAdmin = await verificarPermisoAdminServidor();
       if (!checkAdmin.permitido) {
@@ -2548,7 +2662,12 @@ export async function eliminarConversacionOmnicanalAction(entrada: {
       eliminada: true,
     });
 
-    return { ok: true, conversacionId: convId };
+    return {
+      ok: true,
+      conversacionId: convId,
+      pedidosEliminados: decisionRespaldo?.eliminados ?? [],
+      pedidosConservados: decisionRespaldo?.conservados ?? [],
+    };
   } catch (err) {
     return {
       ok: false,
