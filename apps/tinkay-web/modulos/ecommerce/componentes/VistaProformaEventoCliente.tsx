@@ -45,6 +45,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { ModalEditarProformaCliente } from './ModalEditarProformaCliente';
+import { BotonCompartirEnlace } from './BotonCompartirEnlace';
 
 interface PropsVistaProformaEventoCliente {
   proformaInicial: ProformaEventoPublica;
@@ -80,7 +81,6 @@ export function VistaProformaEventoCliente({
     return variaciones.find((v) => v.esOriginal || v.versionNumero === 1) ?? variaciones[0];
   }, [variaciones]);
 
-  const [linkCopiado, setLinkCopiado] = useState(false);
   const [metodoPago, setMetodoPago] = useState<'plux' | 'transferencia'>('transferencia');
   const [modalidadCobro, setModalidadCobro] = useState<ModalidadCobroProforma>(() => {
     if (proformaActiva.estado === 'RESERVADA_70' && proformaActiva.saldoPendienteUsd > 0.01) {
@@ -156,18 +156,6 @@ export function VistaProformaEventoCliente({
     }
     if (typeof window !== 'undefined' && v.tokenAprobacion) {
       window.history.replaceState(null, '', `/proforma/${v.tokenAprobacion}`);
-    }
-  };
-
-  const handleCopiarLink = async () => {
-    if (typeof window === 'undefined') return;
-    const url = `${window.location.origin}/proforma/${proformaActiva.tokenAprobacion}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      setLinkCopiado(true);
-      setTimeout(() => setLinkCopiado(false), 2200);
-    } catch {
-      // Ignorar
     }
   };
 
@@ -522,28 +510,12 @@ export function VistaProformaEventoCliente({
               <span>Imprimir</span>
             </button>
 
-            <button
-              type="button"
-              onClick={handleCopiarLink}
-              title="Copiar link directo de esta proforma"
-              aria-label="Copiar Link"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 14px',
-                borderRadius: '999px',
-                border: '1px solid #D6D3D1',
-                background: '#FFFFFF',
-                color: '#1C1917',
-                fontSize: '0.82rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              {linkCopiado ? <Check size={15} /> : <Copy size={15} />}
-              <span>{linkCopiado ? 'Copiado' : 'Copiar Link'}</span>
-            </button>
+            <BotonCompartirEnlace
+              obtenerUrl={() => `/proforma/${proformaActiva.tokenAprobacion}`}
+              textoCompartir={`Proforma de evento ${proformaActiva.codigoProforma} de Tinkay:`}
+              tituloCompartir={`Proforma ${proformaActiva.codigoProforma}`}
+              tamano="md"
+            />
 
             <a
               href={urlWhatsappAsesor}

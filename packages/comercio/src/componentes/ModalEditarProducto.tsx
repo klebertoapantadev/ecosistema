@@ -607,6 +607,9 @@ export function ModalEditarProducto({
   const [recargoTransporteUsd, setRecargoTransporteUsd] = useState<number>(0);
   const [canalesSeleccionados, setCanalesSeleccionados] = useState<CanalVisibilidad[]>([...CANALES_POR_DEFECTO]);
   const [categoriasExtraVisibles, setCategoriasExtraVisibles] = useState<string[]>([]);
+  // Extras: permitir varias unidades (ej. bombones) y cantidad sugerida al agregarlo.
+  const [extraCantidadMultiple, setExtraCantidadMultiple] = useState<boolean>(false);
+  const [extraCantidadSugerida, setExtraCantidadSugerida] = useState<number>(3);
 
   const categoriaSeleccionadaObj = categorias.find(
     (c) => c.ctg_id === categoriaId || c.ctg_slug === categoriaId
@@ -1165,6 +1168,12 @@ export function ModalEditarProducto({
               .filter((x: unknown): x is string => typeof x === "string" && x.trim().length > 0)
               .map((x: string) => x.trim().toLowerCase())
           : []
+      );
+      setExtraCantidadMultiple(det.extra_cantidad?.multiple === true);
+      setExtraCantidadSugerida(
+        det.extra_cantidad?.multiple === true && Number(det.extra_cantidad?.sugerida) >= 1
+          ? Math.floor(Number(det.extra_cantidad.sugerida))
+          : 3
       );
       setEsCombo(Boolean(det.es_combo));
       setComboComponentes(normalizarComponentesCombo(det.combo_componentes));
@@ -2229,6 +2238,9 @@ export function ModalEditarProducto({
             ? personalizacionFloral
             : null,
         categoriasExtraVisibles: esCategoriaExtraActiva ? categoriasExtraVisibles : undefined,
+        cantidadExtra: esCategoriaExtraActiva
+          ? { multiple: extraCantidadMultiple, sugerida: extraCantidadMultiple ? extraCantidadSugerida : 1 }
+          : undefined,
         variantes: variantesParaGuardar,
         negocio,
       });
@@ -4116,6 +4128,62 @@ export function ModalEditarProducto({
               )}
 
               {/* PASO 2 (EXTRAS): CATEGORÍAS DE PRODUCTOS DONDE SE PRESENTA ESTE EXTRA */}
+              {esCategoriaExtraActiva && (verTodoMaster || pasoMaster === "categorias_extra") && (
+                <div
+                  style={{
+                    background: "var(--cf-fdfbf7, #FDFBF7)",
+                    border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                    borderRadius: "12px",
+                    padding: "16px",
+                    marginBottom: "14px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "10px",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "0.86rem", fontWeight: 800, color: "var(--ct-221e1b, #221E1B)" }}>
+                      Cantidad al agregarlo
+                    </div>
+                    <div style={{ fontSize: "0.76rem", color: "var(--ct-6e6861, #6E6861)", marginTop: "2px", lineHeight: 1.4 }}>
+                      Por defecto el cliente agrega 1 unidad. Actívalo para extras que se piden por varias
+                      unidades (ej. bombones): el cliente elige la cantidad, empezando por la sugerida.
+                    </div>
+                  </div>
+                  <label style={{ display: "flex", alignItems: "center", gap: "9px", cursor: "pointer", fontSize: "0.82rem", fontWeight: 700 }}>
+                    <input
+                      type="checkbox"
+                      checked={extraCantidadMultiple}
+                      onChange={(e) => setExtraCantidadMultiple(e.target.checked)}
+                      style={{ width: "16px", height: "16px", accentColor: "#221E1B", cursor: "pointer" }}
+                    />
+                    Permitir agregar más de una unidad
+                  </label>
+                  {extraCantidadMultiple && (
+                    <label style={{ display: "flex", alignItems: "center", gap: "9px", fontSize: "0.8rem" }}>
+                      <span>Cantidad sugerida al agregarlo</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={50}
+                        value={extraCantidadSugerida}
+                        onChange={(e) => {
+                          const n = Math.floor(Number(e.target.value));
+                          setExtraCantidadSugerida(Number.isFinite(n) ? Math.min(50, Math.max(1, n)) : 3);
+                        }}
+                        style={{
+                          width: "72px",
+                          padding: "6px 8px",
+                          borderRadius: "8px",
+                          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          fontSize: "0.84rem",
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
+
               {esCategoriaExtraActiva && (verTodoMaster || pasoMaster === "categorias_extra") && (() => {
                 const categoriasDestino = categorias
                   .filter((c) => {

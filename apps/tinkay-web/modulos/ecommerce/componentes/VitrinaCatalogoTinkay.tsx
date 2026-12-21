@@ -25,6 +25,7 @@ import {
   productoTieneOferta,
 } from '../filtrado-catalogo';
 import { TarjetaProductoConCarrusel } from './TarjetaProductoConCarrusel';
+import { BotonCompartirEnlace } from './BotonCompartirEnlace';
 import {
   SlidersHorizontal,
   Feather,
@@ -68,18 +69,6 @@ export function VitrinaCatalogoTinkay() {
     obtenerMeGustaProducto,
   } = useCarrito();
 
-  const [linkCatCopiado, setLinkCatCopiado] = useState(false);
-
-  const handleCopiarEnlaceCategoria = async () => {
-    const url = obtenerEnlaceCategoriaActual(categoriaActiva);
-    try {
-      await navigator.clipboard.writeText(url);
-      setLinkCatCopiado(true);
-      setTimeout(() => setLinkCatCopiado(false), 2200);
-    } catch {
-      // Fallback silencioso
-    }
-  };
 
   const catalogoProductos = productos && productos.length > 0 ? productos : PRODUCTOS_TINKAY;
   const catalogoCategorias = categorias && categorias.length > 0 ? categorias : CATEGORIAS_TINKAY;
@@ -423,35 +412,17 @@ export function VitrinaCatalogoTinkay() {
                   <span>{totalMeGustaGlobalCatalogo} Me gusta</span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={handleCopiarEnlaceCategoria}
-                className="btn-responsive-accion"
-                title={
+              <BotonCompartirEnlace
+                obtenerUrl={() => obtenerEnlaceCategoriaActual(categoriaActiva)}
+                textoCompartir={
                   nombreEnlaceActual
-                    ? `Copiar link directo de "${nombreEnlaceActual}"`
-                    : 'Copiar link del catálogo'
+                    ? `Mira ${nombreEnlaceActual} en Tinkay Floristería:`
+                    : 'Mira el catálogo de Tinkay Floristería:'
                 }
-                aria-label="Copiar link"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  padding: '3px 9px',
-                  borderRadius: '999px',
-                  border: linkCatCopiado ? '1px solid var(--verde)' : '1px solid #E5DFD5',
-                  background: linkCatCopiado ? 'rgba(61, 90, 69, 0.1)' : '#FFFFFF',
-                  color: linkCatCopiado ? 'var(--verde)' : '#57524C',
-                  fontSize: '0.72rem',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                {linkCatCopiado ? <Check size={12} /> : <Link2 size={12} />}
-                <span className="btn-texto-responsive">
-                  {linkCatCopiado ? 'Copiado' : 'Link'}
-                </span>
-              </button>
+                tituloCompartir={nombreEnlaceActual || 'Tinkay Floristería'}
+                className="btn-responsive-accion"
+                claseTexto="btn-texto-responsive"
+              />
             </div>
             <h2 className="titulo-seccion-vitrina">{tituloVitrinaActual}</h2>
             <p className="subtitulo-seccion-vitrina">{subtituloVitrinaActual}</p>

@@ -1,5 +1,6 @@
 'use client';
 
+import { BotonCompartirEnlace } from './BotonCompartirEnlace';
 import React, { useRef, useState } from 'react';
 import {
   TarjetaDedicatoriaDigitalInteractiva,
@@ -109,7 +110,6 @@ export function ModalDetalleProducto() {
   const carruselExtrasRef = useRef<HTMLDivElement | null>(null);
 
   const [fotoActivaIndex, setFotoActivaIndex] = useState(0);
-  const [linkModalCopiado, setLinkModalCopiado] = useState(false);
   const [cantidadModal, setCantidadModal] = useState<number>(1);
   const [modoCompraCombo, setModoCompraCombo] = useState<'set_completo' | 'personalizado'>('set_completo');
   const [seleccionCombo, setSeleccionCombo] = useState<
@@ -162,6 +162,7 @@ export function ModalDetalleProducto() {
       }
 
       setComplementosSeleccionados([]);
+      setCantidadesExtras({});
       setRechazoExtras(false);
       setVerEjemploTarjeta(false);
       setIncluirDedicatoria(false);
@@ -309,6 +310,8 @@ export function ModalDetalleProducto() {
 
   // Estado para complementos rápidos seleccionados
   const [complementosSeleccionados, setComplementosSeleccionados] = useState<string[]>([]);
+  // Unidades elegidas de extras que permiten varias (ej. bombones); los demás van de a 1.
+  const [cantidadesExtras, setCantidadesExtras] = useState<Record<string, number>>({});
   const [rechazoExtras, setRechazoExtras] = useState(false);
   const [verEjemploTarjeta, setVerEjemploTarjeta] = useState(false);
   // Estado para variantes específicas elegidas de complementos (ej. color cinta)
@@ -441,6 +444,9 @@ export function ModalDetalleProducto() {
       !esProductoEvento &&
       (permiteTarjetaCondolencias || permiteTarjetaImpresa || permiteTarjetaDigital)
   );
+  // Si el cliente viene desde un chat de WhatsApp, la tarjeta se coordina en el chat (enlace de
+  // edición después del pago): en el detalle no se muestra nada de la tarjeta.
+  const mostrarTarjetaEnDetalle = tieneAlgunaTarjeta && !modoWhatsapp.activo;
 
   // Filtrar productos de sugerencias/complementos según la modalidad (Renta vs Venta floral estándar)
   const productosComplementos = React.useMemo(() => {
@@ -608,6 +614,44 @@ export function ModalDetalleProducto() {
     setComplementosSeleccionados((prev) =>
       prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]
     );
+  };
+
+  /** Unidades de un extra: 1, salvo los configurados con varias unidades (empiezan en la sugerida). */
+  const cantidadDeExtra = (comp: ProductoEcommerce | null | undefined): number => {
+    if (!comp?.extraCantidad?.multiple) return 1;
+    const elegida = cantidadesExtras[comp.id] ?? comp.extraCantidad.sugerida ?? 3;
+    return Math.max(1, Math.min(50, Math.floor(elegida)));
+  };
+  const cambiarCantidadExtra = (comp: ProductoEcommerce, delta: number) => {
+    const nueva = Math.max(1, Math.min(50, cantidadDeExtra(comp) + delta));
+    setCantidadesExtras((prev) => ({ ...prev, [comp.id]: nueva }));
+  };
+  /** Subtotal de un extra con su cantidad (aplica precio por volumen si la variante lo tiene). */
+  const subtotalExtra = (varC: VarianteEcommerce | null | undefined, cantidad: number): number => {
+    if (!varC) return 0;
+    if (cantidad <= 1) return varC.pvp;
+    return calcularPrecioPorVolumen({
+      pvpUnitarioNominal: varC.pvpNominalSinVolumen ?? varC.pvp,
+      tarifaIvaPorcentaje: varC.tarifaIva,
+      cantidad,
+      escalas: varC.escalasVolumen,
+    }).subtotalLineaFinal;
+  };
+  const estiloBotonCantidadExtra: React.CSSProperties = {
+    width: '26px',
+    height: '26px',
+    borderRadius: '999px',
+    border: '1px solid #E4E4E7',
+    background: '#FFFFFF',
+    color: '#27272A',
+    fontSize: '1rem',
+    fontWeight: 700,
+    lineHeight: 1,
+    cursor: 'pointer',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 0,
   };
 
   const obtenerFotosExtraInspeccion = (extra: ProductoEcommerce): string[] => {
@@ -1364,14 +1408,14 @@ export function ModalDetalleProducto() {
             }
           }
           if (esProductoEvento) {
-            agregarItemProforma(prodComp, varComp, 1);
+            agregarItemProforma(prodComp, varComp, cantidadDeExtra(prodComp));
           } else {
             agregarItem(
               prodComp,
               varComp,
               undefined,
               undefined,
-              1,
+              cantidadDeExtra(prodComp),
               abrirDrawerCarrito,
               persExtraCinta
             );
@@ -1451,17 +1495,6 @@ export function ModalDetalleProducto() {
       } catch {
         // Ignorar en entornos sin History API
       }
-    }
-  };
-
-  const handleCopiarEnlaceModal = async () => {
-    const url = obtenerEnlaceProducto(producto, varianteSeleccionada.sku);
-    try {
-      await navigator.clipboard.writeText(url);
-      setLinkModalCopiado(true);
-      setTimeout(() => setLinkModalCopiado(false), 2200);
-    } catch {
-      // Fallback silencioso
     }
   };
 
@@ -1799,31 +1832,13 @@ export function ModalDetalleProducto() {
                     );
                   })()}
 
-                  <button
-                    type="button"
-                    onClick={handleCopiarEnlaceModal}
-                    className="btn-responsive-accion"
-                    title="Copiar enlace directo a este producto para compartir por WhatsApp"
-                    aria-label="Copiar enlace del producto"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      padding: '5px 11px',
-                      borderRadius: '999px',
-                      border: linkModalCopiado ? '1.5px solid #10B981' : '1px solid #E4E4E7',
-                      background: linkModalCopiado ? '#ECFDF5' : '#FFFFFF',
-                      color: linkModalCopiado ? '#047857' : '#3F3F46',
-                      fontSize: '0.75rem',
-                      fontWeight: 700,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {linkModalCopiado ? <Check size={13} /> : <Link2 size={13} />}
-                  <span className="btn-texto-responsive">
-                    {linkModalCopiado ? 'Link copiado' : 'Copiar link'}
-                  </span>
-                </button>
+                  <BotonCompartirEnlace
+                  obtenerUrl={() => obtenerEnlaceProducto(producto, varianteSeleccionada.sku)}
+                  textoCompartir={`Mira este arreglo de Tinkay: ${tituloModal}`}
+                  tituloCompartir={tituloModal}
+                  className="btn-responsive-accion"
+                  claseTexto="btn-texto-responsive"
+                />
                 </div>
               </div>
               <h2 className="titulo-modal-producto">{tituloModal}</h2>
@@ -4675,7 +4690,7 @@ export function ModalDetalleProducto() {
             })()}
 
             {/* Tarjeta de Dedicatoria / Condolencias Opcional (según configuración del producto o variante) */}
-            {tieneAlgunaTarjeta && (
+            {mostrarTarjetaEnDetalle && (
               <div ref={dedicatoriaRef} className="bloque-dedicatoria-modal">
                 <div className="encabezado-dedicatoria-toggle">
                   <div
@@ -4953,7 +4968,7 @@ export function ModalDetalleProducto() {
             {/* Complementos / Artículos Sugeridos de Cross-Selling (Carrusel deslizable + Tarjeta gratis como primer extra + Opción No, sin extras) */}
             {!producto.esComplemento &&
               !producto.esExtra &&
-              (productosComplementos.length > 0 || tieneAlgunaTarjeta) && (
+              (productosComplementos.length > 0 || mostrarTarjetaEnDetalle) && (
                 <div className="bloque-complementos-modal">
                   <div className="encabezado-seccion-complementos">
                     <div className="fila-titulo-extras">
@@ -4962,9 +4977,7 @@ export function ModalDetalleProducto() {
                           ? '¿Deseas agregar otro mobiliario o artículo en renta para tu evento?'
                           : esProductoEvento
                             ? '¿Deseas cotizar otros elementos decorativos para tu evento?'
-                            : personalizacionFloralActiva
-                              ? '3. ¿Deseas acompañar tu arreglo con algún detalle?'
-                              : '2. ¿Deseas acompañar tu arreglo con algún detalle?'}
+                            : `${1 + (personalizacionFloralActiva ? 1 : 0) + (mostrarTarjetaEnDetalle ? 1 : 0)}. ¿Deseas acompañar tu arreglo con algún detalle?`}
                       </label>
                     </div>
 
@@ -5008,7 +5021,7 @@ export function ModalDetalleProducto() {
                         <strong style={{ display: 'block', fontSize: '0.8rem', color: '#2D4734' }}>
                           ✓ Continuar sin extras adicionales
                         </strong>
-                        {tieneAlgunaTarjeta && (
+                        {mostrarTarjetaEnDetalle && (
                           <span style={{ fontSize: '0.73rem', color: '#5E564F', lineHeight: 1.35 }}>
                             Tu{' '}
                             <strong>
@@ -5055,7 +5068,9 @@ export function ModalDetalleProducto() {
                             ? 'Desliza para ver otros artículos en renta temporal (24h).'
                             : esProductoEvento
                               ? 'Desliza para elegir más elementos para tu proforma.'
-                              : 'Desliza horizontalmente para ver los detalles. Tu tarjeta ya va incluida gratis.'}
+                              : mostrarTarjetaEnDetalle
+                                ? 'Desliza horizontalmente para ver los detalles. Tu tarjeta ya va incluida gratis.'
+                                : 'Desliza horizontalmente para ver los detalles.'}
                         </span>
                         <div className="controles-flechas-carrusel-extras">
                           <button
@@ -5091,7 +5106,7 @@ export function ModalDetalleProducto() {
 
                       <div ref={carruselExtrasRef} className="carrusel-extras-pista">
                         {/* PRIMER EXTRA GRATUITO (solo si el producto incluye tarjeta configurada) */}
-                        {tieneAlgunaTarjeta && (
+                        {mostrarTarjetaEnDetalle && (
                           <div
                             className="item-complemento-card item-complemento-card-carrusel tarjeta-gratis-extra-card complemento-elegido"
                             onClick={() => setVerEjemploTarjeta(true)}
@@ -5205,6 +5220,7 @@ export function ModalDetalleProducto() {
                                 <strong>{comp.nombre}</strong>
                                 <span className="precio-comp">
                                   +${varComp.pvp.toFixed(2)}
+                                  {comp.extraCantidad?.multiple ? ' c/u' : ''}
                                   {esCompRenta && (
                                     <small
                                       style={{
@@ -5244,6 +5260,46 @@ export function ModalDetalleProducto() {
                                       🎀 &quot;{mensajesCintaExtras[comp.id]?.mensaje}&quot;
                                     </small>
                                   )}
+                                {seleccionado && comp.extraCantidad?.multiple && (
+                                  <div
+                                    onClick={(e) => e.stopPropagation()}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '6px',
+                                      marginTop: '5px',
+                                    }}
+                                  >
+                                    <button
+                                      type="button"
+                                      aria-label={`Una unidad menos de ${comp.nombre}`}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        cambiarCantidadExtra(comp, -1);
+                                      }}
+                                      style={estiloBotonCantidadExtra}
+                                    >
+                                      −
+                                    </button>
+                                    <strong style={{ fontSize: '0.82rem', minWidth: '18px', textAlign: 'center' }}>
+                                      {cantidadDeExtra(comp)}
+                                    </strong>
+                                    <button
+                                      type="button"
+                                      aria-label={`Una unidad más de ${comp.nombre}`}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        cambiarCantidadExtra(comp, 1);
+                                      }}
+                                      style={estiloBotonCantidadExtra}
+                                    >
+                                      +
+                                    </button>
+                                    <small style={{ fontSize: '0.7rem', color: '#52525B', fontWeight: 700 }}>
+                                      ${subtotalExtra(varComp, cantidadDeExtra(comp)).toFixed(2)}
+                                    </small>
+                                  </div>
+                                )}
                               </div>
 
                               <button
@@ -5297,7 +5353,7 @@ export function ModalDetalleProducto() {
                   const varC = c
                     ? variantesExtrasElegidas[cId] || obtenerVarianteComplemento(c)
                     : null;
-                  return acc + (varC?.pvp ?? 0);
+                  return acc + subtotalExtra(varC, cantidadDeExtra(c));
                 }, 0);
 
                 const usarSetCerradoBtn =
@@ -5421,7 +5477,8 @@ export function ModalDetalleProducto() {
                     const comp = productosComplementos.find((p) => p.id === cId);
                     if (!comp) continue;
                     const varC = variantesExtrasElegidas[cId] || obtenerVarianteComplemento(comp);
-                    const pExtra = varC?.pvp ?? 0;
+                    const cantExtra = cantidadDeExtra(comp);
+                    const pExtra = subtotalExtra(varC, cantExtra);
                     const sufVar =
                       varC?.nombre &&
                       !/^(?:est[aá]ndar|única|unica)$/i.test(varC.nombre) &&
@@ -5429,7 +5486,7 @@ export function ModalDetalleProducto() {
                         ? ` (${varC.nombre})`
                         : '';
                     extrasTxt.push(
-                      `${comp.nombre}${sufVar}${pExtra > 0 ? ` ($${pExtra.toFixed(2)})` : ''}`
+                      `${cantExtra > 1 ? `${cantExtra} × ` : ''}${comp.nombre}${sufVar}${pExtra > 0 ? ` ($${pExtra.toFixed(2)})` : ''}`
                     );
                   }
 
@@ -6110,6 +6167,38 @@ export function ModalDetalleProducto() {
                   </>
                 ) : (
                   <>
+                    {extraParaInspeccionar.extraCantidad?.multiple && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '10px',
+                          marginBottom: '8px',
+                        }}
+                      >
+                        <span style={{ fontSize: '0.86rem', fontWeight: 700, color: '#3F3F46' }}>Cantidad</span>
+                        <button
+                          type="button"
+                          aria-label="Una unidad menos"
+                          onClick={() => cambiarCantidadExtra(extraParaInspeccionar, -1)}
+                          style={{ ...estiloBotonCantidadExtra, width: '32px', height: '32px' }}
+                        >
+                          −
+                        </button>
+                        <strong style={{ fontSize: '1rem', minWidth: '24px', textAlign: 'center' }}>
+                          {cantidadDeExtra(extraParaInspeccionar)}
+                        </strong>
+                        <button
+                          type="button"
+                          aria-label="Una unidad más"
+                          onClick={() => cambiarCantidadExtra(extraParaInspeccionar, 1)}
+                          style={{ ...estiloBotonCantidadExtra, width: '32px', height: '32px' }}
+                        >
+                          +
+                        </button>
+                      </div>
+                    )}
                     {complementosSeleccionados.includes(extraParaInspeccionar.id) ? (
                       <>
                         {esProductoExtraCinta({
@@ -6152,7 +6241,12 @@ export function ModalDetalleProducto() {
                         <span>
                           {extraParaInspeccionar.esRenta
                             ? `Agregar en Renta (+${(varianteExtraInspeccion?.pvp ?? obtenerVarianteComplemento(extraParaInspeccionar)?.pvp ?? 0).toFixed(2)})`
-                            : `Agregar este Detalle (+${(varianteExtraInspeccion?.pvp ?? obtenerVarianteComplemento(extraParaInspeccionar)?.pvp ?? 0).toFixed(2)})`}
+                            : extraParaInspeccionar.extraCantidad?.multiple
+                              ? `Agregar ${cantidadDeExtra(extraParaInspeccionar)} (+${subtotalExtra(
+                                  varianteExtraInspeccion ?? obtenerVarianteComplemento(extraParaInspeccionar),
+                                  cantidadDeExtra(extraParaInspeccionar)
+                                ).toFixed(2)})`
+                              : `Agregar este Detalle (+${(varianteExtraInspeccion?.pvp ?? obtenerVarianteComplemento(extraParaInspeccionar)?.pvp ?? 0).toFixed(2)})`}
                         </span>
                       </button>
                     )}

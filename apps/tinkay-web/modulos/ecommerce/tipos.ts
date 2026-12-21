@@ -78,6 +78,7 @@ export interface ProductoEcommerce {
   esComplemento?: boolean;
   esExtra?: boolean; // Pertenece a categoría "Extras"
   categoriasExtraVisibles?: string[]; // Slugs/IDs de categorías donde se presenta este extra (vacío = todas según ocasión)
+  extraCantidad?: { multiple: boolean; sugerida: number }; // Extras que se agregan por varias unidades (ej. bombones)
   esCombo?: boolean; // Set / Combo compuesto por múltiples productos individuales
   comboComponentes?: ComponenteComboConfig[];
   comboAhorroPorcentaje?: number;

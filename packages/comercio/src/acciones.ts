@@ -3837,6 +3837,20 @@ export async function eliminarImagenGaleriaAction(
 
 
 /**
+ * Cantidad de un extra: `multiple` permite agregar varias unidades (ej. bombones) y `sugerida`
+ * es la cantidad con la que inicia (por defecto 3). Sin `multiple`, se agrega 1.
+ */
+function normalizarCantidadExtra(
+  raw: unknown
+): { multiple: boolean; sugerida: number } | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as { multiple?: unknown; sugerida?: unknown };
+  const multiple = r.multiple === true;
+  const sug = Math.floor(Number(r.sugerida));
+  return { multiple, sugerida: multiple ? Math.min(50, Math.max(1, Number.isFinite(sug) ? sug : 3)) : 1 };
+}
+
+/**
  * Crea un nuevo producto u honorario profesional con su variante de cobro
  */
 export async function crearProductoAction(datos: {
@@ -3886,6 +3900,8 @@ export async function crearProductoAction(datos: {
   escalasVolumen?: EscalaVolumenVariante[];
   personalizacionFloral?: Partial<ConfiguracionPersonalizacionFloral> | null;
   categoriasExtraVisibles?: string[];
+  /** Extras: si el cliente puede agregar varias unidades y cuántas se sugieren al agregarlo. */
+  cantidadExtra?: { multiple: boolean; sugerida: number } | null;
   negocio?: string;
 }): Promise<{ ok: boolean; producto?: ProductoCatalogo; error?: string }> {
   try {
@@ -4042,6 +4058,7 @@ export async function crearProductoAction(datos: {
             })
           : null,
         composicion_receta: datos.personalizacionFloral?.composicionReceta ?? [],
+        extra_cantidad: normalizarCantidadExtra(datos.cantidadExtra),
         categorias_extra_visibles: Array.isArray(datos.categoriasExtraVisibles)
           ? Array.from(
               new Set(
@@ -4254,6 +4271,8 @@ export async function editarProductoAction(datos: {
   comboComponentes?: ComponenteComboConfig[];
   personalizacionFloral?: Partial<ConfiguracionPersonalizacionFloral> | null;
   categoriasExtraVisibles?: string[];
+  /** Extras: si el cliente puede agregar varias unidades y cuántas se sugieren al agregarlo. */
+  cantidadExtra?: { multiple: boolean; sugerida: number } | null;
   varianteId?: string;
   variantes?: Array<{
     var_id?: string;
@@ -4555,6 +4574,10 @@ export async function editarProductoAction(datos: {
             : prodActual.pro_detalle_producto?.composicion_receta ??
               prodActual.pro_detalle_producto?.personalizacion_floral?.composicionReceta ??
               [],
+        extra_cantidad:
+          datos.cantidadExtra !== undefined
+            ? normalizarCantidadExtra(datos.cantidadExtra)
+            : normalizarCantidadExtra(prodActual.pro_detalle_producto?.extra_cantidad),
         categorias_extra_visibles:
           datos.categoriasExtraVisibles !== undefined
             ? Array.from(
