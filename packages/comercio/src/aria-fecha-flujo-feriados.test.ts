@@ -235,7 +235,7 @@ describe("Reproducción chat d9407982 y Cambio 4/5/6", () => {
 
   it("define el mensaje de espera estándar para escalamiento humano", () => {
     expect(MENSAJE_ESPERA_ESCALAMIENTO_HUMANO).toBe(
-      "Gracias por su paciencia. Una de nuestras asesoras revisará su pedido y le escribirá en unos minutos 🌸"
+      "Gracias por su paciencia. Estoy revisando su pedido con mis compañeros del taller y le escribo en cuanto lo tenga confirmado 🌸"
     );
   });
 });
@@ -708,9 +708,11 @@ describe("Enlaces de la web con retorno a WhatsApp (chat 5285b05f)", () => {
 describe("Hora exacta: rango de 1 hora (chat 5285b05f)", () => {
   it("propone un rango de 1 hora alrededor de la hora pedida", () => {
     const r = construirRespuestaHoraExactaCliente({ texto: "Pueden entregar a las 10 am en punto" });
-    expect(r).toContain("No le puedo ofrecer una hora exacta por temas de movilidad y tráfico");
-    expect(r).toContain("al menos un rango de 1 hora, por ejemplo entre las 9:30 y 10:30 am");
-    expect(r).toContain("Permítame validar si podemos coordinar la entrega en ese horario (tendría un costo adicional).");
+    expect(r).toBe(
+      "No manejamos horas exactas; nuestras entregas son por rangos:\nA) 9:00am a 1:00pm\nB) 1:00pm a 5:00pm\nC) 5:00pm a 8:00pm\n\n" +
+        "*Observación:* Para las 10:00 am podemos intentar coordinar la entrega entre las 9:30 y 10:30 am, con un costo adicional. Permítame confirmarlo con el taller y en unos minutos le aviso."
+    );
+    expect(r).not.toMatch(/asesora/i);
   });
 
   it("si el cliente insiste, no repite la explicación", () => {
@@ -720,7 +722,7 @@ describe("Hora exacta: rango de 1 hora (chat 5285b05f)", () => {
       ultimoMensajeBot: primera,
     });
     expect(segunda).toBe(
-      "Entiendo. Ya estoy validando con el equipo si podemos coordinar la entrega entre las 9:30 y 10:30 am; en unos minutos le confirmo."
+      "Entiendo. Ya lo estoy coordinando con el taller para entregarlo entre las 9:30 y 10:30 am; en unos minutos le confirmo."
     );
   });
 
@@ -735,9 +737,11 @@ describe("Hora exacta: rango de 1 hora (chat 5285b05f)", () => {
     expect(extraerHoraSolicitadaCliente("10:15 am")).toBe(10 * 60 + 15);
   });
 
-  it("fuera del horario de entregas o sin hora clara: no responde con rango", () => {
-    expect(construirRespuestaHoraExactaCliente({ texto: "a las 7 am" })).toBeNull();
-    expect(construirRespuestaHoraExactaCliente({ texto: "a las 9 de la noche" })).toBeNull();
+  it("fuera de los rangos se coordina con anticipación; sin hora clara no responde", () => {
+    expect(construirRespuestaHoraExactaCliente({ texto: "a las 7 am" })).toContain(
+      "entre las 6:30 y 7:30 am, con un costo adicional y con anticipación, porque es fuera de nuestros rangos de entrega"
+    );
+    expect(construirRespuestaHoraExactaCliente({ texto: "a las 9 de la noche" })).toContain("con anticipación");
     expect(construirRespuestaHoraExactaCliente({ texto: "lo antes posible" })).toBeNull();
   });
 });
@@ -769,7 +773,8 @@ describe("Chat 1a7d5a71 (condolencias): producto, cobro, hora límite y comproba
     expect(
       construirRespuestaHoraExactaCliente({ texto: "La misa es a las 12  a qué hora se puede entregar" })
     ).toBe(
-      "No manejamos horas exactas, pero permítame revisar si podemos coordinar la entrega antes de las 12:00 pm (tendría un costo adicional). En unos minutos le confirmo."
+      "No manejamos horas exactas; nuestras entregas son por rangos:\nA) 9:00am a 1:00pm\nB) 1:00pm a 5:00pm\nC) 5:00pm a 8:00pm\n\n" +
+        "*Observación:* Para que llegue antes de las 12:00 pm podemos intentar coordinar la entrega entre las 11:00 am y 12:00 pm, con un costo adicional. Permítame confirmarlo con el taller y en unos minutos le aviso."
     );
     expect(construirRespuestaHoraExactaCliente({ texto: "antes de las 3 de la tarde" })).toContain(
       "antes de las 3:00 pm"
@@ -888,7 +893,8 @@ describe("Chat e41a606f: 'hasta las 12' sin pasar a una asesora", () => {
     expect(detectarSolicitudHorarioEspecifico("pueden entregarlo hasta las 12 ??")).toBe(true);
     const r = construirRespuestaHoraExactaCliente({ texto: "pueden entregarlo hasta las 12 ??" });
     expect(r).toBe(
-      "No manejamos horas exactas, pero permítame revisar si podemos coordinar la entrega antes de las 12:00 pm (tendría un costo adicional). En unos minutos le confirmo."
+      "No manejamos horas exactas; nuestras entregas son por rangos:\nA) 9:00am a 1:00pm\nB) 1:00pm a 5:00pm\nC) 5:00pm a 8:00pm\n\n" +
+        "*Observación:* Para que llegue antes de las 12:00 pm podemos intentar coordinar la entrega entre las 11:00 am y 12:00 pm, con un costo adicional. Permítame confirmarlo con el taller y en unos minutos le aviso."
     );
     expect(r).not.toMatch(/asesora/i);
     expect(construirRespuestaHoraExactaCliente({ texto: "a más tardar a las 4" })).toContain("antes de las 4:00 pm");
@@ -899,7 +905,7 @@ describe("Chat e41a606f: 'hasta las 12' sin pasar a una asesora", () => {
     const primera = construirRespuestaHoraExactaCliente({ texto: "hasta las 12" });
     expect(
       construirRespuestaHoraExactaCliente({ texto: "pero hasta las 12 por favor", ultimoMensajeBot: primera })
-    ).toBe("Entiendo. Ya estoy revisando con el equipo si podemos coordinar la entrega antes de las 12:00 pm; en unos minutos le confirmo.");
+    ).toBe("Entiendo. Ya lo estoy coordinando con el taller para entregarlo entre las 11:00 am y 12:00 pm; en unos minutos le confirmo.");
   });
 
   it("el reintento por fotos repetidas pide solo texto y prohíbe derivar a una asesora", () => {

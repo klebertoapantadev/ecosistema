@@ -4562,7 +4562,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           );
 
           if (supera10Km && rec.conversacionId) {
-            const textoAlertaKm = `⚠️ Alerta logística (>10 km): dirección del cliente a ${c.distanciaVialKm.toFixed(1)} km (${dirRef}). Requiere revisión de un asesor humano.`;
+            const textoAlertaKm = `⚠️ Alerta logística (>10 km): dirección del cliente a ${c.distanciaVialKm.toFixed(1)} km (${dirRef}). Revisar la dirección y la ubicación; la venta continúa normalmente.`;
             await ejecutarRpcSeguro(
               esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
                 p_token: entrada.token,
@@ -6352,7 +6352,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           const urgenteSinHoraWa = esPedidoUrgenteSinHora(textoHoraWa);
           if (urgenteSinHoraWa) {
             bloqueHorarioEspecificoWa =
-              "\n[URGENCIA SIN HORA: el cliente quiere la entrega lo antes posible. NO digas que una asesora revisará ni pidas hora exacta. Si el arreglo elegido está listo en el taller (entrega inmediata), di que se entrega en 1 a 2 horas; si es bajo pedido o todavía no eligió, dile que lo priorizamos para el primer rango disponible de hoy. Luego pide solo el siguiente dato que falta.]";
+              "\n[URGENCIA SIN HORA: el cliente quiere la entrega lo antes posible. NO digas que una asesora revisará ni pidas hora exacta. Si el arreglo elegido está listo en el taller (entrega inmediata), di que se entrega en 1 a 2 horas (antes de las 9:00 am: que se entrega desde las 9:00 am, en el primer rango, porque la tienda abre a esa hora); si es bajo pedido o todavía no eligió, dile que lo priorizamos para el primer rango disponible de hoy. Luego pide solo el siguiente dato que falta.]";
           }
           const yaAlertadoHoraWa = Boolean(
             datosVentaActualesWa.alertaAtencionHumana &&
@@ -6754,11 +6754,11 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           }. Si el cliente envía el texto de la tarjeta o datos de entrega, agradécelo en una línea y guárdalos con actualizar_campos_venta_chat. Si pregunta por su pedido, dile que su comprobante está en validación y que en unos minutos le confirmamos.]`
         : "";
     const bloqueRescateTempranoWa = detectarSolicitudEntregaMuyTemprana(textoCliente)
-      ? `\n[ENTREGA MUY TEMPRANO SOLICITADA: no prometas una hora antes de las 9:00 am. Ofrece como alternativa entregar la noche anterior entre 5:00 pm y 8:00 pm${
+      ? `\n[ENTREGA MUY TEMPRANO SOLICITADA: no confirmes una hora antes de las 9:00 am. Dile que fuera de nuestros rangos sí podemos coordinarlo con anticipación y un costo adicional, sujeto a confirmación del taller; como alternativa, ofrece entregar la noche anterior entre 5:00 pm y 8:00 pm${
           tipoVentaActualWa === "CONDOLENCIAS"
             ? "; en condolencias, si todavía es hoy antes de las 8:00 pm y el arreglo está listo en el taller, ofrece llevarlo hoy mismo"
             : ""
-        }. Si el cliente insiste en una hora exacta, indica que una asesora revisará si es posible.]`
+        }. Si el cliente insiste en una hora exacta, di que lo revisas con el taller (rango de 1 hora, costo adicional) y le confirmas.]`
       : "";
     let bloquePedidosClienteWa = "";
     try {
@@ -8034,7 +8034,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
             );
 
             if (supera10Km && conversacionId) {
-              const textoAlertaKm = `⚠️ Alerta logística (>10 km): dirección del cliente a ${c.distanciaVialKm.toFixed(1)} km (${dirRef}). Requiere revisión de un asesor humano.`;
+              const textoAlertaKm = `⚠️ Alerta logística (>10 km): dirección del cliente a ${c.distanciaVialKm.toFixed(1)} km (${dirRef}). Revisar la dirección y la ubicación; la venta continúa normalmente.`;
               try {
                 const { crearClienteAdmin } = await import("@eco/supabase/servidor");
                 const adminKm: any = crearClienteAdmin();

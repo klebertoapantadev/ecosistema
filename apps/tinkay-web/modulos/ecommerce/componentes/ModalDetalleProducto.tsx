@@ -1388,6 +1388,23 @@ export function ModalDetalleProducto() {
     }
   };
 
+  // Esc cierra primero la ventana interna abierta (extra o ejemplo de tarjeta) y luego el detalle.
+  React.useEffect(() => {
+    if (!producto || typeof window === 'undefined') return;
+    const alPresionar = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (extraParaInspeccionar) {
+        cerrarInspeccionExtra();
+      } else if (verEjemploTarjeta) {
+        setVerEjemploTarjeta(false);
+      } else {
+        setProductoSeleccionadoModal(null);
+      }
+    };
+    window.addEventListener('keydown', alPresionar);
+    return () => window.removeEventListener('keydown', alPresionar);
+  });
+
   if (!producto) return null;
 
   const todasLasFotosProducto =

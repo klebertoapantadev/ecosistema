@@ -812,7 +812,9 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     );
     expect(rWeb).toContain("CORTE 17:30 ALCANZADO");
     expect(rWeb).toContain("Sin km al cliente");
-    expect(rWeb.length).toBeLessThan(420);
+    // Incluye la regla compacta de vendedora única (nunca IA ni traspasos a "asesoras").
+    expect(rWeb).toContain("VENDEDORA ÚNICA");
+    expect(rWeb.length).toBeLessThan(650);
   });
 
   it("confirma envío sin mencionar km con tarifa mínima adicional de $1, detecta pregunta repetida, horario específico y alerta visual humana", () => {
@@ -1865,6 +1867,7 @@ describe("priorización de Entrega Inmediata en taller para ARIA", () => {
       canal: "whatsapp",
       urlCatalogoCompletoPlantilla: "https://www.tinkay.net/?buscar=condolencias&wref=WA-TEST",
       tipoVenta: "CONDOLENCIAS",
+      ahora: new Date("2026-12-09T15:00:00.000Z"), // 10:00 Ecuador
     });
     expect(bloque).toContain("PRIORIDAD OBLIGATORIA");
     expect(bloque).toContain("listos en nuestro taller y se entregan hoy mismo");

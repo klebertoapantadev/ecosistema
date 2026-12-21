@@ -142,3 +142,40 @@ describe("Lista de fechas para WhatsApp", () => {
     );
   });
 });
+
+describe("Chat b9d9b8b8: vendedora única y horario de la tienda", () => {
+  it("la frase de coordinar con el equipo depende del horario de la tienda", async () => {
+    const { fraseCoordinarConEquipo } = await import("./omnicanal");
+    // 04:04 Ecuador = 09:04 UTC
+    expect(fraseCoordinarConEquipo(new Date("2026-12-21T09:04:00Z"))).toContain("a partir de las 9:00 am");
+    expect(fraseCoordinarConEquipo(new Date("2026-12-21T15:00:00Z"))).toContain("en unos minutos le confirmo");
+    expect(fraseCoordinarConEquipo(new Date("2026-12-21T23:30:00Z"))).toContain("mañana a primera hora");
+    for (const f of [
+      fraseCoordinarConEquipo(new Date("2026-12-21T09:04:00Z")),
+      fraseCoordinarConEquipo(new Date("2026-12-21T15:00:00Z")),
+    ]) {
+      expect(f).not.toMatch(/asesor|IA|bot/i);
+    }
+  });
+
+  it("las reglas para Carolina prohíben traspasos y antes de las 9:00 no prometen 1 a 2 horas", async () => {
+    const { construirReglasHorariosYBotonesParaAria, construirBloquePrioridadEntregaInmediataParaAria } =
+      await import("./omnicanal");
+    const madrugada = new Date("2026-12-21T09:04:00Z"); // 04:04 Ecuador
+    const reglas = construirReglasHorariosYBotonesParaAria(madrugada, "whatsapp");
+    expect(reglas).toContain("VENDEDORA ÚNICA DEL CHAT");
+    expect(reglas).toContain("[NOTA_INTERNA: ...]");
+    expect(reglas).toContain("ANTES DE ABRIR");
+    expect(reglas).not.toContain("una asesora revisará");
+    const bloque = construirBloquePrioridadEntregaInmediataParaAria({
+      itemsCoincidentes: [{ nombre: "Bouquet Coreano (L)", precio: 38, imagenUrl: "https://x/a.jpg" } as any],
+      canal: "whatsapp",
+      urlCatalogoCompletoPlantilla: "https://www.tinkay.net/?wref=WA-1",
+      ahora: madrugada,
+    });
+    expect(bloque).toContain("hoy desde las 9:00 am");
+    expect(bloque).toContain('PROHIBIDO decir "en 1 a 2 horas"');
+    const reglasDia = construirReglasHorariosYBotonesParaAria(new Date("2026-12-21T15:00:00Z"), "whatsapp");
+    expect(reglasDia).not.toContain("ANTES DE ABRIR");
+  });
+});

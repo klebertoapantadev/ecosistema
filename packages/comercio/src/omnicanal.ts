@@ -1751,11 +1751,57 @@ export function filtrarArreglosEntregaInmediataParaConsulta<
  * Construye el bloque de prioridad obligatoria para ARIA cuando existen productos
  * de "Entrega Inmediata" en el taller que coinciden con la búsqueda del cliente.
  */
+/** Minutos del día en Ecuador (0–1439). */
+export function minutosDelDiaEcuador(ahora: Date = new Date()): number {
+  const partes = new Intl.DateTimeFormat("en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "America/Guayaquil",
+  }).formatToParts(ahora);
+  const h = Number(partes.find((p) => p.type === "hour")?.value ?? "0") % 24;
+  const m = Number(partes.find((p) => p.type === "minute")?.value ?? "0");
+  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+}
+
+/** Horario de atención de la tienda (también lo usa el SQL que reemplaza frases de traspaso). */
+export const HORA_APERTURA_TIENDA_MIN = 9 * 60;
+export const HORA_CIERRE_TIENDA_MIN = 18 * 60;
+
+/**
+ * Frase de un único vendedor cuando algo lo debe revisar el equipo (nunca "le comunico con una
+ * asesora"). Fuera del horario de la tienda se aclara que se coordina más tarde.
+ */
+export function fraseCoordinarConEquipo(ahora: Date = new Date()): string {
+  const min = minutosDelDiaEcuador(ahora);
+  if (min < HORA_APERTURA_TIENDA_MIN) {
+    return "Permítame coordinarlo con mis compañeros del taller; le confirmo más tarde, a partir de las 9:00 am.";
+  }
+  if (min >= HORA_CIERRE_TIENDA_MIN) {
+    return "Permítame coordinarlo con mis compañeros del taller; le confirmo mañana a primera hora.";
+  }
+  return "Permítame revisarlo con mis compañeros del taller y en unos minutos le confirmo.";
+}
+
+/** Regla para ARIA: es el único vendedor del chat, nunca IA ni traspasos, notas solo internas. */
+export function construirReglaVendedorUnicoParaAria(ahora: Date = new Date(), compacta = false): string {
+  if (compacta) {
+    return `[VENDEDORA ÚNICA: nunca digas que eres IA/bot ni que pasarás al cliente con una asesora; si algo lo revisa el equipo: "${fraseCoordinarConEquipo(ahora)}". Notas al equipo solo en [NOTA_INTERNA: ...].]`;
+  }
+  return (
+    `[VENDEDORA ÚNICA DEL CHAT: Tú atiendes este chat de principio a fin. NUNCA digas ni insinúes que eres una IA, asistente virtual, bot o sistema automático. ` +
+    `NUNCA digas que comunicarás, pasarás o transferirás al cliente con una asesora, asesor, encargado u otra persona, ni que "alguien más le escribirá". ` +
+    `Si algo necesita revisión del equipo (taller, delivery, precio especial, horario fuera de rango), responde lo que sí puedas y di: "${fraseCoordinarConEquipo(ahora)}". ` +
+    `Lo que quieras decirle al equipo escríbelo SOLO dentro de [NOTA_INTERNA: ...] junto con [ESCALAR_HUMANO]; PROHIBIDO escribir "Asesora:", "Nota para el equipo" o resúmenes internos en el mensaje al cliente.]`
+  );
+}
+
 export function construirBloquePrioridadEntregaInmediataParaAria(params: {
   itemsCoincidentes: ArregloEntregaInmediataMatchInput[];
   canal: "whatsapp" | "facebook" | "instagram" | "web";
   urlCatalogoCompletoPlantilla: string;
   tipoVenta?: TipoVentaOmnicanal | null;
+  ahora?: Date;
 }): string {
   const lista = (params.itemsCoincidentes ?? []).slice(0, 3);
   if (lista.length === 0) return "";
@@ -1798,7 +1844,9 @@ export function construirBloquePrioridadEntregaInmediataParaAria(params: {
     })]:\n` +
     `Tenemos arreglos que coinciden con lo que busca el cliente DISPONIBLES AHORA MISMO EN NUESTRO TALLER listos para entrega inmediata.\n` +
     `REGLA OBLIGATORIA: DEBES INICIAR presentando PRIMERO estas ${lista.length} opciones de entrega inmediata (NUNCA más de 3 productos en total; NO las reemplaces por catálogo bajo pedido mientras haya stock inmediato aquí).\n` +
-    `Indica UNA SOLA VEZ, en la línea introductoria, que estos arreglos están listos en nuestro taller y se entregan hoy mismo en ${(lista[0]?.tiempoEntregaTexto || "1 a 2 horas").trim()} (ej. "Estos arreglos están listos en nuestro taller y podemos entregarlos hoy mismo, en 1 a 2 horas:"). NO repitas "listo en taller" ni el tiempo de entrega en cada producto.\n` +
+    (minutosDelDiaEcuador(params.ahora ?? new Date()) < HORA_APERTURA_TIENDA_MIN
+      ? `Indica UNA SOLA VEZ, en la línea introductoria, que estos arreglos están listos en nuestro taller y los entregamos hoy desde las 9:00 am, en el primer rango (9:00am a 1:00pm), porque la tienda abre a las 9:00 (ej. "Estos arreglos están listos en nuestro taller y podemos entregarlos hoy desde las 9:00 am:"). PROHIBIDO decir "en 1 a 2 horas" o "ahora mismo" antes de las 9:00. NO repitas "listo en taller" ni el tiempo de entrega en cada producto.\n`
+      : `Indica UNA SOLA VEZ, en la línea introductoria, que estos arreglos están listos en nuestro taller y se entregan hoy mismo en ${(lista[0]?.tiempoEntregaTexto || "1 a 2 horas").trim()} (ej. "Estos arreglos están listos en nuestro taller y podemos entregarlos hoy mismo, en 1 a 2 horas:"). NO repitas "listo en taller" ni el tiempo de entrega en cada producto.\n`) +
     `Usa EXACTAMENTE estas fotos Markdown y precios:\n${detalleItems}\n` +
     `${cierreCanal}`
   );
@@ -2524,6 +2572,11 @@ export function construirReglasHorariosYBotonesParaAria(
 
   let estadoHoy = "";
   let botonesHoy = "[BOTONES: 9:00am a 1:00pm | 1:00pm a 5:00pm | 5:00pm a 8:00pm]";
+  const reglaVendedorUnico = construirReglaVendedorUnicoParaAria(ahora);
+  const avisoAntesDeAbrir =
+    minAhora < 9 * 60
+      ? " ANTES DE ABRIR: la tienda atiende de 09:00 a 18:00. Las entregas de HOY empiezan en el Rango A (9:00am a 1:00pm): PROHIBIDO prometer \"en 1 a 2 horas\", \"ahora mismo\" o \"de inmediato\" antes de las 9:00. Entregas antes de las 9:00 am o después de las 8:00 pm solo se coordinan con anticipación, con costo adicional y confirmación del taller (no las confirmes tú)."
+      : "";
   if (minAhora <= 12 * 60) {
     estadoHoy =
       "Para HOY siguen habilitados: Rango A (9:00am a 1:00pm, corte 12:00), Rango B (1:00pm a 5:00pm, corte 16:00) y Rango C (5:00pm a 8:00pm, corte 17:30).";
@@ -2546,6 +2599,8 @@ export function construirReglasHorariosYBotonesParaAria(
     botonesHoy = "[BOTONES: 9:00am a 1:00pm | 1:00pm a 5:00pm | 5:00pm a 8:00pm]";
   }
 
+  estadoHoy = `${estadoHoy}${avisoAntesDeAbrir}`;
+
   // Cambio 13: con reserva futura, el ejemplo de botones siempre lleva las 3 franjas
   // (los cortes de HOY no aplican a otra fecha).
   const botonesEjemplo = esFechaFutura
@@ -2567,7 +2622,7 @@ export function construirReglasHorariosYBotonesParaAria(
             : minAhora < 20 * 60
               ? "CORTE 17:30 ALCANZADO: NO regulares HOY (agendar mañana). EXCEPCIÓN CONDOLENCIAS: stock listo 1-2h hasta 20:00."
               : "ENTREGAS HOY CERRADAS (20:00). Agendar mañana.";
-    return `[IDENTIDAD: Siempre eres Carolina de Tinkay Floristería (NUNCA uses "Mía").] [HORARIO TINKAY Quito ${horaTexto} | ${estadoCorto} Prep mín 2h (inmediata 1-2h). Sin km al cliente; sin URL por producto; link tienda 1 vez. Para cobrar: producto, fecha, hora y dirección.]`;
+    return `[IDENTIDAD: Siempre eres Carolina de Tinkay Floristería (NUNCA uses "Mía").] ${construirReglaVendedorUnicoParaAria(ahora, true)} [HORARIO TINKAY Quito ${horaTexto} | ${estadoCorto}${minAhora < 9 * 60 ? " Antes de 9:00: entregas de hoy desde las 9:00am (no 1-2h)." : ""} Prep mín 2h (inmediata 1-2h). Sin km al cliente; sin URL por producto; link tienda 1 vez. Para cobrar: producto, fecha, hora y dirección.]`;
   }
 
   const esCond = opciones?.tipoVenta === "CONDOLENCIAS";
@@ -2578,6 +2633,7 @@ export function construirReglasHorariosYBotonesParaAria(
   if (opciones?.yaPagado) {
     return (
       `[IDENTIDAD OBLIGATORIA: Siempre eres Carolina de Tinkay Floristería (NUNCA uses "Mía").]\n` +
+      `${reglaVendedorUnico}\n` +
       `[HORARIO Y CORTES TINKAY (Hora Ecuador ${horaTexto}): ${estadoHoy}]\n` +
       `[PEDIDO YA PAGADO Y CONFIRMADO — PROHIBIDO VOLVER A COBRAR: El cliente YA realizó y confirmó el pago de este pedido. QUEDA ESTRICTAMENTE PROHIBIDO volver a solicitar pago, preguntar cómo desea pagar, mencionar transferencia/tarjeta de crédito o incluir botones [BOTONES: Vía Transferencia | Tarjeta Crédito]. Limítate a confirmar con calidez los detalles de entrega/tarjeta o responder su consulta puntual.]`
     );
@@ -2586,6 +2642,7 @@ export function construirReglasHorariosYBotonesParaAria(
   if (opciones?.esCatalogoInicial) {
     return (
       `[IDENTIDAD OBLIGATORIA: Siempre eres Carolina de Tinkay Floristería (NUNCA uses "Mía").]\n` +
+      `${reglaVendedorUnico}\n` +
       `[HORARIO Y CORTES TINKAY (Hora Ecuador ${horaTexto}): ${estadoHoy}]\n` +
       `[ENVÍO SIN KILÓMETROS: NUNCA menciones kilómetros ni distancias al cliente. Si preguntan por domicilio, indica que contamos con servicio a domicilio con envío gratuito en el Centro-Norte de Quito y solicita la ubicación de entrega (dirección, sector o enlace de Google Maps). NO indiques tarifa de una dirección específica hasta recibir la ubicación real.]\n` +
       `[REGLA DE CATÁLOGO INICIAL: En esta respuesta SOLO muestra las opciones de productos y el enlace de catálogo web. QUEDA ESTRICTAMENTE PROHIBIDO añadir botones [BOTONES: ...], preguntar "¿Para cuándo desea realizar su pedido?" o mencionar "No manejamos horarios fijos" en este mismo mensaje.]`
@@ -2594,10 +2651,11 @@ export function construirReglasHorariosYBotonesParaAria(
 
   return (
     `[IDENTIDAD OBLIGATORIA: Siempre eres Carolina de Tinkay Floristería en Quito (NUNCA uses "Mía" ni otro nombre).]\n` +
+    `${reglaVendedorUnico}\n` +
     (esFechaFutura && textoFechaFutura
       ? `[FECHA DE RESERVA FUTURA CONFIRMADA (${fechaEntregaLimpia} — ${textoFechaFutura}): Los cortes de HOY (12:00 / 16:00 / 17:30) NO aplican a esta reserva. Para el ${textoFechaFutura} están SIEMPRE disponibles los 3 rangos: Rango A (9:00am a 1:00pm), Rango B (1:00pm a 5:00pm) y Rango C (5:00pm a 8:00pm). Si el cliente pide un horario más temprano estando en Rango B, ofrece Rango A (9:00am a 1:00pm) del ${textoFechaFutura}. PROHIBIDO mencionar cortes de hoy.]\n`
       : `[HORARIO Y CORTES TINKAY (Hora Ecuador ${horaTexto}): Tienda 09:00-18:00. Cortes para HOY: Rango A (9:00am a 1:00pm) hasta las 12:00; Rango B (1:00pm a 5:00pm) hasta las 16:00; Rango C (5:00pm a 8:00pm) solo hasta las 17:30. Después de las 17:30 NO recibimos pedidos regulares para HOY (excepción: arreglos de condolencias disponibles para entrega inmediata hasta las 20:00). Requerimos mínimo 2 horas para elaboración y coordinación de entrega (arreglos de entrega inmediata: 1 a 2 horas). ${estadoHoy}${avisoSinFecha}]\n`) +
-    `[MENSAJE SIMPLE DE HORARIOS Y BOTONES: Cuando debas pedir el rango horario, NO des explicaciones largas ni repitas la lista en texto. Responde EXACTAMENTE así de simple:\n${encabezadoHor}\nseguido únicamente de los botones vigentes (ej. ${botonesEjemplo}). Si el cliente pregunta si es posible entregar hoy antes de cierta hora o rango vigente (ej. "hasta el mediodía") y ese rango está abierto para hoy, confirma brevemente con naturalidad que sí llegamos hoy en ese rango (ej. "Sí, podemos entregarle hoy de 9:00am a 1:00pm 😊") sin mezclar una pregunta de Sí/No con los 3 rangos ni repetir después "¿Para cuándo desea su pedido?". Si el cliente insiste en un horario específico/fijo, NO confirmes hora fija; indícale brevemente que una asesora revisará si se puede coordinar. NUNCA repitas una pregunta ni envíes el menú de horarios dos veces en el mismo chat.]\n` +
+    `[MENSAJE SIMPLE DE HORARIOS Y BOTONES: Cuando debas pedir el rango horario, NO des explicaciones largas ni repitas la lista en texto. Responde EXACTAMENTE así de simple:\n${encabezadoHor}\nseguido únicamente de los botones vigentes (ej. ${botonesEjemplo}). Si el cliente pregunta si es posible entregar hoy antes de cierta hora o rango vigente (ej. "hasta el mediodía") y ese rango está abierto para hoy, confirma brevemente con naturalidad que sí llegamos hoy en ese rango (ej. "Sí, podemos entregarle hoy de 9:00am a 1:00pm 😊") sin mezclar una pregunta de Sí/No con los 3 rangos ni repetir después "¿Para cuándo desea su pedido?". Si el cliente insiste en un horario específico/fijo, NO confirmes hora fija; indícale brevemente que necesitamos un rango de 1 hora (por ejemplo 9:30 a 10:30 am), con costo adicional, y que lo revisas con el taller. NUNCA repitas una pregunta ni envíes el menú de horarios dos veces en el mismo chat.]\n` +
     `[ENVÍO SIN KILÓMETROS: NUNCA menciones kilómetros ni distancias al cliente (dato interno). Si el cliente consulta sobre servicio a domicilio, indícale que sí contamos con servicio a domicilio y que el envío es gratuito en el Centro-Norte de Quito, y pídele la ubicación de entrega (dirección, sector o enlace de Google Maps) para confirmar cobertura o tarifa exacta. NO afirmes que su dirección específica es gratuita ni indiques un valor exacto hasta recibir la ubicación real. Solo cuando ya exista ubicación real confirmada responde: 'A la dirección indicada "<Parroquia/calles/sector>", el servicio de entrega es *gratuito*.' o 'A la dirección indicada "<Parroquia/calles/sector>", el costo de envío es de *$<valor>*.' (tarifa mínima adicional $1).]\n` +
     `[FLUJO DE CIERRE Y PAGO: 1) Para concretar la venta y pedir el pago SOLO necesitas 4 datos: producto elegido, fecha (cuándo), hora/rango y dirección de entrega. En cuanto tengas esos 4 datos, SOLICITA EL PAGO DE INMEDIATO (transferencia o tarjeta) sin pedir nada más antes de cobrar. PROHIBIDO pedir nombre de la persona fallecida, número de sala, quién recibe ni texto de tarjeta ANTES de confirmar el pago. 2) HASTA tener seleccionado el producto y coordinado el lugar, fecha y hora de entrega, NO ofrezcas ningún extra (ni cinta membretada, globos ni chocolates). 3) Si el cliente pregunta si puede incluir una tarjeta o un mensaje, responde EXACTAMENTE así: "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo: https://www.tinkay.net/tarjeta-ejemplo/dedicatoria" (o https://www.tinkay.net/tarjeta-ejemplo/condolencias si es condolencias), SIN pedir todavía datos de entrega ni texto de tarjeta. 4) Si el cliente envía espontáneamente datos de entrega o mensaje de tarjeta sin haberlos pedido, agradécelo brevemente (ya quedan guardados) y continúa hacia el pago. 5) Si el cliente pregunta si somos un chatbot, bot o IA, responde EXACTAMENTE: "${RESPUESTA_CONSULTA_BOT_O_IA}"]`
   );
@@ -6065,7 +6123,7 @@ export function evaluarAutoRespuestaComentarioMeta(entrada: {
   const respuestaPublica = interpolar(plantilla);
   const plantillaDmEfectiva =
     motivo === "CONDOLENCIAS"
-      ? "Hola {{nombre}}, con todo respeto te compartimos nuestros arreglos de condolencias y entregas prioritarias en Quito: {{url_tienda}}/categoria/condolencias. Si necesitas ayuda personalizada, escríbenos por aquí y una asesora te atenderá de inmediato."
+      ? "Hola {{nombre}}, con todo respeto te compartimos nuestros arreglos de condolencias y entregas prioritarias en Quito: {{url_tienda}}/categoria/condolencias. Si necesitas ayuda personalizada, escríbenos por aquí y te atendemos de inmediato."
       : r.plantillaDm;
   const respuestaDm = r.enviarDm && plantillaDmEfectiva?.trim() ? interpolar(plantillaDmEfectiva) : null;
 
@@ -6686,7 +6744,7 @@ export function ariaConfirmaFechaSinGuardar(
 }
 
 export const MENSAJE_ESPERA_ESCALAMIENTO_HUMANO =
-  "Gracias por su paciencia. Una de nuestras asesoras revisará su pedido y le escribirá en unos minutos 🌸";
+  "Gracias por su paciencia. Estoy revisando su pedido con mis compañeros del taller y le escribo en cuanto lo tenga confirmado 🌸";
 
 export interface FeriadoAnticipacionRegla {
   mesDia: string; // "12-25" | "01-01"
@@ -7411,11 +7469,16 @@ export function esHoraLimiteCliente(texto: string | null | undefined): boolean {
   );
 }
 
+/** Los tres rangos de entrega, en el formato que se muestra al cliente. */
+export const RANGOS_ENTREGA_TEXTO = "A) 9:00am a 1:00pm\nB) 1:00pm a 5:00pm\nC) 5:00pm a 8:00pm";
+
 /**
- * Respuesta a un pedido de hora exacta. Política: no se ofrecen horas exactas por movilidad
- * y tráfico; se requiere al menos un rango de 1 hora y una asesora valida si se puede coordinar.
- * Devuelve null si no hay una hora clara o si está fuera del horario de entregas (9:00 am a 8:00 pm),
- * para que lo atienda la regla correspondiente (ej. entrega muy temprano).
+ * Respuesta a un pedido de hora exacta o de hora límite. Política (21-dic-2026):
+ *  - NUNCA se confirma una hora exacta: se muestran los rangos A/B/C.
+ *  - Se ofrece intentar una ventana de 1 hora con costo adicional, sujeta a confirmación:
+ *    hora exacta → ±30 min (10:00 → 9:30 a 10:30); hora límite → la hora previa (antes de las 11 → 10:00 a 11:00).
+ *  - Fuera de los rangos (antes de las 9:00 am o después de las 8:00 pm) se coordina con anticipación.
+ * Devuelve null si no hay una hora clara.
  */
 export function construirRespuestaHoraExactaCliente(params: {
   texto: string | null | undefined;
@@ -7427,29 +7490,22 @@ export function construirRespuestaHoraExactaCliente(params: {
   const ultimoBot = String(params.ultimoMensajeBot || "");
   const yaExplicado =
     /rango\s+de\s+1\s+hora|rango\s+de\s+una\s+hora|no\s+manejamos\s+horas?\s+exactas?/i.test(ultimoBot);
-  if (esLimite) {
-    // Hora límite (ej. "hasta las 12", "la misa es a las 12"): no se promete; se valida con costo adicional.
-    if (minutos < 10 * 60 || minutos > 20 * 60) return null;
-    const limite = formatearHoraAmPm(minutos);
-    const limiteTxt = `${limite.hora === "1:00" ? "la" : "las"} ${limite.hora} ${limite.sufijo}`;
-    if (yaExplicado) {
-      return `Entiendo. Ya estoy revisando con el equipo si podemos coordinar la entrega antes de ${limiteTxt}; en unos minutos le confirmo.`;
-    }
-    return (
-      `No manejamos horas exactas, pero permítame revisar si podemos coordinar la entrega antes de ${limiteTxt} (tendría un costo adicional). ` +
-      `En unos minutos le confirmo.`
-    );
-  }
-  const inicio = minutos - 30;
-  const fin = minutos + 30;
-  if (inicio < 9 * 60 || fin > 20 * 60) return null;
+  const inicio = esLimite ? minutos - 60 : minutos - 30;
+  const fin = esLimite ? minutos : minutos + 30;
+  if (inicio < 0 || fin > 24 * 60) return null;
   const rango = construirRangoHorasTexto(inicio, fin);
   if (yaExplicado) {
-    return `Entiendo. Ya estoy validando con el equipo si podemos coordinar la entrega ${rango}; en unos minutos le confirmo.`;
+    return `Entiendo. Ya lo estoy coordinando con el taller para entregarlo ${rango}; en unos minutos le confirmo.`;
   }
+  const pedida = formatearHoraAmPm(minutos);
+  const horaTxt = `${pedida.hora.startsWith("1:") ? "la" : "las"} ${pedida.hora} ${pedida.sufijo}`;
+  const objetivo = esLimite ? `Para que llegue antes de ${horaTxt}` : `Para ${horaTxt}`;
+  const fueraDeRangos = inicio < 9 * 60 || fin > 20 * 60;
   return (
-    `No le puedo ofrecer una hora exacta por temas de movilidad y tráfico en la ciudad; necesitamos al menos un rango de 1 hora, por ejemplo ${rango}.\n\n` +
-    `Permítame validar si podemos coordinar la entrega en ese horario (tendría un costo adicional).`
+    `No manejamos horas exactas; nuestras entregas son por rangos:\n${RANGOS_ENTREGA_TEXTO}\n\n` +
+    `*Observación:* ${objetivo} podemos intentar coordinar la entrega ${rango}, con un costo adicional` +
+    (fueraDeRangos ? " y con anticipación, porque es fuera de nuestros rangos de entrega" : "") +
+    `. Permítame confirmarlo con el taller y en unos minutos le aviso.`
   );
 }
 

@@ -205,6 +205,16 @@ export function TarjetaProductoConCarrusel({ producto, modoSobrio }: Props) {
 
   const handleComprarWhatsapp = (e: React.MouseEvent) => {
     e.stopPropagation();
+    // Viene de WhatsApp: primero el detalle, para elegir colores y opciones; desde ahí vuelve al
+    // chat con su selección. Solo los productos sin nada que elegir regresan directo.
+    if (requierePersonalizacionFloral) {
+      abrirProductoParaPersonalizar(producto, varianteSeleccionada.sku);
+      return;
+    }
+    if (producto.esCombo || (producto.variantes?.length ?? 0) > 1) {
+      setProductoSeleccionadoModal({ ...producto, varianteInicialSku: varianteSeleccionada.sku });
+      return;
+    }
     comprarProductoRegresandoAWhatsapp({
       whatsappTiendaFallback: configTiendaCheckout?.whatsappTienda,
       productoNombre: producto.nombre,
