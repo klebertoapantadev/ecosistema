@@ -6068,13 +6068,15 @@ export async function obtenerTarjetaParaEdicionAction(tokenEdicion: string): Pro
     const ota = tokenVista ? await buscarOrdenPorTokenTarjeta(tokenVista, res.tarjeta.ordenId) : null;
     if (!ota) return res;
     const det = (ota.ota_detalle_orden ?? {}) as Record<string, any>;
+    const { obtenerUbicacionEntregaPedido } = await import("./pedido-chat-servidor");
+    const ubic = await obtenerUbicacionEntregaPedido(ota).catch(() => null);
     return {
       ...res,
       tarjeta: {
         ...res.tarjeta,
         clienteNombre: String(ota.ota_cliente_solicita || "").trim() || null,
-        ubicacionEntrega: String(ota.ota_ubicacion_entrega || "").trim() || null,
-        enlaceMapa: String(ota.ota_enlace_mapa || "").trim() || null,
+        ubicacionEntrega: ubic?.direccion || String(ota.ota_ubicacion_entrega || "").trim() || null,
+        enlaceMapa: ubic?.enlaceMapa || String(ota.ota_enlace_mapa || "").trim() || null,
         retiroEnLocal: res.tarjeta.retiroEnLocal ?? Boolean(ota.ota_retiro_en_local),
         entregaConfirmadaEn:
           typeof det.confirmacion_entrega_cliente?.confirmadoEn === "string"
@@ -9179,12 +9181,34 @@ export async function confirmarDatosEntregaClienteAction(entrada: {
     const det = (ota.ota_detalle_orden ?? {}) as Record<string, any>;
     const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
     const db: any = crearClienteAdmin();
+    // Si la dirección o el mapa estaban solo en el chat o en el enlace de pago, el cliente los
+    // acaba de confirmar: se copian al pedido para que el taller y el repartidor los tengan.
+    const { obtenerUbicacionEntregaPedido } = await import("./pedido-chat-servidor");
+    const ubic = ota.ota_retiro_en_local ? null : await obtenerUbicacionEntregaPedido(ota).catch(() => null);
+    const cambiosUbicacion: Record<string, any> = {};
+    if (ubic?.desdeRespaldo) {
+      if (!String(ota.ota_ubicacion_entrega || "").trim() && ubic.direccion) {
+        cambiosUbicacion.ota_ubicacion_entrega = ubic.direccion;
+        ota.ota_ubicacion_entrega = ubic.direccion;
+      }
+      if (!String(ota.ota_enlace_mapa || "").trim() && ubic.enlaceMapa) {
+        cambiosUbicacion.ota_enlace_mapa = ubic.enlaceMapa;
+        ota.ota_enlace_mapa = ubic.enlaceMapa;
+      }
+    }
     if (db) {
       await db
         .schema("comun_comercio")
         .from("com_orden_taller")
         .update({
-          ota_detalle_orden: { ...det, confirmacion_entrega_cliente: { confirmadoEn: ahora } },
+          ...cambiosUbicacion,
+          ota_detalle_orden: {
+            ...det,
+            confirmacion_entrega_cliente: {
+              confirmadoEn: ahora,
+              ...(Object.keys(cambiosUbicacion).length ? { ubicacionCopiadaDelChat: true } : {}),
+            },
+          },
           ota_actualizado_en: ahora,
         })
         .eq("ota_id", ota.ota_id);
@@ -9195,9 +9219,10 @@ export async function confirmarDatosEntregaClienteAction(entrada: {
     const negocio = String(ota.ota_negocio || "tinkay");
     const fecha = ota.ota_fecha_entrega ? formatearFechaConDiaSemanaEspanol(String(ota.ota_fecha_entrega).slice(0, 10)) : "";
     const franja = franjaHoraEnTextoNatural(ota.ota_franja_horaria || "") || "";
+    const { limpiarDireccionParaCliente } = await import("./pedido-chat-servidor");
     const lugar = ota.ota_retiro_en_local
       ? "Retiro en tienda"
-      : String(ota.ota_ubicacion_entrega || "").split("\n")[0]!.trim();
+      : limpiarDireccionParaCliente(String(ota.ota_ubicacion_entrega || "").split("\n")[0]);
     const resumen = [fecha && `${fecha}${franja ? `, ${franja}` : ""}`, lugar].filter(Boolean).join(" · ");
 
     const { resolverChatWhatsappDePedido } = await import("./pedido-chat-servidor");

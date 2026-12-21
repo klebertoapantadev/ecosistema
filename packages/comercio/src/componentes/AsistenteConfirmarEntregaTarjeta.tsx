@@ -292,7 +292,10 @@ export function AsistenteConfirmarEntregaTarjeta(props: PropsAsistenteConfirmarE
   const fechaTxtCap = fechaTxt ? fechaTxt.charAt(0).toUpperCase() + fechaTxt.slice(1) : "Por confirmar";
   const franjaBase = franjaHoraEnTextoNatural(props.franjaHoraria || "") || props.franjaHoraria || "";
   const franjaTxt = franjaBase ? franjaBase.charAt(0).toUpperCase() + franjaBase.slice(1) : "";
-  const direccion = String(props.ubicacionEntrega || "").trim();
+  const direccion = String(props.ubicacionEntrega || "")
+    .replace(/^\s*entrega\s*\d+(?:[.,]\d+)?\s*km\s*[·,\-–]?\s*/i, "")
+    .trim();
+  const tieneGps = /^https?:\/\//i.test(String(props.enlaceMapa || "").trim());
   const urlMapa =
     String(props.enlaceMapa || "").trim() ||
     (direccion ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${direccion}, Quito`)}` : "");
@@ -719,11 +722,33 @@ export function AsistenteConfirmarEntregaTarjeta(props: PropsAsistenteConfirmarE
           <strong style={{ fontSize: "1rem" }}>Retiro en nuestra tienda</strong>
         ) : (
           <>
-            <strong style={{ fontSize: "0.98rem", lineHeight: 1.4 }}>{direccion || "Por confirmar"}</strong>
+            <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+              <span style={{ fontSize: "0.74rem", fontWeight: 700, color: TEXTO_SUAVE }}>Dirección</span>
+              {direccion ? (
+                <strong style={{ fontSize: "0.98rem", lineHeight: 1.4 }}>{direccion}</strong>
+              ) : (
+                <strong style={{ fontSize: "0.95rem", lineHeight: 1.4, color: "#B45309" }}>
+                  Aún no tenemos la dirección de entrega
+                </strong>
+              )}
+            </div>
             {instrucciones.trim() && (
-              <span style={{ fontSize: "0.88rem", color: TEXTO_SUAVE, lineHeight: 1.4 }}>
-                Indicaciones: {instrucciones.trim()}
-              </span>
+              <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                <span style={{ fontSize: "0.74rem", fontWeight: 700, color: TEXTO_SUAVE }}>
+                  Referencias e indicaciones
+                </span>
+                <span style={{ fontSize: "0.9rem", lineHeight: 1.4 }}>{instrucciones.trim()}</span>
+              </div>
+            )}
+            {!props.esCondolencias && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                <span style={{ fontSize: "0.74rem", fontWeight: 700, color: TEXTO_SUAVE }}>Ubicación en el mapa</span>
+                <span style={{ fontSize: "0.9rem", lineHeight: 1.4, color: tieneGps ? COLOR_PRIMARIO : TEXTO_SUAVE, fontWeight: tieneGps ? 700 : 500 }}>
+                  {tieneGps
+                    ? "✓ Ubicación GPS registrada"
+                    : "Sin ubicación GPS. Si lo desea, envíenos su ubicación por WhatsApp para una entrega más precisa."}
+                </span>
+              </div>
             )}
             {urlMapa && (
               <a
@@ -745,7 +770,7 @@ export function AsistenteConfirmarEntregaTarjeta(props: PropsAsistenteConfirmarE
                   textDecoration: "none",
                 }}
               >
-                <MapPin size={16} /> Abrir en el mapa y verificar
+                <MapPin size={16} /> {tieneGps ? "Abrir en el mapa y verificar" : "Buscar la dirección en el mapa"}
               </a>
             )}
             {cambioAbierto === "DIRECCION" && (

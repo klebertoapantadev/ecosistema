@@ -164,3 +164,98 @@ export async function resolverChatWhatsappDePedido(params: {
   }
   return { conversacionId: String(chat.cnv_id), lineaDigitos, canal: String(chat.cnv_canal || "") || null };
 }
+
+/** Quita la etiqueta de tarifa ("Entrega 9km · ") que el panel antepone a la dirección. */
+export function limpiarDireccionParaCliente(valor: unknown): string {
+  return String(valor ?? "")
+    .replace(/^\s*entrega\s*\d+(?:[.,]\d+)?\s*km\s*[·,\-–]?\s*/i, "")
+    .trim();
+}
+
+function primerTexto(...valores: unknown[]): string {
+  for (const v of valores) {
+    const t = String(v ?? "").trim();
+    if (t) return t;
+  }
+  return "";
+}
+
+/**
+ * Dirección y enlace del mapa de un pedido. Si la orden no los tiene (se agregaron en el chat
+ * después de crear el pedido), los toma del enlace de pago o del chat de ESE pedido
+ * (mismo código, o misma fecha de entrega si el chat aún no guarda el código).
+ */
+export async function obtenerUbicacionEntregaPedido(ota: Record<string, any>): Promise<{
+  direccion: string;
+  enlaceMapa: string;
+  desdeRespaldo: boolean;
+}> {
+  let direccion = limpiarDireccionParaCliente(ota?.ota_ubicacion_entrega);
+  let enlaceMapa = String(ota?.ota_enlace_mapa || "").trim();
+  if (direccion && enlaceMapa) return { direccion, enlaceMapa, desdeRespaldo: false };
+  let desdeRespaldo = false;
+  const db = await clienteAdmin();
+  if (!db) return { direccion, enlaceMapa, desdeRespaldo };
+
+  // 1) Enlace de pago (proforma)
+  try {
+    const prfId = String(ota?.ota_proforma_id || "");
+    if (RE_UUID.test(prfId)) {
+      const { data } = await db
+        .schema("comun_comercio")
+        .from("com_proforma")
+        .select("prf_detalle_proforma")
+        .eq("prf_id", prfId)
+        .maybeSingle();
+      const log = (data?.prf_detalle_proforma?.logistica_entrega ?? {}) as Record<string, any>;
+      const dirPrf = limpiarDireccionParaCliente(primerTexto(log.direccion, log.direccion_referencia, log.referencia));
+      const mapaPrf = primerTexto(log.enlace_mapa, log.ubicacion_url, log.url_mapa, log.mapa_url);
+      if (!direccion && dirPrf && !/^quito\s*-\s*ecuador$/i.test(dirPrf)) {
+        direccion = dirPrf;
+        desdeRespaldo = true;
+      }
+      if (!enlaceMapa && /^https?:\/\//i.test(mapaPrf)) {
+        enlaceMapa = mapaPrf;
+        desdeRespaldo = true;
+      }
+    }
+  } catch {
+    // Seguir con el chat.
+  }
+  if (direccion && enlaceMapa) return { direccion, enlaceMapa, desdeRespaldo };
+
+  // 2) Chat del pedido
+  try {
+    const chat = await resolverChatWhatsappDePedido({ ota, negocio: ota?.ota_negocio });
+    if (chat.conversacionId) {
+      const { data } = await db
+        .schema("comun_agentes")
+        .from("agc_conversacion")
+        .select("cnv_detalle_conversacion")
+        .eq("cnv_id", chat.conversacionId)
+        .maybeSingle();
+      const dv = (data?.cnv_detalle_conversacion?.datos_venta ?? {}) as Record<string, any>;
+      const codigoChat = String(dv.codigoPedido || "").trim();
+      const fechaChat = String(dv.fechaEntrega || "").slice(0, 10);
+      const fechaOta = String(ota?.ota_fecha_entrega || "").slice(0, 10);
+      const mismoPedido =
+        (codigoChat !== "" && codigoChat === String(ota?.ota_codigo || "")) ||
+        (fechaChat !== "" && fechaChat === fechaOta);
+      if (mismoPedido) {
+        const dirChat = limpiarDireccionParaCliente(dv.direccionReferencia);
+        const mapaChat = String(dv.ubicacionUrl || "").trim();
+        if (!direccion && dirChat) {
+          direccion = dirChat;
+          desdeRespaldo = true;
+        }
+        if (!enlaceMapa && /^https?:\/\//i.test(mapaChat)) {
+          enlaceMapa = mapaChat;
+          desdeRespaldo = true;
+        }
+      }
+    }
+  } catch {
+    // Sin respaldo.
+  }
+  return { direccion, enlaceMapa, desdeRespaldo };
+}
