@@ -938,3 +938,92 @@ export async function desactivarCertificadoFirmaSriAction(
 
   return { ok: true };
 }
+
+const ROLES_PERSONAL_FACTURACION = ["OPERADOR", "ADMINISTRADOR", "SUPERADMIN", "AUXILIAR"];
+
+/**
+ * URL firmada (5 min) del XML autorizado o del RIDE PDF que el worker
+ * facturacion-sri guarda en el bucket privado `facturacion`. Es lo que el
+ * cliente carga en su sistema contable; el HTML que genera el navegador no
+ * sirve para eso. Solo para el comprador de la factura o el personal del negocio.
+ */
+export async function obtenerArchivoFacturaAction(
+  comprobanteId: string,
+  formato: "xml" | "pdf",
+  enLinea = false,
+): Promise<{ ok: true; url: string; nombre: string } | { ok: false; error: string }> {
+  if (formato !== "xml" && formato !== "pdf") return { ok: false, error: "Formato no válido." };
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(comprobanteId || "")) {
+    return { ok: false, error: "Esta factura no tiene archivo autorizado por el SRI." };
+  }
+  const supabase: any = await crearClienteServidor();
+  const admin: any = crearClienteAdmin();
+  if (!supabase || !admin) return { ok: false, error: "Servicio de facturas no disponible." };
+
+  const { data: authData } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+  const user = authData?.user;
+  if (!user) return { ok: false, error: "Inicia sesión para descargar tu factura." };
+
+  const { data: cmp, error: errorCmp } = await admin
+    .schema("comun_facturacion")
+    .from("fac_comprobante")
+    .select("cmp_id, cmp_negocio, cmp_estado, cmp_establecimiento, cmp_punto_emision, cmp_numero, cmp_cliente_usuario_id, cmp_comprador, cmp_transaccion_pago_id, cmp_xml_ruta, cmp_ride_ruta")
+    .eq("cmp_id", comprobanteId)
+    .maybeSingle();
+  if (errorCmp) return { ok: false, error: "No se pudo consultar la factura." };
+  if (!cmp) return { ok: false, error: "Factura no encontrada." };
+
+  // El correo solo identifica al comprador si la cuenta lo tiene confirmado.
+  const correoUsuario = user.email_confirmed_at ? String(user.email || "").toLowerCase().trim() : "";
+  let autorizado =
+    cmp.cmp_cliente_usuario_id === user.id ||
+    (!!correoUsuario && String(cmp.cmp_comprador?.correo || "").toLowerCase().trim() === correoUsuario);
+
+  if (!autorizado && cmp.cmp_transaccion_pago_id) {
+    const { data: pago } = await admin
+      .schema("comun_comercio")
+      .from("com_transaccion_pago")
+      .select("pag_cliente_id")
+      .eq("pag_id", cmp.cmp_transaccion_pago_id)
+      .maybeSingle();
+    autorizado = pago?.pag_cliente_id === user.id;
+  }
+  if (!autorizado) {
+    const { data: usu } = await admin
+      .schema("comun_seguridad")
+      .from("seg_usuario")
+      .select("usu_superadmin_plataforma")
+      .eq("usu_id", user.id)
+      .maybeSingle();
+    autorizado = usu?.usu_superadmin_plataforma === true;
+  }
+  if (!autorizado && cmp.cmp_negocio) {
+    const negocioFactura = normalizarIdentificadorNegocio(cmp.cmp_negocio).principal;
+    const { data: mems } = await admin
+      .schema("comun_seguridad")
+      .from("seg_membresia")
+      .select("mem_rol, mem_negocio")
+      .eq("mem_usuario_id", user.id)
+      .eq("mem_estado", "ACTIVO");
+    autorizado = (mems || []).some(
+      (m: any) =>
+        !!m.mem_negocio &&
+        normalizarIdentificadorNegocio(m.mem_negocio).principal === negocioFactura &&
+        ROLES_PERSONAL_FACTURACION.includes(String(m.mem_rol || "").toUpperCase()),
+    );
+  }
+  if (!autorizado) return { ok: false, error: "No tienes acceso a esta factura." };
+
+  const ruta = formato === "xml" ? cmp.cmp_xml_ruta : cmp.cmp_ride_ruta;
+  if (cmp.cmp_estado !== "AUTORIZADO" || !ruta || cmp.cmp_numero == null) {
+    return { ok: false, error: "La factura aún no está autorizada por el SRI. Intenta en unos minutos." };
+  }
+
+  const numero = `${cmp.cmp_establecimiento || "001"}-${cmp.cmp_punto_emision || "001"}-${String(cmp.cmp_numero).padStart(9, "0")}`;
+  const nombre = `Factura_${numero}.${formato}`;
+  const { data: firmada, error } = await admin.storage
+    .from("facturacion")
+    .createSignedUrl(ruta, 300, enLinea ? undefined : { download: nombre });
+  if (error || !firmada?.signedUrl) return { ok: false, error: "No se pudo preparar la descarga." };
+  return { ok: true, url: firmada.signedUrl, nombre };
+}
