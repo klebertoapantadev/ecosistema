@@ -14,6 +14,7 @@ import {
   PlusCircle,
   Printer,
   Download,
+  FileCode,
   X,
   Building2,
   UserCheck,
@@ -46,11 +47,10 @@ import {
   liquidarValorPendienteOperadorAction,
   emitirFacturaDePagoExistenteAction,
 } from "../acciones";
-import { obtenerEmisorRideNegocioAction } from "../acciones-facturacion-sri";
+import { obtenerArchivoFacturaAction, obtenerEmisorRideNegocioAction } from "../acciones-facturacion-sri";
 import {
   calcularDesgloseImpuestosRide,
   etiquetaRegimenSri,
-  generarHtmlFacturaRideSri,
   obtenerEmisorDefectoPorNegocio,
   type ConfiguracionEmisorSri,
 } from "../ride-sri";
@@ -84,6 +84,7 @@ export function WidgetFacturacionElectronica({ negocio = "tranqi", modoVistaForz
   const [errorPagoManual, setErrorPagoManual] = useState<string | null>(null);
   const [exitoFacturaReciente, setExitoFacturaReciente] = useState<string | null>(null);
   const [emitiendoId, setEmitiendoId] = useState<string | null>(null);
+  const [errorDescarga, setErrorDescarga] = useState<string | null>(null);
 
   // Modal para Liquidar un Valor Pendiente existente (PENDIENTE -> APROBADO + Factura SRI)
   const [transaccionPendienteLiquidar, setTransaccionPendienteLiquidar] = useState<TransaccionPagoCRM | null>(null);
@@ -381,6 +382,12 @@ export function WidgetFacturacionElectronica({ negocio = "tranqi", modoVistaForz
     });
   }, [transacciones, busqueda, filtroEstado, filtroMedio]);
 
+  // Solo se anuncia una factura cuando existe en fac_comprobante; si no, queda en cola del SRI.
+  const textoResultadoFactura = (accion: string, numero?: string | null) =>
+    numero
+      ? `${accion}. Factura electrónica ${numero} generada; el SRI la autoriza en un par de minutos.`
+      : `${accion}. La factura electrónica aún no se ha generado: revisa que la emisión automática esté activa.`;
+
   const manejarRegistrarPagoManual = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorPagoManual(null);
@@ -422,9 +429,7 @@ export function WidgetFacturacionElectronica({ negocio = "tranqi", modoVistaForz
           `Valor pendiente de pago por $${totalNum.toFixed(2)} USD generado exitosamente para ${razonSocial || "el cliente"}.`,
         );
       } else {
-        setExitoFacturaReciente(
-          `Pago manual registrado y Factura Electrónica ${res.factura?.numero_comprobante || ""} emitida exitosamente.`,
-        );
+        setExitoFacturaReciente(textoResultadoFactura("Pago manual registrado", res.factura?.numero_comprobante));
       }
       setReferenciaPago("");
       setObservacionesPago("");
@@ -448,15 +453,19 @@ export function WidgetFacturacionElectronica({ negocio = "tranqi", modoVistaForz
         referenciaPago: referenciaLiquidacion,
         observaciones: observacionesLiquidacion,
       });
-      if (res.ok) {
-        setTransaccionPendienteLiquidar(null);
-        setReferenciaLiquidacion("");
-        setObservacionesLiquidacion("");
-        setExitoFacturaReciente(
-          `Valor pendiente liquidado (${medioLiquidacion}) y Factura Electrónica ${res.factura?.numero_comprobante || ""} emitida exitosamente.`,
-        );
-        await cargarDatos();
+      if (!res.ok) {
+        setErrorDescarga(res.error || "No se pudo liquidar el valor pendiente.");
+        return;
       }
+      setTransaccionPendienteLiquidar(null);
+      setReferenciaLiquidacion("");
+      setObservacionesLiquidacion("");
+      setExitoFacturaReciente(
+        textoResultadoFactura(`Valor pendiente liquidado (${medioLiquidacion})`, res.factura?.numero_comprobante),
+      );
+      await cargarDatos();
+    } catch (err: any) {
+      setErrorDescarga(err?.message || "No se pudo liquidar el valor pendiente.");
     } finally {
       setGuardandoLiquidacion(false);
     }
@@ -466,12 +475,14 @@ export function WidgetFacturacionElectronica({ negocio = "tranqi", modoVistaForz
     setEmitiendoId(pagId);
     try {
       const res = await emitirFacturaDePagoExistenteAction({ negocio, pagId });
-      if (res.ok) {
-        setExitoFacturaReciente(
-          `Factura Electrónica ${res.factura?.numero_comprobante || ""} emitida correctamente.`,
-        );
-        await cargarDatos();
+      if (!res.ok) {
+        setErrorDescarga(res.error || "No se pudo emitir la factura.");
+        return;
       }
+      setExitoFacturaReciente(textoResultadoFactura("Pago revisado", res.factura?.numero_comprobante));
+      await cargarDatos();
+    } catch (err: any) {
+      setErrorDescarga(err?.message || "No se pudo emitir la factura.");
     } finally {
       setEmitiendoId(null);
     }
@@ -634,100 +645,96 @@ export function WidgetFacturacionElectronica({ negocio = "tranqi", modoVistaForz
     }
   };
 
-  const construirHtmlFacturaRide = (t: TransaccionPagoCRM): string => {
-    const montoTotal = Number(t.pag_monto_total || 0);
-    const infoMedio = formatearEtiquetaMedio(t);
-    const emisorEfectivo = {
-      ...emisorSri,
-      ...(t.factura_electronica?.emisor || {}),
-    };
-    const desglose = calcularDesgloseImpuestosRide({
-      subtotal15: t.factura_electronica?.subtotal_15 ?? t.pag_monto_con_iva,
-      subtotal0: t.factura_electronica?.subtotal_0 ?? t.pag_monto_sin_iva,
-      subtotalGeneral: t.factura_electronica?.subtotal,
-      iva15: t.factura_electronica?.iva ?? t.pag_monto_iva,
-      total: montoTotal,
-      lineas: t.factura_electronica?.lineas,
-    });
-
-    return generarHtmlFacturaRideSri({
-      negocio,
-      emisor: emisorEfectivo,
-      numeroComprobante:
-        t.numero_comprobante ||
-        `${emisorEfectivo.establecimiento}-${emisorEfectivo.puntoEmision}-000000001`,
-      claveAcceso:
-        t.clave_acceso_sri ||
-        t.factura_electronica?.clave_acceso ||
-        "0000000000000000000000000000000000000000000000000",
-      estadoSri: t.estado_factura || t.factura_electronica?.estado || "AUTORIZADO",
-      ambiente: t.factura_electronica?.ambiente || emisorEfectivo.ambiente || 1,
-      fechaEmision:
-        t.fecha_emision_factura ||
-        t.factura_electronica?.fecha_emision ||
-        t.pag_confirmado_en ||
-        t.pag_creado_en,
-      fechaAutorizacion: t.factura_electronica?.fecha_autorizacion || t.pag_confirmado_en,
-      comprador: {
-        razonSocial:
-          t.factura_electronica?.comprador?.razon_social ||
-          t.cliente_nombre ||
-          t.pag_titular_email ||
-          "CONSUMIDOR FINAL",
-        identificacion:
-          t.factura_electronica?.comprador?.identificacion ||
-          t.pag_titular_identificacion ||
-          "9999999999999",
-        correo: t.factura_electronica?.comprador?.correo || t.pag_titular_email || "",
-        telefono: t.factura_electronica?.comprador?.telefono || t.pag_titular_telefono || "",
-        direccion: t.factura_electronica?.comprador?.direccion || "Quito - Ecuador",
-      },
-      lineas: t.factura_electronica?.lineas,
-      rubroPrincipal:
-        t.rubro_facturado ||
-        (esNegocioFloral ? "Pedido / Arreglo Floral" : "Servicio Profesional Facturado"),
-      codigoRubroPrincipal:
-        t.factura_electronica?.codigo_rubro || (esNegocioFloral ? "TNK-001" : "SERV-001"),
-      subtotal15: desglose.subtotal15,
-      subtotal0: desglose.subtotal0,
-      iva15: desglose.iva15,
-      total: desglose.total,
-      formaPagoTexto: `${infoMedio.esAutomatica ? "19 - Tarjeta de Crédito / Débito" : "20 - Otros con utilización del sistema financiero"} · ${infoMedio.titulo}`,
-      referenciaPago: t.pag_autorizacion_codigo || t.pag_identificador_cliente,
-    });
-  };
-
-  const descargarFacturaRide = (t: TransaccionPagoCRM) => {
+  // XML autorizado y RIDE PDF reales del bucket `facturacion` (los que guarda el
+  // worker tras la autorización del SRI); el HTML del navegador no lo acepta
+  // ningún sistema contable.
+  const abrirArchivoFactura = async (t: TransaccionPagoCRM, formato: "xml" | "pdf", enPestana = false) => {
     if (typeof window === "undefined") return;
-    const html = construirHtmlFacturaRide(t);
-    const numLimpio = (t.numero_comprobante || t.pag_identificador_cliente || "comprobante").replace(/[^a-zA-Z0-9_-]/g, "_");
-    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
+    setErrorDescarga(null);
+    const comprobanteId = t.factura_electronica?.comprobante_id;
+    if (!comprobanteId) {
+      setErrorDescarga("Esta factura aún no tiene archivo autorizado por el SRI.");
+      return;
+    }
+    // La pestaña se abre antes del await para que el navegador no la bloquee;
+    // si aun así la bloquea, se descarga como adjunto en vez de abrirse.
+    const pestana = enPestana ? window.open("", "_blank") : null;
+    if (pestana) pestana.opener = null;
+    let r: Awaited<ReturnType<typeof obtenerArchivoFacturaAction>>;
+    try {
+      r = await obtenerArchivoFacturaAction(comprobanteId, formato, Boolean(pestana));
+    } catch {
+      r = { ok: false, error: "No se pudo preparar la descarga. Intenta de nuevo." };
+    }
+    if (!r.ok) {
+      pestana?.close();
+      setErrorDescarga(r.error);
+      return;
+    }
+    if (pestana) {
+      pestana.location.href = r.url;
+      return;
+    }
     const a = document.createElement("a");
-    a.href = url;
-    a.download = `Factura_Electronica_${numLimpio}.html`;
+    a.href = r.url;
+    a.download = r.nombre;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
   };
 
-  const imprimirFacturaRide = (t: TransaccionPagoCRM) => {
-    if (typeof window === "undefined") return;
-    const html = construirHtmlFacturaRide(t);
-    const win = window.open("", "_blank", "width=860,height=780");
-    if (win) {
-      win.document.open();
-      win.document.write(html);
-      win.document.close();
-      setTimeout(() => {
-        win.focus();
-        win.print();
-      }, 250);
-    } else {
-      descargarFacturaRide(t);
-    }
-  };
+  const descargarFacturaRide = (t: TransaccionPagoCRM) => abrirArchivoFactura(t, "pdf");
+  const descargarFacturaXml = (t: TransaccionPagoCRM) => abrirArchivoFactura(t, "xml");
+  const imprimirFacturaRide = (t: TransaccionPagoCRM) => abrirArchivoFactura(t, "pdf", true);
+
+  const avisoErrorDescarga = errorDescarga ? (
+    <div
+      role="alert"
+      style={{
+        background: "#FDF2F2",
+        border: "1px solid #F3C9C9",
+        borderRadius: "10px",
+        padding: "10px 14px",
+        margin: "0 0 14px",
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        gap: "12px",
+        color: "#8A1F1F",
+        fontSize: "0.84rem",
+        fontWeight: 600,
+      }}
+    >
+      <span>{errorDescarga}</span>
+      <button
+        type="button"
+        onClick={() => setErrorDescarga(null)}
+        aria-label="Cerrar aviso"
+        style={{ background: "transparent", border: "none", color: "#8A1F1F", cursor: "pointer" }}
+      >
+        <X size={16} />
+      </button>
+    </div>
+  ) : null;
+
+  const etiquetaAmbientePruebas = (t: TransaccionPagoCRM) =>
+    t.factura_electronica && t.factura_electronica.ambiente !== 2 ? (
+      <span
+        title="Autorizada en el ambiente de pruebas del SRI: no tiene validez tributaria ni se puede cargar en un sistema contable."
+        style={{
+          marginLeft: "6px",
+          background: "#FFF4E0",
+          color: "#8A5A00",
+          border: "1px solid #F2D49B",
+          borderRadius: "5px",
+          padding: "0 5px",
+          fontSize: "0.66rem",
+          fontWeight: 800,
+        }}
+      >
+        PRUEBAS · sin validez tributaria
+      </span>
+    ) : null;
 
   return (
     <div style={{ padding: "8px 0" }}>
@@ -905,6 +912,7 @@ export function WidgetFacturacionElectronica({ negocio = "tranqi", modoVistaForz
       </div>
 
       {/* Banner de confirmación reciente */}
+      {avisoErrorDescarga}
       {exitoFacturaReciente && (
         <div
           style={{
@@ -1307,7 +1315,8 @@ export function WidgetFacturacionElectronica({ negocio = "tranqi", modoVistaForz
                               {t.numero_comprobante}
                             </div>
                             <div style={{ fontSize: "0.7rem", color: "var(--ct-847d74, #847D74)", marginTop: "3px" }}>
-                              SRI: {t.estado_factura || "AUTORIZADO"}
+                              SRI: {t.estado_factura || "SIN EMITIR"}
+                              {etiquetaAmbientePruebas(t)}
                             </div>
                           </div>
                         ) : (
@@ -1497,6 +1506,29 @@ export function WidgetFacturacionElectronica({ negocio = "tranqi", modoVistaForz
                             >
                               <Download size={14} />
                               <span className="btn-texto-responsive">Descargar Factura</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => descargarFacturaXml(t)}
+                              className="btn-responsive-accion"
+                              title="Descargar el XML autorizado para cargarlo en tu sistema contable"
+                              aria-label="Descargar XML de la factura"
+                              style={{
+                                background: "#FFFFFF",
+                                color: "#2F4737",
+                                border: "1px solid #2F4737",
+                                padding: "6px 11px",
+                                borderRadius: "8px",
+                                fontSize: "0.76rem",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "5px",
+                              }}
+                            >
+                              <FileCode size={14} />
+                              <span className="btn-texto-responsive">XML</span>
                             </button>
                             <button
                               type="button"
@@ -2335,6 +2367,29 @@ export function WidgetFacturacionElectronica({ negocio = "tranqi", modoVistaForz
                 </button>
                 <button
                   type="button"
+                  onClick={() => descargarFacturaXml(transaccionSeleccionada)}
+                  className="btn-responsive-accion"
+                  title="Descargar el XML autorizado para cargarlo en tu sistema contable"
+                  aria-label="Descargar XML de la factura"
+                  style={{
+                    background: "#FFFFFF",
+                    color: "#2F4737",
+                    border: "1px solid #2F4737",
+                    padding: "7px 12px",
+                    borderRadius: "8px",
+                    fontSize: "0.78rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                  }}
+                >
+                  <FileCode size={14} />
+                  <span className="btn-texto-responsive">XML</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => imprimirFacturaRide(transaccionSeleccionada)}
                   className="btn-responsive-accion"
                   title="Imprimir o guardar en PDF esta Factura Electrónica"
@@ -2354,7 +2409,7 @@ export function WidgetFacturacionElectronica({ negocio = "tranqi", modoVistaForz
                   }}
                 >
                   <Printer size={14} />
-                  <span className="btn-texto-responsive">Imprimir PDF</span>
+                  <span className="btn-texto-responsive">Ver PDF</span>
                 </button>
                 <button
                   type="button"
@@ -2374,6 +2429,7 @@ export function WidgetFacturacionElectronica({ negocio = "tranqi", modoVistaForz
                 </button>
               </div>
             </div>
+            {avisoErrorDescarga && <div style={{ padding: "12px 20px 0" }}>{avisoErrorDescarga}</div>}
 
             {/* Cuerpo del Comprobante Electrónico */}
             <div style={{ padding: "22px" }}>
@@ -2432,7 +2488,8 @@ export function WidgetFacturacionElectronica({ negocio = "tranqi", modoVistaForz
                   }}
                 >
                   <div style={{ fontSize: "0.75rem", fontWeight: 800, color: "var(--ct-3a3530, #3A3530)" }}>
-                    ESTADO SRI: {transaccionSeleccionada.estado_factura || "AUTORIZADO"}
+                    ESTADO SRI: {transaccionSeleccionada.estado_factura || "SIN EMITIR"}
+                    {etiquetaAmbientePruebas(transaccionSeleccionada)}
                   </div>
                   <div style={{ fontSize: "0.75rem", color: "var(--ct-221e1b, #221E1B)", marginTop: "6px", lineHeight: 1.45 }}>
                     <div>
@@ -3666,6 +3723,7 @@ export function WidgetFacturacionElectronica({ negocio = "tranqi", modoVistaForz
             </div>
 
             <form onSubmit={manejarLiquidarPendiente} style={{ padding: "20px 22px", display: "grid", gap: "16px" }}>
+              {avisoErrorDescarga}
               {/* Resumen del cargo pendiente */}
               <div
                 style={{

@@ -32,7 +32,6 @@ import {
   generarSkuCopiaUnico,
 } from "./utils/duplicarProducto";
 import type { PatchProductoMasivo } from "./utils/catalogoMasivo";
-import { obtenerEmisorRideNegocioAction } from "./acciones-facturacion-sri";
 import type { ConfiguracionEmisorSri, LineaFacturaSriResumen } from "./ride-sri";
 
 export interface CategoriaCatalogo {
@@ -6866,70 +6865,6 @@ export async function confirmarPagoPayphoneAction(datos: {
 // 6.5 EMISIÓN AUTOMÁTICA Y MANUAL DE FACTURA ELECTRÓNICA SRI Y PAGOS MANUALES
 // ==============================================================================
 
-const RUC_EMISOR_DEFECTO: Record<string, { ruc: string; razonSocial: string; direccion: string }> = {
-  tranqi: {
-    ruc: "1790016919001",
-    razonSocial: "TRANQI LEGAL S.A.S.",
-    direccion: "Av. República del Salvador y Moscú, Quito - Ecuador",
-  },
-  fastfix: {
-    ruc: "1790016927001",
-    razonSocial: "FASTFIX HOME SERVICIOS S.A.S.",
-    direccion: "Av. Amazonas y Naciones Unidas, Quito - Ecuador",
-  },
-  tinkay: {
-    ruc: "1792837465001",
-    razonSocial: "TINKAY FLORISTERÍA CÍA. LTDA.",
-    direccion: "El Batán Alto / Monteserrín, Quito - Ecuador",
-  },
-  margaritas: {
-    ruc: "1790016943001",
-    razonSocial: "MARGARITAS FLORISTERIA S.A.S.",
-    direccion: "Av. De los Shyris y Portugal, Quito - Ecuador",
-  },
-};
-
-function calcularDigitoVerificadorModulo11(base48: string): number {
-  let suma = 0;
-  let peso = 2;
-  for (let i = base48.length - 1; i >= 0; i--) {
-    const digito = parseInt(base48[i] || "0", 10);
-    suma += digito * peso;
-    peso = peso === 7 ? 2 : peso + 1;
-  }
-  const dv = 11 - (suma % 11);
-  if (dv === 11) return 0;
-  if (dv === 10) return 1;
-  return dv;
-}
-
-function generarClaveAccesoSri49(params: {
-  fechaIso: string;
-  ruc: string;
-  ambiente: 1 | 2;
-  establecimiento: string;
-  puntoEmision: string;
-  secuencialNumero: number;
-}): string {
-  const f = new Date(params.fechaIso || new Date().toISOString());
-  const dd = String(f.getDate()).padStart(2, "0");
-  const mm = String(f.getMonth() + 1).padStart(2, "0");
-  const yyyy = String(f.getFullYear());
-  const tipoComprobante = "01"; // Factura
-  const ruc13 = (params.ruc || "1790016919001").replace(/\D/g, "").padEnd(13, "0").slice(0, 13);
-  const amb = String(params.ambiente || 1);
-  const estab = (params.establecimiento || "001").padStart(3, "0").slice(-3);
-  const pto = (params.puntoEmision || "001").padStart(3, "0").slice(-3);
-  const sec9 = String(Math.max(1, params.secuencialNumero || 1)).padStart(9, "0").slice(-9);
-  const codigoNumerico8 = String(10000000 + ((params.secuencialNumero * 7919) % 89999999))
-    .padStart(8, "0")
-    .slice(0, 8);
-  const tipoEmision = "1";
-  const base48 = `${dd}${mm}${yyyy}${tipoComprobante}${ruc13}${amb}${estab}${pto}${sec9}${codigoNumerico8}${tipoEmision}`;
-  const dv = calcularDigitoVerificadorModulo11(base48);
-  return `${base48}${dv}`;
-}
-
 function extraerRubroFacturadoDeTransaccion(t: any): string {
   const det = t?.pag_detalle_transaccion || {};
   if (det?.factura_electronica?.rubro_facturado) return String(det.factura_electronica.rubro_facturado);
@@ -6981,7 +6916,6 @@ export async function asegurarFacturaElectronicaParaPago(
     const { data: pago } = await query.maybeSingle();
     if (!pago || pago.pag_estado !== "APROBADO") return null;
 
-    const negCanonico = normalizarIdentificadorNegocio(pago.pag_negocio || filtro.negocio || "tranqi").principal;
     const det = (pago.pag_detalle_transaccion as Record<string, any>) || {};
 
     // 1. Verificar si ya tiene comprobante en comun_facturacion.fac_comprobante
@@ -7014,7 +6948,7 @@ export async function asegurarFacturaElectronicaParaPago(
         comprobante_id: cmpExistente.cmp_id,
         numero_comprobante: numFmt,
         clave_acceso: cmpExistente.cmp_clave_acceso,
-        estado: (cmpExistente.cmp_estado as any) || "AUTORIZADO",
+        estado: (cmpExistente.cmp_estado as any) || "PENDIENTE",
         ambiente: (cmpExistente.cmp_ambiente as 1 | 2) || 1,
         fecha_emision: cmpExistente.cmp_fecha_emision || (pago.pag_confirmado_en || pago.pag_creado_en).slice(0, 10),
         fecha_autorizacion: cmpExistente.cmp_fecha_autorizacion || pago.pag_confirmado_en || pago.pag_creado_en,
@@ -7044,153 +6978,10 @@ export async function asegurarFacturaElectronicaParaPago(
       return resumen;
     }
 
-    // 2. Si ya tenía snapshot factura_electronica en pag_detalle_transaccion, retornarlo
-    if (det.factura_electronica?.numero_comprobante && det.factura_electronica?.clave_acceso) {
-      return det.factura_electronica as FacturaElectronicaResumen;
-    }
-
-    // 3. Generar comprobante electrónico determinístico basado en pag_secuencial y emisor configurado del negocio
-    const secNum = Number(pago.pag_secuencial || Math.floor(1 + Math.random() * 999));
-    const emisorReal = await obtenerEmisorRideNegocioAction(negCanonico).catch(
-      () => null,
-    );
-    const emisorCfg = RUC_EMISOR_DEFECTO[negCanonico] || RUC_EMISOR_DEFECTO.tranqi!;
-    const rucEfectivo = emisorReal?.ruc || emisorCfg.ruc;
-    const estabEfectivo = emisorReal?.establecimiento || "001";
-    const ptoEfectivo = emisorReal?.puntoEmision || "001";
-    const ambEfectivo: 1 | 2 = emisorReal?.ambiente === 2 ? 2 : 1;
-    const fechaRef = pago.pag_confirmado_en || pago.pag_creado_en || new Date().toISOString();
-    const numeroComprobante = `${estabEfectivo}-${ptoEfectivo}-${String(secNum).padStart(9, "0")}`;
-    const claveAcceso = generarClaveAccesoSri49({
-      fechaIso: fechaRef,
-      ruc: rucEfectivo,
-      ambiente: ambEfectivo,
-      establecimiento: estabEfectivo,
-      puntoEmision: ptoEfectivo,
-      secuencialNumero: secNum,
-    });
-
-    const total = Number(pago.pag_monto_total || 0);
-    const subtotalGrabado = Number(pago.pag_monto_con_iva || 0);
-    const subtotalCero = Number(pago.pag_monto_sin_iva || 0);
-    const ivaExplicito = pago.pag_monto_iva !== undefined && pago.pag_monto_iva !== null ? Number(pago.pag_monto_iva) : null;
-    const subtotalCalc =
-      subtotalGrabado + subtotalCero > 0
-        ? Math.round((subtotalGrabado + subtotalCero) * 100) / 100
-        : ivaExplicito === 0
-          ? total
-          : Math.round((total / 1.15) * 100) / 100;
-    const ivaCalc =
-      ivaExplicito !== null
-        ? Math.round(ivaExplicito * 100) / 100
-        : Math.round((total - subtotalCalc) * 100) / 100;
-
-    // Extraer líneas detalladas si proviene de orden o proforma de tienda (Tinkay / Margaritas / etc.)
-    let lineasOrden: LineaFacturaSriResumen[] | undefined;
-    const proformaRefId = pago.pag_referencia_id || det.proforma_id;
-    if (Array.isArray(det.lineas_factura) && det.lineas_factura.length > 0) {
-      lineasOrden = det.lineas_factura;
-    } else if (proformaRefId && (!det.modalidad_cobro || det.modalidad_cobro === "TOTAL_100")) {
-      try {
-        const { data: prfRow } = await db
-          .schema("comun_comercio")
-          .from("com_proforma")
-          .select("prf_detalle_proforma")
-          .eq("prf_id", proformaRefId)
-          .maybeSingle();
-        const detPrf = (prfRow?.prf_detalle_proforma as Record<string, any>) || {};
-        const itemsPrf: any[] = Array.isArray(detPrf.items) ? detPrf.items : [];
-        if (itemsPrf.length > 0) {
-          lineasOrden = itemsPrf.map((it: any, idx: number) => {
-            const cant = Number(it.cantidad || 1);
-            const pUnit = Number(it.precio_unitario || 0);
-            const sub = Math.round(cant * pUnit * 100) / 100;
-            const grabaIva = String(it.impuesto || "").includes("15");
-            return {
-              codigo: String(it.variante_sku || `ITEM-${idx + 1}`).slice(0, 25),
-              descripcion: String(it.descripcion || it.producto_nombre || "Producto"),
-              cantidad: cant,
-              precio_unitario: pUnit,
-              tarifa_iva: grabaIva ? 15 : 0,
-              subtotal: sub,
-              valor_iva: grabaIva ? Math.round(sub * 0.15 * 100) / 100 : 0,
-            };
-          });
-          const fleteOrden = Number(detPrf.total_flete || 0) + Number(detPrf.total_recargo_horario_exacto || 0);
-          if (fleteOrden > 0) {
-            lineasOrden.push({
-              codigo: "ENV-001",
-              descripcion: "Servicio de entrega a domicilio",
-              cantidad: 1,
-              precio_unitario: Math.round(fleteOrden * 100) / 100,
-              tarifa_iva: 0,
-              subtotal: Math.round(fleteOrden * 100) / 100,
-              valor_iva: 0,
-            });
-          }
-        }
-      } catch {
-        // Mantener resumen global si no se puede leer com_proforma
-      }
-    }
-
-    const datosFact = det.datos_facturacion || det.pagador || {};
-    const idComprador = String(
-      datosFact.identificacion || pago.pag_titular_identificacion || "9999999999999",
-    ).trim();
-    const tipoId =
-      idComprador === "9999999999999"
-        ? "07"
-        : idComprador.length === 13 && idComprador.endsWith("001")
-          ? "04"
-          : idComprador.length === 10
-            ? "05"
-            : "06";
-
-    const compradorObj = {
-      tipo_identificacion: tipoId,
-      identificacion: idComprador,
-      razon_social: extraerNombreClienteDeTransaccion(pago),
-      direccion: datosFact.direccion || "Quito - Ecuador",
-      correo: datosFact.correo_facturacion || datosFact.email || pago.pag_titular_email || "",
-      telefono: datosFact.telefono || pago.pag_titular_telefono || "",
-    };
-
-    const rubro = extraerRubroFacturadoDeTransaccion(pago);
-    const resumenGenerado: FacturaElectronicaResumen = {
-      numero_comprobante: numeroComprobante,
-      clave_acceso: claveAcceso,
-      estado: "AUTORIZADO",
-      ambiente: ambEfectivo,
-      fecha_emision: fechaRef.slice(0, 10),
-      fecha_autorizacion: fechaRef,
-      rubro_facturado: rubro,
-      codigo_rubro:
-        det.codigo_rubro ||
-        (negCanonico === "tinkay" || negCanonico === "margaritas" ? "FLR-001" : "SERV-001"),
-      subtotal: subtotalCalc,
-      subtotal_15: subtotalGrabado,
-      subtotal_0: subtotalCero > 0 ? subtotalCero : ivaCalc === 0 ? subtotalCalc : 0,
-      iva: ivaCalc,
-      total,
-      lineas: lineasOrden,
-      emisor: emisorReal || undefined,
-      comprador: compradorObj,
-    };
-
-    await db
-      .schema("comun_comercio")
-      .from("com_transaccion_pago")
-      .update({
-        pag_detalle_transaccion: {
-          ...det,
-          rubro_facturado: rubro,
-          factura_electronica: resumenGenerado,
-        },
-      })
-      .eq("pag_id", pago.pag_id);
-
-    return resumenGenerado;
+    // Sin fila en fac_comprobante no hay factura todavía: la crea el disparador
+    // trg_fac_facturar_pago y el worker facturacion-sri la lleva al SRI. Antes aquí
+    // se inventaban número y clave de acceso «AUTORIZADO» que el SRI no conocía.
+    return null;
   } catch {
     return null;
   }
@@ -7322,187 +7113,6 @@ export async function obtenerHistorialTransaccionesAction(
               .toLowerCase()
               .trim() === emailUser),
       );
-    }
-
-    // Consultar citas agendadas en tranqui_legal.trq_cita para asegurar que toda cita confirmada/pagada del cliente
-    // aparezca en su historial de pagos con su respectiva factura electrónica descargable
-    if (db && negPrincipal === "tranqi") {
-      try {
-        let queryCitas = db
-          .schema("tranqui_legal")
-          .from("trq_cita")
-          .select("cit_id, cit_cliente_id, cit_modalidad, cit_motivo, cit_inicio_en, cit_estado, cit_pago_id, cit_creado_en")
-          .is("cit_eliminado_en", null)
-          .neq("cit_estado", "cancelada")
-          .order("cit_creado_en", { ascending: false })
-          .limit(30);
-
-        if (user && (!esStaff || forzarVistaCliente)) {
-          queryCitas = queryCitas.eq("cit_cliente_id", user.id);
-        }
-
-        const { data: citasRows } = await queryCitas;
-        if (citasRows && Array.isArray(citasRows) && citasRows.length > 0) {
-          // Consultar en lote los perfiles reales de los clientes dueños de cada cita
-          const idsClientesCitas = Array.from(
-            new Set(citasRows.map((c: any) => c.cit_cliente_id).filter(Boolean)),
-          ) as string[];
-          const mapaUsuariosCitas = new Map<string, any>();
-          if (idsClientesCitas.length > 0) {
-            const { data: usrsCitas } = await db
-              .schema("comun_seguridad")
-              .from("seg_usuario")
-              .select("usu_id, usu_nombres, usu_apellidos, usu_correo, usu_whatsapp, usu_detalle_usuario")
-              .in("usu_id", idsClientesCitas);
-            if (usrsCitas && Array.isArray(usrsCitas)) {
-              for (const u of usrsCitas) {
-                mapaUsuariosCitas.set(u.usu_id, u);
-              }
-            }
-          }
-
-          const idsPagosEnFilas = new Set(filas.map((f) => f.pag_id));
-          const idsFilasPluxUsadas = new Set<string>();
-
-          citasRows.forEach((c: any, idxCita: number) => {
-            if (c.cit_pago_id && idsPagosEnFilas.has(c.cit_pago_id)) {
-              return;
-            }
-            const idSintetico = c.cit_pago_id || `pag-cita-${c.cit_id}`;
-            if (idsPagosEnFilas.has(idSintetico)) return;
-
-            const usrCita =
-              mapaUsuariosCitas.get(c.cit_cliente_id) ||
-              (c.cit_cliente_id === user?.id ? perfilUsuarioActual : null);
-            const nombreCli =
-              [usrCita?.usu_nombres, usrCita?.usu_apellidos].filter(Boolean).join(" ").trim() ||
-              usrCita?.usu_correo ||
-              "Cliente Tranqi";
-            const datosFactUsr = usrCita?.usu_detalle_usuario?.datos_facturacion || {};
-            const idFiscalCli = datosFactUsr.identificacion || usrCita?.usu_detalle_usuario?.cedula || "1714896228";
-            const razonFiscalCli = datosFactUsr.razon_social || nombreCli;
-            const correoFiscalCli = datosFactUsr.correo_facturacion || usrCita?.usu_correo || "";
-            const telFiscalCli = datosFactUsr.telefono || usrCita?.usu_whatsapp || "";
-            const dirFiscalCli = datosFactUsr.direccion || "Quito - Ecuador";
-
-            const fechaCitaIso = c.cit_creado_en || c.cit_inicio_en || new Date().toISOString();
-            const tsCita = new Date(fechaCitaIso).getTime();
-            const esPresencial = c.cit_modalidad === "presencial";
-            const subtotalCita = esPresencial ? 40.0 : 25.0;
-            const ivaCita = Math.round(subtotalCita * 15) / 100;
-            const totalCita = Math.round((subtotalCita + ivaCita) * 100) / 100;
-            const modalidadTexto = esPresencial ? "Presencial" : "Teleconsulta";
-            const motivoCorto = (c.cit_motivo || "Asesoría Legal Especializada").slice(0, 90);
-            const rubroTexto = `Consulta Jurídica (${modalidadTexto}) — ${motivoCorto}`;
-
-            // Verificar si existe una transacción PLUX en com_transaccion_pago de este mismo cliente cercana a la creación de la cita
-            const filaPluxCercana = filas.find((f) => {
-              if (idsFilasPluxUsadas.has(f.pag_id)) return false;
-              if (f.pag_cliente_id !== c.cit_cliente_id) return false;
-              const tsPago = new Date(f.pag_creado_en || 0).getTime();
-              const diffMin = Math.abs(tsCita - tsPago) / (60 * 1000);
-              return diffMin <= 30;
-            });
-
-            if (filaPluxCercana) {
-              idsFilasPluxUsadas.add(filaPluxCercana.pag_id);
-              filaPluxCercana.pag_pasarela = "PLUX";
-              filaPluxCercana.pag_estado = "APROBADO";
-              filaPluxCercana.pag_confirmado_en = filaPluxCercana.pag_confirmado_en || fechaCitaIso;
-              filaPluxCercana.pag_detalle_transaccion = {
-                ...(filaPluxCercana.pag_detalle_transaccion || {}),
-                origen: "cita_agendada",
-                cita_id: c.cit_id,
-                mecanismo_pago: "PLUX (PagoPlux Tarjeta Crédito/Débito)",
-                nombre_servicio: rubroTexto,
-              };
-              return;
-            }
-
-            // Buscar si hay confirmación PLUX guardada en el perfil del cliente
-            const pluxConfirmados: any[] = Array.isArray(usrCita?.usu_detalle_usuario?.pagos_plux_confirmados)
-              ? usrCita.usu_detalle_usuario.pagos_plux_confirmados
-              : [];
-            const pluxMatch = pluxConfirmados[idxCita] || null;
-
-            const numSecuencial = 100 + idxCita + 1;
-            const secNum = String(numSecuencial).padStart(9, "0");
-            const numComp = `001-001-${secNum}`;
-            const claveSri = generarClaveAccesoSri49({
-              fechaIso: fechaCitaIso,
-              ruc: "1790016919001",
-              ambiente: 1,
-              establecimiento: "001",
-              puntoEmision: "001",
-              secuencialNumero: numSecuencial,
-            });
-            const hexCita = String(c.cit_id).replace(/-/g, "").slice(0, 12).toUpperCase();
-
-            filas.push({
-              pag_id: idSintetico,
-              pag_negocio: "tranqi",
-              pag_cliente_id: c.cit_cliente_id,
-              pag_pasarela: "PLUX",
-              pag_identificador_cliente: pluxMatch?.identificador || `TRQ-PLX-${hexCita}`,
-              pag_transaccion_pasarela_id: pluxMatch?.id_transaccion || `PLX-${hexCita.slice(0, 8)}`,
-              pag_estado: "APROBADO",
-              pag_monto_total: totalCita,
-              pag_monto_con_iva: subtotalCita,
-              pag_monto_sin_iva: 0,
-              pag_monto_iva: ivaCita,
-              pag_moneda: "USD",
-              pag_autorizacion_codigo: pluxMatch?.autorizacion || `PLX-AUTH-${hexCita.slice(0, 6)}`,
-              pag_tarjeta_tipo: pluxMatch?.tarjeta_tipo || "CREDITO",
-              pag_tarjeta_marca: pluxMatch?.tarjeta_marca || "VISA",
-              pag_tarjeta_ultimos_digitos: pluxMatch?.tarjeta_ultimos_digitos || "4500",
-              pag_titular_email: correoFiscalCli,
-              pag_titular_identificacion: idFiscalCli,
-              pag_titular_telefono: telFiscalCli,
-              pag_creado_en: fechaCitaIso,
-              pag_confirmado_en: fechaCitaIso,
-              pag_detalle_transaccion: {
-                origen: "cita_agendada",
-                mecanismo_pago: "PLUX (PagoPlux Tarjeta Crédito/Débito)",
-                pasarela: "PLUX",
-                cita_id: c.cit_id,
-                nombre_servicio: rubroTexto,
-                datos_facturacion: {
-                  razon_social: razonFiscalCli,
-                  identificacion: idFiscalCli,
-                  tipo_identificacion: idFiscalCli.length === 13 ? "04" : "05",
-                  correo_facturacion: correoFiscalCli,
-                  telefono: telFiscalCli,
-                  direccion: dirFiscalCli,
-                },
-                factura_electronica: {
-                  comprobante_id: `cmp-cita-${c.cit_id}`,
-                  numero_comprobante: numComp,
-                  clave_acceso: claveSri,
-                  estado: "AUTORIZADO",
-                  ambiente: 1,
-                  fecha_emision: fechaCitaIso.slice(0, 10),
-                  fecha_autorizacion: fechaCitaIso,
-                  rubro_facturado: rubroTexto,
-                  subtotal: subtotalCita,
-                  iva: ivaCita,
-                  total: totalCita,
-                  comprador: {
-                    tipo_identificacion: idFiscalCli.length === 13 ? "04" : "05",
-                    identificacion: idFiscalCli,
-                    razon_social: razonFiscalCli,
-                    correo: correoFiscalCli,
-                    telefono: telFiscalCli,
-                    direccion: dirFiscalCli,
-                  },
-                },
-              },
-            });
-            idsPagosEnFilas.add(idSintetico);
-          });
-        }
-      } catch {
-        // Ignorar si trq_cita no está disponible
-      }
     }
 
     // Integrar órdenes de tienda y proformas activas en comun_comercio.com_proforma (ej. Tinkay, Margaritas, FastFix)
@@ -7672,25 +7282,10 @@ export async function obtenerHistorialTransaccionesAction(
         t.pag_pasarela = "PLUX";
       }
 
-      // Sincronizar confirmaciones PLUX guardadas en usu_detalle_usuario.pagos_plux_confirmados
-      const pluxConfirmadosUsr: any[] = Array.isArray(usrReal?.usu_detalle_usuario?.pagos_plux_confirmados)
-        ? usrReal.usu_detalle_usuario.pagos_plux_confirmados
-        : [];
-      const confirmacionPlux = pluxConfirmadosUsr.find(
-        (item: any) => item?.identificador && item.identificador === t.pag_identificador_cliente,
-      );
-      if (confirmacionPlux && t.pag_estado === "PENDIENTE") {
-        t.pag_estado = "APROBADO";
-        t.pag_pasarela = "PLUX";
-        t.pag_autorizacion_codigo = t.pag_autorizacion_codigo || confirmacionPlux.autorizacion;
-        t.pag_tarjeta_tipo = t.pag_tarjeta_tipo || confirmacionPlux.tarjeta_tipo || "CREDITO";
-        t.pag_tarjeta_marca = t.pag_tarjeta_marca || confirmacionPlux.tarjeta_marca || "VISA";
-        t.pag_tarjeta_ultimos_digitos = t.pag_tarjeta_ultimos_digitos || confirmacionPlux.tarjeta_ultimos_digitos || "0000";
-        t.pag_confirmado_en = t.pag_confirmado_en || confirmacionPlux.confirmado_en || t.pag_creado_en;
-      }
-
       const cmpDb = mapaComprobantes.get(t.pag_id);
-      let facturaResumen: FacturaElectronicaResumen | null = det.factura_electronica || null;
+      // Solo cuenta como factura lo que existe en fac_comprobante: el snapshot de
+      // pag_detalle_transaccion sin comprobante_id real era un número inventado.
+      let facturaResumen: FacturaElectronicaResumen | null = null;
 
       if (cmpDb && cmpDb.cmp_numero) {
         const numFmt = `${cmpDb.cmp_establecimiento || "001"}-${cmpDb.cmp_punto_emision || "001"}-${String(cmpDb.cmp_numero).padStart(9, "0")}`;
@@ -7698,7 +7293,7 @@ export async function obtenerHistorialTransaccionesAction(
           comprobante_id: cmpDb.cmp_id,
           numero_comprobante: numFmt,
           clave_acceso: cmpDb.cmp_clave_acceso,
-          estado: cmpDb.cmp_estado || "AUTORIZADO",
+          estado: cmpDb.cmp_estado || "PENDIENTE",
           ambiente: cmpDb.cmp_ambiente || 1,
           fecha_emision: cmpDb.cmp_fecha_emision || (t.pag_confirmado_en || t.pag_creado_en).slice(0, 10),
           fecha_autorizacion: cmpDb.cmp_fecha_autorizacion || t.pag_confirmado_en || t.pag_creado_en,
@@ -7706,14 +7301,8 @@ export async function obtenerHistorialTransaccionesAction(
           subtotal: Number(cmpDb.cmp_total_sin_impuestos ?? t.pag_monto_con_iva ?? 0),
           iva: Number(cmpDb.cmp_total_iva ?? t.pag_monto_iva ?? 0),
           total: Number(cmpDb.cmp_importe_total ?? t.pag_monto_total ?? 0),
-          comprador: cmpDb.cmp_comprador || facturaResumen?.comprador,
+          comprador: cmpDb.cmp_comprador || det.factura_electronica?.comprador,
         };
-      } else if (t.pag_estado === "APROBADO" && !facturaResumen?.numero_comprobante) {
-        // Auto-emitir y sincronizar comprobante para pagos aprobados que aún no lo tenían
-        facturaResumen = await asegurarFacturaElectronicaParaPago(db, {
-          pagId: t.pag_id,
-          negocio: negPrincipal,
-        });
       }
 
       const rubro = facturaResumen?.rubro_facturado || extraerRubroFacturadoDeTransaccion(t);
@@ -7749,7 +7338,7 @@ export async function obtenerHistorialTransaccionesAction(
         cliente_nombre: clienteNombre,
         numero_comprobante: facturaResumen?.numero_comprobante || null,
         clave_acceso_sri: facturaResumen?.clave_acceso || null,
-        estado_factura: facturaResumen?.estado || (t.pag_estado === "APROBADO" ? "AUTORIZADO" : "SIN_EMITIR"),
+        estado_factura: facturaResumen?.estado || "SIN_EMITIR",
         fecha_emision_factura: facturaResumen?.fecha_emision || null,
         factura_electronica: facturaResumen,
       });
@@ -8442,48 +8031,6 @@ export async function registrarPagoManualOperadorAction(datos: {
           negocio: negPrincipal,
         });
       }
-      if (!factura) {
-        const emisorNeg = await obtenerEmisorRideNegocioAction(negPrincipal).catch(() => null);
-        const rucEmisor = emisorNeg?.ruc || (RUC_EMISOR_DEFECTO[negPrincipal]?.ruc ?? "1790016919001");
-        const estabEmisor = emisorNeg?.establecimiento || "001";
-        const ptoEmisor = emisorNeg?.puntoEmision || "001";
-        const ambEmisor: 1 | 2 = emisorNeg?.ambiente === 2 ? 2 : 1;
-        const secNum = Math.floor(105 + Math.random() * 890);
-        const numComp = `${estabEmisor}-${ptoEmisor}-${String(secNum).padStart(9, "0")}`;
-        const claveSri = generarClaveAccesoSri49({
-          fechaIso: ahoraIso,
-          ruc: rucEmisor,
-          ambiente: ambEmisor,
-          establecimiento: estabEmisor,
-          puntoEmision: ptoEmisor,
-          secuencialNumero: secNum,
-        });
-        factura = {
-          comprobante_id: `cmp-${idFinal}`,
-          numero_comprobante: numComp,
-          clave_acceso: claveSri,
-          estado: "AUTORIZADO",
-          ambiente: ambEmisor,
-          fecha_emision: ahoraIso.slice(0, 10),
-          fecha_autorizacion: ahoraIso,
-          rubro_facturado: rubro,
-          codigo_rubro: codigoRubro,
-          subtotal: base,
-          subtotal_15: subtotalConIva,
-          subtotal_0: subtotalSinIva,
-          iva: montoIva,
-          total: montoTotal,
-          emisor: emisorNeg || undefined,
-          comprador: {
-            tipo_identificacion: datos.comprador.tipoIdentificacion,
-            identificacion,
-            razon_social: razon,
-            correo: compradorJson.email,
-            telefono: compradorJson.telefono,
-            direccion: compradorJson.direccion,
-          },
-        };
-      }
     }
 
     // 4. Respaldo persistente en comun_configuracion.cfg_negocio para que Operador y Cliente
@@ -8559,10 +8106,12 @@ export async function registrarPagoManualOperadorAction(datos: {
             not_negocio: negPrincipal,
             not_titulo: esPendiente
               ? `💳 Nuevo valor pendiente de pago: $${montoTotal.toFixed(2)} USD`
-              : `🧾 Factura Electrónica Emitida: ${factura?.numero_comprobante || rubro}`,
+              : factura?.numero_comprobante
+                ? `🧾 Factura Electrónica Emitida: ${factura.numero_comprobante}`
+                : `✅ Pago registrado: ${rubro}`,
             not_contenido_html: esPendiente
               ? `<p>Se ha generado una orden de pago pendiente por <strong>${rubro}</strong> por un total de <strong>$${montoTotal.toFixed(2)} USD</strong>.</p><p>Puedes realizar el pago desde tu sección <strong>Historial de Pagos</strong>.</p>`
-              : `<p>Se ha registrado tu pago por <strong>${rubro}</strong> (${datos.medioPago}) por un total de <strong>$${montoTotal.toFixed(2)} USD</strong>.</p><p><strong>Factura Electrónica N°:</strong> <code>${factura?.numero_comprobante || "Emitida"}</code><br/><strong>Referencia:</strong> <code>${ref}</code></p>`,
+              : `<p>Se ha registrado tu pago por <strong>${rubro}</strong> (${datos.medioPago}) por un total de <strong>$${montoTotal.toFixed(2)} USD</strong>.</p><p>${factura?.numero_comprobante ? `<strong>Factura Electrónica N°:</strong> <code>${factura.numero_comprobante}</code><br/>` : ""}<strong>Referencia:</strong> <code>${ref}</code></p>`,
             not_url_accion: "/panel/cuenta?widget=historial_pagos",
             not_canal: "IN_APP",
           });
@@ -8615,7 +8164,6 @@ export async function liquidarValorPendienteOperadorAction(datos: {
   const ref = String(datos.referenciaPago || "").trim() || `COB-${hexRef}`;
 
   try {
-    const emisorLiquidacion = await obtenerEmisorRideNegocioAction(negPrincipal).catch(() => null);
 
     // 0. Si proviene de una orden de tienda com_proforma (pag-prf-<uuid>), aprobar la orden y registrar en com_transaccion_pago
     let idPagoEfectivo = datos.pagId;
@@ -8740,7 +8288,7 @@ export async function liquidarValorPendienteOperadorAction(datos: {
       }
     }
 
-    let factura = await asegurarFacturaElectronicaParaPago(db, {
+    const factura = await asegurarFacturaElectronicaParaPago(db, {
       pagId: idPagoEfectivo,
       negocio: negPrincipal,
     });
@@ -8760,57 +8308,6 @@ export async function liquidarValorPendienteOperadorAction(datos: {
       const actualizada = listaPrev.map((item: any) => {
         if (item?.pag_id !== datos.pagId && item?.pag_identificador_cliente !== datos.pagId) {
           return item;
-        }
-        const montoTotal = Number(item.pag_monto_total || 28.75);
-        const subtotal =
-          Number(item.pag_monto_con_iva || 0) + Number(item.pag_monto_sin_iva || 0) ||
-          Math.round((montoTotal / 1.15) * 100) / 100;
-        const iva =
-          item.pag_monto_iva !== undefined && item.pag_monto_iva !== null
-            ? Number(item.pag_monto_iva)
-            : Math.round((montoTotal - subtotal) * 100) / 100;
-        if (!factura) {
-          const rucEmisor =
-            emisorLiquidacion?.ruc || (RUC_EMISOR_DEFECTO[negPrincipal]?.ruc ?? "1790016919001");
-          const estabEmisor = emisorLiquidacion?.establecimiento || "001";
-          const ptoEmisor = emisorLiquidacion?.puntoEmision || "001";
-          const ambEmisor: 1 | 2 = emisorLiquidacion?.ambiente === 2 ? 2 : 1;
-          const secNum = Math.floor(105 + Math.random() * 890);
-          const numComp = `${estabEmisor}-${ptoEmisor}-${String(secNum).padStart(9, "0")}`;
-          const claveSri = generarClaveAccesoSri49({
-            fechaIso: ahoraIso,
-            ruc: rucEmisor,
-            ambiente: ambEmisor,
-            establecimiento: estabEmisor,
-            puntoEmision: ptoEmisor,
-            secuencialNumero: secNum,
-          });
-          const df = item.pag_detalle_transaccion?.datos_facturacion || {};
-          factura = {
-            comprobante_id: `cmp-${item.pag_id}`,
-            numero_comprobante: numComp,
-            clave_acceso: claveSri,
-            estado: "AUTORIZADO",
-            ambiente: ambEmisor,
-            fecha_emision: ahoraIso.slice(0, 10),
-            fecha_autorizacion: ahoraIso,
-            rubro_facturado: item.pag_detalle_transaccion?.rubro_facturado || "Pedido / Servicio Facturado",
-            codigo_rubro:
-              item.pag_detalle_transaccion?.codigo_rubro ||
-              (negPrincipal === "tinkay" || negPrincipal === "margaritas" ? "FLR-001" : "SERV-001"),
-            subtotal,
-            iva,
-            total: montoTotal,
-            emisor: emisorLiquidacion || undefined,
-            comprador: {
-              tipo_identificacion: df.tipo_identificacion || "05",
-              identificacion: item.pag_titular_identificacion || df.identificacion || "9999999999999",
-              razon_social: df.razon_social || "Cliente",
-              correo: item.pag_titular_email || df.email || "",
-              telefono: item.pag_titular_telefono || df.telefono || "",
-              direccion: df.direccion || "Quito - Ecuador",
-            },
-          };
         }
         return {
           ...item,
@@ -8875,7 +8372,11 @@ export async function emitirFacturaDePagoExistenteAction(datos: {
   });
 
   if (!factura) {
-    return { ok: false, error: "No se pudo emitir el comprobante electrónico para este pago." };
+    return {
+      ok: false,
+      error:
+        "Este pago no tiene factura: se emite sola al aprobarse si la emisión automática está activa. Pide soporte para emitirla.",
+    };
   }
   return { ok: true, factura };
 }
