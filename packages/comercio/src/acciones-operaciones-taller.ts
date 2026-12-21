@@ -6065,23 +6065,21 @@ export async function obtenerTarjetaParaEdicionAction(tokenEdicion: string): Pro
   if (!res.ok || !res.tarjeta) return res;
   try {
     const tokenVista = verificarTokenEdicionTarjetaServidor(tokenEdicion);
-    const ota = tokenVista ? await buscarOrdenPorTokenTarjeta(tokenVista, res.tarjeta.ordenId) : null;
-    if (!ota) return res;
-    const det = (ota.ota_detalle_orden ?? {}) as Record<string, any>;
-    const { obtenerUbicacionEntregaPedido } = await import("./pedido-chat-servidor");
-    const ubic = await obtenerUbicacionEntregaPedido(ota).catch(() => null);
+    const srv = await import("./pedido-chat-servidor");
+    // Orden de taller o, si el pedido aún es una reserva a futuro, su proforma.
+    const pedido = tokenVista ? await srv.buscarPedidoDeTarjeta(tokenVista, res.tarjeta.ordenId) : null;
+    if (!pedido) return res;
+    const base = srv.datosBasePedido(pedido);
+    const ubic = await srv.obtenerUbicacionEntregaPedido(pedido).catch(() => null);
     return {
       ...res,
       tarjeta: {
         ...res.tarjeta,
-        clienteNombre: String(ota.ota_cliente_solicita || "").trim() || null,
-        ubicacionEntrega: ubic?.direccion || String(ota.ota_ubicacion_entrega || "").trim() || null,
-        enlaceMapa: ubic?.enlaceMapa || String(ota.ota_enlace_mapa || "").trim() || null,
-        retiroEnLocal: res.tarjeta.retiroEnLocal ?? Boolean(ota.ota_retiro_en_local),
-        entregaConfirmadaEn:
-          typeof det.confirmacion_entrega_cliente?.confirmadoEn === "string"
-            ? det.confirmacion_entrega_cliente.confirmadoEn
-            : null,
+        clienteNombre: base.clienteNombre || null,
+        ubicacionEntrega: ubic?.direccion || base.direccion || null,
+        enlaceMapa: ubic?.enlaceMapa || base.enlaceMapa || null,
+        retiroEnLocal: res.tarjeta.retiroEnLocal ?? base.retiroEnLocal,
+        entregaConfirmadaEn: srv.confirmacionEntregaPedido(pedido),
       },
     };
   } catch {
@@ -6114,15 +6112,6 @@ export interface TarjetaParaEdicionCliente {
     ubicacionEntrega?: string | null;
     enlaceMapa?: string | null;
     entregaConfirmadaEn?: string | null;
-}
-
-/** Orden de taller ligada al token de la tarjeta (con permisos de servidor). */
-async function buscarOrdenPorTokenTarjeta(
-  tokenVista: string,
-  ordenId?: string | null
-): Promise<Record<string, any> | null> {
-  const { buscarOrdenTallerDeTarjeta } = await import("./pedido-chat-servidor");
-  return buscarOrdenTallerDeTarjeta(tokenVista, ordenId);
 }
 
 async function obtenerTarjetaParaEdicionBase(tokenEdicion: string): Promise<{
@@ -9084,6 +9073,7 @@ async function registrarAvisoEnChatDelPedido(params: {
  * El cliente pide cambiar la fecha/hora o la dirección desde el enlace de su tarjeta.
  * No se cambia el pedido: se avisa al equipo (nota + alerta en el chat y notificación),
  * porque la fecha se coordina con el vendedor y la dirección puede cambiar la tarifa de entrega.
+ * Funciona con la orden de taller o con la reserva (proforma) si aún no pasa al taller.
  */
 export async function solicitarCambioEntregaClienteAction(entrada: {
   tokenEdicion: string;
@@ -9095,8 +9085,10 @@ export async function solicitarCambioEntregaClienteAction(entrada: {
   try {
     const tokenVista = verificarTokenEdicionTarjetaServidor(entrada.tokenEdicion);
     if (!tokenVista) return { ok: false, error: "Enlace sin permisos. Abre el enlace exclusivo de tu pedido." };
-    const ota = await buscarOrdenPorTokenTarjeta(tokenVista);
-    if (!ota) return { ok: false, error: "No encontramos tu pedido. Escríbenos por WhatsApp." };
+    const srv = await import("./pedido-chat-servidor");
+    const pedido = await srv.buscarPedidoDeTarjeta(tokenVista);
+    if (!pedido) return { ok: false, error: "No encontramos tu pedido. Escríbenos por WhatsApp." };
+    const base = srv.datosBasePedido(pedido);
 
     const { formatearFechaConDiaSemanaEspanol, franjaHoraEnTextoNatural } = await import("./omnicanal");
     let detalleTexto = "";
@@ -9108,11 +9100,9 @@ export async function solicitarCambioEntregaClienteAction(entrada: {
     } else {
       const dir = String(entrada.direccion || "").trim();
       if (dir.length < 6) return { ok: false, error: "Escribe la nueva dirección o pega el enlace del mapa." };
-      detalleTexto = `cambiar la dirección de entrega a: "${dir.slice(0, 400)}"`;
+      detalleTexto = `${base.direccion ? "cambiar la dirección de entrega a" : "entregar en"}: "${dir.slice(0, 400)}"`;
     }
 
-    const det = (ota.ota_detalle_orden ?? {}) as Record<string, any>;
-    const previas = Array.isArray(det.solicitudes_cambio_cliente) ? det.solicitudes_cambio_cliente : [];
     const solicitud = {
       tipo: entrada.tipo,
       fechaEntrega: entrada.fechaEntrega || null,
@@ -9121,29 +9111,29 @@ export async function solicitarCambioEntregaClienteAction(entrada: {
       creadoEn: new Date().toISOString(),
       estado: "PENDIENTE",
     };
-    const { crearClienteAdmin } = await import("@eco/supabase/servidor");
-    const db: any = crearClienteAdmin();
-    if (db) {
-      await db
-        .schema("comun_comercio")
-        .from("com_orden_taller")
-        .update({
-          ota_detalle_orden: { ...det, solicitudes_cambio_cliente: [...previas, solicitud].slice(-20) },
-          ota_actualizado_en: new Date().toISOString(),
-        })
-        .eq("ota_id", ota.ota_id);
-    }
+    await srv
+      .actualizarPedidoDeTarjeta(pedido, {
+        detalle: (det) => ({
+          ...det,
+          solicitudes_cambio_cliente: [
+            ...(Array.isArray(det.solicitudes_cambio_cliente) ? det.solicitudes_cambio_cliente : []),
+            solicitud,
+          ].slice(-20),
+        }),
+      })
+      .catch(() => {});
 
-    const codigo = String(ota.ota_codigo || "PEDIDO");
-    const negocio = String(ota.ota_negocio || "tinkay");
+    const codigo = base.codigo;
+    const negocio = base.negocio;
     const motivo =
       entrada.tipo === "FECHA"
         ? `El cliente pide ${detalleTexto} (pedido ${codigo}). Coordinar y confirmarle.`
         : `El cliente pide ${detalleTexto} (pedido ${codigo}). Revisar si cambia la tarifa de entrega y confirmarle.`;
-    const { resolverChatWhatsappDePedido } = await import("./pedido-chat-servidor");
-    const chatPedido = await resolverChatWhatsappDePedido({ ota, negocio }).catch(() => null);
+    const chatPedido = await srv
+      .resolverChatWhatsappDePedido({ ota: pedido.ota, prf: pedido.prf, negocio })
+      .catch(() => null);
     await registrarAvisoEnChatDelPedido({
-      conversacionId: chatPedido?.conversacionId || ota.ota_conversacion_id,
+      conversacionId: chatPedido?.conversacionId,
       negocio,
       autor: "Cliente · Solicitud de cambio",
       contenido: `${entrada.tipo === "FECHA" ? "📅" : "📍"} ${motivo}`,
@@ -9165,8 +9155,8 @@ export async function solicitarCambioEntregaClienteAction(entrada: {
 }
 
 /**
- * El cliente confirma los datos de entrega. Queda registrado en el pedido y en el chat, y se le
- * envía por WhatsApp el enlace para revisar sus datos o solicitar un cambio.
+ * El cliente confirma los datos de entrega. Queda registrado en el pedido (orden de taller o
+ * reserva) y en el chat, y se le envía por WhatsApp el enlace para revisar o solicitar cambios.
  */
 export async function confirmarDatosEntregaClienteAction(entrada: {
   tokenEdicion: string;
@@ -9174,61 +9164,44 @@ export async function confirmarDatosEntregaClienteAction(entrada: {
   try {
     const tokenVista = verificarTokenEdicionTarjetaServidor(entrada.tokenEdicion);
     if (!tokenVista) return { ok: false, error: "Enlace sin permisos. Abre el enlace exclusivo de tu pedido." };
-    const ota = await buscarOrdenPorTokenTarjeta(tokenVista);
-    if (!ota) return { ok: false, error: "No encontramos tu pedido. Escríbenos por WhatsApp." };
+    const srv = await import("./pedido-chat-servidor");
+    const pedido = await srv.buscarPedidoDeTarjeta(tokenVista);
+    if (!pedido) return { ok: false, error: "No encontramos tu pedido. Escríbenos por WhatsApp." };
+    const base = srv.datosBasePedido(pedido);
 
     const ahora = new Date().toISOString();
-    const det = (ota.ota_detalle_orden ?? {}) as Record<string, any>;
-    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
-    const db: any = crearClienteAdmin();
-    // Si la dirección o el mapa estaban solo en el chat o en el enlace de pago, el cliente los
-    // acaba de confirmar: se copian al pedido para que el taller y el repartidor los tengan.
-    const { obtenerUbicacionEntregaPedido } = await import("./pedido-chat-servidor");
-    const ubic = ota.ota_retiro_en_local ? null : await obtenerUbicacionEntregaPedido(ota).catch(() => null);
-    const cambiosUbicacion: Record<string, any> = {};
-    if (ubic?.desdeRespaldo) {
-      if (!String(ota.ota_ubicacion_entrega || "").trim() && ubic.direccion) {
-        cambiosUbicacion.ota_ubicacion_entrega = ubic.direccion;
-        ota.ota_ubicacion_entrega = ubic.direccion;
-      }
-      if (!String(ota.ota_enlace_mapa || "").trim() && ubic.enlaceMapa) {
-        cambiosUbicacion.ota_enlace_mapa = ubic.enlaceMapa;
-        ota.ota_enlace_mapa = ubic.enlaceMapa;
-      }
-    }
-    if (db) {
-      await db
-        .schema("comun_comercio")
-        .from("com_orden_taller")
-        .update({
-          ...cambiosUbicacion,
-          ota_detalle_orden: {
-            ...det,
-            confirmacion_entrega_cliente: {
-              confirmadoEn: ahora,
-              ...(Object.keys(cambiosUbicacion).length ? { ubicacionCopiadaDelChat: true } : {}),
-            },
-          },
-          ota_actualizado_en: ahora,
-        })
-        .eq("ota_id", ota.ota_id);
-    }
+    // Si la dirección o el mapa estaban solo en el chat o en la reserva, el cliente los acaba de
+    // confirmar: se copian al pedido para que el taller y el repartidor los tengan.
+    const ubic = base.retiroEnLocal ? null : await srv.obtenerUbicacionEntregaPedido(pedido).catch(() => null);
+    const copiarDireccion = Boolean(ubic?.desdeRespaldo && ubic.direccion && !base.direccion);
+    const copiarMapa = Boolean(ubic?.desdeRespaldo && ubic.enlaceMapa && !base.enlaceMapa);
+    await srv.actualizarPedidoDeTarjeta(pedido, {
+      detalle: (det) => ({
+        ...det,
+        confirmacion_entrega_cliente: {
+          confirmadoEn: ahora,
+          ...(copiarDireccion || copiarMapa ? { ubicacionCopiadaDelChat: true } : {}),
+        },
+      }),
+      direccion: copiarDireccion ? ubic!.direccion : null,
+      enlaceMapa: copiarMapa ? ubic!.enlaceMapa : null,
+    });
 
     const { formatearFechaConDiaSemanaEspanol, franjaHoraEnTextoNatural } = await import("./omnicanal");
-    const codigo = String(ota.ota_codigo || "PEDIDO");
-    const negocio = String(ota.ota_negocio || "tinkay");
-    const fecha = ota.ota_fecha_entrega ? formatearFechaConDiaSemanaEspanol(String(ota.ota_fecha_entrega).slice(0, 10)) : "";
-    const franja = franjaHoraEnTextoNatural(ota.ota_franja_horaria || "") || "";
-    const { limpiarDireccionParaCliente } = await import("./pedido-chat-servidor");
-    const lugar = ota.ota_retiro_en_local
+    const codigo = base.codigo;
+    const negocio = base.negocio;
+    const fecha = base.fechaEntrega ? formatearFechaConDiaSemanaEspanol(base.fechaEntrega) : "";
+    const franja = franjaHoraEnTextoNatural(base.franjaHoraria || "") || "";
+    const lugar = base.retiroEnLocal
       ? "Retiro en tienda"
-      : limpiarDireccionParaCliente(String(ota.ota_ubicacion_entrega || "").split("\n")[0]);
+      : String(ubic?.direccion || base.direccion || "").split("\n")[0]!.trim();
     const resumen = [fecha && `${fecha}${franja ? `, ${franja}` : ""}`, lugar].filter(Boolean).join(" · ");
 
-    const { resolverChatWhatsappDePedido } = await import("./pedido-chat-servidor");
-    const chatPedido = await resolverChatWhatsappDePedido({ ota, negocio }).catch(() => null);
+    const chatPedido = await srv
+      .resolverChatWhatsappDePedido({ ota: pedido.ota, prf: pedido.prf, negocio })
+      .catch(() => null);
     await registrarAvisoEnChatDelPedido({
-      conversacionId: chatPedido?.conversacionId || ota.ota_conversacion_id,
+      conversacionId: chatPedido?.conversacionId,
       negocio,
       autor: "Cliente · Datos de entrega",
       contenido: `✅ El cliente confirmó los datos de entrega del pedido ${codigo}${resumen ? `: ${resumen}` : ""}.`,
@@ -9237,28 +9210,26 @@ export async function confirmarDatosEntregaClienteAction(entrada: {
 
     // WhatsApp al cliente con el enlace para revisar o solicitar cambios.
     let whatsappEnviado = false;
-    const convId = String(chatPedido?.conversacionId || ota.ota_conversacion_id || "");
-    if (db && /^[0-9a-f-]{36}$/i.test(convId)) {
+    const convId = String(chatPedido?.conversacionId || "");
+    if (chatPedido?.canal === "whatsapp" && /^[0-9a-f-]{36}$/i.test(convId)) {
       try {
-        const { data: cnv } = await db
-          .schema("comun_agentes")
-          .from("agc_conversacion")
-          .select("cnv_canal")
-          .eq("cnv_id", convId)
-          .maybeSingle();
-        const { data: aria } = await db
-          .schema("comun_configuracion")
-          .from("cfg_aria")
-          .select("ari_detalle_aria")
-          .eq("ari_negocio", negocio)
-          .is("ari_eliminado_en", null)
-          .limit(1)
-          .maybeSingle();
+        const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
+        const db: any = crearClienteAdmin();
+        const { data: aria } = db
+          ? await db
+              .schema("comun_configuracion")
+              .from("cfg_aria")
+              .select("ari_detalle_aria")
+              .eq("ari_negocio", negocio)
+              .is("ari_eliminado_en", null)
+              .limit(1)
+              .maybeSingle()
+          : { data: null };
         const tokenWa = String(aria?.ari_detalle_aria?.ycloud_webhook_token || "").trim();
-        if (cnv?.cnv_canal === "whatsapp" && tokenWa) {
+        if (tokenWa) {
           const dominio = String(process.env.NEXT_PUBLIC_SITE_URL || "https://www.tinkay.net").replace(/\/+$/, "");
           const enlace = `${dominio}/tarjeta-editar/${entrada.tokenEdicion}`;
-          const esCondol = ["CONDOLENCIAS", "EXEQUIALES"].includes(String(ota.ota_clasificacion_pedido || "").toUpperCase());
+          const esCondol = ["CONDOLENCIAS", "EXEQUIALES"].includes(base.clasificacion);
           const texto =
             `${esCondol ? "" : "✅ "}Gracias, sus datos de entrega quedaron confirmados` +
             (resumen ? `:\n${resumen}` : ".") +

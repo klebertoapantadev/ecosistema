@@ -104,6 +104,93 @@ function BotonPrincipal(props: {
   );
 }
 
+/** Navegación arriba de cada paso (mismo estilo que el paso Tarjeta), visible sin desplazarse. */
+function BarraNavegacionPaso(props: {
+  atras: { texto: string; onClick: () => void };
+  siguiente: { contenido: React.ReactNode; onClick: () => void; cargando?: boolean; disabled?: boolean };
+  error?: string | null;
+}) {
+  return (
+    <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "8px" }}>
+      <div style={{ display: "flex", gap: "8px", alignItems: "stretch" }}>
+        <button
+          type="button"
+          onClick={props.atras.onClick}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "4px",
+            padding: "10px 14px",
+            minHeight: "46px",
+            borderRadius: "14px",
+            border: "1px solid rgba(245, 239, 230, 0.24)",
+            backgroundColor: "rgba(255, 255, 255, 0.08)",
+            color: "#F5EFE6",
+            fontSize: "0.88rem",
+            fontWeight: 700,
+            cursor: "pointer",
+            whiteSpace: "nowrap",
+          }}
+        >
+          <ChevronLeft size={16} /> {props.atras.texto}
+        </button>
+        <button
+          type="button"
+          onClick={props.siguiente.onClick}
+          disabled={props.siguiente.disabled || props.siguiente.cargando}
+          style={{
+            flex: 1,
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "6px",
+            padding: "10px 12px",
+            minHeight: "46px",
+            borderRadius: "14px",
+            border: "none",
+            backgroundColor: "#4ADE80",
+            color: "#0F2A1A",
+            fontSize: "0.95rem",
+            fontWeight: 800,
+            cursor: props.siguiente.cargando ? "wait" : "pointer",
+            opacity: props.siguiente.disabled ? 0.6 : 1,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {props.siguiente.cargando ? <Loader2 size={17} /> : null}
+          {props.siguiente.contenido}
+        </button>
+      </div>
+      {props.error ? (
+        <div
+          role="alert"
+          style={{
+            padding: "9px 12px",
+            borderRadius: "11px",
+            backgroundColor: "rgba(254, 202, 202, 0.16)",
+            border: "1px solid rgba(254, 202, 202, 0.45)",
+            color: "#FECACA",
+            fontSize: "0.85rem",
+            fontWeight: 600,
+          }}
+        >
+          {props.error}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ContenedorPaso(props: { barra: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div style={{ width: "100%", maxWidth: "480px", display: "flex", flexDirection: "column", gap: "12px" }}>
+      {props.barra}
+      {props.children}
+    </div>
+  );
+}
+
 function BotonSecundario(props: { children: React.ReactNode; onClick: () => void }) {
   return (
     <button
@@ -398,6 +485,23 @@ export function AsistenteConfirmarEntregaTarjeta(props: PropsAsistenteConfirmarE
   // ---------------------------------------------------------------- Paso 2: quién recibe
   if (props.paso === 2) {
     return (
+      <ContenedorPaso
+        barra={
+          <BarraNavegacionPaso
+            atras={{ texto: "Tarjeta", onClick: () => irA(1) }}
+            siguiente={{
+              contenido: (
+                <>
+                  Siguiente <ChevronRight size={17} />
+                </>
+              ),
+              onClick: () => void handleGuardarReceptor(),
+              cargando: guardandoReceptor,
+            }}
+            error={errorReceptor}
+          />
+        }
+      >
       <section style={estiloTarjeta} aria-labelledby="titulo-paso-receptor">
         <div>
           <h2 id="titulo-paso-receptor" style={{ margin: 0, fontSize: "1.15rem", fontWeight: 800 }}>
@@ -516,11 +620,12 @@ export function AsistenteConfirmarEntregaTarjeta(props: PropsAsistenteConfirmarE
           </BotonSecundario>
           <div style={{ flex: 1 }}>
             <BotonPrincipal onClick={() => void handleGuardarReceptor()} cargando={guardandoReceptor}>
-              Continuar <ChevronRight size={17} />
+              Siguiente <ChevronRight size={17} />
             </BotonPrincipal>
           </div>
         </div>
       </section>
+      </ContenedorPaso>
     );
   }
 
@@ -630,6 +735,23 @@ export function AsistenteConfirmarEntregaTarjeta(props: PropsAsistenteConfirmarE
     );
 
   return (
+    <ContenedorPaso
+      barra={
+        <BarraNavegacionPaso
+          atras={{ texto: "Atrás", onClick: () => irA(2) }}
+          siguiente={{
+            contenido: (
+              <>
+                <Check size={17} /> {confirmadoEn ? "Confirmar de nuevo" : "Confirmo mis datos"}
+              </>
+            ),
+            onClick: () => void handleConfirmar(),
+            cargando: confirmando,
+          }}
+          error={errorConfirmar}
+        />
+      }
+    >
     <section style={estiloTarjeta} aria-labelledby="titulo-paso-resumen">
       <div>
         <h2 id="titulo-paso-resumen" style={{ margin: 0, fontSize: "1.15rem", fontWeight: 800 }}>
@@ -860,5 +982,6 @@ export function AsistenteConfirmarEntregaTarjeta(props: PropsAsistenteConfirmarE
         <div style={{ flex: 1 }}>{botonWhatsapp(false)}</div>
       </div>
     </section>
+    </ContenedorPaso>
   );
 }
