@@ -117,6 +117,8 @@ export interface PropsMapaCoberturaPichincha {
   alturaPx?: number;
   alturaCss?: string;
   modoDibujoPoligono?: boolean;
+  /** Cuando es true, dibuja áreas como sectores de reparto (solo nombre y color, sin etiquetas de precio). */
+  modoSectores?: boolean;
   /** Muestra los puntos de vértice del polígono resaltado (útil en administración; ocultar en vista cliente). */
   mostrarVerticesResaltada?: boolean;
   verticesDibujo?: [number, number][];
@@ -140,6 +142,7 @@ export function MapaCoberturaPichincha({
   alturaPx = 300,
   alturaCss,
   modoDibujoPoligono = false,
+  modoSectores = false,
   mostrarVerticesResaltada = true,
   verticesDibujo = [],
   secuenciaEnfoqueZona = 0,
@@ -423,8 +426,9 @@ export function MapaCoberturaPichincha({
 
     ordenadasParaDibujo.forEach((zona) => {
       const resaltada = zonaResaltadaId === zona.id || zonaResaltadaId === zona.codigo;
-      const etiquetaPrecio =
-        zona.modoCobro === "GRATIS"
+      const etiquetaPrecio = modoSectores
+        ? "Sector de reparto"
+        : zona.modoCobro === "GRATIS"
           ? "Envío Gratis ($0)"
           : zona.modoCobro === "TARIFA_FIJA"
           ? `Tarifa fija $${zona.tarifaFija.toFixed(2)}`
@@ -432,11 +436,19 @@ export function MapaCoberturaPichincha({
 
       const poly = L.polygon(zona.poligono, {
         color: zona.color || "var(--ct-0284c7, #0284C7)",
-        weight: resaltada ? 3.2 : 1.6,
-        opacity: resaltada ? 1 : 0.72,
-        dashArray: resaltada ? undefined : "5, 4",
+        weight: resaltada ? 3.2 : modoSectores ? 2 : 1.6,
+        opacity: resaltada ? 1 : modoSectores ? 0.85 : 0.72,
+        dashArray: resaltada || modoSectores ? undefined : "5, 4",
         fillColor: zona.color || "var(--ct-0284c7, #0284C7)",
-        fillOpacity: resaltada ? 0.22 : zona.modoCobro === "GRATIS" ? 0.11 : 0.07,
+        fillOpacity: modoSectores
+          ? resaltada
+            ? 0.28
+            : 0.14
+          : resaltada
+            ? 0.22
+            : zona.modoCobro === "GRATIS"
+              ? 0.11
+              : 0.07,
         bubblingMouseEvents: true,
         interactive: !modoDibujoPoligono,
       });
@@ -494,8 +506,9 @@ export function MapaCoberturaPichincha({
               ? `$${zona.tarifaFija.toFixed(0)}`
               : `$${zona.tarifaFija.toFixed(2)}`;
           const nombreYaTienePrecio = /\$\s*\d/.test(zona.nombre);
-          const textoPill =
-            zona.modoCobro === "GRATIS"
+          const textoPill = modoSectores
+            ? zona.nombre
+            : zona.modoCobro === "GRATIS"
               ? /gratuita|gratis/i.test(zona.nombre)
                 ? zona.nombre
                 : "Cobertura Gratuita"
@@ -508,22 +521,35 @@ export function MapaCoberturaPichincha({
             .replace(/&/g, "&amp;")
             .replace(/</g, "&lt;")
             .replace(/>/g, "&gt;");
-          const esGratis = zona.modoCobro === "GRATIS";
-          const bgPill = esGratis
-            ? "var(--cf-ecfdf5-a920, rgba(236, 253, 245, 0.92))"
-            : "var(--cf-ffffff-a920, rgba(255, 255, 255, 0.92))";
-          const fgPill = esGratis ? "#166534" : "#1E293B";
+          const esGratis = !modoSectores && zona.modoCobro === "GRATIS";
+          const bgPill = modoSectores
+            ? resaltada
+              ? colorZona
+              : "rgba(255, 255, 255, 0.94)"
+            : esGratis
+              ? "var(--cf-ecfdf5-a920, rgba(236, 253, 245, 0.92))"
+              : "var(--cf-ffffff-a920, rgba(255, 255, 255, 0.92))";
+          const fgPill = modoSectores
+            ? resaltada
+              ? "#FFFFFF"
+              : "#1E293B"
+            : esGratis
+              ? "#166534"
+              : "#1E293B";
           const borderPill = esGratis ? "#16A34A" : colorZona;
+          const puntoSectorHtml = modoSectores
+            ? `<span style="display:inline-block;width:7px;height:7px;border-radius:999px;background:${resaltada ? "#FFFFFF" : colorZona};margin-right:5px;vertical-align:middle;"></span>`
+            : "";
 
           L.marker(puntoEtiqueta, {
             interactive: false,
             keyboard: false,
-            zIndexOffset: esGratis ? -50 : -90,
+            zIndexOffset: resaltada ? 20 : esGratis ? -50 : -90,
             icon: L.divIcon({
               className: "eco-etiqueta-zona-mapa",
               iconSize: [0, 0],
               iconAnchor: [0, 0],
-              html: `<div style="transform:translate(-50%,-50%);width:max-content;max-width:165px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:2px 7px;border-radius:999px;background:${bgPill};border:1.25px solid ${borderPill};color:${fgPill};font-size:10px;font-weight:800;letter-spacing:0.01em;box-shadow:0 1px 4px rgba(15,23,42,0.18);pointer-events:none;user-select:none;line-height:1.25;">${textoEscapado}</div>`,
+              html: `<div style="transform:translate(-50%,-50%);width:max-content;max-width:175px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:2px 8px;border-radius:999px;background:${bgPill};border:1.5px solid ${borderPill};color:${fgPill};font-size:10.5px;font-weight:800;letter-spacing:0.01em;box-shadow:0 1px 5px rgba(15,23,42,0.2);pointer-events:none;user-select:none;line-height:1.3;">${puntoSectorHtml}${textoEscapado}</div>`,
             }),
           }).addTo(capaZonasRef.current);
         } catch {
@@ -545,7 +571,7 @@ export function MapaCoberturaPichincha({
         });
       }
     });
-  }, [estadoCarga, zonas, zonaResaltadaId, modoDibujoPoligono, mostrarVerticesResaltada]);
+  }, [estadoCarga, zonas, zonaResaltadaId, modoDibujoPoligono, modoSectores, mostrarVerticesResaltada]);
 
   // Actualizar marcador de origen (Taller / Tienda Física)
   useEffect(() => {

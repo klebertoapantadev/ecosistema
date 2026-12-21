@@ -30,6 +30,23 @@ export interface AlternativaEconomicaChat {
   disponibilidadTexto: string;
 }
 
+/**
+ * Sector de reparto (Norte, Sur, Cumbayá…): agrupa las entregas para organizar las rutas.
+ * Es independiente de las zonas de cobro: no cambia la tarifa de envío.
+ */
+export interface SectorRepartoLogistica {
+  id: string;
+  nombre: string;
+  color: string;
+  activo: boolean;
+  /** Prioridad al clasificar si un punto cae en dos sectores (menor = se evalúa primero). */
+  orden: number;
+  /** Parroquias o barrios que identifican el sector cuando la entrega no tiene coordenadas. */
+  parroquias: string[];
+  /** Vértices del polígono como pares [lat, lng] */
+  poligono: [number, number][];
+}
+
 export interface ZonaCoberturaLogistica {
   id: string;
   codigo: string;
@@ -167,6 +184,8 @@ export interface ConfiguracionLogisticaNegocio {
   horariosReparto?: ConfiguracionHorariosReparto;
   /** Inventario de funerarias y ubicaciones frecuentes reconocibles por nombre/alias sin enlace GPS */
   ubicacionesFrecuentes?: UbicacionFrecuenteLogistica[];
+  /** Sectores de reparto para organizar las entregas (no cambian la tarifa de envío) */
+  sectoresReparto?: SectorRepartoLogistica[];
   zonas: ZonaCoberturaLogistica[];
   actualizadoEn?: string | null;
 }
@@ -257,6 +276,8 @@ export interface ResultadoCotizacionEnvio {
   urlGoogleMapsDestino: string;
   /** Calles, sector/barrio y parroquia obtenidos por geocodificación inversa del pin o enlace */
   detalleDireccion?: DetalleDireccionGeoespacial | null;
+  /** Sector de reparto donde cae el destino (organiza las entregas; no cambia la tarifa) */
+  sectorReparto?: { id: string; nombre: string; color: string } | null;
 }
 
 export interface SugerenciaDireccionMapa {
@@ -2822,6 +2843,7 @@ export function crearConfiguracionLogisticaPorDefecto(
     tarifaPorKmNoRegistradoUsd: 0.5,
     horariosReparto: crearHorariosRepartoPorDefecto(),
     ubicacionesFrecuentes: normalizarUbicacionesFrecuentes(undefined, negNorm),
+    sectoresReparto: esFloristeria ? normalizarSectoresReparto(undefined) : [],
     zonas: ZONAS_PICHINCHA_POR_DEFECTO.map((z) => ({
       ...z,
       sectoresReferencia: [...z.sectoresReferencia],
@@ -3892,6 +3914,22 @@ export const ZONA_ECONOMICA_SUR_VALLE_TINKAY: ZonaCoberturaLogistica = {
 export function cotizarEnvioDomicilio(
   opciones: OpcionesCotizacionEnvio
 ): ResultadoCotizacionEnvio {
+  const resultado = cotizarEnvioDomicilioSinSector(opciones);
+  if (opciones.retiroEnLocal) return { ...resultado, sectorReparto: null };
+  const sector = clasificarSectorReparto(
+    opciones.config.sectoresReparto,
+    opciones.destino,
+    [opciones.detalleDireccion?.sectorBarrio, opciones.detalleDireccion?.parroquia].filter(Boolean).join(" ")
+  );
+  return {
+    ...resultado,
+    sectorReparto: sector ? { id: sector.id, nombre: sector.nombre, color: sector.color } : null,
+  };
+}
+
+function cotizarEnvioDomicilioSinSector(
+  opciones: OpcionesCotizacionEnvio
+): ResultadoCotizacionEnvio {
   const {
     config,
     destino,
@@ -4281,3 +4319,251 @@ function aplicarTarifaVisitanteNoRegistrado(params: {
   };
 }
 
+
+
+// =====================================================================================
+// Sectores de reparto (organización de entregas; no cambian la tarifa)
+// =====================================================================================
+
+/**
+ * Sectores de reparto de Quito por defecto (límites APROXIMADOS para ajustar en el mapa).
+ * El orden es la prioridad al clasificar: primero los sectores pequeños, al final Norte y Sur.
+ */
+export const SECTORES_REPARTO_QUITO_POR_DEFECTO: SectorRepartoLogistica[] = [
+  {
+    id: "sec-nayon-zambiza",
+    nombre: "Nayón / Zámbiza",
+    color: "#0EA5E9",
+    activo: true,
+    orden: 1,
+    parroquias: ["nayon", "zambiza"],
+    poligono: [[-0.13, -78.452], [-0.13, -78.42], [-0.19, -78.42], [-0.19, -78.445]],
+  },
+  {
+    id: "sec-cumbaya",
+    nombre: "Cumbayá",
+    color: "#14B8A6",
+    activo: true,
+    orden: 2,
+    parroquias: ["cumbaya", "lumbisi"],
+    poligono: [[-0.185, -78.448], [-0.185, -78.412], [-0.228, -78.412], [-0.228, -78.448]],
+  },
+  {
+    id: "sec-tumbaco",
+    nombre: "Tumbaco",
+    color: "#22C55E",
+    activo: true,
+    orden: 3,
+    parroquias: ["tumbaco"],
+    poligono: [[-0.17, -78.412], [-0.17, -78.362], [-0.255, -78.362], [-0.255, -78.412]],
+  },
+  {
+    id: "sec-puembo",
+    nombre: "Puembo",
+    color: "#84CC16",
+    activo: true,
+    orden: 4,
+    parroquias: ["puembo", "pifo", "tababela", "yaruqui", "checa", "aeropuerto"],
+    poligono: [[-0.115, -78.362], [-0.115, -78.3], [-0.245, -78.3], [-0.245, -78.362]],
+  },
+  {
+    id: "sec-calderon",
+    nombre: "Calderón",
+    color: "#F59E0B",
+    activo: true,
+    orden: 5,
+    parroquias: ["calderon", "carapungo", "llano chico", "guayllabamba"],
+    poligono: [[-0.06, -78.455], [-0.06, -78.37], [-0.135, -78.37], [-0.135, -78.452]],
+  },
+  {
+    id: "sec-pomasqui",
+    nombre: "Pomasqui / Mitad del Mundo",
+    color: "#EAB308",
+    activo: true,
+    orden: 6,
+    parroquias: ["pomasqui", "san antonio de pichincha", "mitad del mundo", "calacali"],
+    poligono: [[0.04, -78.52], [0.04, -78.4], [-0.06, -78.4], [-0.075, -78.47], [-0.075, -78.52]],
+  },
+  {
+    id: "sec-chillogallo",
+    nombre: "Chillogallo",
+    color: "#EF4444",
+    activo: true,
+    orden: 7,
+    parroquias: ["chillogallo", "la ecuatoriana", "guamani"],
+    poligono: [
+      [-0.25, -78.62],
+      [-0.25, -78.556],
+      [-0.32, -78.556],
+      [-0.32, -78.505],
+      [-0.38, -78.505],
+      [-0.38, -78.62],
+    ],
+  },
+  {
+    id: "sec-valle-chillos",
+    nombre: "Valle de los Chillos",
+    color: "#8B5CF6",
+    activo: true,
+    orden: 8,
+    parroquias: [
+      "conocoto",
+      "alangasi",
+      "guangopolo",
+      "la merced",
+      "amaguana",
+      "sangolqui",
+      "san rafael",
+      "capelo",
+      "san pedro de taboada",
+      "pintag",
+      "valle de los chillos",
+    ],
+    poligono: [[-0.245, -78.495], [-0.245, -78.38], [-0.42, -78.38], [-0.42, -78.495]],
+  },
+  {
+    id: "sec-centro",
+    nombre: "Centro",
+    color: "#A16207",
+    activo: true,
+    orden: 9,
+    parroquias: ["centro historico", "san juan", "itchimbia", "puengasi", "la libertad", "guapulo", "la vicentina"],
+    poligono: [[-0.2, -78.54], [-0.2, -78.47], [-0.248, -78.47], [-0.248, -78.54]],
+  },
+  {
+    id: "sec-sur",
+    nombre: "Sur",
+    color: "#DC2626",
+    activo: true,
+    orden: 10,
+    parroquias: [
+      "la magdalena",
+      "chimbacalle",
+      "la mena",
+      "solanda",
+      "la argelia",
+      "san bartolo",
+      "la ferroviaria",
+      "chilibulo",
+      "quitumbe",
+      "turubamba",
+      "sur de quito",
+    ],
+    poligono: [[-0.248, -78.57], [-0.248, -78.47], [-0.33, -78.495], [-0.33, -78.57]],
+  },
+  {
+    id: "sec-norte",
+    nombre: "Norte",
+    color: "#2563EB",
+    activo: true,
+    orden: 11,
+    parroquias: [
+      "inaquito",
+      "rumipamba",
+      "jipijapa",
+      "cochapamba",
+      "la concepcion",
+      "kennedy",
+      "san isidro del inca",
+      "comite del pueblo",
+      "ponceano",
+      "cotocollao",
+      "carcelen",
+      "el condado",
+      "belisario quevedo",
+      "mariscal sucre",
+      "la mariscal",
+      "norte de quito",
+    ],
+    poligono: [
+      [-0.06, -78.54],
+      [-0.06, -78.452],
+      [-0.135, -78.445],
+      [-0.2, -78.445],
+      [-0.2, -78.54],
+    ],
+  },
+];
+
+function normalizarTextoSector(valor: unknown): string {
+  return String(valor ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** Limpia los sectores guardados; si no hay ninguno, usa los de Quito por defecto. */
+export function normalizarSectoresReparto(raw: unknown): SectorRepartoLogistica[] {
+  const lista = Array.isArray(raw) ? raw : [];
+  const limpios: SectorRepartoLogistica[] = [];
+  lista.forEach((item, idx) => {
+    if (!item || typeof item !== "object") return;
+    const r = item as Record<string, unknown>;
+    const nombre = String(r.nombre ?? "").trim();
+    if (!nombre) return;
+    const poligono = (Array.isArray(r.poligono) ? r.poligono : [])
+      .map((v) => (Array.isArray(v) ? ([Number(v[0]), Number(v[1])] as [number, number]) : null))
+      .filter(
+        (v): v is [number, number] =>
+          Array.isArray(v) && Number.isFinite(v[0]) && Number.isFinite(v[1]) && Math.abs(v[0]) <= 90 && Math.abs(v[1]) <= 180
+      );
+    limpios.push({
+      id: String(r.id ?? "").trim() || `sec-${normalizarTextoSector(nombre).replace(/\s+/g, "-")}-${idx}`,
+      nombre: nombre.slice(0, 60),
+      color: /^#[0-9a-f]{6}$/i.test(String(r.color ?? "")) ? String(r.color) : "#2563EB",
+      activo: r.activo !== false,
+      orden: Number.isFinite(Number(r.orden)) ? Number(r.orden) : idx + 1,
+      parroquias: (Array.isArray(r.parroquias) ? r.parroquias : [])
+        .map((x) => normalizarTextoSector(x))
+        .filter(Boolean)
+        .slice(0, 40),
+      poligono,
+    });
+  });
+  if (limpios.length > 0) return limpios.sort((a, b) => a.orden - b.orden);
+  return SECTORES_REPARTO_QUITO_POR_DEFECTO.map((sct) => ({
+    ...sct,
+    parroquias: [...sct.parroquias],
+    poligono: sct.poligono.map(([lat, lng]) => [lat, lng] as [number, number]),
+  }));
+}
+
+/**
+ * Sector de reparto de una entrega: por el punto en el mapa (si hay coordenadas) y, si no,
+ * por la parroquia o el barrio que aparece en la dirección. Devuelve null si no cae en ninguno.
+ */
+export function clasificarSectorReparto(
+  sectores: SectorRepartoLogistica[] | null | undefined,
+  punto?: CoordenadaGeo | null,
+  textoDireccion?: string | null
+): SectorRepartoLogistica | null {
+  const activos = (sectores ?? []).filter((sct) => sct.activo).sort((a, b) => a.orden - b.orden);
+  if (activos.length === 0) return null;
+  if (punto && esCoordenadaValida(punto.lat, punto.lng)) {
+    const porPunto = activos.find((sct) => sct.poligono.length >= 3 && puntoEnPoligono(punto, sct.poligono));
+    if (porPunto) return porPunto;
+  }
+  const texto = ` ${normalizarTextoSector(textoDireccion)} `;
+  if (texto.trim()) {
+    for (const sct of activos) {
+      const alias = [normalizarTextoSector(sct.nombre), ...sct.parroquias].filter((a) => a.length >= 3);
+      if (alias.some((a) => texto.includes(` ${a} `))) return sct;
+    }
+  }
+  return null;
+}
+
+/** Coordenadas escritas en un enlace de mapa (…?q=-0.23,-78.48, …/@-0.23,-78.48,…), si las tiene. */
+export function extraerCoordenadasDeTexto(texto: string | null | undefined): CoordenadaGeo | null {
+  const t = String(texto ?? "");
+  const m =
+    t.match(/[?&](?:q|query|ll|destination)=(-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})/i) ||
+    t.match(/@(-?\d{1,2}\.\d{3,}),(-?\d{1,3}\.\d{3,})/) ||
+    t.match(/(-?\d{1,2}\.\d{4,})\s*,\s*(-?\d{1,3}\.\d{4,})/);
+  if (!m) return null;
+  const lat = Number(m[1]);
+  const lng = Number(m[2]);
+  return esCoordenadaValida(lat, lng) ? { lat, lng } : null;
+}

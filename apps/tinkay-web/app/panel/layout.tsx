@@ -231,6 +231,7 @@ const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
     grupo: "configuracion",
     subitems: [
       { clave: "log_mapa", nombre: "Mapa y zonas", ruta: "/panel/logistica?vista=mapa" },
+      { clave: "log_sectores", nombre: "Sectores de reparto", ruta: "/panel/logistica?vista=sectores" },
       { clave: "log_ubicaciones", nombre: "Funerarias y lugares", ruta: "/panel/logistica?vista=ubicaciones" },
       { clave: "log_tarifas", nombre: "Taller y tarifas", ruta: "/panel/logistica?vista=tarifas" },
       { clave: "log_horarios", nombre: "Horarios de reparto", ruta: "/panel/logistica?vista=horarios" },

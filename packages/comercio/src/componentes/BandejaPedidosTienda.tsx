@@ -36,9 +36,16 @@ import {
 import {
   actualizarEstadoPedidoTiendaAction,
   adjuntarComprobantePedidoAction,
+  obtenerConfiguracionLogisticaAction,
   obtenerPedidosTiendaAction,
   type PedidoTiendaRegistrado,
 } from "../acciones-logistica";
+import {
+  clasificarSectorReparto,
+  extraerCoordenadasDeTexto,
+  normalizarSectoresReparto,
+  type SectorRepartoLogistica,
+} from "../logistica";
 import { subirComprobanteTransferenciaAction } from "../acciones-tienda-checkout";
 import {
   actualizarClasificacionPedidoAction,
@@ -435,6 +442,56 @@ export function BandejaPedidosTienda({
       // Ignorar
     }
   }, [negocio]);
+
+  const [sectoresReparto, setSectoresReparto] = useState<SectorRepartoLogistica[]>(() => {
+    const n = negocio.trim().toLowerCase();
+    return n === "tinkay" || n === "margaritas" ? normalizarSectoresReparto(undefined) : [];
+  });
+
+  useEffect(() => {
+    let cancelado = false;
+    obtenerConfiguracionLogisticaAction(negocio)
+      .then((cfg) => {
+        if (!cancelado && Array.isArray(cfg?.sectoresReparto)) {
+          setSectoresReparto(cfg.sectoresReparto);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelado = true;
+    };
+  }, [negocio]);
+
+  const resolverSectorPedido = useCallback(
+    (p: PedidoTiendaRegistrado): { nombre: string; color: string } | null => {
+      if (p.logistica.retiroEnLocal) return null;
+      const explicito = String(p.logistica.sectorReparto ?? "").trim();
+      if (explicito) {
+        const m = sectoresReparto.find((s) => s.nombre.toLowerCase() === explicito.toLowerCase());
+        return { nombre: explicito, color: m?.color ?? "#2563EB" };
+      }
+      if (sectoresReparto.length === 0) return null;
+      const pt =
+        typeof p.logistica.lat === "number" && typeof p.logistica.lng === "number"
+          ? { lat: p.logistica.lat, lng: p.logistica.lng }
+          : extraerCoordenadasDeTexto(p.logistica.enlaceMapa);
+      const detectado = clasificarSectorReparto(
+        sectoresReparto,
+        pt,
+        [
+          p.logistica.direccion,
+          p.logistica.referencia,
+          p.logistica.zonaDetectada,
+          p.logistica.detalleDireccionGeo?.sectorBarrio,
+          p.logistica.detalleDireccionGeo?.parroquia,
+        ]
+          .filter(Boolean)
+          .join(" ")
+      );
+      return detectado ? { nombre: detectado.nombre, color: detectado.color } : null;
+    },
+    [sectoresReparto]
+  );
 
   useEffect(() => {
     if (!opcionesAbiertas || typeof window === "undefined") return;
@@ -833,6 +890,7 @@ export function BandejaPedidosTienda({
             p.exequiales?.salaServicio,
             p.salaServicio,
             p.logistica.direccion,
+            resolverSectorPedido(p)?.nombre,
             ...p.items.map((it) => it.descripcion),
           ]
             .filter(Boolean)
@@ -1163,11 +1221,12 @@ export function BandejaPedidosTienda({
           `${p.logistica.fechaEntrega} ${p.logistica.horaExacta || p.logistica.franjaHoraria} ${
             p.logistica.retiroEnLocal
               ? "Retiro en Tienda"
-              : p.logistica.direccion || p.logistica.zonaDetectada || ""
+              : `${resolverSectorPedido(p)?.nombre || ""} ${p.logistica.direccion || p.logistica.zonaDetectada || ""}`
           }`,
         render: (p) => {
           const clasif = resolverClasificacionPedidoTienda(p);
           const esExeq = clasif === "EXEQUIALES";
+          const secReparto = resolverSectorPedido(p);
           const sala = p.exequiales?.salaServicio || p.salaServicio;
           const horarioTexto = formatearHorarioEntregaOrden({
             franjaHoraria: p.logistica.franjaHoraria,
@@ -1194,6 +1253,35 @@ export function BandejaPedidosTienda({
                   {horarioTexto ? ` · ${horarioTexto}` : ""}
                 </span>
               </span>
+
+              {secReparto && !p.logistica.retiroEnLocal && (
+                <span
+                  style={{
+                    alignSelf: "flex-start",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    padding: "1px 7px",
+                    borderRadius: "999px",
+                    background: `${secReparto.color}18`,
+                    border: `1px solid ${secReparto.color}`,
+                    color: "var(--ct-1f1c19, #1F1C19)",
+                    fontSize: "0.68rem",
+                    fontWeight: 800,
+                  }}
+                >
+                  <span
+                    aria-hidden
+                    style={{
+                      width: "7px",
+                      height: "7px",
+                      borderRadius: "999px",
+                      background: secReparto.color,
+                    }}
+                  />
+                  <span>{secReparto.nombre}</span>
+                </span>
+              )}
 
               <span style={{ fontSize: "0.74rem", color: "var(--ct-57524c, #57524C)", lineHeight: 1.35 }}>
                 {esExeq
@@ -3370,6 +3458,35 @@ export function BandejaPedidosTienda({
                           {p.logistica.zonaDetectada && (
                             <span>📍 Zona: {p.logistica.zonaDetectada}</span>
                           )}
+                          {(() => {
+                            const sec = resolverSectorPedido(p);
+                            return sec ? (
+                              <span
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "4px",
+                                  padding: "1px 8px",
+                                  borderRadius: "999px",
+                                  background: `${sec.color}1F`,
+                                  border: `1px solid ${sec.color}`,
+                                  color: "var(--ct-1f1c19, #1F1C19)",
+                                  fontWeight: 800,
+                                }}
+                              >
+                                <span
+                                  aria-hidden
+                                  style={{
+                                    width: "7px",
+                                    height: "7px",
+                                    borderRadius: "999px",
+                                    background: sec.color,
+                                  }}
+                                />
+                                <span>Sector: {sec.nombre}</span>
+                              </span>
+                            ) : null;
+                          })()}
                           {typeof p.logistica.lat === "number" &&
                             typeof p.logistica.lng === "number" && (
                               <span style={{ fontWeight: 500, color: "var(--ct-1e40af, #1E40AF)" }}>

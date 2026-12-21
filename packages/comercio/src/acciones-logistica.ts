@@ -37,6 +37,9 @@ import {
   type ResultadoCotizacionEnvio,
   type SugerenciaDireccionMapa,
   type ZonaCoberturaLogistica,
+  clasificarSectorReparto,
+  extraerCoordenadasDeTexto,
+  normalizarSectoresReparto,
 } from "./logistica";
 import {
   ESTADOS_PAGO_PEDIDO_CONFIRMADO,
@@ -164,6 +167,19 @@ const esquemaConfigLogistica = z.object({
       })
     )
     .optional(),
+  sectoresReparto: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        nombre: z.string().min(2, "Indica el nombre del sector").max(60),
+        color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#2563EB"),
+        activo: z.boolean().default(true),
+        orden: z.number().default(1),
+        parroquias: z.array(z.string()).default([]),
+        poligono: z.array(z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)])).default([]),
+      })
+    )
+    .optional(),
   zonas: z.array(esquemaZona).min(1, "Debe existir al menos una zona de cobertura"),
 });
 
@@ -279,6 +295,7 @@ function normalizarConfiguracionDesdeJson(
     zonas: zonasNormalizadas.length > 0 ? zonasNormalizadas : base.zonas,
     horariosReparto: normalizarHorariosReparto(raw.horariosReparto),
     ubicacionesFrecuentes: normalizarUbicacionesFrecuentes(raw.ubicacionesFrecuentes, negocio),
+    sectoresReparto: normalizarSectoresReparto(raw.sectoresReparto),
     actualizadoEn: typeof raw.actualizadoEn === "string" ? raw.actualizadoEn : null,
   };
 }
@@ -469,6 +486,11 @@ export async function obtenerConfiguracionLogisticaAction(
               : undefined,
             negNorm
           ),
+          sectoresReparto: normalizarSectoresReparto(
+            fila.log_detalle_logistica && typeof fila.log_detalle_logistica === "object"
+              ? fila.log_detalle_logistica.sectoresReparto
+              : undefined
+          ),
           actualizadoEn: fila.log_actualizado_en ?? null,
         };
       }
@@ -559,8 +581,8 @@ export async function guardarConfiguracionLogisticaAction(
   });
 
   if (!errRpc) {
-    // Persistir ubicacionesFrecuentes en log_detalle_logistica vía RLS admin sin depender de migración SQL adicional
-    if (Array.isArray(payload.ubicacionesFrecuentes)) {
+    // Persistir ubicacionesFrecuentes y sectoresReparto en log_detalle_logistica vía RLS admin sin depender de migración SQL adicional
+    if (Array.isArray(payload.ubicacionesFrecuentes) || Array.isArray(payload.sectoresReparto)) {
       try {
         const esquemaComercioTabla = supabase.schema("comun_comercio") as any;
         const { data: filaAct } = await esquemaComercioTabla
@@ -577,7 +599,12 @@ export async function guardarConfiguracionLogisticaAction(
           .update({
             log_detalle_logistica: {
               ...detalleActual,
-              ubicacionesFrecuentes: payload.ubicacionesFrecuentes,
+              ...(Array.isArray(payload.ubicacionesFrecuentes)
+                ? { ubicacionesFrecuentes: payload.ubicacionesFrecuentes }
+                : {}),
+              ...(Array.isArray(payload.sectoresReparto)
+                ? { sectoresReparto: payload.sectoresReparto }
+                : {}),
             },
             log_actualizado_en: new Date().toISOString(),
           })
@@ -998,6 +1025,7 @@ export interface DestinoEntregaPedidoInput {
   lat?: number;
   lng?: number;
   zonaDetectadaNombre?: string;
+  sectorReparto?: string;
   reglaLogisticaAplicada?: string;
   distanciaVialKm?: number;
   costoEnvioCalculado?: number;
@@ -1170,6 +1198,7 @@ export interface PedidoTiendaRegistrado {
     lat?: number;
     lng?: number;
     zonaDetectada?: string;
+    sectorReparto?: string;
     reglaAplicada?: string;
     distanciaVialKm?: number;
     formulaCalculoInterno: string;
@@ -1333,6 +1362,7 @@ function enriquecerDestinoConAuditoriaInterna(
   let formulaInterna = (destino.formulaCalculoInterno || "").trim();
   let reglaAplicada = destino.reglaLogisticaAplicada || "";
   let zonaDetectada = destino.zonaDetectadaNombre || "";
+  let sectorReparto = (destino.sectorReparto || "").trim();
   let distanciaKm = destino.distanciaVialKm;
   let enlaceMapa = destino.enlaceMapa || "";
 
@@ -1345,6 +1375,7 @@ function enriquecerDestinoConAuditoriaInterna(
     });
     formulaInterna = cot.formulaDetalle;
     reglaAplicada = cot.reglaAplicada;
+    sectorReparto = "";
     enlaceMapa = enlaceMapa || config.origenMapaUrl;
     distanciaKm = 0;
   } else if (esCoordenadaValida(Number(destino.lat), Number(destino.lng))) {
@@ -1356,16 +1387,36 @@ function enriquecerDestinoConAuditoriaInterna(
       recargoLogisticoProducto,
       retiroEnLocal: false,
       clienteRegistrado,
+      detalleDireccion: destino.detalleDireccionGeo ?? null,
     });
     formulaInterna = cot.formulaDetalle;
     reglaAplicada = cot.reglaAplicada;
     zonaDetectada = zonaDetectada || cot.zonaDetectada?.nombre || "";
+    sectorReparto = sectorReparto || cot.sectorReparto?.nombre || "";
     distanciaKm = cot.distanciaVialKm;
     enlaceMapa = enlaceMapa || cot.urlGoogleMapsDestino;
-  } else if (!formulaInterna) {
-    formulaInterna = `Dirección manual (${destino.ciudad || config.zonaGratisNombre}) · Envío aplicado: $${Number(
-      destino.costoEnvioCalculado ?? 0
-    ).toFixed(2)}.`;
+  } else {
+    if (!sectorReparto) {
+      sectorReparto =
+        clasificarSectorReparto(
+          config.sectoresReparto,
+          extraerCoordenadasDeTexto(enlaceMapa),
+          [
+            destino.direccion,
+            destino.referencia,
+            destino.ciudad,
+            destino.detalleDireccionGeo?.sectorBarrio,
+            destino.detalleDireccionGeo?.parroquia,
+          ]
+            .filter(Boolean)
+            .join(" ")
+        )?.nombre || "";
+    }
+    if (!formulaInterna) {
+      formulaInterna = `Dirección manual (${destino.ciudad || config.zonaGratisNombre}) · Envío aplicado: $${Number(
+        destino.costoEnvioCalculado ?? 0
+      ).toFixed(2)}.`;
+    }
   }
 
   return {
@@ -1382,6 +1433,7 @@ function enriquecerDestinoConAuditoriaInterna(
     lat: typeof destino.lat === "number" ? destino.lat : null,
     lng: typeof destino.lng === "number" ? destino.lng : null,
     zona_detectada: zonaDetectada || null,
+    sector_reparto: sectorReparto || null,
     regla_aplicada: reglaAplicada || null,
     distancia_vial_km: typeof distanciaKm === "number" ? distanciaKm : null,
     costo_envio_usd: Number(destino.costoEnvioCalculado ?? 0),
@@ -2645,6 +2697,7 @@ export async function obtenerPedidosTiendaAction(
         lat: typeof log.lat === "number" ? log.lat : undefined,
         lng: typeof log.lng === "number" ? log.lng : undefined,
         zonaDetectada: log.zona_detectada ? String(log.zona_detectada) : undefined,
+        sectorReparto: log.sector_reparto ? String(log.sector_reparto) : undefined,
         reglaAplicada: log.regla_aplicada ? String(log.regla_aplicada) : undefined,
         distanciaVialKm:
           typeof log.distancia_vial_km === "number" ? log.distancia_vial_km : undefined,

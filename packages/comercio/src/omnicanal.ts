@@ -136,6 +136,10 @@ export interface DatosVentaConversacion {
   horaExacta?: string; // Ej. `10:30` cuando aplica hora puntual
   salaServicio?: string; // Sala Exequiales (Sala 1..4 / Capilla / Oficina)
   sector?: string; // Ej. Centro-Norte, Cumbayá, Sur (antes `.📍Sector`)
+  /** Sector de reparto (Norte, Sur, Cumbayá…) para organizar las entregas; se asigna por la ubicación */
+  sectorReparto?: string;
+  /** true cuando el sector de reparto lo eligió una persona (no se reemplaza con la clasificación automática del mismo punto) */
+  sectorRepartoManual?: boolean;
   direccionReferencia?: string; // Dirección escrita / sala funeraria (antes `-❓ Donde`)
   ubicacionUrl?: string; // Link Google Maps / Waze / GPS (antes `.📍Ubicacion`)
   distanciaVialKm?: number | null; // Última distancia vial cotizada (km, solo uso interno)

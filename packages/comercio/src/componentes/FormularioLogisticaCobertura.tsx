@@ -2,6 +2,7 @@
 import { SelectConBuscador } from "@eco/datagrid";
 import { BarraVistasPanel, useVistaPanelQuery } from "@eco/primitivas";
 import { EditorHorariosReparto } from "./EditorHorariosReparto";
+import { EditorSectoresReparto } from "./EditorSectoresReparto";
 import { EditorUbicacionesFrecuentes } from "./EditorUbicacionesFrecuentes";
 
 import React, { useEffect, useState, useTransition } from "react";
@@ -9,6 +10,7 @@ import {
   Building2,
   CheckCircle2,
   Clock,
+  Compass,
   Crosshair,
   Layers,
   Link2,
@@ -28,6 +30,7 @@ import {
 import {
   cotizarEnvioDomicilio,
   crearConfiguracionLogisticaPorDefecto,
+  normalizarSectoresReparto,
   UBICACIONES_FRECUENTES_FUNERARIAS_QUITO,
   ZONAS_PICHINCHA_POR_DEFECTO,
   type ConfiguracionLogisticaNegocio,
@@ -35,6 +38,7 @@ import {
   type DetalleDireccionGeoespacial,
   type ModoCobroZona,
   type ResultadoCotizacionEnvio,
+  type SectorRepartoLogistica,
   type UbicacionFrecuenteLogistica,
   type ZonaCoberturaLogistica,
 } from "../logistica";
@@ -45,8 +49,8 @@ import {
 } from "../acciones-logistica";
 import { MapaCoberturaPichincha } from "./MapaCoberturaPichincha";
 
-export type VistaLogisticaCobertura = "mapa" | "ubicaciones" | "tarifas" | "horarios";
-const VISTAS_LOGISTICA = ["mapa", "ubicaciones", "tarifas", "horarios"] as const;
+export type VistaLogisticaCobertura = "mapa" | "sectores" | "ubicaciones" | "tarifas" | "horarios";
+const VISTAS_LOGISTICA = ["mapa", "sectores", "ubicaciones", "tarifas", "horarios"] as const;
 
 export interface PropsFormularioLogisticaCobertura {
   negocio: string;
@@ -392,6 +396,8 @@ export function FormularioLogisticaCobertura({
   }
 
   const totalActivas = form.zonas.filter((z) => z.activo).length;
+  const sectoresLista = form.sectoresReparto ?? normalizarSectoresReparto(undefined);
+  const totalSectoresActivos = sectoresLista.filter((s) => s.activo).length;
   const totalUbicaciones =
     form.ubicacionesFrecuentes?.length ??
     (negocio === "tinkay" || negocio === "margaritas"
@@ -416,6 +422,14 @@ export function FormularioLogisticaCobertura({
             icono: <MapIcon size={15} />,
             descripcion:
               "Visualiza tus áreas de cobertura en Quito y Valles, dibuja zonas y simula cuánto cuesta enviar a cualquier dirección.",
+          },
+          {
+            id: "sectores",
+            etiqueta: "Sectores de Reparto",
+            badge: `${totalSectoresActivos}/${sectoresLista.length}`,
+            icono: <Compass size={15} />,
+            descripcion:
+              "Mapa adicional de sectorización de Quito (Norte, Sur, Calderón, Chillogallo, Valles…) para clasificar y organizar tus entregas.",
           },
           {
             id: "ubicaciones",
@@ -1539,6 +1553,33 @@ export function FormularioLogisticaCobertura({
                 <span>
                   <strong>Vista Cliente:</strong> {resultadoSimulador.etiquetaResumen}
                 </span>
+                {resultadoSimulador.sectorReparto && (
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      padding: "2px 8px",
+                      borderRadius: "999px",
+                      background: `${resultadoSimulador.sectorReparto.color}1A`,
+                      border: `1px solid ${resultadoSimulador.sectorReparto.color}`,
+                      color: "var(--ct-1f1c19, #1F1C19)",
+                      fontSize: "0.7rem",
+                      fontWeight: 700,
+                    }}
+                  >
+                    <span
+                      aria-hidden
+                      style={{
+                        width: "7px",
+                        height: "7px",
+                        borderRadius: "999px",
+                        background: resultadoSimulador.sectorReparto.color,
+                      }}
+                    />
+                    <span>Sector: {resultadoSimulador.sectorReparto.nombre}</span>
+                  </span>
+                )}
                 {(resultadoSimulador.zonasCoincidentes?.length ?? 0) > 1 && (
                   <span
                     style={{
@@ -1597,6 +1638,21 @@ export function FormularioLogisticaCobertura({
           </div>
         )}
       </div>
+      )}
+
+      {/* Mapa adicional de Sectorización de Quito (Organización de Entregas) */}
+      {vistaActiva === "sectores" && (
+      <EditorSectoresReparto
+        negocio={negocio}
+        origen={{ lat: form.origenLat, lng: form.origenLng }}
+        origenNombre={form.origenNombre}
+        sectores={sectoresLista}
+        onChange={(nuevos: SectorRepartoLogistica[]) =>
+          setForm((prev) => ({ ...prev, sectoresReparto: nuevos }))
+        }
+        onGuardar={ejecutarGuardadoDirecto}
+        guardando={guardando}
+      />
       )}
 
       {/* Inventario de Funerarias y Ubicaciones Frecuentes */}

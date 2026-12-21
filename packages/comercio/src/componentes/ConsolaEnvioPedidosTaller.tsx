@@ -32,6 +32,13 @@ import {
   type DatosConsolaTallerYDespacho,
 } from "../acciones-operaciones-taller";
 import { obtenerClientesCreditoActivosAction } from "../acciones-cuentas-por-cobrar";
+import { obtenerConfiguracionLogisticaAction } from "../acciones-logistica";
+import {
+  clasificarSectorReparto,
+  extraerCoordenadasDeTexto,
+  normalizarSectoresReparto,
+  type SectorRepartoLogistica,
+} from "../logistica";
 import type { ClienteCreditoCxC } from "../cuentas-por-cobrar";
 import {
   CLASIFICACIONES_OPERATIVAS_PEDIDO,
@@ -115,6 +122,10 @@ export function ConsolaEnvioPedidosTaller({
   const [filtroClasificacion, setFiltroClasificacion] = useState<
     ClasificacionOperativaPedido | "TODOS"
   >("TODOS");
+  const [filtroSectorReparto, setFiltroSectorReparto] = useState<string>("TODOS");
+  const [sectoresReparto, setSectoresReparto] = useState<SectorRepartoLogistica[]>(() =>
+    negNorm === "tinkay" || negNorm === "margaritas" ? normalizarSectoresReparto(undefined) : []
+  );
   const [visorEvidencia, setVisorEvidencia] = useState<DatosVisorEvidenciaModal | null>(null);
   const [busquedaPedidoUrl, setBusquedaPedidoUrl] = useState<string>("");
   const [enviandoLote, setEnviandoLote] = useState<boolean>(false);
@@ -349,6 +360,41 @@ export function ConsolaEnvioPedidosTaller({
     };
   }, [datosIniciales, cacheKey, negNorm, recargarDatos]);
 
+  useEffect(() => {
+    let cancelado = false;
+    obtenerConfiguracionLogisticaAction(negNorm)
+      .then((cfg) => {
+        if (!cancelado && Array.isArray(cfg?.sectoresReparto)) {
+          setSectoresReparto(cfg.sectoresReparto);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelado = true;
+    };
+  }, [negNorm]);
+
+  const resolverSectorRepartoOrden = useCallback(
+    (o: OrdenTrabajoTaller): { nombre: string; color: string } | null => {
+      if (o.retiroEnLocal) return null;
+      const explicito = String(o.sectorReparto ?? "").trim();
+      if (explicito) {
+        const match = sectoresReparto.find(
+          (s) => s.nombre.toLowerCase() === explicito.toLowerCase()
+        );
+        return { nombre: explicito, color: match?.color ?? "#2563EB" };
+      }
+      if (sectoresReparto.length === 0) return null;
+      const detectado = clasificarSectorReparto(
+        sectoresReparto,
+        extraerCoordenadasDeTexto(o.enlaceMapa),
+        [o.ubicacionEntrega, o.salaServicio].filter(Boolean).join(" ")
+      );
+      return detectado ? { nombre: detectado.nombre, color: detectado.color } : null;
+    },
+    [sectoresReparto]
+  );
+
   // Métricas rápidas
   const ordenesActivas = useMemo(
     () => datos.ordenes.filter((o) => o.estadoTaller !== "ANULADO"),
@@ -421,6 +467,25 @@ export function ConsolaEnvioPedidosTaller({
     return m;
   }, [ordenesActivas, resolverClasif]);
 
+  const conteosSectores = useMemo(() => {
+    const mapa = new Map<string, { nombre: string; color: string; total: number }>();
+    let sinSector = 0;
+    for (const o of ordenesActivas) {
+      if (filtroClasificacion !== "TODOS" && resolverClasif(o) !== filtroClasificacion) continue;
+      if (o.retiroEnLocal) continue;
+      const sec = resolverSectorRepartoOrden(o);
+      if (!sec) {
+        sinSector += 1;
+        continue;
+      }
+      const prev = mapa.get(sec.nombre);
+      if (prev) prev.total += 1;
+      else mapa.set(sec.nombre, { nombre: sec.nombre, color: sec.color, total: 1 });
+    }
+    const lista = Array.from(mapa.values()).sort((a, b) => b.total - a.total || a.nombre.localeCompare(b.nombre));
+    return { lista, sinSector };
+  }, [ordenesActivas, filtroClasificacion, resolverClasif, resolverSectorRepartoOrden]);
+
   const filasFiltradas = useMemo(() => {
     if (filtroBandeja === "eliminados") {
       if (!esAdminEstricto) return [];
@@ -434,6 +499,14 @@ export function ConsolaEnvioPedidosTaller({
     return ordenesActivas.filter((o) => {
       if (filtroClasificacion !== "TODOS" && resolverClasif(o) !== filtroClasificacion) {
         return false;
+      }
+      if (filtroSectorReparto !== "TODOS") {
+        const sec = resolverSectorRepartoOrden(o);
+        if (filtroSectorReparto === "SIN_SECTOR") {
+          if (o.retiroEnLocal || sec) return false;
+        } else if (sec?.nombre !== filtroSectorReparto) {
+          return false;
+        }
       }
       const f = (o.fechaEntrega || "").slice(0, 10);
       const entregada = esEntregaConfirmadaOrden(o);
@@ -452,7 +525,9 @@ export function ConsolaEnvioPedidosTaller({
     esAdminEstricto,
     filtroBandeja,
     filtroClasificacion,
+    filtroSectorReparto,
     resolverClasif,
+    resolverSectorRepartoOrden,
     hoyYmd,
   ]);
 
@@ -865,6 +940,8 @@ export function ConsolaEnvioPedidosTaller({
         : ordenEditando.retiroEnLocal
           ? "Retiro en Tienda"
           : ordenEditando.ubicacionEntrega,
+      sectorReparto:
+        esExeq || ordenEditando.retiroEnLocal ? "" : ordenEditando.sectorReparto ?? "",
       enlaceMapa: esExeq ? "" : ordenEditando.enlaceMapa ?? "",
       retiroEnLocal: esExeq ? false : ordenEditando.retiroEnLocal,
       dedicatoria: esExeq ? "" : ordenEditando.dedicatoria ?? "",
@@ -1015,17 +1092,49 @@ export function ConsolaEnvioPedidosTaller({
       {
         id: "cliente_destino",
         encabezado: "Solicita / Destinatario / Dirección",
-        valor: (o) =>
-          `${o.clienteSolicita} ${o.destinatarioFallecido} ${o.salaServicio || ""} ${o.ubicacionEntrega || ""}`,
+        valor: (o) => {
+          const sec = resolverSectorRepartoOrden(o);
+          return `${o.clienteSolicita} ${o.destinatarioFallecido} ${o.salaServicio || ""} ${sec?.nombre || ""} ${o.ubicacionEntrega || ""}`;
+        },
         render: (o) => {
           const esExeq = resolverClasif(o) === "EXEQUIALES";
+          const sec = resolverSectorRepartoOrden(o);
           return (
-            <div style={{ display: "flex", flexDirection: "column", gap: "2px", maxWidth: "260px" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "3px", maxWidth: "270px" }}>
               <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
                 {esExeq
                   ? `Solicita: ${o.clienteSolicita}`
                   : o.destinatarioFallecido || o.clienteSolicita}
               </span>
+              {sec && !o.retiroEnLocal && (
+                <span
+                  style={{
+                    alignSelf: "flex-start",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    padding: "1px 8px",
+                    borderRadius: "999px",
+                    background: `${sec.color}18`,
+                    border: `1px solid ${sec.color}`,
+                    color: "var(--ct-1f1c19, #1F1C19)",
+                    fontSize: "0.69rem",
+                    fontWeight: 800,
+                  }}
+                >
+                  <span
+                    aria-hidden
+                    style={{
+                      width: "7px",
+                      height: "7px",
+                      borderRadius: "999px",
+                      background: sec.color,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span>{sec.nombre}</span>
+                </span>
+              )}
               {esExeq ? (
                 <>
                   <span style={{ fontSize: "0.74rem", color: "var(--ct-3a3530, #3A3530)", fontWeight: 700 }}>
@@ -1687,6 +1796,112 @@ export function ConsolaEnvioPedidosTaller({
               compacta
             />
 
+            {(conteosSectores.lista.length > 0 || conteosSectores.sinSector > 0) && (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)" }}>
+                  Sector:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setFiltroSectorReparto("TODOS")}
+                  style={{
+                    padding: "4px 10px",
+                    borderRadius: "999px",
+                    border:
+                      filtroSectorReparto === "TODOS"
+                        ? "1.5px solid #221E1B"
+                        : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    background:
+                      filtroSectorReparto === "TODOS"
+                        ? "#221E1B"
+                        : "var(--cf-ffffff, #FFFFFF)",
+                    color:
+                      filtroSectorReparto === "TODOS"
+                        ? "#FFFFFF"
+                        : "var(--ct-57524c, #57524C)",
+                    fontSize: "0.72rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  Todos
+                </button>
+                {conteosSectores.lista.map((sec) => {
+                  const activo = filtroSectorReparto === sec.nombre;
+                  return (
+                    <button
+                      key={sec.nombre}
+                      type="button"
+                      onClick={() => setFiltroSectorReparto(activo ? "TODOS" : sec.nombre)}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        padding: "4px 10px",
+                        borderRadius: "999px",
+                        border: activo
+                          ? `1.5px solid ${sec.color}`
+                          : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: activo ? `${sec.color}20` : "var(--cf-ffffff, #FFFFFF)",
+                        color: "var(--ct-1f1c19, #1F1C19)",
+                        fontSize: "0.72rem",
+                        fontWeight: activo ? 800 : 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <span
+                        aria-hidden
+                        style={{
+                          width: "8px",
+                          height: "8px",
+                          borderRadius: "999px",
+                          background: sec.color,
+                        }}
+                      />
+                      <span>
+                        {sec.nombre} ({sec.total})
+                      </span>
+                    </button>
+                  );
+                })}
+                {conteosSectores.sinSector > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFiltroSectorReparto(
+                        filtroSectorReparto === "SIN_SECTOR" ? "TODOS" : "SIN_SECTOR"
+                      )
+                    }
+                    style={{
+                      padding: "4px 10px",
+                      borderRadius: "999px",
+                      border:
+                        filtroSectorReparto === "SIN_SECTOR"
+                          ? "1.5px solid #64748B"
+                          : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      background:
+                        filtroSectorReparto === "SIN_SECTOR"
+                          ? "var(--cf-f4f2ee, #F4F2EE)"
+                          : "var(--cf-ffffff, #FFFFFF)",
+                      color: "var(--ct-57524c, #57524C)",
+                      fontSize: "0.72rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Sin sector ({conteosSectores.sinSector})
+                  </button>
+                )}
+              </div>
+            )}
+
             <div
               style={{
                 display: "flex",
@@ -1872,6 +2087,10 @@ export function ConsolaEnvioPedidosTaller({
                       <div>
                         <strong>Dirección:</strong>{" "}
                         {o.retiroEnLocal ? "Retiro en Tienda" : o.ubicacionEntrega || "—"}
+                        {(() => {
+                          const sec = resolverSectorRepartoOrden(o);
+                          return sec && !o.retiroEnLocal ? ` · Sector: ${sec.nombre}` : "";
+                        })()}
                       </div>
                     )}
                     {o.observaciones && (
@@ -3413,6 +3632,30 @@ export function ConsolaEnvioPedidosTaller({
                     style={inputStyle}
                   />
                 </div>
+
+                {!ordenEditando.retiroEnLocal && sectoresReparto.length > 0 && (
+                  <div>
+                    <label style={labelStyle}>Sector de reparto (organización de rutas)</label>
+                    <select
+                      value={ordenEditando.sectorReparto ?? ""}
+                      onChange={(e) =>
+                        setOrdenEditando((prev) =>
+                          prev ? { ...prev, sectorReparto: e.target.value || null } : null
+                        )
+                      }
+                      style={inputStyle}
+                    >
+                      <option value="">Sin sector (clasificar automáticamente)</option>
+                      {sectoresReparto
+                        .filter((s) => s.activo || s.nombre === ordenEditando.sectorReparto)
+                        .map((s) => (
+                          <option key={s.id} value={s.nombre}>
+                            {s.nombre}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
 
                 <div>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>

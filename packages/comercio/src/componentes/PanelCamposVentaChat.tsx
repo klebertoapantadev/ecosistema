@@ -23,6 +23,10 @@ import {
 } from "../acciones-logistica";
 import {
   UBICACIONES_FRECUENTES_FUNERARIAS_QUITO,
+  clasificarSectorReparto,
+  extraerCoordenadasDeTexto,
+  normalizarSectoresReparto,
+  type SectorRepartoLogistica,
   type UbicacionFrecuenteLogistica,
 } from "../logistica";
 import {
@@ -188,12 +192,19 @@ export function PanelCamposVentaChat({
         : []
   );
 
+  const [sectoresReparto, setSectoresReparto] = useState<SectorRepartoLogistica[]>(() =>
+    negocio === "tinkay" || negocio === "margaritas" ? normalizarSectoresReparto(undefined) : []
+  );
+
   useEffect(() => {
     let cancelado = false;
     obtenerConfiguracionLogisticaAction(negocio)
       .then((cfg) => {
         if (!cancelado && Array.isArray(cfg?.ubicacionesFrecuentes)) {
           setCatalogoUbicaciones(cfg.ubicacionesFrecuentes.filter((u) => u.activo !== false));
+        }
+        if (!cancelado && Array.isArray(cfg?.sectoresReparto)) {
+          setSectoresReparto(cfg.sectoresReparto);
         }
       })
       .catch(() => {});
@@ -226,6 +237,7 @@ export function PanelCamposVentaChat({
     salaServicio: conversacion.datosVenta?.salaServicio ?? null,
     ubicacionUrl: conversacion.datosVenta?.ubicacionUrl ?? null,
     sector: conversacion.datosVenta?.sector ?? null,
+    sectorReparto: conversacion.datosVenta?.sectorReparto ?? null,
     direccionReferencia: conversacion.datosVenta?.direccionReferencia ?? null,
     costoEnvio: conversacion.datosVenta?.costoEnvio ?? null,
     distanciaVialKm: conversacion.datosVenta?.distanciaVialKm ?? null,
@@ -258,6 +270,9 @@ export function PanelCamposVentaChat({
         ...(srv.estadoCobro ? { estadoCobro: srv.estadoCobro } : {}),
         ...(srv.ubicacionUrl ? { ubicacionUrl: srv.ubicacionUrl } : {}),
         ...(srv.sector ? { sector: srv.sector } : {}),
+        ...(typeof srv.sectorReparto === "string"
+          ? { sectorReparto: srv.sectorReparto, sectorRepartoManual: srv.sectorRepartoManual === true }
+          : {}),
         ...(srv.direccionReferencia ? { direccionReferencia: srv.direccionReferencia } : {}),
         ...(srv.costoEnvio !== undefined && srv.costoEnvio !== null
           ? { costoEnvio: srv.costoEnvio }
@@ -441,6 +456,35 @@ export function PanelCamposVentaChat({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversacion.id]);
 
+  // Asignar el sector de reparto cuando la entrega ya tiene ubicación y aún no tiene sector
+  const sugeridoAutoNombre = clasificarSectorReparto(
+    sectoresReparto,
+    extraerCoordenadasDeTexto(form.ubicacionUrl),
+    [form.sector, form.direccionReferencia, form.salaServicio].filter(Boolean).join(" ")
+  )?.nombre;
+  useEffect(() => {
+    if (!sugeridoAutoNombre || form.sectorReparto || form.sectorRepartoManual) return;
+    if (conversacion.id.startsWith("rt-")) return;
+    const actualizado: DatosVentaConversacion = {
+      ...form,
+      sectorReparto: sugeridoAutoNombre,
+      sectorRepartoManual: false,
+    };
+    setForm(actualizado);
+    void persistirDatos(actualizado, "sector_reparto_auto");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sugeridoAutoNombre, form.sectorReparto, form.sectorRepartoManual, conversacion.id]);
+
+  const cambiarSectorRepartoManual = (nombre: string) => {
+    const actualizado: DatosVentaConversacion = {
+      ...form,
+      sectorReparto: nombre,
+      sectorRepartoManual: true,
+    };
+    setForm(actualizado);
+    void persistirDatos(actualizado, "sector_reparto_manual");
+  };
+
   const handleCotizarGps = async () => {
     const entradaGps = (form.ubicacionUrl || form.direccionReferencia || "").trim();
     if (!entradaGps) {
@@ -483,6 +527,8 @@ export function PanelCamposVentaChat({
         ...form,
         costoEnvio: costoMinAplicado,
         sector: c.zonaDetectada?.nombre || c.detalleDireccion?.parroquia || c.etiquetaResumen.replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*km\s*\)/gi, "").trim() || "",
+        sectorReparto: c.sectorReparto?.nombre ?? "",
+        sectorRepartoManual: false,
         direccionReferencia: dirNueva,
         distanciaVialKm: c.distanciaVialKm,
         alertaRevisionHumanaKm: supera10Km,
@@ -548,6 +594,8 @@ export function PanelCamposVentaChat({
         ...form,
         costoEnvio: costoMinAplicado,
         sector: ubi.sector || c.zonaDetectada?.nombre || form.sector || "",
+        sectorReparto: c.sectorReparto?.nombre ?? "",
+        sectorRepartoManual: false,
         direccionReferencia: dirCompleta,
         ubicacionUrl: ubi.urlMaps || c.urlGoogleMapsDestino || "",
         distanciaVialKm: c.distanciaVialKm,
@@ -652,6 +700,7 @@ export function PanelCamposVentaChat({
           ? "Exequiales"
           : [form.sector?.trim(), form.direccionReferencia?.trim()].filter(Boolean).join(" · ") ||
             undefined,
+        sectorReparto: esExeq ? undefined : form.sectorReparto?.trim() || undefined,
         enlaceMapa: esExeq ? undefined : form.ubicacionUrl?.trim() || undefined,
         dedicatoria: esExeq ? undefined : dedicatoriaCompleta || undefined,
         tarjetaTipo: clasifResuelta === "CONDOLENCIAS" ? "CONDOLENCIAS_PLANA" : undefined,
@@ -736,6 +785,12 @@ export function PanelCamposVentaChat({
   const tieneFecha = Boolean(form.fechaEntrega?.trim());
   const tieneHorario = Boolean(form.franjaHora?.trim());
   const tieneSector = Boolean(form.sector?.trim());
+  const sectorRepartoSugerido = clasificarSectorReparto(
+    sectoresReparto,
+    extraerCoordenadasDeTexto(form.ubicacionUrl),
+    [form.sector, form.direccionReferencia, form.salaServicio].filter(Boolean).join(" ")
+  );
+  const sectorRepartoActual = sectoresReparto.find((sct) => sct.nombre === form.sectorReparto) ?? null;
   const tieneDireccion = Boolean(form.direccionReferencia?.trim());
   const tieneUbicacionGps = Boolean(form.ubicacionUrl?.trim());
   const tieneUbicacionMin = tieneSector || tieneDireccion || tieneUbicacionGps;
@@ -1677,6 +1732,53 @@ export function PanelCamposVentaChat({
                   style={estiloInput}
                 />
               </label>
+
+              {sectoresReparto.length > 0 && (
+                <label style={estiloLabel}>
+                  <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "space-between", gap: "4px" }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                      <span
+                        aria-hidden
+                        style={{
+                          width: "9px",
+                          height: "9px",
+                          borderRadius: "50%",
+                          background: sectorRepartoActual?.color ?? "var(--ct-cbd5e1, #CBD5E1)",
+                          flexShrink: 0,
+                        }}
+                      />
+                      <span>Sector de reparto</span>
+                    </span>
+                    <span style={{ fontSize: "10px", fontWeight: 600, color: "var(--ct-64748b, #64748B)" }}>
+                      {form.sectorReparto
+                        ? form.sectorRepartoManual
+                          ? "Elegido a mano"
+                          : "Asignado por la ubicación"
+                        : sectorRepartoSugerido
+                          ? `Sugerido: ${sectorRepartoSugerido.nombre}`
+                          : "Sin ubicación clasificable"}
+                    </span>
+                  </span>
+                  <select
+                    value={form.sectorReparto ?? ""}
+                    onChange={(e) => cambiarSectorRepartoManual(e.target.value)}
+                    style={estiloInput}
+                  >
+                    <option value="">Sin sector</option>
+                    {sectoresReparto
+                      .filter((sct) => sct.activo || sct.nombre === form.sectorReparto)
+                      .map((sct) => (
+                        <option key={sct.id} value={sct.nombre}>
+                          {sct.nombre}
+                        </option>
+                      ))}
+                    {form.sectorReparto &&
+                      !sectoresReparto.some((sct) => sct.nombre === form.sectorReparto) && (
+                        <option value={form.sectorReparto}>{form.sectorReparto}</option>
+                      )}
+                  </select>
+                </label>
+              )}
 
               <label style={estiloLabel}>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>

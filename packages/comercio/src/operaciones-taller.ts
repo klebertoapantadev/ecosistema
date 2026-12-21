@@ -1326,6 +1326,8 @@ export interface OrdenTrabajoTaller {
   destinatarioFallecido: string;
   salaServicio?: string | null;
   ubicacionEntrega?: string;
+  /** Sector de reparto para organizar rutas (Norte, Sur, Cumbayá, Calderón, Valle de los Chillos…) */
+  sectorReparto?: string | null;
   enlaceMapa?: string | null;
   retiroEnLocal?: boolean;
   dedicatoria?: string;

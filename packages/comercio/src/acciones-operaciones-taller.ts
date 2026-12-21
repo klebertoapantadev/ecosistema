@@ -3152,8 +3152,33 @@ export async function obtenerConsolaTallerYDespachoAction(
     const neg = normalizarNegocio(negocio);
     const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
     const supabase = await crearClienteServidor();
-    const { leerEstadosPedidosConfig } = await import("./acciones-logistica");
-    const estadosConfig = await leerEstadosPedidosConfig(neg, supabase);
+    const { leerEstadosPedidosConfig, obtenerConfiguracionLogisticaAction } = await import(
+      "./acciones-logistica"
+    );
+    const { clasificarSectorReparto, extraerCoordenadasDeTexto } = await import("./logistica");
+    const [estadosConfig, cfgLog] = await Promise.all([
+      leerEstadosPedidosConfig(neg, supabase),
+      obtenerConfiguracionLogisticaAction(neg).catch(() => null),
+    ]);
+    const sectoresRepartoCfg = cfgLog?.sectoresReparto ?? [];
+    const resolverSectorOrden = (o: {
+      sectorReparto?: string | null;
+      retiroEnLocal?: boolean;
+      enlaceMapa?: string | null;
+      ubicacionEntrega?: string | null;
+      salaServicio?: string | null;
+    }): string | null => {
+      if (o.retiroEnLocal) return null;
+      const explicito = String(o.sectorReparto ?? "").trim();
+      if (explicito) return explicito;
+      return (
+        clasificarSectorReparto(
+          sectoresRepartoCfg,
+          extraerCoordenadasDeTexto(o.enlaceMapa),
+          [o.ubicacionEntrega, o.salaServicio].filter(Boolean).join(" ")
+        )?.nombre ?? null
+      );
+    };
 
     const { data, error } = await invocarRpcComercio(
       supabase,
@@ -3234,8 +3259,20 @@ export async function obtenerConsolaTallerYDespachoAction(
       const ordenesEnriquecidas = ordenes.map((o) => {
         const tokVista = String(o.tarjetaToken || o.proformaId || o.id);
         const esCondolOta = o.tarjetaTipo === "CONDOLENCIAS_PLANA";
+        const detOrd = (o as any).detalleOrden ?? (o as any).ota_detalle_orden;
+        const sectorExplicito =
+          o.sectorReparto ??
+          (detOrd && typeof detOrd === "object" ? detOrd.sector_reparto : null) ??
+          null;
         return {
           ...o,
+          sectorReparto: resolverSectorOrden({
+            sectorReparto: sectorExplicito ? String(sectorExplicito) : null,
+            retiroEnLocal: o.retiroEnLocal,
+            enlaceMapa: o.enlaceMapa,
+            ubicacionEntrega: o.ubicacionEntrega,
+            salaServicio: o.salaServicio,
+          }),
           tarjetaToken: tokVista,
           tarjetaTokenEdicion: generarTokenEdicionTarjetaServidor(tokVista),
           tarjetaConfidencial: esCondolOta
@@ -3444,6 +3481,13 @@ export async function obtenerConsolaTallerYDespachoAction(
         ),
         salaServicio: log.sala_servicio || det.sala_servicio || null,
         ubicacionEntrega: ubicacionPrf,
+        sectorReparto: resolverSectorOrden({
+          sectorReparto: log.sector_reparto ? String(log.sector_reparto) : null,
+          retiroEnLocal: retiroPrf,
+          enlaceMapa: log.enlace_mapa || log.enlaceMapa || null,
+          ubicacionEntrega: ubicacionPrf,
+          salaServicio: log.sala_servicio || det.sala_servicio || null,
+        }),
         enlaceMapa: log.enlace_mapa || log.enlaceMapa || null,
         retiroEnLocal: retiroPrf,
         dedicatoria:
@@ -3610,6 +3654,7 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
   destinatarioFallecido?: string;
   salaServicio?: string;
   ubicacionEntrega?: string;
+  sectorReparto?: string;
   enlaceMapa?: string;
   retiroEnLocal?: boolean;
   dedicatoria?: string;
@@ -3756,6 +3801,9 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
             const detNuevo: Record<string, any> = {
               ...detPrev,
               creado_por: detPrev.creado_por || creadorPedidoSnap,
+              ...(entrada.sectorReparto !== undefined
+                ? { sector_reparto: entrada.sectorReparto.trim() || null }
+                : {}),
               ...(entrada.estadoPago === "CREDITO_PENDIENTE" || entrada.metodoPago === "CREDITO"
                 ? { es_cliente_credito: true }
                 : {}),
@@ -3957,6 +4005,9 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
                 ...(detPrevio.logistica_entrega ?? {}),
                 destinatario_nombre: entrada.destinatarioFallecido || nombreClienteLimpio,
                 direccion: entrada.ubicacionEntrega || "",
+                ...(entrada.sectorReparto !== undefined
+                  ? { sector_reparto: entrada.sectorReparto.trim() || null }
+                  : {}),
                 enlace_mapa: entrada.enlaceMapa || "",
                 retiro_en_local: Boolean(entrada.retiroEnLocal),
                 fecha_entrega: entrada.fechaEntrega,

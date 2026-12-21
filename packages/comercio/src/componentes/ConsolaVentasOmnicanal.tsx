@@ -4771,6 +4771,7 @@ export function ConsolaVentasOmnicanal({
           franjaHora: datosPedidoCompletos.franjaHora ?? null,
           horaExacta: datosPedidoCompletos.horaExacta ?? null,
           sector: datosPedidoCompletos.sector ?? null,
+          sectorReparto: datosPedidoCompletos.sectorReparto ?? null,
           direccionReferencia: datosPedidoCompletos.direccionReferencia ?? null,
           ubicacionUrl: datosPedidoCompletos.ubicacionUrl ?? null,
           distanciaVialKm: datosPedidoCompletos.distanciaVialKm ?? null,

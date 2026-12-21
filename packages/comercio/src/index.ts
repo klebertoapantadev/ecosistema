@@ -55,6 +55,7 @@ export * from "./componentes/BotonPagoPlux";
 export * from "./logistica";
 export * from "./acciones-logistica";
 export * from "./componentes/MapaCoberturaPichincha";
+export * from "./componentes/EditorSectoresReparto";
 export * from "./componentes/SelectorUbicacionEntrega";
 export * from "./componentes/FormularioLogisticaCobertura";
 export * from "./componentes/BandejaPedidosTienda";

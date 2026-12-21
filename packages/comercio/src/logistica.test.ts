@@ -1,15 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   buscarUbicacionFrecuenteEnTexto,
+  clasificarSectorReparto,
   construirDetalleDireccionDesdeNominatim,
   cotizarEnvioDomicilio,
   crearConfiguracionLogisticaPorDefecto,
   decodificarPlusCode,
+  extraerCoordenadasDeTexto,
   extraerNombreLugarDeUrlMapa,
+  normalizarSectoresReparto,
   normalizarUbicacionesFrecuentes,
   obtenerPrimeraFechaEntregaDisponible,
   resolverEnlaceMapaACoordenadas,
   resolverHorariosRepartoParaFecha,
+  SECTORES_REPARTO_QUITO_POR_DEFECTO,
   UBICACIONES_FRECUENTES_FUNERARIAS_QUITO,
   validarFechaYHorarioEntrega,
   ZONA_ECONOMICA_SUR_VALLE_TINKAY,
@@ -742,6 +746,73 @@ describe("Inventario de funerarias frecuentes en Quito y reconocimiento por nomb
     expect(norm[0]?.tarifaEnvioUsd).toBe(1);
     expect(norm[1]?.tarifaEnvioUsd).toBe(0);
     expect(norm[2]?.tarifaEnvioUsd).toBeNull();
+  });
+
+  it("clasifica correctamente las ubicaciones de Quito en sus sectores de reparto por GPS", () => {
+    const sectores = normalizarSectoresReparto(undefined);
+    expect(sectores.length).toBe(SECTORES_REPARTO_QUITO_POR_DEFECTO.length);
+
+    expect(clasificarSectorReparto(sectores, { lat: -0.1763, lng: -78.4793 })?.nombre).toBe("Norte");
+    expect(clasificarSectorReparto(sectores, { lat: -0.2201, lng: -78.5123 })?.nombre).toBe("Centro");
+    expect(clasificarSectorReparto(sectores, { lat: -0.265, lng: -78.52 })?.nombre).toBe("Sur");
+    expect(clasificarSectorReparto(sectores, { lat: -0.285, lng: -78.565 })?.nombre).toBe("Chillogallo");
+    expect(clasificarSectorReparto(sectores, { lat: -0.095, lng: -78.423 })?.nombre).toBe("Calderón");
+    expect(clasificarSectorReparto(sectores, { lat: -0.31, lng: -78.45 })?.nombre).toBe(
+      "Valle de los Chillos"
+    );
+    expect(clasificarSectorReparto(sectores, { lat: -0.205, lng: -78.435 })?.nombre).toBe("Cumbayá");
+    expect(clasificarSectorReparto(sectores, { lat: -0.21, lng: -78.4 })?.nombre).toBe("Tumbaco");
+    expect(clasificarSectorReparto(sectores, { lat: -0.18, lng: -78.34 })?.nombre).toBe("Puembo");
+    expect(clasificarSectorReparto(sectores, { lat: -0.155, lng: -78.438 })?.nombre).toBe(
+      "Nayón / Zámbiza"
+    );
+    expect(clasificarSectorReparto(sectores, { lat: -0.02, lng: -78.455 })?.nombre).toBe(
+      "Pomasqui / Mitad del Mundo"
+    );
+  });
+
+  it("clasifica por nombre de parroquia o barrio cuando no hay coordenadas GPS", () => {
+    const sectores = normalizarSectoresReparto(undefined);
+    expect(clasificarSectorReparto(sectores, null, "Entrega en Carapungo etapa 2")?.nombre).toBe(
+      "Calderón"
+    );
+    expect(clasificarSectorReparto(sectores, null, "Conocoto, frente al parque")?.nombre).toBe(
+      "Valle de los Chillos"
+    );
+    expect(clasificarSectorReparto(sectores, null, "Sector Sur, cerca de Solanda")?.nombre).toBe(
+      "Sur"
+    );
+    expect(clasificarSectorReparto(sectores, null, "Entrega en el sur")?.nombre).toBe("Sur");
+    expect(clasificarSectorReparto(sectores, null, "La Ecuatoriana")?.nombre).toBe("Chillogallo");
+    expect(clasificarSectorReparto(sectores, null, "Cerca del Aeropuerto Tababela")?.nombre).toBe(
+      "Puembo"
+    );
+    expect(clasificarSectorReparto(sectores, null, "Sin dirección válida")).toBeNull();
+  });
+
+  it("adjunta sectorReparto en cotizarEnvioDomicilio sin alterar tarifas y respeta retiroEnLocal", () => {
+    const configTinkay = crearConfiguracionLogisticaPorDefecto("tinkay");
+    const cumbaya = { lat: -0.205, lng: -78.435 };
+    const cotDom = cotizarEnvioDomicilio({
+      config: configTinkay,
+      destino: cumbaya,
+      distanciaVialKm: 9.8,
+    });
+    expect(cotDom.costoTotalEnvio).toBe(3.5);
+    expect(cotDom.sectorReparto?.nombre).toBe("Cumbayá");
+
+    const cotRetiro = cotizarEnvioDomicilio({
+      config: configTinkay,
+      destino: cumbaya,
+      retiroEnLocal: true,
+    });
+    expect(cotRetiro.costoTotalEnvio).toBe(0);
+    expect(cotRetiro.sectorReparto).toBeNull();
+
+    expect(extraerCoordenadasDeTexto("https://www.google.com/maps?q=-0.205,-78.435")).toEqual({
+      lat: -0.205,
+      lng: -78.435,
+    });
   });
 });
 
