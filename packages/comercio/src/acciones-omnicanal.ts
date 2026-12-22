@@ -3198,7 +3198,7 @@ export async function guardarDatosVentaOmnicanalAction(entrada: {
                 const detOtaActualizado: Record<string, any> = {
                   ...detPrev,
                   conversacion_id: entrada.conversacionId,
-                  ...(fotoRefNueva ? { foto_referencia_url: fotoRefNueva } : {}),
+                  foto_referencia_url: fotoRefNueva || null,
                   ...(sectorRepartoNuevo ? { sector_reparto: sectorRepartoNuevo } : {}),
                   ...(destTelNuevo ? { destinatario_telefono: destTelNuevo } : {}),
                   ...(hayPrecioChat
@@ -3292,7 +3292,7 @@ export async function guardarDatosVentaOmnicanalAction(entrada: {
                           conversacion_id: entrada.conversacionId,
                           colores: coloresNuevo || null,
                           extras: extrasNuevo || null,
-                          ...(fotoRefNueva ? { foto_referencia_url: fotoRefNueva } : {}),
+                          foto_referencia_url: fotoRefNueva || null,
                           ...(detOtaActualizado.desglose_valores
                             ? { desglose_valores: detOtaActualizado.desglose_valores }
                             : {}),
@@ -10001,6 +10001,7 @@ export interface EntradaGuardarFichaClienteOmnicanal {
   clienteId?: string | null;
   usuarioId?: string | null;
   nombre: string;
+  nombreConfirmado?: boolean | null;
   telefono?: string | null;
   correo?: string | null;
   calificacionEstrellas?: number | null;
@@ -10169,6 +10170,9 @@ export async function guardarFichaClienteOmnicanalAction(
     const ahoraIso = new Date().toISOString();
     const fichaCliente: FichaClienteOmnicanal = {
       nombrePersonalizado: nombreLimpio,
+      ...(entrada.nombreConfirmado !== undefined && entrada.nombreConfirmado !== null
+        ? { nombreConfirmado: Boolean(entrada.nombreConfirmado) }
+        : {}),
       calificacionEstrellas: estrellas,
       notasCliente: notasLimpias,
       clasificacionContacto: clasificacionLimpia,

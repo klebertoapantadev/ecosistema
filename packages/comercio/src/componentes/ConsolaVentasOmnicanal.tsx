@@ -144,6 +144,7 @@ import {
   calcularTotalDatosVenta,
   clasificarTipoVentaOmnicanal,
   construirResumenEstadoChatParaReanudacion,
+  construirSaludoClienteConfirmado,
   emparejarComprasConConversacion,
   evaluarRequiereAtencionHumanaConversacion,
   extraerBotonesInteractivosMensaje,
@@ -3640,6 +3641,11 @@ export function ConsolaVentasOmnicanal({
         )
       : null;
     const totalActual = datosAuto ? calcularTotalDatosVenta(datosAuto) : 0;
+    const saludoCliente = construirSaludoClienteConfirmado(
+      conversacionActiva?.fichaCliente?.nombrePersonalizado ||
+        conversacionActiva?.remitenteNombre,
+      conversacionActiva?.fichaCliente?.nombreConfirmado
+    );
     const interpolado = interpolarRespuestaRapida(r.contenido, {
       nombre: conversacionActiva?.remitenteNombre,
       asesor: tablero.usuarioActualNombre,
@@ -3652,7 +3658,7 @@ export function ConsolaVentasOmnicanal({
       ubicacionUrl: datosAuto?.ubicacionUrl ?? null,
       linkDatos: resolverLinkDatosPedidoChat(datosAuto),
       linkCatalogo: resolverLinkCatalogoChat(datosAuto),
-    });
+    }).replace(/\{\{\s*saludo_cliente\s*\}\}/gi, saludoCliente);
     const { textoLimpio, botonUrl: btnInline } = extraerBotonUrlMensaje(interpolado);
     if (r.botonUrl) {
       setTextoRespuesta(textoLimpio);

@@ -360,6 +360,7 @@ export type ClasificacionContactoFicha =
 
 export interface FichaClienteOmnicanal {
   nombrePersonalizado?: string | null;
+  nombreConfirmado?: boolean;
   calificacionEstrellas?: number | null;
   notasCliente?: string | null;
   clasificacionContacto?: ClasificacionContactoFicha | null;
@@ -369,6 +370,45 @@ export interface FichaClienteOmnicanal {
   actualizadoEn?: string | null;
   actualizadoPor?: string | null;
   actualizadoPorNombre?: string | null;
+}
+
+/**
+ * Devuelve el saludo personalizado usando solo el primer nombre cuando el vendedor
+ * confirmó explícitamente el nombre del cliente (`nombreConfirmado = true`).
+ * Caso contrario devuelve "Estimada/o Cliente".
+ */
+export function construirSaludoClienteConfirmado(
+  nombre?: string | null,
+  nombreConfirmado?: boolean | null
+): string {
+  if (!nombreConfirmado) return "Estimada/o Cliente";
+  const limpio = String(nombre || "")
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{1F1E6}-\u{1F1FF}]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const primerNombre = limpio.split(" ")[0] || "";
+  if (!primerNombre || primerNombre.length < 2 || /^\d+$/.test(primerNombre)) {
+    return "Estimada/o Cliente";
+  }
+  return primerNombre;
+}
+
+export function construirMensajeConfirmaEntrega(
+  nombre?: string | null,
+  nombreConfirmado?: boolean | null
+): string {
+  const saludo = construirSaludoClienteConfirmado(nombre, nombreConfirmado);
+  return [
+    saludo,
+    "",
+    "Mil Gracias por su confianza",
+    "",
+    "Confirmo que la entrega fue realizada con éxito",
+    "",
+    "Esperamos poder servirle en futuras ocasiones",
+    "",
+    "💐 Siempre a las órdenes ☺️",
+  ].join("\n");
 }
 
 export interface RegistroVisitaWebOmnicanal {

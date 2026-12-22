@@ -10283,3 +10283,173 @@ export async function confirmarDatosEntregaClienteAction(entrada: {
     return { ok: false, error: err instanceof Error ? err.message : "No se pudo confirmar." };
   }
 }
+
+/**
+ * Obtiene el saludo personalizado ("Santiago" si el nombre está confirmado en la ficha del cliente,
+ * o "Estimada/o Cliente" en caso contrario) y el ID de conversación vinculado a una orden.
+ */
+export async function obtenerContextoConfirmacionEntregaAction(entrada: {
+  negocio: string;
+  ordenTallerId?: string | null;
+  codigoOrden?: string | null;
+}): Promise<{
+  ok: true;
+  conversacionId: string | null;
+  nombreCliente: string;
+  nombreConfirmado: boolean;
+}> {
+  try {
+    const { crearClienteAdmin } = await import("@eco/supabase/servidor");
+    const db: any = crearClienteAdmin();
+    if (!db) {
+      return { ok: true, conversacionId: null, nombreCliente: "", nombreConfirmado: false };
+    }
+
+    let ota: any = null;
+    if (entrada.ordenTallerId) {
+      const { data } = await db
+        .schema("comun_comercio")
+        .from("com_orden_taller")
+        .select("ota_conversacion_id, ota_cliente_solicita, ota_detalle_orden")
+        .eq("ota_id", entrada.ordenTallerId)
+        .maybeSingle();
+      ota = data;
+    } else if (entrada.codigoOrden) {
+      const { data } = await db
+        .schema("comun_comercio")
+        .from("com_orden_taller")
+        .select("ota_conversacion_id, ota_cliente_solicita, ota_detalle_orden")
+        .eq("ota_codigo", entrada.codigoOrden)
+        .is("ota_eliminado_en", null)
+        .limit(1)
+        .maybeSingle();
+      ota = data;
+    }
+
+    const convId =
+      String(ota?.ota_conversacion_id || ota?.ota_detalle_orden?.conversacion_id || "").trim() ||
+      null;
+    let nombreCliente = String(ota?.ota_cliente_solicita || "").trim();
+    let nombreConfirmado = false;
+
+    if (convId && /^[0-9a-f-]{36}$/i.test(convId)) {
+      const { data: cnv } = await db
+        .schema("comun_agentes")
+        .from("agc_conversacion")
+        .select("cnv_remitente_nombre, cnv_detalle_conversacion")
+        .eq("cnv_id", convId)
+        .maybeSingle();
+      const ficha = cnv?.cnv_detalle_conversacion?.ficha_cliente;
+      if (ficha) {
+        nombreCliente = String(ficha.nombrePersonalizado || nombreCliente || cnv?.cnv_remitente_nombre || "").trim();
+        nombreConfirmado = Boolean(ficha.nombreConfirmado);
+      } else if (!nombreCliente) {
+        nombreCliente = String(cnv?.cnv_remitente_nombre || "").trim();
+      }
+    }
+
+    return { ok: true, conversacionId: convId, nombreCliente, nombreConfirmado };
+  } catch {
+    return { ok: true, conversacionId: null, nombreCliente: "", nombreConfirmado: false };
+  }
+}
+
+/**
+ * Registra la foto de entrega en la orden de taller, la marca como ENTREGADO y,
+ * opcionalmente, envía la foto + mensaje "Confirma entrega" al WhatsApp del cliente.
+ */
+export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
+  negocio: string;
+  ordenTallerId?: string | null;
+  codigoOrden?: string | null;
+  fotoUrl: string;
+  enviarConfirmacionWhatsapp: boolean;
+  mensajeConfirmacion: string;
+}): Promise<
+  | { ok: true; whatsappEnviado: boolean; aviso?: string }
+  | { ok: false; error: string }
+> {
+  try {
+    const neg = normalizarNegocio(entrada.negocio);
+    const fotoUrl = String(entrada.fotoUrl || "").trim();
+    if (!fotoUrl) return { ok: false, error: "Falta la URL de la fotografía de entrega." };
+
+    const { crearClienteAdmin } = await import("@eco/supabase/servidor");
+    const db: any = crearClienteAdmin();
+    if (!db) return { ok: false, error: "No se pudo conectar con la base de datos." };
+
+    const ahoraIso = new Date().toISOString();
+    let ota: any = null;
+    if (entrada.ordenTallerId) {
+      const { data } = await db
+        .schema("comun_comercio")
+        .from("com_orden_taller")
+        .select("ota_id, ota_codigo, ota_conversacion_id, ota_detalle_orden")
+        .eq("ota_id", entrada.ordenTallerId)
+        .eq("ota_negocio", neg)
+        .maybeSingle();
+      ota = data;
+    } else if (entrada.codigoOrden) {
+      const { data } = await db
+        .schema("comun_comercio")
+        .from("com_orden_taller")
+        .select("ota_id, ota_codigo, ota_conversacion_id, ota_detalle_orden")
+        .eq("ota_codigo", entrada.codigoOrden)
+        .eq("ota_negocio", neg)
+        .is("ota_eliminado_en", null)
+        .limit(1)
+        .maybeSingle();
+      ota = data;
+    }
+
+    if (!ota?.ota_id) {
+      return { ok: false, error: "No se encontró la orden en el taller." };
+    }
+
+    const { error: errUpd } = await db
+      .schema("comun_comercio")
+      .from("com_orden_taller")
+      .update({
+        ota_evidencia_foto_url: fotoUrl,
+        ota_estado_taller: "ENTREGADO",
+        ota_entregado_en: ahoraIso,
+        ota_actualizado_en: ahoraIso,
+      })
+      .eq("ota_id", ota.ota_id);
+
+    if (errUpd) return { ok: false, error: errUpd.message };
+
+    let whatsappEnviado = false;
+    let aviso: string | undefined;
+    const convId = String(ota.ota_conversacion_id || ota.ota_detalle_orden?.conversacion_id || "").trim();
+
+    if (entrada.enviarConfirmacionWhatsapp) {
+      if (convId && /^[0-9a-f-]{36}$/i.test(convId)) {
+        const { reenviarMensajeAClienteWhatsappAction } = await import("./acciones-omnicanal");
+        const resWa = await reenviarMensajeAClienteWhatsappAction({
+          negocio: neg,
+          conversacionDestinoId: convId,
+          texto: entrada.mensajeConfirmacion.trim(),
+          imagenUrl: fotoUrl,
+          tituloImagen: `Entrega ${ota.ota_codigo || "Pedido"}`,
+        });
+        if (resWa.ok) {
+          whatsappEnviado = !resWa.avisoWhatsApp;
+          if (resWa.avisoWhatsApp) aviso = resWa.avisoWhatsApp;
+        } else {
+          aviso = resWa.error;
+        }
+      } else {
+        aviso = "Foto guardada; este pedido no tiene un chat de WhatsApp vinculado.";
+      }
+    }
+
+    revalidarRutasTienda(neg);
+    return { ok: true, whatsappEnviado, ...(aviso ? { aviso } : {}) };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Error al registrar la foto de entrega.",
+    };
+  }
+}

@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import {
   SUGERENCIAS_NOTAS_CLIENTE_OMNICANAL,
+  construirSaludoClienteConfirmado,
   describirCalificacionCliente,
   generarCodigoRefVisitanteWeb,
   generarCodigoRefWhatsapp,
@@ -80,6 +81,7 @@ export function ModalFichaClienteOmnicanal({
   onGuardado,
 }: PropiedadesModalFichaClienteOmnicanal) {
   const [nombre, setNombre] = useState("");
+  const [nombreConfirmado, setNombreConfirmado] = useState<boolean>(false);
   const [telefono, setTelefono] = useState("");
   const [correo, setCorreo] = useState("");
   const [estrellas, setEstrellas] = useState<number | null>(null);
@@ -124,6 +126,7 @@ export function ModalFichaClienteOmnicanal({
           conversacion.remitenteNombre ||
           ""
       );
+      setNombreConfirmado(Boolean(conversacion.fichaCliente?.nombreConfirmado));
       setTelefono(conversacion.remitenteTelefono || contactoDirectorio?.telefono || "");
       setCorreo(conversacion.remitenteCorreo || contactoDirectorio?.correo || "");
       setEstrellas(
@@ -174,6 +177,7 @@ export function ModalFichaClienteOmnicanal({
 
     if (contactoDirectorio) {
       setNombre(contactoDirectorio.nombre || "");
+      setNombreConfirmado(false);
       setTelefono(contactoDirectorio.telefono || "");
       setCorreo(contactoDirectorio.correo || "");
       setEstrellas(contactoDirectorio.calificacionEstrellas ?? null);
@@ -345,6 +349,7 @@ export function ModalFichaClienteOmnicanal({
         clienteId: conversacion?.clienteId ?? contactoDirectorio?.clienteId ?? null,
         usuarioId: conversacion?.usuarioId ?? contactoDirectorio?.usuarioId ?? null,
         nombre: nombre.trim(),
+        nombreConfirmado,
         telefono: telefono.trim() || null,
         correo: correo.trim() || null,
         calificacionEstrellas: estrellas,
@@ -910,6 +915,30 @@ export function ModalFichaClienteOmnicanal({
                   boxSizing: "border-box",
                 }}
               />
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "7px",
+                  fontSize: "0.74rem",
+                  color: nombreConfirmado ? "#166534" : "var(--ct-57524c, #57524C)",
+                  fontWeight: nombreConfirmado ? 700 : 500,
+                  cursor: "pointer",
+                  marginTop: "2px",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={nombreConfirmado}
+                  onChange={(e) => setNombreConfirmado(e.target.checked)}
+                />
+                <span>
+                  Nombre confirmado · Saludo:{" "}
+                  <strong>
+                    {construirSaludoClienteConfirmado(nombre, nombreConfirmado)}
+                  </strong>
+                </span>
+              </label>
             </div>
 
             <div
