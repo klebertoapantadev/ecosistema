@@ -451,6 +451,42 @@ function esFuncionRpcPendienteMigracion(mensajeError?: string | null): boolean {
   );
 }
 
+function esErrorTransitorioSupabase(mensajeError?: string | null): boolean {
+  const m = String(mensajeError ?? "").toLowerCase();
+  if (!m) return false;
+  return (
+    m.includes("<!doctype html") ||
+    m.includes("<html") ||
+    m.includes("cloudflare") ||
+    /\berror code 5(?:0[234]|2[0-6])\b/.test(m) ||
+    /\b5(?:0[234]|2[0-6])\s*:\s*/.test(m) ||
+    m.includes("web server is returning an unknown error") ||
+    m.includes("bad gateway") ||
+    m.includes("service unavailable") ||
+    m.includes("gateway time-out") ||
+    m.includes("fetch failed") ||
+    m.includes("econnreset") ||
+    m.includes("etimedout") ||
+    m.includes("socket hang up")
+  );
+}
+
+function sanitizarMensajeErrorSupabase(
+  mensajeError?: string | null,
+  respaldo = "Conexión temporalmente inestable con el servidor. Reintenta en unos segundos."
+): string {
+  const raw = String(mensajeError ?? "").trim();
+  if (!raw) return respaldo;
+  if (esErrorTransitorioSupabase(raw)) {
+    const codMatch = raw.match(/\b(5(?:0[234]|2[0-6]))\b/);
+    const cod = codMatch?.[1] ? ` (HTTP ${codMatch[1]})` : "";
+    return `Conexión temporalmente inestable con Supabase${cod}. Tus datos están seguros; reintenta en unos segundos.`;
+  }
+  const sinHtml = raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  if (!sinHtml) return respaldo;
+  return sinHtml.length > 220 ? `${sinHtml.slice(0, 217)}…` : sinHtml;
+}
+
 function variantesCodigoNegocio(negocioCanonico: string): string[] {
   switch (negocioCanonico) {
     case "tinkay":
@@ -1060,10 +1096,18 @@ async function obtenerTableroOmnicanalCompleto(
     const esquemaComercio = supabase.schema("comun_comercio") as any;
 
     marcar("perfil");
-    const { data: rpcTablero, error: errRpc } = await esquemaComercio.rpc(
+    let { data: rpcTablero, error: errRpc } = await esquemaComercio.rpc(
       "com_fn_omnicanal_obtener_tablero",
       { p_negocio: neg }
     );
+    if (errRpc && esErrorTransitorioSupabase(errRpc.message)) {
+      await new Promise((r) => setTimeout(r, 700));
+      const reintentoRpc = await esquemaComercio.rpc("com_fn_omnicanal_obtener_tablero", {
+        p_negocio: neg,
+      });
+      rpcTablero = reintentoRpc.data;
+      errRpc = reintentoRpc.error;
+    }
     marcar("rpcTablero");
     const resPedidos = await pedidosEnCurso;
     marcar("esperaPedidos");
@@ -1348,6 +1392,18 @@ async function obtenerTableroOmnicanalCompleto(
 
     if (rpcTablero && rpcTablero.ok === false) {
       return { ok: false, error: String(rpcTablero.error || "Acceso no autorizado") };
+    }
+
+    // Si Supabase/Cloudflare devolvió un error transitorio (520/502/503/504/red) y no falta ninguna migración,
+    // devolver error limpio sin activar el respaldo vacío ni mostrar el aviso de SQL pendiente.
+    if (errRpc && !esFuncionRpcPendienteMigracion(errRpc.message)) {
+      return {
+        ok: false,
+        error: sanitizarMensajeErrorSupabase(
+          errRpc.message,
+          "No se pudo actualizar los chats por un fallo temporal de conexión. Reintenta en unos segundos."
+        ),
+      };
     }
 
     // Respaldo resiliente (sin service_role requerido): usa crearClienteAdmin() ?? supabase
@@ -1693,16 +1749,17 @@ async function obtenerTableroOmnicanalCompleto(
         ),
         pedidosWeb,
         usandoRespaldoHibrido: convsTabla === null,
-        avisoMigracionSql: convsTabla === null && errRpc ? errRpc.message : null,
+        avisoMigracionSql:
+          convsTabla === null && errRpc ? sanitizarMensajeErrorSupabase(errRpc.message) : null,
       },
     };
   } catch (err) {
     return {
       ok: false,
-      error:
-        err instanceof Error
-          ? err.message
-          : "No se pudo cargar el tablero de monitoreo de conversaciones.",
+      error: sanitizarMensajeErrorSupabase(
+        err instanceof Error ? err.message : null,
+        "No se pudo cargar el tablero de monitoreo de conversaciones."
+      ),
     };
   }
 }

@@ -1656,9 +1656,16 @@ export function ConsolaVentasOmnicanal({
       if (urlTablero) {
         try {
           const resp = await fetch(urlTablero, { cache: "no-store", credentials: "same-origin" });
-          res = (await resp.json()) as Awaited<ReturnType<typeof obtenerTableroOmnicanalAction>>;
-          if (!res || typeof res !== "object" || !("ok" in res)) {
-            res = { ok: false, error: "Respuesta inválida al cargar las conversaciones." };
+          if (!resp.ok) {
+            res = {
+              ok: false,
+              error: `Conexión temporalmente inestable con el servidor (HTTP ${resp.status}). Reintenta en unos segundos.`,
+            };
+          } else {
+            res = (await resp.json()) as Awaited<ReturnType<typeof obtenerTableroOmnicanalAction>>;
+            if (!res || typeof res !== "object" || !("ok" in res)) {
+              res = { ok: false, error: "Respuesta inválida al cargar las conversaciones." };
+            }
           }
         } catch {
           res = { ok: false, error: "No se pudo cargar las conversaciones. Revisa tu conexión." };
