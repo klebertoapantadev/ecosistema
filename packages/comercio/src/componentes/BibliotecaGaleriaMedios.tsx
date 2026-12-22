@@ -516,9 +516,9 @@ export function BibliotecaGaleriaMedios({
               ? "Sin usar"
               : m.usos.length === 1
                 ? m.usos[0]!.tipo === "TIENDA"
-                  ? "Tienda"
-                  : "1 producto"
-                : `${m.usos.length} usos`}
+                  ? "En la tienda"
+                  : "En 1 producto"
+                : `En ${m.usos.length} usos`}
           </span>
           {albumes.length > 0 && (
             <span className="glm-puntos-album">
@@ -529,18 +529,44 @@ export function BibliotecaGaleriaMedios({
           )}
         </div>
         <div className="glm-pie">
-          <span className="glm-titulo" title={titulo}>
-            {titulo}
+          <div className="glm-pie-fila">
+            <span className="glm-titulo" title={titulo}>
+              {titulo}
+            </span>
+            <button
+              type="button"
+              className={`glm-copiar ${copiadoClave === claveCopia ? "glm-copiado" : ""}`}
+              title="Copiar link de la imagen"
+              onClick={() => void copiarLink(m, claveCopia)}
+            >
+              {copiadoClave === claveCopia ? <Check size={13} /> : <Link2 size={13} />}
+              {tamanio !== "S" && <span>{copiadoClave === claveCopia ? "Copiado" : "Link"}</span>}
+            </button>
+          </div>
+          <span className="glm-resumen">
+            {formatearTamanioArchivo(m.tamanioBytes)}
+            {m.usos.length > 0 ? (
+              <span
+                className="glm-resumen-uso"
+                title={`Usada en: ${m.usos.map((u) => (u.tipo === "TIENDA" ? `Tienda (${u.nombre})` : u.nombre)).join(", ")}`}
+              >
+                {" · "}
+                {m.usos.map((u) => (u.tipo === "TIENDA" ? "Tienda" : u.nombre)).join(", ")}
+              </span>
+            ) : (
+              <span className="glm-resumen-libre"> · Sin usar</span>
+            )}
           </span>
-          <button
-            type="button"
-            className={`glm-copiar ${copiadoClave === claveCopia ? "glm-copiado" : ""}`}
-            title="Copiar link de la imagen"
-            onClick={() => void copiarLink(m, claveCopia)}
-          >
-            {copiadoClave === claveCopia ? <Check size={13} /> : <Link2 size={13} />}
-            {tamanio !== "S" && <span>{copiadoClave === claveCopia ? "Copiado" : "Link"}</span>}
-          </button>
+          {albumes.length > 0 && tamanio !== "S" && (
+            <span className="glm-chips-album">
+              {albumes.map((a) => (
+                <span key={a.id} style={{ borderColor: a.color }} title={`Álbum ${a.nombre}`}>
+                  <i style={{ background: a.color }} />
+                  {a.nombre}
+                </span>
+              ))}
+            </span>
+          )}
         </div>
       </div>
     );
@@ -1366,7 +1392,15 @@ const ESTILOS = `
 .glm-puntos-album{position:absolute;top:8px;right:8px;display:flex;gap:3px}
 .glm-puntos-album span{width:10px;height:10px;border-radius:50%;border:1.5px solid #fff}
 .glm-pie{display:flex;align-items:center;gap:6px;padding:6px 6px 6px 9px}
+.glm-pie{flex-direction:column;align-items:stretch !important;gap:3px !important}
+.glm-pie-fila{display:flex;align-items:center;gap:6px}
 .glm-titulo{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600}
+.glm-resumen{font-size:10.5px;color:#78716C;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.glm-resumen-uso{color:#166534;font-weight:700}
+.glm-resumen-libre{color:#B45309;font-weight:700}
+.glm-chips-album{display:flex;flex-wrap:wrap;gap:3px;margin-top:2px}
+.glm-chips-album span{display:inline-flex;align-items:center;gap:3px;font-size:10px;font-weight:700;border:1px solid;border-radius:999px;padding:0 6px;line-height:16px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.glm-chips-album i{width:6px;height:6px;border-radius:50%;flex-shrink:0}
 .glm-copiar{display:inline-flex;align-items:center;gap:4px;border:1px solid #D6D3D1;background:#fff;border-radius:7px;padding:3px 7px;font-size:11px;font-weight:700;cursor:pointer;color:#221E1B;flex-shrink:0}
 .glm-copiar:hover{background:#F5F5F4}
 .glm-ver-mas{align-self:flex-start;background:none;border:1px dashed #D6D3D1;border-radius:9px;padding:7px 12px;font-weight:700;color:#57534E;cursor:pointer}

@@ -28,6 +28,17 @@ import {
   ElementoMedioGaleria,
 } from "../acciones";
 import { subirImagenClienteOAccion } from "../utils/clienteStorage";
+import {
+  guardarCambiosGaleriaAction,
+  obtenerBibliotecaGaleriaAction,
+} from "../acciones-galeria-medios";
+import {
+  medioCoincideBusquedaGaleria,
+  nombreLegibleArchivo,
+  rutaDesdeUrlPublicaGaleria,
+  type MetadatosGaleria,
+  type UsoMedioGaleria,
+} from "../galeria-medios";
 
 interface Props {
   abierto: boolean;
@@ -55,6 +66,10 @@ export function ModalGaleriaMedios({
   const [cargando, setCargando] = useState(false);
   const [busqueda, setBusqueda] = useState("");
   const [filtroCarpeta, setFiltroCarpeta] = useState<string>(carpetaPredeterminada);
+  // Álbumes de la Galería de imágenes (vacío si el usuario no tiene acceso a la biblioteca)
+  const [metaGaleria, setMetaGaleria] = useState<MetadatosGaleria | null>(null);
+  const [filtroAlbum, setFiltroAlbum] = useState<string>("");
+  const [usosPorRuta, setUsosPorRuta] = useState<Record<string, UsoMedioGaleria[]>>({});
   const [seleccionado, setSeleccionado] = useState<ElementoMedioGaleria | null>(null);
   const [seleccionadosMultiples, setSeleccionadosMultiples] = useState<ElementoMedioGaleria[]>([]);
   const [eliminandoId, setEliminandoId] = useState<string | null>(null);
@@ -77,6 +92,27 @@ export function ModalGaleriaMedios({
     setCargando(true);
     setError(null);
     try {
+      // 1. Biblioteca completa (todas las carpetas y los álbumes de la Galería de imágenes)
+      const bib = await obtenerBibliotecaGaleriaAction(negocio).catch(() => null);
+      if (bib && bib.ok) {
+        setMetaGaleria(bib.biblioteca.meta);
+        setUsosPorRuta(Object.fromEntries(bib.biblioteca.medios.map((m) => [m.ruta, m.usos])));
+        setMedios(
+          bib.biblioteca.medios.map((m) => ({
+            id: m.ruta,
+            nombre: m.nombreArchivo,
+            rutaCompleta: m.ruta,
+            urlPublica: m.urlPublica,
+            carpeta: m.carpeta,
+            tamanioBytes: m.tamanioBytes,
+            creadoEn: m.creadoEn ?? undefined,
+            tipoMime: m.tipoMime,
+          }))
+        );
+        return;
+      }
+      setMetaGaleria(null);
+      // 2. Respaldo: listado simple por carpeta
       const res = await listarGaleriaNegocioAction(negocio);
       if (res.ok) {
         setMedios(res.medios || []);
@@ -103,13 +139,34 @@ export function ModalGaleriaMedios({
 
   if (!abierto) return null;
 
+  const albumesGaleria = metaGaleria?.albumes ?? [];
+  const albumesDeMedio = (m: ElementoMedioGaleria) =>
+    metaGaleria?.medios[m.rutaCompleta]?.albumIds ?? [];
   const mediosFiltrados = medios.filter((m) => {
-    const coincideTexto =
-      !busqueda.trim() ||
-      m.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
-      m.rutaCompleta.toLowerCase().includes(busqueda.toLowerCase());
+    const coincideTexto = metaGaleria
+      ? medioCoincideBusquedaGaleria(
+          {
+            ruta: m.rutaCompleta,
+            nombreArchivo: m.nombre,
+            carpeta: m.carpeta,
+            urlPublica: m.urlPublica,
+            tamanioBytes: m.tamanioBytes ?? 0,
+            creadoEn: m.creadoEn ?? null,
+            tipoMime: m.tipoMime ?? "image/jpeg",
+            usos: [],
+          },
+          metaGaleria,
+          busqueda
+        )
+      : !busqueda.trim() ||
+        m.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
+        m.rutaCompleta.toLowerCase().includes(busqueda.toLowerCase());
     const coincideCarpeta = !filtroCarpeta || m.carpeta === filtroCarpeta;
-    return coincideTexto && coincideCarpeta;
+    const ids = albumesDeMedio(m);
+    const coincideAlbum =
+      !filtroAlbum ||
+      (filtroAlbum === "SIN_ALBUM" ? ids.length === 0 : ids.includes(filtroAlbum));
+    return coincideTexto && coincideCarpeta && coincideAlbum;
   });
 
   const handleSubirArchivos = async (archivos: FileList | File[]) => {
@@ -139,6 +196,7 @@ export function ModalGaleriaMedios({
 
     let exitosos = 0;
     let ultimaUrl = "";
+    const rutasSubidas: string[] = [];
     let ultimoMedio: ElementoMedioGaleria | undefined;
 
     for (let i = 0; i < lista.length; i++) {
@@ -151,6 +209,8 @@ export function ModalGaleriaMedios({
         if (res.ok && res.urlPublica) {
           exitosos++;
           ultimaUrl = res.urlPublica;
+          const rutaSubida = rutaDesdeUrlPublicaGaleria(res.urlPublica);
+          if (rutaSubida) rutasSubidas.push(rutaSubida);
           setArchivosProgreso((prev) =>
             prev.map((item, idx) => (idx === i ? { ...item, estado: "listo" } : item))
           );
@@ -167,6 +227,12 @@ export function ModalGaleriaMedios({
     }
 
     setSubiendoArchivos(false);
+    // Si hay un álbum elegido, las fotos nuevas quedan dentro de ese álbum
+    if (rutasSubidas.length > 0 && filtroAlbum && filtroAlbum !== "SIN_ALBUM") {
+      await guardarCambiosGaleriaAction(negocio, [
+        { tipo: "AGREGAR_A_ALBUM", albumId: filtroAlbum, rutas: rutasSubidas },
+      ]).catch(() => null);
+    }
     if (exitosos > 0) {
       setExito(`¡Se subieron ${exitosos} imagen(es) a la galería de ${negocio.toUpperCase()}!`);
       await cargarMedios();
@@ -503,6 +569,64 @@ export function ModalGaleriaMedios({
           {/* TAB 1: BIBLIOTECA DE MEDIOS */}
           {tabActiva === "biblioteca" && (
             <div>
+              {albumesGaleria.length > 0 && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    flexWrap: "wrap",
+                    marginBottom: "12px",
+                  }}
+                >
+                  <span style={{ fontSize: "0.72rem", fontWeight: 800, color: "var(--ct-64748b, #64748B)", textTransform: "uppercase", letterSpacing: "0.04em", marginRight: "2px" }}>
+                    Álbumes
+                  </span>
+                  {[
+                    { id: "", nombre: "Todos", color: "", conteo: medios.length },
+                    ...albumesGaleria.map((a) => ({
+                      id: a.id,
+                      nombre: a.nombre,
+                      color: a.color,
+                      conteo: medios.filter((m) => albumesDeMedio(m).includes(a.id)).length,
+                    })),
+                    {
+                      id: "SIN_ALBUM",
+                      nombre: "Sin álbum",
+                      color: "",
+                      conteo: medios.filter((m) => albumesDeMedio(m).length === 0).length,
+                    },
+                  ].map((a) => {
+                    const activo = filtroAlbum === a.id;
+                    return (
+                      <button
+                        key={a.id || "todos"}
+                        type="button"
+                        onClick={() => setFiltroAlbum(a.id)}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          padding: "5px 11px",
+                          borderRadius: "999px",
+                          border: `1.5px solid ${activo ? "#221E1B" : a.color || "var(--cb-cbd5e1, #CBD5E1)"}`,
+                          background: activo ? "#221E1B" : "var(--cf-ffffff, #FFFFFF)",
+                          color: activo ? "#FFFFFF" : "var(--ct-334155, #334155)",
+                          fontSize: "0.76rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {a.color && (
+                          <span style={{ width: "9px", height: "9px", borderRadius: "50%", background: a.color }} />
+                        )}
+                        {a.nombre}
+                        <span style={{ opacity: 0.7, fontWeight: 600 }}>{a.conteo}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               {cargando ? (
                 <div style={{ padding: "60px 0", textAlign: "center", color: "var(--ct-64748b, #64748B)" }}>
                   <Loader2 size={32} className="eco-spin" style={{ margin: "0 auto 12px" }} />
@@ -677,11 +801,86 @@ export function ModalGaleriaMedios({
                                 textOverflow: "ellipsis",
                               }}
                             >
-                              {item.nombre}
+                              {metaGaleria?.medios[item.rutaCompleta]?.titulo || nombreLegibleArchivo(item.nombre)}
                             </div>
-                            <div style={{ fontSize: "0.65rem", color: "var(--ct-94a3b8, #94A3B8)", marginTop: "2px" }}>
-                              {formatBytes(item.tamanioBytes)}
-                            </div>
+                            {(() => {
+                              const usos = usosPorRuta[item.rutaCompleta];
+                              const albumesItem = albumesGaleria.filter((a) =>
+                                albumesDeMedio(item).includes(a.id)
+                              );
+                              return (
+                                <>
+                                  <div
+                                    style={{
+                                      fontSize: "0.65rem",
+                                      color: "var(--ct-94a3b8, #94A3B8)",
+                                      marginTop: "2px",
+                                      display: "flex",
+                                      gap: "6px",
+                                      alignItems: "center",
+                                      flexWrap: "wrap",
+                                    }}
+                                  >
+                                    <span>{formatBytes(item.tamanioBytes)}</span>
+                                    {usos && (
+                                      <span
+                                        title={
+                                          usos.length > 0
+                                            ? `Usada en: ${usos.map((u) => (u.tipo === "TIENDA" ? `Tienda (${u.nombre})` : u.nombre)).join(", ")}`
+                                            : "No la usa ningún producto"
+                                        }
+                                        style={{
+                                          fontWeight: 700,
+                                          color: usos.length > 0 ? "#166534" : "#B45309",
+                                        }}
+                                      >
+                                        {usos.length === 0
+                                          ? "· Sin usar"
+                                          : `· En ${usos.length} ${usos.length === 1 ? "uso" : "usos"}`}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {usos && usos.length > 0 && (
+                                    <div
+                                      title={usos.map((u) => u.nombre).join(", ")}
+                                      style={{
+                                        fontSize: "0.64rem",
+                                        color: "var(--ct-475569, #475569)",
+                                        marginTop: "2px",
+                                        whiteSpace: "nowrap",
+                                        overflow: "hidden",
+                                        textOverflow: "ellipsis",
+                                      }}
+                                    >
+                                      📦 {usos.map((u) => (u.tipo === "TIENDA" ? "Tienda" : u.nombre)).join(", ")}
+                                    </div>
+                                  )}
+                                  {albumesItem.length > 0 && (
+                                    <div style={{ display: "flex", flexWrap: "wrap", gap: "3px", marginTop: "4px" }}>
+                                      {albumesItem.map((a) => (
+                                        <span
+                                          key={a.id}
+                                          style={{
+                                            display: "inline-flex",
+                                            alignItems: "center",
+                                            gap: "3px",
+                                            fontSize: "0.6rem",
+                                            fontWeight: 700,
+                                            padding: "1px 6px",
+                                            borderRadius: "999px",
+                                            border: `1px solid ${a.color}`,
+                                            color: "var(--ct-334155, #334155)",
+                                          }}
+                                        >
+                                          <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: a.color }} />
+                                          {a.nombre}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </div>
 
                           {/* Acciones del ítem */}

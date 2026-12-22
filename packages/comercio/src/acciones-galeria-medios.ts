@@ -158,19 +158,51 @@ async function indexarUsos(
       .select("*")
       .in("pro_negocio", variantesCodigoNegocio(principal))
       .is("pro_eliminado_en", null);
-    for (const p of Array.isArray(data) ? data : []) {
-      fuentes.push({
-        uso: {
-          tipo: "PRODUCTO",
-          id: String(p.pro_id),
-          nombre: String(p.pro_nombre || "Producto sin nombre"),
-          activo: p.pro_activo !== false,
-        },
-        texto: JSON.stringify(p),
-      });
+    const productos = Array.isArray(data) ? data : [];
+    const usoPorProducto = new Map<string, UsoMedioGaleria>();
+    for (const p of productos) {
+      const uso: UsoMedioGaleria = {
+        tipo: "PRODUCTO",
+        id: String(p.pro_id),
+        nombre: String(p.pro_nombre || "Producto sin nombre"),
+        activo: p.pro_activo !== false,
+      };
+      usoPorProducto.set(uso.id, uso);
+      fuentes.push({ uso, texto: JSON.stringify(p) });
+    }
+    // Las fotos de variantes/tamaños (S, M, L…) se guardan en com_variante: cuentan como uso del producto
+    if (usoPorProducto.size > 0) {
+      const ids = [...usoPorProducto.keys()];
+      for (let i = 0; i < ids.length; i += 200) {
+        const { data: variantes } = await db
+          .schema("comun_comercio")
+          .from("com_variante")
+          .select("*")
+          .in("var_producto_id", ids.slice(i, i + 200));
+        for (const v of Array.isArray(variantes) ? variantes : []) {
+          const uso = usoPorProducto.get(String(v.var_producto_id));
+          if (uso) fuentes.push({ uso, texto: JSON.stringify(v) });
+        }
+      }
     }
   } catch {
     // Sin productos: la biblioteca igual se muestra
+  }
+  try {
+    const { data: categorias } = await db
+      .schema("comun_comercio")
+      .from("com_categoria")
+      .select("*")
+      .in("ctg_negocio", variantesCodigoNegocio(principal))
+      .is("ctg_eliminado_en", null);
+    for (const c of Array.isArray(categorias) ? categorias : []) {
+      fuentes.push({
+        uso: { tipo: "TIENDA", id: `categoria:${c.ctg_id}`, nombre: `Categoría ${c.ctg_nombre || ""}`.trim() },
+        texto: JSON.stringify(c),
+      });
+    }
+  } catch {
+    // Sin categorías
   }
   const { [CLAVE_CFG_GALERIA]: _omitida, ...restoCfg } = detalleCfg;
   for (const [seccion, valor] of Object.entries(restoCfg)) {

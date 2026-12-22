@@ -53,6 +53,11 @@ describe("galería de medios", () => {
     expect(indice.get("tinkay/portadas/b.jpg")?.map((u) => u.id)).toEqual(["p1"]);
   });
 
+  it("reconoce links codificados dentro de otra URL", () => {
+    const texto = `"/_next/image?url=https%3A%2F%2Fabc.supabase.co%2Fstorage%2Fv1%2Fobject%2Fpublic%2Fcatalogo%2Ftinkay%2Fvariantes%2Fm.jpg&w=640"`;
+    expect(extraerRutasGaleriaDeTexto(texto)).toEqual(["tinkay/variantes/m.jpg"]);
+  });
+
   it("nombre legible sin marca de tiempo", () => {
     expect(nombreLegibleArchivo("1712345678901-rosas_rojas_x24.jpg")).toBe("rosas rojas x24");
   });

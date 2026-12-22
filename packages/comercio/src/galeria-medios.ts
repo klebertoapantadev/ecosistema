@@ -113,10 +113,13 @@ export function extraerRutasGaleriaDeTexto(
 ): string[] {
   const rutas = new Set<string>();
   const patron = new RegExp(
-    `/storage/v1/(?:object|render/image)/(?:public|sign)/${bucket}/([^?#"'\\s)\\\\]+)`,
+    `/storage/v1/(?:object|render/image)/(?:public|sign)/${bucket}/([^?#&"'\\s)\\\\]+)`,
     "g"
   );
-  for (const m of String(texto || "").matchAll(patron)) {
+  const original = String(texto || "");
+  // También links guardados codificados (ej. dentro de ?url=https%3A%2F%2F…)
+  const decodificado = /%2F/i.test(original) ? original.replace(/%2F/gi, "/").replace(/%3A/gi, ":") : "";
+  for (const m of `${original}\n${decodificado}`.matchAll(patron)) {
     if (!m[1]) continue;
     try {
       rutas.add(decodeURIComponent(m[1]));
