@@ -19,7 +19,9 @@ import {
 import { crearClienteNavegador } from "@eco/supabase/cliente";
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowLeft,
+  ArrowUpRight,
   Award,
   BarChart3,
   Bot,
@@ -67,6 +69,7 @@ import {
   Shield,
   ShoppingBag,
   Smartphone,
+  SmilePlus,
   Sparkles,
   Star,
   StickyNote,
@@ -108,6 +111,7 @@ import {
   obtenerPedidosWebOmnicanalAction,
   obtenerTableroOmnicanalAction,
   prepararReanudacionIaOmnicanalAction,
+  reaccionarMensajeOmnicanalAction,
   sincronizarHistorialAriaOmnicanalAction,
   transcribirYResponderNotaVozOmnicanalAction,
   validarPagoTransferenciaAdminOmnicanalAction,
@@ -168,6 +172,7 @@ import {
   type EventoBroadcastChatWeb,
   type EventoBroadcastIntervencionAsesor,
   type MensajeOmnicanal,
+  type ReaccionMensajeOmnicanal,
   type RespuestaRapidaOmnicanal,
   type ResumenReanudacionIaChat,
 } from "../omnicanal";
@@ -1248,7 +1253,7 @@ export function ConsolaVentasOmnicanal({
   const [enviandoMensaje, setEnviandoMensaje] = useState<boolean>(false);
   const [mostrarMenuRespuestas, setMostrarMenuRespuestas] = useState<boolean>(false);
   const [mostrarMenuAdjuntar, setMostrarMenuAdjuntar] = useState<boolean>(false);
-  const [vistaMenuOpciones, setVistaMenuOpciones] = useState<"principal" | "asignar">("principal");
+  const [vistaMenuOpciones, setVistaMenuOpciones] = useState<"principal" | "asignar" | "privacidad">("principal");
   const [modalCatalogoChatAbierto, setModalCatalogoChatAbierto] = useState<boolean>(false);
   const [modalLinkPagoAbierto, setModalLinkPagoAbierto] = useState<boolean>(false);
   const [modalCompartirChatAbierto, setModalCompartirChatAbierto] = useState<boolean>(false);
@@ -1303,7 +1308,17 @@ export function ConsolaVentasOmnicanal({
   // Retorno desde Chat Grupal del Equipo hacia una conversación/mensaje compartido
   const [mensajeResaltadoId, setMensajeResaltadoId] = useState<string | null>(null);
   const [citaResaltadaTexto, setCitaResaltadaTexto] = useState<string | null>(null);
+  const [origenSaltoMensajeId, setOrigenSaltoMensajeId] = useState<string | null>(null);
+  const [selectorReaccionMsgId, setSelectorReaccionMsgId] = useState<string | null>(null);
+  const [enviandoReaccionMsgId, setEnviandoReaccionMsgId] = useState<string | null>(null);
   const deepLinkProcesadoRef = useRef<boolean>(false);
+
+  const EMOJIS_REACCION_CHAT = ["👍", "❤️", "🙏", "😊", "💐", "✅"] as const;
+
+  useEffect(() => {
+    setOrigenSaltoMensajeId(null);
+    setSelectorReaccionMsgId(null);
+  }, [conversacionActivaId]);
 
   // Eliminación completa de conversación (exclusivo Administrador)
   const [conversacionAEliminar, setConversacionAEliminar] =
@@ -2733,6 +2748,133 @@ export function ConsolaVentasOmnicanal({
   const conversacionActiva = useMemo(
     () => tablero.conversaciones.find((c) => c.id === conversacionActivaId) ?? null,
     [tablero.conversaciones, conversacionActivaId]
+  );
+
+  const resolverMensajeObjetivoCita = useCallback(
+    (
+      citaWa: {
+        wamid?: string | null;
+        mensaje_id?: string | null;
+        texto?: string | null;
+      },
+      mensajeActualId: string
+    ): MensajeOmnicanal | null => {
+      if (citaWa.mensaje_id) {
+        const porId = mensajesActivos.find((x) => x.id === citaWa.mensaje_id);
+        if (porId) return porId;
+      }
+      const wamidBuscado = String(citaWa.wamid || "").trim();
+      if (wamidBuscado) {
+        const porWamid = mensajesActivos.find((x) => {
+          if (x.id === mensajeActualId) return false;
+          if (String(x.idExterno || "").trim() === wamidBuscado) return true;
+          const detX = (x.detalle ?? {}) as Record<string, any>;
+          if (String(detX.wamid || "").trim() === wamidBuscado) return true;
+          if (Array.isArray(detX.mensajes_enviados)) {
+            return detX.mensajes_enviados.some(
+              (ev: any) =>
+                String(ev?.wamid || "").trim() === wamidBuscado ||
+                String(ev?.ycloudId || "").trim() === wamidBuscado
+            );
+          }
+          return false;
+        });
+        if (porWamid) return porWamid;
+      }
+      const textoNorm = String(citaWa.texto || "")
+        .replace(/!\s*\[[^\]]*\]\s*\([^)]+\)/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toLowerCase();
+      if (textoNorm.length >= 3) {
+        const idxAct = mensajesActivos.findIndex((x) => x.id === mensajeActualId);
+        const limite = idxAct > 0 ? idxAct - 1 : mensajesActivos.length - 1;
+        const frag = textoNorm.slice(0, 48);
+        for (let i = limite; i >= 0; i--) {
+          const cand = mensajesActivos[i];
+          if (!cand || cand.id === mensajeActualId || cand.origen === "NOTA_INTERNA") continue;
+          const contNorm = String(cand.contenido || "")
+            .replace(/!\s*\[[^\]]*\]\s*\([^)]+\)/g, "")
+            .replace(/\s+/g, " ")
+            .trim()
+            .toLowerCase();
+          if (!contNorm) continue;
+          if (contNorm.includes(frag) || (contNorm.length >= 4 && textoNorm.includes(contNorm.slice(0, 48)))) {
+            return cand;
+          }
+        }
+      }
+      return null;
+    },
+    [mensajesActivos]
+  );
+
+  const handleIrAMensajeReferenciado = useCallback(
+    (origenMsgId: string, destinoMsgId: string) => {
+      setOrigenSaltoMensajeId(origenMsgId);
+      setMensajeResaltadoId(destinoMsgId);
+      const contenedor = scrollMensajesRef.current;
+      if (contenedor) {
+        const nodo = contenedor.querySelector(
+          `[data-msg-id="${destinoMsgId}"]`
+        ) as HTMLElement | null;
+        if (nodo) {
+          nodo.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }
+    },
+    []
+  );
+
+  const handleVolverDesdeSalto = useCallback(() => {
+    if (!origenSaltoMensajeId) return;
+    const destino = origenSaltoMensajeId;
+    setOrigenSaltoMensajeId(null);
+    setMensajeResaltadoId(destino);
+    const contenedor = scrollMensajesRef.current;
+    if (contenedor) {
+      const nodo = contenedor.querySelector(`[data-msg-id="${destino}"]`) as HTMLElement | null;
+      if (nodo) {
+        nodo.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }
+  }, [origenSaltoMensajeId]);
+
+  const handleReaccionarMensaje = useCallback(
+    async (mensaje: MensajeOmnicanal, emoji: string) => {
+      if (!conversacionActiva || enviandoReaccionMsgId) return;
+      setEnviandoReaccionMsgId(mensaje.id);
+      setSelectorReaccionMsgId(null);
+      setErrorMsg(null);
+      try {
+        const res = await reaccionarMensajeOmnicanalAction({
+          negocio: negNorm,
+          conversacionId: conversacionActiva.id,
+          mensajeId: mensaje.id,
+          emoji,
+        });
+        if (!res.ok) {
+          setErrorMsg(res.error);
+          return;
+        }
+        setMensajesActivos((prev) =>
+          prev.map((item) =>
+            item.id === mensaje.id
+              ? {
+                  ...item,
+                  detalle: {
+                    ...(item.detalle ?? {}),
+                    reacciones: res.reacciones,
+                  },
+                }
+              : item
+          )
+        );
+      } finally {
+        setEnviandoReaccionMsgId(null);
+      }
+    },
+    [conversacionActiva, enviandoReaccionMsgId, negNorm]
   );
 
   const gruposClientesFiltrados = useMemo(
@@ -7198,10 +7340,74 @@ export function ConsolaVentasOmnicanal({
                     const convActivaEnGrupo =
                       grupo.conversaciones.find((c) => c.id === conversacionActivaId) ?? conv;
                     const tieneNoLeidos = grupo.noLeidosTotal > 0;
-                    const etiquetasVisibles = grupo.etiquetasIds
+                    const etiquetasGrupo = grupo.etiquetasIds
                       .map((etqId) => mapaEtiquetas.get(etqId))
-                      .filter((etq): etq is EtiquetaOmnicanal => Boolean(etq))
-                      .slice(0, 2);
+                      .filter((etq): etq is EtiquetaOmnicanal => Boolean(etq));
+                    const esPagadoGrupo =
+                      grupo.conversaciones.some((c) => {
+                        const dv = c.datosVenta;
+                        return (
+                          String(dv?.estadoCobro || "").toUpperCase() === "PAGADO" ||
+                          Boolean(String(dv?.pagoConfirmadoEn || "").trim())
+                        );
+                      }) ||
+                      etiquetasGrupo.some((e) => e.slug === "pagado" || e.nombre.toLowerCase() === "pagado");
+                    const tieneDireccionGrupo = grupo.conversaciones.some((c) => {
+                      const dv = c.datosVenta;
+                      return Boolean(
+                        String(dv?.ubicacionUrl || "").trim() ||
+                          String(dv?.direccionReferencia || "").trim() ||
+                          String(dv?.sector || "").trim()
+                      );
+                    });
+                    const esSeguimientoGrupo =
+                      !esPagadoGrupo &&
+                      (tieneDireccionGrupo ||
+                        etiquetasGrupo.some(
+                          (e) => e.slug === "seguimiento" || e.nombre.toLowerCase() === "seguimiento"
+                        ));
+                    const etiquetasVisiblesBase = [...etiquetasGrupo];
+                    if (
+                      esPagadoGrupo &&
+                      !etiquetasVisiblesBase.some(
+                        (e) => e.slug === "pagado" || e.nombre.toLowerCase() === "pagado"
+                      )
+                    ) {
+                      const etqPag = etiquetasClasificacion.find(
+                        (e) => e.slug === "pagado" || e.nombre.toLowerCase() === "pagado"
+                      );
+                      etiquetasVisiblesBase.unshift(
+                        etqPag ?? {
+                          id: "__auto-pagado__",
+                          slug: "pagado",
+                          nombre: "Pagado",
+                          color: "#16A34A",
+                          icono: "💸",
+                          orden: 2,
+                        }
+                      );
+                    }
+                    if (
+                      esSeguimientoGrupo &&
+                      !etiquetasVisiblesBase.some(
+                        (e) => e.slug === "seguimiento" || e.nombre.toLowerCase() === "seguimiento"
+                      )
+                    ) {
+                      const etqSeg = etiquetasClasificacion.find(
+                        (e) => e.slug === "seguimiento" || e.nombre.toLowerCase() === "seguimiento"
+                      );
+                      etiquetasVisiblesBase.unshift(
+                        etqSeg ?? {
+                          id: "__auto-seguimiento__",
+                          slug: "seguimiento",
+                          nombre: "Seguimiento",
+                          color: "#CA8A04",
+                          icono: "📢",
+                          orden: 1,
+                        }
+                      );
+                    }
+                    const etiquetasVisibles = etiquetasVisiblesBase.slice(0, 3);
                     const esMulticanal = grupo.conversaciones.length > 1;
                     const alertaHumanaGrupo =
                       grupo.conversaciones
@@ -7251,25 +7457,37 @@ export function ConsolaVentasOmnicanal({
                               : "10px 18px 10px 12px"
                             : "10px 12px",
                           borderTop: seleccionada
-                            ? "1px solid var(--cb-86efac, #86EFAC)"
+                            ? "1px solid #7DD3FC"
                             : "none",
                           borderBottom: seleccionada
-                            ? "1px solid var(--cb-86efac, #86EFAC)"
-                            : "1px solid var(--cb-f4f2ee, #F4F2EE)",
+                            ? "1px solid #7DD3FC"
+                            : esPagadoGrupo
+                              ? "1px solid #BBF7D0"
+                              : esSeguimientoGrupo
+                                ? "1px solid #FEF08A"
+                                : "1px solid var(--cb-f4f2ee, #F4F2EE)",
                           background: seleccionada
-                            ? "var(--cf-e6f4ec, #E6F4EC)"
-                            : alertaHumanaGrupo
-                              ? "#FFFBF5"
-                              : tieneNoLeidos
-                                ? "var(--cf-f8f7f4, #F8F7F4)"
-                                : "var(--cf-ffffff, #FFFFFF)",
+                            ? "#E0F2FE"
+                            : esPagadoGrupo
+                              ? "#ECFDF5"
+                              : esSeguimientoGrupo
+                                ? "#FEFCE8"
+                                : alertaHumanaGrupo
+                                  ? "#FFFBF5"
+                                  : tieneNoLeidos
+                                    ? "var(--cf-f8f7f4, #F8F7F4)"
+                                    : "var(--cf-ffffff, #FFFFFF)",
                           borderLeft: seleccionada
-                            ? "4px solid #15803D"
-                            : tieneNoLeidos
-                              ? "4px solid var(--cb-a39d94, #A39D94)"
-                              : "4px solid transparent",
+                            ? "4px solid #0284C7"
+                            : esPagadoGrupo
+                              ? "4px solid #16A34A"
+                              : esSeguimientoGrupo
+                                ? "4px solid #EAB308"
+                                : tieneNoLeidos
+                                  ? "4px solid var(--cb-a39d94, #A39D94)"
+                                  : "4px solid transparent",
                           boxShadow: seleccionada
-                            ? "inset 0 0 0 1px rgba(21, 128, 61, 0.14)"
+                            ? "inset 0 0 0 1px rgba(2, 132, 199, 0.16)"
                             : "none",
                           cursor: "pointer",
                           display: "flex",
@@ -7309,7 +7527,7 @@ export function ConsolaVentasOmnicanal({
                           style={{
                             borderRadius: "999px",
                             flexShrink: 0,
-                            boxShadow: seleccionada ? "0 0 0 2.5px #15803D" : "none",
+                            boxShadow: seleccionada ? "0 0 0 2.5px #0284C7" : "none",
                             transition: "box-shadow 0.15s ease",
                           }}
                         >
@@ -7353,8 +7571,8 @@ export function ConsolaVentasOmnicanal({
                                       width: "7px",
                                       height: "7px",
                                       borderRadius: "999px",
-                                      background: "#15803D",
-                                      boxShadow: "0 0 0 2px rgba(21, 128, 61, 0.25)",
+                                      background: "#0284C7",
+                                      boxShadow: "0 0 0 2px rgba(2, 132, 199, 0.25)",
                                       flexShrink: 0,
                                     }}
                                   />
@@ -7365,7 +7583,7 @@ export function ConsolaVentasOmnicanal({
                                     fontSize: "0.83rem",
                                     fontWeight: seleccionada || tieneNoLeidos ? 800 : 600,
                                     color: seleccionada
-                                      ? "var(--ct-14532d, #14532D)"
+                                      ? "#0C4A6E"
                                       : "var(--ct-221e1b, #221E1B)",
                                     overflow: "hidden",
                                     textOverflow: "ellipsis",
@@ -7506,7 +7724,7 @@ export function ConsolaVentasOmnicanal({
                                     width: "20px",
                                     height: "20px",
                                     borderRadius: "999px",
-                                    background: "#15803D",
+                                    background: "#0284C7",
                                     color: "#FFFFFF",
                                     flexShrink: 0,
                                   }}
@@ -7821,34 +8039,36 @@ export function ConsolaVentasOmnicanal({
                                 </span>
                               )}
 
-                              {etiquetasVisibles.map((etq) => (
-                                <span
-                                  key={etq.id}
-                                  style={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: "4px",
-                                    fontSize: "0.64rem",
-                                    fontWeight: 600,
-                                    padding: "1px 6px",
-                                    borderRadius: "999px",
-                                    background: "var(--cf-f8f7f4, #F8F7F4)",
-                                    color: "var(--ct-57524c, #57524C)",
-                                    border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-                                  }}
-                                >
+                              {etiquetasVisibles.map((etq) => {
+                                const esEtqPag = etq.slug === "pagado" || etq.nombre.toLowerCase() === "pagado";
+                                const esEtqSeg = etq.slug === "seguimiento" || etq.nombre.toLowerCase() === "seguimiento";
+                                const bgChip = esEtqPag ? "#DCFCE7" : esEtqSeg ? "#FEF9C3" : `${etq.color}18`;
+                                const borderChip = esEtqPag ? "#86EFAC" : esEtqSeg ? "#FDE047" : `${etq.color}40`;
+                                const colorChip = esEtqPag ? "#166534" : esEtqSeg ? "#854D0E" : etq.color;
+                                return (
                                   <span
+                                    key={etq.id}
                                     style={{
-                                      width: "6px",
-                                      height: "6px",
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: "4px",
+                                      fontSize: "0.64rem",
+                                      fontWeight: 700,
+                                      padding: "1px 6px",
                                       borderRadius: "999px",
-                                      background: etq.color,
-                                      flexShrink: 0,
+                                      background: bgChip,
+                                      color: colorChip,
+                                      border: `1px solid ${borderChip}`,
+                                      whiteSpace: "nowrap",
                                     }}
-                                  />
-                                  <span>{etq.nombre}</span>
-                                </span>
-                              ))}
+                                  >
+                                    <span>
+                                      {etq.icono ? `${etq.icono} ` : ""}
+                                      {etq.nombre}
+                                    </span>
+                                  </span>
+                                );
+                              })}
                               </div>
                             );
                           })()}
@@ -9008,311 +9228,7 @@ export function ConsolaVentasOmnicanal({
                           </button>
                         )}
 
-                        {/* 5B. PRIVACIDAD PERSONAL: CONVERTIR A SOLO YO / SOLO CELULAR / SOLO ADMIN / VENTAS */}
-                        {puedeGestionarPrivacidadConversacion(conversacionActiva) && (() => {
-                            const esChatPersonalActivo =
-                              conversacionActiva.visibilidad === "SOLO_TITULAR" ||
-                              conversacionActiva.visibilidad === "SOLO_ADMIN" ||
-                              Boolean(conversacionActiva.iaBloqueadaPermanente);
-                            return (
-                              <div style={{ position: "relative" }}>
-                                <button
-                                  type="button"
-                                  className="btn-responsive-accion"
-                                  disabled={actualizandoPrivacidad}
-                                  onClick={() =>
-                                    setMenuCabeceraAbierto((prev) =>
-                                      prev === "privacidad" ? null : "privacidad"
-                                    )
-                                  }
-                                  title={
-                                    esChatPersonalActivo
-                                      ? "Chat Personal (oculto a otros usuarios) — clic para cambiar privacidad o devolver a Ventas"
-                                      : "Convertir este chat en Personal para ocultarlo a los demás usuarios"
-                                  }
-                                  aria-label={esChatPersonalActivo ? "Personal activo" : "Hacer Personal"}
-                                  style={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: "4px",
-                                    padding: "6px 9px",
-                                    borderRadius: "8px",
-                                    border: esChatPersonalActivo
-                                      ? "1px solid #6B21A8"
-                                      : "1px solid var(--cb-ddd6fe, #DDD6FE)",
-                                    background: esChatPersonalActivo
-                                      ? "#6B21A8"
-                                      : "var(--cf-faf5ff, #FAF5FF)",
-                                    color: esChatPersonalActivo
-                                      ? "#FFFFFF"
-                                      : "var(--ct-6b21a8, #6B21A8)",
-                                    fontSize: "0.73rem",
-                                    fontWeight: 600,
-                                    cursor: actualizandoPrivacidad ? "wait" : "pointer",
-                                  }}
-                                >
-                                  <Lock size={13} />
-                                  <span className="btn-texto-responsive">
-                                    {conversacionActiva.visibilidad === "SOLO_TITULAR"
-                                      ? "Solo yo"
-                                      : conversacionActiva.visibilidad === "SOLO_ADMIN"
-                                        ? "Solo Admin"
-                                        : "Personal"}
-                                  </span>
-                                </button>
-
-                                {menuCabeceraAbierto === "privacidad" && (
-                                  <div
-                                    style={{
-                                      position: "absolute",
-                                      top: "calc(100% + 6px)",
-                                      right: 0,
-                                      width: "276px",
-                                      maxWidth: "calc(100vw - 24px)",
-                                      background: "var(--cf-ffffff, #FFFFFF)",
-                                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                                      borderRadius: "12px",
-                                      boxShadow: "0 14px 32px rgba(15, 23, 42, 0.16)",
-                                      padding: "8px",
-                                      zIndex: 55,
-                                      display: "flex",
-                                      flexDirection: "column",
-                                      gap: "6px",
-                                    }}
-                                  >
-                                    <div
-                                      style={{
-                                        padding: "2px 6px 6px",
-                                        fontSize: "0.73rem",
-                                        fontWeight: 700,
-                                        color: "var(--ct-6b21a8, #6B21A8)",
-                                        borderBottom: "1px solid var(--cb-f4f2ee, #F4F2EE)",
-                                      }}
-                                    >
-                                      🔒 Privacidad del chat
-                                    </div>
-
-                                    <button
-                                      type="button"
-                                      disabled={actualizandoPrivacidad}
-                                      onClick={() =>
-                                        void handleCambiarPrivacidadChat(
-                                          "MARCAR_PERSONAL",
-                                          "SOLO_TITULAR"
-                                        )
-                                      }
-                                      style={{
-                                        width: "100%",
-                                        padding: "8px 10px",
-                                        borderRadius: "9px",
-                                        border:
-                                          conversacionActiva.visibilidad === "SOLO_TITULAR"
-                                            ? "1.5px solid #6B21A8"
-                                            : "1px solid var(--cb-e6e2da, #E6E2DA)",
-                                        background:
-                                          conversacionActiva.visibilidad === "SOLO_TITULAR"
-                                            ? "var(--cf-faf5ff, #FAF5FF)"
-                                            : "var(--cf-ffffff, #FFFFFF)",
-                                        textAlign: "left",
-                                        cursor: "pointer",
-                                        display: "flex",
-                                        flexDirection: "column",
-                                        gap: "2px",
-                                      }}
-                                    >
-                                      <span
-                                        style={{
-                                          fontSize: "0.78rem",
-                                          fontWeight: 700,
-                                          color: "var(--ct-6b21a8, #6B21A8)",
-                                        }}
-                                      >
-                                        👤 Personal (Solo yo)
-                                        {conversacionActiva.visibilidad === "SOLO_TITULAR"
-                                          ? " · Activo"
-                                          : ""}
-                                      </span>
-                                      <span
-                                        style={{
-                                          fontSize: "0.69rem",
-                                          color: "var(--ct-6e6861, #6E6861)",
-                                          lineHeight: 1.35,
-                                        }}
-                                      >
-                                        Deja de ser visible para todos los demás usuarios y bloquea ARIA. Solo tú lo ves aquí.
-                                      </span>
-                                    </button>
-
-                                    <button
-                                      type="button"
-                                      disabled={actualizandoPrivacidad}
-                                      onClick={() =>
-                                        void handleCambiarPrivacidadChat(
-                                          "MARCAR_PERSONAL",
-                                          "IGNORAR_TOTAL"
-                                        )
-                                      }
-                                      style={{
-                                        width: "100%",
-                                        padding: "8px 10px",
-                                        borderRadius: "9px",
-                                        border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-                                        background: "var(--cf-ffffff, #FFFFFF)",
-                                        textAlign: "left",
-                                        cursor: "pointer",
-                                        display: "flex",
-                                        flexDirection: "column",
-                                        gap: "2px",
-                                      }}
-                                    >
-                                      <span
-                                        style={{
-                                          fontSize: "0.78rem",
-                                          fontWeight: 700,
-                                          color: "var(--ct-991b1b, #991B1B)",
-                                        }}
-                                      >
-                                        📵 Solo en mi celular
-                                      </span>
-                                      <span
-                                        style={{
-                                          fontSize: "0.69rem",
-                                          color: "var(--ct-6e6861, #6E6861)",
-                                          lineHeight: 1.35,
-                                        }}
-                                      >
-                                        Lo saca de la web para todos (incluyéndote). Futuros mensajes quedan solo en tu teléfono.
-                                      </span>
-                                    </button>
-
-                                    {esAdminAplicacion && (
-                                      <button
-                                        type="button"
-                                        disabled={actualizandoPrivacidad}
-                                        onClick={() =>
-                                          void handleCambiarPrivacidadChat(
-                                            "MARCAR_PERSONAL",
-                                            "OCULTO_ADMIN"
-                                          )
-                                        }
-                                        style={{
-                                          width: "100%",
-                                          padding: "8px 10px",
-                                          borderRadius: "9px",
-                                          border:
-                                            conversacionActiva.visibilidad === "SOLO_ADMIN"
-                                              ? "1.5px solid #1D4ED8"
-                                              : "1px solid var(--cb-e6e2da, #E6E2DA)",
-                                          background:
-                                            conversacionActiva.visibilidad === "SOLO_ADMIN"
-                                              ? "var(--cf-eef4ff, #EEF4FF)"
-                                              : "var(--cf-ffffff, #FFFFFF)",
-                                          textAlign: "left",
-                                          cursor: "pointer",
-                                          display: "flex",
-                                          flexDirection: "column",
-                                          gap: "2px",
-                                        }}
-                                      >
-                                        <span
-                                          style={{
-                                            fontSize: "0.78rem",
-                                            fontWeight: 700,
-                                            color: "var(--ct-1e40af, #1E40AF)",
-                                          }}
-                                        >
-                                          🛡️ Solo Administradores
-                                          {conversacionActiva.visibilidad === "SOLO_ADMIN"
-                                            ? " · Activo"
-                                            : ""}
-                                        </span>
-                                        <span
-                                          style={{
-                                            fontSize: "0.69rem",
-                                            color: "var(--ct-6e6861, #6E6861)",
-                                            lineHeight: 1.35,
-                                          }}
-                                        >
-                                          Oculto para Ventas/Asesoras y sin IA; visible solo para Admins.
-                                        </span>
-                                      </button>
-                                    )}
-
-                                    {esChatPersonalActivo && (
-                                      <button
-                                        type="button"
-                                        disabled={actualizandoPrivacidad}
-                                        onClick={() =>
-                                          void handleCambiarPrivacidadChat("PASAR_A_VENTAS")
-                                        }
-                                        style={{
-                                          width: "100%",
-                                          padding: "8px 10px",
-                                          borderRadius: "9px",
-                                          border: "1px solid #15803D",
-                                          background: "var(--cf-f0fdf4, #F0FDF4)",
-                                          textAlign: "left",
-                                          cursor: "pointer",
-                                          display: "flex",
-                                          flexDirection: "column",
-                                          gap: "2px",
-                                        }}
-                                      >
-                                        <span
-                                          style={{
-                                            fontSize: "0.78rem",
-                                            fontWeight: 700,
-                                            color: "#166534",
-                                          }}
-                                        >
-                                          💼 Devolver a Ventas
-                                        </span>
-                                        <span
-                                          style={{
-                                            fontSize: "0.69rem",
-                                            color: "#166534",
-                                            lineHeight: 1.35,
-                                          }}
-                                        >
-                                          Vuelve a mostrar este chat al equipo comercial.
-                                        </span>
-                                      </button>
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })()}
-
-                        {/* 5b. ELIMINAR CHAT (solo Administrador, dentro de la cabecera del chat) */}
-                        {esAdminAplicacion && (
-                          <button
-                            type="button"
-                            onClick={() => setConversacionAEliminar(conversacionActiva)}
-                            title={`Eliminar este chat (${
-                              conversacionActiva.canal === "whatsapp" &&
-                              conversacionActiva.lineaWhatsappNombre
-                                ? `WhatsApp · ${conversacionActiva.lineaWhatsappNombre}`
-                                : nombreLegibleCanal(conversacionActiva.canal)
-                            })`}
-                            aria-label="Eliminar chat"
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              width: "34px",
-                              height: "34px",
-                              borderRadius: "8px",
-                              border: "1px solid #FECACA",
-                              background: "#FEF2F2",
-                              color: "#991B1B",
-                              cursor: "pointer",
-                              padding: 0,
-                            }}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        )}
+                        {/* 5B. PRIVACIDAD PERSONAL y ELIMINAR CHAT fueron movidos dentro del menú "Opciones" del compositor */}
 
                         {/* 6. MOSTRAR / PLEGAR PANEL DERECHO */}
                         {modoLayoutInbox === "desktop" ? (
@@ -10212,39 +10128,40 @@ export function ConsolaVentasOmnicanal({
                       {(conversacionActiva.etiquetasIds ?? [])
                         .map((id) => mapaEtiquetas.get(id))
                         .filter((etq): etq is EtiquetaOmnicanal => Boolean(etq))
-                        .map((etq) => (
-                          <button
-                            key={etq.id}
-                            type="button"
-                            onClick={() => void handleAlternarEtiqueta(etq.id)}
-                            title={`Toca para quitar etiqueta ${etq.nombre}`}
-                            aria-label={`Quitar etiqueta ${etq.nombre}`}
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "5px",
-                              padding: "2px 8px",
-                              borderRadius: "999px",
-                              fontSize: "0.69rem",
-                              fontWeight: 600,
-                              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-                              background: "var(--cf-f8f7f4, #F8F7F4)",
-                              color: "var(--ct-57524c, #57524C)",
-                              cursor: "pointer",
-                            }}
-                          >
-                            <span
+                        .map((etq) => {
+                          const esEtqPag = etq.slug === "pagado" || etq.nombre.toLowerCase() === "pagado";
+                          const esEtqSeg = etq.slug === "seguimiento" || etq.nombre.toLowerCase() === "seguimiento";
+                          const bgChip = esEtqPag ? "#DCFCE7" : esEtqSeg ? "#FEF9C3" : `${etq.color}18`;
+                          const borderChip = esEtqPag ? "#86EFAC" : esEtqSeg ? "#FDE047" : `${etq.color}40`;
+                          const colorChip = esEtqPag ? "#166534" : esEtqSeg ? "#854D0E" : etq.color;
+                          return (
+                            <button
+                              key={etq.id}
+                              type="button"
+                              onClick={() => void handleAlternarEtiqueta(etq.id)}
+                              title={`Toca para quitar etiqueta ${etq.nombre}`}
+                              aria-label={`Quitar etiqueta ${etq.nombre}`}
                               style={{
-                                width: "6px",
-                                height: "6px",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "5px",
+                                padding: "2px 8px",
                                 borderRadius: "999px",
-                                background: etq.color,
-                                flexShrink: 0,
+                                fontSize: "0.69rem",
+                                fontWeight: 700,
+                                border: `1px solid ${borderChip}`,
+                                background: bgChip,
+                                color: colorChip,
+                                cursor: "pointer",
                               }}
-                            />
-                            <span>{etq.nombre} ×</span>
-                          </button>
-                        ))}
+                            >
+                              <span>
+                                {etq.icono ? `${etq.icono} ` : ""}
+                                {etq.nombre} ×
+                              </span>
+                            </button>
+                          );
+                        })}
                     </div>
                   )}
                 </div>
@@ -10916,6 +10833,8 @@ export function ConsolaVentasOmnicanal({
                                       const citaWa = (m.detalle as Record<string, any> | undefined)
                                         ?.respuesta_a as
                                         | {
+                                            wamid?: string | null;
+                                            mensaje_id?: string | null;
                                             texto?: string | null;
                                             imagen_url?: string | null;
                                             autor?: string | null;
@@ -10926,8 +10845,46 @@ export function ConsolaVentasOmnicanal({
                                       const imgCita = citaWa.imagen_url
                                         ? construirUrlProxyMediaOmnicanal(citaWa.imagen_url)
                                         : null;
+                                      const msgObjetivoCita = resolverMensajeObjetivoCita(
+                                        citaWa,
+                                        m.id
+                                      );
                                       return (
                                         <div
+                                          role={msgObjetivoCita ? "button" : undefined}
+                                          tabIndex={msgObjetivoCita ? 0 : undefined}
+                                          onClick={
+                                            msgObjetivoCita
+                                              ? () =>
+                                                  handleIrAMensajeReferenciado(
+                                                    m.id,
+                                                    msgObjetivoCita.id
+                                                  )
+                                              : undefined
+                                          }
+                                          onKeyDown={
+                                            msgObjetivoCita
+                                              ? (ev) => {
+                                                  if (ev.key === "Enter" || ev.key === " ") {
+                                                    ev.preventDefault();
+                                                    handleIrAMensajeReferenciado(
+                                                      m.id,
+                                                      msgObjetivoCita.id
+                                                    );
+                                                  }
+                                                }
+                                              : undefined
+                                          }
+                                          title={
+                                            msgObjetivoCita
+                                              ? "Ir al mensaje original referenciado"
+                                              : undefined
+                                          }
+                                          aria-label={
+                                            msgObjetivoCita
+                                              ? "Ir al mensaje referenciado"
+                                              : undefined
+                                          }
                                           style={{
                                             display: "flex",
                                             alignItems: "center",
@@ -10940,21 +10897,23 @@ export function ConsolaVentasOmnicanal({
                                               : "rgba(46, 111, 86, 0.08)",
                                             fontSize: "0.74rem",
                                             lineHeight: 1.35,
+                                            cursor: msgObjetivoCita ? "pointer" : "default",
                                           }}
                                         >
                                           {imgCita && (
                                             <img
                                               src={imgCita}
                                               alt="Imagen citada"
-                                              onClick={() =>
+                                              onClick={(ev) => {
+                                                ev.stopPropagation();
                                                 setVisorImagenDatos({
                                                   url: imgCita,
                                                   titulo:
                                                     citaWa.texto || "Imagen citada por el cliente",
                                                   autorNombre: citaWa.autor || "Catálogo",
                                                   creadoEn: m.creadoEn,
-                                                })
-                                              }
+                                                });
+                                              }}
                                               style={{
                                                 width: "40px",
                                                 height: "40px",
@@ -10969,13 +10928,34 @@ export function ConsolaVentasOmnicanal({
                                           <div style={{ minWidth: 0, flex: 1 }}>
                                             <div
                                               style={{
+                                                display: "flex",
+                                                alignItems: "center",
+                                                justifyContent: "space-between",
+                                                gap: "6px",
                                                 fontWeight: 700,
                                                 color: "#2E6F56",
                                                 fontSize: "0.7rem",
                                                 marginBottom: "2px",
                                               }}
                                             >
-                                              ↩ {citaWa.autor || "Mensaje citado"}
+                                              <span>↩ {citaWa.autor || "Mensaje citado"}</span>
+                                              {msgObjetivoCita && (
+                                                <span
+                                                  style={{
+                                                    display: "inline-flex",
+                                                    alignItems: "center",
+                                                    gap: "2px",
+                                                    fontSize: "0.64rem",
+                                                    fontWeight: 700,
+                                                    color: "#2E6F56",
+                                                    opacity: 0.85,
+                                                    flexShrink: 0,
+                                                  }}
+                                                >
+                                                  <span>Ir</span>
+                                                  <ArrowUpRight size={10} />
+                                                </span>
+                                              )}
                                             </div>
                                             {citaWa.texto && (
                                               <div
@@ -11143,65 +11123,276 @@ export function ConsolaVentasOmnicanal({
                                 </div>
                               )}
 
-                            {/* Botón discreto para enviar cualquier consulta/mensaje al Chat Grupal del Equipo */}
-                            <div
-                              style={{
-                                display: "flex",
-                                justifyContent: "flex-end",
-                                gap: "6px",
-                              }}
-                            >
-                              <button
-                                type="button"
-                                className="btn-responsive-accion"
-                                onClick={() => {
-                                  const imgPrincipal =
-                                    extraerTodasLasImagenesMensaje(m)[0]?.url ?? null;
-                                  setReenvioModalDatos({
-                                    destino: "equipo",
-                                    payload: {
-                                      imagenUrl: imgPrincipal,
-                                      tituloImagen: conversacionActiva.remitenteNombre,
-                                      textoOriginal: m.contenido
-                                        .replace(/!\s*\[[^\]]*\]\s*\([^)]+\)/g, "")
-                                        .trim(),
-                                      contextoCliente: {
-                                        conversacionId: conversacionActiva.id,
-                                        mensajeId: m.id,
-                                        canal: conversacionActiva.canal,
-                                        clienteNombre: conversacionActiva.remitenteNombre,
-                                        clienteTelefono:
-                                          conversacionActiva.remitenteTelefono ?? null,
-                                        autorOriginal:
-                                          m.autorNombre || conversacionActiva.remitenteNombre,
-                                        textoOriginal: m.contenido
-                                          .replace(/!\s*\[[^\]]*\]\s*\([^)]+\)/g, "")
-                                          .trim(),
-                                        imagenUrl: imgPrincipal,
-                                      },
-                                    },
-                                  });
-                                }}
-                                title="Compartir este mensaje o foto en el Chat Grupal del Equipo (@kleber, @taller)"
-                                aria-label="Compartir con equipo"
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  gap: "4px",
-                                  padding: "2px 7px",
-                                  borderRadius: "6px",
-                                  border: "1px solid var(--cb-18181b-a100, rgba(24, 24, 27, 0.10))",
-                                  background: "var(--cf-ffffff-a720, rgba(255, 255, 255, 0.72))",
-                                  color: "var(--ct-6e6861, #6E6861)",
-                                  fontSize: "0.67rem",
-                                  fontWeight: 600,
-                                  cursor: "pointer",
-                                }}
-                              >
-                                <Share2 size={11} />
-                                <span className="btn-texto-responsive">Equipo</span>
-                              </button>
-                            </div>
+                            {/* Reacciones y acciones discretas sobre el mensaje */}
+                            {(() => {
+                              const reaccionesRaw = Array.isArray(
+                                (m.detalle as Record<string, unknown> | undefined)?.reacciones
+                              )
+                                ? ((m.detalle as Record<string, unknown>)
+                                    .reacciones as ReaccionMensajeOmnicanal[])
+                                : [];
+                              const reaccionesAgrupadas = new Map<
+                                string,
+                                { emoji: string; autores: string[]; mia: boolean }
+                              >();
+                              const uidYo = tablero.usuarioActualId || usuarioActualId || "";
+                              for (const r of reaccionesRaw) {
+                                const em = String(r?.emoji || "").trim();
+                                if (!em) continue;
+                                const entry = reaccionesAgrupadas.get(em) ?? {
+                                  emoji: em,
+                                  autores: [],
+                                  mia: false,
+                                };
+                                entry.autores.push(String(r.autor || "Equipo"));
+                                if (
+                                  (r.origen === "STAFF" || !r.origen) &&
+                                  uidYo &&
+                                  String(r.autorId || "") === uidYo
+                                ) {
+                                  entry.mia = true;
+                                }
+                                reaccionesAgrupadas.set(em, entry);
+                              }
+                              const miEmojiActual =
+                                reaccionesRaw.find(
+                                  (r) =>
+                                    (r.origen === "STAFF" || !r.origen) &&
+                                    uidYo &&
+                                    String(r.autorId || "") === uidYo
+                                )?.emoji ?? null;
+                              const puedeReaccionar =
+                                !esNota &&
+                                !esEliminadoPorCliente &&
+                                /^[0-9a-f-]{36}$/i.test(m.id) &&
+                                /^[0-9a-f-]{36}$/i.test(conversacionActiva.id);
+                              const selectorAbierto = selectorReaccionMsgId === m.id;
+                              const cargandoReac = enviandoReaccionMsgId === m.id;
+
+                              return (
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent:
+                                      reaccionesAgrupadas.size > 0 ? "space-between" : "flex-end",
+                                    gap: "6px",
+                                    flexWrap: "wrap",
+                                    position: "relative",
+                                    marginTop: "2px",
+                                  }}
+                                >
+                                  {reaccionesAgrupadas.size > 0 && (
+                                    <div
+                                      style={{
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: "4px",
+                                        flexWrap: "wrap",
+                                      }}
+                                    >
+                                      {Array.from(reaccionesAgrupadas.values()).map((grp) => (
+                                        <button
+                                          key={grp.emoji}
+                                          type="button"
+                                          disabled={!puedeReaccionar || cargandoReac}
+                                          onClick={() => void handleReaccionarMensaje(m, grp.emoji)}
+                                          title={`${grp.autores.join(", ")}${
+                                            grp.mia ? " (clic para quitar)" : " (clic para reaccionar)"
+                                          }`}
+                                          aria-label={`Reacción ${grp.emoji}`}
+                                          style={{
+                                            display: "inline-flex",
+                                            alignItems: "center",
+                                            gap: "3px",
+                                            padding: "1px 7px",
+                                            borderRadius: "999px",
+                                            border: grp.mia
+                                              ? "1px solid #2E6F56"
+                                              : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                            background: grp.mia
+                                              ? "#ECFDF3"
+                                              : "var(--cf-ffffff, #FFFFFF)",
+                                            color: "var(--ct-1f1c19, #1F1C19)",
+                                            fontSize: "0.78rem",
+                                            fontWeight: 700,
+                                            cursor: puedeReaccionar ? "pointer" : "default",
+                                            boxShadow: "0 1px 2px rgba(0,0,0,0.06)",
+                                          }}
+                                        >
+                                          <span>{grp.emoji}</span>
+                                          {grp.autores.length > 1 && (
+                                            <span style={{ fontSize: "0.68rem" }}>
+                                              {grp.autores.length}
+                                            </span>
+                                          )}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )}
+
+                                  <div
+                                    style={{
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: "5px",
+                                      position: "relative",
+                                    }}
+                                  >
+                                    {selectorAbierto && (
+                                      <div
+                                        role="menu"
+                                        aria-label="Elegir reacción"
+                                        style={{
+                                          position: "absolute",
+                                          bottom: "calc(100% + 6px)",
+                                          ...(esCliente ? { left: 0 } : { right: 0 }),
+                                          zIndex: 30,
+                                          display: "inline-flex",
+                                          alignItems: "center",
+                                          gap: "3px",
+                                          padding: "4px 6px",
+                                          borderRadius: "999px",
+                                          background: "var(--cf-ffffff, #FFFFFF)",
+                                          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                          boxShadow: "0 8px 22px rgba(24, 24, 27, 0.16)",
+                                        }}
+                                      >
+                                        {EMOJIS_REACCION_CHAT.map((em) => {
+                                          const activo = miEmojiActual === em;
+                                          return (
+                                            <button
+                                              key={em}
+                                              type="button"
+                                              onClick={() => void handleReaccionarMensaje(m, em)}
+                                              title={
+                                                activo
+                                                  ? `Quitar reacción ${em}`
+                                                  : `Reaccionar con ${em}`
+                                              }
+                                              aria-label={`Reaccionar ${em}`}
+                                              style={{
+                                                width: "30px",
+                                                height: "30px",
+                                                borderRadius: "999px",
+                                                border: activo
+                                                  ? "1.5px solid #2E6F56"
+                                                  : "1px solid transparent",
+                                                background: activo ? "#ECFDF3" : "transparent",
+                                                fontSize: "1rem",
+                                                display: "inline-flex",
+                                                alignItems: "center",
+                                                justifyContent: "center",
+                                                cursor: "pointer",
+                                                padding: 0,
+                                              }}
+                                            >
+                                              {em}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+
+                                    {puedeReaccionar && (
+                                      <button
+                                        type="button"
+                                        className="btn-responsive-accion"
+                                        disabled={cargandoReac}
+                                        onClick={() =>
+                                          setSelectorReaccionMsgId((prev) =>
+                                            prev === m.id ? null : m.id
+                                          )
+                                        }
+                                        title={
+                                          conversacionActiva.canal === "whatsapp"
+                                            ? "Reaccionar con emoji (se envía reacción al WhatsApp del cliente)"
+                                            : "Reaccionar con emoji a este mensaje"
+                                        }
+                                        aria-label="Reaccionar"
+                                        style={{
+                                          display: "inline-flex",
+                                          alignItems: "center",
+                                          gap: "4px",
+                                          padding: "2px 7px",
+                                          borderRadius: "6px",
+                                          border: selectorAbierto
+                                            ? "1px solid #2E6F56"
+                                            : "1px solid var(--cb-18181b-a100, rgba(24, 24, 27, 0.10))",
+                                          background: selectorAbierto
+                                            ? "#ECFDF3"
+                                            : "var(--cf-ffffff-a720, rgba(255, 255, 255, 0.72))",
+                                          color: selectorAbierto
+                                            ? "#14532D"
+                                            : "var(--ct-6e6861, #6E6861)",
+                                          fontSize: "0.67rem",
+                                          fontWeight: 600,
+                                          cursor: cargandoReac ? "wait" : "pointer",
+                                        }}
+                                      >
+                                        {cargandoReac ? (
+                                          <Loader2 size={11} />
+                                        ) : (
+                                          <SmilePlus size={11} />
+                                        )}
+                                        <span className="btn-texto-responsive">Reaccionar</span>
+                                      </button>
+                                    )}
+
+                                    <button
+                                      type="button"
+                                      className="btn-responsive-accion"
+                                      onClick={() => {
+                                        const imgPrincipal =
+                                          extraerTodasLasImagenesMensaje(m)[0]?.url ?? null;
+                                        setReenvioModalDatos({
+                                          destino: "equipo",
+                                          payload: {
+                                            imagenUrl: imgPrincipal,
+                                            tituloImagen: conversacionActiva.remitenteNombre,
+                                            textoOriginal: m.contenido
+                                              .replace(/!\s*\[[^\]]*\]\s*\([^)]+\)/g, "")
+                                              .trim(),
+                                            contextoCliente: {
+                                              conversacionId: conversacionActiva.id,
+                                              mensajeId: m.id,
+                                              canal: conversacionActiva.canal,
+                                              clienteNombre: conversacionActiva.remitenteNombre,
+                                              clienteTelefono:
+                                                conversacionActiva.remitenteTelefono ?? null,
+                                              autorOriginal:
+                                                m.autorNombre || conversacionActiva.remitenteNombre,
+                                              textoOriginal: m.contenido
+                                                .replace(/!\s*\[[^\]]*\]\s*\([^)]+\)/g, "")
+                                                .trim(),
+                                              imagenUrl: imgPrincipal,
+                                            },
+                                          },
+                                        });
+                                      }}
+                                      title="Compartir este mensaje o foto en el Chat Grupal del Equipo (@kleber, @taller)"
+                                      aria-label="Compartir con equipo"
+                                      style={{
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: "4px",
+                                        padding: "2px 7px",
+                                        borderRadius: "6px",
+                                        border: "1px solid var(--cb-18181b-a100, rgba(24, 24, 27, 0.10))",
+                                        background: "var(--cf-ffffff-a720, rgba(255, 255, 255, 0.72))",
+                                        color: "var(--ct-6e6861, #6E6861)",
+                                        fontSize: "0.67rem",
+                                        fontWeight: 600,
+                                        cursor: "pointer",
+                                      }}
+                                    >
+                                      <Share2 size={11} />
+                                      <span className="btn-texto-responsive">Equipo</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })()}
                           </div>
                             );
                           })()}
@@ -11256,6 +11447,64 @@ export function ConsolaVentasOmnicanal({
                     position: "relative",
                   }}
                 >
+                  {origenSaltoMensajeId && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        bottom: "calc(100% + 10px)",
+                        right: "14px",
+                        zIndex: 22,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={handleVolverDesdeSalto}
+                        title="Regresar al mensaje desde el que saltaste"
+                        aria-label="Volver al mensaje"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          padding: "6px 11px",
+                          borderRadius: "999px",
+                          border: "1px solid #2E6F56",
+                          background: "#1F4D3B",
+                          color: "#FFFFFF",
+                          fontSize: "0.73rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          boxShadow: "0 6px 16px rgba(15, 23, 42, 0.22)",
+                        }}
+                      >
+                        <ArrowDown size={13} />
+                        <span>Volver</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOrigenSaltoMensajeId(null)}
+                        title="Ocultar botón de regreso"
+                        aria-label="Ocultar regreso"
+                        style={{
+                          width: "24px",
+                          height: "24px",
+                          borderRadius: "999px",
+                          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          background: "var(--cf-ffffff, #FFFFFF)",
+                          color: "var(--ct-57524c, #57524C)",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          cursor: "pointer",
+                          boxShadow: "0 4px 10px rgba(15, 23, 42, 0.14)",
+                        }}
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  )}
                   {mostrarMenuRespuestas && (
                     <div
                       aria-hidden="true"
@@ -11766,7 +12015,181 @@ export function ConsolaVentasOmnicanal({
 
                   {(() => {
                     const contenidoPanelOpciones =
-                      vistaMenuOpciones === "asignar" ? (
+                      vistaMenuOpciones === "privacidad" ? (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "7px" }}>
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              paddingBottom: "8px",
+                              borderBottom: "1px solid var(--cb-f4f2ee, #F4F2EE)",
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setVistaMenuOpciones("principal")}
+                              title="Volver a Opciones"
+                              aria-label="Volver"
+                              style={{
+                                border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                                background: "var(--cf-f8f7f4, #F8F7F4)",
+                                color: "var(--ct-3a3530, #3A3530)",
+                                borderRadius: "8px",
+                                padding: "5px 10px",
+                                fontSize: "0.75rem",
+                                fontWeight: 600,
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "5px",
+                                cursor: "pointer",
+                              }}
+                            >
+                              <ArrowLeft size={14} />
+                              <span>Volver</span>
+                            </button>
+                            <strong style={{ fontSize: "0.82rem", color: "#6B21A8" }}>
+                              🔒 Privacidad del chat
+                            </strong>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={actualizandoPrivacidad}
+                            onClick={() => {
+                              setMostrarMenuAdjuntar(false);
+                              setVistaMenuOpciones("principal");
+                              void handleCambiarPrivacidadChat("MARCAR_PERSONAL", "SOLO_TITULAR");
+                            }}
+                            style={{
+                              width: "100%",
+                              padding: "8px 10px",
+                              borderRadius: "9px",
+                              border:
+                                conversacionActiva.visibilidad === "SOLO_TITULAR"
+                                  ? "1.5px solid #6B21A8"
+                                  : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                              background:
+                                conversacionActiva.visibilidad === "SOLO_TITULAR"
+                                  ? "var(--cf-faf5ff, #FAF5FF)"
+                                  : "var(--cf-ffffff, #FFFFFF)",
+                              textAlign: "left",
+                              cursor: "pointer",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: "2px",
+                            }}
+                          >
+                            <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "#6B21A8" }}>
+                              👤 Personal (Solo yo)
+                              {conversacionActiva.visibilidad === "SOLO_TITULAR" ? " · Activo" : ""}
+                            </span>
+                            <span style={{ fontSize: "0.69rem", color: "var(--ct-6e6861, #6E6861)", lineHeight: 1.35 }}>
+                              Deja de ser visible para todos los demás usuarios y bloquea ARIA.
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={actualizandoPrivacidad}
+                            onClick={() => {
+                              setMostrarMenuAdjuntar(false);
+                              setVistaMenuOpciones("principal");
+                              void handleCambiarPrivacidadChat("MARCAR_PERSONAL", "IGNORAR_TOTAL");
+                            }}
+                            style={{
+                              width: "100%",
+                              padding: "8px 10px",
+                              borderRadius: "9px",
+                              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                              background: "var(--cf-ffffff, #FFFFFF)",
+                              textAlign: "left",
+                              cursor: "pointer",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: "2px",
+                            }}
+                          >
+                            <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "#991B1B" }}>
+                              📵 Solo en mi celular
+                            </span>
+                            <span style={{ fontSize: "0.69rem", color: "var(--ct-6e6861, #6E6861)", lineHeight: 1.35 }}>
+                              Lo saca de la web para todos. Futuros mensajes quedan solo en tu teléfono.
+                            </span>
+                          </button>
+
+                          {esAdminAplicacion && (
+                            <button
+                              type="button"
+                              disabled={actualizandoPrivacidad}
+                              onClick={() => {
+                                setMostrarMenuAdjuntar(false);
+                                setVistaMenuOpciones("principal");
+                                void handleCambiarPrivacidadChat("MARCAR_PERSONAL", "OCULTO_ADMIN");
+                              }}
+                              style={{
+                                width: "100%",
+                                padding: "8px 10px",
+                                borderRadius: "9px",
+                                border:
+                                  conversacionActiva.visibilidad === "SOLO_ADMIN"
+                                    ? "1.5px solid #1D4ED8"
+                                    : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                                background:
+                                  conversacionActiva.visibilidad === "SOLO_ADMIN"
+                                    ? "var(--cf-eef4ff, #EEF4FF)"
+                                    : "var(--cf-ffffff, #FFFFFF)",
+                                textAlign: "left",
+                                cursor: "pointer",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: "2px",
+                              }}
+                            >
+                              <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "#1E40AF" }}>
+                                🛡️ Solo Administradores
+                                {conversacionActiva.visibilidad === "SOLO_ADMIN" ? " · Activo" : ""}
+                              </span>
+                              <span style={{ fontSize: "0.69rem", color: "var(--ct-6e6861, #6E6861)", lineHeight: 1.35 }}>
+                                Oculto para Ventas/Asesoras y sin IA; visible solo para Admins.
+                              </span>
+                            </button>
+                          )}
+
+                          {(conversacionActiva.visibilidad === "SOLO_TITULAR" ||
+                            conversacionActiva.visibilidad === "SOLO_ADMIN" ||
+                            Boolean(conversacionActiva.iaBloqueadaPermanente)) && (
+                            <button
+                              type="button"
+                              disabled={actualizandoPrivacidad}
+                              onClick={() => {
+                                setMostrarMenuAdjuntar(false);
+                                setVistaMenuOpciones("principal");
+                                void handleCambiarPrivacidadChat("PASAR_A_VENTAS");
+                              }}
+                              style={{
+                                width: "100%",
+                                padding: "8px 10px",
+                                borderRadius: "9px",
+                                border: "1px solid #15803D",
+                                background: "#F0FDF4",
+                                textAlign: "left",
+                                cursor: "pointer",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: "2px",
+                              }}
+                            >
+                              <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "#166534" }}>
+                                💼 Devolver a Ventas
+                              </span>
+                              <span style={{ fontSize: "0.69rem", color: "#166534", lineHeight: 1.35 }}>
+                                Vuelve a mostrar este chat al equipo comercial.
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      ) : vistaMenuOpciones === "asignar" ? (
                         <div style={{ display: "flex", flexDirection: "column", gap: "7px" }}>
                           <div
                             style={{
@@ -11977,51 +12400,19 @@ export function ConsolaVentasOmnicanal({
                               },
                             },
                             {
-                              clave: "confianza",
-                              etiqueta: "Confianza",
-                              titulo:
-                                "Insertar /Confianza con el enlace a testimonios y entregas reales",
+                              clave: "personal",
+                              etiqueta:
+                                conversacionActiva.visibilidad === "SOLO_TITULAR"
+                                  ? "Solo yo"
+                                  : conversacionActiva.visibilidad === "SOLO_ADMIN"
+                                    ? "Solo Admin"
+                                    : "Personal",
+                              titulo: "Convertir este chat en Personal o ajustar su privacidad",
                               esPeligro: false,
-                              icono: <Star size={20} color="#92400E" />,
-                              visible: true,
+                              icono: <Lock size={20} color="#6B21A8" />,
+                              visible: puedeGestionarPrivacidadConversacion(conversacionActiva),
                               onAccion: () => {
-                                aplicarComandoConfianza();
-                              },
-                            },
-                            {
-                              clave: "tarjeta_dedicatoria",
-                              etiqueta: "Ej. Tarjeta",
-                              titulo:
-                                "Insertar /TarjetaDedicatoria con el enlace animado de muestra",
-                              esPeligro: false,
-                              icono: <FileText size={20} color="#2F4737" />,
-                              visible: true,
-                              onAccion: () => {
-                                aplicarComandoTarjetaEjemplo("dedicatoria");
-                              },
-                            },
-                            {
-                              clave: "tarjeta_virtual",
-                              etiqueta: "Ej. Virtual",
-                              titulo:
-                                "Insertar /TarjetaVirtual con portada «Para:», música y letra sincronizada",
-                              esPeligro: false,
-                              icono: <Sparkles size={20} color="#6D28D9" />,
-                              visible: true,
-                              onAccion: () => {
-                                aplicarComandoTarjetaEjemplo("virtual");
-                              },
-                            },
-                            {
-                              clave: "tarjeta_condolencias",
-                              etiqueta: "Ej. Pésame",
-                              titulo:
-                                "Insertar /TarjetaCondolencias con muestra preimpresa «Nuestras sentidas condolencias»",
-                              esPeligro: false,
-                              icono: <Shield size={20} color="#4B4742" />,
-                              visible: true,
-                              onAccion: () => {
-                                aplicarComandoTarjetaEjemplo("condolencias");
+                                setVistaMenuOpciones("privacidad");
                               },
                             },
                             {
