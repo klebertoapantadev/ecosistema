@@ -55,10 +55,115 @@ function formatearFechaCortaEc(isoODate?: string | null, incluirHora = false): s
   return limpiarWinAnsi(`${base} (${hora})`);
 }
 
+interface ImagenCargadaPdf {
+  image: PDFImage;
+  bytes: Uint8Array;
+  urlNorm: string;
+}
+
+function normalizarUrlImagen(fuente?: string | null): string {
+  if (!fuente) return "";
+  const limpia = fuente.trim();
+  if (!limpia) return "";
+  if (limpia.startsWith("data:")) return limpia.slice(0, 128) + ":" + limpia.length;
+  return limpia.split(/[?#]/)[0]!.toLowerCase();
+}
+
+function bytesIguales(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Compara visualmente dos imágenes en el navegador usando una miniatura 16×16
+ * sobre el 70% superior (ignora la franja inferior donde la app GPS Map Camera
+ * puede superponer una marca de agua diferente sobre la misma fotografía).
+ */
+async function sonImagenesVisualmenteSimilares(
+  imgA: ImagenCargadaPdf,
+  imgB: ImagenCargadaPdf
+): Promise<boolean> {
+  if (imgA.urlNorm && imgB.urlNorm && imgA.urlNorm === imgB.urlNorm) return true;
+  if (bytesIguales(imgA.bytes, imgB.bytes)) return true;
+
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    return false;
+  }
+
+  try {
+    const cargarHtmlImg = (bytes: Uint8Array): Promise<HTMLImageElement | null> =>
+      new Promise((resolve) => {
+        const ab = bytes.buffer.slice(
+          bytes.byteOffset,
+          bytes.byteOffset + bytes.byteLength
+        ) as ArrayBuffer;
+        const tipo =
+          bytes[0] === 0x89 && bytes[1] === 0x50 ? "image/png" : "image/jpeg";
+        const blobUrl = URL.createObjectURL(new Blob([ab], { type: tipo }));
+        const img = new Image();
+        img.onload = () => {
+          URL.revokeObjectURL(blobUrl);
+          resolve(img);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(blobUrl);
+          resolve(null);
+        };
+        img.src = blobUrl;
+      });
+
+    const [elA, elB] = await Promise.all([
+      cargarHtmlImg(imgA.bytes),
+      cargarHtmlImg(imgB.bytes),
+    ]);
+    if (!elA || !elB || !elA.naturalWidth || !elB.naturalWidth) return false;
+
+    const ratioA = elA.naturalWidth / elA.naturalHeight;
+    const ratioB = elB.naturalWidth / elB.naturalHeight;
+    if (Math.abs(ratioA - ratioB) / Math.max(ratioA, ratioB) > 0.12) {
+      return false;
+    }
+
+    const size = 16;
+    const extraerFirma = (el: HTMLImageElement): number[] | null => {
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return null;
+      // Solo el 70% superior para ignorar marcas de agua GPS al pie.
+      const altoRecorte = Math.max(1, Math.floor(el.naturalHeight * 0.7));
+      ctx.drawImage(el, 0, 0, el.naturalWidth, altoRecorte, 0, 0, size, size);
+      const data = ctx.getImageData(0, 0, size, size).data;
+      const grises: number[] = [];
+      for (let i = 0; i < data.length; i += 4) {
+        grises.push(0.299 * data[i]! + 0.587 * data[i + 1]! + 0.114 * data[i + 2]!);
+      }
+      return grises;
+    };
+
+    const sigA = extraerFirma(elA);
+    const sigB = extraerFirma(elB);
+    if (!sigA || !sigB || sigA.length !== sigB.length) return false;
+
+    let diffTotal = 0;
+    for (let i = 0; i < sigA.length; i++) {
+      diffTotal += Math.abs(sigA[i]! - sigB[i]!);
+    }
+    const diffPromedio = diffTotal / sigA.length;
+    return diffPromedio < 14;
+  } catch {
+    return false;
+  }
+}
+
 async function cargarImagenParaPdf(
   pdfDoc: PDFDocument,
   fuente?: string | null
-): Promise<PDFImage | null> {
+): Promise<ImagenCargadaPdf | null> {
   if (!fuente || !fuente.trim()) return null;
   try {
     let bytes: Uint8Array;
@@ -93,10 +198,11 @@ async function cargarImagenParaPdf(
       bytes = new Uint8Array(ab);
     }
 
-    if (mime.includes("png") || (bytes[0] === 0x89 && bytes[1] === 0x50)) {
-      return await pdfDoc.embedPng(bytes);
-    }
-    return await pdfDoc.embedJpg(bytes);
+    const image =
+      mime.includes("png") || (bytes[0] === 0x89 && bytes[1] === 0x50)
+        ? await pdfDoc.embedPng(bytes)
+        : await pdfDoc.embedJpg(bytes);
+    return { image, bytes, urlNorm: normalizarUrlImagen(fuente) };
   } catch {
     return null;
   }
@@ -509,20 +615,35 @@ export async function generarPdfInformeQuincenalIess(
 
     const imgsNorm = normalizarImagenesEvidenciaEntrega(entrega);
     const primeraImagen = entrega.fotoUrl || imgsNorm[0]?.url || null;
-    const segundaImagen =
-      entrega.mapaUrl ||
-      imgsNorm.find((x) => x.url && x.url !== primeraImagen)?.url ||
-      null;
+    const primeraNorm = normalizarUrlImagen(primeraImagen);
+    const candidataSegunda =
+      entrega.mapaUrl && normalizarUrlImagen(entrega.mapaUrl) !== primeraNorm
+        ? entrega.mapaUrl
+        : imgsNorm.find((x) => x.url && normalizarUrlImagen(x.url) !== primeraNorm)?.url ||
+          null;
 
-    const [imgFoto, imgMapa] = await Promise.all([
+    const [imgFotoCargada, imgMapaRaw] = await Promise.all([
       cargarImagenParaPdf(pdfDoc, primeraImagen),
-      cargarImagenParaPdf(pdfDoc, segundaImagen),
+      cargarImagenParaPdf(pdfDoc, candidataSegunda),
     ]);
 
+    const esDuplicada =
+      imgFotoCargada && imgMapaRaw
+        ? await sonImagenesVisualmenteSimilares(imgFotoCargada, imgMapaRaw)
+        : false;
+    const imgFoto = imgFotoCargada?.image ?? null;
+    const imgMapa = esDuplicada ? null : (imgMapaRaw?.image ?? null);
+
+    const mostrarTarjetaGps =
+      !imgMapa && entrega.latitud != null && entrega.longitud != null;
+
     if (imgFoto) {
-      const dims = imgFoto.scaleToFit(245, altoCajaFotos);
+      const soloUnaImagen = !imgMapa && !mostrarTarjetaGps;
+      const anchoMaxFoto = soloUnaImagen ? 340 : 245;
+      const xInicioFoto = soloUnaImagen ? (anchoPagina - anchoMaxFoto) / 2 : 115;
+      const dims = imgFoto.scaleToFit(anchoMaxFoto, altoCajaFotos);
       page.drawImage(imgFoto, {
-        x: 115 + (245 - dims.width) / 2,
+        x: xInicioFoto + (anchoMaxFoto - dims.width) / 2,
         y: baseFotosY + (altoCajaFotos - dims.height) / 2,
         width: dims.width,
         height: dims.height,
@@ -554,7 +675,7 @@ export async function generarPdfInformeQuincenalIess(
         width: dimsM.width,
         height: dimsM.height,
       });
-    } else if (entrega.latitud != null && entrega.longitud != null) {
+    } else if (mostrarTarjetaGps) {
       // Tarjeta visual de respaldo GPS cuando se genera sin imagen estática de mapa
       page.drawRectangle({
         x: 368,
