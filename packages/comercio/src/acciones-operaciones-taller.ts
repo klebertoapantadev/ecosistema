@@ -3259,7 +3259,12 @@ export async function obtenerConsolaTallerYDespachoAction(
       const dbMetaConsola: any = crearClienteAdmin() ?? supabase;
       const mapaExtraOta = new Map<
         string,
-        { conversacionId: string | null; detalleOrden: Record<string, any> }
+        {
+          conversacionId: string | null;
+          detalleOrden: Record<string, any>;
+          totalUsdReal: number | null;
+          mostrarValorEnTaller: boolean;
+        }
       >();
       const idsOtaConsola = ordenes
         .map((o) => String(o.id || ""))
@@ -3269,7 +3274,7 @@ export async function obtenerConsolaTallerYDespachoAction(
           const { data: filasExtraOta } = await dbMetaConsola
             .schema("comun_comercio")
             .from("com_orden_taller")
-            .select("ota_id, ota_conversacion_id, ota_detalle_orden")
+            .select("ota_id, ota_conversacion_id, ota_total_usd, ota_detalle_orden")
             .in("ota_id", idsOtaConsola);
           if (Array.isArray(filasExtraOta)) {
             for (const f of filasExtraOta as any[]) {
@@ -3284,6 +3289,8 @@ export async function obtenerConsolaTallerYDespachoAction(
               mapaExtraOta.set(String(f.ota_id), {
                 conversacionId: convF,
                 detalleOrden: detF,
+                totalUsdReal: f.ota_total_usd != null ? Number(f.ota_total_usd) : null,
+                mostrarValorEnTaller: Boolean(detF.mostrar_valor_en_taller),
               });
             }
           }
@@ -3291,6 +3298,9 @@ export async function obtenerConsolaTallerYDespachoAction(
           // Respaldo seguro si falla la consulta auxiliar
         }
       }
+
+      const rolStrTmp = String(data.rolOperativo || "").toUpperCase();
+      const esSoloTallerSrv = rolStrTmp === "TALLER";
 
       const ordenesEnriquecidas = ordenes.map((o) => {
         const tokVista = String(o.tarjetaToken || o.proformaId || o.id);
@@ -3302,6 +3312,14 @@ export async function obtenerConsolaTallerYDespachoAction(
           o.sectorReparto ??
           (detOrd && typeof detOrd === "object" ? detOrd.sector_reparto : null) ??
           null;
+        const mostrarValTaller = Boolean(
+          extraOta?.mostrarValorEnTaller ??
+            (detOrd && typeof detOrd === "object" ? detOrd.mostrar_valor_en_taller : false)
+        );
+        const totalResuelto =
+          esSoloTallerSrv && mostrarValTaller && extraOta?.totalUsdReal != null
+            ? extraOta.totalUsdReal
+            : o.totalUsd;
         const fotoRefDet =
           detOrd && typeof detOrd === "object" && detOrd.foto_referencia_url
             ? String(detOrd.foto_referencia_url).trim()
@@ -3322,8 +3340,10 @@ export async function obtenerConsolaTallerYDespachoAction(
         return {
           ...o,
           items: itemsFinal,
+          totalUsd: totalResuelto,
           conversacionId: extraOta?.conversacionId ?? o.conversacionId ?? null,
           fotoReferenciaUrl: fotoRefFinal,
+          mostrarValorEnTaller: mostrarValTaller,
           sectorReparto: resolverSectorOrden({
             sectorReparto: sectorExplicito ? String(sectorExplicito) : null,
             retiroEnLocal: o.retiroEnLocal,
@@ -4926,6 +4946,7 @@ export async function obtenerDetalleCompletoPedidoAction(entrada: {
   ok: boolean;
   conversacionId?: string | null;
   fotoReferenciaUrl?: string | null;
+  mostrarValorEnTaller?: boolean;
   colores?: string | null;
   extras?: string | null;
   sectorReparto?: string | null;
@@ -5089,6 +5110,9 @@ export async function obtenerDetalleCompletoPedidoAction(entrada: {
       ok: true,
       conversacionId: conversacionIdRes,
       fotoReferenciaUrl: fotoReferenciaRes,
+      mostrarValorEnTaller: Boolean(
+        detOta.mostrar_valor_en_taller ?? detPrf.mostrar_valor_en_taller ?? false
+      ),
       colores: String(otaRow?.ota_colores || detPrf.colores || "").trim() || null,
       extras: String(otaRow?.ota_extras || detPrf.extras || "").trim() || null,
       sectorReparto: String(detOta.sector_reparto || logPrf.sector_reparto || "").trim() || null,
@@ -5156,6 +5180,7 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
   descuentoUsd?: number | null;
   ivaUsd?: number | null;
   totalUsd?: number | null;
+  mostrarValorEnTaller?: boolean;
   notaCambio?: string;
   dedicatoria?: string;
   tarjetaTipo?: "DIPTICO" | "CONDOLENCIAS_PLANA" | "SOLO_DIGITAL";
@@ -5255,7 +5280,8 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
       entrada.costoEnvioUsd === undefined &&
       entrada.recargoHorarioExactoUsd === undefined &&
       entrada.descuentoUsd === undefined &&
-      entrada.totalUsd === undefined;
+      entrada.totalUsd === undefined &&
+      entrada.mostrarValorEnTaller === undefined;
 
     const tieneCambioValores =
       entrada.precioProductoUsd !== undefined ||
@@ -5625,6 +5651,13 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
         if (entrada.totalUsd !== undefined) {
           diffCampo("Total pedido", filaOta.ota_total_usd, totalNuevoOta, true);
         }
+        if (entrada.mostrarValorEnTaller !== undefined) {
+          diffCampo(
+            "Valor visible en Taller",
+            detOtaPrev.mostrar_valor_en_taller ? "Sí" : "No",
+            entrada.mostrarValorEnTaller ? "Sí" : "No"
+          );
+        }
 
         const histPedidoPrevOta = Array.isArray(detOtaPrev.historial_cambios_pedido)
           ? [...detOtaPrev.historial_cambios_pedido]
@@ -5643,6 +5676,9 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
         const detOtaNuevo = {
           ...detOtaPrev,
           ...(entrada.fotoReferenciaUrl !== undefined ? { foto_referencia_url: fotoNuevaOta } : {}),
+          ...(entrada.mostrarValorEnTaller !== undefined
+            ? { mostrar_valor_en_taller: Boolean(entrada.mostrarValorEnTaller) }
+            : {}),
           ...(entrada.sectorReparto !== undefined || entrada.retiroEnLocal !== undefined
             ? { sector_reparto: sectorNuevoOta }
             : {}),
@@ -5979,6 +6015,13 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
         if (entrada.totalUsd !== undefined) {
           diffPrf("Total pedido", prf.prf_total, numSeguro(entrada.totalUsd), true);
         }
+        if (entrada.mostrarValorEnTaller !== undefined) {
+          diffPrf(
+            "Valor visible en Taller",
+            det.mostrar_valor_en_taller ? "Sí" : "No",
+            entrada.mostrarValorEnTaller ? "Sí" : "No"
+          );
+        }
 
         const histPedidoPrevPrf = Array.isArray(det.historial_cambios_pedido)
           ? [...det.historial_cambios_pedido]
@@ -6029,6 +6072,12 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
                 : {}),
               ...(entrada.colores !== undefined ? { colores: entrada.colores.trim() || null } : {}),
               ...(entrada.extras !== undefined ? { extras: entrada.extras.trim() || null } : {}),
+              ...(entrada.fotoReferenciaUrl !== undefined
+                ? { foto_referencia_url: entrada.fotoReferenciaUrl.trim() || null }
+                : {}),
+              ...(entrada.mostrarValorEnTaller !== undefined
+                ? { mostrar_valor_en_taller: Boolean(entrada.mostrarValorEnTaller) }
+                : {}),
               ...(entrada.costoEnvioUsd !== undefined
                 ? { total_flete: numSeguro(entrada.costoEnvioUsd) ?? 0 }
                 : {}),

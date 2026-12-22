@@ -1279,6 +1279,8 @@ export interface PedidoTiendaRegistrado {
   conversacionWebId?: string;
   conversacionId?: string | null;
   fotoReferenciaUrl?: string | null;
+  mostrarValorEnTaller?: boolean;
+  prioridadOrden?: number | null;
   ordenTallerId?: string | null;
   entregaId?: string | null;
   salaServicio?: string | null;
@@ -2943,6 +2945,7 @@ export async function obtenerPedidosTiendaAction(
           : undefined,
       conversacionId:
         String(det.conversacion_id || det.conversacion_web_id || "").trim() || null,
+      mostrarValorEnTaller: Boolean(det.mostrar_valor_en_taller),
       fotoReferenciaUrl:
         String(
           det.foto_referencia_url ||
@@ -3272,6 +3275,12 @@ export async function obtenerPedidosTiendaAction(
           String(oVinc.conversacionId || detOtaVinc.conversacion_id || "").trim() || null;
         if (!p.conversacionId && convOtaVinc) {
           p.conversacionId = convOtaVinc;
+        }
+        if (detOtaVinc.mostrar_valor_en_taller !== undefined) {
+          p.mostrarValorEnTaller = Boolean(detOtaVinc.mostrar_valor_en_taller);
+        }
+        if (oVinc.prioridadOrden != null && Number.isFinite(Number(oVinc.prioridadOrden))) {
+          p.prioridadOrden = Number(oVinc.prioridadOrden);
         }
         const fotoOtaVinc =
           String(
@@ -3742,6 +3751,11 @@ export async function obtenerPedidosTiendaAction(
         })(),
         conversacionId: convIdOtaUnif,
         fotoReferenciaUrl: fotoRefOtaUnif,
+        mostrarValorEnTaller: Boolean(detOtaUnif.mostrar_valor_en_taller),
+        prioridadOrden:
+          o.prioridadOrden != null && Number.isFinite(Number(o.prioridadOrden))
+            ? Number(o.prioridadOrden)
+            : null,
         ordenTallerId: String(o.id),
         entregaId: o.entregaId ? String(o.entregaId) : null,
         salaServicio: o.salaServicio ? String(o.salaServicio) : null,

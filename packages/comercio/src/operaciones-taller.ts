@@ -1301,6 +1301,8 @@ export interface OrdenTrabajoTaller {
   entregaId?: string | null;
   conversacionId?: string | null;
   fotoReferenciaUrl?: string | null;
+  /** Cuando es true, el rol TALLER puede ver el valor/pago del pedido (por defecto false). */
+  mostrarValorEnTaller?: boolean;
   estadoTaller: EstadoOrdenTaller;
   estadoPago?: string;
   metodoPago?: string;
@@ -1564,6 +1566,174 @@ export function formatearFechaEntregaHumana(ymd: string, hoyYmd?: string): {
     return { etiquetaPrincipal: corto, horizonte: "FUTURO" };
   }
   return { etiquetaPrincipal: corto, horizonte: "PASADO" };
+}
+
+/**
+ * Minutos del día (0..1439) para ordenar cronológicamente los pedidos por horario de entrega.
+ */
+export function obtenerMinutosOrdenHorarioEntrega(entrada: {
+  franjaHoraria?: string | null;
+  horaEspecifica?: string | null;
+}): number {
+  const horaRaw = String(entrada.horaEspecifica || "").trim();
+  if (/lo antes posible|urgente|inmediat/i.test(horaRaw)) return 1;
+  const matchHora = horaRaw.match(/(\d{1,2}):(\d{2})(?:\s*(am|pm))?/i);
+  if (matchHora) {
+    let hh = Number(matchHora[1]);
+    const mm = Number(matchHora[2]);
+    const suf = (matchHora[3] || "").toLowerCase();
+    if (suf === "pm" && hh < 12) hh += 12;
+    if (suf === "am" && hh === 12) hh = 0;
+    if (Number.isFinite(hh) && Number.isFinite(mm)) {
+      return Math.max(0, Math.min(1439, hh * 60 + mm));
+    }
+  }
+
+  const franjaRaw = String(entrada.franjaHoraria || "").trim().toUpperCase();
+  if (franjaRaw.startsWith("A") || /09:00|9:00/.test(franjaRaw)) return 9 * 60;
+  if (franjaRaw.startsWith("B") || /13:00|1:00\s*PM/.test(franjaRaw)) return 13 * 60;
+  if (franjaRaw.startsWith("C") || /17:00|5:00\s*PM/.test(franjaRaw)) return 17 * 60;
+  return 1439;
+}
+
+/**
+ * Ordena pedidos por horario de entrega, respetando opcionalmente:
+ * - Hechos (`LISTO_ENTREGA` / `ENTREGADO`) al final de la lista
+ * - Prioridad manual (`prioridadOrden`) para los pedidos de HOY
+ */
+export function compararPedidosPorHorarioEntrega(
+  a: {
+    fechaEntrega?: string | null;
+    franjaHoraria?: string | null;
+    horaEspecifica?: string | null;
+    prioridadOrden?: number | null;
+    estadoTaller?: string | null;
+    codigo?: string | null;
+  },
+  b: {
+    fechaEntrega?: string | null;
+    franjaHoraria?: string | null;
+    horaEspecifica?: string | null;
+    prioridadOrden?: number | null;
+    estadoTaller?: string | null;
+    codigo?: string | null;
+  },
+  opciones?: {
+    respetarPrioridadManual?: boolean;
+    hoyYmd?: string;
+    enviarHechosAlFinal?: boolean;
+  }
+): number {
+  const enviarHechos = Boolean(opciones?.enviarHechosAlFinal);
+  if (enviarHechos) {
+    const pesoEstado = (est?: string | null) => {
+      const e = String(est || "").toUpperCase();
+      if (e === "ENTREGADO") return 2;
+      if (e === "LISTO_ENTREGA") return 1;
+      return 0;
+    };
+    const pa = pesoEstado(a.estadoTaller);
+    const pb = pesoEstado(b.estadoTaller);
+    if (pa !== pb) return pa - pb;
+  }
+
+  const fa = String(a.fechaEntrega || "").slice(0, 10) || "9999-12-31";
+  const fb = String(b.fechaEntrega || "").slice(0, 10) || "9999-12-31";
+
+  const hoy = opciones?.hoyYmd || obtenerFechaHoyEcuadorYmd();
+  if (opciones?.respetarPrioridadManual && fa === hoy && fb === hoy) {
+    const priA =
+      a.prioridadOrden != null && Number.isFinite(Number(a.prioridadOrden))
+        ? Number(a.prioridadOrden)
+        : 999999;
+    const priB =
+      b.prioridadOrden != null && Number.isFinite(Number(b.prioridadOrden))
+        ? Number(b.prioridadOrden)
+        : 999999;
+    if (priA !== priB) return priA - priB;
+  }
+
+  if (fa !== fb) return fa.localeCompare(fb);
+
+  const minA = obtenerMinutosOrdenHorarioEntrega(a);
+  const minB = obtenerMinutosOrdenHorarioEntrega(b);
+  if (minA !== minB) return minA - minB;
+
+  return String(a.codigo || "").localeCompare(String(b.codigo || ""));
+}
+
+/**
+ * Formatea fecha + horario para la cabecera de Producto en el detalle del pedido:
+ * - Si es hoy: "HOY martes 22 de dic · 9:00-13:00" (verde)
+ * - Si no es hoy: "Viernes 25 de diciembre · 9:00-13:00" (alerta)
+ */
+export function formatearFechaHoraCabeceraPedido(entrada: {
+  fechaEntrega?: string | null;
+  franjaHoraria?: string | null;
+  horaEspecifica?: string | null;
+  esExequiales?: boolean;
+  hoyYmd?: string;
+}): {
+  texto: string;
+  esHoy: boolean;
+  esPasado: boolean;
+} {
+  const baseHoy = entrada.hoyYmd || obtenerFechaHoyEcuadorYmd();
+  const limpio = String(entrada.fechaEntrega || "").slice(0, 10);
+
+  const horarioCorto = (() => {
+    const hr = String(entrada.horaEspecifica || "").trim();
+    if (hr) return hr;
+    const fr = String(entrada.franjaHoraria || "").trim().toUpperCase();
+    if (fr.startsWith("A") || /09:00|9:00/.test(fr)) return "9:00-13:00";
+    if (fr.startsWith("B") || /13:00/.test(fr)) return "13:00-17:00";
+    if (fr.startsWith("C") || /17:00/.test(fr)) return "17:00-20:00";
+    return formatearHorarioEntregaOrden({
+      franjaHoraria: entrada.franjaHoraria,
+      horaEspecifica: entrada.horaEspecifica,
+      esExequiales: entrada.esExequiales,
+    });
+  })();
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(limpio)) {
+    return { texto: `Fecha por confirmar · ${horarioCorto}`, esHoy: false, esPasado: false };
+  }
+
+  const [y, m, d] = limpio.split("-").map((n) => Number(n));
+  const dt = new Date(Date.UTC(y!, m! - 1, d!, 12, 0, 0));
+  const diasLargos = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+  const mesesCortos = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+  const mesesLargos = [
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+  ];
+  const diaNom = diasLargos[dt.getUTCDay()] || "";
+  const esHoy = limpio === baseHoy;
+  const esPasado = limpio < baseHoy;
+
+  if (esHoy) {
+    return {
+      texto: `HOY ${diaNom} ${dt.getUTCDate()} de ${mesesCortos[dt.getUTCMonth()]} · ${horarioCorto}`,
+      esHoy: true,
+      esPasado: false,
+    };
+  }
+  const diaCap = diaNom.charAt(0).toUpperCase() + diaNom.slice(1);
+  return {
+    texto: `${diaCap} ${dt.getUTCDate()} de ${mesesLargos[dt.getUTCMonth()]} · ${horarioCorto}`,
+    esHoy: false,
+    esPasado,
+  };
 }
 
 export const DATOS_PROVEEDOR_TINKAY_DEFECTO: DatosProveedorInformeIess = {

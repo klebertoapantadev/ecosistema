@@ -6,6 +6,9 @@ import { DataGrid, type ColumnaDataGrid } from "@eco/datagrid";
 import { BarraVistasPanel, useVistaPanelQuery } from "@eco/primitivas";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
 import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   Bell,
   BellRing,
   Calendar,
@@ -29,13 +32,16 @@ import {
 import {
   actualizarEstadoOrdenTallerAction,
   obtenerConsolaTallerYDespachoAction,
+  reordenarPrioridadTallerAction,
   type DatosConsolaTallerYDespacho,
 } from "../acciones-operaciones-taller";
 import {
+  compararPedidosPorHorarioEntrega,
   esEntregaConfirmadaOrden,
   esEstadoVisibleEnTaller,
   esPedidoDeElaboracionEnFecha,
   formatearFechaEntregaHumana,
+  formatearFechaHoraCabeceraPedido,
   formatearHorarioEntregaOrden,
   inferirClasificacionPedido,
   obtenerFechaHoyEcuadorYmd,
@@ -146,6 +152,7 @@ export function ConsolaTallerFloral({
   const [mostrarHistoricos, setMostrarHistoricos] = useState<boolean>(false);
   const [cargando, setCargando] = useState<boolean>(false);
   const [idProcesando, setIdProcesando] = useState<string | null>(null);
+  const [reordenandoHoy, setReordenandoHoy] = useState<boolean>(false);
   const [pedidoEnfocado, setPedidoEnfocado] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [ordenParaImprimir, setOrdenParaImprimir] = useState<OrdenTrabajoTaller | null>(null);
@@ -441,16 +448,73 @@ export function ConsolaTallerFloral({
   }, [ordenesVisiblesBase, resolverClasifTaller]);
 
   const ordenesFiltradas = useMemo(() => {
-    return ordenesVisiblesBase.filter((o) => {
-      if (filtroClasificacion !== "TODOS" && resolverClasifTaller(o) !== filtroClasificacion) {
-        return false;
-      }
-      const f = (o.fechaEntrega || "").slice(0, 10);
-      if (filtro === "hoy") return esPedidoDeElaboracionEnFecha(o, hoyYmd, hoyYmd);
-      if (filtro === "futuros") return f > hoyYmd;
-      return true;
-    });
+    return ordenesVisiblesBase
+      .filter((o) => {
+        if (filtroClasificacion !== "TODOS" && resolverClasifTaller(o) !== filtroClasificacion) {
+          return false;
+        }
+        const f = (o.fechaEntrega || "").slice(0, 10);
+        if (filtro === "hoy") return esPedidoDeElaboracionEnFecha(o, hoyYmd, hoyYmd);
+        if (filtro === "futuros") return f > hoyYmd;
+        return true;
+      })
+      .sort((a, b) =>
+        compararPedidosPorHorarioEntrega(a, b, {
+          respetarPrioridadManual: true,
+          hoyYmd,
+          enviarHechosAlFinal: true,
+        })
+      );
   }, [ordenesVisiblesBase, filtro, filtroClasificacion, resolverClasifTaller, hoyYmd]);
+
+  const ordenesHoyPendientes = useMemo(
+    () =>
+      ordenesFiltradas.filter(
+        (o) =>
+          esPedidoDeElaboracionEnFecha(o, hoyYmd, hoyYmd) &&
+          o.estadoTaller !== "LISTO_ENTREGA" &&
+          o.estadoTaller !== "ENTREGADO"
+      ),
+    [ordenesFiltradas, hoyYmd]
+  );
+
+  const handleMoverOrdenHoy = useCallback(
+    async (ordenId: string, direccion: "subir" | "bajar") => {
+      if (esSoloTaller || reordenandoHoy) return;
+      const listaIds = ordenesHoyPendientes.map((o) => o.id);
+      const idx = listaIds.indexOf(ordenId);
+      if (idx < 0) return;
+      const destinoIdx = direccion === "subir" ? idx - 1 : idx + 1;
+      if (destinoIdx < 0 || destinoIdx >= listaIds.length) return;
+
+      const nuevosIds = [...listaIds];
+      const [movido] = nuevosIds.splice(idx, 1);
+      nuevosIds.splice(destinoIdx, 0, movido!);
+
+      const mapaPrioridad = new Map<string, number>();
+      nuevosIds.forEach((id, i) => mapaPrioridad.set(id, i + 1));
+
+      setReordenandoHoy(true);
+      setErrorMsg(null);
+      setDatos((prev) => ({
+        ...prev,
+        ordenes: prev.ordenes.map((o) =>
+          mapaPrioridad.has(o.id) ? { ...o, prioridadOrden: mapaPrioridad.get(o.id)! } : o
+        ),
+      }));
+
+      const res = await reordenarPrioridadTallerAction({
+        negocio: negNorm,
+        ordenIds: nuevosIds,
+      });
+      setReordenandoHoy(false);
+      if (!res.ok) {
+        setErrorMsg(res.error);
+        void recargarTaller(true);
+      }
+    },
+    [esSoloTaller, reordenandoHoy, ordenesHoyPendientes, negNorm, recargarTaller]
+  );
 
   const handleCambiarEstado = useCallback(
     async (orden: OrdenTrabajoTaller, nuevoEstado: EstadoOrdenTaller) => {
@@ -488,36 +552,142 @@ export function ConsolaTallerFloral({
 
   const columnasTaller = useMemo<ColumnaDataGrid<OrdenTrabajoTaller>[]>(
     () => [
+      ...(!esSoloTaller
+        ? [
+            {
+              id: "orden_ejecucion",
+              encabezado: "Orden",
+              ordenable: false,
+              valor: (o: OrdenTrabajoTaller) => o.prioridadOrden ?? 9999,
+              render: (o: OrdenTrabajoTaller) => {
+                const idxHoy = ordenesHoyPendientes.findIndex((x) => x.id === o.id);
+                if (idxHoy < 0) {
+                  return (
+                    <span style={{ fontSize: "0.72rem", color: "var(--ct-847d74, #847D74)" }}>
+                      {o.estadoTaller === "LISTO_ENTREGA" ? "✓" : "—"}
+                    </span>
+                  );
+                }
+                return (
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
+                    <span
+                      style={{
+                        minWidth: "22px",
+                        textAlign: "center",
+                        fontSize: "0.74rem",
+                        fontWeight: 800,
+                        color: "var(--ct-2f4737, #2F4737)",
+                      }}
+                    >
+                      #{idxHoy + 1}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={reordenandoHoy || idxHoy === 0}
+                      onClick={() => void handleMoverOrdenHoy(o.id, "subir")}
+                      title="Subir prioridad de ejecución en el taller"
+                      aria-label="Subir orden"
+                      style={{
+                        width: "24px",
+                        height: "24px",
+                        borderRadius: "6px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: "var(--cf-ffffff, #FFFFFF)",
+                        color: idxHoy === 0 ? "var(--ct-9ca3af, #9CA3AF)" : "var(--ct-1f1c19, #1F1C19)",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        cursor: reordenandoHoy || idxHoy === 0 ? "not-allowed" : "pointer",
+                        opacity: idxHoy === 0 ? 0.45 : 1,
+                      }}
+                    >
+                      <ArrowUp size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={reordenandoHoy || idxHoy === ordenesHoyPendientes.length - 1}
+                      onClick={() => void handleMoverOrdenHoy(o.id, "bajar")}
+                      title="Bajar prioridad de ejecución en el taller"
+                      aria-label="Bajar orden"
+                      style={{
+                        width: "24px",
+                        height: "24px",
+                        borderRadius: "6px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: "var(--cf-ffffff, #FFFFFF)",
+                        color:
+                          idxHoy === ordenesHoyPendientes.length - 1
+                            ? "var(--ct-9ca3af, #9CA3AF)"
+                            : "var(--ct-1f1c19, #1F1C19)",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        cursor:
+                          reordenandoHoy || idxHoy === ordenesHoyPendientes.length - 1
+                            ? "not-allowed"
+                            : "pointer",
+                        opacity: idxHoy === ordenesHoyPendientes.length - 1 ? 0.45 : 1,
+                      }}
+                    >
+                      <ArrowDown size={12} />
+                    </button>
+                  </div>
+                );
+              },
+            } as ColumnaDataGrid<OrdenTrabajoTaller>,
+          ]
+        : []),
       {
         id: "entrega",
         encabezado: "Fecha Entrega / Horario",
         valor: (o) => `${o.fechaEntrega} ${o.franjaHoraria || o.horaEspecifica || ""}`,
         render: (o) => {
-          const info = formatearFechaEntregaHumana(o.fechaEntrega, hoyYmd);
-          const esHoy = info.horizonte === "HOY";
+          const cab = formatearFechaHoraCabeceraPedido({
+            fechaEntrega: o.fechaEntrega,
+            franjaHoraria: o.franjaHoraria,
+            horaEspecifica: o.horaEspecifica,
+            esExequiales: resolverClasifTaller(o) === "EXEQUIALES",
+            hoyYmd,
+          });
           return (
             <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
               <span
                 style={{
                   alignSelf: "flex-start",
-                  padding: "2px 8px",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  padding: "3px 8px",
                   borderRadius: "999px",
                   fontSize: "0.73rem",
                   fontWeight: 800,
-                  background: esHoy ? "var(--cf-f2f6f3, #F2F6F3)" : "var(--cf-efece6, #EFECE6)",
-                  color: esHoy ? "var(--ct-2f4737, #2F4737)" : "var(--ct-221e1b, #221E1B)",
+                  background: cab.esHoy ? "#ECFDF3" : cab.esPasado ? "#FEF2F2" : "#FEF3C7",
+                  border: cab.esHoy
+                    ? "1px solid #16A34A"
+                    : cab.esPasado
+                      ? "1px solid #DC2626"
+                      : "1px solid #D97706",
+                  color: cab.esHoy ? "#14532D" : cab.esPasado ? "#991B1B" : "#92400E",
                 }}
               >
-                📅 {info.etiquetaPrincipal}
+                {cab.esHoy ? <Calendar size={11} /> : <AlertTriangle size={11} />}
+                <span>{cab.texto}</span>
               </span>
-              <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)" }}>
-                ⏰{" "}
-                {formatearHorarioEntregaOrden({
-                  franjaHoraria: o.franjaHoraria,
-                  horaEspecifica: o.horaEspecifica,
-                  esExequiales: resolverClasifTaller(o) === "EXEQUIALES",
-                })}
-              </span>
+              {o.estadoTaller === "LISTO_ENTREGA" && (
+                <span
+                  style={{
+                    alignSelf: "flex-start",
+                    padding: "1px 7px",
+                    borderRadius: "999px",
+                    background: "#DCFCE7",
+                    color: "#166534",
+                    fontSize: "0.69rem",
+                    fontWeight: 800,
+                  }}
+                >
+                  ✓ Hecho · Listo
+                </span>
+              )}
             </div>
           );
         },
@@ -600,6 +770,21 @@ export function ConsolaTallerFloral({
                       <MessageSquare size={10} />
                       <span>Ver chat</span>
                     </a>
+                  )}
+                  {(!esSoloTaller || o.mostrarValorEnTaller) && Number(o.totalUsd) > 0 && (
+                    <span
+                      style={{
+                        padding: "1px 7px",
+                        borderRadius: "999px",
+                        background: "var(--cf-f2f6f3, #F2F6F3)",
+                        border: "1px solid var(--cb-ceddd3, #CEDDD3)",
+                        color: "var(--ct-2f4737, #2F4737)",
+                        fontSize: "0.68rem",
+                        fontWeight: 800,
+                      }}
+                    >
+                      ${Number(o.totalUsd).toFixed(2)}
+                    </span>
                   )}
                 </div>
                 <strong style={{ fontSize: "0.85rem", color: "var(--ct-221e1b, #221E1B)" }}>
@@ -723,8 +908,12 @@ export function ConsolaTallerFloral({
                 type="button"
                 disabled={proc}
                 onClick={() => void handleCambiarEstado(o, "LISTO_ENTREGA")}
-                title="Marcar arreglo como Listo para entrega"
-                aria-label="Listo Entrega"
+                title={
+                  o.estadoTaller === "LISTO_ENTREGA"
+                    ? "Arreglo marcado como hecho y enviado al final de la lista"
+                    : "Confirmar que el arreglo está hecho (cambia de color y pasa al final de la lista)"
+                }
+                aria-label="Confirmar Hecho"
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
@@ -732,23 +921,32 @@ export function ConsolaTallerFloral({
                   padding: "7px 12px",
                   borderRadius: "8px",
                   border:
-                    o.estadoTaller === "LISTO_ENTREGA" ? "2px solid #2F4737" : "none",
-                  background: o.estadoTaller === "LISTO_ENTREGA" ? "var(--cf-f2f6f3, #F2F6F3)" : "#2F4737",
-                  color: o.estadoTaller === "LISTO_ENTREGA" ? "var(--ct-2b4a36, #2B4A36)" : "#FFFFFF",
+                    o.estadoTaller === "LISTO_ENTREGA" ? "1.5px solid #16A34A" : "none",
+                  background: o.estadoTaller === "LISTO_ENTREGA" ? "#DCFCE7" : "#2F4737",
+                  color: o.estadoTaller === "LISTO_ENTREGA" ? "#166534" : "#FFFFFF",
                   fontSize: "0.76rem",
                   fontWeight: 800,
                   cursor: proc ? "wait" : "pointer",
                 }}
               >
                 <CheckCircle2 size={13} />
-                <span>Listo Entrega</span>
+                <span>{o.estadoTaller === "LISTO_ENTREGA" ? "Hecho ✓" : "Hecho"}</span>
               </button>
             </div>
           );
         },
       },
     ],
-    [hoyYmd, idProcesando, handleCambiarEstado, resolverClasifTaller]
+    [
+      hoyYmd,
+      idProcesando,
+      handleCambiarEstado,
+      resolverClasifTaller,
+      esSoloTaller,
+      ordenesHoyPendientes,
+      reordenandoHoy,
+      handleMoverOrdenHoy,
+    ]
   );
 
   // Diseño compacto: la columna de acciones va junto al arreglo para que
@@ -1369,6 +1567,22 @@ export function ConsolaTallerFloral({
           idFila={(o) => o.id}
           nombreExportacion={`cola-taller-${negNorm}`}
           busquedaInicial={pedidoEnfocado}
+          estiloFila={(o) => {
+            if (o.estadoTaller === "LISTO_ENTREGA") {
+              return {
+                background: "#ECFDF3",
+                boxShadow: "inset 4px 0 0 #16A34A",
+                opacity: 0.88,
+              };
+            }
+            if (o.estadoTaller === "ENTREGADO") {
+              return {
+                background: "#F4F4F5",
+                opacity: 0.72,
+              };
+            }
+            return undefined;
+          }}
           filasExpandidasIniciales={
             pedidoEnfocado
               ? ordenesFiltradas

@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { SelectConBuscador } from "@eco/datagrid";
 import {
+  AlertTriangle,
   Calendar,
   Check,
   Copy,
@@ -11,6 +12,7 @@ import {
   Edit3,
   ExternalLink,
   Eye,
+  EyeOff,
   FileText,
   Flower2,
   History,
@@ -44,6 +46,7 @@ import {
   RANGOS_HORARIO_ENTREGA_TIENDA,
   construirValoresHorarioGuardar,
   esNombreFallecidoPendiente,
+  formatearFechaHoraCabeceraPedido,
   formatearHorarioEntregaOrden,
   inferirClasificacionPedido,
   resolverEstadoInicialHorario,
@@ -56,6 +59,7 @@ export interface PropsModalDetallePedidoCompleto {
   negocio: string;
   pedido: PedidoTiendaRegistrado;
   modoInicial?: "ver" | "editar";
+  esSoloTaller?: boolean;
   sectoresReparto: SectorRepartoLogistica[];
   onCerrar: () => void;
   onGuardado: () => Promise<void> | void;
@@ -151,6 +155,7 @@ export function ModalDetallePedidoCompleto({
   negocio,
   pedido,
   modoInicial = "ver",
+  esSoloTaller = false,
   sectoresReparto,
   onCerrar,
   onGuardado,
@@ -255,6 +260,10 @@ export function ModalDetallePedidoCompleto({
   const [descuentoTxt, setDescuentoTxt] = useState<string>(numeroATextoInput(descuentoIni));
   const [ivaTxt] = useState<string>(numeroATextoInput(ivaIni));
   const [totalTxt, setTotalTxt] = useState<string>(numeroATextoInput(totalUsdIni));
+  const [mostrarValorEnTaller, setMostrarValorEnTaller] = useState<boolean>(
+    Boolean(pedido.mostrarValorEnTaller)
+  );
+  const [guardandoVisibilidadValor, setGuardandoVisibilidadValor] = useState<boolean>(false);
 
   const [notaCambio, setNotaCambio] = useState<string>("");
   const [historialCambios, setHistorialCambios] = useState<HistorialCambioPedido[]>(
@@ -283,6 +292,9 @@ export function ModalDetallePedidoCompleto({
         if (cancelado || !res.ok) return;
         if (res.conversacionId) setConversacionId(res.conversacionId);
         if (res.fotoReferenciaUrl) setFotoReferenciaUrl(res.fotoReferenciaUrl);
+        if (typeof res.mostrarValorEnTaller === "boolean") {
+          setMostrarValorEnTaller(res.mostrarValorEnTaller);
+        }
         if (res.colores) setColores(res.colores);
         if (res.extras) setExtras(res.extras);
         if (res.sectorReparto) setSectorReparto(res.sectorReparto);
@@ -442,6 +454,7 @@ export function ModalDetallePedidoCompleto({
         descuentoUsd: textoANumeroOpt(descuentoTxt),
         ivaUsd: textoANumeroOpt(ivaTxt),
         totalUsd: textoANumeroOpt(totalTxt),
+        mostrarValorEnTaller,
         notaCambio: notaCambio.trim() || undefined,
       });
 
@@ -475,11 +488,54 @@ export function ModalDetallePedidoCompleto({
     }
   };
 
+  const horarioGuardadoPreview = construirValoresHorarioGuardar(modoHorario, horaExacta);
   const horarioLegible = formatearHorarioEntregaOrden({
-    franjaHoraria: construirValoresHorarioGuardar(modoHorario, horaExacta).franjaHoraria,
-    horaEspecifica: construirValoresHorarioGuardar(modoHorario, horaExacta).horaEspecifica,
+    franjaHoraria: horarioGuardadoPreview.franjaHoraria,
+    horaEspecifica: horarioGuardadoPreview.horaEspecifica,
     esExequiales: esExeq,
   });
+  const cabeceraFechaEntrega = formatearFechaHoraCabeceraPedido({
+    fechaEntrega,
+    franjaHoraria: horarioGuardadoPreview.franjaHoraria,
+    horaEspecifica: horarioGuardadoPreview.horaEspecifica,
+    esExequiales: esExeq,
+  });
+  const puedeVerValores = !esSoloTaller || mostrarValorEnTaller;
+  const faltaUbicacionMaps =
+    !esExeq && !retiroEnLocal && !enlaceMapa.trim() && !coordsMapa;
+
+  const handleAlternarMostrarValorTaller = async () => {
+    if (esSoloTaller || guardandoVisibilidadValor) return;
+    const nuevoValor = !mostrarValorEnTaller;
+    setGuardandoVisibilidadValor(true);
+    setErrorMsg(null);
+    setExitoMsg(null);
+    try {
+      const res = await guardarEdicionPedidoYTarjetaAction({
+        negocio,
+        pedidoId: pedido.id,
+        ordenTallerId: pedido.ordenTallerId ?? null,
+        entregaId: pedido.entregaId ?? pedido.evidenciaEntrega?.entregaId ?? null,
+        mostrarValorEnTaller: nuevoValor,
+      });
+      if (!res.ok) {
+        setErrorMsg(res.error || "No se pudo actualizar la visibilidad del valor para Taller.");
+        return;
+      }
+      setMostrarValorEnTaller(nuevoValor);
+      if (Array.isArray(res.historialCambios)) {
+        setHistorialCambios(res.historialCambios);
+      }
+      setExitoMsg(
+        nuevoValor
+          ? "El Taller ahora puede ver el valor de este pedido."
+          : "Valor ocultado para el rol Taller."
+      );
+      await onGuardado();
+    } finally {
+      setGuardandoVisibilidadValor(false);
+    }
+  };
 
   const histTarjetaLegacy = Array.isArray(pedido.tarjeta?.metadata?.historial_cambios)
     ? pedido.tarjeta!.metadata!.historial_cambios!
@@ -543,18 +599,20 @@ export function ModalDetallePedidoCompleto({
                 sufijoTexto={esExeq ? salaServicio || null : null}
                 compacto
               />
-              <span
-                style={{
-                  padding: "2px 8px",
-                  borderRadius: "999px",
-                  background: "var(--cf-f2f6f3, #F2F6F3)",
-                  color: "var(--ct-2f4737, #2F4737)",
-                  fontSize: "0.72rem",
-                  fontWeight: 800,
-                }}
-              >
-                {esExeq ? "Convenio IESS" : `$${(textoANumeroOpt(totalTxt) ?? pedido.total).toFixed(2)} USD`}
-              </span>
+              {puedeVerValores && (
+                <span
+                  style={{
+                    padding: "2px 8px",
+                    borderRadius: "999px",
+                    background: "var(--cf-f2f6f3, #F2F6F3)",
+                    color: "var(--ct-2f4737, #2F4737)",
+                    fontSize: "0.72rem",
+                    fontWeight: 800,
+                  }}
+                >
+                  {esExeq ? "Convenio IESS" : `$${(textoANumeroOpt(totalTxt) ?? pedido.total).toFixed(2)} USD`}
+                </span>
+              )}
             </div>
             <span style={{ fontSize: "0.73rem", color: "var(--ct-847d74, #847D74)" }}>
               Registrado: {formatearFechaHoraEc(pedido.creadoEn)}
@@ -733,19 +791,64 @@ export function ModalDetallePedidoCompleto({
           )}
 
           {/* ==============================================================
-              BLOQUE 1: PRODUCTO Y EXTRAS
+              BLOQUE 1: PRODUCTO Y EXTRAS (con fecha/horario en cabecera)
           ============================================================== */}
           <section style={estiloSeccion}>
-            <div style={estiloTituloSeccion}>
+            <div style={{ ...estiloTituloSeccion, flexWrap: "wrap" }}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
                 <Flower2 size={15} color="#2F4737" />
                 <span>1. Producto y Extras</span>
               </span>
-              {cargandoDetalle && (
-                <span style={{ fontSize: "0.7rem", color: "var(--ct-847d74, #847D74)" }}>
-                  Sincronizando detalle...
+              <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                {cargandoDetalle && (
+                  <span style={{ fontSize: "0.7rem", color: "var(--ct-847d74, #847D74)" }}>
+                    Sincronizando...
+                  </span>
+                )}
+                <span
+                  title={
+                    cabeceraFechaEntrega.esHoy
+                      ? "Entrega programada para HOY"
+                      : cabeceraFechaEntrega.esPasado
+                        ? "Fecha de entrega anterior a hoy — verificar"
+                        : "Entrega programada para una fecha distinta a hoy"
+                  }
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    padding: "4px 10px",
+                    borderRadius: "999px",
+                    fontSize: "0.76rem",
+                    fontWeight: 800,
+                    background: cabeceraFechaEntrega.esHoy
+                      ? "#ECFDF3"
+                      : cabeceraFechaEntrega.esPasado
+                        ? "#FEF2F2"
+                        : "#FEF3C7",
+                    border: cabeceraFechaEntrega.esHoy
+                      ? "1.5px solid #16A34A"
+                      : cabeceraFechaEntrega.esPasado
+                        ? "1.5px solid #DC2626"
+                        : "1.5px solid #D97706",
+                    color: cabeceraFechaEntrega.esHoy
+                      ? "#14532D"
+                      : cabeceraFechaEntrega.esPasado
+                        ? "#991B1B"
+                        : "#92400E",
+                  }}
+                >
+                  {cabeceraFechaEntrega.esHoy ? (
+                    <Calendar size={13} color="#15803D" />
+                  ) : (
+                    <AlertTriangle
+                      size={13}
+                      color={cabeceraFechaEntrega.esPasado ? "#DC2626" : "#D97706"}
+                    />
+                  )}
+                  <span>{cabeceraFechaEntrega.texto}</span>
                 </span>
-              )}
+              </div>
             </div>
 
             {pedido.items.length > 0 && (
@@ -792,9 +895,11 @@ export function ModalDetallePedidoCompleto({
                         )}
                       </div>
                     </div>
-                    <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--ct-1f1c19, #1F1C19)", whiteSpace: "nowrap" }}>
-                      ${Number(it.totalLinea || it.precioUnitario * it.cantidad || 0).toFixed(2)}
-                    </div>
+                    {puedeVerValores && (
+                      <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "var(--ct-1f1c19, #1F1C19)", whiteSpace: "nowrap" }}>
+                        ${Number(it.totalLinea || it.precioUnitario * it.cantidad || 0).toFixed(2)}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -984,49 +1089,229 @@ export function ModalDetallePedidoCompleto({
           </section>
 
           {/* ==============================================================
-              BLOQUE 2: DATOS DE ENTREGA Y LINKS DE MAPS
+              BLOQUE 2: TARJETA DEDICATORIA / CONDOLENCIAS
           ============================================================== */}
-          <section style={estiloSeccion}>
-            <div style={estiloTituloSeccion}>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                <MapPin size={15} color="#2563EB" />
-                <span>2. Datos de Entrega y Mapa</span>
-              </span>
-              {sectorEfectivo && !retiroEnLocal && !esExeq && (
-                <span
+          {!esExeq && (
+            <section style={estiloSeccion}>
+              <div style={estiloTituloSeccion}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                  <FileText size={15} color="#8F6A2E" />
+                  <span>
+                    2.{" "}
+                    {clasificacionPedido === "CONDOLENCIAS"
+                      ? "Tarjeta de Condolencias"
+                      : "Tarjeta Dedicatoria"}
+                  </span>
+                </span>
+                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                  {(pedido.tarjeta?.tokenEdicion || pedido.tarjeta?.metadata?.token_edicion) && (
+                    <button
+                      type="button"
+                      onClick={() => void copiarEnlaceEditarTarjeta()}
+                      title="Copiar link para que el cliente revise o edite su tarjeta"
+                      aria-label="Copiar Link Tarjeta"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        padding: "4px 8px",
+                        borderRadius: "7px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: "var(--cf-ffffff, #FFFFFF)",
+                        color: "var(--ct-221e1b, #221E1B)",
+                        fontSize: "0.71rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {copiadoLink ? <Check size={12} color="#2F4737" /> : <Copy size={12} />}
+                      <span>{copiadoLink ? "Copiado" : "Link Tarjeta"}</span>
+                    </button>
+                  )}
+                  {onAbrirTarjeta && (
+                    <button
+                      type="button"
+                      onClick={() => onAbrirTarjeta(pedido)}
+                      title="Abrir diseñador e impresión de tarjeta"
+                      aria-label="Imprimir Tarjeta"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        padding: "4px 8px",
+                        borderRadius: "7px",
+                        border: "1px solid #8F6A2E",
+                        background: "#FAF6EE",
+                        color: "#745622",
+                        fontSize: "0.71rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Printer size={12} />
+                      <span>Diseñar / Imprimir</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {modo === "ver" ? (
+                <div
                   style={{
-                    display: "inline-flex",
-                    alignItems: "center",
+                    padding: "10px 12px",
+                    borderRadius: "9px",
+                    background: "var(--cf-ffffff, #FFFFFF)",
+                    border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                    display: "flex",
+                    flexDirection: "column",
                     gap: "5px",
-                    padding: "2px 9px",
-                    borderRadius: "999px",
-                    background: `${sectorEfectivo.color}1C`,
-                    border: `1.5px solid ${sectorEfectivo.color}`,
-                    color: "var(--ct-1f1c19, #1F1C19)",
-                    fontSize: "0.72rem",
-                    fontWeight: 800,
                   }}
                 >
-                  <span
-                    aria-hidden
+                  <div style={{ fontSize: "0.74rem", color: "var(--ct-847d74, #847D74)" }}>
+                    <strong>Para:</strong> {destinatarioNombre || "—"} · <strong>De:</strong>{" "}
+                    {compradorNombre || "—"}
+                    {Number(pedido.tarjeta?.metadata?.impresiones ?? 0) > 0
+                      ? ` · Impresa ${pedido.tarjeta?.metadata?.impresiones}×`
+                      : ""}
+                  </div>
+                  <div
                     style={{
-                      width: "8px",
-                      height: "8px",
-                      borderRadius: "999px",
-                      background: sectorEfectivo.color,
+                      fontSize: "0.84rem",
+                      color: "var(--ct-1f1c19, #1F1C19)",
+                      whiteSpace: "pre-wrap",
+                      fontStyle: dedicatoria ? "normal" : "italic",
                     }}
+                  >
+                    {dedicatoria || "Sin mensaje registrado en la tarjeta todavía."}
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label style={estiloLabel}>Mensaje de la Tarjeta</label>
+                  <textarea
+                    rows={3}
+                    value={dedicatoria}
+                    onChange={(e) => setDedicatoria(e.target.value)}
+                    placeholder="Escribe el mensaje para la tarjeta impresa y digital"
+                    style={estiloInput}
                   />
-                  <span>Sector: {sectorEfectivo.nombre}</span>
-                </span>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* ==============================================================
+              BLOQUE 3: DATOS DE ENTREGA Y LINKS DE MAPS
+          ============================================================== */}
+          <section style={estiloSeccion}>
+            <div style={{ ...estiloTituloSeccion, flexWrap: "wrap" }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                <MapPin size={15} color="#2563EB" />
+                <span>{esExeq ? "2" : "3"}. Datos de Entrega y Mapa</span>
+              </span>
+              {!retiroEnLocal && !esExeq && (
+                sectorEfectivo ? (
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      padding: "2px 9px",
+                      borderRadius: "999px",
+                      background: `${sectorEfectivo.color}1C`,
+                      border: `1.5px solid ${sectorEfectivo.color}`,
+                      color: "var(--ct-1f1c19, #1F1C19)",
+                      fontSize: "0.72rem",
+                      fontWeight: 800,
+                    }}
+                  >
+                    <span
+                      aria-hidden
+                      style={{
+                        width: "8px",
+                        height: "8px",
+                        borderRadius: "999px",
+                        background: sectorEfectivo.color,
+                      }}
+                    />
+                    <span>Sector: {sectorEfectivo.nombre}</span>
+                  </span>
+                ) : (
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "4px",
+                      padding: "2px 9px",
+                      borderRadius: "999px",
+                      background: "#FEF3C7",
+                      border: "1px solid #D97706",
+                      color: "#92400E",
+                      fontSize: "0.71rem",
+                      fontWeight: 800,
+                    }}
+                  >
+                    <AlertTriangle size={11} />
+                    <span>Sin sector asignado</span>
+                  </span>
+                )
               )}
             </div>
+
+            {faltaUbicacionMaps && (
+              <div
+                role="alert"
+                style={{
+                  padding: "9px 11px",
+                  borderRadius: "9px",
+                  background: "#FFFBEB",
+                  border: "1.5px solid #F59E0B",
+                  color: "#92400E",
+                  fontSize: "0.77rem",
+                  fontWeight: 700,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "8px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                  <AlertTriangle size={15} color="#D97706" style={{ flexShrink: 0 }} />
+                  <span>
+                    Sin ubicación de Google Maps: falta el enlace o pin GPS para coordinar el
+                    reparto.
+                  </span>
+                </span>
+                {modo === "ver" && !esSoloTaller && (
+                  <button
+                    type="button"
+                    onClick={() => setModo("editar")}
+                    title="Agregar enlace de Google Maps o sector de reparto"
+                    aria-label="Agregar ubicación"
+                    style={{
+                      padding: "4px 9px",
+                      borderRadius: "7px",
+                      border: "1px solid #D97706",
+                      background: "#FFFFFF",
+                      color: "#92400E",
+                      fontSize: "0.72rem",
+                      fontWeight: 800,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Agregar mapa
+                  </button>
+                )}
+              </div>
+            )}
 
             {modo === "ver" ? (
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(min(180px, 100%), 1fr))",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(min(175px, 100%), 1fr))",
                     gap: "10px",
                   }}
                 >
@@ -1037,6 +1322,38 @@ export function ModalDetallePedidoCompleto({
                       {fechaEntrega || "Por confirmar"} · {horarioLegible}
                     </div>
                   </div>
+                  {!esExeq && (
+                    <div>
+                      <div style={estiloDatoEtiqueta}>Sector de Reparto</div>
+                      <div style={estiloDatoValor}>
+                        {retiroEnLocal ? (
+                          "Retiro en Tienda"
+                        ) : sectorEfectivo ? (
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "5px",
+                            }}
+                          >
+                            <span
+                              aria-hidden
+                              style={{
+                                width: "8px",
+                                height: "8px",
+                                borderRadius: "999px",
+                                background: sectorEfectivo.color,
+                                display: "inline-block",
+                              }}
+                            />
+                            <span>{sectorEfectivo.nombre}</span>
+                          </span>
+                        ) : (
+                          <span style={{ color: "#B45309" }}>Por asignar</span>
+                        )}
+                      </div>
+                    </div>
+                  )}
                   <div>
                     <div style={estiloDatoEtiqueta}>{esExeq ? "Solicita / Coordinador" : "Comprador"}</div>
                     <div style={estiloDatoValor}>
@@ -1083,7 +1400,7 @@ export function ModalDetallePedidoCompleto({
                         <div style={estiloDatoValor}>{instruccionesEntrega}</div>
                       </div>
                     )}
-                    {!retiroEnLocal && (urlGoogleMaps || urlWaze) && (
+                    {!retiroEnLocal && !faltaUbicacionMaps && (urlGoogleMaps || urlWaze) && (
                       <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "2px" }}>
                         {urlGoogleMaps && (
                           <a
@@ -1383,146 +1700,74 @@ export function ModalDetallePedidoCompleto({
           </section>
 
           {/* ==============================================================
-              BLOQUE 3: TARJETA
+              BLOQUE 4: VALORES Y PAGO (oculto al rol Taller por defecto)
           ============================================================== */}
-          {!esExeq && (
-            <section style={estiloSeccion}>
-              <div style={estiloTituloSeccion}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                  <FileText size={15} color="#8F6A2E" />
-                  <span>
-                    3.{" "}
-                    {clasificacionPedido === "CONDOLENCIAS"
-                      ? "Tarjeta de Condolencias"
-                      : "Tarjeta Dedicatoria"}
-                  </span>
-                </span>
-                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                  {(pedido.tarjeta?.tokenEdicion || pedido.tarjeta?.metadata?.token_edicion) && (
-                    <button
-                      type="button"
-                      onClick={() => void copiarEnlaceEditarTarjeta()}
-                      title="Copiar link para que el cliente revise o edite su tarjeta"
-                      aria-label="Copiar Link Tarjeta"
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "4px",
-                        padding: "4px 8px",
-                        borderRadius: "7px",
-                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                        background: "var(--cf-ffffff, #FFFFFF)",
-                        color: "var(--ct-221e1b, #221E1B)",
-                        fontSize: "0.71rem",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                      }}
-                    >
-                      {copiadoLink ? <Check size={12} color="#2F4737" /> : <Copy size={12} />}
-                      <span>{copiadoLink ? "Copiado" : "Link Tarjeta"}</span>
-                    </button>
-                  )}
-                  {onAbrirTarjeta && (
-                    <button
-                      type="button"
-                      onClick={() => onAbrirTarjeta(pedido)}
-                      title="Abrir diseñador e impresión de tarjeta"
-                      aria-label="Imprimir Tarjeta"
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "4px",
-                        padding: "4px 8px",
-                        borderRadius: "7px",
-                        border: "1px solid #8F6A2E",
-                        background: "#FAF6EE",
-                        color: "#745622",
-                        fontSize: "0.71rem",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                      }}
-                    >
-                      <Printer size={12} />
-                      <span>Diseñar / Imprimir</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {modo === "ver" ? (
-                <div
-                  style={{
-                    padding: "10px 12px",
-                    borderRadius: "9px",
-                    background: "var(--cf-ffffff, #FFFFFF)",
-                    border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "5px",
-                  }}
-                >
-                  <div style={{ fontSize: "0.74rem", color: "var(--ct-847d74, #847D74)" }}>
-                    <strong>Para:</strong> {destinatarioNombre || "—"} · <strong>De:</strong>{" "}
-                    {compradorNombre || "—"}
-                    {Number(pedido.tarjeta?.metadata?.impresiones ?? 0) > 0
-                      ? ` · Impresa ${pedido.tarjeta?.metadata?.impresiones}×`
-                      : ""}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: "0.84rem",
-                      color: "var(--ct-1f1c19, #1F1C19)",
-                      whiteSpace: "pre-wrap",
-                      fontStyle: dedicatoria ? "normal" : "italic",
-                    }}
-                  >
-                    {dedicatoria || "Sin mensaje registrado en la tarjeta todavía."}
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <label style={estiloLabel}>Mensaje de la Tarjeta</label>
-                  <textarea
-                    rows={3}
-                    value={dedicatoria}
-                    onChange={(e) => setDedicatoria(e.target.value)}
-                    placeholder="Escribe el mensaje para la tarjeta impresa y digital"
-                    style={estiloInput}
-                  />
-                </div>
-              )}
-            </section>
-          )}
-
-          {/* ==============================================================
-              BLOQUE 4: VALORES (PRODUCTO / EXTRAS / DELIVERY / TOTAL)
-          ============================================================== */}
+          {puedeVerValores && (
           <section style={estiloSeccion}>
-            <div style={estiloTituloSeccion}>
+            <div style={{ ...estiloTituloSeccion, flexWrap: "wrap" }}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
                 <DollarSign size={15} color="#2F4737" />
-                <span>4. Valores y Pago</span>
+                <span>{esExeq ? "3" : "4"}. Valores y Pago</span>
               </span>
-              {modo === "editar" && (
-                <button
-                  type="button"
-                  onClick={recalcularTotal}
-                  title="Sumar Producto + Extras + Delivery + Recargo + IVA - Descuento"
-                  aria-label="Recalcular Total"
-                  style={{
-                    padding: "3px 9px",
-                    borderRadius: "7px",
-                    border: "1px solid #2F4737",
-                    background: "#F2F6F3",
-                    color: "#2F4737",
-                    fontSize: "0.71rem",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                >
-                  Recalcular Total
-                </button>
-              )}
+              <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                {!esSoloTaller && (
+                  <button
+                    type="button"
+                    disabled={guardandoVisibilidadValor}
+                    onClick={() => void handleAlternarMostrarValorTaller()}
+                    title={
+                      mostrarValorEnTaller
+                        ? "El Taller puede ver este valor — clic para ocultarlo en Taller"
+                        : "Oculto por defecto al Taller — clic para mostrar valor en Taller"
+                    }
+                    aria-label="Mostrar valor en Taller"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      padding: "3px 9px",
+                      borderRadius: "999px",
+                      border: mostrarValorEnTaller
+                        ? "1px solid #16A34A"
+                        : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      background: mostrarValorEnTaller ? "#ECFDF3" : "var(--cf-ffffff, #FFFFFF)",
+                      color: mostrarValorEnTaller ? "#14532D" : "var(--ct-57524c, #57524C)",
+                      fontSize: "0.71rem",
+                      fontWeight: 700,
+                      cursor: guardandoVisibilidadValor ? "wait" : "pointer",
+                    }}
+                  >
+                    {guardandoVisibilidadValor ? (
+                      <Loader2 size={11} />
+                    ) : mostrarValorEnTaller ? (
+                      <Eye size={11} />
+                    ) : (
+                      <EyeOff size={11} />
+                    )}
+                    <span>{mostrarValorEnTaller ? "Visible en Taller" : "Oculto en Taller"}</span>
+                  </button>
+                )}
+                {modo === "editar" && (
+                  <button
+                    type="button"
+                    onClick={recalcularTotal}
+                    title="Sumar Producto + Extras + Delivery + Recargo + IVA - Descuento"
+                    aria-label="Recalcular Total"
+                    style={{
+                      padding: "3px 9px",
+                      borderRadius: "7px",
+                      border: "1px solid #2F4737",
+                      background: "#F2F6F3",
+                      color: "#2F4737",
+                      fontSize: "0.71rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Recalcular Total
+                  </button>
+                )}
+              </div>
             </div>
 
             {modo === "ver" ? (
@@ -1697,6 +1942,7 @@ export function ModalDetallePedidoCompleto({
               )}
             </div>
           </section>
+          )}
 
           {/* NOTA DEL CAMBIO (EN MODO EDICIÓN) */}
           {modo === "editar" && (

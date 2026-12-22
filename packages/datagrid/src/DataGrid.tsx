@@ -91,6 +91,7 @@ export interface DataGridProps<T> {
   campoIndiceAlfabetico?: (fila: T) => string;
   textoBusquedaExtra?: (fila: T) => string;
   ocultarBuscador?: boolean;
+  estiloFila?: (fila: T) => React.CSSProperties | undefined;
 }
 
 function esClickEnControlInteractivo(target: EventTarget | null): boolean {
@@ -112,6 +113,7 @@ export function DataGrid<T>({
   campoIndiceAlfabetico,
   textoBusquedaExtra,
   ocultarBuscador = false,
+  estiloFila,
 }: DataGridProps<T>) {
   const [busqueda, setBusqueda] = useState(busquedaInicial);
   const busquedaDiferida = useDeferredValue(busqueda);
@@ -495,7 +497,10 @@ export function DataGrid<T>({
                 return (
                   <Fragment key={fila.id}>
                     <tr
-                      style={alHacerDobleClickFila ? { cursor: "pointer" } : undefined}
+                      style={{
+                        ...(estiloFila ? estiloFila(fila.original) : undefined),
+                        ...(alHacerDobleClickFila ? { cursor: "pointer" } : undefined),
+                      }}
                       title={alHacerDobleClickFila ? "Doble clic o doble toque para editar" : undefined}
                       onDoubleClick={
                         alHacerDobleClickFila

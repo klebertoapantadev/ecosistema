@@ -65,6 +65,7 @@ import {
   ESTADOS_PEDIDO_DEFECTO,
   OPCIONES_SALA_EXEQUIALES,
   RANGOS_HORARIO_ENTREGA_TIENDA,
+  compararPedidosPorHorarioEntrega,
   construirValoresHorarioGuardar,
   esEstadoPedidoConfirmado,
   esNombreFallecidoPendiente,
@@ -855,9 +856,33 @@ export function BandejaPedidosTienda({
   }, [pedidosPorFecha]);
 
   const pedidosFiltrados = useMemo(() => {
-    if (filtroClasificacion === "TODOS") return pedidosPorFecha;
-    return pedidosPorFecha.filter((p) => resolverClasificacionPedidoTienda(p) === filtroClasificacion);
-  }, [pedidosPorFecha, filtroClasificacion]);
+    const base =
+      filtroClasificacion === "TODOS"
+        ? pedidosPorFecha
+        : pedidosPorFecha.filter((p) => resolverClasificacionPedidoTienda(p) === filtroClasificacion);
+    return [...base].sort((a, b) =>
+      compararPedidosPorHorarioEntrega(
+        {
+          fechaEntrega: a.logistica.fechaEntrega,
+          franjaHoraria: a.logistica.franjaHoraria,
+          horaEspecifica: a.logistica.horaExacta || a.exequiales?.horaServicio || null,
+          prioridadOrden: a.prioridadOrden ?? null,
+          codigo: a.codigoOrden,
+        },
+        {
+          fechaEntrega: b.logistica.fechaEntrega,
+          franjaHoraria: b.logistica.franjaHoraria,
+          horaEspecifica: b.logistica.horaExacta || b.exequiales?.horaServicio || null,
+          prioridadOrden: b.prioridadOrden ?? null,
+          codigo: b.codigoOrden,
+        },
+        {
+          respetarPrioridadManual: true,
+          hoyYmd: hoyEcuadorYmd,
+        }
+      )
+    );
+  }, [pedidosPorFecha, filtroClasificacion, hoyEcuadorYmd]);
 
   const columnasKanbanDisponibles = useMemo(() => {
     const q = (busquedaKanban || pedidoEnfocado || "").trim().toLowerCase();

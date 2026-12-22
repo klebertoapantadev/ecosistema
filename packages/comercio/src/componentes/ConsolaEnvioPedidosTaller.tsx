@@ -48,6 +48,7 @@ import {
   PALETA_COLORES_PEDIDO_TALLER,
   RANGOS_HORARIO_ENTREGA_TIENDA,
   SOLICITANTES_EXEQUIALES_FRECUENTES,
+  compararPedidosPorHorarioEntrega,
   construirValoresHorarioGuardar,
   esEntregaConfirmadaOrden,
   esNombreFallecidoPendiente,
@@ -497,29 +498,37 @@ export function ConsolaEnvioPedidosTaller({
         return true;
       });
     }
-    return ordenesActivas.filter((o) => {
-      if (filtroClasificacion !== "TODOS" && resolverClasif(o) !== filtroClasificacion) {
-        return false;
-      }
-      if (filtroSectorReparto !== "TODOS") {
-        const sec = resolverSectorRepartoOrden(o);
-        if (filtroSectorReparto === "SIN_SECTOR") {
-          if (o.retiroEnLocal || sec) return false;
-        } else if (sec?.nombre !== filtroSectorReparto) {
+    return ordenesActivas
+      .filter((o) => {
+        if (filtroClasificacion !== "TODOS" && resolverClasif(o) !== filtroClasificacion) {
           return false;
         }
-      }
-      const f = (o.fechaEntrega || "").slice(0, 10);
-      const entregada = esEntregaConfirmadaOrden(o);
-      if (filtroBandeja === "por_enviar") return o.estadoTaller === "PENDIENTE_ENVIO";
-      if (filtroBandeja === "hoy") return f === hoyYmd && !entregada;
-      if (filtroBandeja === "futuros") return f > hoyYmd && !entregada;
-      if (filtroBandeja === "ya_en_taller") {
-        return ["ENVIADO_TALLER", "EN_PREPARACION", "LISTO_ENTREGA"].includes(o.estadoTaller);
-      }
-      if (filtroBandeja === "entregados") return entregada;
-      return true;
-    });
+        if (filtroSectorReparto !== "TODOS") {
+          const sec = resolverSectorRepartoOrden(o);
+          if (filtroSectorReparto === "SIN_SECTOR") {
+            if (o.retiroEnLocal || sec) return false;
+          } else if (sec?.nombre !== filtroSectorReparto) {
+            return false;
+          }
+        }
+        const f = (o.fechaEntrega || "").slice(0, 10);
+        const entregada = esEntregaConfirmadaOrden(o);
+        if (filtroBandeja === "por_enviar") return o.estadoTaller === "PENDIENTE_ENVIO";
+        if (filtroBandeja === "hoy") return f === hoyYmd && !entregada;
+        if (filtroBandeja === "futuros") return f > hoyYmd && !entregada;
+        if (filtroBandeja === "ya_en_taller") {
+          return ["ENVIADO_TALLER", "EN_PREPARACION", "LISTO_ENTREGA"].includes(o.estadoTaller);
+        }
+        if (filtroBandeja === "entregados") return entregada;
+        return true;
+      })
+      .sort((a, b) =>
+        compararPedidosPorHorarioEntrega(a, b, {
+          respetarPrioridadManual: true,
+          hoyYmd,
+          enviarHechosAlFinal: true,
+        })
+      );
   }, [
     ordenesActivas,
     ordenesEliminadas,
