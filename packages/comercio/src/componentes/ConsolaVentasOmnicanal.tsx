@@ -9295,11 +9295,7 @@ export function ConsolaVentasOmnicanal({
                     <div
                       style={{
                         display: "grid",
-                        gridTemplateColumns: `repeat(${
-                          5 +
-                          (puedeGestionarPrivacidadConversacion(conversacionActiva) ? 1 : 0) +
-                          (esAdminAplicacion ? 1 : 0)
-                        }, minmax(0, 1fr))`,
+                        gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
                         gap: "6px",
                         width: "100%",
                       }}
@@ -9515,74 +9511,7 @@ export function ConsolaVentasOmnicanal({
                         </button>
                       )}
 
-                      {/* 6. Privacidad Personal en móvil */}
-                      {puedeGestionarPrivacidadConversacion(conversacionActiva) && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setMenuCabeceraAbierto((prev) =>
-                              prev === "privacidad" ? null : "privacidad"
-                            )
-                          }
-                          title="Convertir en chat Personal (oculto a los demás usuarios)"
-                          aria-label="Privacidad Personal"
-                          style={{
-                            height: "38px",
-                            borderRadius: "9px",
-                            border:
-                              conversacionActiva.visibilidad === "SOLO_TITULAR" ||
-                              conversacionActiva.visibilidad === "SOLO_ADMIN"
-                                ? "1.5px solid #6B21A8"
-                                : "1px solid var(--cb-ddd6fe, #DDD6FE)",
-                            background:
-                              conversacionActiva.visibilidad === "SOLO_TITULAR" ||
-                              conversacionActiva.visibilidad === "SOLO_ADMIN" ||
-                              menuCabeceraAbierto === "privacidad"
-                                ? "#6B21A8"
-                                : "var(--cf-faf5ff, #FAF5FF)",
-                            color:
-                              conversacionActiva.visibilidad === "SOLO_TITULAR" ||
-                              conversacionActiva.visibilidad === "SOLO_ADMIN" ||
-                              menuCabeceraAbierto === "privacidad"
-                                ? "#FFFFFF"
-                                : "var(--ct-6b21a8, #6B21A8)",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            cursor: "pointer",
-                          }}
-                        >
-                          <Lock size={16} />
-                        </button>
-                      )}
-
-                      {/* 7. Eliminar chat en móvil (solo Administrador) */}
-                      {esAdminAplicacion && (
-                        <button
-                          type="button"
-                          onClick={() => setConversacionAEliminar(conversacionActiva)}
-                          title={`Eliminar este chat (${
-                            conversacionActiva.canal === "whatsapp" &&
-                            conversacionActiva.lineaWhatsappNombre
-                              ? `WhatsApp · ${conversacionActiva.lineaWhatsappNombre}`
-                              : nombreLegibleCanal(conversacionActiva.canal)
-                          })`}
-                          aria-label="Eliminar chat"
-                          style={{
-                            height: "38px",
-                            borderRadius: "9px",
-                            border: "1px solid #FECACA",
-                            background: "#FEF2F2",
-                            color: "#991B1B",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            cursor: "pointer",
-                          }}
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      )}
+                      {/* 6 y 7 (Personal y Eliminar chat) están dentro del menú "+" Opciones */}
                     </div>
                   )}
 

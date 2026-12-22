@@ -516,15 +516,22 @@ export function ModalReenviarMensajeChat({
     }
   }, [abierto, destinoInicial, datos]);
 
+  // Referencia estable para no re-disparar el fetch cuando el padre re-renderiza cada ~2 s
+  const chatsPropRef = React.useRef(chatsProp);
+  chatsPropRef.current = chatsProp;
+
   useEffect(() => {
     if (!abierto) return;
     let cancelado = false;
-    setCargandoMeta(true);
+    const tieneChatsProp = Boolean(chatsPropRef.current && chatsPropRef.current.length > 0);
+    if (!tieneChatsProp) {
+      setCargandoMeta(true);
+    }
     obtenerSalaChatEquipoAction(negocio)
       .then((res) => {
         if (cancelado || !res.ok) return;
         setMiembros(res.datos.miembros);
-        if (!chatsProp || chatsProp.length === 0) {
+        if (!chatsPropRef.current || chatsPropRef.current.length === 0) {
           setChatsWa(res.datos.conversacionesWhatsapp);
           if (res.datos.conversacionesWhatsapp[0]?.id) {
             setChatWaDestinoId((prev) => prev || res.datos.conversacionesWhatsapp[0]!.id);
@@ -537,23 +544,38 @@ export function ModalReenviarMensajeChat({
     return () => {
       cancelado = true;
     };
-  }, [abierto, negocio, chatsProp]);
+  }, [abierto, negocio]);
 
   useEffect(() => {
+    if (!abierto) return;
     if (chatsProp && chatsProp.length > 0) {
       setChatsWa(chatsProp);
       setChatWaDestinoId((prev) => prev || chatsProp[0]!.id);
     }
-  }, [chatsProp]);
+  }, [abierto, chatsProp]);
 
   const chatsFiltrados = useMemo(() => {
     const q = busquedaWa.trim().toLowerCase();
     if (!q) return chatsWa;
-    return chatsWa.filter(
-      (c) =>
-        c.nombre.toLowerCase().includes(q) ||
-        (c.telefono || "").toLowerCase().includes(q)
-    );
+    const qDigitos = q.replace(/\D/g, "");
+    const normalizarEc = (digs: string): string => {
+      if (digs.startsWith("593") && digs.length > 3) return digs.slice(3);
+      if (digs.startsWith("0") && digs.length > 1) return digs.slice(1);
+      return digs;
+    };
+    const qNormEc = normalizarEc(qDigitos);
+    return chatsWa.filter((c) => {
+      if (c.nombre.toLowerCase().includes(q)) return true;
+      const telRaw = (c.telefono || "").toLowerCase();
+      if (telRaw.includes(q)) return true;
+      if (qDigitos.length >= 2) {
+        const telDigitos = telRaw.replace(/\D/g, "");
+        if (telDigitos.includes(qDigitos)) return true;
+        const telNormEc = normalizarEc(telDigitos);
+        if (qNormEc.length >= 2 && telNormEc.includes(qNormEc)) return true;
+      }
+      return false;
+    });
   }, [chatsWa, busquedaWa]);
 
   if (!abierto || !datos) return null;
@@ -903,7 +925,7 @@ export function ModalReenviarMensajeChat({
                     type="search"
                     value={busquedaWa}
                     onChange={(e) => setBusquedaWa(e.target.value)}
-                    placeholder="Buscar cliente o teléfono WhatsApp…"
+                    placeholder="Buscar por nombre, +593 o 099…"
                     style={{
                       width: "100%",
                       padding: "7px 10px 7px 30px",
