@@ -4062,8 +4062,17 @@ export interface ConversacionOmnicanal {
   comprasVinculadas?: PedidoTiendaRegistrado[];
 }
 
+export interface ReaccionMensajeOmnicanal {
+  emoji: string;
+  autor?: string | null;
+  autorId?: string | null;
+  origen?: "STAFF" | "CLIENTE" | string;
+  creadoEn?: string | null;
+}
+
 export interface MensajeOmnicanal {
   id: string;
+  idExterno?: string | null;
   conversacionId?: string | null;
   origen: OrigenMensajeOmnicanal;
   autorUsuarioId?: string | null;

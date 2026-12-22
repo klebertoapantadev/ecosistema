@@ -2020,6 +2020,62 @@ export async function obtenerMensajesConversacionAction(
   }
 }
 
+export async function reaccionarMensajeOmnicanalAction(entrada: {
+  negocio: string;
+  conversacionId: string;
+  mensajeId: string;
+  emoji: string;
+}): Promise<
+  | {
+      ok: true;
+      mensajeId: string;
+      emoji: string;
+      reacciones: import("./omnicanal").ReaccionMensajeOmnicanal[];
+      enviadoWhatsapp: boolean;
+    }
+  | { ok: false; error: string }
+> {
+  try {
+    const neg = normalizarNegocioComercio(entrada.negocio);
+    if (
+      !/^[0-9a-f-]{36}$/i.test(entrada.conversacionId) ||
+      !/^[0-9a-f-]{36}$/i.test(entrada.mensajeId)
+    ) {
+      return { ok: false, error: "Identificador de conversación o mensaje inválido." };
+    }
+    const { crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const esquemaComercio = supabase.schema("comun_comercio") as any;
+
+    const { data, error } = await esquemaComercio.rpc("com_fn_omnicanal_reaccionar_mensaje", {
+      p_negocio: neg,
+      p_conversacion_id: entrada.conversacionId,
+      p_mensaje_id: entrada.mensajeId,
+      p_emoji: entrada.emoji,
+    });
+
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    if (!data?.ok) {
+      return { ok: false, error: String(data?.error || "No se pudo registrar la reacción.") };
+    }
+
+    return {
+      ok: true,
+      mensajeId: String(data.mensajeId || entrada.mensajeId),
+      emoji: String(data.emoji ?? ""),
+      reacciones: Array.isArray(data.reacciones) ? data.reacciones : [],
+      enviadoWhatsapp: Boolean(data.enviadoWhatsapp),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Error enviando reacción al mensaje.",
+    };
+  }
+}
+
 export async function enviarMensajeAsesorOmnicanalAction(entrada: {
   negocio: string;
   conversacionId: string;
@@ -3772,6 +3828,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     // 3.5. Resolver cita de WhatsApp (swipe-to-reply sobre una foto o mensaje enviado antes, `context.id`)
     let respuestaACitaWa: {
       wamid?: string | null;
+      mensaje_id?: string | null;
       texto?: string | null;
       imagen_url?: string | null;
       autor?: string | null;
@@ -3808,6 +3865,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           if (matchSub) {
             respuestaACitaWa = {
               wamid: replyWamidEntrante,
+              mensaje_id: cm?.msg_id ? String(cm.msg_id) : null,
               texto: String(matchSub.caption || matchSub.texto || "").trim() || null,
               imagen_url: String(matchSub.imagenUrl || matchSub.imagen_url || "").trim() || null,
               autor: String(cm?.msg_autor_nombre || "Tinkay"),
@@ -3822,6 +3880,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                 : null);
             respuestaACitaWa = {
               wamid: replyWamidEntrante,
+              mensaje_id: cm?.msg_id ? String(cm.msg_id) : null,
               texto:
                 String(cm?.msg_contenido || "")
                   .replace(/!\s*\[[^\]]*\]\s*\([^)]+\)/g, "")
