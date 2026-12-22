@@ -138,6 +138,14 @@ const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
     seccion: "Catálogo",
   },
   {
+    clave: "galeria_medios",
+    nombre: "Galería de imágenes",
+    ruta: "/panel/galeria",
+    icono: "galeria",
+    grupo: "operacion",
+    seccion: "Catálogo",
+  },
+  {
     clave: "galeria_inmediata",
     nombre: "Entrega inmediata",
     ruta: "/panel/entrega-inmediata",

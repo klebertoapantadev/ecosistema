@@ -34,6 +34,7 @@ import {
   X,
   Zap,
   type LucideIcon,
+  Images,
 } from "lucide-react";
 import { useBarraLateralPanel } from "./MarcoPanelLateral";
 
@@ -61,7 +62,8 @@ export type IconoNavegacionPanel =
   | "marketing_meta"
   | "correo"
   | "tokens"
-  | "cuenta";
+  | "cuenta"
+  | "galeria";
 
 export interface SubItemNavegacionPanel {
   clave: string;
@@ -104,6 +106,7 @@ const MAPA_ICONOS: Record<IconoNavegacionPanel, LucideIcon> = {
   correo: Mail,
   tokens: KeyRound,
   cuenta: UserCircle,
+  galeria: Images,
 };
 
 function normalizarBusquedaMenu(texto: string): string {

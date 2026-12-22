@@ -132,3 +132,6 @@ export * from "./acciones-cuentas-por-cobrar";
 export * from "./pdf-informe-cxc";
 export * from "./componentes/ConsolaCuentasPorCobrar";
 export * from "./utils/compartirPwa";
+export * from "./galeria-medios";
+export * from "./acciones-galeria-medios";
+export * from "./componentes/BibliotecaGaleriaMedios";
