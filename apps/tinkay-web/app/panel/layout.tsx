@@ -101,7 +101,7 @@ const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
       { clave: "chat_compras", nombre: "Compras", ruta: "/panel/conversaciones?vista=compras" },
       { clave: "chat_clientes", nombre: "Clientes", ruta: "/panel/conversaciones?vista=usuarios" },
       { clave: "chat_respuestas", nombre: "Respuestas", ruta: "/panel/conversaciones?vista=respuestas_rapidas" },
-      { clave: "chat_simulador", nombre: "Simulador IA", ruta: "/panel/conversaciones?vista=simulador_ia" },
+      { clave: "chat_simulador", nombre: "Simulador", ruta: "/panel/conversaciones?vista=simulador_ia" },
       { clave: "chat_comisiones", nombre: "Ventas y comisiones", ruta: "/panel/conversaciones?vista=ventas_comisiones" },
       { clave: "chat_estadisticas", nombre: "Estadísticas de chats", ruta: "/panel/conversaciones?vista=estadisticas_uso" },
     ],

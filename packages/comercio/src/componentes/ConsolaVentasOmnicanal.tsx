@@ -287,7 +287,7 @@ function normalizarVistaConsolaOmnicanal(cruda?: string | null): PestanaPrincipa
   if (val === "estadisticas" || val === "estadisticas_uso" || val === "uso") {
     return "estadisticas_uso";
   }
-  if (val === "simulador" || val === "simular" || val === "simulador_ia") {
+  if (val === "simulador" || val === "simular" || val === "simulador_ia" || val === "simulador_asesor") {
     return "simulador_ia";
   }
   if (val === "equipo" || val === "chat_equipo") {
@@ -5911,7 +5911,7 @@ export function ConsolaVentasOmnicanal({
   const NOMBRES_VISTA_CONSOLA: Record<PestanaPrincipal, string> = {
     inbox: "Chats",
     chat_equipo: "Chat del equipo",
-    simulador_ia: "Simulador IA",
+    simulador_ia: "Simulador",
     compras: "Compras",
     ventas_comisiones: "Ventas y comisiones",
     usuarios: "Clientes",
@@ -6110,7 +6110,7 @@ export function ConsolaVentasOmnicanal({
             {(() => {
               const OTRAS: Array<{ id: PestanaPrincipal; etiqueta: string }> = [
                 { id: "chat_equipo", etiqueta: "Chat del equipo" },
-                { id: "simulador_ia", etiqueta: "Simulador IA" },
+                { id: "simulador_ia", etiqueta: "Simulador" },
                 { id: "ventas_comisiones", etiqueta: "Ventas y comisiones" },
                 { id: "estadisticas_uso", etiqueta: "Estadísticas" },
               ];
@@ -6201,8 +6201,8 @@ export function ConsolaVentasOmnicanal({
               },
               {
                 id: "simulador_ia" as const,
-                etiqueta: "Simulador IA",
-                cortoMovil: "Simular IA",
+                etiqueta: "Simulador",
+                cortoMovil: "Simulador",
                 icono: FlaskConical,
               },
               {
@@ -6476,9 +6476,21 @@ export function ConsolaVentasOmnicanal({
       )}
 
       {/* =====================================================================
-          PESTAÑA SIMULADOR IA ARIA (PRUEBAS MULTI-TURNO CON REINICIO EN 1 CLIC)
+          PESTAÑA SIMULADOR (1. SIMULADOR IA SOLO TEXTO · 2. SIMULADOR ASESOR '+' Y '/')
       ===================================================================== */}
-      {pestana === "simulador_ia" && <SimuladorChatAriaPanel negocio={negNorm} />}
+      {pestana === "simulador_ia" && (
+        <SimuladorChatAriaPanel
+          negocio={negNorm}
+          modoInicial={
+            String(vistaInicial || "").trim().toLowerCase() === "simulador_asesor" ? "asesor" : "ia"
+          }
+          respuestasRapidas={respuestasRapidasCombinadas}
+          categoriasRespuestas={categoriasRespuestasGestionadas}
+          equipo={tablero.equipo}
+          usuarioActualNombre={tablero.usuarioActualNombre}
+          esAdmin={esAdminAplicacion}
+        />
+      )}
 
       {/* =====================================================================
           PESTAÑA 1: BANDEJA UNIFICADA ESTILO MANYCHAT (FILTROS ARRIBA + 3 COLUMNAS AMPLIAS)
