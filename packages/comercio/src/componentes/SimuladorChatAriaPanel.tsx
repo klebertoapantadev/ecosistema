@@ -4,16 +4,31 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Bot,
+  Building2,
+  CheckCheck,
   Clock,
+  CreditCard,
+  FileText,
   FlaskConical,
+  ImagePlus,
+  Link2,
   Loader2,
+  MapPin,
+  Plus,
   RotateCcw,
   Send,
   Sparkles,
+  StickyNote,
+  Store,
   User,
+  X,
+  Zap,
 } from "lucide-react";
 import { simularTurnoChatAriaAction } from "../acciones-omnicanal";
-import { extraerSegmentosMultimediaMensaje } from "../omnicanal";
+import {
+  extraerBotonesInteractivosMensaje,
+  extraerSegmentosMultimediaMensaje,
+} from "../omnicanal";
 import { IconoVectorCanal } from "./IconoCanalOmnicanal";
 
 type CanalSimulador = "whatsapp" | "facebook" | "instagram" | "web";
@@ -21,13 +36,15 @@ type IntencionSimulador = "GENERAL" | "CONDOLENCIAS" | "EVENTOS" | "ENTREGA_INME
 
 interface MensajeSimulado {
   id: string;
-  rol: "cliente" | "aria" | "error";
+  rol: "cliente" | "aria" | "error" | "nota";
   texto: string;
+  imagenPreviewUrl?: string;
   creadoEn: string;
   latenciaMs?: number;
   agenteNombre?: string;
   escaloHumano?: boolean;
   contextosInyectados?: string[];
+  botonPresionado?: boolean;
 }
 
 const CANALES_SIMULACION: Array<{ id: CanalSimulador; etiqueta: string }> = [
@@ -93,11 +110,15 @@ export function SimuladorChatAriaPanel({
   const [mensajes, setMensajes] = useState<MensajeSimulado[]>([]);
   const [entradaTexto, setEntradaTexto] = useState<string>("");
   const [enviando, setEnviando] = useState<boolean>(false);
+  const [menuOpcionesAbierto, setMenuOpcionesAbierto] = useState<boolean>(false);
+  const [modoNotaSimulada, setModoNotaSimulada] = useState<boolean>(false);
+  const [mostrarAtajosRapidos, setMostrarAtajosRapidos] = useState<boolean>(false);
   const [origenActual, setOrigenActual] = useState<string>(
     negNorm === "tinkay" ? "https://www.tinkay.net" : ""
   );
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const inputImagenRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined" && window.location?.origin) {
@@ -125,21 +146,62 @@ export function SimuladorChatAriaPanel({
     setSesionId(crearIdSesionSimulador());
     setMensajes([]);
     setEntradaTexto("");
+    setMenuOpcionesAbierto(false);
+    setModoNotaSimulada(false);
+    setMostrarAtajosRapidos(false);
     if (nuevoCanal) setCanal(nuevoCanal);
     if (nuevaIntencion) setIntencion(nuevaIntencion);
     setTimeout(() => inputRef.current?.focus(), 40);
   }
 
-  async function enviarMensajeSimulado(textoForzado?: string, intencionForzada?: IntencionSimulador) {
+  function agregarNotaInternaSimulada(textoNota: string) {
+    const limpio = textoNota.trim();
+    if (!limpio) return;
+    setMensajes((prev) => [
+      ...prev,
+      {
+        id: `sim-nota-${Date.now()}`,
+        rol: "nota",
+        texto: limpio,
+        creadoEn: new Date().toISOString(),
+      },
+    ]);
+    setEntradaTexto("");
+    setModoNotaSimulada(false);
+  }
+
+  async function enviarMensajeSimulado(
+    textoForzado?: string,
+    intencionForzada?: IntencionSimulador,
+    opciones?: { botonPresionado?: boolean; imagenPreviewUrl?: string }
+  ) {
     const texto = (textoForzado ?? entradaTexto).trim();
     if (!texto || enviando) return;
+
+    if (!textoForzado && modoNotaSimulada) {
+      agregarNotaInternaSimulada(texto);
+      return;
+    }
+
+    setMenuOpcionesAbierto(false);
+    setMostrarAtajosRapidos(false);
 
     const intencionUsar = intencionForzada ?? intencion;
     if (intencionForzada) setIntencion(intencionForzada);
 
     const ahoraIso = new Date().toISOString();
     const idCliente = `sim-u-${Date.now()}`;
-    setMensajes((prev) => [...prev, { id: idCliente, rol: "cliente", texto, creadoEn: ahoraIso }]);
+    setMensajes((prev) => [
+      ...prev,
+      {
+        id: idCliente,
+        rol: "cliente",
+        texto,
+        creadoEn: ahoraIso,
+        botonPresionado: opciones?.botonPresionado,
+        imagenPreviewUrl: opciones?.imagenPreviewUrl,
+      },
+    ]);
     if (!textoForzado) setEntradaTexto("");
     setEnviando(true);
 
@@ -442,14 +504,14 @@ export function SimuladorChatAriaPanel({
         ))}
       </div>
 
-      {/* Área de conversación */}
+      {/* Área de conversación (estilo WhatsApp cuando el canal es WhatsApp) */}
       <div
         ref={scrollRef}
         style={{
-          height: compacto ? "320px" : "370px",
+          height: compacto ? "360px" : "440px",
           overflowY: "auto",
           padding: "16px",
-          background: "var(--cf-f5f3ee, #F5F3EE)",
+          background: canal === "whatsapp" ? "#EFEAE2" : "var(--cf-f5f3ee, #F5F3EE)",
           display: "flex",
           flexDirection: "column",
           gap: "12px",
@@ -470,41 +532,92 @@ export function SimuladorChatAriaPanel({
           >
             <Sparkles size={22} style={{ color: "var(--ct-2f4737, #2F4737)", marginBottom: "8px" }} />
             <div style={{ fontSize: "0.9rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
-              Sandbox listo para probar a Carolina (ARIA)
+              Simulador listo como {canal === "whatsapp" ? "WhatsApp" : canal}
             </div>
             <div style={{ fontSize: "0.79rem", color: "var(--ct-847d74, #847D74)", marginTop: "6px", lineHeight: 1.5 }}>
-              Escribe cualquier pregunta abajo o elige una prueba rápida. La memoria de conversación se mantiene turno a turno hasta que pulses <strong>Reiniciar Chat</strong>.
+              Escribe abajo, usa <strong>+ Opciones</strong> para probar todas las herramientas, o toca los <strong>botones interactivos</strong> que envíe Carolina para simular la respuesta del cliente.
             </div>
           </div>
         )}
 
-        {mensajes.map((m) => {
+        {mensajes.map((m, idxMensaje) => {
+          if (m.rol === "nota") {
+            return (
+              <div key={m.id} style={{ display: "flex", justifyContent: "center" }}>
+                <div
+                  style={{
+                    maxWidth: "85%",
+                    padding: "7px 12px",
+                    borderRadius: "10px",
+                    background: "#FEF9C3",
+                    border: "1px solid #FDE047",
+                    color: "#713F12",
+                    fontSize: "0.76rem",
+                    fontWeight: 600,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                  }}
+                >
+                  <StickyNote size={13} />
+                  <span>Nota interna: {m.texto}</span>
+                </div>
+              </div>
+            );
+          }
+
           const esCliente = m.rol === "cliente";
           const esError = m.rol === "error";
+          const esWhatsapp = canal === "whatsapp";
+          const esUltimoMensajeAria =
+            m.rol === "aria" &&
+            !mensajes.slice(idxMensaje + 1).some((sig) => sig.rol === "aria" || sig.rol === "cliente");
+          const extraccionBotones =
+            m.rol === "aria"
+              ? extraerBotonesInteractivosMensaje(m.texto)
+              : { textoLimpio: m.texto, botones: [] };
           const segmentos =
-            m.rol === "aria" ? extraerSegmentosMultimediaMensaje(m.texto) : [];
+            m.rol === "aria"
+              ? extraerSegmentosMultimediaMensaje(extraccionBotones.textoLimpio)
+              : [];
 
           return (
             <div
               key={m.id}
               style={{
                 display: "flex",
-                justifyContent: esCliente ? "flex-end" : "flex-start",
+                flexDirection: "column",
+                alignItems: esCliente ? "flex-end" : "flex-start",
+                gap: "5px",
               }}
             >
               <div
                 style={{
                   maxWidth: "82%",
-                  padding: "11px 14px",
+                  padding: "10px 13px",
                   borderRadius: esCliente ? "14px 14px 4px 14px" : "14px 14px 14px 4px",
-                  background: esError ? "var(--cf-fef2f2, #FEF2F2)" : esCliente ? "#1F1C19" : "var(--cf-ffffff, #FFFFFF)",
-                  color: esError ? "var(--ct-991b1b, #991B1B)" : esCliente ? "#FFFFFF" : "var(--ct-1f1c19, #1F1C19)",
+                  background: esError
+                    ? "var(--cf-fef2f2, #FEF2F2)"
+                    : esCliente
+                      ? esWhatsapp
+                        ? "#D9FDD3"
+                        : "#1F1C19"
+                      : "var(--cf-ffffff, #FFFFFF)",
+                  color: esError
+                    ? "var(--ct-991b1b, #991B1B)"
+                    : esCliente
+                      ? esWhatsapp
+                        ? "#111B21"
+                        : "#FFFFFF"
+                      : "var(--ct-1f1c19, #1F1C19)",
                   border: esError
                     ? "1px solid var(--cb-fecaca, #FECACA)"
                     : esCliente
-                      ? "none"
+                      ? esWhatsapp
+                        ? "1px solid #C2EBC0"
+                        : "none"
                       : "1px solid var(--cb-e6e2da, #E6E2DA)",
-                  boxShadow: "0 1px 4px rgba(0,0,0,0.04)",
+                  boxShadow: "0 1px 3px rgba(0,0,0,0.06)",
                   display: "flex",
                   flexDirection: "column",
                   gap: "6px",
@@ -519,7 +632,13 @@ export function SimuladorChatAriaPanel({
                     fontSize: "0.71rem",
                     fontWeight: 700,
                     opacity: esCliente ? 0.85 : 1,
-                    color: esError ? "var(--ct-991b1b, #991B1B)" : esCliente ? "#E6E2DA" : "var(--ct-2f4737, #2F4737)",
+                    color: esError
+                      ? "var(--ct-991b1b, #991B1B)"
+                      : esCliente
+                        ? esWhatsapp
+                          ? "#166534"
+                          : "#E6E2DA"
+                        : "var(--ct-2f4737, #2F4737)",
                   }}
                 >
                   <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
@@ -531,7 +650,7 @@ export function SimuladorChatAriaPanel({
                       <Bot size={12} />
                     )}
                     {esCliente
-                      ? `${nombreSimulado} (${canal})`
+                      ? `${nombreSimulado} (${canal})${m.botonPresionado ? " · Botón" : ""}`
                       : esError
                         ? "Error al consultar ARIA"
                         : m.agenteNombre || "Carolina · ARIA"}
@@ -551,6 +670,22 @@ export function SimuladorChatAriaPanel({
                     </span>
                   )}
                 </div>
+
+                {m.imagenPreviewUrl && (
+                  <img
+                    src={m.imagenPreviewUrl}
+                    alt="Imagen enviada por el cliente"
+                    onLoad={desplazarAlFondo}
+                    style={{
+                      width: "auto",
+                      maxWidth: "220px",
+                      maxHeight: "220px",
+                      objectFit: "contain",
+                      borderRadius: "8px",
+                      border: "1px solid rgba(0,0,0,0.08)",
+                    }}
+                  />
+                )}
 
                 {m.rol === "aria" ? (
                   <div
@@ -635,6 +770,28 @@ export function SimuladorChatAriaPanel({
                   </div>
                 )}
 
+                {esCliente && esWhatsapp && (
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "flex-end",
+                      alignItems: "center",
+                      gap: "4px",
+                      fontSize: "0.66rem",
+                      color: "#667781",
+                      marginTop: "-2px",
+                    }}
+                  >
+                    <span>
+                      {new Date(m.creadoEn).toLocaleTimeString("es-EC", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                    <CheckCheck size={13} color="#53BDEB" />
+                  </div>
+                )}
+
                 {m.escaloHumano && (
                   <div
                     style={{
@@ -671,6 +828,56 @@ export function SimuladorChatAriaPanel({
                   </div>
                 )}
               </div>
+
+              {/* Botones interactivos clickeables estilo WhatsApp */}
+              {m.rol === "aria" && extraccionBotones.botones.length > 0 && (
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "4px",
+                    width: "min(300px, 82%)",
+                  }}
+                >
+                  {extraccionBotones.botones.map((btnTexto, bIdx) => (
+                    <button
+                      key={`${m.id}-btn-${bIdx}`}
+                      type="button"
+                      disabled={enviando || !esUltimoMensajeAria}
+                      onClick={() =>
+                        void enviarMensajeSimulado(btnTexto, undefined, {
+                          botonPresionado: true,
+                        })
+                      }
+                      title={
+                        esUltimoMensajeAria
+                          ? `Simular que el cliente presiona "${btnTexto}"`
+                          : "Estos botones ya fueron respondidos en un turno anterior"
+                      }
+                      style={{
+                        width: "100%",
+                        padding: "8px 12px",
+                        borderRadius: "10px",
+                        border: "1px solid #BBF7D0",
+                        background: "#FFFFFF",
+                        color: "#008069",
+                        fontSize: "0.82rem",
+                        fontWeight: 700,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "6px",
+                        cursor: enviando || !esUltimoMensajeAria ? "not-allowed" : "pointer",
+                        opacity: !esUltimoMensajeAria ? 0.55 : enviando ? 0.7 : 1,
+                        boxShadow: "0 1px 2px rgba(0,0,0,0.05)",
+                      }}
+                    >
+                      <span>↩</span>
+                      <span>{btnTexto}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           );
         })}
@@ -697,71 +904,364 @@ export function SimuladorChatAriaPanel({
         )}
       </div>
 
-      {/* Compositor de prueba */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void enviarMensajeSimulado();
-        }}
-        style={{
-          padding: "12px 16px",
-          borderTop: "1px solid var(--cb-e6e2da, #E6E2DA)",
-          background: "var(--cf-ffffff, #FFFFFF)",
-          display: "flex",
-          gap: "10px",
-          alignItems: "flex-end",
-        }}
-      >
-        <textarea
-          ref={inputRef}
-          value={entradaTexto}
-          onChange={(e) => setEntradaTexto(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              void enviarMensajeSimulado();
-            }
-          }}
-          disabled={enviando}
-          rows={2}
-          placeholder="Escribe como si fueras un cliente (Enter envía, Shift+Enter salto de línea)…"
-          style={{
-            flex: 1,
-            padding: "9px 12px",
-            borderRadius: "10px",
-            border: "1px solid var(--cb-d9d4cb, #D9D4CB)",
-            fontSize: "0.86rem",
-            color: "var(--ct-1f1c19, #1F1C19)",
-            fontFamily: "inherit",
-            resize: "none",
+      {/* Compositor de prueba con menú "+ Opciones" estilo WhatsApp / Chat en Vivo */}
+      <div style={{ position: "relative" }}>
+        <input
+          ref={inputImagenRef}
+          type="file"
+          accept="image/*"
+          style={{ display: "none" }}
+          onChange={(e) => {
+            const archivo = e.target.files?.[0];
+            e.target.value = "";
+            if (!archivo) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+              const dataUrl = typeof reader.result === "string" ? reader.result : undefined;
+              void enviarMensajeSimulado(
+                "Hola, ¿tienen un arreglo similar a esta foto?",
+                undefined,
+                { imagenPreviewUrl: dataUrl }
+              );
+            };
+            reader.readAsDataURL(archivo);
           }}
         />
-        <button
-          type="submit"
-          className="btn-responsive-accion"
-          disabled={enviando || !entradaTexto.trim()}
-          title="Enviar mensaje de prueba a ARIA"
-          aria-label="Enviar Prueba"
+
+        {menuOpcionesAbierto && (
+          <div
+            role="menu"
+            aria-label="Herramientas del simulador"
+            style={{
+              position: "absolute",
+              bottom: "calc(100% + 8px)",
+              left: "12px",
+              width: "min(340px, calc(100% - 24px))",
+              background: "#FFFFFF",
+              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+              borderRadius: "18px",
+              boxShadow: "0 14px 36px rgba(15, 23, 42, 0.16)",
+              padding: "14px",
+              zIndex: 30,
+              display: "grid",
+              gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+              gap: "10px 8px",
+            }}
+          >
+            {[
+              {
+                clave: "nota",
+                etiqueta: modoNotaSimulada ? "Modo cliente" : "Nota",
+                icono: <StickyNote size={18} />,
+                color: "#713F12",
+                onClick: () => {
+                  setModoNotaSimulada((prev) => !prev);
+                  setMenuOpcionesAbierto(false);
+                  setTimeout(() => inputRef.current?.focus(), 40);
+                },
+              },
+              {
+                clave: "ubicacion",
+                etiqueta: "Ubicación GPS",
+                icono: <MapPin size={18} />,
+                color: "#15803D",
+                onClick: () =>
+                  void enviarMensajeSimulado(
+                    "Mi ubicación es: https://www.google.com/maps?q=-0.1807,-78.4847 (La Carolina, Quito)"
+                  ),
+              },
+              {
+                clave: "imagen",
+                etiqueta: "Imagen",
+                icono: <ImagePlus size={18} />,
+                color: "#0284C7",
+                onClick: () => {
+                  setMenuOpcionesAbierto(false);
+                  inputImagenRef.current?.click();
+                },
+              },
+              {
+                clave: "rapida",
+                etiqueta: "Respuesta '/'",
+                icono: <Zap size={18} />,
+                color: "#B45309",
+                onClick: () => {
+                  setMenuOpcionesAbierto(false);
+                  setMostrarAtajosRapidos((prev) => !prev);
+                },
+              },
+              {
+                clave: "link_pago",
+                etiqueta: "Link Pago",
+                icono: <Link2 size={18} />,
+                color: "#2F4737",
+                onClick: () =>
+                  void enviarMensajeSimulado("Deseo pagar con tarjeta, ¿me envía el link de pago?"),
+              },
+              {
+                clave: "datos_pago",
+                etiqueta: "Datos Pago",
+                icono: <Building2 size={18} />,
+                color: "#2F4737",
+                onClick: () =>
+                  void enviarMensajeSimulado("Deseo pagar por transferencia, ¿me comparte los datos bancarios?"),
+              },
+              {
+                clave: "catalogo",
+                etiqueta: "Catálogo",
+                icono: <Store size={18} />,
+                color: "#3A3530",
+                onClick: () =>
+                  void enviarMensajeSimulado("Hola, ¿me puede mostrar su catálogo de arreglos florales?"),
+              },
+              {
+                clave: "comprobante",
+                etiqueta: "Comprobante",
+                icono: <CreditCard size={18} />,
+                color: "#166534",
+                onClick: () =>
+                  void enviarMensajeSimulado("Ya realicé la transferencia, aquí le envío el comprobante de pago."),
+              },
+              {
+                clave: "condolencias",
+                etiqueta: "Condolencias",
+                icono: <FileText size={18} />,
+                color: "#4B5563",
+                onClick: () =>
+                  void enviarMensajeSimulado(
+                    "Buenas tardes, necesito una corona de condolencias para hoy.",
+                    "CONDOLENCIAS"
+                  ),
+              },
+              {
+                clave: "inmediata",
+                etiqueta: "Inmediata",
+                icono: <Clock size={18} />,
+                color: "#0F766E",
+                onClick: () =>
+                  void enviarMensajeSimulado(
+                    "¿Qué arreglos tienen listos para entrega inmediata hoy?",
+                    "ENTREGA_INMEDIATA"
+                  ),
+              },
+              {
+                clave: "evento",
+                etiqueta: "Evento",
+                icono: <Sparkles size={18} />,
+                color: "#2563EB",
+                onClick: () =>
+                  void enviarMensajeSimulado(
+                    "Quisiera cotizar decoración floral para un evento en Quito.",
+                    "EVENTOS"
+                  ),
+              },
+              {
+                clave: "reiniciar",
+                etiqueta: "Reiniciar",
+                icono: <RotateCcw size={18} />,
+                color: "#991B1B",
+                onClick: () => reiniciarSimulacion(),
+              },
+            ].map((item) => (
+              <button
+                key={item.clave}
+                type="button"
+                disabled={enviando}
+                onClick={item.onClick}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: item.color,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: "5px",
+                  padding: "4px 2px",
+                  cursor: enviando ? "not-allowed" : "pointer",
+                }}
+              >
+                <span
+                  style={{
+                    width: "46px",
+                    height: "42px",
+                    borderRadius: "13px",
+                    background: item.clave === "reiniciar" ? "#FAF2F2" : "#F4F2EE",
+                    border:
+                      item.clave === "reiniciar"
+                        ? "1px solid #E5CACA"
+                        : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  {item.icono}
+                </span>
+                <span
+                  style={{
+                    fontSize: "0.71rem",
+                    fontWeight: 600,
+                    color: item.clave === "reiniciar" ? "#8A2E2E" : "var(--ct-57524c, #57524C)",
+                    textAlign: "center",
+                    lineHeight: 1.15,
+                  }}
+                >
+                  {item.etiqueta}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {mostrarAtajosRapidos && (
+          <div
+            style={{
+              padding: "8px 14px",
+              borderTop: "1px solid var(--cb-efece6, #EFECE6)",
+              background: "#FAF8F5",
+              display: "flex",
+              gap: "6px",
+              flexWrap: "wrap",
+              alignItems: "center",
+            }}
+          >
+            {[
+              { lbl: "Saludo", txt: "Hola, buenas tardes" },
+              { lbl: "Cumpleaños", txt: "Necesito un arreglo para cumpleaños" },
+              { lbl: "Hoy", txt: "Para hoy" },
+              { lbl: "Mañana", txt: "Para mañana" },
+              { lbl: "Tarjeta", txt: "Dedicatoria: Feliz aniversario, te amo mucho. Att: Carlos" },
+              { lbl: "Receptor", txt: "Recibe María López 0991234567" },
+            ].map((at) => (
+              <button
+                key={at.lbl}
+                type="button"
+                disabled={enviando}
+                onClick={() => void enviarMensajeSimulado(at.txt)}
+                style={{
+                  padding: "4px 9px",
+                  borderRadius: "999px",
+                  border: "1px solid var(--cb-d9d4cb, #D9D4CB)",
+                  background: "#FFFFFF",
+                  fontSize: "0.73rem",
+                  fontWeight: 600,
+                  color: "#3A3530",
+                  cursor: "pointer",
+                }}
+              >
+                /{at.lbl}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void enviarMensajeSimulado();
+          }}
           style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "6px",
-            padding: "10px 16px",
-            borderRadius: "10px",
-            border: "none",
-            background: "#2F4737",
-            color: "#FFFFFF",
-            fontSize: "0.84rem",
-            fontWeight: 700,
-            cursor: enviando || !entradaTexto.trim() ? "not-allowed" : "pointer",
-            opacity: enviando || !entradaTexto.trim() ? 0.6 : 1,
-            minHeight: "42px",
+            padding: "12px 14px",
+            borderTop: "1px solid var(--cb-e6e2da, #E6E2DA)",
+            background: modoNotaSimulada ? "#FEFCE8" : "var(--cf-ffffff, #FFFFFF)",
+            display: "flex",
+            gap: "8px",
+            alignItems: "flex-end",
           }}
         >
-          <Send size={15} />
-          <span className="btn-texto-responsive">Enviar</span>
-        </button>
-      </form>
+          <button
+            type="button"
+            onClick={() => {
+              setMostrarAtajosRapidos(false);
+              setMenuOpcionesAbierto((prev) => !prev);
+            }}
+            title={menuOpcionesAbierto ? "Cerrar herramientas" : "Abrir herramientas de simulación"}
+            aria-label="Opciones"
+            aria-expanded={menuOpcionesAbierto}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "5px",
+              padding: "9px 12px",
+              borderRadius: "10px",
+              border: "none",
+              background: menuOpcionesAbierto ? "#1F1C19" : "#F4F2EE",
+              color: menuOpcionesAbierto ? "#FFFFFF" : "#1F1C19",
+              fontSize: "0.8rem",
+              fontWeight: 700,
+              cursor: "pointer",
+              minHeight: "42px",
+              flexShrink: 0,
+            }}
+          >
+            {menuOpcionesAbierto ? <X size={15} /> : <Plus size={15} />}
+            <span className="btn-texto-responsive">Opciones</span>
+          </button>
+
+          <textarea
+            ref={inputRef}
+            value={entradaTexto}
+            onChange={(e) => {
+              const val = e.target.value;
+              setEntradaTexto(val);
+              if (val === "/") setMostrarAtajosRapidos(true);
+              else if (mostrarAtajosRapidos && !val.startsWith("/")) setMostrarAtajosRapidos(false);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void enviarMensajeSimulado();
+              }
+            }}
+            disabled={enviando}
+            rows={2}
+            placeholder={
+              modoNotaSimulada
+                ? "Escribe una nota interna simulada…"
+                : "Mensaje, '/' Ayudas (Enter envía, Shift+Enter salto de línea)…"
+            }
+            style={{
+              flex: 1,
+              padding: "9px 12px",
+              borderRadius: "10px",
+              border: modoNotaSimulada
+                ? "1px solid #FACC15"
+                : "1px solid var(--cb-d9d4cb, #D9D4CB)",
+              background: "#FFFFFF",
+              fontSize: "0.86rem",
+              color: "var(--ct-1f1c19, #1F1C19)",
+              fontFamily: "inherit",
+              resize: "none",
+            }}
+          />
+          <button
+            type="submit"
+            className="btn-responsive-accion"
+            disabled={enviando || !entradaTexto.trim()}
+            title={modoNotaSimulada ? "Guardar nota interna simulada" : "Enviar mensaje de prueba a ARIA"}
+            aria-label="Enviar Prueba"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "10px 16px",
+              borderRadius: "10px",
+              border: "none",
+              background: modoNotaSimulada ? "#CA8A04" : "#2F4737",
+              color: "#FFFFFF",
+              fontSize: "0.84rem",
+              fontWeight: 700,
+              cursor: enviando || !entradaTexto.trim() ? "not-allowed" : "pointer",
+              opacity: enviando || !entradaTexto.trim() ? 0.6 : 1,
+              minHeight: "42px",
+              flexShrink: 0,
+            }}
+          >
+            <Send size={15} />
+            <span className="btn-texto-responsive">{modoNotaSimulada ? "Anotar" : "Enviar"}</span>
+          </button>
+        </form>
+      </div>
     </div>
   );
 }
