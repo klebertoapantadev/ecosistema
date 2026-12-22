@@ -7372,6 +7372,7 @@ const CAMPOS_LOG_CAMBIOS_MANUALES: Array<{
   { clave: "quienRecibe", etiqueta: "Quién recibe", tipo: "texto" },
   { clave: "dedicatoriaTarjeta", etiqueta: "Mensaje tarjeta", tipo: "texto" },
   { clave: "firmaTarjeta", etiqueta: "Firma tarjeta", tipo: "texto" },
+  { clave: "fotoReferenciaUrl", etiqueta: "Foto de referencia", tipo: "texto" },
 ];
 
 const ETIQUETAS_COBRO_LOG: Record<string, string> = {

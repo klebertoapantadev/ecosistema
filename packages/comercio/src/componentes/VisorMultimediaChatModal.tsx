@@ -7,6 +7,7 @@ import {
   Download,
   ExternalLink,
   Forward,
+  Image as ImageIcon,
   Loader2,
   MessageCircle,
   Search,
@@ -136,6 +137,9 @@ export interface PropsModalVisorImagenChat {
   datos: DatosImagenAmpliadaChat | null;
   onCerrar: () => void;
   onAbrirReenvio: (destinoInicial: "equipo" | "whatsapp") => void;
+  esFotoPedidoActual?: boolean;
+  guardandoFotoPedido?: boolean;
+  onConfigurarFotoPedido?: () => Promise<void> | void;
 }
 
 export function ModalVisorImagenChat({
@@ -143,6 +147,9 @@ export function ModalVisorImagenChat({
   datos,
   onCerrar,
   onAbrirReenvio,
+  esFotoPedidoActual = false,
+  guardandoFotoPedido = false,
+  onConfigurarFotoPedido,
 }: PropsModalVisorImagenChat) {
   const [zoomActivo, setZoomActivo] = useState<boolean>(false);
   const [usarProxy, setUsarProxy] = useState<boolean>(false);
@@ -231,6 +238,45 @@ export function ModalVisorImagenChat({
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          {onConfigurarFotoPedido && (
+            <button
+              type="button"
+              className="btn-responsive-accion"
+              disabled={guardandoFotoPedido}
+              onClick={() => void onConfigurarFotoPedido()}
+              title={
+                esFotoPedidoActual
+                  ? "Esta imagen ya está configurada como foto de referencia del pedido"
+                  : "Configurar esta imagen como foto de referencia del pedido (visible en Pedidos y Taller)"
+              }
+              aria-label={esFotoPedidoActual ? "Foto del pedido configurada" : "Foto del pedido"}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "7px 12px",
+                borderRadius: "8px",
+                border: esFotoPedidoActual ? "1px solid #34D399" : "1px solid #F59E0B",
+                background: esFotoPedidoActual ? "#047857" : "#D97706",
+                color: "#FFFFFF",
+                fontSize: "0.78rem",
+                fontWeight: 700,
+                cursor: guardandoFotoPedido ? "wait" : "pointer",
+              }}
+            >
+              {guardandoFotoPedido ? (
+                <Loader2 size={15} />
+              ) : esFotoPedidoActual ? (
+                <Check size={15} />
+              ) : (
+                <ImageIcon size={15} />
+              )}
+              <span className="btn-texto-responsive">
+                {esFotoPedidoActual ? "Foto pedido ✓" : "Foto pedido"}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             className="btn-responsive-accion"

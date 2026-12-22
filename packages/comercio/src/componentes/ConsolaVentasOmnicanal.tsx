@@ -1282,6 +1282,7 @@ export function ConsolaVentasOmnicanal({
 
   // Visor lightbox de imagen ampliada y modal de reenvío (a WhatsApp o Chat Grupal del Equipo)
   const [visorImagenDatos, setVisorImagenDatos] = useState<DatosImagenAmpliadaChat | null>(null);
+  const [guardandoFotoPedidoVisor, setGuardandoFotoPedidoVisor] = useState<boolean>(false);
   const [reenvioModalDatos, setReenvioModalDatos] = useState<{
     destino: "equipo" | "whatsapp";
     payload: DatosReenvioMensajeModal;
@@ -14093,11 +14094,57 @@ export function ConsolaVentasOmnicanal({
         />
       )}
 
-      {/* Visor de imagen a pantalla completa (Ampliar, Descargar, Reenviar WA o Al Equipo) */}
+      {/* Visor de imagen a pantalla completa (Ampliar, Descargar, Foto del Pedido, Reenviar WA o Al Equipo) */}
       <ModalVisorImagenChat
         abierto={Boolean(visorImagenDatos)}
         datos={visorImagenDatos}
         onCerrar={() => setVisorImagenDatos(null)}
+        esFotoPedidoActual={Boolean(
+          conversacionActiva &&
+            visorImagenDatos &&
+            conversacionActiva.datosVenta?.fotoReferenciaUrl?.trim() ===
+              visorImagenDatos.url.trim()
+        )}
+        guardandoFotoPedido={guardandoFotoPedidoVisor}
+        onConfigurarFotoPedido={
+          conversacionActiva && visorImagenDatos
+            ? async () => {
+                const urlFoto = visorImagenDatos.url.trim();
+                if (!urlFoto) return;
+                setGuardandoFotoPedidoVisor(true);
+                setErrorMsg(null);
+                try {
+                  const prevDatos = conversacionActiva.datosVenta ?? {};
+                  const nuevosDatos: DatosVentaConversacion = {
+                    ...prevDatos,
+                    fotoReferenciaUrl: urlFoto,
+                  };
+                  const res = await guardarDatosVentaOmnicanalAction({
+                    negocio: negNorm,
+                    conversacionId: conversacionActiva.id,
+                    datosVenta: nuevosDatos,
+                    datosAnteriores: prevDatos,
+                    origenCambio: "foto de referencia",
+                  });
+                  if (!res.ok) {
+                    setErrorMsg(res.error);
+                    return;
+                  }
+                  setTablero((prev) => ({
+                    ...prev,
+                    conversaciones: prev.conversaciones.map((c) =>
+                      c.id === conversacionActiva.id ? { ...c, datosVenta: res.datosVenta } : c
+                    ),
+                  }));
+                  setMensajeInfo(
+                    "Foto configurada como referencia del pedido (visible en Pedidos y Taller)."
+                  );
+                } finally {
+                  setGuardandoFotoPedidoVisor(false);
+                }
+              }
+            : undefined
+        }
         onAbrirReenvio={(destinoInicial) => {
           if (!visorImagenDatos) return;
           const actual = visorImagenDatos;

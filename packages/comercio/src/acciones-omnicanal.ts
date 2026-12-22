@@ -2812,6 +2812,69 @@ export async function guardarDatosVentaOmnicanalAction(entrada: {
       });
       if (!error && data?.ok) {
         const datosGuardados = (data.datosVenta as DatosVentaConversacion) || entrada.datosVenta;
+        // Sincronizar fotoReferenciaUrl hacia com_orden_taller si ya existe un pedido vinculado a este chat
+        const fotoRefGuardada = String(datosGuardados?.fotoReferenciaUrl || "").trim();
+        const fotoRefAnterior = String(entrada.datosAnteriores?.fotoReferenciaUrl || "").trim();
+        if (fotoRefGuardada && (!entrada.datosAnteriores || fotoRefGuardada !== fotoRefAnterior)) {
+          try {
+            const { crearClienteAdmin } = await import("@eco/supabase/servidor");
+            const dbSync: any = crearClienteAdmin() ?? supabase;
+            const codigoPed = String(datosGuardados?.codigoPedido || "").trim();
+            const filtroOr = codigoPed
+              ? `ota_conversacion_id.eq.${entrada.conversacionId},ota_codigo.eq.${codigoPed}`
+              : `ota_conversacion_id.eq.${entrada.conversacionId}`;
+            const { data: ordenesVinc } = await dbSync
+              .schema("comun_comercio")
+              .from("com_orden_taller")
+              .select("ota_id, ota_producto_resumen, ota_items, ota_detalle_orden")
+              .eq("ota_negocio", neg)
+              .is("ota_eliminado_en", null)
+              .or(filtroOr)
+              .order("ota_creado_en", { ascending: false })
+              .limit(3);
+            if (Array.isArray(ordenesVinc)) {
+              const ahoraSync = new Date().toISOString();
+              for (const ord of ordenesVinc as any[]) {
+                const itemsPrev = Array.isArray(ord.ota_items) ? [...ord.ota_items] : [];
+                const itemsAct =
+                  itemsPrev.length > 0
+                    ? itemsPrev.map((it: any, idx: number) =>
+                        idx === 0
+                          ? { ...it, imagenUrl: fotoRefGuardada, fotoReferenciaUrl: fotoRefGuardada }
+                          : it
+                      )
+                    : [
+                        {
+                          descripcion: String(ord.ota_producto_resumen || "Arreglo floral"),
+                          cantidad: 1,
+                          imagenUrl: fotoRefGuardada,
+                          fotoReferenciaUrl: fotoRefGuardada,
+                        },
+                      ];
+                const detPrev =
+                  ord.ota_detalle_orden && typeof ord.ota_detalle_orden === "object"
+                    ? ord.ota_detalle_orden
+                    : {};
+                await dbSync
+                  .schema("comun_comercio")
+                  .from("com_orden_taller")
+                  .update({
+                    ota_items: itemsAct,
+                    ota_conversacion_id: entrada.conversacionId,
+                    ota_detalle_orden: {
+                      ...detPrev,
+                      conversacion_id: entrada.conversacionId,
+                      foto_referencia_url: fotoRefGuardada,
+                    },
+                    ota_actualizado_en: ahoraSync,
+                  })
+                  .eq("ota_id", ord.ota_id);
+              }
+            }
+          } catch {
+            // No bloquear el guardado de datosVenta si falla la sincronización opcional hacia Taller
+          }
+        }
         // Log en el chat interno: qué cambió y quién lo cambió (la nota no pausa la IA).
         if (entrada.datosAnteriores) {
           try {
@@ -12557,6 +12620,27 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
       },
       false
     );
+
+    if (data.mensajeTarjeta && String(data.mensajeTarjeta).trim()) {
+      await emitirBroadcastServidorOmnicanal(
+        supabase,
+        neg,
+        "actividad_chat_web",
+        {
+          eventoId: String(data.mensajeTarjetaId || `pago-tarj-${Date.now()}`),
+          claveHilo: String(data.claveHilo || ""),
+          conversacionId: String(data.conversacionId || entrada.conversacionId),
+          canal: "whatsapp",
+          fase: "RESPUESTA_ARIA",
+          contenido: String(data.mensajeTarjeta),
+          autorNombre: "Tinkay · Confirmación de Pago",
+          remitenteNombre: "Cliente",
+          estadoAtencion: "BOT_ACTIVO",
+          creadoEn: new Date().toISOString(),
+        },
+        false
+      );
+    }
 
     return {
       ok: true,

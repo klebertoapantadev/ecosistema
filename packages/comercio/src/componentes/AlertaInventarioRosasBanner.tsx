@@ -50,7 +50,12 @@ export function AlertaInventarioRosasBanner({
     }
   }, [negNorm, horasLimite]);
 
+  const ocultarEnRuta =
+    pathname?.startsWith("/panel/inventario-rosas") ||
+    pathname?.startsWith("/panel/conversaciones");
+
   useEffect(() => {
+    if (ocultarEnRuta) return;
     if (typeof window !== "undefined") {
       try {
         if (window.sessionStorage.getItem(`eco_alerta_inv_oculta_${negNorm}`) === "1") {
@@ -76,11 +81,11 @@ export function AlertaInventarioRosasBanner({
       window.clearInterval(intervalo);
       window.removeEventListener("eco:inventario-rosas-actualizado", alActualizarInventario);
     };
-  }, [negNorm, verificar]);
+  }, [negNorm, verificar, ocultarEnRuta]);
 
-  // En /panel/inventario-rosas la propia consola ya muestra su alerta dedicada
-  const estaEnPaginaInventario = pathname?.startsWith("/panel/inventario-rosas");
-  if (!estado?.requiereAlerta || ocultoSesion || estaEnPaginaInventario) {
+  // En /panel/inventario-rosas la consola ya muestra su alerta dedicada;
+  // en /panel/conversaciones (Chat de ventas) no mostramos alertas de inventario.
+  if (!estado?.requiereAlerta || ocultoSesion || ocultarEnRuta) {
     return null;
   }
 
