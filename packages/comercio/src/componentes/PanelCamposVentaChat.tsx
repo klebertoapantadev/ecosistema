@@ -9,6 +9,7 @@ import {
   Copy,
   ExternalLink,
   Hammer,
+  Image as ImageIcon,
   Link2,
   Loader2,
   MapPin,
@@ -16,8 +17,12 @@ import {
   Save,
   Send,
   ShoppingBag,
+  Upload,
   User,
+  X,
 } from "lucide-react";
+import { ModalGaleriaMedios } from "./ModalGaleriaMedios";
+import { subirImagenClienteOAccion } from "../utils/clienteStorage";
 import {
   cotizarEnvioDesdeEntradaAction,
   obtenerConfiguracionLogisticaAction,
@@ -171,6 +176,9 @@ export function PanelCamposVentaChat({
   const [enviandoTaller, setEnviandoTaller] = useState<boolean>(false);
   const [guardadoReciente, setGuardadoReciente] = useState<boolean>(false);
   const [fichaCopiada, setFichaCopiada] = useState<boolean>(false);
+  const [modalGaleriaFotoRefAbierto, setModalGaleriaFotoRefAbierto] = useState<boolean>(false);
+  const [subiendoFotoRef, setSubiendoFotoRef] = useState<boolean>(false);
+  const inputFotoRef = useRef<HTMLInputElement | null>(null);
   const [errorLocal, setErrorLocal] = useState<string | null>(null);
   // Aviso sugerido al cliente cuando una persona cambia precio, envío, extras, fecha u horario.
   const [avisoCliente, setAvisoCliente] = useState<{
@@ -546,6 +554,38 @@ export function PanelCamposVentaChat({
     };
     setForm(actualizado);
     void persistirDatos(actualizado, "sector_reparto_manual");
+  };
+
+  const aplicarFotoReferenciaPedido = (nuevaUrl: string | null) => {
+    const limpia = nuevaUrl?.trim() || undefined;
+    camposEditadosManualRef.current.add("fotoReferenciaUrl");
+    const actualizado: DatosVentaConversacion = {
+      ...formRef.current,
+      fotoReferenciaUrl: limpia,
+    };
+    setForm(actualizado);
+    setErrorLocal(null);
+    void persistirDatos(actualizado, "foto de referencia");
+    onNotificar?.(
+      limpia
+        ? "Foto de referencia actualizada y sincronizada al pedido."
+        : "Foto de referencia quitada del pedido."
+    );
+  };
+
+  const handleSubirFotoRefArchivo = async (archivo: File) => {
+    setSubiendoFotoRef(true);
+    setErrorLocal(null);
+    try {
+      const res = await subirImagenClienteOAccion(archivo, negocio, "galeria");
+      if (!res.ok || !res.urlPublica) {
+        setErrorLocal(res.error || "No se pudo subir la imagen de referencia.");
+        return;
+      }
+      aplicarFotoReferenciaPedido(res.urlPublica);
+    } finally {
+      setSubiendoFotoRef(false);
+    }
   };
 
   const handleCotizarGps = async () => {
@@ -1025,30 +1065,6 @@ export function PanelCamposVentaChat({
             {fichaCopiada ? <Check size={12} /> : <Copy size={12} />}
             <span>{fichaCopiada ? "Copiada" : "Ficha"}</span>
           </button>
-          {onAbrirLinkPago && (
-            <button
-              type="button"
-              onClick={() => onAbrirLinkPago(totalCalculado, form)}
-              title="Generar y enviar Link de Pago con este total (/LinkPago)"
-              aria-label="Link Pago"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "4px",
-                padding: "3px 8px",
-                borderRadius: "999px",
-                border: "1px solid var(--cb-c6dec9, #C6DEC9)",
-                background: "var(--cf-eaf3ed, #EAF3ED)",
-                color: "var(--ct-1f352c, #1F352C)",
-                fontSize: "0.71rem",
-                fontWeight: 700,
-                cursor: "pointer",
-              }}
-            >
-              <Link2 size={12} />
-              <span>Link Pago</span>
-            </button>
-          )}
           {onAbrirEditorRespuestasRapidas && (
             <button
               type="button"
@@ -1368,37 +1384,174 @@ export function PanelCamposVentaChat({
             />
           </label>
 
-          {form.fotoReferenciaUrl && /^https?:\/\//i.test(form.fotoReferenciaUrl) && (
-            <a
-              href={form.fotoReferenciaUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Foto que eligió el cliente en la web (abrir en grande)"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "8px",
-                padding: "6px",
-                borderRadius: "10px",
-                border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-                background: "var(--cf-faf9f6, #FAF9F6)",
-                textDecoration: "none",
-                color: "var(--ct-1f1c19, #1F1C19)",
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "7px",
+              padding: "8px",
+              borderRadius: "10px",
+              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+              background: "var(--cf-faf9f6, #FAF9F6)",
+            }}
+          >
+            <input
+              ref={inputFotoRef}
+              type="file"
+              accept="image/*"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const archivo = e.target.files?.[0];
+                e.target.value = "";
+                if (archivo) void handleSubirFotoRefArchivo(archivo);
               }}
-            >
-              <img
-                src={form.fotoReferenciaUrl}
-                alt="Foto de referencia del cliente"
-                style={{ width: "48px", height: "48px", objectFit: "cover", borderRadius: "7px", flexShrink: 0 }}
-              />
-              <span style={{ display: "flex", flexDirection: "column", gap: "1px", minWidth: 0 }}>
-                <strong style={{ fontSize: "0.76rem" }}>📷 Foto de referencia</strong>
-                <span style={{ fontSize: "0.7rem", color: "var(--ct-6e6861, #6E6861)" }}>
-                  La que eligió el cliente en la web · se envía al taller
+            />
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              {form.fotoReferenciaUrl && /^https?:\/\//i.test(form.fotoReferenciaUrl) ? (
+                <a
+                  href={form.fotoReferenciaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Abrir foto de referencia en tamaño completo"
+                  style={{ flexShrink: 0, display: "block" }}
+                >
+                  <img
+                    src={form.fotoReferenciaUrl}
+                    alt="Foto de referencia del pedido"
+                    style={{
+                      width: "50px",
+                      height: "50px",
+                      objectFit: "cover",
+                      borderRadius: "7px",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      display: "block",
+                    }}
+                  />
+                </a>
+              ) : (
+                <div
+                  style={{
+                    width: "46px",
+                    height: "46px",
+                    borderRadius: "7px",
+                    border: "1px dashed var(--cb-d5cfc4, #D5CFC4)",
+                    background: "var(--cf-ffffff, #FFFFFF)",
+                    color: "var(--ct-847d74, #847D74)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                  }}
+                >
+                  <ImageIcon size={18} />
+                </div>
+              )}
+              <div style={{ display: "flex", flexDirection: "column", gap: "1px", minWidth: 0, flex: 1 }}>
+                <strong style={{ fontSize: "0.76rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
+                  📷 Foto de referencia
+                </strong>
+                <span style={{ fontSize: "0.69rem", color: "var(--ct-6e6861, #6E6861)", lineHeight: 1.3 }}>
+                  {form.fotoReferenciaUrl
+                    ? "Visible en el pedido y enviada al Taller"
+                    : "Sube una foto o elige de nuestra galería"}
                 </span>
-              </span>
-            </a>
-          )}
+              </div>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                disabled={subiendoFotoRef}
+                onClick={() => inputFotoRef.current?.click()}
+                title="Subir imagen de referencia desde tu equipo o celular"
+                aria-label="Subir foto"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  padding: "4px 9px",
+                  borderRadius: "7px",
+                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  background: "var(--cf-ffffff, #FFFFFF)",
+                  color: "var(--ct-1f1c19, #1F1C19)",
+                  fontSize: "0.71rem",
+                  fontWeight: 700,
+                  cursor: subiendoFotoRef ? "wait" : "pointer",
+                }}
+              >
+                {subiendoFotoRef ? (
+                  <Loader2 size={12} style={{ animation: "spin 1s linear infinite" }} />
+                ) : (
+                  <Upload size={12} />
+                )}
+                <span>{subiendoFotoRef ? "Subiendo…" : "Subir"}</span>
+              </button>
+              <button
+                type="button"
+                disabled={subiendoFotoRef}
+                onClick={() => setModalGaleriaFotoRefAbierto(true)}
+                title="Seleccionar imagen desde la galería del negocio"
+                aria-label="Elegir de galería"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  padding: "4px 9px",
+                  borderRadius: "7px",
+                  border: "1px solid var(--cb-c6dec9, #C6DEC9)",
+                  background: "var(--cf-eaf3ed, #EAF3ED)",
+                  color: "var(--ct-1f352c, #1F352C)",
+                  fontSize: "0.71rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                <ImageIcon size={12} />
+                <span>Galería</span>
+              </button>
+              {form.fotoReferenciaUrl && (
+                <button
+                  type="button"
+                  disabled={subiendoFotoRef}
+                  onClick={() => aplicarFotoReferenciaPedido(null)}
+                  title="Quitar foto de referencia"
+                  aria-label="Quitar foto"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "3px",
+                    padding: "4px 7px",
+                    borderRadius: "7px",
+                    border: "1px solid #FECACA",
+                    background: "#FEF2F2",
+                    color: "#991B1B",
+                    fontSize: "0.7rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    marginLeft: "auto",
+                  }}
+                >
+                  <X size={11} />
+                  <span>Quitar</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {modalGaleriaFotoRefAbierto &&
+            typeof document !== "undefined" &&
+            createPortal(
+              <ModalGaleriaMedios
+                abierto={modalGaleriaFotoRefAbierto}
+                onCerrar={() => setModalGaleriaFotoRefAbierto(false)}
+                negocio={negocio}
+                titulo="Elegir foto de referencia del pedido"
+                onSeleccionarImagen={(url) => {
+                  setModalGaleriaFotoRefAbierto(false);
+                  aplicarFotoReferenciaPedido(url);
+                }}
+              />,
+              document.body
+            )}
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>
             <label style={estiloLabel}>
@@ -1500,6 +1653,34 @@ export function PanelCamposVentaChat({
               />
             </label>
           </div>
+
+          {onAbrirLinkPago && (
+            <button
+              type="button"
+              onClick={() => onAbrirLinkPago(totalCalculado, form)}
+              title="Generar y enviar Link de Pago con este total (/LinkPago)"
+              aria-label="Link Pago"
+              style={{
+                width: "100%",
+                minHeight: "34px",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "6px",
+                padding: "6px 10px",
+                borderRadius: "9px",
+                border: "1px solid #86EFAC",
+                background: "#EAF3ED",
+                color: "#1F352C",
+                fontSize: "0.76rem",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              <Link2 size={13} />
+              <span>Link Pago · ${totalCalculado.toFixed(2)}</span>
+            </button>
+          )}
 
           {esClienteCredito && (
             <div
@@ -2412,40 +2593,46 @@ export function PanelCamposVentaChat({
           document.body
         )}
 
-      {/* Botonera inferior: Guardar Campos + Enviar directo a Taller */}
-      <div style={{ display: "flex", gap: "8px", paddingTop: "2px" }}>
-        <button
-          type="button"
-          disabled={guardando}
-          onClick={() => void persistirDatos()}
-          title="Guardar datos recolectados en este chat"
-          aria-label="Guardar campos"
+      {/* Estado de autoguardado + Enviar directo a Taller */}
+      <div style={{ display: "flex", alignItems: "center", gap: "8px", paddingTop: "2px" }}>
+        <div
+          aria-live="polite"
           style={{
             flex: 1,
             minHeight: "40px",
             display: "inline-flex",
             alignItems: "center",
             justifyContent: "center",
-            gap: "5px",
+            gap: "6px",
             padding: "8px 10px",
             borderRadius: "9px",
-            border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-            background: guardadoReciente ? "var(--cf-f4f2ee, #F4F2EE)" : "var(--cf-ffffff, #FFFFFF)",
-            color: "var(--ct-221e1b, #221E1B)",
-            fontSize: "0.78rem",
+            border: guardando
+              ? "1px solid #7DD3FC"
+              : "1px solid var(--cb-e6e2da, #E6E2DA)",
+            background: guardando
+              ? "#F0F9FF"
+              : "var(--cf-f8f7f4, #F8F7F4)",
+            color: guardando
+              ? "#0369A1"
+              : "var(--ct-57524c, #57524C)",
+            fontSize: "0.74rem",
             fontWeight: 600,
-            cursor: guardando ? "wait" : "pointer",
           }}
         >
           {guardando ? (
-            <Loader2 size={14} />
+            <>
+              <Loader2 size={14} style={{ animation: "spin 1s linear infinite" }} />
+              <span>Actualizando…</span>
+            </>
           ) : guardadoReciente ? (
-            <Check size={14} />
+            <>
+              <Check size={14} color="#16A34A" />
+              <span>Guardado</span>
+            </>
           ) : (
-            <Save size={14} />
+            <span>Autoguardado activo</span>
           )}
-          <span>{guardando ? "Guardando…" : guardadoReciente ? "Guardado" : "Guardar"}</span>
-        </button>
+        </div>
 
         <button
           type="button"

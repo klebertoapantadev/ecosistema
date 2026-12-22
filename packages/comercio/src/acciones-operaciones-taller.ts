@@ -10423,6 +10423,48 @@ export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
     let aviso: string | undefined;
     const convId = String(ota.ota_conversacion_id || ota.ota_detalle_orden?.conversacion_id || "").trim();
 
+    // Asignar automáticamente la etiqueta "Entregado" al chat vinculado
+    if (convId && /^[0-9a-f-]{36}$/i.test(convId)) {
+      try {
+        const { data: etqEnt } = await db
+          .schema("comun_agentes")
+          .from("agc_etiqueta")
+          .select("etq_id")
+          .eq("etq_negocio", neg)
+          .eq("etq_slug", "entregado")
+          .is("etq_eliminado_en", null)
+          .limit(1)
+          .maybeSingle();
+        if (etqEnt?.etq_id) {
+          const { data: yaExiste } = await db
+            .schema("comun_agentes")
+            .from("agc_conversacion_etiqueta")
+            .select("cet_id")
+            .eq("cet_conversacion_id", convId)
+            .eq("cet_etiqueta_id", etqEnt.etq_id)
+            .is("cet_eliminado_en", null)
+            .limit(1)
+            .maybeSingle();
+          if (!yaExiste?.cet_id) {
+            await db
+              .schema("comun_agentes")
+              .from("agc_conversacion_etiqueta")
+              .insert({
+                cet_negocio: neg,
+                cet_conversacion_id: convId,
+                cet_etiqueta_id: etqEnt.etq_id,
+                cet_detalle_asignacion: {
+                  origen: "AUTO_FOTO_ENTREGA",
+                  ordenCodigo: ota.ota_codigo || null,
+                },
+              });
+          }
+        }
+      } catch {
+        // Respaldo: el trigger trg_com_orden_taller_auto_etiqueta_entregado también asigna la etiqueta
+      }
+    }
+
     if (entrada.enviarConfirmacionWhatsapp) {
       if (convId && /^[0-9a-f-]{36}$/i.test(convId)) {
         const { reenviarMensajeAClienteWhatsappAction } = await import("./acciones-omnicanal");
