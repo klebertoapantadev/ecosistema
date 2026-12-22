@@ -3929,9 +3929,18 @@ export function ConsolaVentasOmnicanal({
     setTextoRespuesta("");
     setImagenAdjuntaAsesorUrl(null);
     setDocumentoAdjuntoAsesor(null);
+    const respuestaUsadaId = respuestaSeleccionadaId;
     setBotonUrlAdjunto(null);
     setQrDeunaSugeridoUrl(null);
     setRespuestaSeleccionadaId(null);
+    if (respuestaUsadaId && !modoNotaInterna) {
+      setTablero((prev) => ({
+        ...prev,
+        respuestasRapidas: prev.respuestasRapidas.map((r) =>
+          r.id === respuestaUsadaId ? { ...r, usoConteo: (r.usoConteo ?? 0) + 1 } : r
+        ),
+      }));
+    }
     setMensajesActivos((prev) => [...prev, res.mensaje]);
     if (conversacionActiva.claveHilo) {
       const buf = mensajesBufferLiveRef.current[conversacionActiva.claveHilo] ?? [];
@@ -6489,6 +6498,12 @@ export function ConsolaVentasOmnicanal({
           equipo={tablero.equipo}
           usuarioActualNombre={tablero.usuarioActualNombre}
           esAdmin={esAdminAplicacion}
+          onRespuestasRapidasCambiadas={(actualizadas) =>
+            setTablero((prev) => ({
+              ...prev,
+              respuestasRapidas: actualizadas,
+            }))
+          }
         />
       )}
 
@@ -12179,6 +12194,20 @@ export function ConsolaVentasOmnicanal({
                                     ↗ {r.botonTexto || "Ver ejemplos"}
                                   </span>
                                 )}
+                                <span
+                                  title="Usos registrados en chats reales"
+                                  style={{
+                                    fontSize: "0.64rem",
+                                    fontWeight: 700,
+                                    padding: "1px 6px",
+                                    borderRadius: "999px",
+                                    background: (r.usoConteo ?? 0) > 0 ? "#ECFDF3" : "#F4F2EE",
+                                    border: `1px solid ${(r.usoConteo ?? 0) > 0 ? "#86EFAC" : "#E6E2DA"}`,
+                                    color: (r.usoConteo ?? 0) > 0 ? "#166534" : "#847D74",
+                                  }}
+                                >
+                                  ⚡ {r.usoConteo ?? 0}
+                                </span>
                                 <span style={{ fontSize: "0.68rem", color: "var(--ct-847d74, #847D74)" }}>
                                   {r.categoria}
                                 </span>

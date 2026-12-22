@@ -127,6 +127,7 @@ export interface PropsSimuladorChatAriaPanel {
   equipo?: MiembroEquipoOmnicanal[];
   usuarioActualNombre?: string | null;
   esAdmin?: boolean;
+  onRespuestasRapidasCambiadas?: (actualizadas: RespuestaRapidaOmnicanal[]) => void;
 }
 
 /**
@@ -143,6 +144,7 @@ export function SimuladorChatAriaPanel({
   equipo,
   usuarioActualNombre,
   esAdmin = true,
+  onRespuestasRapidasCambiadas,
 }: PropsSimuladorChatAriaPanel) {
   const negNorm = negocio.trim().toLowerCase();
   const [modo, setModo] = useState<ModoSimulador>(modoInicial);
@@ -391,6 +393,7 @@ export function SimuladorChatAriaPanel({
           equipo={equipo}
           usuarioActualNombre={usuarioActualNombre}
           esAdmin={esAdmin}
+          onRespuestasRapidasCambiadas={onRespuestasRapidasCambiadas}
         />
       ) : (
         <>
