@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { ModalGaleriaMedios } from "./ModalGaleriaMedios";
+import { ModalZoomImagen } from "./ModalZoomImagen";
 import { subirImagenClienteOAccion } from "../utils/clienteStorage";
 import {
   cotizarEnvioDesdeEntradaAction,
@@ -177,6 +178,7 @@ export function PanelCamposVentaChat({
   const [guardadoReciente, setGuardadoReciente] = useState<boolean>(false);
   const [fichaCopiada, setFichaCopiada] = useState<boolean>(false);
   const [modalGaleriaFotoRefAbierto, setModalGaleriaFotoRefAbierto] = useState<boolean>(false);
+  const [imagenAmpliadaUrl, setImagenAmpliadaUrl] = useState<string | null>(null);
   const [subiendoFotoRef, setSubiendoFotoRef] = useState<boolean>(false);
   const inputFotoRef = useRef<HTMLInputElement | null>(null);
   const [errorLocal, setErrorLocal] = useState<string | null>(null);
@@ -1408,12 +1410,19 @@ export function PanelCamposVentaChat({
             />
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
               {form.fotoReferenciaUrl && /^https?:\/\//i.test(form.fotoReferenciaUrl) ? (
-                <a
-                  href={form.fotoReferenciaUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="Abrir foto de referencia en tamaño completo"
-                  style={{ flexShrink: 0, display: "block" }}
+                <button
+                  type="button"
+                  onClick={() => setImagenAmpliadaUrl(form.fotoReferenciaUrl || null)}
+                  title="Ampliar foto de referencia"
+                  aria-label="Ampliar foto de referencia"
+                  style={{
+                    flexShrink: 0,
+                    display: "block",
+                    padding: 0,
+                    border: "none",
+                    background: "transparent",
+                    cursor: "zoom-in",
+                  }}
                 >
                   <img
                     src={form.fotoReferenciaUrl}
@@ -1427,7 +1436,7 @@ export function PanelCamposVentaChat({
                       display: "block",
                     }}
                   />
-                </a>
+                </button>
               ) : (
                 <div
                   style={{
@@ -1536,6 +1545,16 @@ export function PanelCamposVentaChat({
               )}
             </div>
           </div>
+
+          <ModalZoomImagen
+            url={imagenAmpliadaUrl}
+            titulo={
+              form.producto
+                ? `Foto de referencia · ${form.producto}`
+                : "Foto de referencia del pedido"
+            }
+            onCerrar={() => setImagenAmpliadaUrl(null)}
+          />
 
           {modalGaleriaFotoRefAbierto &&
             typeof document !== "undefined" &&

@@ -29,6 +29,7 @@ import {
   X,
 } from "lucide-react";
 import { ModalGaleriaMedios } from "./ModalGaleriaMedios";
+import { ModalZoomImagen } from "./ModalZoomImagen";
 import { subirImagenClienteOAccion } from "../utils/clienteStorage";
 import type {
   DesgloseValoresPedido,
@@ -271,6 +272,7 @@ export function ModalDetallePedidoCompleto({
   const [guardandoVisibilidadValor, setGuardandoVisibilidadValor] = useState<boolean>(false);
   const [fichaCopiada, setFichaCopiada] = useState<boolean>(false);
   const [modalGaleriaFotoRefAbierto, setModalGaleriaFotoRefAbierto] = useState<boolean>(false);
+  const [imagenAmpliada, setImagenAmpliada] = useState<{ url: string; titulo: string } | null>(null);
   const [subiendoFotoRef, setSubiendoFotoRef] = useState<boolean>(false);
   const inputFotoRef = useRef<HTMLInputElement | null>(null);
 
@@ -988,7 +990,25 @@ export function ModalDetallePedidoCompleto({
                   >
                     <div style={{ display: "flex", alignItems: "center", gap: "9px", minWidth: 0 }}>
                       {it.imagen && (
-                        <a href={it.imagen} target="_blank" rel="noopener noreferrer" title="Ver foto de referencia">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setImagenAmpliada({
+                              url: it.imagen!,
+                              titulo: `${it.descripcion} · ${pedido.codigoOrden}`,
+                            })
+                          }
+                          title="Ampliar foto del producto"
+                          aria-label={`Ampliar foto de ${it.descripcion}`}
+                          style={{
+                            padding: 0,
+                            border: "none",
+                            background: "transparent",
+                            cursor: "zoom-in",
+                            flexShrink: 0,
+                            display: "block",
+                          }}
+                        >
                           <img
                             src={it.imagen}
                             alt={it.descripcion}
@@ -998,10 +1018,10 @@ export function ModalDetallePedidoCompleto({
                               objectFit: "cover",
                               borderRadius: "7px",
                               border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-                              flexShrink: 0,
+                              display: "block",
                             }}
                           />
-                        </a>
+                        </button>
                       )}
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
@@ -1052,12 +1072,24 @@ export function ModalDetallePedidoCompleto({
                     }}
                   >
                     {fotoReferenciaUrl ? (
-                      <a
-                        href={fotoReferenciaUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title="Abrir foto de referencia en tamaño completo"
-                        style={{ flexShrink: 0, display: "block" }}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setImagenAmpliada({
+                            url: fotoReferenciaUrl,
+                            titulo: `Foto de referencia · ${pedido.codigoOrden}`,
+                          })
+                        }
+                        title="Ampliar foto de referencia"
+                        aria-label="Ampliar foto de referencia"
+                        style={{
+                          flexShrink: 0,
+                          display: "block",
+                          padding: 0,
+                          border: "none",
+                          background: "transparent",
+                          cursor: "zoom-in",
+                        }}
                       >
                         <img
                           src={fotoReferenciaUrl}
@@ -1071,7 +1103,7 @@ export function ModalDetallePedidoCompleto({
                             display: "block",
                           }}
                         />
-                      </a>
+                      </button>
                     ) : (
                       <div
                         style={{
@@ -1111,23 +1143,32 @@ export function ModalDetallePedidoCompleto({
                       </span>
                       <div style={{ display: "flex", alignItems: "center", gap: "7px", flexWrap: "wrap", marginTop: "2px" }}>
                         {fotoReferenciaUrl && (
-                          <a
-                            href={fotoReferenciaUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setImagenAmpliada({
+                                url: fotoReferenciaUrl,
+                                titulo: `Foto de referencia · ${pedido.codigoOrden}`,
+                              })
+                            }
+                            title="Ampliar foto de referencia"
+                            aria-label="Ampliar foto"
                             style={{
                               display: "inline-flex",
                               alignItems: "center",
                               gap: "4px",
-                              fontSize: "0.73rem",
+                              padding: "4px 9px",
+                              borderRadius: "7px",
+                              border: "1px solid #BFDBFE",
+                              background: "#EFF6FF",
+                              color: "#1D4ED8",
+                              fontSize: "0.72rem",
                               fontWeight: 700,
-                              color: "#2563EB",
-                              textDecoration: "none",
+                              cursor: "zoom-in",
                             }}
                           >
-                            <span>Abrir foto</span>
-                            <ExternalLink size={12} />
-                          </a>
+                            <span>Ampliar</span>
+                          </button>
                         )}
                         {!esSoloTaller && (
                           <>
@@ -1291,12 +1332,24 @@ export function ModalDetallePedidoCompleto({
                       <span>Galería</span>
                     </button>
                     {fotoReferenciaUrl.trim() && (
-                      <a
-                        href={fotoReferenciaUrl.trim()}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title="Previsualizar foto de referencia"
-                        style={{ flexShrink: 0 }}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setImagenAmpliada({
+                            url: fotoReferenciaUrl.trim(),
+                            titulo: `Foto de referencia · ${pedido.codigoOrden}`,
+                          })
+                        }
+                        title="Ampliar foto de referencia"
+                        aria-label="Ampliar foto de referencia"
+                        style={{
+                          flexShrink: 0,
+                          padding: 0,
+                          border: "none",
+                          background: "transparent",
+                          cursor: "zoom-in",
+                          display: "block",
+                        }}
                       >
                         <img
                           src={fotoReferenciaUrl.trim()}
@@ -1310,7 +1363,7 @@ export function ModalDetallePedidoCompleto({
                             display: "block",
                           }}
                         />
-                      </a>
+                      </button>
                     )}
                   </div>
                 </div>
@@ -2354,6 +2407,11 @@ export function ModalDetallePedidoCompleto({
           </section>
         </div>
       </form>
+      <ModalZoomImagen
+        url={imagenAmpliada?.url ?? null}
+        titulo={imagenAmpliada?.titulo}
+        onCerrar={() => setImagenAmpliada(null)}
+      />
       {modalGaleriaFotoRefAbierto &&
         typeof document !== "undefined" &&
         createPortal(
