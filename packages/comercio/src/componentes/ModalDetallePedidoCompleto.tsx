@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { SelectConBuscador } from "@eco/datagrid";
 import {
   AlertTriangle,
@@ -23,9 +24,12 @@ import {
   Navigation,
   Printer,
   Save,
+  Upload,
   User,
   X,
 } from "lucide-react";
+import { ModalGaleriaMedios } from "./ModalGaleriaMedios";
+import { subirImagenClienteOAccion } from "../utils/clienteStorage";
 import type {
   DesgloseValoresPedido,
   HistorialCambioPedido,
@@ -266,6 +270,9 @@ export function ModalDetallePedidoCompleto({
   );
   const [guardandoVisibilidadValor, setGuardandoVisibilidadValor] = useState<boolean>(false);
   const [fichaCopiada, setFichaCopiada] = useState<boolean>(false);
+  const [modalGaleriaFotoRefAbierto, setModalGaleriaFotoRefAbierto] = useState<boolean>(false);
+  const [subiendoFotoRef, setSubiendoFotoRef] = useState<boolean>(false);
+  const inputFotoRef = useRef<HTMLInputElement | null>(null);
 
   const [notaCambio, setNotaCambio] = useState<string>("");
   const [historialCambios, setHistorialCambios] = useState<HistorialCambioPedido[]>(
@@ -536,6 +543,49 @@ export function ModalDetallePedidoCompleto({
       await onGuardado();
     } finally {
       setGuardandoVisibilidadValor(false);
+    }
+  };
+
+  const aplicarFotoReferenciaEnModal = async (nuevaUrl: string, guardarDirecto: boolean) => {
+    const limpia = nuevaUrl.trim();
+    setFotoReferenciaUrl(limpia);
+    if (!guardarDirecto) return;
+    setErrorMsg(null);
+    setExitoMsg(null);
+    const res = await guardarEdicionPedidoYTarjetaAction({
+      negocio,
+      pedidoId: pedido.id,
+      ordenTallerId: pedido.ordenTallerId ?? null,
+      entregaId: pedido.entregaId ?? pedido.evidenciaEntrega?.entregaId ?? null,
+      fotoReferenciaUrl: limpia,
+    });
+    if (!res.ok) {
+      setErrorMsg(res.error || "No se pudo guardar la foto de referencia.");
+      return;
+    }
+    if (Array.isArray(res.historialCambios)) {
+      setHistorialCambios(res.historialCambios);
+    }
+    setExitoMsg(
+      limpia
+        ? "Foto de referencia actualizada y sincronizada al chat."
+        : "Foto de referencia eliminada."
+    );
+    await onGuardado();
+  };
+
+  const handleSubirFotoRefArchivoModal = async (archivo: File, guardarDirecto: boolean) => {
+    setSubiendoFotoRef(true);
+    setErrorMsg(null);
+    try {
+      const res = await subirImagenClienteOAccion(archivo, negocio, "galeria");
+      if (!res.ok || !res.urlPublica) {
+        setErrorMsg(res.error || "No se pudo subir la imagen de referencia.");
+        return;
+      }
+      await aplicarFotoReferenciaEnModal(res.urlPublica, guardarDirecto);
+    } finally {
+      setSubiendoFotoRef(false);
     }
   };
 
@@ -974,9 +1024,21 @@ export function ModalDetallePedidoCompleto({
               </div>
             )}
 
+            <input
+              ref={inputFotoRef}
+              type="file"
+              accept="image/*"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const archivo = e.target.files?.[0];
+                e.target.value = "";
+                if (archivo) void handleSubirFotoRefArchivoModal(archivo, modo === "ver");
+              }}
+            />
+
             {modo === "ver" ? (
               <>
-                {fotoReferenciaUrl && (
+                {(fotoReferenciaUrl || !esSoloTaller) && (
                   <div
                     style={{
                       display: "flex",
@@ -986,29 +1048,49 @@ export function ModalDetallePedidoCompleto({
                       borderRadius: "10px",
                       background: "var(--cf-ffffff, #FFFFFF)",
                       border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      flexWrap: "wrap",
                     }}
                   >
-                    <a
-                      href={fotoReferenciaUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title="Abrir foto de referencia en tamaño completo"
-                      style={{ flexShrink: 0, display: "block" }}
-                    >
-                      <img
-                        src={fotoReferenciaUrl}
-                        alt={`Foto de referencia ${pedido.codigoOrden}`}
+                    {fotoReferenciaUrl ? (
+                      <a
+                        href={fotoReferenciaUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Abrir foto de referencia en tamaño completo"
+                        style={{ flexShrink: 0, display: "block" }}
+                      >
+                        <img
+                          src={fotoReferenciaUrl}
+                          alt={`Foto de referencia ${pedido.codigoOrden}`}
+                          style={{
+                            width: "68px",
+                            height: "68px",
+                            objectFit: "cover",
+                            borderRadius: "8px",
+                            border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                            display: "block",
+                          }}
+                        />
+                      </a>
+                    ) : (
+                      <div
                         style={{
-                          width: "68px",
-                          height: "68px",
-                          objectFit: "cover",
+                          width: "56px",
+                          height: "56px",
                           borderRadius: "8px",
-                          border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-                          display: "block",
+                          border: "1px dashed var(--cb-d5cfc4, #D5CFC4)",
+                          background: "var(--cf-faf8f5, #FAF8F5)",
+                          color: "var(--ct-847d74, #847D74)",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0,
                         }}
-                      />
-                    </a>
-                    <div style={{ display: "flex", flexDirection: "column", gap: "4px", minWidth: 0 }}>
+                      >
+                        <ImageIcon size={20} />
+                      </div>
+                    )}
+                    <div style={{ display: "flex", flexDirection: "column", gap: "4px", minWidth: 0, flex: 1 }}>
                       <span
                         style={{
                           display: "inline-flex",
@@ -1023,26 +1105,85 @@ export function ModalDetallePedidoCompleto({
                         <span>Foto de referencia para Taller</span>
                       </span>
                       <span style={{ fontSize: "0.72rem", color: "var(--ct-57524c, #57524C)" }}>
-                        Visible también en la pantalla del Taller para elaborar el arreglo según la referencia elegida.
+                        {fotoReferenciaUrl
+                          ? "Visible también en la pantalla del Taller para elaborar el arreglo según la referencia elegida."
+                          : "Sin foto de referencia aún. Sube una imagen o selecciónala de la galería."}
                       </span>
-                      <a
-                        href={fotoReferenciaUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "4px",
-                          fontSize: "0.74rem",
-                          fontWeight: 700,
-                          color: "#2563EB",
-                          textDecoration: "none",
-                          alignSelf: "flex-start",
-                        }}
-                      >
-                        <span>Abrir foto</span>
-                        <ExternalLink size={12} />
-                      </a>
+                      <div style={{ display: "flex", alignItems: "center", gap: "7px", flexWrap: "wrap", marginTop: "2px" }}>
+                        {fotoReferenciaUrl && (
+                          <a
+                            href={fotoReferenciaUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                              fontSize: "0.73rem",
+                              fontWeight: 700,
+                              color: "#2563EB",
+                              textDecoration: "none",
+                            }}
+                          >
+                            <span>Abrir foto</span>
+                            <ExternalLink size={12} />
+                          </a>
+                        )}
+                        {!esSoloTaller && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={subiendoFotoRef}
+                              onClick={() => inputFotoRef.current?.click()}
+                              title="Subir nueva foto de referencia"
+                              aria-label="Subir foto"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                                padding: "4px 9px",
+                                borderRadius: "7px",
+                                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                background: "var(--cf-ffffff, #FFFFFF)",
+                                color: "var(--ct-1f1c19, #1F1C19)",
+                                fontSize: "0.72rem",
+                                fontWeight: 700,
+                                cursor: subiendoFotoRef ? "wait" : "pointer",
+                              }}
+                            >
+                              {subiendoFotoRef ? (
+                                <Loader2 size={12} style={{ animation: "spin 1s linear infinite" }} />
+                              ) : (
+                                <Upload size={12} />
+                              )}
+                              <span>{subiendoFotoRef ? "Subiendo…" : "Subir"}</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={subiendoFotoRef}
+                              onClick={() => setModalGaleriaFotoRefAbierto(true)}
+                              title="Elegir foto de referencia desde la galería"
+                              aria-label="Elegir de galería"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                                padding: "4px 9px",
+                                borderRadius: "7px",
+                                border: "1px solid var(--cb-c6dec9, #C6DEC9)",
+                                background: "var(--cf-eaf3ed, #EAF3ED)",
+                                color: "var(--ct-1f352c, #1F352C)",
+                                fontSize: "0.72rem",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                            >
+                              <ImageIcon size={12} />
+                              <span>Galería</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1090,15 +1231,65 @@ export function ModalDetallePedidoCompleto({
                   />
                 </div>
                 <div style={{ gridColumn: "1 / -1" }}>
-                  <label style={estiloLabel}>URL Foto de Referencia (visible en Taller)</label>
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <label style={estiloLabel}>Foto de Referencia (visible en Taller)</label>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                     <input
                       type="url"
                       value={fotoReferenciaUrl}
                       onChange={(e) => setFotoReferenciaUrl(e.target.value)}
-                      placeholder="https://... enlace de imagen de referencia del arreglo"
-                      style={{ ...estiloInput, flex: 1 }}
+                      placeholder="https://... o usa Subir / Galería"
+                      style={{ ...estiloInput, flex: "1 1 220px" }}
                     />
+                    <button
+                      type="button"
+                      disabled={subiendoFotoRef}
+                      onClick={() => inputFotoRef.current?.click()}
+                      title="Subir imagen desde tu equipo o celular"
+                      aria-label="Subir foto"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        padding: "7px 11px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: "var(--cf-ffffff, #FFFFFF)",
+                        color: "var(--ct-1f1c19, #1F1C19)",
+                        fontSize: "0.76rem",
+                        fontWeight: 700,
+                        cursor: subiendoFotoRef ? "wait" : "pointer",
+                      }}
+                    >
+                      {subiendoFotoRef ? (
+                        <Loader2 size={13} style={{ animation: "spin 1s linear infinite" }} />
+                      ) : (
+                        <Upload size={13} />
+                      )}
+                      <span>{subiendoFotoRef ? "Subiendo…" : "Subir"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={subiendoFotoRef}
+                      onClick={() => setModalGaleriaFotoRefAbierto(true)}
+                      title="Elegir imagen desde la galería del negocio"
+                      aria-label="Elegir de galería"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        padding: "7px 11px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--cb-c6dec9, #C6DEC9)",
+                        background: "var(--cf-eaf3ed, #EAF3ED)",
+                        color: "var(--ct-1f352c, #1F352C)",
+                        fontSize: "0.76rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <ImageIcon size={13} />
+                      <span>Galería</span>
+                    </button>
                     {fotoReferenciaUrl.trim() && (
                       <a
                         href={fotoReferenciaUrl.trim()}
@@ -2013,6 +2204,7 @@ export function ModalDetallePedidoCompleto({
           </section>
           )}
 
+
           {/* NOTA DEL CAMBIO (EN MODO EDICIÓN) */}
           {modo === "editar" && (
             <section style={{ ...estiloSeccion, background: "#FAF6EE", borderColor: "#E5D7BC" }}>
@@ -2162,6 +2354,21 @@ export function ModalDetallePedidoCompleto({
           </section>
         </div>
       </form>
+      {modalGaleriaFotoRefAbierto &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <ModalGaleriaMedios
+            abierto={modalGaleriaFotoRefAbierto}
+            onCerrar={() => setModalGaleriaFotoRefAbierto(false)}
+            negocio={negocio}
+            titulo={`Elegir foto de referencia · ${pedido.codigoOrden}`}
+            onSeleccionarImagen={(url) => {
+              setModalGaleriaFotoRefAbierto(false);
+              void aplicarFotoReferenciaEnModal(url, modo === "ver");
+            }}
+          />,
+          document.body
+        )}
     </div>
   );
 }
