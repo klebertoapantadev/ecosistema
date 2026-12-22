@@ -1226,6 +1226,7 @@ export function ConsolaVentasOmnicanal({
   const [filtroIzquierdo, setFiltroIzquierdo] = useState<FiltroBandejaIzquierda>("todos");
   const [canalFiltro, setCanalFiltro] = useState<"todos" | CanalOmnicanal>("todos");
   const [etiquetaFiltroId, setEtiquetaFiltroId] = useState<string | null>(null);
+  const [filtroPagoRapido, setFiltroPagoRapido] = useState<null | "pagado_hoy" | "reservas">(null);
   const [vendedorFiltroId, setVendedorFiltroId] = useState<string | null>(null);
   const [soloNoLeidos, setSoloNoLeidos] = useState<boolean>(false);
   // Selección múltiple de chats para acciones masivas (claveGrupo → ids de conversaciones del grupo).
@@ -2653,6 +2654,69 @@ export function ConsolaVentasOmnicanal({
     return m;
   }, [etiquetasClasificacion]);
 
+  const hoyEcuadorIso = useMemo(() => {
+    try {
+      return new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Guayaquil",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date(ahoraRelojMs));
+    } catch {
+      return new Date().toISOString().slice(0, 10);
+    }
+  }, [ahoraRelojMs]);
+
+  const idsEtiquetaPagado = useMemo(
+    () =>
+      new Set(
+        etiquetasClasificacion
+          .filter((e) => e.slug === "pagado" || e.nombre.toLowerCase() === "pagado")
+          .map((e) => e.id)
+      ),
+    [etiquetasClasificacion]
+  );
+
+  const idsEtiquetaSeguimiento = useMemo(
+    () =>
+      new Set(
+        etiquetasClasificacion
+          .filter((e) => e.slug === "seguimiento" || e.nombre.toLowerCase() === "seguimiento")
+          .map((e) => e.id)
+      ),
+    [etiquetasClasificacion]
+  );
+
+  const esConvPagada = useCallback(
+    (c: ConversacionOmnicanal) => {
+      const dv = c.datosVenta;
+      if (
+        String(dv?.estadoCobro || "").toUpperCase() === "PAGADO" ||
+        Boolean(String(dv?.pagoConfirmadoEn || "").trim())
+      ) {
+        return true;
+      }
+      return (c.etiquetasIds ?? []).some((id) => idsEtiquetaPagado.has(id));
+    },
+    [idsEtiquetaPagado]
+  );
+
+  const esConvSeguimiento = useCallback(
+    (c: ConversacionOmnicanal) => {
+      if (esConvPagada(c)) return false;
+      const dv = c.datosVenta;
+      if (
+        String(dv?.ubicacionUrl || "").trim() ||
+        String(dv?.direccionReferencia || "").trim() ||
+        String(dv?.sector || "").trim()
+      ) {
+        return true;
+      }
+      return (c.etiquetasIds ?? []).some((id) => idsEtiquetaSeguimiento.has(id));
+    },
+    [esConvPagada, idsEtiquetaSeguimiento]
+  );
+
   const conversacionesFiltradas = useMemo(() => {
     const q = busquedaInbox.trim().toLowerCase();
     return tablero.conversaciones.filter((c) => {
@@ -2684,7 +2748,21 @@ export function ConsolaVentasOmnicanal({
         return false;
       }
 
-      if (etiquetaFiltroId && !(c.etiquetasIds ?? []).includes(etiquetaFiltroId)) return false;
+      if (filtroPagoRapido === "pagado_hoy") {
+        const fechaEnt = String(c.datosVenta?.fechaEntrega || "").trim().slice(0, 10);
+        if (!esConvPagada(c) || fechaEnt !== hoyEcuadorIso) return false;
+      }
+      if (filtroPagoRapido === "reservas") {
+        const fechaEnt = String(c.datosVenta?.fechaEntrega || "").trim().slice(0, 10);
+        if (!esConvPagada(c) || fechaEnt === hoyEcuadorIso) return false;
+      }
+      if (etiquetaFiltroId) {
+        if (idsEtiquetaSeguimiento.has(etiquetaFiltroId)) {
+          if (!esConvSeguimiento(c)) return false;
+        } else if (!(c.etiquetasIds ?? []).includes(etiquetaFiltroId)) {
+          return false;
+        }
+      }
       if (vendedorFiltroId && c.asesoraAsignadaId !== vendedorFiltroId) return false;
       if (lineaWhatsappFiltroId && c.lineaWhatsappId !== lineaWhatsappFiltroId) return false;
       if (soloNoLeidos && (c.noLeidosAsesora || 0) === 0) return false;
@@ -2717,6 +2795,11 @@ export function ConsolaVentasOmnicanal({
     filtroIzquierdo,
     estadoAperturaFiltro,
     etiquetaFiltroId,
+    filtroPagoRapido,
+    hoyEcuadorIso,
+    esConvPagada,
+    esConvSeguimiento,
+    idsEtiquetaSeguimiento,
     vendedorFiltroId,
     lineaWhatsappFiltroId,
     soloNoLeidos,
@@ -2731,6 +2814,7 @@ export function ConsolaVentasOmnicanal({
     (soloNoLeidos ? 1 : 0) +
     (soloAtencionHumana ? 1 : 0) +
     (etiquetaFiltroId ? 1 : 0) +
+    (filtroPagoRapido ? 1 : 0) +
     (vendedorFiltroId ? 1 : 0);
 
   const cantidadFiltrosInboxActivos =
@@ -2745,6 +2829,7 @@ export function ConsolaVentasOmnicanal({
     setEstadoAperturaFiltro("abiertos");
     setCanalFiltro("todos");
     setEtiquetaFiltroId(null);
+    setFiltroPagoRapido(null);
     setVendedorFiltroId(null);
     setLineaWhatsappFiltroId("");
     setSoloNoLeidos(false);
@@ -4541,6 +4626,7 @@ export function ConsolaVentasOmnicanal({
       setCanalFiltro("todos");
       setSoloNoLeidos(false);
       setEtiquetaFiltroId(null);
+    setFiltroPagoRapido(null);
       setVendedorFiltroId(null);
 
       if (encontrada) {
@@ -6438,39 +6524,78 @@ export function ConsolaVentasOmnicanal({
                 {/* En escritorio/tablet los canales permanecen visibles junto al buscador */}
                 {modoLayoutInbox !== "movil" && selectorCanalesOmnicanal}
 
-                {/* Filtro rápido por estado de la conversación (deslizable horizontalmente en la parte superior):
-                    Alertadas · Abiertas · Cerradas + Limpiar filtros */}
+                {/* Filtro rápido por estado y etiquetas (solo píldoras no vacías):
+                    Alertas · Pagado Hoy · Abiertas · Reservas · Cerrado · <Resto de etiquetas> */}
                 {(() => {
-                  const cantAlertadas = tablero.conversaciones.filter(
-                    (c) =>
-                      c.estadoAtencion !== "CERRADO" &&
-                      evaluarRequiereAtencionHumanaConversacion(c, ahoraRelojMs).requiere
+                  const convsAbiertasLista = tablero.conversaciones.filter(
+                    (c) => c.estadoAtencion !== "CERRADO"
+                  );
+                  const cantAlertadas = convsAbiertasLista.filter(
+                    (c) => evaluarRequiereAtencionHumanaConversacion(c, ahoraRelojMs).requiere
                   ).length;
+                  const cantPagadoHoy = convsAbiertasLista.filter((c) => {
+                    const fechaEnt = String(c.datosVenta?.fechaEntrega || "").trim().slice(0, 10);
+                    return esConvPagada(c) && fechaEnt === hoyEcuadorIso;
+                  }).length;
+                  const cantReservas = convsAbiertasLista.filter((c) => {
+                    const fechaEnt = String(c.datosVenta?.fechaEntrega || "").trim().slice(0, 10);
+                    return esConvPagada(c) && fechaEnt !== hoyEcuadorIso;
+                  }).length;
                   const cantAbiertas = metricas.conversacionesAbiertas;
                   const cantCerradas = Math.max(
                     0,
                     metricas.totalConversaciones - metricas.conversacionesAbiertas
                   );
+
+                  const otrasEtiquetasConConteo = etiquetasClasificacion
+                    .filter((etq) => !idsEtiquetaPagado.has(etq.id))
+                    .map((etq) => {
+                      const conteo = idsEtiquetaSeguimiento.has(etq.id)
+                        ? convsAbiertasLista.filter((c) => esConvSeguimiento(c)).length
+                        : convsAbiertasLista.filter((c) =>
+                            (c.etiquetasIds ?? []).includes(etq.id)
+                          ).length;
+                      return { etq, conteo };
+                    })
+                    .filter(({ etq, conteo }) => conteo > 0 || etiquetaFiltroId === etq.id);
+
                   const esAlertadasActiva = soloAtencionHumana;
+                  const esPagadoHoyActiva =
+                    !soloAtencionHumana && filtroPagoRapido === "pagado_hoy";
+                  const esReservasActiva =
+                    !soloAtencionHumana && filtroPagoRapido === "reservas";
                   const esCerradasActiva =
                     !soloAtencionHumana &&
+                    !filtroPagoRapido &&
                     (estadoAperturaFiltro === "cerrados" || filtroIzquierdo === "cerrados");
                   const esAbiertasActiva =
                     !soloAtencionHumana &&
+                    !filtroPagoRapido &&
+                    !etiquetaFiltroId &&
                     !esCerradasActiva &&
                     estadoAperturaFiltro === "abiertos";
 
                   const mostrarAlertadas = cantAlertadas > 0 || esAlertadasActiva;
+                  const mostrarPagadoHoy = cantPagadoHoy > 0 || esPagadoHoyActiva;
                   const mostrarAbiertas = cantAbiertas > 0 || esAbiertasActiva;
+                  const mostrarReservas = cantReservas > 0 || esReservasActiva;
                   const mostrarCerradas = cantCerradas > 0 || esCerradasActiva;
-                  if (!mostrarAlertadas && !mostrarAbiertas && !mostrarCerradas && !hayFiltrosInboxActivos) {
+                  if (
+                    !mostrarAlertadas &&
+                    !mostrarPagadoHoy &&
+                    !mostrarAbiertas &&
+                    !mostrarReservas &&
+                    !mostrarCerradas &&
+                    otrasEtiquetasConConteo.length === 0 &&
+                    !hayFiltrosInboxActivos
+                  ) {
                     return null;
                   }
 
                   return (
                     <div
                       role="tablist"
-                      aria-label="Filtro rápido por estado de conversación"
+                      aria-label="Filtro rápido por estado y etiquetas"
                       style={{
                         display: "flex",
                         alignItems: "center",
@@ -6489,6 +6614,8 @@ export function ConsolaVentasOmnicanal({
                         role="tab"
                         aria-selected={esAlertadasActiva}
                         onClick={() => {
+                          setFiltroPagoRapido(null);
+                          setEtiquetaFiltroId(null);
                           if (esAlertadasActiva) {
                             setSoloAtencionHumana(false);
                             setEstadoAperturaFiltro("abiertos");
@@ -6499,7 +6626,7 @@ export function ConsolaVentasOmnicanal({
                           }
                         }}
                         title="Ver conversaciones alertadas que requieren atención humana"
-                        aria-label={`Alertadas (${cantAlertadas})`}
+                        aria-label={`Alertas (${cantAlertadas})`}
                         style={{
                           display: "inline-flex",
                           alignItems: "center",
@@ -6508,19 +6635,9 @@ export function ConsolaVentasOmnicanal({
                           borderRadius: "999px",
                           border: esAlertadasActiva
                             ? "1.5px solid #EA580C"
-                            : cantAlertadas > 0
-                              ? "1px solid #FDBA74"
-                              : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                          background: esAlertadasActiva
-                            ? "#EA580C"
-                            : cantAlertadas > 0
-                              ? "#FFF7ED"
-                              : "var(--cf-ffffff, #FFFFFF)",
-                          color: esAlertadasActiva
-                            ? "#FFFFFF"
-                            : cantAlertadas > 0
-                              ? "#C2410C"
-                              : "var(--ct-57524c, #57524C)",
+                            : "1px solid #FDBA74",
+                          background: esAlertadasActiva ? "#EA580C" : "#FFF7ED",
+                          color: esAlertadasActiva ? "#FFFFFF" : "#C2410C",
                           fontSize: "0.75rem",
                           fontWeight: 700,
                           cursor: "pointer",
@@ -6529,26 +6646,72 @@ export function ConsolaVentasOmnicanal({
                         }}
                       >
                         <AlertTriangle size={12} />
-                        <span>Alertadas</span>
+                        <span>Alertas</span>
                         <span
                           style={{
                             padding: "1px 6px",
                             borderRadius: "999px",
                             background: esAlertadasActiva
                               ? "rgba(255,255,255,0.22)"
-                              : cantAlertadas > 0
-                                ? "#FED7AA"
-                                : "var(--cf-f2efe9, #F2EFE9)",
-                            color: esAlertadasActiva
-                              ? "#FFFFFF"
-                              : cantAlertadas > 0
-                                ? "#9A3412"
-                                : "var(--ct-57524c, #57524C)",
+                              : "#FED7AA",
+                            color: esAlertadasActiva ? "#FFFFFF" : "#9A3412",
                             fontSize: "0.68rem",
                             fontWeight: 800,
                           }}
                         >
                           {cantAlertadas}
+                        </span>
+                      </button>
+                      )}
+
+                      {mostrarPagadoHoy && (
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={esPagadoHoyActiva}
+                        onClick={() => {
+                          setSoloAtencionHumana(false);
+                          setEtiquetaFiltroId(null);
+                          setEstadoAperturaFiltro("abiertos");
+                          if (filtroIzquierdo === "cerrados") setFiltroIzquierdo("todos");
+                          setFiltroPagoRapido((prev) =>
+                            prev === "pagado_hoy" ? null : "pagado_hoy"
+                          );
+                        }}
+                        title="Pedidos con pago confirmado para entrega hoy"
+                        aria-label={`Pagado Hoy (${cantPagadoHoy})`}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          padding: "5px 11px",
+                          borderRadius: "999px",
+                          border: esPagadoHoyActiva
+                            ? "1.5px solid #15803D"
+                            : "1px solid #86EFAC",
+                          background: esPagadoHoyActiva ? "#16A34A" : "#DCFCE7",
+                          color: esPagadoHoyActiva ? "#FFFFFF" : "#166534",
+                          fontSize: "0.75rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          whiteSpace: "nowrap",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <span>💸 Pagado Hoy</span>
+                        <span
+                          style={{
+                            padding: "1px 6px",
+                            borderRadius: "999px",
+                            background: esPagadoHoyActiva
+                              ? "rgba(255,255,255,0.22)"
+                              : "#BBF7D0",
+                            color: esPagadoHoyActiva ? "#FFFFFF" : "#14532D",
+                            fontSize: "0.68rem",
+                            fontWeight: 800,
+                          }}
+                        >
+                          {cantPagadoHoy}
                         </span>
                       </button>
                       )}
@@ -6560,6 +6723,8 @@ export function ConsolaVentasOmnicanal({
                         aria-selected={esAbiertasActiva}
                         onClick={() => {
                           setSoloAtencionHumana(false);
+                          setFiltroPagoRapido(null);
+                          setEtiquetaFiltroId(null);
                           setEstadoAperturaFiltro("abiertos");
                           if (filtroIzquierdo === "cerrados") setFiltroIzquierdo("todos");
                         }}
@@ -6603,6 +6768,58 @@ export function ConsolaVentasOmnicanal({
                       </button>
                       )}
 
+                      {mostrarReservas && (
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={esReservasActiva}
+                        onClick={() => {
+                          setSoloAtencionHumana(false);
+                          setEtiquetaFiltroId(null);
+                          setEstadoAperturaFiltro("abiertos");
+                          if (filtroIzquierdo === "cerrados") setFiltroIzquierdo("todos");
+                          setFiltroPagoRapido((prev) =>
+                            prev === "reservas" ? null : "reservas"
+                          );
+                        }}
+                        title="Pedidos con pago confirmado para otras fechas (reservas)"
+                        aria-label={`Reservas (${cantReservas})`}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          padding: "5px 11px",
+                          borderRadius: "999px",
+                          border: esReservasActiva
+                            ? "1.5px solid #0284C7"
+                            : "1px solid #7DD3FC",
+                          background: esReservasActiva ? "#0284C7" : "#E0F2FE",
+                          color: esReservasActiva ? "#FFFFFF" : "#0C4A6E",
+                          fontSize: "0.75rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          whiteSpace: "nowrap",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <span>📅 Reservas</span>
+                        <span
+                          style={{
+                            padding: "1px 6px",
+                            borderRadius: "999px",
+                            background: esReservasActiva
+                              ? "rgba(255,255,255,0.22)"
+                              : "#BAE6FD",
+                            color: esReservasActiva ? "#FFFFFF" : "#0C4A6E",
+                            fontSize: "0.68rem",
+                            fontWeight: 800,
+                          }}
+                        >
+                          {cantReservas}
+                        </span>
+                      </button>
+                      )}
+
                       {mostrarCerradas && (
                       <button
                         type="button"
@@ -6610,11 +6827,13 @@ export function ConsolaVentasOmnicanal({
                         aria-selected={esCerradasActiva}
                         onClick={() => {
                           setSoloAtencionHumana(false);
+                          setFiltroPagoRapido(null);
+                          setEtiquetaFiltroId(null);
                           setEstadoAperturaFiltro("cerrados");
                           setFiltroIzquierdo("cerrados");
                         }}
                         title="Ver conversaciones cerradas"
-                        aria-label={`Cerradas (${cantCerradas})`}
+                        aria-label={`Cerrado (${cantCerradas})`}
                         style={{
                           display: "inline-flex",
                           alignItems: "center",
@@ -6636,7 +6855,7 @@ export function ConsolaVentasOmnicanal({
                         }}
                       >
                         <DoorClosed size={12} />
-                        <span>Cerradas</span>
+                        <span>Cerrado</span>
                         <span
                           style={{
                             padding: "1px 6px",
@@ -6653,6 +6872,75 @@ export function ConsolaVentasOmnicanal({
                         </span>
                       </button>
                       )}
+
+                      {otrasEtiquetasConConteo.map(({ etq, conteo }) => {
+                        const activa =
+                          !soloAtencionHumana &&
+                          !filtroPagoRapido &&
+                          etiquetaFiltroId === etq.id;
+                        const esSeg = idsEtiquetaSeguimiento.has(etq.id);
+                        const bgInactivo = esSeg ? "#FEF9C3" : `${etq.color}18`;
+                        const borderInactivo = esSeg ? "#FDE047" : `${etq.color}48`;
+                        const colorInactivo = esSeg ? "#854D0E" : etq.color;
+                        const bgActivo = esSeg ? "#CA8A04" : etq.color;
+                        return (
+                          <button
+                            key={etq.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={activa}
+                            onClick={() => {
+                              setSoloAtencionHumana(false);
+                              setFiltroPagoRapido(null);
+                              setEstadoAperturaFiltro("abiertos");
+                              if (filtroIzquierdo === "cerrados") setFiltroIzquierdo("todos");
+                              setEtiquetaFiltroId((prev) =>
+                                prev === etq.id ? null : etq.id
+                              );
+                            }}
+                            title={`Filtrar por etiqueta ${etq.nombre}`}
+                            aria-label={`${etq.nombre} (${conteo})`}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "5px",
+                              padding: "5px 11px",
+                              borderRadius: "999px",
+                              border: activa
+                                ? `1.5px solid ${bgActivo}`
+                                : `1px solid ${borderInactivo}`,
+                              background: activa ? bgActivo : bgInactivo,
+                              color: activa ? "#FFFFFF" : colorInactivo,
+                              fontSize: "0.75rem",
+                              fontWeight: 700,
+                              cursor: "pointer",
+                              whiteSpace: "nowrap",
+                              flexShrink: 0,
+                            }}
+                          >
+                            <span>
+                              {etq.icono ? `${etq.icono} ` : ""}
+                              {etq.nombre}
+                            </span>
+                            <span
+                              style={{
+                                padding: "1px 6px",
+                                borderRadius: "999px",
+                                background: activa
+                                  ? "rgba(255,255,255,0.22)"
+                                  : esSeg
+                                    ? "#FEF08A"
+                                    : `${etq.color}28`,
+                                color: activa ? "#FFFFFF" : colorInactivo,
+                                fontSize: "0.68rem",
+                                fontWeight: 800,
+                              }}
+                            >
+                              {conteo}
+                            </span>
+                          </button>
+                        );
+                      })}
 
                       <button
                         type="button"
