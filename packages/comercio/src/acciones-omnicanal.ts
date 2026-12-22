@@ -86,7 +86,9 @@ import {
   filtrarArreglosEntregaInmediataParaConsulta,
   limpiarNombreProductoConversacional,
   limpiarNombreProductoDesdeBoton,
+  normalizarCategoriasRespuestasConfig,
   resolverSiguientePasoFlujoGuiadoChat,
+  type CategoriaRespuestaRapidaConfig,
   ultimoMensajeBotYaPidioPaso,
   yaMostroIntroduccionEventosEnChat,
   esPedidoUsuarioRegistrado,
@@ -406,6 +408,7 @@ export interface DatosTableroOmnicanal {
   conversaciones: ConversacionOmnicanal[];
   etiquetas: EtiquetaOmnicanal[];
   respuestasRapidas: RespuestaRapidaOmnicanal[];
+  categoriasRespuestas?: CategoriaRespuestaRapidaConfig[];
   equipo: MiembroEquipoOmnicanal[];
   lineasWhatsapp?: LineaWhatsappConfig[];
   usuariosYClientes: ContactoUnificadoOmnicanal[];
@@ -1075,14 +1078,27 @@ async function obtenerTableroOmnicanalCompleto(
       .finally(() => {
         tiemposMs.pedidosDesdeInicio = Date.now() - inicioMs;
       });
-    const [resPerfilActual] = await Promise.all([
+    const dbCfgCat: any = crearClienteAdmin() ?? supabase;
+    const [resPerfilActual, resCfgCat] = await Promise.all([
       supabase
         .schema("comun_seguridad")
         .from("seg_usuario")
         .select("usu_nombres, usu_apellidos, usu_correo, usu_superadmin_plataforma")
         .eq("usu_id", user.id)
         .maybeSingle(),
+      Promise.resolve(
+        dbCfgCat
+          .schema("comun_configuracion")
+          .from("cfg_negocio")
+          .select("cfg_detalle_configuracion")
+          .eq("cfg_negocio", neg)
+          .maybeSingle()
+      ).catch(() => ({ data: null })),
     ]);
+    const categoriasRespuestasCfg = normalizarCategoriasRespuestasConfig(
+      (resCfgCat?.data?.cfg_detalle_configuracion as Record<string, unknown> | undefined)
+        ?.categorias_respuestas_rapidas
+    );
 
     const usuarioActualNombre =
       [resPerfilActual.data?.usu_nombres, resPerfilActual.data?.usu_apellidos]
@@ -1380,6 +1396,7 @@ async function obtenerTableroOmnicanalCompleto(
             Array.isArray(rpcTablero.respuestasRapidas) && rpcTablero.respuestasRapidas.length > 0
               ? rpcTablero.respuestasRapidas
               : RESPUESTAS_RAPIDAS_POR_DEFECTO,
+          categoriasRespuestas: categoriasRespuestasCfg,
           equipo: Array.isArray(rpcTablero.equipo) ? rpcTablero.equipo : [],
           lineasWhatsapp: Array.isArray(rpcTablero.lineasWhatsapp)
             ? (rpcTablero.lineasWhatsapp as LineaWhatsappConfig[])
@@ -1742,6 +1759,7 @@ async function obtenerTableroOmnicanalCompleto(
         conversaciones: conversacionesPropagadas,
         etiquetas: etiquetasFinales,
         respuestasRapidas: respuestasFinales,
+        categoriasRespuestas: categoriasRespuestasCfg,
         equipo,
         usuariosYClientes: enriquecerContactosConFichaCliente(
           enriquecerContactosConPedidos(contactosBase, pedidosWeb),
@@ -3075,6 +3093,101 @@ export async function alternarEtiquetaOmnicanalAction(entrada: {
     : [...conv.etiquetasIds, entrada.etiquetaId];
   await escribirAlmacenRespaldoCfg(neg, almacen);
   return { ok: true, asignada: !yaTiene };
+}
+
+export async function guardarCategoriasRespuestasOmnicanalAction(entrada: {
+  negocio: string;
+  categorias: CategoriaRespuestaRapidaConfig[];
+  renombrar?: { de: string; a: string } | null;
+  eliminarReasignar?: { eliminar: string; destino?: string } | null;
+}): Promise<
+  | { ok: true; categorias: CategoriaRespuestaRapidaConfig[] }
+  | { ok: false; error: string }
+> {
+  try {
+    const neg = normalizarNegocioComercio(entrada.negocio);
+    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return { ok: false, error: "Inicia sesión para administrar las categorías." };
+    }
+
+    const db: any = crearClienteAdmin() ?? supabase;
+    const categoriasNorm = normalizarCategoriasRespuestasConfig(
+      entrada.categorias.map((c, idx) => ({
+        nombre: c.nombre,
+        mostrarEnChat: c.mostrarEnChat,
+        orden: idx + 1,
+      }))
+    );
+
+    const { data: cfgActual, error: errSel } = await db
+      .schema("comun_configuracion")
+      .from("cfg_negocio")
+      .select("cfg_id, cfg_detalle_configuracion")
+      .eq("cfg_negocio", neg)
+      .maybeSingle();
+
+    if (errSel) {
+      return { ok: false, error: errSel.message };
+    }
+
+    const detPrev =
+      cfgActual?.cfg_detalle_configuracion &&
+      typeof cfgActual.cfg_detalle_configuracion === "object"
+        ? (cfgActual.cfg_detalle_configuracion as Record<string, unknown>)
+        : {};
+
+    if (cfgActual?.cfg_id) {
+      const { error: errUpd } = await db
+        .schema("comun_configuracion")
+        .from("cfg_negocio")
+        .update({
+          cfg_detalle_configuracion: {
+            ...detPrev,
+            categorias_respuestas_rapidas: categoriasNorm,
+          },
+        })
+        .eq("cfg_id", cfgActual.cfg_id);
+      if (errUpd) {
+        return { ok: false, error: errUpd.message };
+      }
+    }
+
+    if (entrada.renombrar?.de?.trim() && entrada.renombrar?.a?.trim()) {
+      const de = entrada.renombrar.de.trim();
+      const a = entrada.renombrar.a.trim();
+      if (de.toLowerCase() !== a.toLowerCase()) {
+        await db
+          .schema("comun_agentes")
+          .from("agc_respuesta_rapida")
+          .update({ rrp_categoria: a })
+          .eq("rrp_negocio", neg)
+          .ilike("rrp_categoria", de);
+      }
+    }
+
+    if (entrada.eliminarReasignar?.eliminar?.trim()) {
+      const elim = entrada.eliminarReasignar.eliminar.trim();
+      const destino = (entrada.eliminarReasignar.destino || "General").trim() || "General";
+      await db
+        .schema("comun_agentes")
+        .from("agc_respuesta_rapida")
+        .update({ rrp_categoria: destino })
+        .eq("rrp_negocio", neg)
+        .ilike("rrp_categoria", elim);
+    }
+
+    return { ok: true, categorias: categoriasNorm };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "No se pudieron guardar las categorías.",
+    };
+  }
 }
 
 export async function guardarRespuestaRapidaOmnicanalAction(entrada: {

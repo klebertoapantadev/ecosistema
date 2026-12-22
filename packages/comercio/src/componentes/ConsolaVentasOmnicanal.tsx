@@ -21,6 +21,7 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowLeft,
+  ArrowUp,
   ArrowUpRight,
   Award,
   BarChart3,
@@ -39,6 +40,8 @@ import {
   DoorClosed,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileText,
   Filter,
   Forward,
@@ -103,6 +106,7 @@ import {
   eliminarRespuestaRapidaOmnicanalAction,
   obtenerPedidosChatParaEliminarAction,
   enviarMensajeAsesorOmnicanalAction,
+  guardarCategoriasRespuestasOmnicanalAction,
   guardarDatosVentaOmnicanalAction,
   guardarRespuestaRapidaOmnicanalAction,
   marcarChatPrivacidadOmnicanalAction,
@@ -160,6 +164,7 @@ import {
   resolverConversacionPorContextoReenvio,
   resolverRespuestaRapidaPorAtajo,
   type CanalOmnicanal,
+  type CategoriaRespuestaRapidaConfig,
   type ClaveRecordatorioRapido,
   type CodigoMotivoCierreOmnicanal,
   type ContactoUnificadoOmnicanal,
@@ -1319,7 +1324,14 @@ export function ConsolaVentasOmnicanal({
   useEffect(() => {
     setOrigenSaltoMensajeId(null);
     setSelectorReaccionMsgId(null);
+    setFiltroCategoriaChat("TODAS");
   }, [conversacionActivaId]);
+
+  useEffect(() => {
+    if (!mostrarMenuRespuestas && !textoRespuesta.trim().startsWith("/")) {
+      setFiltroCategoriaChat("TODAS");
+    }
+  }, [mostrarMenuRespuestas, textoRespuesta]);
 
   // Eliminación completa de conversación (exclusivo Administrador)
   const [conversacionAEliminar, setConversacionAEliminar] =
@@ -1334,6 +1346,15 @@ export function ConsolaVentasOmnicanal({
   const [eliminandoRespuesta, setEliminandoRespuesta] = useState<boolean>(false);
   const [busquedaRespuestasRapidas, setBusquedaRespuestasRapidas] = useState<string>("");
   const [filtroCategoriaRespuestas, setFiltroCategoriaRespuestas] = useState<string>("TODAS");
+  const [filtroCategoriaChat, setFiltroCategoriaChat] = useState<string>("TODAS");
+  const [mostrarGestorCategoriasResp, setMostrarGestorCategoriasResp] = useState<boolean>(false);
+  const [nuevaCategoriaResp, setNuevaCategoriaResp] = useState<string>("");
+  const [nuevaCategoriaMostrarEnChat, setNuevaCategoriaMostrarEnChat] = useState<boolean>(true);
+  const [categoriaEditandoNombre, setCategoriaEditandoNombre] = useState<{
+    original: string;
+    nuevo: string;
+  } | null>(null);
+  const [guardandoCategoriasResp, setGuardandoCategoriasResp] = useState<boolean>(false);
   const [botonUrlAdjunto, setBotonUrlAdjunto] = useState<{
     texto: string;
     url: string;
@@ -3030,21 +3051,222 @@ export function ConsolaVentasOmnicanal({
     return Array.from(mapa.values());
   }, [tablero.respuestasRapidas]);
 
+  const catalogoHerramientasChat = useMemo(
+    () => [
+      {
+        clave: "LINK_PAGO" as const,
+        atajo: "/LinkPago",
+        categoria: "Cobro",
+        titulo: "Generar Link de Pago (Tarjeta / DeUna)",
+        descripcion:
+          "Toma el valor de los campos del chat (editable), genera el enlace seguro y lo envía al cliente.",
+        aliases: ["/linkpago", "/link", "/pago", "/tarjeta", "/plux", "/cobro"],
+      },
+      {
+        clave: "COMO_PAGAR" as const,
+        atajo: "/ComoPagar",
+        categoria: "Cobro",
+        titulo: "Opciones de Pago (Botones Transferencia / Tarjeta)",
+        descripcion:
+          "Envía la respuesta rápida con 2 botones: Vía Transferencia y Tarjeta Crédito.",
+        aliases: ["/comopagar", "/formaspago", "/formapago", "/como"],
+      },
+      {
+        clave: "DATOS_PAGO" as const,
+        atajo: "/DatosPago",
+        categoria: "Cobro",
+        titulo: "Datos de Pago (DeUna + Bancos + Tarjeta)",
+        descripcion:
+          "Incluye link DeUna, datos bancarios configurados y opción para que el cliente solicite pago con tarjeta.",
+        aliases: ["/datospago", "/datos", "/deuna", "/banco", "/cuentas", "/transferencia"],
+      },
+      {
+        clave: "CONFIANZA" as const,
+        atajo: "/Confianza",
+        categoria: "Testimonios",
+        titulo: "Testimonios de Nuestros Clientes",
+        descripcion:
+          "Envía el enlace directo a los testimonios verificados y entregas reales de clientes.",
+        aliases: ["/confianza", "/testimonios", "/clientes", "/resenas", "/reseñas"],
+      },
+      {
+        clave: "TARJETA_DEDICATORIA" as const,
+        atajo: "/TarjetaDedicatoria",
+        categoria: "Tarjeta y Entrega",
+        titulo: "Ejemplo Animado · Tarjeta Dedicatoria",
+        descripcion:
+          "Explica que va impresa (datos tras el pago) y envía el link animado de muestra.",
+        aliases: ["/tarjetadedicatoria", "/tarjetatedicatoria", "/dedicatoria", "/tarjeta"],
+      },
+      {
+        clave: "TARJETA_VIRTUAL" as const,
+        atajo: "/TarjetaVirtual",
+        categoria: "Tarjeta y Entrega",
+        titulo: "Ejemplo Animado · Tarjeta Virtual (Audio + Letra)",
+        descripcion:
+          "Muestra la tarjeta virtual interactiva con portada «Para:», música de fondo y letra sincronizada.",
+        aliases: ["/tarjetavirtual", "/virtual", "/musica", "/audio", "/lyric", "/tarjeta"],
+      },
+      {
+        clave: "TARJETA_CONDOLENCIAS" as const,
+        atajo: "/TarjetaCondolencias",
+        categoria: "Tarjeta y Entrega",
+        titulo: "Ejemplo Animado · Tarjeta Condolencias",
+        descripcion:
+          "Muestra nuestra tarjeta preimpresa «Nuestras sentidas condolencias» (datos tras el pago).",
+        aliases: ["/tarjetacondolencias", "/condolencias"],
+      },
+    ],
+    []
+  );
+
+  const categoriasRespuestasGestionadas = useMemo(() => {
+    const conteoResp = new Map<string, { nombre: string; n: number }>();
+    for (const r of respuestasRapidasCombinadas) {
+      const nombre = (r.categoria || "General").trim() || "General";
+      const k = nombre.toLowerCase();
+      const prev = conteoResp.get(k);
+      conteoResp.set(k, { nombre: prev?.nombre || nombre, n: (prev?.n ?? 0) + 1 });
+    }
+    const conteoHerr = new Map<string, { nombre: string; n: number }>();
+    for (const h of catalogoHerramientasChat) {
+      const k = h.categoria.toLowerCase();
+      const prev = conteoHerr.get(k);
+      conteoHerr.set(k, { nombre: prev?.nombre || h.categoria, n: (prev?.n ?? 0) + 1 });
+    }
+
+    const guardadas = Array.isArray(tablero.categoriasRespuestas)
+      ? tablero.categoriasRespuestas
+      : [];
+    const resultado: Array<
+      CategoriaRespuestaRapidaConfig & {
+        conteoRespuestas: number;
+        conteoHerramientas: number;
+        total: number;
+      }
+    > = [];
+    const vistas = new Set<string>();
+
+    for (const cfg of guardadas) {
+      const k = cfg.nombre.trim().toLowerCase();
+      if (!k || vistas.has(k)) continue;
+      vistas.add(k);
+      const nr = conteoResp.get(k)?.n ?? 0;
+      const nh = conteoHerr.get(k)?.n ?? 0;
+      resultado.push({
+        nombre: cfg.nombre.trim(),
+        mostrarEnChat: cfg.mostrarEnChat,
+        orden: cfg.orden,
+        conteoRespuestas: nr,
+        conteoHerramientas: nh,
+        total: nr + nh,
+      });
+    }
+
+    const extras = new Map<string, string>();
+    for (const [k, v] of conteoHerr.entries()) {
+      if (!vistas.has(k)) extras.set(k, v.nombre);
+    }
+    for (const [k, v] of conteoResp.entries()) {
+      if (!vistas.has(k) && !extras.has(k)) extras.set(k, v.nombre);
+    }
+    const ordenBase = resultado.length;
+    Array.from(extras.entries())
+      .sort((a, b) => a[1].localeCompare(b[1], "es"))
+      .forEach(([k, nombre], idx) => {
+        const nr = conteoResp.get(k)?.n ?? 0;
+        const nh = conteoHerr.get(k)?.n ?? 0;
+        resultado.push({
+          nombre,
+          mostrarEnChat: true,
+          orden: ordenBase + idx + 1,
+          conteoRespuestas: nr,
+          conteoHerramientas: nh,
+          total: nr + nh,
+        });
+      });
+
+    return resultado;
+  }, [tablero.categoriasRespuestas, respuestasRapidasCombinadas, catalogoHerramientasChat]);
+
+  const categoriasFiltroChat = useMemo(
+    () => categoriasRespuestasGestionadas.filter((c) => c.mostrarEnChat && c.total > 0),
+    [categoriasRespuestasGestionadas]
+  );
+
+  const guardarConfigCategoriasRespuestas = useCallback(
+    async (
+      nuevas: CategoriaRespuestaRapidaConfig[],
+      opciones?: {
+        renombrar?: { de: string; a: string } | null;
+        eliminarReasignar?: { eliminar: string; destino?: string } | null;
+        mensajeExito?: string;
+      }
+    ) => {
+      setGuardandoCategoriasResp(true);
+      setErrorMsg(null);
+      try {
+        const res = await guardarCategoriasRespuestasOmnicanalAction({
+          negocio: negNorm,
+          categorias: nuevas,
+          renombrar: opciones?.renombrar ?? null,
+          eliminarReasignar: opciones?.eliminarReasignar ?? null,
+        });
+        if (!res.ok) {
+          setErrorMsg(res.error);
+          return false;
+        }
+        setTablero((prev) => {
+          let respAct = prev.respuestasRapidas;
+          if (opciones?.renombrar?.de && opciones.renombrar.a) {
+            const deLow = opciones.renombrar.de.toLowerCase();
+            respAct = respAct.map((r) =>
+              (r.categoria || "General").trim().toLowerCase() === deLow
+                ? { ...r, categoria: opciones.renombrar!.a }
+                : r
+            );
+          }
+          if (opciones?.eliminarReasignar?.eliminar) {
+            const elLow = opciones.eliminarReasignar.eliminar.toLowerCase();
+            const dest = opciones.eliminarReasignar.destino || "General";
+            respAct = respAct.map((r) =>
+              (r.categoria || "General").trim().toLowerCase() === elLow
+                ? { ...r, categoria: dest }
+                : r
+            );
+          }
+          return {
+            ...prev,
+            categoriasRespuestas: res.categorias,
+            respuestasRapidas: respAct,
+          };
+        });
+        if (opciones?.mensajeExito) setMensajeInfo(opciones.mensajeExito);
+        return true;
+      } finally {
+        setGuardandoCategoriasResp(false);
+      }
+    },
+    [negNorm]
+  );
+
   const respuestasSugeridasPorAtajo = useMemo(() => {
     const t = textoRespuesta.trim().toLowerCase();
     if (!mostrarMenuRespuestas && !t.startsWith("/")) return [];
     const filtro = t.startsWith("/") ? t : "";
-    return filtrarRespuestasRapidasOmnicanal(respuestasRapidasCombinadas, filtro);
-  }, [textoRespuesta, mostrarMenuRespuestas, respuestasRapidasCombinadas]);
+    const filtradas = filtrarRespuestasRapidasOmnicanal(respuestasRapidasCombinadas, filtro);
+    if (filtroCategoriaChat === "TODAS") return filtradas;
+    const catObj = filtroCategoriaChat.trim().toLowerCase();
+    return filtradas.filter(
+      (r) => ((r.categoria || "General").trim() || "General").toLowerCase() === catObj
+    );
+  }, [textoRespuesta, mostrarMenuRespuestas, respuestasRapidasCombinadas, filtroCategoriaChat]);
 
   const categoriasRespuestasDisponibles = useMemo(() => {
-    const mapa = new Map<string, number>();
-    for (const r of respuestasRapidasCombinadas) {
-      const cat = (r.categoria || "General").trim() || "General";
-      mapa.set(cat, (mapa.get(cat) ?? 0) + 1);
-    }
-    return Array.from(mapa.entries()).sort((a, b) => a[0].localeCompare(b[0], "es"));
-  }, [respuestasRapidasCombinadas]);
+    return categoriasRespuestasGestionadas
+      .filter((c) => c.conteoRespuestas > 0)
+      .map((c) => [c.nombre, c.conteoRespuestas] as [string, number]);
+  }, [categoriasRespuestasGestionadas]);
 
   const respuestasRapidasVisibles = useMemo(
     () =>
@@ -3060,72 +3282,20 @@ export function ConsolaVentasOmnicanal({
     const t = textoRespuesta.trim().toLowerCase();
     if (!mostrarMenuRespuestas && !t.startsWith("/")) return [];
     const comandoSolo = t.startsWith("/") ? t.split(/\s+/)[0] || "" : "";
-    const catalogoHerramientas = [
-      {
-        clave: "LINK_PAGO" as const,
-        atajo: "/LinkPago",
-        titulo: "Generar Link de Pago (Tarjeta / DeUna)",
-        descripcion:
-          "Toma el valor de los campos del chat (editable), genera el enlace seguro y lo envía al cliente.",
-        aliases: ["/linkpago", "/link", "/pago", "/tarjeta", "/plux", "/cobro"],
-      },
-      {
-        clave: "COMO_PAGAR" as const,
-        atajo: "/ComoPagar",
-        titulo: "Opciones de Pago (Botones Transferencia / Tarjeta)",
-        descripcion:
-          "Envía la respuesta rápida con 2 botones: Vía Transferencia y Tarjeta Crédito.",
-        aliases: ["/comopagar", "/formaspago", "/formapago", "/como"],
-      },
-      {
-        clave: "DATOS_PAGO" as const,
-        atajo: "/DatosPago",
-        titulo: "Datos de Pago (DeUna + Bancos + Tarjeta)",
-        descripcion:
-          "Incluye link DeUna, datos bancarios configurados y opción para que el cliente solicite pago con tarjeta.",
-        aliases: ["/datospago", "/datos", "/deuna", "/banco", "/cuentas", "/transferencia"],
-      },
-      {
-        clave: "CONFIANZA" as const,
-        atajo: "/Confianza",
-        titulo: "Testimonios de Nuestros Clientes",
-        descripcion:
-          "Envía el enlace directo a los testimonios verificados y entregas reales de clientes.",
-        aliases: ["/confianza", "/testimonios", "/clientes", "/resenas", "/reseñas"],
-      },
-      {
-        clave: "TARJETA_DEDICATORIA" as const,
-        atajo: "/TarjetaDedicatoria",
-        titulo: "Ejemplo Animado · Tarjeta Dedicatoria",
-        descripcion:
-          "Explica que va impresa (datos tras el pago) y envía el link animado de muestra.",
-        aliases: ["/tarjetadedicatoria", "/tarjetatedicatoria", "/dedicatoria", "/tarjeta"],
-      },
-      {
-        clave: "TARJETA_VIRTUAL" as const,
-        atajo: "/TarjetaVirtual",
-        titulo: "Ejemplo Animado · Tarjeta Virtual (Audio + Letra)",
-        descripcion:
-          "Muestra la tarjeta virtual interactiva con portada «Para:», música de fondo y letra sincronizada.",
-        aliases: ["/tarjetavirtual", "/virtual", "/musica", "/audio", "/lyric", "/tarjeta"],
-      },
-      {
-        clave: "TARJETA_CONDOLENCIAS" as const,
-        atajo: "/TarjetaCondolencias",
-        titulo: "Ejemplo Animado · Tarjeta Condolencias",
-        descripcion:
-          "Muestra nuestra tarjeta preimpresa «Nuestras sentidas condolencias» (datos tras el pago).",
-        aliases: ["/tarjetacondolencias", "/condolencias"],
-      },
-    ];
-    if (!comandoSolo || comandoSolo === "/") return catalogoHerramientas;
-    return catalogoHerramientas.filter(
+    const porCat =
+      filtroCategoriaChat === "TODAS"
+        ? catalogoHerramientasChat
+        : catalogoHerramientasChat.filter(
+            (h) => h.categoria.toLowerCase() === filtroCategoriaChat.trim().toLowerCase()
+          );
+    if (!comandoSolo || comandoSolo === "/") return porCat;
+    return porCat.filter(
       (h) =>
         h.atajo.toLowerCase().includes(comandoSolo) ||
         h.titulo.toLowerCase().includes(comandoSolo.slice(1)) ||
         h.aliases.some((a) => a.includes(comandoSolo) || comandoSolo.startsWith(a))
     );
-  }, [textoRespuesta, mostrarMenuRespuestas]);
+  }, [textoRespuesta, mostrarMenuRespuestas, catalogoHerramientasChat, filtroCategoriaChat]);
 
   const solicitudTarjetaDetectada = useMemo(() => {
     if (!conversacionActiva || mensajesActivos.length === 0) return null;
@@ -11742,8 +11912,10 @@ export function ConsolaVentasOmnicanal({
                     />
                   )}
 
-                  {(herramientasCobroPorAtajo.length > 0 ||
-                    respuestasSugeridasPorAtajo.length > 0) && (
+                  {(mostrarMenuRespuestas || textoRespuesta.trim().startsWith("/")) &&
+                    (herramientasCobroPorAtajo.length > 0 ||
+                      respuestasSugeridasPorAtajo.length > 0 ||
+                      filtroCategoriaChat !== "TODAS") && (
                     <div
                       style={{
                         position: "absolute",
@@ -11755,54 +11927,109 @@ export function ConsolaVentasOmnicanal({
                         border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
                         borderRadius: "12px",
                         boxShadow: "0 12px 28px rgba(24, 24, 27, 0.12)",
-                        maxHeight: "280px",
+                        maxHeight: "300px",
                         overflowY: "auto",
                         zIndex: 25,
                       }}
                     >
                       <div
+                        role="tablist"
+                        aria-label="Filtrar respuestas rápidas por categoría"
                         style={{
                           position: "sticky",
                           top: 0,
                           zIndex: 2,
                           display: "flex",
                           alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: "8px",
-                          padding: "7px 12px",
+                          gap: "6px",
+                          padding: "7px 10px",
                           background: "var(--cf-f8f7f4, #F8F7F4)",
                           borderBottom: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                          overflowX: "auto",
+                          flexWrap: "nowrap",
+                          WebkitOverflowScrolling: "touch",
+                          scrollbarWidth: "none",
                         }}
                       >
-                        <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)" }}>
-                          ⚡ Respuestas Rápidas (&apos;/&apos;)
-                        </span>
                         <button
                           type="button"
-                          onClick={() => {
-                            setMostrarMenuRespuestas(false);
-                            handleAbrirEditorRespuestasRapidas();
-                          }}
-                          title="Editar o crear respuestas rápidas"
-                          aria-label="Editar Plantillas"
+                          role="tab"
+                          aria-selected={filtroCategoriaChat === "TODAS"}
+                          onClick={() => setFiltroCategoriaChat("TODAS")}
+                          title="Mostrar todas las respuestas rápidas"
                           style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "4px",
-                            padding: "3px 8px",
-                            borderRadius: "6px",
-                            border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                            background: "var(--cf-ffffff, #FFFFFF)",
-                            color: "var(--ct-221e1b, #221E1B)",
-                            fontSize: "0.7rem",
+                            flexShrink: 0,
+                            whiteSpace: "nowrap",
+                            padding: "4px 10px",
+                            borderRadius: "999px",
+                            border:
+                              filtroCategoriaChat === "TODAS"
+                                ? "1px solid #2F4737"
+                                : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                            background:
+                              filtroCategoriaChat === "TODAS"
+                                ? "#2F4737"
+                                : "var(--cf-ffffff, #FFFFFF)",
+                            color:
+                              filtroCategoriaChat === "TODAS"
+                                ? "#FFFFFF"
+                                : "var(--ct-221e1b, #221E1B)",
+                            fontSize: "0.72rem",
                             fontWeight: 700,
                             cursor: "pointer",
                           }}
                         >
-                          <Pencil size={11} />
-                          <span>Editar</span>
+                          ⚡ Todas
                         </button>
+                        {categoriasFiltroChat.map((catCfg) => {
+                          const activa =
+                            filtroCategoriaChat.toLowerCase() === catCfg.nombre.toLowerCase();
+                          return (
+                            <button
+                              key={catCfg.nombre}
+                              type="button"
+                              role="tab"
+                              aria-selected={activa}
+                              onClick={() =>
+                                setFiltroCategoriaChat(activa ? "TODAS" : catCfg.nombre)
+                              }
+                              title={`Filtrar respuestas de ${catCfg.nombre}`}
+                              style={{
+                                flexShrink: 0,
+                                whiteSpace: "nowrap",
+                                padding: "4px 10px",
+                                borderRadius: "999px",
+                                border: activa
+                                  ? "1px solid #2F4737"
+                                  : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                background: activa
+                                  ? "#2F4737"
+                                  : "var(--cf-ffffff, #FFFFFF)",
+                                color: activa ? "#FFFFFF" : "var(--ct-221e1b, #221E1B)",
+                                fontSize: "0.72rem",
+                                fontWeight: activa ? 700 : 600,
+                                cursor: "pointer",
+                              }}
+                            >
+                              {catCfg.nombre}
+                            </button>
+                          );
+                        })}
                       </div>
+
+                      {herramientasCobroPorAtajo.length === 0 &&
+                        respuestasSugeridasPorAtajo.length === 0 && (
+                          <div
+                            style={{
+                              padding: "16px 12px",
+                              textAlign: "center",
+                              fontSize: "0.78rem",
+                              color: "var(--ct-847d74, #847D74)",
+                            }}
+                          >
+                            No hay respuestas rápidas en &ldquo;{filtroCategoriaChat}&rdquo;.
+                          </div>
+                        )}
 
                       {herramientasCobroPorAtajo.map((h) => (
                         <button
@@ -11860,7 +12087,7 @@ export function ConsolaVentasOmnicanal({
                                 flexShrink: 0,
                               }}
                             >
-                              {h.clave === "CONFIANZA" ? "Testimonios" : "Cobro"}
+                              {h.categoria}
                             </span>
                           </div>
                           <span
@@ -14162,18 +14389,33 @@ export function ConsolaVentasOmnicanal({
                   fontSize: "0.8rem",
                 }}
               />
-              <input
-                type="text"
+              <select
                 value={formRespuesta.categoria}
                 onChange={(e) => setFormRespuesta((p) => ({ ...p, categoria: e.target.value }))}
-                placeholder="Categoría"
+                aria-label="Categoría de respuesta rápida"
                 style={{
                   padding: "8px 10px",
                   borderRadius: "8px",
                   border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
                   fontSize: "0.8rem",
+                  background: "var(--cf-ffffff, #FFFFFF)",
+                  color: "var(--ct-1f1c19, #1F1C19)",
                 }}
-              />
+              >
+                {categoriasRespuestasGestionadas.map((c) => (
+                  <option key={c.nombre} value={c.nombre}>
+                    {c.nombre}
+                  </option>
+                ))}
+                {formRespuesta.categoria.trim() &&
+                  !categoriasRespuestasGestionadas.some(
+                    (c) => c.nombre.toLowerCase() === formRespuesta.categoria.trim().toLowerCase()
+                  ) && (
+                    <option value={formRespuesta.categoria.trim()}>
+                      {formRespuesta.categoria.trim()}
+                    </option>
+                  )}
+              </select>
               <div style={{ display: "inline-flex", gap: "6px" }}>
                 <button
                   type="submit"
@@ -14405,8 +14647,485 @@ export function ConsolaVentasOmnicanal({
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  onClick={() => setMostrarGestorCategoriasResp((v) => !v)}
+                  title="Administrar categorías que se muestran como filtros deslizables al responder en el chat"
+                  aria-label="Administrar categorías"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    padding: "5px 10px",
+                    borderRadius: "999px",
+                    border: mostrarGestorCategoriasResp
+                      ? "1px solid #2F4737"
+                      : "1px solid #8F6A2E",
+                    background: mostrarGestorCategoriasResp ? "#2F4737" : "#FAF6EE",
+                    color: mostrarGestorCategoriasResp ? "#FFFFFF" : "#745622",
+                    fontSize: "0.74rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  <Settings2 size={12} />
+                  <span>Categorías</span>
+                </button>
               </div>
             </div>
+
+            {mostrarGestorCategoriasResp && (
+              <div
+                style={{
+                  padding: "13px 14px",
+                  borderRadius: "12px",
+                  background: "var(--cf-faf8f5, #FAF8F5)",
+                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "10px",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "8px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div>
+                    <strong style={{ fontSize: "0.84rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
+                      Categorías de filtros al responder (&apos;/&apos;)
+                    </strong>
+                    <div style={{ fontSize: "0.73rem", color: "var(--ct-57524c, #57524C)" }}>
+                      Activa, ordena, renombra o crea las categorías que aparecen en la barra deslizable del chat.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMostrarGestorCategoriasResp(false)}
+                    title="Cerrar administrador de categorías"
+                    aria-label="Cerrar categorías"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      width: "28px",
+                      height: "28px",
+                      borderRadius: "7px",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      background: "var(--cf-ffffff, #FFFFFF)",
+                      color: "var(--ct-57524c, #57524C)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+                  <input
+                    type="text"
+                    value={nuevaCategoriaResp}
+                    onChange={(e) => setNuevaCategoriaResp(e.target.value)}
+                    placeholder="Nueva categoría (ej. Condolencias, Promos…)"
+                    aria-label="Nombre de nueva categoría"
+                    style={{
+                      flex: "1 1 200px",
+                      minWidth: "180px",
+                      padding: "7px 10px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      background: "var(--cf-ffffff, #FFFFFF)",
+                      fontSize: "0.8rem",
+                    }}
+                  />
+                  <label
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      fontSize: "0.76rem",
+                      color: "var(--ct-221e1b, #221E1B)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={nuevaCategoriaMostrarEnChat}
+                      onChange={(e) => setNuevaCategoriaMostrarEnChat(e.target.checked)}
+                    />
+                    <span>Visible en chat</span>
+                  </label>
+                  <button
+                    type="button"
+                    disabled={guardandoCategoriasResp || !nuevaCategoriaResp.trim()}
+                    onClick={async () => {
+                      const nombreLimpio = nuevaCategoriaResp.replace(/\s+/g, " ").trim();
+                      if (!nombreLimpio) return;
+                      if (
+                        categoriasRespuestasGestionadas.some(
+                          (c) => c.nombre.toLowerCase() === nombreLimpio.toLowerCase()
+                        )
+                      ) {
+                        setErrorMsg(`La categoría "${nombreLimpio}" ya existe.`);
+                        return;
+                      }
+                      const lista: CategoriaRespuestaRapidaConfig[] = [
+                        ...categoriasRespuestasGestionadas.map((c, i) => ({
+                          nombre: c.nombre,
+                          mostrarEnChat: c.mostrarEnChat,
+                          orden: i + 1,
+                        })),
+                        {
+                          nombre: nombreLimpio,
+                          mostrarEnChat: nuevaCategoriaMostrarEnChat,
+                          orden: categoriasRespuestasGestionadas.length + 1,
+                        },
+                      ];
+                      const ok = await guardarConfigCategoriasRespuestas(lista, {
+                        mensajeExito: `Categoría "${nombreLimpio}" agregada.`,
+                      });
+                      if (ok) {
+                        setNuevaCategoriaResp("");
+                        setFormRespuesta((p) => ({ ...p, categoria: nombreLimpio }));
+                      }
+                    }}
+                    title="Crear nueva categoría"
+                    aria-label="Agregar categoría"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      padding: "7px 12px",
+                      borderRadius: "8px",
+                      border: "none",
+                      background: "#2F4737",
+                      color: "#FFFFFF",
+                      fontSize: "0.77rem",
+                      fontWeight: 700,
+                      cursor:
+                        guardandoCategoriasResp || !nuevaCategoriaResp.trim()
+                          ? "not-allowed"
+                          : "pointer",
+                      opacity: nuevaCategoriaResp.trim() ? 1 : 0.55,
+                    }}
+                  >
+                    {guardandoCategoriasResp ? <Loader2 size={13} /> : <Plus size={13} />}
+                    <span>Agregar</span>
+                  </button>
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                  {categoriasRespuestasGestionadas.map((cat, idx) => {
+                    const editandoEsta =
+                      categoriaEditandoNombre?.original.toLowerCase() === cat.nombre.toLowerCase();
+                    const esGeneral = cat.nombre.toLowerCase() === "general";
+                    const moverCat = async (dir: "arriba" | "abajo") => {
+                      const dest = dir === "arriba" ? idx - 1 : idx + 1;
+                      if (dest < 0 || dest >= categoriasRespuestasGestionadas.length) return;
+                      const copia = categoriasRespuestasGestionadas.map((c) => ({
+                        nombre: c.nombre,
+                        mostrarEnChat: c.mostrarEnChat,
+                        orden: c.orden,
+                      }));
+                      const [mov] = copia.splice(idx, 1);
+                      copia.splice(dest, 0, mov!);
+                      await guardarConfigCategoriasRespuestas(
+                        copia.map((c, i) => ({ ...c, orden: i + 1 }))
+                      );
+                    };
+                    const alternarVisible = async () => {
+                      const copia = categoriasRespuestasGestionadas.map((c, i) => ({
+                        nombre: c.nombre,
+                        mostrarEnChat: i === idx ? !c.mostrarEnChat : c.mostrarEnChat,
+                        orden: i + 1,
+                      }));
+                      await guardarConfigCategoriasRespuestas(copia);
+                    };
+                    const guardarRenombre = async () => {
+                      if (!categoriaEditandoNombre) return;
+                      const nuevoNom = categoriaEditandoNombre.nuevo.replace(/\s+/g, " ").trim();
+                      if (!nuevoNom) return;
+                      const copia = categoriasRespuestasGestionadas.map((c, i) => ({
+                        nombre: i === idx ? nuevoNom : c.nombre,
+                        mostrarEnChat: c.mostrarEnChat,
+                        orden: i + 1,
+                      }));
+                      const ok = await guardarConfigCategoriasRespuestas(copia, {
+                        renombrar: { de: cat.nombre, a: nuevoNom },
+                        mensajeExito: `Categoría renombrada a "${nuevoNom}".`,
+                      });
+                      if (ok) setCategoriaEditandoNombre(null);
+                    };
+                    const eliminarCat = async () => {
+                      const copia = categoriasRespuestasGestionadas
+                        .filter((_, i) => i !== idx)
+                        .map((c, i) => ({
+                          nombre: c.nombre,
+                          mostrarEnChat: c.mostrarEnChat,
+                          orden: i + 1,
+                        }));
+                      await guardarConfigCategoriasRespuestas(copia, {
+                        eliminarReasignar:
+                          cat.conteoRespuestas > 0
+                            ? { eliminar: cat.nombre, destino: "General" }
+                            : null,
+                        mensajeExito:
+                          cat.conteoRespuestas > 0
+                            ? `Categoría "${cat.nombre}" eliminada (${cat.conteoRespuestas} respuestas movidas a General).`
+                            : `Categoría "${cat.nombre}" eliminada.`,
+                      });
+                    };
+
+                    return (
+                      <div
+                        key={cat.nombre}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "8px",
+                          flexWrap: "wrap",
+                          padding: "7px 10px",
+                          borderRadius: "9px",
+                          background: "var(--cf-ffffff, #FFFFFF)",
+                          border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                        }}
+                      >
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flex: "1 1 180px", minWidth: 0 }}>
+                          <div style={{ display: "inline-flex", gap: "3px" }}>
+                            <button
+                              type="button"
+                              disabled={guardandoCategoriasResp || idx === 0}
+                              onClick={() => void moverCat("arriba")}
+                              title="Mover categoría a la izquierda en los filtros"
+                              aria-label="Subir categoría"
+                              style={{
+                                width: "24px",
+                                height: "24px",
+                                borderRadius: "6px",
+                                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                background: "var(--cf-ffffff, #FFFFFF)",
+                                color: idx === 0 ? "#9CA3AF" : "#1F1C19",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                cursor: idx === 0 ? "not-allowed" : "pointer",
+                                opacity: idx === 0 ? 0.45 : 1,
+                              }}
+                            >
+                              <ArrowUp size={12} />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={
+                                guardandoCategoriasResp ||
+                                idx === categoriasRespuestasGestionadas.length - 1
+                              }
+                              onClick={() => void moverCat("abajo")}
+                              title="Mover categoría a la derecha en los filtros"
+                              aria-label="Bajar categoría"
+                              style={{
+                                width: "24px",
+                                height: "24px",
+                                borderRadius: "6px",
+                                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                background: "var(--cf-ffffff, #FFFFFF)",
+                                color:
+                                  idx === categoriasRespuestasGestionadas.length - 1
+                                    ? "#9CA3AF"
+                                    : "#1F1C19",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                cursor:
+                                  idx === categoriasRespuestasGestionadas.length - 1
+                                    ? "not-allowed"
+                                    : "pointer",
+                                opacity:
+                                  idx === categoriasRespuestasGestionadas.length - 1 ? 0.45 : 1,
+                              }}
+                            >
+                              <ArrowDown size={12} />
+                            </button>
+                          </div>
+
+                          {editandoEsta ? (
+                            <div style={{ display: "inline-flex", alignItems: "center", gap: "5px", flex: 1 }}>
+                              <input
+                                type="text"
+                                value={categoriaEditandoNombre.nuevo}
+                                onChange={(e) =>
+                                  setCategoriaEditandoNombre({
+                                    ...categoriaEditandoNombre,
+                                    nuevo: e.target.value,
+                                  })
+                                }
+                                style={{
+                                  flex: 1,
+                                  minWidth: "110px",
+                                  padding: "4px 8px",
+                                  borderRadius: "6px",
+                                  border: "1px solid #2F4737",
+                                  fontSize: "0.78rem",
+                                }}
+                              />
+                              <button
+                                type="button"
+                                disabled={guardandoCategoriasResp}
+                                onClick={() => void guardarRenombre()}
+                                title="Guardar nuevo nombre"
+                                aria-label="Guardar nombre"
+                                style={{
+                                  padding: "4px 8px",
+                                  borderRadius: "6px",
+                                  border: "none",
+                                  background: "#2F4737",
+                                  color: "#FFFFFF",
+                                  fontSize: "0.72rem",
+                                  fontWeight: 700,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                <Check size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCategoriaEditandoNombre(null)}
+                                title="Cancelar"
+                                aria-label="Cancelar"
+                                style={{
+                                  padding: "4px 7px",
+                                  borderRadius: "6px",
+                                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                  background: "#FFFFFF",
+                                  color: "#57524C",
+                                  cursor: "pointer",
+                                }}
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <strong style={{ fontSize: "0.8rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
+                                {cat.nombre}
+                              </strong>
+                              <span
+                                style={{
+                                  padding: "1px 7px",
+                                  borderRadius: "999px",
+                                  background: "var(--cf-f4f2ee, #F4F2EE)",
+                                  color: "var(--ct-57524c, #57524C)",
+                                  fontSize: "0.69rem",
+                                  fontWeight: 700,
+                                }}
+                              >
+                                {cat.total}
+                              </span>
+                            </>
+                          )}
+                        </div>
+
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            disabled={guardandoCategoriasResp}
+                            onClick={() => void alternarVisible()}
+                            title={
+                              cat.mostrarEnChat
+                                ? "Visible en el menú '/' del chat — clic para ocultar"
+                                : "Oculta en el menú '/' del chat — clic para mostrar"
+                            }
+                            aria-label="Alternar filtro en chat"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                              padding: "4px 9px",
+                              borderRadius: "999px",
+                              border: cat.mostrarEnChat
+                                ? "1px solid #16A34A"
+                                : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                              background: cat.mostrarEnChat ? "#ECFDF3" : "var(--cf-f8f7f4, #F8F7F4)",
+                              color: cat.mostrarEnChat ? "#14532D" : "var(--ct-847d74, #847D74)",
+                              fontSize: "0.71rem",
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                          >
+                            {cat.mostrarEnChat ? <Eye size={11} /> : <EyeOff size={11} />}
+                            <span>{cat.mostrarEnChat ? "En chat" : "Oculta"}</span>
+                          </button>
+
+                          {!esGeneral && cat.conteoHerramientas === 0 && !editandoEsta && (
+                            <button
+                              type="button"
+                              disabled={guardandoCategoriasResp}
+                              onClick={() =>
+                                setCategoriaEditandoNombre({
+                                  original: cat.nombre,
+                                  nuevo: cat.nombre,
+                                })
+                              }
+                              title="Renombrar esta categoría en todas sus respuestas"
+                              aria-label="Renombrar categoría"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "3px",
+                                padding: "4px 8px",
+                                borderRadius: "7px",
+                                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                                background: "var(--cf-ffffff, #FFFFFF)",
+                                color: "var(--ct-221e1b, #221E1B)",
+                                fontSize: "0.71rem",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                            >
+                              <Pencil size={11} />
+                              <span>Renombrar</span>
+                            </button>
+                          )}
+
+                          {!esGeneral && cat.conteoHerramientas === 0 && (
+                            <button
+                              type="button"
+                              disabled={guardandoCategoriasResp}
+                              onClick={() => void eliminarCat()}
+                              title={
+                                cat.conteoRespuestas > 0
+                                  ? `Eliminar categoría y mover sus ${cat.conteoRespuestas} respuestas a General`
+                                  : "Eliminar categoría"
+                              }
+                              aria-label="Eliminar categoría"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                width: "26px",
+                                height: "26px",
+                                borderRadius: "7px",
+                                border: "1px solid var(--cb-e5caca, #E5CACA)",
+                                background: "var(--cf-faf2f2, #FAF2F2)",
+                                color: "var(--ct-8a2e2e, #8A2E2E)",
+                                cursor: "pointer",
+                              }}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div
               style={{

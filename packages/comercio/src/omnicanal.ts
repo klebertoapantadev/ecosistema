@@ -80,6 +80,38 @@ export const RUTA_IMAGEN_AUTO_REPARTO_ARREGLOS = "/img/entregas/auto-reparto-arr
 export const RUTA_IMAGEN_AUTO_REPARTO_CONDOLENCIAS = "/img/entregas/auto-reparto-condolencias.jpg";
 export const RUTA_IMAGEN_EVENTOS_DECORACION = "/img/eventos/decoracion-eventos-tinkay.jpg";
 
+export interface CategoriaRespuestaRapidaConfig {
+  nombre: string;
+  /** Si es true, aparece como filtro deslizable horizontal en el menú '/' del chat */
+  mostrarEnChat: boolean;
+  /** Orden de izquierda a derecha en la barra de filtros */
+  orden: number;
+}
+
+export function normalizarCategoriasRespuestasConfig(
+  raw: unknown
+): CategoriaRespuestaRapidaConfig[] {
+  if (!Array.isArray(raw)) return [];
+  const vistas = new Set<string>();
+  const salida: CategoriaRespuestaRapidaConfig[] = [];
+  raw.forEach((item, idx) => {
+    if (!item || typeof item !== "object") return;
+    const obj = item as Record<string, unknown>;
+    const nombre = String(obj.nombre ?? "").replace(/\s+/g, " ").trim().slice(0, 48);
+    if (!nombre) return;
+    const clave = nombre.toLowerCase();
+    if (vistas.has(clave)) return;
+    vistas.add(clave);
+    const ordenRaw = Number(obj.orden);
+    salida.push({
+      nombre,
+      mostrarEnChat: obj.mostrarEnChat === undefined ? true : Boolean(obj.mostrarEnChat),
+      orden: Number.isFinite(ordenRaw) ? Math.round(ordenRaw) : idx + 1,
+    });
+  });
+  return salida.sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre, "es"));
+}
+
 export interface RespuestaRapidaOmnicanal {
   id: string;
   atajo: string;
