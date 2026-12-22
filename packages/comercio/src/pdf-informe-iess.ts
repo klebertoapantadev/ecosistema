@@ -1,7 +1,6 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import {
   UBICACION_FIJA_EXEQUIALES,
-  esResponsableEntregaPendiente,
   normalizarImagenesEvidenciaEntrega,
   ordenarEntregasPorFechaHoraAsc,
   type DatosProveedorInformeIess,
@@ -277,29 +276,22 @@ function dibujarEncabezadoTablaResumen(
     color: rgb(0.18, 0.27, 0.21),
   });
   page.drawText("#", { x: 62, y, size: 8.5, font: fontBold, color: rgb(1, 1, 1) });
-  page.drawText("Fecha / Hora", {
-    x: 84,
+  page.drawText("Fecha", {
+    x: 88,
     y,
     size: 8.5,
     font: fontBold,
     color: rgb(1, 1, 1),
   });
   page.drawText("Fallecido / Servicio", {
-    x: 175,
+    x: 165,
     y,
     size: 8.5,
     font: fontBold,
     color: rgb(1, 1, 1),
   });
   page.drawText("Sala / Ubicacion", {
-    x: 345,
-    y,
-    size: 8.5,
-    font: fontBold,
-    color: rgb(1, 1, 1),
-  });
-  page.drawText("Entregado por", {
-    x: 465,
+    x: 370,
     y,
     size: 8.5,
     font: fontBold,
@@ -414,29 +406,20 @@ export async function generarPdfInformeQuincenalIess(
       }
       const e = entregasOrdenadas[idx]!;
       paginaResumen.drawText(String(idx + 1), { x: 62, y: py, size: 8, font: fontRegular });
-      paginaResumen.drawText(formatearFechaCortaEc(e.fechaServicio, true).slice(0, 18), {
-        x: 84,
+      paginaResumen.drawText(formatearFechaCortaEc(e.fechaServicio, false), {
+        x: 88,
         y: py,
         size: 8,
         font: fontRegular,
       });
-      paginaResumen.drawText(limpiarWinAnsi(e.fallecidoDestinatario).slice(0, 32), {
-        x: 175,
+      paginaResumen.drawText(limpiarWinAnsi(e.fallecidoDestinatario).slice(0, 38), {
+        x: 165,
         y: py,
         size: 8,
         font: fontBold,
       });
-      paginaResumen.drawText(limpiarWinAnsi(e.salaServicio || e.ubicacionNombre).slice(0, 22), {
-        x: 345,
-        y: py,
-        size: 8,
-        font: fontRegular,
-      });
-      const entregadorCorto = esResponsableEntregaPendiente(e.entregadorNombre)
-        ? "-"
-        : limpiarWinAnsi(e.entregadorNombre).slice(0, 15) || "-";
-      paginaResumen.drawText(entregadorCorto, {
-        x: 465,
+      paginaResumen.drawText(limpiarWinAnsi(e.salaServicio || e.ubicacionNombre).slice(0, 30), {
+        x: 370,
         y: py,
         size: 8,
         font: fontRegular,
@@ -535,7 +518,7 @@ export async function generarPdfInformeQuincenalIess(
     y = dibujarFilaCampo(
       page,
       "Fecha del Servicio:",
-      formatearFechaCortaEc(entrega.fechaServicio, true),
+      formatearFechaCortaEc(entrega.fechaServicio, false),
       y,
       fontRegular,
       fontBold
@@ -716,29 +699,14 @@ export async function generarPdfInformeQuincenalIess(
           color: rgb(0.8, 0.86, 0.92),
         });
       }
-      if (!esResponsableEntregaPendiente(entrega.entregadorNombre)) {
-        page.drawText(limpiarWinAnsi(`Entrega: ${entrega.entregadorNombre}`).slice(0, 22), {
-          x: 378,
-          y: baseFotosY + 24,
-          size: 7.5,
-          font: fontRegular,
-          color: rgb(0.85, 0.9, 0.95),
-        });
-      }
     }
 
     y = baseFotosY - 18;
 
-    const respGpsTxt = esResponsableEntregaPendiente(entrega.entregadorNombre)
-      ? ""
-      : ` - Entregado por: ${entrega.entregadorNombre}`;
     const textoGpsLinea =
       entrega.latitud != null && entrega.longitud != null
-        ? `Lat ${Number(entrega.latitud).toFixed(6)}, Lng ${Number(entrega.longitud).toFixed(6)}${respGpsTxt} (maps.google.com/?q=${Number(entrega.latitud).toFixed(6)},${Number(entrega.longitud).toFixed(6)})`
-        : entrega.direccionGps ||
-          (esResponsableEntregaPendiente(entrega.entregadorNombre)
-            ? UBICACION_FIJA_EXEQUIALES
-            : `Registrado por: ${entrega.entregadorNombre}`);
+        ? `Lat ${Number(entrega.latitud).toFixed(6)}, Lng ${Number(entrega.longitud).toFixed(6)} (maps.google.com/?q=${Number(entrega.latitud).toFixed(6)},${Number(entrega.longitud).toFixed(6)})`
+        : entrega.direccionGps || UBICACION_FIJA_EXEQUIALES;
 
     page.drawText("Ubicacion en tiempo real con GPS (en caso de transportistas):", {
       x: 65,
