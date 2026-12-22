@@ -5373,6 +5373,7 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
     let metaFinal: Record<string, any> | undefined;
     let actualizadoEnBdd = false;
     let ultimoErrorDb: string | null = null;
+    let conversacionIdSync: string | null = null;
 
     // 1. Intentar actualizar com_orden_taller si existe la tabla y la fila vinculada
     try {
@@ -5752,6 +5753,12 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
           tokenFinal = tokenOta;
           metaFinal = nuevaMeta;
           historialFinal = detOtaNuevo.historial_cambios_pedido;
+          const convCandOta = String(
+            filaOta.ota_conversacion_id || detOtaNuevo?.conversacion_id || ""
+          ).trim();
+          if (/^[0-9a-f-]{36}$/i.test(convCandOta)) {
+            conversacionIdSync = convCandOta;
+          }
         } else {
           ultimoErrorDb = errOta.message;
           // Respaldo inmediato vía RPC SECURITY DEFINER ya desplegada (20261118000009) si falta GRANT UPDATE
@@ -6193,6 +6200,12 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
         tokenFinal = tokenPrf;
         metaFinal = nuevaMetaPrf;
         if (!historialFinal) historialFinal = histPedidoPrevPrf.slice(0, 60);
+        if (!conversacionIdSync) {
+          const convCandPrf = String(det?.conversacion_id || det?.conversacion_web_id || "").trim();
+          if (/^[0-9a-f-]{36}$/i.test(convCandPrf)) {
+            conversacionIdSync = convCandPrf;
+          }
+        }
       }
     }
 
@@ -6357,6 +6370,114 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
           ultimoErrorDb ||
           "No se pudo persistir el diseño de la tarjeta en la base de datos. Ejecuta la migración 20261119000007 en Supabase.",
       };
+    }
+
+    // 4. Sincronizar de vuelta hacia agc_conversacion.cnv_detalle_conversacion.datos_venta si el pedido nació de un chat
+    if (conversacionIdSync && /^[0-9a-f-]{36}$/i.test(conversacionIdSync)) {
+      try {
+        const { data: convVinc } = await db
+          .schema("comun_agentes")
+          .from("agc_conversacion")
+          .select("cnv_id, cnv_detalle_conversacion")
+          .eq("cnv_id", conversacionIdSync)
+          .maybeSingle();
+
+        if (convVinc?.cnv_id) {
+          const detCnv =
+            convVinc.cnv_detalle_conversacion && typeof convVinc.cnv_detalle_conversacion === "object"
+              ? { ...convVinc.cnv_detalle_conversacion }
+              : {};
+          const dvPrev =
+            detCnv.datos_venta && typeof detCnv.datos_venta === "object"
+              ? { ...detCnv.datos_venta }
+              : {};
+          const dvNuevo: Record<string, any> = { ...dvPrev };
+
+          if (entrada.clasificacionPedido) {
+            dvNuevo.clasificacionPedido = entrada.clasificacionPedido;
+          }
+          if (entrada.productoResumen !== undefined) {
+            dvNuevo.producto = entrada.productoResumen.trim() || null;
+          }
+          if (entrada.colores !== undefined) {
+            dvNuevo.preferenciasDetalle = entrada.colores.trim() || null;
+          }
+          if (entrada.extras !== undefined) {
+            dvNuevo.extras = entrada.extras.trim() || null;
+          }
+          if (entrada.fechaEntrega !== undefined && entrada.fechaEntrega.trim()) {
+            dvNuevo.fechaEntrega = entrada.fechaEntrega.trim().slice(0, 10);
+          }
+          if (entrada.franjaHoraria !== undefined) {
+            dvNuevo.franjaHora = entrada.franjaHoraria
+              ? normalizarFranjaHorariaTienda(entrada.franjaHoraria)
+              : null;
+          }
+          if (entrada.horaEspecifica !== undefined) {
+            dvNuevo.horaExacta = entrada.horaEspecifica ? entrada.horaEspecifica.trim() : null;
+          }
+          if (entrada.direccionEntrega !== undefined) {
+            dvNuevo.direccionReferencia = entrada.direccionEntrega.trim() || null;
+          }
+          if (entrada.sectorReparto !== undefined) {
+            const secLimpio = entrada.sectorReparto?.trim() || null;
+            dvNuevo.sectorReparto = secLimpio;
+            dvNuevo.sectorRepartoManual = Boolean(secLimpio);
+          }
+          if (entrada.enlaceMapa !== undefined) {
+            dvNuevo.ubicacionUrl = entrada.enlaceMapa.trim() || null;
+          }
+          if (entrada.destinatarioNombre !== undefined || entrada.destinatarioTelefono !== undefined) {
+            const nomDest = (entrada.destinatarioNombre ?? "").trim();
+            const telDest = (entrada.destinatarioTelefono ?? "").trim();
+            const telDig = telDest.replace(/\D/g, "");
+            const yaIncluyeTel =
+              telDig.length >= 7 && nomDest.replace(/\D/g, "").includes(telDig.slice(-8));
+            const combinado =
+              nomDest && telDest && !yaIncluyeTel
+                ? `${nomDest} ${telDest}`
+                : nomDest || telDest || null;
+            if (combinado !== null || entrada.destinatarioNombre !== undefined) {
+              dvNuevo.quienRecibe = combinado;
+            }
+          }
+          if (entrada.compradorNombre !== undefined && entrada.compradorNombre.trim()) {
+            dvNuevo.nombreCliente = entrada.compradorNombre.trim();
+          }
+          if (entrada.salaServicio !== undefined) {
+            dvNuevo.salaServicio = entrada.salaServicio?.trim() || null;
+          }
+          if (entrada.dedicatoria !== undefined) {
+            dvNuevo.dedicatoriaTarjeta = entrada.dedicatoria.trim() || null;
+          }
+          if (entrada.fotoReferenciaUrl !== undefined) {
+            dvNuevo.fotoReferenciaUrl = entrada.fotoReferenciaUrl.trim() || null;
+          }
+          if (entrada.precioProductoUsd !== undefined && Number.isFinite(Number(entrada.precioProductoUsd))) {
+            dvNuevo.precioProducto = Number(entrada.precioProductoUsd);
+          }
+          if (entrada.precioExtrasUsd !== undefined && Number.isFinite(Number(entrada.precioExtrasUsd))) {
+            dvNuevo.precioExtras = Number(entrada.precioExtrasUsd);
+          }
+          if (entrada.costoEnvioUsd !== undefined && Number.isFinite(Number(entrada.costoEnvioUsd))) {
+            dvNuevo.costoEnvio = Number(entrada.costoEnvioUsd);
+          }
+
+          await db
+            .schema("comun_agentes")
+            .from("agc_conversacion")
+            .update({
+              cnv_detalle_conversacion: {
+                ...detCnv,
+                datos_venta: dvNuevo,
+              },
+              cnv_actualizado_en: ahoraIso,
+            })
+            .eq("cnv_id", convVinc.cnv_id);
+        }
+      } catch {
+        // No bloquear la edición del pedido si falla el espejado hacia el chat
+      }
     }
 
     revalidarRutasTienda(neg);

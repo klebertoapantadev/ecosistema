@@ -3422,3 +3422,220 @@ export function obtenerResumenCalendarioMesEcuador(
     mesSiguienteConOrdenes: siguientes.length > 0 ? siguientes[0]! : null,
   };
 }
+
+// =============================================================================
+// GENERADOR DE FICHA DE PEDIDO COPIABLE (WHATSAPP / EQUIPO)
+// =============================================================================
+
+export interface DatosFichaTextoPedidoWhatsApp {
+  codigoPedido?: string | null;
+  fechaEntrega?: string | null;
+  franjaHoraria?: string | null;
+  horaEspecifica?: string | null;
+  producto?: string | null;
+  colores?: string | null;
+  extras?: string | null;
+  dedicatoria?: string | null;
+  firma?: string | null;
+  sector?: string | null;
+  sectorReparto?: string | null;
+  direccion?: string | null;
+  enlaceMapa?: string | null;
+  retiroEnLocal?: boolean | null;
+  quienRecibe?: string | null;
+  telefonoRecibe?: string | null;
+  salaServicio?: string | null;
+  compradorNombre?: string | null;
+  compradorTelefono?: string | null;
+  conversacionId?: string | null;
+  negocio?: string | null;
+  urlBasePanel?: string | null;
+  hoyYmd?: string | null;
+}
+
+const DIAS_SEMANA_LARGO_ES = [
+  "domingo",
+  "lunes",
+  "martes",
+  "miércoles",
+  "jueves",
+  "viernes",
+  "sábado",
+] as const;
+
+const MESES_LARGO_FICHA_ES = [
+  "enero",
+  "febrero",
+  "marzo",
+  "abril",
+  "mayo",
+  "junio",
+  "julio",
+  "agosto",
+  "septiembre",
+  "octubre",
+  "noviembre",
+  "diciembre",
+] as const;
+
+function formatearFechaFichaPedidoEs(fechaYmd?: string | null, hoyYmd?: string | null): string {
+  const limpio = String(fechaYmd || "").trim().slice(0, 10);
+  const m = limpio.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return limpio || "FALTA";
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d, 12, 0, 0));
+  if (Number.isNaN(dt.getTime())) return limpio;
+  const diaSem = DIAS_SEMANA_LARGO_ES[dt.getUTCDay()] ?? "";
+  const mes = MESES_LARGO_FICHA_ES[mo - 1] ?? "";
+  const hoy = (hoyYmd || obtenerFechaYmdEcuador()).slice(0, 10);
+
+  let prefijo = "";
+  if (limpio === hoy) {
+    prefijo = "Hoy ";
+  } else {
+    const mHoy = hoy.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (mHoy) {
+      const dtHoy = new Date(Date.UTC(Number(mHoy[1]), Number(mHoy[2]) - 1, Number(mHoy[3]), 12, 0, 0));
+      const diffDias = Math.round((dt.getTime() - dtHoy.getTime()) / 86_400_000);
+      if (diffDias === 1) prefijo = "Mañana ";
+    }
+  }
+
+  if (prefijo) {
+    return `${prefijo}${diaSem} ${d} de ${mes}`;
+  }
+  const diaCap = diaSem ? `${diaSem.charAt(0).toUpperCase()}${diaSem.slice(1)}` : "";
+  return `${diaCap} ${d} de ${mes}`;
+}
+
+function formatearHoraFichaPedidoEs(
+  franjaHoraria?: string | null,
+  horaEspecifica?: string | null
+): string {
+  const hEsp = String(horaEspecifica || "").trim();
+  if (hEsp) {
+    if (hEsp.toLowerCase().includes("antes posible")) return "Lo antes posible";
+    return hEsp;
+  }
+  const f = String(franjaHoraria || "").trim();
+  if (!f) return "FALTA";
+  const norm = normalizarFranjaHorariaTienda(f);
+  if (norm === "A) 09:00 - 13:00") return "De 9am a 1pm";
+  if (norm === "B) 13:00 - 17:00") return "De 1 a 5pm";
+  if (norm === "C) 17:00 - 20:00") return "De 5 a 8pm";
+  return f;
+}
+
+function resolverBaseUrlPanelFicha(negocio?: string | null, urlBasePanel?: string | null): string {
+  const custom = String(urlBasePanel || "").trim().replace(/\/+$/, "");
+  if (custom) return custom;
+  const n = String(negocio || "tinkay").trim().toLowerCase();
+  if (n === "margaritas") return "https://margaritas-web.vercel.app";
+  if (n === "fastfix") return "https://fastfix-web.vercel.app";
+  if (n === "tranqi") return "https://tranqi-web.vercel.app";
+  return "https://www.tinkay.net";
+}
+
+/**
+ * Construye el texto formateado estilo WhatsApp/taller para compartir o copiar un pedido
+ * desde Chats de Ventas o desde el Detalle de Pedidos.
+ */
+export function construirFichaTextoPedidoWhatsApp(datos: DatosFichaTextoPedidoWhatsApp): string {
+  const codigo = String(datos.codigoPedido || "").trim();
+  const cabeceraCodigo = codigo ? `Pedido #${codigo}` : "Pedido";
+  const fechaTxt = formatearFechaFichaPedidoEs(datos.fechaEntrega, datos.hoyYmd);
+  const horaTxt = formatearHoraFichaPedidoEs(datos.franjaHoraria, datos.horaEspecifica);
+  const arregloTxt = String(datos.producto || "").trim() || "FALTA";
+  const colorTxt = String(datos.colores || "").trim() || "FALTA";
+  const extrasTxt = String(datos.extras || "").trim();
+
+  const mensajeTxt = String(datos.dedicatoria || "").trim() || "FALTA";
+  const firmaTxt = String(datos.firma || "").trim() || "S/F";
+
+  const esRetiro = Boolean(datos.retiroEnLocal);
+  const sectorReparto = String(datos.sectorReparto || "").trim();
+  const sectorGeo = String(datos.sector || "").trim();
+  const sectorTxt = esRetiro
+    ? "Retiro en local"
+    : sectorReparto && sectorGeo && sectorReparto.toLowerCase() !== sectorGeo.toLowerCase()
+      ? `${sectorReparto} (${sectorGeo})`
+      : sectorReparto || sectorGeo || "FALTA";
+
+  const mapaUrl = String(datos.enlaceMapa || "").trim();
+  const dirTxt = String(datos.direccion || "").trim();
+  let direccionFinal = "FALTA";
+  if (esRetiro) {
+    direccionFinal = "Retiro en floristería";
+  } else if (mapaUrl && dirTxt && !dirTxt.includes(mapaUrl)) {
+    direccionFinal = `${mapaUrl}\nReferencia: ${dirTxt}`;
+  } else if (mapaUrl) {
+    direccionFinal = mapaUrl;
+  } else if (dirTxt) {
+    direccionFinal = dirTxt;
+  }
+
+  const recibeNom = String(datos.quienRecibe || "").trim();
+  const recibeTel = String(datos.telefonoRecibe || "").trim();
+  const recibeTelDig = recibeTel.replace(/\D/g, "");
+  const recibeNomTieneTel =
+    recibeTelDig.length >= 7 && recibeNom.replace(/\D/g, "").includes(recibeTelDig.slice(-8));
+  const recibeTxt =
+    recibeNom && recibeTel && !recibeNomTieneTel
+      ? `${recibeNom} ${recibeTel}`
+      : recibeNom || recibeTel || "FALTA";
+
+  const compNom = String(datos.compradorNombre || "").trim();
+  const compTel = String(datos.compradorTelefono || "").trim();
+  const enviaTxt = [compNom, compTel].filter(Boolean).join(" ") || "FALTA";
+
+  const salaTxt = String(datos.salaServicio || "").trim();
+  const convId = String(datos.conversacionId || "").trim();
+  const basePanel = resolverBaseUrlPanelFicha(datos.negocio, datos.urlBasePanel);
+
+  const lineas: string[] = [
+    `${cabeceraCodigo} 💸NUEVA VENTA💸`,
+    "",
+    "🛒PEDIDO",
+    `Fecha: ${fechaTxt}`,
+    `Hora: ${horaTxt}`,
+    `Arreglo: ${arregloTxt}`,
+    `Color: ${colorTxt}`,
+  ];
+  if (extrasTxt) {
+    lineas.push(`Extras: ${extrasTxt}`);
+  }
+
+  lineas.push(
+    "",
+    "✍🏻TARJETA",
+    `Mensaje: ${mensajeTxt}`,
+    `Firma: ${firmaTxt}`,
+    "",
+    "🚚DATOS ENTREGA",
+    `Sector: ${sectorTxt}`,
+    `Dirección: ${direccionFinal}`
+  );
+  if (salaTxt) {
+    lineas.push(`Sala: ${salaTxt}`);
+  }
+  lineas.push(
+    `Recibe: ${recibeTxt}`,
+    `Envía: ${enviaTxt}`,
+    "",
+    `Arreglo: ${arregloTxt}`,
+    `Mensaje: ${mensajeTxt}`,
+    "",
+    "👤CLIENTE"
+  );
+  if (convId) {
+    lineas.push(`Chat Tinkay: ${basePanel}/panel/conversaciones?chat=${encodeURIComponent(convId)}`);
+  }
+  lineas.push(
+    `Nombre: ${compNom || "FALTA"}`,
+    `Celular: ${compTel || "FALTA"}`
+  );
+
+  return lineas.join("\n");
+}

@@ -44,6 +44,7 @@ import {
   CLASIFICACIONES_OPERATIVAS_PEDIDO,
   OPCIONES_SALA_EXEQUIALES,
   RANGOS_HORARIO_ENTREGA_TIENDA,
+  construirFichaTextoPedidoWhatsApp,
   construirValoresHorarioGuardar,
   esNombreFallecidoPendiente,
   formatearFechaHoraCabeceraPedido,
@@ -264,6 +265,7 @@ export function ModalDetallePedidoCompleto({
     Boolean(pedido.mostrarValorEnTaller)
   );
   const [guardandoVisibilidadValor, setGuardandoVisibilidadValor] = useState<boolean>(false);
+  const [fichaCopiada, setFichaCopiada] = useState<boolean>(false);
 
   const [notaCambio, setNotaCambio] = useState<string>("");
   const [historialCambios, setHistorialCambios] = useState<HistorialCambioPedido[]>(
@@ -537,6 +539,51 @@ export function ModalDetallePedidoCompleto({
     }
   };
 
+  const handleCopiarFichaPedido = async () => {
+    const horarioAct = construirValoresHorarioGuardar(modoHorario, horaExacta);
+    const textoFicha = construirFichaTextoPedidoWhatsApp({
+      codigoPedido: pedido.codigoOrden,
+      fechaEntrega,
+      franjaHoraria: horarioAct.franjaHoraria,
+      horaEspecifica: horarioAct.horaEspecifica,
+      producto: productoResumen,
+      colores,
+      extras,
+      dedicatoria,
+      firma: pedido.tarjeta?.de || compradorNombre || null,
+      sectorReparto: sectorEfectivo?.nombre || sectorReparto || null,
+      sector: pedido.logistica.zonaDetectada || null,
+      direccion: direccionEntrega,
+      enlaceMapa,
+      retiroEnLocal,
+      quienRecibe: destinatarioNombre,
+      telefonoRecibe: destinatarioTelefono,
+      salaServicio: esExeq ? salaServicio : pedido.salaServicio || null,
+      compradorNombre,
+      compradorTelefono,
+      conversacionId: conversacionId || null,
+      negocio,
+    });
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(textoFicha);
+      } else if (typeof document !== "undefined") {
+        const ta = document.createElement("textarea");
+        ta.value = textoFicha;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      setFichaCopiada(true);
+      setTimeout(() => setFichaCopiada(false), 2200);
+    } catch {
+      setErrorMsg("No se pudo copiar la ficha al portapapeles.");
+    }
+  };
+
   const histTarjetaLegacy = Array.isArray(pedido.tarjeta?.metadata?.historial_cambios)
     ? pedido.tarjeta!.metadata!.historial_cambios!
     : [];
@@ -621,6 +668,28 @@ export function ModalDetallePedidoCompleto({
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: "7px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={() => void handleCopiarFichaPedido()}
+              title="Copiar ficha completa del pedido para WhatsApp o Taller"
+              aria-label="Copiar ficha del pedido"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "5px",
+                padding: "7px 11px",
+                borderRadius: "8px",
+                border: `1px solid ${fichaCopiada ? "#86EFAC" : "var(--cb-d8d3c9, #D8D3C9)"}`,
+                background: fichaCopiada ? "#DCFCE7" : "var(--cf-ffffff, #FFFFFF)",
+                color: fichaCopiada ? "#166534" : "var(--ct-1f1c19, #1F1C19)",
+                fontSize: "0.78rem",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              {fichaCopiada ? <Check size={14} /> : <Copy size={14} />}
+              <span>{fichaCopiada ? "Copiada" : "Ficha"}</span>
+            </button>
             {conversacionId && (
               <a
                 href={`/panel/conversaciones?chat=${encodeURIComponent(conversacionId)}`}

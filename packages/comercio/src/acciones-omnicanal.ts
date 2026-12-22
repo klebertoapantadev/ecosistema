@@ -2943,68 +2943,395 @@ export async function guardarDatosVentaOmnicanalAction(entrada: {
       });
       if (!error && data?.ok) {
         const datosGuardados = (data.datosVenta as DatosVentaConversacion) || entrada.datosVenta;
-        // Sincronizar fotoReferenciaUrl hacia com_orden_taller si ya existe un pedido vinculado a este chat
-        const fotoRefGuardada = String(datosGuardados?.fotoReferenciaUrl || "").trim();
-        const fotoRefAnterior = String(entrada.datosAnteriores?.fotoReferenciaUrl || "").trim();
-        if (fotoRefGuardada && (!entrada.datosAnteriores || fotoRefGuardada !== fotoRefAnterior)) {
-          try {
-            const { crearClienteAdmin } = await import("@eco/supabase/servidor");
-            const dbSync: any = crearClienteAdmin() ?? supabase;
-            const codigoPed = String(datosGuardados?.codigoPedido || "").trim();
-            const filtroOr = codigoPed
-              ? `ota_conversacion_id.eq.${entrada.conversacionId},ota_codigo.eq.${codigoPed}`
-              : `ota_conversacion_id.eq.${entrada.conversacionId}`;
-            const { data: ordenesVinc } = await dbSync
-              .schema("comun_comercio")
-              .from("com_orden_taller")
-              .select("ota_id, ota_producto_resumen, ota_items, ota_detalle_orden")
-              .eq("ota_negocio", neg)
-              .is("ota_eliminado_en", null)
-              .or(filtroOr)
-              .order("ota_creado_en", { ascending: false })
-              .limit(3);
-            if (Array.isArray(ordenesVinc)) {
+        // Sincronizar TODOS los campos actualizados en el chat hacia el pedido vinculado (com_orden_taller y com_proforma)
+        try {
+          const { crearClienteAdmin } = await import("@eco/supabase/servidor");
+          const dbSync: any = crearClienteAdmin() ?? supabase;
+          const codigoPed = String(datosGuardados?.codigoPedido || "").trim();
+          const filtroOr = codigoPed
+            ? `ota_conversacion_id.eq.${entrada.conversacionId},ota_codigo.eq.${codigoPed}`
+            : `ota_conversacion_id.eq.${entrada.conversacionId}`;
+          const { data: ordenesVinc } = await dbSync
+            .schema("comun_comercio")
+            .from("com_orden_taller")
+            .select("*")
+            .eq("ota_negocio", neg)
+            .is("ota_eliminado_en", null)
+            .or(filtroOr)
+            .order("ota_creado_en", { ascending: false })
+            .limit(5);
+
+          if (Array.isArray(ordenesVinc) && ordenesVinc.length > 0) {
+            // Priorizar coincidencia exacta por codigoPedido; si no hay código, sincronizar la orden activa más reciente
+            const listaOrd = ordenesVinc as any[];
+            const ordObjetivo =
+              (codigoPed ? listaOrd.find((o) => String(o.ota_codigo || "").trim() === codigoPed) : null) ??
+              listaOrd.find(
+                (o) =>
+                  o.ota_estado_taller !== "ANULADO" &&
+                  o.ota_estado_taller !== "ENTREGADO"
+              ) ??
+              (codigoPed ? listaOrd[0] : null);
+
+            if (ordObjetivo?.ota_id) {
+              const prevDatos = entrada.datosAnteriores ?? null;
+              const resolverCampoTxt = (
+                nuevoRaw: unknown,
+                anteriorRaw: unknown,
+                actualEnOrden: string | null | undefined
+              ): string => {
+                const nuevo = String(nuevoRaw ?? "").trim();
+                const anterior = String(anteriorRaw ?? "").trim();
+                if (nuevo) return nuevo;
+                if (prevDatos && anterior) return "";
+                return String(actualEnOrden ?? "").trim();
+              };
+
+              const detPrev =
+                ordObjetivo.ota_detalle_orden && typeof ordObjetivo.ota_detalle_orden === "object"
+                  ? { ...ordObjetivo.ota_detalle_orden }
+                  : {};
               const ahoraSync = new Date().toISOString();
-              for (const ord of ordenesVinc as any[]) {
-                const itemsPrev = Array.isArray(ord.ota_items) ? [...ord.ota_items] : [];
-                const itemsAct =
-                  itemsPrev.length > 0
-                    ? itemsPrev.map((it: any, idx: number) =>
-                        idx === 0
-                          ? { ...it, imagenUrl: fotoRefGuardada, fotoReferenciaUrl: fotoRefGuardada }
-                          : it
-                      )
-                    : [
-                        {
-                          descripcion: String(ord.ota_producto_resumen || "Arreglo floral"),
-                          cantidad: 1,
-                          imagenUrl: fotoRefGuardada,
-                          fotoReferenciaUrl: fotoRefGuardada,
+
+              const prodNuevo = resolverCampoTxt(
+                datosGuardados.producto,
+                prevDatos?.producto,
+                ordObjetivo.ota_producto_resumen
+              );
+              const coloresNuevo = resolverCampoTxt(
+                datosGuardados.preferenciasDetalle,
+                prevDatos?.preferenciasDetalle,
+                ordObjetivo.ota_colores
+              );
+              const extrasNuevo = resolverCampoTxt(
+                datosGuardados.extras,
+                prevDatos?.extras,
+                ordObjetivo.ota_extras
+              );
+              const fechaNueva = resolverCampoTxt(
+                datosGuardados.fechaEntrega,
+                prevDatos?.fechaEntrega,
+                String(ordObjetivo.ota_fecha_entrega || "").slice(0, 10)
+              ).slice(0, 10);
+              const franjaNueva = resolverCampoTxt(
+                datosGuardados.franjaHora,
+                prevDatos?.franjaHora,
+                ordObjetivo.ota_franja_horaria
+              );
+              const horaNueva = resolverCampoTxt(
+                datosGuardados.horaExacta,
+                prevDatos?.horaExacta,
+                ordObjetivo.ota_hora_especifica
+              );
+              const salaNueva = resolverCampoTxt(
+                datosGuardados.salaServicio,
+                prevDatos?.salaServicio,
+                ordObjetivo.ota_sala_servicio
+              );
+              const clienteNuevo = resolverCampoTxt(
+                datosGuardados.nombreCliente,
+                prevDatos?.nombreCliente,
+                ordObjetivo.ota_cliente_solicita
+              );
+              const mapaNuevo = resolverCampoTxt(
+                datosGuardados.ubicacionUrl,
+                prevDatos?.ubicacionUrl,
+                ordObjetivo.ota_enlace_mapa
+              );
+              const sectorRepartoNuevo = resolverCampoTxt(
+                datosGuardados.sectorReparto,
+                prevDatos?.sectorReparto,
+                detPrev.sector_reparto
+              );
+              const fotoRefNueva = resolverCampoTxt(
+                datosGuardados.fotoReferenciaUrl,
+                prevDatos?.fotoReferenciaUrl,
+                detPrev.foto_referencia_url
+              );
+              const dedicatoriaNueva = resolverCampoTxt(
+                datosGuardados.dedicatoriaTarjeta,
+                prevDatos?.dedicatoriaTarjeta,
+                ordObjetivo.ota_dedicatoria
+              );
+
+              // Construir ubicación combinando sector tarifario + dirección si aplica
+              const dirChat = String(datosGuardados.direccionReferencia ?? "").trim();
+              const dirPrevChat = String(prevDatos?.direccionReferencia ?? "").trim();
+              const sectorTarifaChat = String(datosGuardados.sector ?? "").trim();
+              const ubicacionCompuestaChat = dirChat
+                ? sectorTarifaChat && !dirChat.toLowerCase().includes(sectorTarifaChat.toLowerCase())
+                  ? `${sectorTarifaChat} · ${dirChat}`
+                  : dirChat
+                : "";
+              const ubicacionNueva = ubicacionCompuestaChat
+                ? ubicacionCompuestaChat
+                : prevDatos && dirPrevChat
+                  ? ""
+                  : String(ordObjetivo.ota_ubicacion_entrega ?? "").trim();
+
+              // Separar nombre y teléfono cuando quienRecibe trae ambos (ej. "Andrea Gonzalez 0998086695")
+              const recibeChatRaw = String(datosGuardados.quienRecibe ?? "").trim();
+              const recibePrevRaw = String(prevDatos?.quienRecibe ?? "").trim();
+              let destNombreNuevo = String(ordObjetivo.ota_destinatario_fallecido ?? "").trim();
+              let destTelNuevo = String(detPrev.destinatario_telefono ?? "").trim();
+              if (recibeChatRaw) {
+                const matchTel = recibeChatRaw.match(/((?:\+?593|0)[\s\-]?\d(?:[\s\-]?\d){7,9})\s*$/);
+                if (matchTel && matchTel[1]) {
+                  const telLimpio = matchTel[1].replace(/[^\d+]/g, "");
+                  const nomSinTel = recibeChatRaw
+                    .slice(0, matchTel.index ?? recibeChatRaw.length)
+                    .replace(/[\s\-–—:,/·]+$/, "")
+                    .trim();
+                  if (nomSinTel) destNombreNuevo = nomSinTel;
+                  if (telLimpio) destTelNuevo = telLimpio;
+                } else {
+                  destNombreNuevo = recibeChatRaw;
+                }
+              } else if (prevDatos && recibePrevRaw) {
+                destNombreNuevo = "";
+              }
+
+              // Precios y total (solo si cambiaron o están definidos en el chat)
+              const pProdChat =
+                typeof datosGuardados.precioProducto === "number" && Number.isFinite(datosGuardados.precioProducto)
+                  ? datosGuardados.precioProducto
+                  : null;
+              const pExtrasChat =
+                typeof datosGuardados.precioExtras === "number" && Number.isFinite(datosGuardados.precioExtras)
+                  ? datosGuardados.precioExtras
+                  : null;
+              const pEnvioChat =
+                typeof datosGuardados.costoEnvio === "number" && Number.isFinite(datosGuardados.costoEnvio)
+                  ? datosGuardados.costoEnvio
+                  : null;
+              const pManualChat =
+                typeof datosGuardados.totalManual === "number" && Number.isFinite(datosGuardados.totalManual) && datosGuardados.totalManual > 0
+                  ? datosGuardados.totalManual
+                  : null;
+              const desgPrev =
+                detPrev.desglose_valores && typeof detPrev.desglose_valores === "object"
+                  ? { ...detPrev.desglose_valores }
+                  : {};
+              const hayPrecioChat =
+                pProdChat != null || pExtrasChat != null || pEnvioChat != null || pManualChat != null;
+              const precioProdFinal = pProdChat ?? desgPrev.precioProductoUsd ?? null;
+              const precioExtrasFinal = pExtrasChat ?? desgPrev.precioExtrasUsd ?? 0;
+              const costoEnvioFinal = pEnvioChat ?? desgPrev.costoEnvioUsd ?? 0;
+              const totalCalculadoSync = hayPrecioChat
+                ? Number(
+                    (
+                      pManualChat ??
+                      (precioProdFinal ?? 0) + (precioExtrasFinal ?? 0) + (costoEnvioFinal ?? 0)
+                    ).toFixed(2)
+                  )
+                : Number(ordObjetivo.ota_total_usd ?? 0);
+
+              const itemsPrev = Array.isArray(ordObjetivo.ota_items) ? [...ordObjetivo.ota_items] : [];
+              const itemsAct =
+                itemsPrev.length > 0
+                  ? itemsPrev.map((it: any, idx: number) =>
+                      idx === 0
+                        ? {
+                            ...it,
+                            ...(prodNuevo && itemsPrev.length === 1 ? { descripcion: prodNuevo } : {}),
+                            ...(pProdChat != null && itemsPrev.length === 1 ? { precioUnitario: pProdChat } : {}),
+                            ...(fotoRefNueva
+                              ? { imagenUrl: fotoRefNueva, fotoReferenciaUrl: fotoRefNueva }
+                              : {}),
+                          }
+                        : it
+                    )
+                  : [
+                      {
+                        descripcion: prodNuevo || String(ordObjetivo.ota_producto_resumen || "Arreglo floral"),
+                        cantidad: 1,
+                        ...(pProdChat != null ? { precioUnitario: pProdChat } : {}),
+                        ...(fotoRefNueva
+                          ? { imagenUrl: fotoRefNueva, fotoReferenciaUrl: fotoRefNueva }
+                          : {}),
+                      },
+                    ];
+
+              // Registrar cambios en el historial de la orden si hubo diferencias reales
+              const cambiosSync: Array<{ campo: string; antes: string; despues: string }> = [];
+              const registrarDiffSync = (campo: string, a: unknown, b: unknown) => {
+                const sa = String(a ?? "").trim();
+                const sb = String(b ?? "").trim();
+                if (sa !== sb) cambiosSync.push({ campo, antes: sa || "(vacío)", despues: sb || "(vacío)" });
+              };
+              registrarDiffSync("Producto", ordObjetivo.ota_producto_resumen, prodNuevo);
+              registrarDiffSync("Colores", ordObjetivo.ota_colores, coloresNuevo);
+              registrarDiffSync("Extras", ordObjetivo.ota_extras, extrasNuevo);
+              registrarDiffSync("Fecha entrega", String(ordObjetivo.ota_fecha_entrega || "").slice(0, 10), fechaNueva);
+              registrarDiffSync("Rango horario", ordObjetivo.ota_franja_horaria, franjaNueva);
+              registrarDiffSync("Hora exacta", ordObjetivo.ota_hora_especifica, horaNueva);
+              registrarDiffSync("Sector reparto", detPrev.sector_reparto, sectorRepartoNuevo);
+              registrarDiffSync("Dirección", ordObjetivo.ota_ubicacion_entrega, ubicacionNueva);
+              registrarDiffSync("Link Maps", ordObjetivo.ota_enlace_mapa, mapaNuevo);
+              registrarDiffSync("Destinatario", ordObjetivo.ota_destinatario_fallecido, destNombreNuevo);
+              registrarDiffSync("Tel. destinatario", detPrev.destinatario_telefono, destTelNuevo);
+              registrarDiffSync("Comprador", ordObjetivo.ota_cliente_solicita, clienteNuevo);
+              registrarDiffSync("Tarjeta", ordObjetivo.ota_dedicatoria, dedicatoriaNueva);
+              registrarDiffSync("Foto referencia", detPrev.foto_referencia_url, fotoRefNueva);
+              if (hayPrecioChat && totalCalculadoSync > 0 && Number(ordObjetivo.ota_total_usd ?? 0) !== totalCalculadoSync) {
+                registrarDiffSync(
+                  "Total USD",
+                  `$${Number(ordObjetivo.ota_total_usd ?? 0).toFixed(2)}`,
+                  `$${totalCalculadoSync.toFixed(2)}`
+                );
+              }
+
+              if (cambiosSync.length > 0 || !ordObjetivo.ota_conversacion_id) {
+                const histPrev = Array.isArray(detPrev.historial_cambios_pedido)
+                  ? [...detPrev.historial_cambios_pedido]
+                  : [];
+                if (cambiosSync.length > 0) {
+                  histPrev.unshift({
+                    fecha: ahoraSync,
+                    autor: "Sincronizado desde Chat",
+                    rol: "CHAT_VENTAS",
+                    nota: entrada.origenCambio ? `Chat (${entrada.origenCambio})` : "Actualizado en Chat de ventas",
+                    cambios: cambiosSync,
+                  });
+                }
+
+                const detOtaActualizado: Record<string, any> = {
+                  ...detPrev,
+                  conversacion_id: entrada.conversacionId,
+                  ...(fotoRefNueva ? { foto_referencia_url: fotoRefNueva } : {}),
+                  ...(sectorRepartoNuevo ? { sector_reparto: sectorRepartoNuevo } : {}),
+                  ...(destTelNuevo ? { destinatario_telefono: destTelNuevo } : {}),
+                  ...(hayPrecioChat
+                    ? {
+                        desglose_valores: {
+                          ...desgPrev,
+                          ...(precioProdFinal != null ? { precioProductoUsd: precioProdFinal } : {}),
+                          precioExtrasUsd: precioExtrasFinal ?? 0,
+                          costoEnvioUsd: costoEnvioFinal ?? 0,
+                          totalUsd: totalCalculadoSync > 0 ? totalCalculadoSync : desgPrev.totalUsd,
                         },
-                      ];
-                const detPrev =
-                  ord.ota_detalle_orden && typeof ord.ota_detalle_orden === "object"
-                    ? ord.ota_detalle_orden
-                    : {};
+                      }
+                    : {}),
+                  historial_cambios_pedido: histPrev.slice(0, 60),
+                  ultima_edicion_en: ahoraSync,
+                };
+
                 await dbSync
                   .schema("comun_comercio")
                   .from("com_orden_taller")
                   .update({
+                    ...(datosGuardados.clasificacionPedido
+                      ? { ota_clasificacion_pedido: datosGuardados.clasificacionPedido }
+                      : {}),
+                    ota_producto_resumen: prodNuevo || ordObjetivo.ota_producto_resumen,
+                    ota_colores: coloresNuevo || null,
+                    ota_extras: extrasNuevo || null,
+                    ...(fechaNueva && /^\d{4}-\d{2}-\d{2}$/.test(fechaNueva)
+                      ? { ota_fecha_entrega: fechaNueva }
+                      : {}),
+                    ota_franja_horaria: franjaNueva || null,
+                    ota_hora_especifica: horaNueva || null,
+                    ota_sala_servicio: salaNueva || null,
+                    ota_cliente_solicita: clienteNuevo || ordObjetivo.ota_cliente_solicita,
+                    ota_destinatario_fallecido: destNombreNuevo || ordObjetivo.ota_destinatario_fallecido,
+                    ota_ubicacion_entrega: ubicacionNueva || null,
+                    ota_enlace_mapa: mapaNuevo || null,
+                    ...(dedicatoriaNueva ? { ota_dedicatoria: dedicatoriaNueva } : {}),
+                    ...(hayPrecioChat && totalCalculadoSync > 0 ? { ota_total_usd: totalCalculadoSync } : {}),
                     ota_items: itemsAct,
                     ota_conversacion_id: entrada.conversacionId,
-                    ota_detalle_orden: {
-                      ...detPrev,
-                      conversacion_id: entrada.conversacionId,
-                      foto_referencia_url: fotoRefGuardada,
-                    },
+                    ota_detalle_orden: detOtaActualizado,
                     ota_actualizado_en: ahoraSync,
                   })
-                  .eq("ota_id", ord.ota_id);
+                  .eq("ota_id", ordObjetivo.ota_id);
+
+                // Si la orden está vinculada a com_proforma, espejar también ahí para que Pedidos tienda muestre el mismo dato
+                if (ordObjetivo.ota_proforma_id && /^[0-9a-f-]{36}$/i.test(String(ordObjetivo.ota_proforma_id))) {
+                  const { data: prfVinc } = await dbSync
+                    .schema("comun_comercio")
+                    .from("com_proforma")
+                    .select("prf_id, prf_detalle_proforma, prf_cliente_nombre, prf_total")
+                    .eq("prf_id", ordObjetivo.ota_proforma_id)
+                    .maybeSingle();
+
+                  if (prfVinc?.prf_id) {
+                    const detPrfPrev =
+                      prfVinc.prf_detalle_proforma && typeof prfVinc.prf_detalle_proforma === "object"
+                        ? { ...prfVinc.prf_detalle_proforma }
+                        : {};
+                    const logPrfPrev =
+                      detPrfPrev.logistica_entrega && typeof detPrfPrev.logistica_entrega === "object"
+                        ? { ...detPrfPrev.logistica_entrega }
+                        : {};
+                    const tarPrfPrev =
+                      detPrfPrev.tarjeta && typeof detPrfPrev.tarjeta === "object"
+                        ? { ...detPrfPrev.tarjeta }
+                        : {};
+                    const itemsPrfPrev = Array.isArray(detPrfPrev.items) ? [...detPrfPrev.items] : [];
+                    const itemsPrfAct =
+                      itemsPrfPrev.length > 0
+                        ? itemsPrfPrev.map((it: any, idx: number) =>
+                            idx === 0
+                              ? {
+                                  ...it,
+                                  ...(prodNuevo && itemsPrfPrev.length === 1 ? { descripcion: prodNuevo } : {}),
+                                  ...(fotoRefNueva ? { imagen: fotoRefNueva, imagenUrl: fotoRefNueva } : {}),
+                                }
+                              : it
+                          )
+                        : itemsPrfPrev;
+
+                    await dbSync
+                      .schema("comun_comercio")
+                      .from("com_proforma")
+                      .update({
+                        ...(clienteNuevo ? { prf_cliente_nombre: clienteNuevo } : {}),
+                        ...(hayPrecioChat && totalCalculadoSync > 0 ? { prf_total: totalCalculadoSync } : {}),
+                        prf_detalle_proforma: {
+                          ...detPrfPrev,
+                          conversacion_id: entrada.conversacionId,
+                          colores: coloresNuevo || null,
+                          extras: extrasNuevo || null,
+                          ...(fotoRefNueva ? { foto_referencia_url: fotoRefNueva } : {}),
+                          ...(detOtaActualizado.desglose_valores
+                            ? { desglose_valores: detOtaActualizado.desglose_valores }
+                            : {}),
+                          historial_cambios_pedido: histPrev.slice(0, 60),
+                          logistica_entrega: {
+                            ...logPrfPrev,
+                            ...(destNombreNuevo ? { destinatario_nombre: destNombreNuevo } : {}),
+                            ...(destTelNuevo ? { destinatario_telefono: destTelNuevo } : {}),
+                            ...(sectorRepartoNuevo ? { sector_reparto: sectorRepartoNuevo } : {}),
+                            ...(ubicacionNueva ? { direccion: ubicacionNueva } : {}),
+                            ...(mapaNuevo ? { enlace_mapa: mapaNuevo } : {}),
+                            ...(fechaNueva ? { fecha_entrega: fechaNueva } : {}),
+                            ...(franjaNueva ? { franja_horaria: franjaNueva } : {}),
+                            ...(horaNueva ? { hora_exacta: horaNueva } : {}),
+                            ...(salaNueva ? { sala_servicio: salaNueva } : {}),
+                            ...(pEnvioChat != null ? { costo_envio_usd: pEnvioChat } : {}),
+                          },
+                          ...(itemsPrfAct.length > 0 ? { items: itemsPrfAct } : {}),
+                          ...(dedicatoriaNueva
+                            ? { tarjeta: { ...tarPrfPrev, mensaje: dedicatoriaNueva } }
+                            : {}),
+                        },
+                        prf_actualizado_en: ahoraSync,
+                      })
+                      .eq("prf_id", prfVinc.prf_id);
+                  }
+                }
+
+                try {
+                  const { revalidatePath } = await import("next/cache");
+                  revalidatePath("/panel/pedidos");
+                  revalidatePath("/panel/taller");
+                  revalidatePath("/panel/enviar-taller");
+                } catch {}
               }
             }
-          } catch {
-            // No bloquear el guardado de datosVenta si falla la sincronización opcional hacia Taller
           }
+        } catch {
+          // No bloquear el guardado de datosVenta si falla la sincronización opcional hacia Pedidos/Taller
         }
         // Log en el chat interno: qué cambió y quién lo cambió (la nota no pausa la IA).
         if (entrada.datosAnteriores) {

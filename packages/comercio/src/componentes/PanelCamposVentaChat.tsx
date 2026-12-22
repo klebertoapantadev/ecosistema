@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   Check,
+  Copy,
   ExternalLink,
   Hammer,
   Link2,
@@ -40,6 +41,7 @@ import {
   CLASIFICACIONES_OPERATIVAS_PEDIDO,
   OPCIONES_SALA_EXEQUIALES,
   RANGOS_HORARIO_ENTREGA_TIENDA,
+  construirFichaTextoPedidoWhatsApp,
   construirValoresHorarioGuardar,
   esNombreFallecidoPendiente,
   inferirClasificacionPedido,
@@ -168,6 +170,7 @@ export function PanelCamposVentaChat({
   const [cotizandoGps, setCotizandoGps] = useState<boolean>(false);
   const [enviandoTaller, setEnviandoTaller] = useState<boolean>(false);
   const [guardadoReciente, setGuardadoReciente] = useState<boolean>(false);
+  const [fichaCopiada, setFichaCopiada] = useState<boolean>(false);
   const [errorLocal, setErrorLocal] = useState<string | null>(null);
   // Aviso sugerido al cliente cuando una persona cambia precio, envío, extras, fecha u horario.
   const [avisoCliente, setAvisoCliente] = useState<{
@@ -184,6 +187,66 @@ export function PanelCamposVentaChat({
     );
     if (!pregunta) return;
     setAvisoCliente({ texto: pregunta.mensaje, enviando: false, tipo: "PREGUNTA" });
+  };
+
+  const handleCopiarFichaPedido = async () => {
+    const pedidoVinc =
+      (form.codigoPedido
+        ? conversacion.comprasVinculadas?.find(
+            (p) => String(p.codigoOrden || "").trim() === String(form.codigoPedido || "").trim()
+          )
+        : null) ?? conversacion.comprasVinculadas?.[0];
+    const dedicatoriaEfectiva =
+      String(form.dedicatoriaTarjeta || "").trim() ||
+      String(pedidoVinc?.tarjeta?.mensaje || "").trim();
+    const firmaEfectiva =
+      String(form.firmaTarjeta || "").trim() ||
+      String(pedidoVinc?.tarjeta?.de || "").trim();
+
+    const textoFicha = construirFichaTextoPedidoWhatsApp({
+      codigoPedido: form.codigoPedido || pedidoVinc?.codigoOrden || null,
+      fechaEntrega: form.fechaEntrega || pedidoVinc?.logistica?.fechaEntrega || null,
+      franjaHoraria: form.franjaHora || pedidoVinc?.logistica?.franjaHoraria || null,
+      horaEspecifica: form.horaExacta || pedidoVinc?.logistica?.horaExacta || null,
+      producto: form.producto || pedidoVinc?.items?.map((i) => i.descripcion).join(" + ") || null,
+      colores: form.preferenciasDetalle || pedidoVinc?.colores || null,
+      extras: form.extras || pedidoVinc?.extras || null,
+      dedicatoria: dedicatoriaEfectiva || null,
+      firma: firmaEfectiva || null,
+      sectorReparto: form.sectorReparto || pedidoVinc?.logistica?.sectorReparto || null,
+      sector: form.sector || pedidoVinc?.logistica?.zonaDetectada || null,
+      direccion: form.direccionReferencia || pedidoVinc?.logistica?.direccion || null,
+      enlaceMapa: form.ubicacionUrl || pedidoVinc?.logistica?.enlaceMapa || null,
+      retiroEnLocal: Boolean(pedidoVinc?.logistica?.retiroEnLocal),
+      quienRecibe: form.quienRecibe || pedidoVinc?.logistica?.destinatarioNombre || null,
+      telefonoRecibe: pedidoVinc?.logistica?.destinatarioTelefono || null,
+      salaServicio: form.salaServicio || pedidoVinc?.salaServicio || null,
+      compradorNombre:
+        form.nombreCliente || conversacion.remitenteNombre || pedidoVinc?.compradorNombre || null,
+      compradorTelefono: conversacion.remitenteTelefono || pedidoVinc?.compradorTelefono || null,
+      conversacionId: conversacion.id,
+      negocio,
+    });
+
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(textoFicha);
+      } else if (typeof document !== "undefined") {
+        const ta = document.createElement("textarea");
+        ta.value = textoFicha;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      setFichaCopiada(true);
+      onNotificar?.("Ficha del pedido copiada al portapapeles.");
+      setTimeout(() => setFichaCopiada(false), 2200);
+    } catch {
+      onNotificar?.("No se pudo copiar la ficha automáticamente.");
+    }
   };
   const [catalogoUbicaciones, setCatalogoUbicaciones] = useState<UbicacionFrecuenteLogistica[]>(
     () =>
@@ -920,12 +983,13 @@ export function PanelCamposVentaChat({
           justifyContent: "space-between",
           alignItems: "center",
           gap: "6px",
+          flexWrap: "wrap",
         }}
       >
         <strong style={{ fontSize: "0.79rem", color: "var(--ct-221e1b, #221E1B)" }}>
           Campos de Venta
         </strong>
-        <div style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: "5px", flexWrap: "wrap" }}>
           <span
             style={{
               padding: "2px 8px",
@@ -939,6 +1003,28 @@ export function PanelCamposVentaChat({
           >
             Total: ${totalCalculado.toFixed(2)}
           </span>
+          <button
+            type="button"
+            onClick={() => void handleCopiarFichaPedido()}
+            title="Copiar ficha completa del pedido para WhatsApp o Taller"
+            aria-label="Copiar ficha del pedido"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+              padding: "3px 8px",
+              borderRadius: "999px",
+              border: `1px solid ${fichaCopiada ? "#86EFAC" : "var(--cb-d5cfc4, #D5CFC4)"}`,
+              background: fichaCopiada ? "#DCFCE7" : "var(--cf-ffffff, #FFFFFF)",
+              color: fichaCopiada ? "#166534" : "var(--ct-221e1b, #221E1B)",
+              fontSize: "0.71rem",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            {fichaCopiada ? <Check size={12} /> : <Copy size={12} />}
+            <span>{fichaCopiada ? "Copiada" : "Ficha"}</span>
+          </button>
           {onAbrirLinkPago && (
             <button
               type="button"
