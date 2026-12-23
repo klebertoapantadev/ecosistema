@@ -481,22 +481,44 @@ export function KanbanTallerFloral({
         </span>
       </div>
 
-      {/* Tablero Kanban horizontal de 6 columnas cronológicas */}
-      <div
-        style={{
-          display: "grid",
-          gridAutoFlow: "column",
-          gridAutoColumns: "minmax(258px, 1fr)",
-          gap: "10px",
-          overflowX: "auto",
-          paddingBottom: "8px",
-          alignItems: "start",
-        }}
-      >
-        {ETAPAS_KANBAN_TALLER.map((etapa) => {
-          const tarjetas = columnasPorEtapa.get(etapa.estadoTaller) ?? [];
+      {/* Tablero Kanban horizontal — solo muestra estados con pedidos */}
+      {(() => {
+        const etapasVisibles = ETAPAS_KANBAN_TALLER.filter(
+          (etapa) => (columnasPorEtapa.get(etapa.estadoTaller) ?? []).length > 0
+        );
+        if (etapasVisibles.length === 0) {
           return (
-            <section
+            <div
+              style={{
+                padding: "28px 16px",
+                borderRadius: "12px",
+                border: "1px dashed var(--cb-dcd7ce, #DCD7CE)",
+                background: "var(--cf-f8f7f4, #F8F7F4)",
+                textAlign: "center",
+                fontSize: "0.82rem",
+                color: "var(--ct-9c948a, #9C948A)",
+              }}
+            >
+              Sin pedidos en la ventana activa.
+            </div>
+          );
+        }
+        return (
+          <div
+            style={{
+              display: "grid",
+              gridAutoFlow: "column",
+              gridAutoColumns: "minmax(258px, 1fr)",
+              gap: "10px",
+              overflowX: "auto",
+              paddingBottom: "8px",
+              alignItems: "start",
+            }}
+          >
+            {etapasVisibles.map((etapa) => {
+              const tarjetas = columnasPorEtapa.get(etapa.estadoTaller) ?? [];
+              return (
+                <section
               key={etapa.estadoTaller}
               aria-label={`Columna ${etapa.etiqueta}`}
               style={{
@@ -856,7 +878,9 @@ export function KanbanTallerFloral({
             </section>
           );
         })}
-      </div>
+          </div>
+        );
+      })()}
 
       {imagenZoom && (
         <ModalZoomImagen

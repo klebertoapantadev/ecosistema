@@ -137,7 +137,7 @@ export function ConsolaTallerFloral({
   const hoyYmd = useMemo(() => obtenerFechaHoyEcuadorYmd(), []);
   const [vistaActiva, setVistaActiva] = useVistaPanelQuery<VistaTallerFloral>(
     VISTAS_TALLER_FLORAL,
-    "produccion",
+    "kanban",
     vistaInicial
   );
 
