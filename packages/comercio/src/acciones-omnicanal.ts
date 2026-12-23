@@ -115,6 +115,7 @@ import {
   formatearTelefonoEstandarOmnicanal,
   emparejarComprasConConversacion,
   esMensajeSoloCortesia,
+  componerObservacionesTallerDatosVenta,
   generarCodigoRefVisitanteWeb,
   generarCodigoRefWhatsapp,
   nombreCanalRealtimeChatEquipo,
@@ -3085,6 +3086,19 @@ export async function guardarDatosVentaOmnicanalAction(entrada: {
                 prevDatos?.fotoReferenciaUrl,
                 detPrev.foto_referencia_url
               );
+              const notasEntregaNueva = resolverCampoTxt(
+                datosGuardados.notasEntrega,
+                prevDatos?.notasEntrega,
+                detPrev.instrucciones_entrega
+              );
+              // Notas del pedido: solo se reescriben las observaciones del taller si cambiaron en el chat
+              const cambioNotasPedido =
+                String(datosGuardados.notasPedido ?? "").trim() !== String(prevDatos?.notasPedido ?? "").trim() ||
+                String(datosGuardados.preferenciasDetalle ?? "").trim() !==
+                  String(prevDatos?.preferenciasDetalle ?? "").trim();
+              const observacionesNuevas = cambioNotasPedido
+                ? componerObservacionesTallerDatosVenta(datosGuardados)
+                : String(ordObjetivo.ota_observaciones ?? "").trim();
               // Tarjeta escrita o editada por el cliente en su enlace: el chat no la cambia ni la
               // borra (los campos del chat pueden estar desactualizados). Si la diseñó el equipo,
               // el chat puede cambiar el texto pero no dejarla vacía.
@@ -3235,6 +3249,10 @@ export async function guardarDatosVentaOmnicanalAction(entrada: {
               registrarDiffSync("Comprador", ordObjetivo.ota_cliente_solicita, clienteNuevo);
               registrarDiffSync("Tarjeta", ordObjetivo.ota_dedicatoria, dedicatoriaNueva);
               registrarDiffSync("Foto referencia", detPrev.foto_referencia_url, fotoRefNueva);
+              registrarDiffSync("Notas de la entrega", detPrev.instrucciones_entrega, notasEntregaNueva);
+              if (cambioNotasPedido) {
+                registrarDiffSync("Notas del pedido", ordObjetivo.ota_observaciones, observacionesNuevas);
+              }
               if (hayPrecioChat && totalCalculadoSync > 0 && Number(ordObjetivo.ota_total_usd ?? 0) !== totalCalculadoSync) {
                 registrarDiffSync(
                   "Total USD",
@@ -3261,6 +3279,7 @@ export async function guardarDatosVentaOmnicanalAction(entrada: {
                   ...detPrev,
                   conversacion_id: entrada.conversacionId,
                   foto_referencia_url: fotoRefNueva || null,
+                  instrucciones_entrega: notasEntregaNueva || null,
                   ...(sectorRepartoNuevo ? { sector_reparto: sectorRepartoNuevo } : {}),
                   ...(destTelNuevo ? { destinatario_telefono: destTelNuevo } : {}),
                   ...(hayPrecioChat
@@ -3287,6 +3306,7 @@ export async function guardarDatosVentaOmnicanalAction(entrada: {
                       : {}),
                     ota_producto_resumen: prodNuevo || ordObjetivo.ota_producto_resumen,
                     ota_colores: coloresNuevo || null,
+                    ...(cambioNotasPedido ? { ota_observaciones: observacionesNuevas || null } : {}),
                     ota_extras: extrasNuevo || null,
                     ...(fechaNueva && /^\d{4}-\d{2}-\d{2}$/.test(fechaNueva)
                       ? { ota_fecha_entrega: fechaNueva }
@@ -13701,7 +13721,8 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
               enlaceMapa: dvPrev.ubicacionUrl?.trim() || undefined,
               dedicatoria: dedicatoriaComp || undefined,
               tarjetaTipo: tipoVentaPrev === "CONDOLENCIAS" ? "CONDOLENCIAS_PLANA" : "DIPTICO",
-              observaciones: dvPrev.preferenciasDetalle?.trim() || undefined,
+              observaciones: componerObservacionesTallerDatosVenta(dvPrev) || undefined,
+              instruccionesEntrega: dvPrev.notasEntrega?.trim() || undefined,
               precioProductoUsd:
                 dvPrev.precioProducto != null && Number.isFinite(Number(dvPrev.precioProducto))
                   ? Number(dvPrev.precioProducto)
@@ -14753,6 +14774,412 @@ export async function generarYObtenerLinkTarjetaChatAction(entrada: {
     return {
       ok: false,
       error: err instanceof Error ? err.message : "No se pudo generar el enlace de tarjeta.",
+    };
+  }
+}
+
+export interface ResultadoResumenFinalChatIa {
+  resumenEjecutivo: string;
+  cambiosOContradicciones: string[];
+  pendientesConfirmar: string[];
+  totalMensajesLeidos: number;
+  origenAnalisis: "gemini" | "openai" | "local";
+  ultimoMensajeCliente: string | null;
+  valoresFinales: Partial<DatosVentaConversacion> & {
+    totalFinalUsd?: number | null;
+  };
+}
+
+/**
+ * Lee toda la conversación del chat y extrae con IA (Gemini / OpenAI, con respaldo local)
+ * un resumen ejecutivo claro y los VALORES FINALES confirmados del pedido, resolviendo
+ * contradicciones cuando el cliente envía varios mensajes o cambia de opinión.
+ */
+export async function analizarResumenFinalChatIaAction(entrada: {
+  negocio: string;
+  conversacionId: string;
+  remitenteNombre?: string | null;
+  datosVentaActuales?: DatosVentaConversacion | null;
+  mensajesLocales?: Array<{
+    origen: string;
+    autorNombre?: string | null;
+    contenido: string;
+    creadoEn: string;
+  }>;
+}): Promise<
+  | { ok: true; analisis: ResultadoResumenFinalChatIa }
+  | { ok: false; error: string }
+> {
+  try {
+    const neg = normalizarNegocioComercio(entrada.negocio);
+    const convId = String(entrada.conversacionId || "").trim();
+    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user?.id) {
+      return { ok: false, error: "Sesión expirada. Vuelve a iniciar sesión." };
+    }
+
+    let mensajes: Array<{
+      origen: string;
+      autorNombre?: string | null;
+      contenido: string;
+      creadoEn: string;
+    }> = Array.isArray(entrada.mensajesLocales) ? entrada.mensajesLocales : [];
+
+    if (/^[0-9a-f-]{36}$/i.test(convId)) {
+      const db: any = crearClienteAdmin() ?? supabase;
+      const { data: filasMsg } = await db
+        .schema("comun_agentes")
+        .from("agc_mensaje")
+        .select("msg_origen, msg_autor_nombre, msg_contenido, msg_creado_en")
+        .eq("msg_conversacion_id", convId)
+        .eq("msg_negocio", neg)
+        .is("msg_eliminado_en", null)
+        .order("msg_creado_en", { ascending: false })
+        .limit(120);
+
+      if (Array.isArray(filasMsg) && filasMsg.length > 0) {
+        mensajes = [...filasMsg]
+          .reverse()
+          .map((m: any) => ({
+            origen: String(m.msg_origen || "CLIENTE"),
+            autorNombre: m.msg_autor_nombre ? String(m.msg_autor_nombre) : null,
+            contenido: String(m.msg_contenido || ""),
+            creadoEn: String(m.msg_creado_en || ""),
+          }));
+      }
+    }
+
+    const mensajesRelevantes = mensajes.filter((m) => {
+      if (m.origen === "NOTA_INTERNA") {
+        // Omitir notas automáticas de autoguardado que no aportan diálogo real del cliente
+        if (/Datos del pedido actualizados|Alerta Multi-WhatsApp|IA reanudada/i.test(m.contenido)) {
+          return false;
+        }
+      }
+      return Boolean(m.contenido.trim());
+    });
+
+    const ultimoCliente =
+      [...mensajesRelevantes].reverse().find((m) => m.origen === "CLIENTE")?.contenido?.trim() ||
+      null;
+
+    const ahoraEcuador = new Date(Date.now() - 5 * 60 * 60 * 1000);
+    const hoyEcuadorYmd = ahoraEcuador.toISOString().slice(0, 10);
+    const formatearHoraEc = (iso: string) => {
+      const dt = new Date(iso);
+      if (Number.isNaN(dt.getTime())) return "";
+      const ec = new Date(dt.getTime() - 5 * 60 * 60 * 1000);
+      return `${ec.toISOString().slice(0, 10)} ${ec.toISOString().slice(11, 16)}`;
+    };
+
+    const transcripcion = mensajesRelevantes
+      .slice(-90)
+      .map((m) => {
+        const rol =
+          m.origen === "CLIENTE"
+            ? `CLIENTE (${m.autorNombre || entrada.remitenteNombre || "Cliente"})`
+            : m.origen === "BOT_ARIA"
+              ? "IA (Carolina)"
+              : m.origen === "NOTA_INTERNA"
+                ? "NOTA_INTERNA"
+                : `ASESOR (${m.autorNombre || "Equipo"})`;
+        const textoLimpio = m.contenido
+          .replace(/!\s*\[([^\]]*)\]\s*\((https?:\/\/[^)]+)\)/g, "[Imagen: $1]")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 500);
+        return `[${formatearHoraEc(m.creadoEn)}] ${rol}: ${textoLimpio}`;
+      })
+      .join("\n");
+
+    const prompt = `Eres un analista de operaciones de una floristería en Quito, Ecuador (${neg.toUpperCase()}).
+Hoy en Ecuador es ${hoyEcuadorYmd}.
+Tu objetivo es leer TODA la conversación en orden cronológico y extraer los **VALORES FINALES** acordados del pedido actual, resolviendo cualquier confusión o cambio de opinión del cliente.
+
+REGLAS CRÍTICAS:
+1. Si el cliente envió varios mensajes corrigiendo algo (producto, colores, extras, precio, fecha, horario, dirección, dedicatoria, firma o destinatario), conserva SIEMPRE la **ÚLTIMA decisión final confirmada** y anota el cambio en "cambiosOContradicciones".
+2. Si hubo un pedido anterior cerrado/entregado y luego el chat inició un pedido nuevo, enfócate SOLO en el pedido más reciente en curso.
+3. NO inventes datos. Si un campo no aparece claramente en el chat, devuélvelo en null.
+4. Fechas: resuelve "hoy", "mañana", "el viernes", etc. a formato YYYY-MM-DD usando las fechas de los mensajes (hoy es ${hoyEcuadorYmd}).
+5. Horarios: usa exactamente una de estas etiquetas si corresponde: "A) 09:00 - 13:00", "B) 13:00 - 17:00", "C) 17:00 - 20:00", "A) 07:00 - 14:00", "B) 14:00 - 21:00", o "HORA_EXACTA" si pidió una ventana distinta (en ese caso pon en "horaExacta" un rango "HH:MM - HH:MM" de mínimo 30 min, ej. "10:30 - 11:30").
+6. Precios: devuelve números puros (sin "$"). Si solo se mencionó el total final y envío, calcula o reporta lo confirmado en el chat.
+7. Enlace Maps: si el cliente compartió un link de Google Maps o coordenadas, cópialo EXACTO en "ubicacionUrl".
+
+DEVUELVE ÚNICAMENTE UN OBJETO JSON VÁLIDO con esta estructura exacta:
+{
+  "resumenEjecutivo": "Resumen claro en 2 a 4 líneas de lo que finalmente pidió el cliente, estado actual del pago y próximos pasos.",
+  "cambiosOContradicciones": ["Ej: Primero pidió rosas rojas, luego cambió a bouquet mixto rosado"],
+  "pendientesConfirmar": ["Ej: Falta mensaje de tarjeta y nombre de quien recibe"],
+  "valoresFinales": {
+    "clasificacionPedido": "FLORISTERIA_OCASIONES" | "CONDOLENCIAS" | "EVENTOS" | "EXEQUIALES" | null,
+    "producto": string | null,
+    "preferenciasDetalle": string | null,
+    "precioProducto": number | null,
+    "extras": string | null,
+    "precioExtras": number | null,
+    "costoEnvio": number | null,
+    "totalFinalUsd": number | null,
+    "estadoCobro": "COTIZANDO" | "PAGO_SOLICITADO" | "PAGADO" | null,
+    "fechaEntrega": "YYYY-MM-DD" | null,
+    "franjaHora": string | null,
+    "horaExacta": string | null,
+    "sector": string | null,
+    "direccionReferencia": string | null,
+    "ubicacionUrl": string | null,
+    "salaServicio": string | null,
+    "quienRecibe": string | null,
+    "nombreCliente": string | null,
+    "dedicatoriaTarjeta": string | null,
+    "firmaTarjeta": string | null
+  }
+}
+
+DATOS ACTUALES REGISTRADOS EN EL PANEL (solo referencia, el chat tiene prioridad si el cliente corrigió algo):
+${JSON.stringify(entrada.datosVentaActuales ?? {})}
+
+CONVERSACIÓN COMPLETA (${mensajesRelevantes.length} mensajes):
+"""
+${transcripcion || "(Sin mensajes aún)"}
+"""`;
+
+    const geminiKey = (
+      process.env.GEMINI_API_KEY ||
+      process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
+      ""
+    ).trim();
+    const openaiKey = (process.env.OPENAI_API_KEY || "").trim();
+
+    let jsonIa: Record<string, any> | null = null;
+    let origenAnalisis: "gemini" | "openai" | "local" = "local";
+
+    if (geminiKey && mensajesRelevantes.length > 0) {
+      for (const modelo of ["gemini-2.5-flash", "gemini-2.0-flash"]) {
+        try {
+          const resp = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: {
+                  temperature: 0.1,
+                  responseMimeType: "application/json",
+                },
+              }),
+              signal: AbortSignal.timeout(18000),
+            }
+          );
+          if (resp.ok) {
+            const payload: any = await resp.json().catch(() => null);
+            const rawTxt = String(payload?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
+            const matchJson = rawTxt.match(/\{[\s\S]*\}/);
+            if (matchJson) {
+              jsonIa = JSON.parse(matchJson[0]) as Record<string, any>;
+              origenAnalisis = "gemini";
+              break;
+            }
+          }
+        } catch {
+          // Intentar siguiente modelo o proveedor
+        }
+      }
+    }
+
+    if (!jsonIa && openaiKey && mensajesRelevantes.length > 0) {
+      try {
+        const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${openaiKey}`,
+          },
+          body: JSON.stringify({
+            model: "gpt-4o-mini",
+            temperature: 0.1,
+            response_format: { type: "json_object" },
+            messages: [{ role: "user", content: prompt }],
+          }),
+          signal: AbortSignal.timeout(18000),
+        });
+        if (resp.ok) {
+          const payload: any = await resp.json().catch(() => null);
+          const rawTxt = String(payload?.choices?.[0]?.message?.content || "").trim();
+          const matchJson = rawTxt.match(/\{[\s\S]*\}/);
+          if (matchJson) {
+            jsonIa = JSON.parse(matchJson[0]) as Record<string, any>;
+            origenAnalisis = "openai";
+          }
+        }
+      } catch {
+        // Respaldo determinístico local
+      }
+    }
+
+    const limpiarTxt = (v: unknown): string | undefined => {
+      if (typeof v !== "string") return undefined;
+      const t = v.trim();
+      return t && t.toLowerCase() !== "null" ? t : undefined;
+    };
+    const limpiarNum = (v: unknown): number | undefined => {
+      if (v === null || v === undefined || v === "") return undefined;
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : undefined;
+    };
+
+    if (jsonIa && typeof jsonIa === "object") {
+      const vfRaw = (jsonIa.valoresFinales && typeof jsonIa.valoresFinales === "object"
+        ? jsonIa.valoresFinales
+        : {}) as Record<string, unknown>;
+      const clasifRaw = String(vfRaw.clasificacionPedido || "").toUpperCase();
+      const clasifValida =
+        clasifRaw === "FLORISTERIA_OCASIONES" ||
+        clasifRaw === "CONDOLENCIAS" ||
+        clasifRaw === "EVENTOS" ||
+        clasifRaw === "EXEQUIALES"
+          ? clasifRaw
+          : undefined;
+      const cobroRaw = String(vfRaw.estadoCobro || "").toUpperCase();
+      const cobroValido =
+        cobroRaw === "COTIZANDO" || cobroRaw === "PAGO_SOLICITADO" || cobroRaw === "PAGADO"
+          ? cobroRaw
+          : undefined;
+      const fechaRaw = limpiarTxt(vfRaw.fechaEntrega);
+      const fechaValida = fechaRaw && /^\d{4}-\d{2}-\d{2}$/.test(fechaRaw) ? fechaRaw : undefined;
+
+      const valoresFinales: ResultadoResumenFinalChatIa["valoresFinales"] = {
+        ...(clasifValida ? { clasificacionPedido: clasifValida } : {}),
+        ...(limpiarTxt(vfRaw.producto) ? { producto: limpiarTxt(vfRaw.producto) } : {}),
+        ...(limpiarTxt(vfRaw.preferenciasDetalle)
+          ? { preferenciasDetalle: limpiarTxt(vfRaw.preferenciasDetalle) }
+          : {}),
+        ...(limpiarNum(vfRaw.precioProducto) !== undefined
+          ? { precioProducto: limpiarNum(vfRaw.precioProducto) }
+          : {}),
+        ...(limpiarTxt(vfRaw.extras) ? { extras: limpiarTxt(vfRaw.extras) } : {}),
+        ...(limpiarNum(vfRaw.precioExtras) !== undefined
+          ? { precioExtras: limpiarNum(vfRaw.precioExtras) }
+          : {}),
+        ...(limpiarNum(vfRaw.costoEnvio) !== undefined
+          ? { costoEnvio: limpiarNum(vfRaw.costoEnvio) }
+          : {}),
+        ...(limpiarNum(vfRaw.totalFinalUsd) !== undefined
+          ? { totalFinalUsd: limpiarNum(vfRaw.totalFinalUsd) }
+          : {}),
+        ...(cobroValido ? { estadoCobro: cobroValido } : {}),
+        ...(fechaValida ? { fechaEntrega: fechaValida } : {}),
+        ...(limpiarTxt(vfRaw.franjaHora) ? { franjaHora: limpiarTxt(vfRaw.franjaHora) } : {}),
+        ...(limpiarTxt(vfRaw.horaExacta) ? { horaExacta: limpiarTxt(vfRaw.horaExacta) } : {}),
+        ...(limpiarTxt(vfRaw.sector) ? { sector: limpiarTxt(vfRaw.sector) } : {}),
+        ...(limpiarTxt(vfRaw.direccionReferencia)
+          ? { direccionReferencia: limpiarTxt(vfRaw.direccionReferencia) }
+          : {}),
+        ...(limpiarTxt(vfRaw.ubicacionUrl) ? { ubicacionUrl: limpiarTxt(vfRaw.ubicacionUrl) } : {}),
+        ...(limpiarTxt(vfRaw.salaServicio) ? { salaServicio: limpiarTxt(vfRaw.salaServicio) } : {}),
+        ...(limpiarTxt(vfRaw.quienRecibe) ? { quienRecibe: limpiarTxt(vfRaw.quienRecibe) } : {}),
+        ...(limpiarTxt(vfRaw.nombreCliente)
+          ? { nombreCliente: limpiarTxt(vfRaw.nombreCliente) }
+          : {}),
+        ...(limpiarTxt(vfRaw.dedicatoriaTarjeta)
+          ? { dedicatoriaTarjeta: limpiarTxt(vfRaw.dedicatoriaTarjeta) }
+          : {}),
+        ...(limpiarTxt(vfRaw.firmaTarjeta) ? { firmaTarjeta: limpiarTxt(vfRaw.firmaTarjeta) } : {}),
+      };
+
+      return {
+        ok: true,
+        analisis: {
+          resumenEjecutivo:
+            limpiarTxt(jsonIa.resumenEjecutivo) ||
+            "Conversación analizada. Revisa los valores finales detectados.",
+          cambiosOContradicciones: Array.isArray(jsonIa.cambiosOContradicciones)
+            ? jsonIa.cambiosOContradicciones
+                .map((x: unknown) => String(x || "").trim())
+                .filter(Boolean)
+                .slice(0, 8)
+            : [],
+          pendientesConfirmar: Array.isArray(jsonIa.pendientesConfirmar)
+            ? jsonIa.pendientesConfirmar
+                .map((x: unknown) => String(x || "").trim())
+                .filter(Boolean)
+                .slice(0, 8)
+            : [],
+          totalMensajesLeidos: mensajesRelevantes.length,
+          origenAnalisis,
+          ultimoMensajeCliente: ultimoCliente,
+          valoresFinales,
+        },
+      };
+    }
+
+    // Respaldo determinístico local si no hay API key de IA configurada
+    const autoLocal = autoCompletarDatosVentaDesdeMensajes(
+      entrada.datosVentaActuales ?? null,
+      mensajesRelevantes.map((m, idx) => ({
+        id: `m-${idx}`,
+        origen: m.origen as MensajeOmnicanal["origen"],
+        autorNombre: m.autorNombre ?? null,
+        contenido: m.contenido,
+        tipoContenido: "TEXTO",
+        estadoEntrega: "ENTREGADO",
+        creadoEn: m.creadoEn,
+      }))
+    );
+    const resumenLocal = construirResumenEstadoChatParaReanudacion({
+      mensajes: mensajesRelevantes.map((m, idx) => ({
+        id: `m-${idx}`,
+        origen: m.origen as MensajeOmnicanal["origen"],
+        autorNombre: m.autorNombre ?? null,
+        contenido: m.contenido,
+        tipoContenido: "TEXTO",
+        estadoEntrega: "ENTREGADO",
+        creadoEn: m.creadoEn,
+      })),
+      datosVenta: autoLocal,
+      remitenteNombre: entrada.remitenteNombre ?? "Cliente",
+    });
+
+    return {
+      ok: true,
+      analisis: {
+        resumenEjecutivo: resumenLocal.resumenEjecutivo,
+        cambiosOContradicciones: [],
+        pendientesConfirmar: resumenLocal.faltantesCierre,
+        totalMensajesLeidos: mensajesRelevantes.length,
+        origenAnalisis: "local",
+        ultimoMensajeCliente: ultimoCliente,
+        valoresFinales: {
+          ...(autoLocal.clasificacionPedido ? { clasificacionPedido: autoLocal.clasificacionPedido } : {}),
+          ...(autoLocal.producto ? { producto: autoLocal.producto } : {}),
+          ...(autoLocal.preferenciasDetalle ? { preferenciasDetalle: autoLocal.preferenciasDetalle } : {}),
+          ...(autoLocal.precioProducto !== undefined ? { precioProducto: autoLocal.precioProducto } : {}),
+          ...(autoLocal.extras ? { extras: autoLocal.extras } : {}),
+          ...(autoLocal.precioExtras !== undefined ? { precioExtras: autoLocal.precioExtras } : {}),
+          ...(autoLocal.costoEnvio !== undefined ? { costoEnvio: autoLocal.costoEnvio } : {}),
+          ...(resumenLocal.totalEstimadoUsd > 0 ? { totalFinalUsd: resumenLocal.totalEstimadoUsd } : {}),
+          ...(autoLocal.estadoCobro ? { estadoCobro: autoLocal.estadoCobro } : {}),
+          ...(autoLocal.fechaEntrega ? { fechaEntrega: autoLocal.fechaEntrega } : {}),
+          ...(autoLocal.franjaHora ? { franjaHora: autoLocal.franjaHora } : {}),
+          ...(autoLocal.horaExacta ? { horaExacta: autoLocal.horaExacta } : {}),
+          ...(autoLocal.sector ? { sector: autoLocal.sector } : {}),
+          ...(autoLocal.direccionReferencia ? { direccionReferencia: autoLocal.direccionReferencia } : {}),
+          ...(autoLocal.ubicacionUrl ? { ubicacionUrl: autoLocal.ubicacionUrl } : {}),
+          ...(autoLocal.salaServicio ? { salaServicio: autoLocal.salaServicio } : {}),
+          ...(autoLocal.quienRecibe ? { quienRecibe: autoLocal.quienRecibe } : {}),
+          ...(autoLocal.nombreCliente ? { nombreCliente: autoLocal.nombreCliente } : {}),
+          ...(autoLocal.dedicatoriaTarjeta ? { dedicatoriaTarjeta: autoLocal.dedicatoriaTarjeta } : {}),
+          ...(autoLocal.firmaTarjeta ? { firmaTarjeta: autoLocal.firmaTarjeta } : {}),
+        },
+      },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "No se pudo analizar la conversación.",
     };
   }
 }
