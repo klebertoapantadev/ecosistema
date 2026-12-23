@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { WidgetFacturacionElectronica } from "@eco/comercio";
+import { BandejaComprobantesSri, WidgetFacturacionElectronica } from "@eco/comercio";
 import { obtenerContextoAccesoTinkay } from "../acceso-tinkay";
 
 export const metadata: Metadata = {
@@ -21,6 +21,8 @@ export default async function PaginaFacturacionTinkay() {
 
   return (
     <div style={{ maxWidth: "1200px", margin: "0 auto" }}>
+      {/* Borradores sin datos del comprador, devueltas por el SRI y con error */}
+      {esOperadorOAdmin && <BandejaComprobantesSri negocio={NEGOCIO} />}
       <WidgetFacturacionElectronica
         negocio={NEGOCIO}
         modoVistaForzado={esOperadorOAdmin ? "operador" : "cliente"}

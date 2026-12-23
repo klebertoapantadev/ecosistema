@@ -1,5 +1,6 @@
 "use client";
 
+import { SeccionFacturaPedidoSri } from "./SeccionFacturaPedidoSri";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SelectConBuscador } from "@eco/datagrid";
@@ -179,7 +180,7 @@ export function ModalDetallePedidoCompleto({
   onGuardado,
   onAbrirTarjeta,
   onAbrirEvidencia,
-  facturacionBajoDemanda: _facturacionBajoDemanda = false,
+  facturacionBajoDemanda = false,
 }: PropsModalDetallePedidoCompleto) {
   const [modo, setModo] = useState<"ver" | "editar">(modoInicial);
   const [cargandoDetalle, setCargandoDetalle] = useState<boolean>(true);
@@ -2283,6 +2284,11 @@ export function ModalDetallePedidoCompleto({
               )}
             </div>
           </section>
+          )}
+
+          {/* FACTURA ELECTRÓNICA BAJO DEMANDA (Tinkay) */}
+          {modo === "ver" && facturacionBajoDemanda && !esSoloTaller && (
+            <SeccionFacturaPedidoSri negocio={negocio} pedido={pedido} />
           )}
 
           {/* NOTA DEL CAMBIO (EN MODO EDICIÓN) */}

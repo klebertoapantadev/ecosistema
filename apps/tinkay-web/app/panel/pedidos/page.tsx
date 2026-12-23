@@ -40,6 +40,7 @@ export default async function PaginaPedidosTinkay() {
       <BandejaPedidosTienda
         negocio={NEGOCIO}
         pedidosIniciales={res.ok ? res.pedidos : undefined}
+        facturacionBajoDemanda
       />
     </div>
   );

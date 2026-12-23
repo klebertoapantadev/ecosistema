@@ -19,9 +19,7 @@ import {
   type PagoPluxPreparado,
 } from "./plux";
 import {
-  generarClaveAccesoSri49,
   type ConfiguracionEmisorSri,
-  type LineaFacturaSriResumen,
 } from "./ride-sri";
 import {
   firmarOrdenRespaldoServidor,
@@ -1434,124 +1432,10 @@ export async function confirmarPagoPluxAction(entrada: {
     }
   }
 
-  // Respaldo determinístico de Factura Electrónica SRI cuando el comprador es invitado con orden firmada
-  // y la fila com_transaccion_pago aún no es legible por RLS antes de ejecutar la migración SQL
-  if (!esLinkPagoChat && !facturaEmitida && emisorFactura.activo !== false) {
-    const ahoraIso = new Date().toISOString();
-    const factorModalidad =
-      entrada.modalidadCobro === "RESERVA_70"
-        ? 0.7
-        : entrada.modalidadCobro === "SALDO_30"
-          ? 0.3
-          : 1;
-    const totalOrdenRespaldo = ordenFirmada
-      ? Math.round(Number(ordenFirmada.tot || 0) * factorModalidad * 100) / 100
-      : Number(montoNotificado ?? pago?.pag_monto_total ?? 0);
-    const ivaRespaldo = ordenFirmada
-      ? Math.round(Number(ordenFirmada.iva || 0) * factorModalidad * 100) / 100
-      : 0;
-    const sub15Respaldo = ordenFirmada
-      ? Math.round((Number(ordenFirmada.bgc || 0) / 100) * factorModalidad * 100) / 100
-      : 0;
-    const sub0Respaldo = Math.max(
-      0,
-      Math.round((totalOrdenRespaldo - ivaRespaldo - sub15Respaldo) * 100) / 100,
-    );
-
-    const lineasRespaldo: LineaFacturaSriResumen[] = [];
-    if (ordenFirmada && Array.isArray(ordenFirmada.itm) && ordenFirmada.itm.length > 0) {
-      ordenFirmada.itm.forEach((it, idx) => {
-        const tarifa = String(it.imp) === "4" ? 15 : 0;
-        const subLinea = Math.round(Number(it.tot || 0) * factorModalidad * 100) / 100;
-        const cant = Math.max(1, Number(it.can || 1));
-        lineasRespaldo.push({
-          codigo: `ITEM-${String(idx + 1).padStart(2, "0")}`,
-          descripcion: it.var ? `${it.dsc} (${it.var})` : it.dsc,
-          cantidad: cant,
-          precio_unitario: Math.round((subLinea / cant) * 100) / 100,
-          tarifa_iva: tarifa,
-          subtotal: subLinea,
-          valor_iva: tarifa > 0 ? Math.round(subLinea * (tarifa / 100) * 100) / 100 : 0,
-        });
-      });
-      if (Number(ordenFirmada.fle || 0) > 0) {
-        const fleteCobro = Math.round(Number(ordenFirmada.fle) * factorModalidad * 100) / 100;
-        lineasRespaldo.push({
-          codigo: "ENVIO-DOM",
-          descripcion: ordenFirmada.ubi?.zon
-            ? `Envío a domicilio (${ordenFirmada.ubi.zon})`
-            : "Envío a domicilio",
-          cantidad: 1,
-          precio_unitario: fleteCobro,
-          tarifa_iva: 0,
-          subtotal: fleteCobro,
-          valor_iva: 0,
-        });
-      }
-    } else if (totalOrdenRespaldo > 0) {
-      lineasRespaldo.push({
-        codigo: `${prefijoPluxNegocio(negocio)}-001`,
-        descripcion: productoNombre,
-        cantidad: 1,
-        precio_unitario: Math.round((sub15Respaldo + sub0Respaldo) * 100) / 100,
-        tarifa_iva: ivaRespaldo > 0 ? 15 : 0,
-        subtotal: Math.round((sub15Respaldo + sub0Respaldo) * 100) / 100,
-        valor_iva: ivaRespaldo,
-      });
-    }
-
-    const hashHex = identificador.replace(/[^0-9A-F]/gi, "").slice(-6) || "000001";
-    const secDerivado = (parseInt(hashHex, 16) % 899999) + 1;
-    const estab = emisorFactura.establecimiento || "001";
-    const pto = emisorFactura.puntoEmision || "001";
-    const numeroComp = `${estab}-${pto}-${String(secDerivado).padStart(9, "0")}`;
-    const claveAcceso = generarClaveAccesoSri49({
-      fechaIso: ahoraIso,
-      ruc: emisorFactura.ruc,
-      ambiente: emisorFactura.ambiente,
-      establecimiento: estab,
-      puntoEmision: pto,
-      secuencialNumero: secDerivado,
-    });
-    const idComprador = (
-      entrada.pagador?.identificacion ||
-      ordenFirmada?.cmp?.ide ||
-      "9999999999999"
-    ).trim();
-
-    facturaEmitida = {
-      numero_comprobante: numeroComp,
-      clave_acceso: claveAcceso,
-      estado: emisorFactura.ambiente === 2 ? "RECIBIDO" : "AUTORIZADO",
-      ambiente: emisorFactura.ambiente,
-      fecha_emision: ahoraIso,
-      fecha_autorizacion: ahoraIso,
-      rubro_facturado: productoNombre,
-      codigo_rubro: ordenFirmada?.cod || `${prefijoPluxNegocio(negocio)}-001`,
-      subtotal: Math.round((sub15Respaldo + sub0Respaldo) * 100) / 100,
-      subtotal_15: sub15Respaldo,
-      subtotal_0: sub0Respaldo,
-      iva: ivaRespaldo,
-      total: totalOrdenRespaldo,
-      lineas: lineasRespaldo,
-      emisor: emisorFactura,
-      comprador: {
-        tipo_identificacion:
-          idComprador === "9999999999999"
-            ? "07"
-            : idComprador.length === 13
-              ? "04"
-              : idComprador.length === 10
-                ? "05"
-                : "06",
-        identificacion: idComprador,
-        razon_social: pagadorNombre,
-        correo: pagadorEmail,
-        telefono: entrada.pagador?.telefono || ordenFirmada?.cmp?.tel || "",
-        direccion: entrada.pagador?.direccion || ordenFirmada?.ubi?.dir || "Quito, Ecuador",
-      },
-    };
-  }
+  // Sin comprobante real en comun_facturacion no se arma una factura de respaldo: antes se
+  // mostraba al cliente un número y una clave de acceso derivados del identificador del pago,
+  // con estado AUTORIZADO, que el SRI nunca recibió. La factura llega por correo cuando el
+  // SRI la autoriza (worker facturacion-sri).
 
   // 4. Sincronizar cobertura activa y notificación in-app. Solo una suscripción
   // activa cobertura; un trámite de pago único no (igual que en Payphone).
