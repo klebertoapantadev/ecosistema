@@ -1,16 +1,17 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { ExternalLink, Loader2, Package, Plus } from "lucide-react";
+import { ExternalLink, Loader2, Package, Pencil, Plus } from "lucide-react";
 import {
-  iniciarNuevoPedidoChatAction,
   obtenerPedidosClienteChatAction,
+  volverAPedidoNuevoChatAction,
 } from "../acciones-omnicanal";
 import {
   construirUrlSeguimientoPedido,
   esPedidoClienteSinPagar,
   formatearFechaConDiaSemanaEspanol,
   franjaHoraEnTextoNatural,
+  nivelEstadoPedidoCliente,
   type DatosVentaConversacion,
   type PedidoClienteChat,
 } from "../omnicanal";
@@ -20,6 +21,14 @@ export interface PropsPedidosClienteChat {
   conversacionId: string;
   /** Código del pedido que el chat está trabajando ahora (datos_venta.codigoPedido). */
   codigoPedidoActual?: string | null;
+  /** Último pedido enviado desde este chat (el chat ya pasó a un pedido nuevo). */
+  codigoPedidoReciente?: string | null;
+  /** Cambia para volver a leer los pedidos (tras enviar a taller o cambiar de pedido). */
+  recargarClave?: number;
+  /** El panel está cargando un pedido para editar. */
+  cambiandoPedido?: boolean;
+  /** Cargar un pedido en los Campos de Venta para editarlo (se actualiza en Pedidos y Taller). */
+  onEditarPedido?: (codigo: string) => void;
   /** El pedido actual ya está pagado: se puede pasar a un pedido nuevo. */
   pedidoActualPagado?: boolean;
   dominioWeb?: string;
@@ -27,12 +36,12 @@ export interface PropsPedidosClienteChat {
   onNotificar?: (mensaje: string) => void;
 }
 
-function colorEstado(estadoCliente: string | null | undefined, pendiente: boolean | undefined) {
-  if (!pendiente) return { fondo: "#E3F1E6", texto: "#2D4734" };
-  if (estadoCliente === "En camino" || estadoCliente === "Listo para entrega") {
-    return { fondo: "#E0ECF7", texto: "#1E4E79" };
-  }
-  if (estadoCliente === "En preparación") return { fondo: "#F4EAD3", texto: "#7A5A12" };
+function colorEstado(p: PedidoClienteChat) {
+  const nivel = nivelEstadoPedidoCliente(p.estadoTaller, p.enRuta);
+  if (nivel >= 4 || !p.pendiente) return { fondo: "#E3F1E6", texto: "#2D4734" };
+  if (nivel === 3) return { fondo: "#E0E7FF", texto: "#3730A3" };
+  if (nivel === 2) return { fondo: "#E0ECF7", texto: "#1E4E79" };
+  if (nivel === 1) return { fondo: "#F4EAD3", texto: "#7A5A12" };
   return { fondo: "#F2EFEA", texto: "#57524C" };
 }
 
@@ -44,6 +53,10 @@ export function PedidosClienteChat({
   negocio,
   conversacionId,
   codigoPedidoActual,
+  codigoPedidoReciente,
+  recargarClave = 0,
+  cambiandoPedido = false,
+  onEditarPedido,
   pedidoActualPagado = false,
   dominioWeb = "https://www.tinkay.net",
   onNuevoPedido,
@@ -71,7 +84,7 @@ export function PedidosClienteChat({
 
   useEffect(() => {
     void cargar();
-  }, [cargar, codigoPedidoActual]);
+  }, [cargar, codigoPedidoActual, recargarClave]);
 
   const handleNuevoPedido = async () => {
     if (!confirmandoNuevo) {
@@ -79,7 +92,14 @@ export function PedidosClienteChat({
       return;
     }
     setCreandoNuevo(true);
-    const res = await iniciarNuevoPedidoChatAction({ negocio, conversacionId });
+    // Si se estaba editando un pedido y había un pedido nuevo a medio armar, se vuelve a ese.
+    const res = await volverAPedidoNuevoChatAction({
+      negocio,
+      conversacionId,
+      motivo: codigoPedidoActual
+        ? `Se inició un pedido nuevo en este chat. El pedido ${codigoPedidoActual} sigue vinculado al cliente hasta su entrega.`
+        : "Se inició un pedido nuevo en este chat.",
+    });
     setCreandoNuevo(false);
     setConfirmandoNuevo(false);
     if (!res.ok) {
@@ -191,15 +211,18 @@ export function PedidosClienteChat({
         <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "6px" }}>
           {[...actualSinPagar, ...pendientes, ...entregados, ...(verSinPagar ? sinPagar : [])].map((p) => {
             const esSinPagar = esPedidoClienteSinPagar(p);
-            const color = esSinPagar
-              ? { fondo: "#F1F5F9", texto: "#64748B" }
-              : colorEstado(p.estadoCliente, p.pendiente);
+            const color = esSinPagar ? { fondo: "#F1F5F9", texto: "#64748B" } : colorEstado(p);
             const fechaTxt = p.fechaEntrega
               ? formatearFechaConDiaSemanaEspanol(String(p.fechaEntrega).slice(0, 10))
               : "";
-            const franjaTxt = franjaHoraEnTextoNatural(p.franjaHora);
+            const franjaTxt =
+              [franjaHoraEnTextoNatural(p.franjaHora), p.horaEspecifica ? `hora ${String(p.horaEspecifica).slice(0, 5)}` : ""]
+                .filter(Boolean)
+                .join(" · ");
             const url = construirUrlSeguimientoPedido(dominioWeb, p.tokenSeguimiento);
             const esActual = Boolean(codigoPedidoActual) && codigoPedidoActual === p.codigo;
+            const esReciente = !esActual && Boolean(codigoPedidoReciente) && codigoPedidoReciente === p.codigo;
+            const puedeEditar = Boolean(onEditarPedido) && Boolean(p.pendiente) && !esSinPagar && !esActual;
             return (
               <li
                 key={p.codigo}
@@ -229,7 +252,38 @@ export function PedidosClienteChat({
                     {esSinPagar ? "Sin pagar · no reservado" : p.estadoCliente || "Agendado"}
                   </span>
                   {esActual ? (
-                    <span style={{ fontSize: "0.66rem", color: "#2D4734", fontWeight: 700 }}>En curso en este chat</span>
+                    <span style={{ fontSize: "0.66rem", color: "#2D4734", fontWeight: 700 }}>
+                      En edición en este chat
+                    </span>
+                  ) : esReciente ? (
+                    <span style={{ fontSize: "0.66rem", color: "#7A5A12", fontWeight: 700 }}>
+                      Último enviado desde este chat
+                    </span>
+                  ) : null}
+                  {puedeEditar ? (
+                    <button
+                      type="button"
+                      onClick={() => onEditarPedido?.(p.codigo)}
+                      disabled={cambiandoPedido}
+                      title="Cargar este pedido en los Campos de Venta para editarlo (se actualiza en Pedidos y Taller)"
+                      aria-label={`Editar ${p.codigo}`}
+                      style={{
+                        marginLeft: "auto",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "3px",
+                        padding: "2px 7px",
+                        borderRadius: "7px",
+                        border: "1px solid var(--cb-d6d0c6, #D6D0C6)",
+                        background: "var(--cf-ffffff, #FFFFFF)",
+                        color: "var(--ct-2d4734, #2D4734)",
+                        fontSize: "0.66rem",
+                        fontWeight: 700,
+                        cursor: cambiandoPedido ? "wait" : "pointer",
+                      }}
+                    >
+                      <Pencil size={11} /> Editar
+                    </button>
                   ) : null}
                   {url ? (
                     <a
@@ -237,7 +291,11 @@ export function PedidosClienteChat({
                       target="_blank"
                       rel="noopener noreferrer"
                       title="Abrir la página de seguimiento que ve el cliente"
-                      style={{ marginLeft: "auto", color: "var(--ct-57524c, #57524C)", display: "inline-flex" }}
+                      style={{
+                        marginLeft: puedeEditar ? 0 : "auto",
+                        color: "var(--ct-57524c, #57524C)",
+                        display: "inline-flex",
+                      }}
                     >
                       <ExternalLink size={12} />
                     </a>

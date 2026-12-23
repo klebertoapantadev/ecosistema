@@ -213,6 +213,13 @@ export interface DatosVentaConversacion {
   linkPagoTotal?: number | null;
   pedidoAnteriorCodigo?: string | null; // Pedido pagado que sigue pendiente cuando el chat pasó a un pedido nuevo
   ultimoPedidoEntregadoCodigo?: string | null; // Último pedido entregado de este chat (ciclo cerrado)
+  /**
+   * ISO en que empezó el pedido que el chat trabaja ahora (pedido nuevo, o pedido cargado para
+   * editar). Los mensajes anteriores pertenecen a otros pedidos y no se usan para llenar campos.
+   */
+  pedidoIniciadoEn?: string | null;
+  /** Campos de un pedido nuevo sin enviar, guardados mientras se edita un pedido existente. */
+  borradorPedidoNuevo?: DatosVentaConversacion | null;
 }
 
 export type CodigoMotivoCierreOmnicanal =
@@ -4391,15 +4398,52 @@ export function calcularProgresoDatosVenta(
  * - Para ubicación GPS, fecha y rango horario enviados por el CLIENTE siempre prevalece el
  *   ÚLTIMO valor entregado por el cliente (si envía una ubicación corregida, reemplaza la anterior).
  */
+/**
+ * Inicio del pedido que el chat trabaja ahora: `pedidoIniciadoEn`, o la última nota de "pedido
+ * nuevo" / "pedido entregado" cuando el chat ya pasó a otro pedido. null = el chat tiene un solo pedido.
+ */
+export function inicioPedidoActualChat(
+  mensajes: Pick<MensajeOmnicanal, "origen" | "creadoEn" | "detalle">[],
+  datosVenta: DatosVentaConversacion | null | undefined
+): string | null {
+  let inicio = String(datosVenta?.pedidoIniciadoEn ?? "").trim() || null;
+  if (!inicio && (datosVenta?.pedidoAnteriorCodigo || datosVenta?.ultimoPedidoEntregadoCodigo)) {
+    for (const m of mensajes) {
+      const tipo = String((m.detalle as Record<string, unknown> | undefined)?.tipo_nota ?? "");
+      if (m.origen === "NOTA_INTERNA" && (tipo === "NUEVO_PEDIDO_CHAT" || tipo === "PEDIDO_ENTREGADO")) {
+        if (m.creadoEn && (!inicio || m.creadoEn > inicio)) inicio = m.creadoEn;
+      }
+    }
+  }
+  return inicio;
+}
+
+/** Mensajes desde que empezó el pedido actual del chat (todos si el chat tiene un solo pedido). */
+export function filtrarMensajesDelPedidoActual<
+  T extends Pick<MensajeOmnicanal, "origen" | "creadoEn" | "detalle">,
+>(mensajes: T[], datosVenta: DatosVentaConversacion | null | undefined): T[] {
+  const lista = Array.isArray(mensajes) ? mensajes : [];
+  const inicio = inicioPedidoActualChat(lista, datosVenta);
+  if (!inicio) return lista;
+  const tInicio = Date.parse(inicio);
+  if (!Number.isFinite(tInicio)) return lista;
+  return lista.filter((m) => {
+    const t = Date.parse(String(m.creadoEn ?? ""));
+    return !Number.isFinite(t) || t >= tInicio;
+  });
+}
+
 export function autoCompletarDatosVentaDesdeMensajes(
   actual: DatosVentaConversacion | undefined | null,
-  mensajes: MensajeOmnicanal[],
+  mensajesTodos: MensajeOmnicanal[],
   conversacion?: Pick<ConversacionOmnicanal, "remitenteNombre"> | null
 ): DatosVentaConversacion {
   const base: DatosVentaConversacion = {
     estadoCobro: "COTIZANDO",
     ...(actual ?? {}),
   };
+  // Solo los mensajes del pedido que el chat trabaja ahora: lo anterior es de otros pedidos.
+  const mensajes = filtrarMensajesDelPedidoActual(mensajesTodos, actual);
 
   if (
     !base.nombreCliente &&
@@ -7157,6 +7201,11 @@ export function resolverPuntuacionConCita(
 
 export interface PedidoClienteChat {
   codigo: string;
+  ordenId?: string | null;
+  horaEspecifica?: string | null;
+  dedicatoria?: string | null;
+  retiroEnLocal?: boolean;
+  creadoEn?: string | null;
   producto?: string | null;
   fechaEntrega?: string | null;
   franjaHora?: string | null;
@@ -7172,6 +7221,93 @@ export interface PedidoClienteChat {
   tokenSeguimiento?: string | null;
   deEsteChat?: boolean;
   pendiente?: boolean;
+}
+
+/**
+ * Etapa del pedido para el cliente (estado unificado 0..6 de la orden):
+ * 0 Agendado · 1 En preparación (enviado al taller) · 2 Listo en el taller · 3 En ruta ·
+ * 4 Entregado (también Confirmado y Cerrado) · -1 Anulado.
+ */
+export function nivelEstadoPedidoCliente(
+  estadoTaller: string | null | undefined,
+  enRuta?: boolean | null
+): -1 | 0 | 1 | 2 | 3 | 4 {
+  const e = String(estadoTaller ?? "").trim().toUpperCase();
+  if (e === "ANULADO" || e === "CANCELADO") return -1;
+  if (["ENTREGADO", "CONFIRMADO", "ENTREGADO_CONFIRMADO", "CERRADO"].includes(e)) return 4;
+  if (e === "EN_RUTA" || enRuta) return 3;
+  if (e === "LISTO_ENTREGA" || e === "LISTO_TALLER") return 2;
+  if (e === "ENVIADO_TALLER" || e === "EN_PREPARACION") return 1;
+  return 0;
+}
+
+const TEXTO_NIVEL_PEDIDO_CLIENTE: Record<number, string> = {
+  [-1]: "Anulado",
+  0: "Agendado",
+  1: "En preparación",
+  2: "Listo en el taller",
+  3: "En ruta",
+  4: "Entregado",
+};
+
+/** Estado del pedido en palabras para el cliente y el equipo. */
+export function estadoPedidoClienteTexto(
+  estadoTaller: string | null | undefined,
+  enRuta?: boolean | null
+): string {
+  return TEXTO_NIVEL_PEDIDO_CLIENTE[nivelEstadoPedidoCliente(estadoTaller, enRuta)] ?? "Agendado";
+}
+
+/**
+ * Ajusta un pedido leído de la base al estado unificado (si la base todavía devuelve los textos
+ * anteriores, el estado y "pendiente" se recalculan desde el estado de la orden).
+ */
+export function normalizarPedidoClienteChat(p: PedidoClienteChat): PedidoClienteChat {
+  if (!p?.estadoTaller) return p;
+  const nivel = nivelEstadoPedidoCliente(p.estadoTaller, p.enRuta);
+  return {
+    ...p,
+    estadoCliente: estadoPedidoClienteTexto(p.estadoTaller, p.enRuta),
+    pendiente: nivel >= 0 && nivel < 4,
+  };
+}
+
+export function normalizarPedidosClienteChat(
+  lista: PedidoClienteChat[] | null | undefined
+): PedidoClienteChat[] {
+  return (Array.isArray(lista) ? lista : [])
+    .filter((p) => p && p.codigo && nivelEstadoPedidoCliente(p.estadoTaller, p.enRuta) >= 0)
+    .map(normalizarPedidoClienteChat)
+    .sort((a, b) => Number(Boolean(b.pendiente)) - Number(Boolean(a.pendiente)));
+}
+
+/** Códigos de pedido (PED-AAMMDD-XXXX) que aparecen en un texto. */
+export function extraerCodigosPedidoDeTexto(texto: string | null | undefined): string[] {
+  const encontrados = String(texto ?? "").toUpperCase().match(/\bPED[\s-]?\d{6}[\s-]?[A-Z0-9]{4}\b/g) ?? [];
+  return Array.from(
+    new Set(encontrados.map((c) => c.replace(/\s+/g, "-").replace(/^PED-?(\d{6})-?([A-Z0-9]{4})$/, "PED-$1-$2")))
+  );
+}
+
+/** El cliente pregunta cómo va su pedido ("ya salió mi pedido?", "estado de mi pedido", "ya lo entregaron?"). */
+export function detectarConsultaEstadoPedidoCliente(texto: string | null | undefined): boolean {
+  const s = String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (!s.trim()) return false;
+  if (extraerCodigosPedidoDeTexto(texto).length > 0 && /\?|estado|como va|ya (?:salio|esta|llego)|donde/.test(s)) {
+    return true;
+  }
+  return (
+    /\b(?:estado|seguimiento|avance)\s+(?:de\s+)?(?:mi|mis|el|del|los)?\s*(?:pedido|pedidos|arreglo|arreglos|orden|entrega)\b/.test(s) ||
+    /\b(?:como|en que)\s+va\s+(?:mi|el|mis)?\s*(?:pedido|arreglo|orden|entrega)/.test(s) ||
+    /\b(?:donde|por donde)\s+(?:esta|estan|va|van)\s+(?:mi|mis|el|los)?\s*(?:pedido|pedidos|arreglo|arreglos|flores|orden)/.test(s) ||
+    /\bya\s+(?:me\s+)?(?:lo|la|los|las)?\s*(?:salio|salieron|llego|llegaron|entregaron|despacharon|enviaron)\b/.test(s) ||
+    /\bya\s+(?:esta|estan|lo|la|los|las)?\s*(?:listo|lista|listos|en camino|entregad[oa]s?|despachad[oa]s?|enviad[oa]s?)\b/.test(s) ||
+    /\b(?:mi|el)\s+(?:pedido|arreglo)\s+(?:ya\s+)?(?:salio|llego|esta listo|fue entregado)\b/.test(s) ||
+    /\ba que hora\s+(?:llega|llegan|entregan|lo entregan|sale)\b/.test(s)
+  );
 }
 
 /** URL pública de seguimiento de un pedido. */
@@ -7237,9 +7373,16 @@ export function esPedidoClienteSinPagar(p: Pick<PedidoClienteChat, "estadoPago" 
  */
 export function construirBloquePedidosClienteParaAria(
   pedidos: PedidoClienteChat[] | null | undefined,
-  opciones: { dominioWeb: string; codigoPedidoActual?: string | null }
+  opciones: {
+    dominioWeb: string;
+    codigoPedidoActual?: string | null;
+    /** Último pedido enviado desde este chat (el chat ya pasó a un pedido nuevo). */
+    codigoPedidoReciente?: string | null;
+    /** Mensaje actual del cliente, para enfocar la respuesta cuando pregunta por un pedido. */
+    textoCliente?: string | null;
+  }
 ): string {
-  const todos = (pedidos ?? []).filter((p) => p && p.codigo);
+  const todos = normalizarPedidosClienteChat(pedidos);
   if (todos.length === 0) return "";
   const esActual = (p: PedidoClienteChat) =>
     Boolean(opciones.codigoPedidoActual) && opciones.codigoPedidoActual === p.codigo;
@@ -7263,6 +7406,7 @@ export function construirBloquePedidosClienteParaAria(
       conSeguimiento && p.pendiente && elab ? `Se elabora el ${formatearFechaConDiaSemanaEspanol(elab)}` : "",
       url ? `Seguimiento: ${url}` : "",
       esActual(p) ? "(pedido en curso en este chat)" : "",
+      !esActual(p) && opciones.codigoPedidoReciente === p.codigo ? "(último pedido hecho en este chat)" : "",
     ].filter(Boolean);
     return `- ${partes.join(" · ")}`;
   };
@@ -7273,6 +7417,26 @@ export function construirBloquePedidosClienteParaAria(
   }
   if (lineas.length === 0 && otrosSinPagar === 0) return "";
 
+  // Consulta de estado: con un solo pedido pendiente se responde directo; con varios, se pide el número.
+  const pendientesConf = confirmados.filter((p) => p.pendiente);
+  const codigosCliente = extraerCodigosPedidoDeTexto(opciones.textoCliente);
+  const preguntaEstado = detectarConsultaEstadoPedidoCliente(opciones.textoCliente) || codigosCliente.length > 0;
+  let notaConsulta = "";
+  if (preguntaEstado) {
+    const mencionado = confirmados.find((p) => codigosCliente.includes(p.codigo));
+    if (mencionado) {
+      notaConsulta = `CONSULTA DE ESTADO: el cliente pregunta por ${mencionado.codigo}. Responde SOLO sobre ese pedido con su estado (${mencionado.estadoCliente || "Agendado"}). `;
+    } else if (codigosCliente.length > 0) {
+      notaConsulta = `CONSULTA DE ESTADO: el cliente menciona ${codigosCliente.join(", ")}, que no aparece entre sus pedidos. Pídele que confirme el número (puede estar mal escrito) o para quién y qué fecha es el pedido. `;
+    } else if (pendientesConf.length >= 2) {
+      notaConsulta = `CONSULTA DE ESTADO: el cliente tiene ${pendientesConf.length} pedidos pendientes (${pendientesConf
+        .map((p) => p.codigo)
+        .join(", ")}). Si en su mensaje no dice cuál (número, fecha, destinatario o arreglo), NO des el estado de todos: pregúntale en una línea el número de pedido (o para quién y qué fecha es) y después responde solo sobre ese. `;
+    } else if (pendientesConf.length === 1) {
+      notaConsulta = `CONSULTA DE ESTADO: el cliente tiene un solo pedido pendiente (${pendientesConf[0]!.codigo}); responde con su estado sin pedirle el número. `;
+    }
+  }
+
   const notaSinPagar =
     otrosSinPagar > 0
       ? `Hay ${otrosSinPagar} enlace(s) de pago anteriores que el cliente NO pagó: NO son pedidos ni reservas; no los menciones salvo que el cliente pregunte por ellos (en ese caso explica que no se registró el pago y que el pedido no quedó reservado). `
@@ -7280,8 +7444,9 @@ export function construirBloquePedidosClienteParaAria(
   return (
     `\n[PEDIDOS DEL CLIENTE (datos reales del sistema):\n${lineas.length > 0 ? lineas.join("\n") : "- Ningún pedido pagado pendiente."}\n` +
     notaSinPagar +
-    `Reglas: Si el cliente pregunta por su pedido, responde con su número, la fecha, la franja, el lugar y el estado, y comparte su enlace de seguimiento. ` +
-    `Los arreglos se elaboran el mismo día de la entrega; si la entrega es entre 9:00 am y 1:00 pm, se elaboran el día anterior. "Agendado" significa que todavía no empieza la elaboración. ` +
+    notaConsulta +
+    `Reglas: Si el cliente pregunta por su pedido y tiene uno solo pendiente, responde con su número, la fecha, la franja, el lugar y el estado, y comparte su enlace de seguimiento. Si tiene varios pendientes y no dice cuál, pídele el número de pedido (o para quién y qué fecha es) antes de dar el estado. ` +
+    `Estados: "Agendado" = todavía no empieza la elaboración (los arreglos se elaboran el mismo día de la entrega; si la entrega es entre 9:00 am y 1:00 pm, se elaboran el día anterior); "En preparación" = ya se envió al taller y se está preparando; "Listo en el taller" = el arreglo está listo y sale a entrega en su franja; "En ruta" = va en camino a la dirección de entrega; "Entregado" = ya fue entregado. No inventes horas de llegada. ` +
     `Si el cliente quiere otro arreglo, trátalo como un pedido NUEVO e independiente: no cambies ni mezcles los datos de los pedidos anteriores, y NO asumas la fecha, la dirección ni la tarjeta de otro pedido: pregúntalas. ` +
     `Si el nuevo pedido es para la misma fecha y dirección que un pedido ya agendado, menciónalo en una línea y pregunta si es una entrega adicional al mismo lugar. ` +
     `Si el pedido en curso de este chat todavía no está pagado y el cliente quiere OTRO arreglo además de ese (no en lugar de ese), pregunta si es para la misma entrega (se suma al total) o para otra fecha o dirección; si es otra entrega, primero termina el pago del pedido en curso y luego toma el nuevo. ` +
@@ -8166,4 +8331,83 @@ export function construirEnlaceMapaSimple(
  */
 export function construirPedidoConfirmarUbicacion(urlPinSimple: string): string {
   return `📍 ¿Nos confirma que este es el punto exacto de entrega?\n${urlPinSimple}\nSi no lo es, envíenos la ubicación correcta 🙏`;
+}
+
+/** true si los campos de venta tienen datos de un pedido (no solo el nombre del cliente). */
+export function datosVentaTienenPedido(dv: DatosVentaConversacion | null | undefined): boolean {
+  if (!dv) return false;
+  return Boolean(
+    String(dv.producto ?? "").trim() ||
+      String(dv.fechaEntrega ?? "").trim() ||
+      String(dv.direccionReferencia ?? "").trim() ||
+      String(dv.ubicacionUrl ?? "").trim() ||
+      String(dv.dedicatoriaTarjeta ?? "").trim() ||
+      String(dv.quienRecibe ?? "").trim() ||
+      (typeof dv.precioProducto === "number" && dv.precioProducto > 0)
+  );
+}
+
+/**
+ * Campos de venta a partir de un pedido guardado (fila de com_orden_taller), para editarlo
+ * desde el chat: los cambios se sincronizan al mismo pedido en Pedidos y Taller.
+ */
+export function construirDatosVentaDesdeOrdenTaller(o: Record<string, any>): DatosVentaConversacion {
+  const det = o?.ota_detalle_orden && typeof o.ota_detalle_orden === "object" ? o.ota_detalle_orden : {};
+  const desg = det.desglose_valores && typeof det.desglose_valores === "object" ? det.desglose_valores : {};
+  const txt = (v: unknown) => {
+    const t = String(v ?? "").trim();
+    return t || undefined;
+  };
+  const num = (v: unknown) => {
+    const n = Number(v);
+    return v !== null && v !== undefined && v !== "" && Number.isFinite(n) ? n : null;
+  };
+  const ubic = String(o?.ota_ubicacion_entrega ?? "").trim();
+  const partesUbic = ubic.split(/\s+·\s+/);
+  const sector = partesUbic.length > 1 ? partesUbic[0]!.trim() : undefined;
+  const direccion = partesUbic.length > 1 ? partesUbic.slice(1).join(" · ").trim() : ubic;
+  const dedic = String(o?.ota_dedicatoria ?? "");
+  const mFirma = dedic.match(/^([\s\S]*?)\n\s*[—–]\s*([^\n]+)\s*$/);
+  const destNombre = String(o?.ota_destinatario_fallecido ?? "").trim();
+  const destTel = String(det.destinatario_telefono ?? "").trim();
+  const items = Array.isArray(o?.ota_items) ? o.ota_items : [];
+  const pago = String(o?.ota_estado_pago ?? "").trim().toUpperCase();
+  const estadoCobro: EstadoCobroChatVenta =
+    pago === "PAGADO" || pago === "CONVENIO_IESS"
+      ? "PAGADO"
+      : pago === "CREDITO" || pago === "CREDITO_PENDIENTE"
+        ? "CREDITO_PENDIENTE"
+        : "COTIZANDO";
+  const precioProducto = num(desg.precioProductoUsd);
+  const totalOrden = num(o?.ota_total_usd);
+  const datos: DatosVentaConversacion = {
+    codigoPedido: txt(o?.ota_codigo),
+    clasificacionPedido: txt(o?.ota_clasificacion_pedido),
+    producto: txt(o?.ota_producto_resumen),
+    preferenciasDetalle: txt(o?.ota_colores) ?? txt(o?.ota_observaciones),
+    extras: txt(o?.ota_extras),
+    fotoReferenciaUrl:
+      txt(det.foto_referencia_url) ?? txt(items[0]?.fotoReferenciaUrl) ?? txt(items[0]?.imagenUrl),
+    fechaEntrega: txt(String(o?.ota_fecha_entrega ?? "").slice(0, 10)),
+    franjaHora: txt(o?.ota_franja_horaria),
+    horaExacta: txt(o?.ota_hora_especifica),
+    salaServicio: txt(o?.ota_sala_servicio),
+    sector,
+    direccionReferencia: txt(direccion),
+    ubicacionUrl: txt(o?.ota_enlace_mapa),
+    sectorReparto: txt(det.sector_reparto),
+    quienRecibe: txt([destNombre, destTel].filter(Boolean).join(" ")),
+    nombreCliente: txt(o?.ota_cliente_solicita),
+    dedicatoriaTarjeta: txt(mFirma ? mFirma[1] : dedic),
+    firmaTarjeta: txt(mFirma ? mFirma[2] : undefined),
+    estadoCobro,
+    precioProducto,
+    precioExtras: num(desg.precioExtrasUsd),
+    costoEnvio: num(desg.costoEnvioUsd),
+    ...(precioProducto == null && totalOrden && totalOrden > 0 ? { totalManual: totalOrden } : {}),
+  };
+  for (const k of Object.keys(datos) as (keyof DatosVentaConversacion)[]) {
+    if (datos[k] === undefined) delete datos[k];
+  }
+  return datos;
 }

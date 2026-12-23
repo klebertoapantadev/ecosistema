@@ -50,6 +50,9 @@ import {
   type RepartidorDisponibleNegocio,
   type TipoOrigenEntrega,
   leerPermisoEmbedYoutube,
+  buscarPedidosSimilaresEnLista,
+  type DatosComparacionPedido,
+  type PedidoSimilarEncontrado,
 } from "./operaciones-taller";
 import {
   CATALOGO_SEMILLA_VARIEDADES_ROSAS,
@@ -3722,9 +3725,231 @@ export async function obtenerConsolaTallerYDespachoAction(
   }
 }
 
+const ESTADOS_PEDIDO_CERRADO = new Set(["ENTREGADO", "CONFIRMADO", "CERRADO", "ANULADO"]);
+
+function normalizarTextoPedidoServidor(v: unknown): string {
+  return String(v ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/**
+ * Pedido abierto que el chat ya trabaja (para actualizarlo en vez de crear un duplicado):
+ *  1) el de datos_venta.codigoPedido del chat (o `codigoPedidoChat`), si no está cerrado;
+ *  2) uno del mismo chat creado hace menos de 90 s con la misma fecha y arreglo (doble clic).
+ */
+async function resolverPedidoExistenteDelChat(
+  db: any,
+  negocio: string,
+  entrada: {
+    ordenId?: string | null;
+    conversacionId?: string | null;
+    codigoPedidoChat?: string | null;
+    fechaEntrega: string;
+    productoResumen: string;
+    ubicacionEntrega?: string;
+  }
+): Promise<{
+  ordenId: string | null;
+  codigo: string | null;
+  estadoPrevio: string | null;
+  itemsConservar: ItemOrdenTaller[] | null;
+}> {
+  const sinVinculo = { ordenId: null, codigo: null, estadoPrevio: null, itemsConservar: null };
+  if (entrada.ordenId && /^[0-9a-f-]{36}$/i.test(String(entrada.ordenId))) {
+    return { ...sinVinculo, ordenId: String(entrada.ordenId) };
+  }
+  const convId = String(entrada.conversacionId ?? "").trim();
+  if (!/^[0-9a-f-]{36}$/i.test(convId)) return sinVinculo;
+  const conItems = (fila: any) => {
+    const items = Array.isArray(fila?.ota_items) ? (fila.ota_items as ItemOrdenTaller[]) : [];
+    return items.length > 1 ? items : null;
+  };
+  try {
+    let codigoChat = String(entrada.codigoPedidoChat ?? "").trim().toUpperCase();
+    if (!codigoChat && entrada.codigoPedidoChat === undefined) {
+      const { data: cnv } = await db
+        .schema("comun_agentes")
+        .from("agc_conversacion")
+        .select("cnv_detalle_conversacion")
+        .eq("cnv_id", convId)
+        .maybeSingle();
+      codigoChat = String(cnv?.cnv_detalle_conversacion?.datos_venta?.codigoPedido ?? "")
+        .trim()
+        .toUpperCase();
+    }
+    if (codigoChat) {
+      const { data: ord } = await db
+        .schema("comun_comercio")
+        .from("com_orden_taller")
+        .select("ota_id, ota_codigo, ota_estado_taller, ota_items, ota_conversacion_id")
+        .eq("ota_negocio", negocio)
+        .eq("ota_codigo", codigoChat)
+        .is("ota_eliminado_en", null)
+        .maybeSingle();
+      const estado = String(ord?.ota_estado_taller ?? "").toUpperCase();
+      if (
+        ord?.ota_id &&
+        !ESTADOS_PEDIDO_CERRADO.has(estado) &&
+        (!ord.ota_conversacion_id || String(ord.ota_conversacion_id) === convId)
+      ) {
+        return {
+          ordenId: String(ord.ota_id),
+          codigo: String(ord.ota_codigo),
+          estadoPrevio: estado || null,
+          itemsConservar: conItems(ord),
+        };
+      }
+    }
+    const desde = new Date(Date.now() - 90 * 1000).toISOString();
+    const { data: recientes } = await db
+      .schema("comun_comercio")
+      .from("com_orden_taller")
+      .select(
+        "ota_id, ota_codigo, ota_estado_taller, ota_items, ota_fecha_entrega, ota_producto_resumen, ota_ubicacion_entrega"
+      )
+      .eq("ota_negocio", negocio)
+      .eq("ota_conversacion_id", convId)
+      .is("ota_eliminado_en", null)
+      .gte("ota_creado_en", desde)
+      .order("ota_creado_en", { ascending: false })
+      .limit(3);
+    const prodN = normalizarTextoPedidoServidor(entrada.productoResumen);
+    const ubicN = normalizarTextoPedidoServidor(entrada.ubicacionEntrega);
+    const igual = (Array.isArray(recientes) ? recientes : []).find((o: any) => {
+      const prodE = normalizarTextoPedidoServidor(o.ota_producto_resumen);
+      const ubicE = normalizarTextoPedidoServidor(o.ota_ubicacion_entrega);
+      return (
+        String(o.ota_fecha_entrega ?? "").slice(0, 10) === String(entrada.fechaEntrega ?? "").slice(0, 10) &&
+        Boolean(prodN) &&
+        (prodN === prodE || prodN.startsWith(prodE) || prodE.startsWith(prodN)) &&
+        (!ubicN || !ubicE || ubicN === ubicE) &&
+        !ESTADOS_PEDIDO_CERRADO.has(String(o.ota_estado_taller ?? "").toUpperCase())
+      );
+    });
+    if (igual?.ota_id) {
+      return {
+        ordenId: String(igual.ota_id),
+        codigo: String(igual.ota_codigo),
+        estadoPrevio: String(igual.ota_estado_taller ?? "").toUpperCase() || null,
+        itemsConservar: conItems(igual),
+      };
+    }
+  } catch {
+    // Sin vínculo: se crea normalmente
+  }
+  return sinVinculo;
+}
+
+/** Pedidos de la misma fecha parecidos al indicado (lectura en servidor). */
+async function listarPedidosSimilaresServidor(
+  db: any,
+  negocio: string,
+  nuevo: DatosComparacionPedido
+): Promise<PedidoSimilarEncontrado[]> {
+  const fecha = String(nuevo.fechaEntrega ?? "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return [];
+  const { data } = await db
+    .schema("comun_comercio")
+    .from("com_orden_taller")
+    .select(
+      "ota_id, ota_codigo, ota_estado_taller, ota_fecha_entrega, ota_franja_horaria, ota_hora_especifica, ota_ubicacion_entrega, ota_enlace_mapa, ota_dedicatoria, ota_cliente_telefono, ota_conversacion_id, ota_producto_resumen"
+    )
+    .eq("ota_negocio", negocio)
+    .eq("ota_fecha_entrega", fecha)
+    .is("ota_eliminado_en", null)
+    .neq("ota_estado_taller", "ANULADO")
+    .limit(200);
+  const lista: DatosComparacionPedido[] = (Array.isArray(data) ? data : []).map((o: any) => ({
+    ordenId: o.ota_id ? String(o.ota_id) : null,
+    codigo: o.ota_codigo ? String(o.ota_codigo) : null,
+    estadoTaller: o.ota_estado_taller ?? null,
+    fechaEntrega: o.ota_fecha_entrega ? String(o.ota_fecha_entrega) : null,
+    franjaHoraria: o.ota_franja_horaria ?? null,
+    horaEspecifica: o.ota_hora_especifica ?? null,
+    ubicacion: o.ota_ubicacion_entrega ?? null,
+    enlaceMapa: o.ota_enlace_mapa ?? null,
+    dedicatoria: o.ota_dedicatoria ?? null,
+    telefono: o.ota_cliente_telefono ?? null,
+    conversacionId: o.ota_conversacion_id ? String(o.ota_conversacion_id) : null,
+    producto: o.ota_producto_resumen ?? null,
+  }));
+  return buscarPedidosSimilaresEnLista(
+    nuevo,
+    lista.filter((e) => !nuevo.ordenId || e.ordenId !== nuevo.ordenId)
+  );
+}
+
+/**
+ * Antes de crear un pedido: pedidos de la misma fecha con la misma hora, ubicación o tarjeta
+ * (posible duplicado). Si el chat ya trabaja un pedido abierto, se informa para actualizarlo.
+ */
+export async function buscarPedidosSimilaresAction(entrada: {
+  negocio: string;
+  conversacionId?: string | null;
+  codigoPedidoChat?: string | null;
+  excluirOrdenId?: string | null;
+  fechaEntrega: string;
+  franjaHoraria?: string | null;
+  horaEspecifica?: string | null;
+  ubicacion?: string | null;
+  enlaceMapa?: string | null;
+  dedicatoria?: string | null;
+  telefono?: string | null;
+  producto?: string | null;
+}): Promise<
+  | { ok: true; similares: PedidoSimilarEncontrado[]; pedidoAbiertoDelChat: string | null }
+  | { ok: false; error: string }
+> {
+  try {
+    const neg = normalizarNegocio(entrada.negocio);
+    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const rol = await resolverRolOperativoUsuarioServidor(supabase, neg);
+    if (!["SUPERADMIN", "ADMINISTRADOR", "OPERADOR", "VENTAS"].includes(rol)) {
+      return { ok: false, error: "No autorizado." };
+    }
+    const db: any = crearClienteAdmin() ?? supabase;
+    const vinculo = entrada.conversacionId
+      ? await resolverPedidoExistenteDelChat(db, neg, {
+          conversacionId: entrada.conversacionId,
+          codigoPedidoChat: entrada.codigoPedidoChat,
+          fechaEntrega: entrada.fechaEntrega,
+          productoResumen: String(entrada.producto ?? ""),
+          ubicacionEntrega: entrada.ubicacion ?? undefined,
+        })
+      : null;
+    const similares = await listarPedidosSimilaresServidor(db, neg, {
+      ordenId: entrada.excluirOrdenId || vinculo?.ordenId || null,
+      fechaEntrega: entrada.fechaEntrega,
+      franjaHoraria: entrada.franjaHoraria,
+      horaEspecifica: entrada.horaEspecifica,
+      ubicacion: entrada.ubicacion,
+      enlaceMapa: entrada.enlaceMapa,
+      dedicatoria: entrada.dedicatoria,
+      telefono: entrada.telefono,
+      conversacionId: entrada.conversacionId,
+      producto: entrada.producto,
+    });
+    return { ok: true, similares, pedidoAbiertoDelChat: vinculo?.codigo ?? null };
+  } catch (e) {
+    return { ok: false, error: String((e as Error)?.message ?? e) };
+  }
+}
+
 export async function crearOActualizarPedidoOperadorAction(entrada: {
   negocio: string;
   ordenId?: string | null;
+  /**
+   * Pedido que el chat está trabajando (datos_venta.codigoPedido). Si existe y no está cerrado,
+   * se actualiza ese pedido en vez de crear otro. Sin este dato se lee del chat (conversacionId).
+   */
+  codigoPedidoChat?: string | null;
+  /** La persona ya vio el aviso de pedidos parecidos y confirmó que es un pedido distinto. */
+  similaresConfirmados?: boolean;
   origenTipo: OrigenOrdenTaller;
   clasificacionPedido?: ClasificacionOperativaPedido;
   conversacionId?: string | null;
@@ -3780,6 +4005,12 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
       codigo: string;
       estadoTaller: EstadoOrdenTaller;
       clasificacionPedido?: ClasificacionOperativaPedido;
+      /** true si se creó un pedido nuevo; false si se actualizó uno existente. */
+      creado?: boolean;
+      /** Pedido existente del chat que se actualizó en lugar de crear un duplicado. */
+      vinculadoA?: string | null;
+      /** Pedidos parecidos (misma fecha + hora/ubicación/tarjeta) al pedido recién creado. */
+      similares?: PedidoSimilarEncontrado[];
     }
   | { ok: false; error: string }
 > {
@@ -3800,6 +4031,38 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
     const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
     const supabase = await crearClienteServidor();
     const dbMeta: any = crearClienteAdmin() ?? supabase;
+
+    // Evitar pedidos duplicados desde un chat: si el chat ya trabaja un pedido abierto
+    // (datos_venta.codigoPedido), o hace segundos se creó uno igual (doble clic), se actualiza ese.
+    const vinculo = await resolverPedidoExistenteDelChat(dbMeta, neg, entrada);
+    const ordenIdEfectivo = vinculo.ordenId;
+
+    // Al actualizar desde el chat un pedido cuya tarjeta escribió el cliente en su enlace, se
+    // conserva su tarjeta (mensaje, "de" y "para"): los campos del chat pueden estar desactualizados.
+    let tarjetaClienteConservar: { dedicatoria: string; de: string; para: string } | null = null;
+    if (ordenIdEfectivo && (vinculo.codigo || entrada.similaresConfirmados)) {
+      try {
+        const { data: ordT } = await dbMeta
+          .schema("comun_comercio")
+          .from("com_orden_taller")
+          .select("ota_dedicatoria, ota_cliente_solicita, ota_destinatario_fallecido, ota_tarjeta_metadata")
+          .eq("ota_id", ordenIdEfectivo)
+          .maybeSingle();
+        const metaT =
+          ordT?.ota_tarjeta_metadata && typeof ordT.ota_tarjeta_metadata === "object"
+            ? (ordT.ota_tarjeta_metadata as Record<string, unknown>)
+            : {};
+        if (metaT.editado_por_cliente && String(ordT?.ota_dedicatoria ?? "").trim()) {
+          tarjetaClienteConservar = {
+            dedicatoria: String(ordT!.ota_dedicatoria),
+            de: String(ordT!.ota_cliente_solicita ?? "").trim(),
+            para: String(ordT!.ota_destinatario_fallecido ?? "").trim(),
+          };
+        }
+      } catch {
+        // Sin datos de la tarjeta: se actualiza con lo que llegó
+      }
+    }
 
     // Resolver siempre quién creó el pedido manual / operador para auditoría y trazabilidad
     let creadorPedidoSnap: {
@@ -3901,6 +4164,18 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
         p_payload: {
           ...entrada,
           ...(itemsParaRpc ? { items: itemsParaRpc } : {}),
+          // Pedido con varios arreglos (ej. carrito web): no reemplazar sus ítems por uno solo
+          ...(vinculo.itemsConservar ? { items: vinculo.itemsConservar } : {}),
+          ...(ordenIdEfectivo ? { ordenId: ordenIdEfectivo } : {}),
+          ...(tarjetaClienteConservar
+            ? {
+                dedicatoria: tarjetaClienteConservar.dedicatoria,
+                ...(tarjetaClienteConservar.de ? { clienteSolicita: tarjetaClienteConservar.de } : {}),
+                ...(tarjetaClienteConservar.para
+                  ? { destinatarioFallecido: tarjetaClienteConservar.para }
+                  : {}),
+              }
+            : {}),
           enviarATaller: enviar,
           ...(esReservaConfirmada && fechaElabSegunEntrega && !entrada.fechaElaboracion
             ? { fechaElaboracion: fechaElabSegunEntrega }
@@ -3990,6 +4265,11 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
             if (entrada.estadoPago === "CREDITO_PENDIENTE") {
               patchMeta.ota_estado_pago = "CREDITO_PENDIENTE";
             }
+            // Pedido del chat que ya existía (creado antes del pago): al confirmarse el pago
+            // se actualiza ese mismo pedido, que debe quedar como pagado.
+            if (vinculo.codigo && entrada.estadoPago === "PAGADO") {
+              patchMeta.ota_estado_pago = "PAGADO";
+            }
             if (entrada.metodoPago) {
               patchMeta.ota_metodo_pago = entrada.metodoPago;
             }
@@ -4003,7 +4283,57 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
       } catch {
         // No bloquear el guardado principal si falla el enriquecimiento de metadata
       }
-      if (enviar) {
+      const creadoNuevo = !ordenIdEfectivo;
+      // Pedido nuevo parecido a otro de la misma fecha (hora, ubicación, tarjeta): avisar.
+      let similares: PedidoSimilarEncontrado[] = [];
+      if (creadoNuevo) {
+        try {
+          similares = (
+            await listarPedidosSimilaresServidor(dbMeta, neg, {
+              ordenId: String(data.ordenId),
+              codigo: String(data.codigo),
+              fechaEntrega: entrada.fechaEntrega,
+              franjaHoraria: entrada.franjaHoraria,
+              horaEspecifica: entrada.horaEspecifica,
+              ubicacion: entrada.ubicacionEntrega,
+              enlaceMapa: entrada.enlaceMapa,
+              dedicatoria: entrada.dedicatoria,
+              telefono: entrada.clienteTelefono,
+              conversacionId: entrada.conversacionId,
+              producto: entrada.productoResumen,
+            })
+          ).filter((x) => x.codigo !== String(data.codigo));
+          const convNota =
+            entrada.conversacionId && /^[0-9a-f-]{36}$/i.test(entrada.conversacionId.trim())
+              ? entrada.conversacionId.trim()
+              : null;
+          if (similares.length > 0 && convNota && !entrada.similaresConfirmados) {
+            await dbMeta
+              .schema("comun_agentes")
+              .from("agc_mensaje")
+              .insert({
+                msg_negocio: neg,
+                msg_conversacion_id: convNota,
+                msg_origen: "NOTA_INTERNA",
+                msg_autor_nombre: "Control de pedidos",
+                msg_contenido: `⚠️ El pedido ${String(data.codigo)} se parece a ${similares
+                  .slice(0, 3)
+                  .map((x) => x.resumen)
+                  .join("; ")}. Revise que no esté duplicado.`,
+                msg_tipo_contenido: "TEXTO",
+                msg_estado_entrega: "ENTREGADO",
+                msg_detalle_mensaje: {
+                  tipo_nota: "PEDIDO_PARECIDO",
+                  codigo: String(data.codigo),
+                  similares: similares.slice(0, 3).map((x) => x.codigo),
+                },
+              });
+          }
+        } catch {
+          // El aviso es opcional: no bloquea el pedido
+        }
+      }
+      if (enviar && !(vinculo.estadoPrevio && vinculo.estadoPrevio !== "PENDIENTE_ENVIO")) {
         const esExeq = entrada.origenTipo === "EXEQUIALES_LLAMADA";
         const { despacharPushCambioEstadoPedidoTodosLosRoles } = await import(
           "./notificaciones-pedidos-push"
@@ -4039,6 +4369,9 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
         ordenId: String(data.ordenId),
         codigo: String(data.codigo),
         estadoTaller: (data.estadoTaller as EstadoOrdenTaller) || "ENVIADO_TALLER",
+        creado: creadoNuevo,
+        vinculadoA: vinculo.codigo,
+        similares,
       };
     }
 

@@ -4087,3 +4087,162 @@ export function colaReproducibleYoutubeTv<T extends { videoId: string }>(
 ): T[] {
   return lista.filter((item) => permisos[item.videoId] !== "BLOQUEADO");
 }
+
+// ---------------------------------------------------------------------------------------------
+// Pedidos parecidos (posible duplicado): misma fecha + misma hora, ubicación o tarjeta
+// ---------------------------------------------------------------------------------------------
+
+export interface DatosComparacionPedido {
+  ordenId?: string | null;
+  codigo?: string | null;
+  fechaEntrega?: string | null;
+  franjaHoraria?: string | null;
+  horaEspecifica?: string | null;
+  ubicacion?: string | null;
+  enlaceMapa?: string | null;
+  dedicatoria?: string | null;
+  telefono?: string | null;
+  conversacionId?: string | null;
+  producto?: string | null;
+  estadoTaller?: string | null;
+}
+
+export type CoincidenciaPedidoSimilar = "horario" | "ubicacion" | "tarjeta" | "cliente" | "producto";
+
+export interface PedidoSimilarEncontrado {
+  ordenId: string | null;
+  codigo: string;
+  estadoTaller: string | null;
+  coincidencias: CoincidenciaPedidoSimilar[];
+  resumen: string;
+}
+
+function normalizarTextoComparacionPedido(v: string | null | undefined): string {
+  return String(v ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/[^a-z0-9ñ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function coordenadasDeEnlacePedido(v: string | null | undefined): { lat: number; lng: number } | null {
+  const m = String(v ?? "").match(/(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/);
+  if (!m) return null;
+  const lat = Number(m[1]);
+  const lng = Number(m[2]);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+}
+
+function claveHorarioPedido(franja: string | null | undefined, hora: string | null | undefined): string {
+  const h = String(hora ?? "").trim().match(/^(\d{1,2}):(\d{2})/);
+  if (h) return `H${Number(h[1])}:${h[2]}`;
+  const f = String(franja ?? "").trim().toUpperCase();
+  if (!f) return "";
+  const letra = f.match(/^([ABC])\)/);
+  return letra ? `F${letra[1]}` : f.replace(/\s+/g, "");
+}
+
+/** Texto de la tarjeta sin la firma ("— Juan") para comparar. */
+function textoTarjetaComparable(v: string | null | undefined): string {
+  const sinFirma = String(v ?? "")
+    .split(/\n\s*[—–-]\s*/)[0]!
+    .replace(/^\s*(?:para|de)\s*:/gim, " ");
+  return normalizarTextoComparacionPedido(sinFirma);
+}
+
+/**
+ * Compara un pedido que se va a crear con uno existente. Es "parecido" cuando es para la misma
+ * fecha y además coincide en al menos dos de: hora, ubicación, tarjeta; o es del mismo cliente
+ * con la misma hora y el mismo arreglo. Puede pasar (dos entregas iguales), pero es raro.
+ */
+export function evaluarSimilitudPedido(
+  nuevo: DatosComparacionPedido,
+  existente: DatosComparacionPedido
+): { similar: boolean; coincidencias: CoincidenciaPedidoSimilar[] } {
+  const fN = String(nuevo.fechaEntrega ?? "").slice(0, 10);
+  const fE = String(existente.fechaEntrega ?? "").slice(0, 10);
+  if (!fN || fN !== fE) return { similar: false, coincidencias: [] };
+  if (nuevo.ordenId && existente.ordenId && nuevo.ordenId === existente.ordenId) {
+    return { similar: false, coincidencias: [] };
+  }
+  const coincidencias: CoincidenciaPedidoSimilar[] = [];
+
+  const hN = claveHorarioPedido(nuevo.franjaHoraria, nuevo.horaEspecifica);
+  const hE = claveHorarioPedido(existente.franjaHoraria, existente.horaEspecifica);
+  if (hN && hN === hE) coincidencias.push("horario");
+
+  const uN = normalizarTextoComparacionPedido(nuevo.ubicacion);
+  const uE = normalizarTextoComparacionPedido(existente.ubicacion);
+  const cN = coordenadasDeEnlacePedido(nuevo.enlaceMapa) ?? coordenadasDeEnlacePedido(nuevo.ubicacion);
+  const cE = coordenadasDeEnlacePedido(existente.enlaceMapa) ?? coordenadasDeEnlacePedido(existente.ubicacion);
+  const mismaCoord =
+    cN && cE ? Math.abs(cN.lat - cE.lat) < 0.0008 && Math.abs(cN.lng - cE.lng) < 0.0008 : false;
+  const mismoEnlace =
+    Boolean(nuevo.enlaceMapa?.trim()) && nuevo.enlaceMapa?.trim() === existente.enlaceMapa?.trim();
+  const mismoTextoUbic =
+    uN.length >= 6 && uE.length >= 6 && (uN === uE || (Math.min(uN.length, uE.length) >= 12 && (uN.includes(uE) || uE.includes(uN))));
+  if (mismaCoord || mismoEnlace || mismoTextoUbic) coincidencias.push("ubicacion");
+
+  const tN = textoTarjetaComparable(nuevo.dedicatoria);
+  const tE = textoTarjetaComparable(existente.dedicatoria);
+  if (tN.length >= 8 && tE.length >= 8 && (tN === tE || (tN.length >= 25 && tE.length >= 25 && tN.slice(0, 40) === tE.slice(0, 40)))) {
+    coincidencias.push("tarjeta");
+  }
+
+  const telN = String(nuevo.telefono ?? "").replace(/\D/g, "").slice(-9);
+  const telE = String(existente.telefono ?? "").replace(/\D/g, "").slice(-9);
+  const mismoChat =
+    Boolean(nuevo.conversacionId) && nuevo.conversacionId === existente.conversacionId;
+  if ((telN.length === 9 && telN === telE) || mismoChat) coincidencias.push("cliente");
+
+  const pN = normalizarTextoComparacionPedido(nuevo.producto);
+  const pE = normalizarTextoComparacionPedido(existente.producto);
+  if (pN.length >= 4 && pE.length >= 4 && (pN === pE || pN.startsWith(pE) || pE.startsWith(pN))) {
+    coincidencias.push("producto");
+  }
+
+  const fuertes = ["horario", "ubicacion", "tarjeta"].filter((c) =>
+    coincidencias.includes(c as CoincidenciaPedidoSimilar)
+  ).length;
+  const similar =
+    fuertes >= 2 ||
+    (coincidencias.includes("cliente") && coincidencias.includes("horario") && coincidencias.includes("producto"));
+  return { similar, coincidencias };
+}
+
+const ETIQUETA_COINCIDENCIA_PEDIDO: Record<CoincidenciaPedidoSimilar, string> = {
+  horario: "hora",
+  ubicacion: "ubicación",
+  tarjeta: "tarjeta",
+  cliente: "cliente",
+  producto: "arreglo",
+};
+
+/** "misma fecha, hora, ubicación y tarjeta" */
+export function describirCoincidenciasPedido(coincidencias: CoincidenciaPedidoSimilar[]): string {
+  const partes = ["fecha", ...coincidencias.map((c) => ETIQUETA_COINCIDENCIA_PEDIDO[c])];
+  if (partes.length === 1) return "misma fecha";
+  return `misma ${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}`;
+}
+
+/** Pedidos de la lista que se parecen al nuevo (no anulados), del más parecido al menos. */
+export function buscarPedidosSimilaresEnLista(
+  nuevo: DatosComparacionPedido,
+  lista: DatosComparacionPedido[]
+): PedidoSimilarEncontrado[] {
+  return (lista ?? [])
+    .filter((e) => e && e.codigo && String(e.estadoTaller ?? "").toUpperCase() !== "ANULADO")
+    .map((e) => ({ e, r: evaluarSimilitudPedido(nuevo, e) }))
+    .filter((x) => x.r.similar)
+    .sort((a, b) => b.r.coincidencias.length - a.r.coincidencias.length)
+    .map(({ e, r }) => ({
+      ordenId: e.ordenId ?? null,
+      codigo: String(e.codigo),
+      estadoTaller: e.estadoTaller ?? null,
+      coincidencias: r.coincidencias,
+      resumen: `${e.codigo}: ${describirCoincidenciasPedido(r.coincidencias)}`,
+    }));
+}

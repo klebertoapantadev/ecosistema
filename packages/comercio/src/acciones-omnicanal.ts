@@ -40,6 +40,9 @@ import {
   pareceDireccionOUbicacionCliente,
   adaptarTextoWhatsappSegunTipoVenta,
   construirBloquePedidosClienteParaAria,
+  normalizarPedidosClienteChat,
+  construirDatosVentaDesdeOrdenTaller,
+  datosVentaTienenPedido,
   construirBloquePreguntarFechaAntesDeOfrecer,
   construirListaFechasWhatsapp,
   parsearIdListaFecha,
@@ -2972,10 +2975,10 @@ export async function guardarDatosVentaOmnicanalAction(entrada: {
         try {
           const { crearClienteAdmin } = await import("@eco/supabase/servidor");
           const dbSync: any = crearClienteAdmin() ?? supabase;
+          // Solo se sincroniza el pedido que el chat trabaja (codigoPedido). Sin número, los campos
+          // son de un pedido nuevo y NO deben pisar los pedidos anteriores del cliente.
           const codigoPed = String(datosGuardados?.codigoPedido || "").trim();
-          const filtroOr = codigoPed
-            ? `ota_conversacion_id.eq.${entrada.conversacionId},ota_codigo.eq.${codigoPed}`
-            : `ota_conversacion_id.eq.${entrada.conversacionId}`;
+          const filtroOr = `ota_codigo.eq.${codigoPed || "__SIN_PEDIDO__"}`;
           const { data: ordenesVinc } = await dbSync
             .schema("comun_comercio")
             .from("com_orden_taller")
@@ -2989,14 +2992,14 @@ export async function guardarDatosVentaOmnicanalAction(entrada: {
           if (Array.isArray(ordenesVinc) && ordenesVinc.length > 0) {
             // Priorizar coincidencia exacta por codigoPedido; si no hay código, sincronizar la orden activa más reciente
             const listaOrd = ordenesVinc as any[];
-            const ordObjetivo =
-              (codigoPed ? listaOrd.find((o) => String(o.ota_codigo || "").trim() === codigoPed) : null) ??
-              listaOrd.find(
-                (o) =>
-                  o.ota_estado_taller !== "ANULADO" &&
-                  o.ota_estado_taller !== "ENTREGADO"
-              ) ??
-              (codigoPed ? listaOrd[0] : null);
+            const ordObjetivo = codigoPed
+              ? listaOrd.find(
+                  (o) =>
+                    String(o.ota_codigo || "").trim() === codigoPed &&
+                    (!o.ota_conversacion_id || String(o.ota_conversacion_id) === entrada.conversacionId) &&
+                    o.ota_estado_taller !== "ANULADO"
+                ) ?? null
+              : null;
 
             if (ordObjetivo?.ota_id) {
               const prevDatos = entrada.datosAnteriores ?? null;
@@ -3073,16 +3076,32 @@ export async function guardarDatosVentaOmnicanalAction(entrada: {
                 prevDatos?.fotoReferenciaUrl,
                 detPrev.foto_referencia_url
               );
-              const dedicatoriaNueva = resolverCampoTxt(
+              // Tarjeta escrita o editada por el cliente en su enlace: el chat no la cambia ni la
+              // borra (los campos del chat pueden estar desactualizados). Si la diseñó el equipo,
+              // el chat puede cambiar el texto pero no dejarla vacía.
+              const metaTarjetaOrden =
+                ordObjetivo.ota_tarjeta_metadata && typeof ordObjetivo.ota_tarjeta_metadata === "object"
+                  ? (ordObjetivo.ota_tarjeta_metadata as Record<string, unknown>)
+                  : {};
+              const tarjetaDelCliente = Boolean(metaTarjetaOrden.editado_por_cliente);
+              const tarjetaDelEquipo = Boolean(metaTarjetaOrden.editado_por_staff);
+              const dedicatoriaOrden = String(ordObjetivo.ota_dedicatoria ?? "").trim();
+              const dedicatoriaChat = resolverCampoTxt(
                 datosGuardados.dedicatoriaTarjeta,
                 prevDatos?.dedicatoriaTarjeta,
                 ordObjetivo.ota_dedicatoria
               );
-              const firmaNueva = resolverCampoTxt(
+              const dedicatoriaNueva =
+                dedicatoriaOrden && (tarjetaDelCliente || (tarjetaDelEquipo && !dedicatoriaChat))
+                  ? dedicatoriaOrden
+                  : dedicatoriaChat;
+              const firmaOrden = String(ordObjetivo.ota_cliente_solicita ?? "").trim();
+              const firmaChat = resolverCampoTxt(
                 datosGuardados.firmaTarjeta,
                 prevDatos?.firmaTarjeta,
                 ordObjetivo.ota_cliente_solicita
               );
+              const firmaNueva = tarjetaDelCliente && firmaOrden ? firmaOrden : firmaChat;
 
               // Construir ubicación combinando sector tarifario + dirección si aplica
               const dirChat = String(datosGuardados.direccionReferencia ?? "").trim();
@@ -3119,6 +3138,10 @@ export async function guardarDatosVentaOmnicanalAction(entrada: {
                 }
               } else if (prevDatos && recibePrevRaw) {
                 destNombreNuevo = "";
+              }
+              // El "Para" que escribió el cliente en su tarjeta se conserva
+              if (tarjetaDelCliente && String(ordObjetivo.ota_destinatario_fallecido ?? "").trim()) {
+                destNombreNuevo = String(ordObjetivo.ota_destinatario_fallecido).trim();
               }
 
               // Precios y total (solo si cambiaron o están definidos en el chat)
@@ -7654,6 +7677,8 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           construirBloquePedidosClienteParaAria(resPedidosCli.pedidos as PedidoClienteChat[], {
             dominioWeb: dominioWebPublico,
             codigoPedidoActual: datosVentaActualesWa.codigoPedido || null,
+            codigoPedidoReciente: datosVentaActualesWa.pedidoAnteriorCodigo || null,
+            textoCliente,
           }) +
           construirBloqueProformasEventosParaAria(
             Array.isArray(resPedidosCli.proformasEventos)
@@ -13149,6 +13174,7 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
               construirBloquePedidosClienteParaAria(resPedidosRean.pedidos as PedidoClienteChat[], {
                 dominioWeb: dominioRean,
                 codigoPedidoActual: entrada.datosVenta?.codigoPedido || null,
+                codigoPedidoReciente: entrada.datosVenta?.pedidoAnteriorCodigo || null,
               }) +
               construirBloqueProformasEventosParaAria(
                 Array.isArray(resPedidosRean.proformasEventos)
@@ -13981,7 +14007,9 @@ export async function obtenerPedidosClienteChatAction(entrada: {
     }
     return {
       ok: true,
-      pedidos: Array.isArray(data.pedidos) ? (data.pedidos as PedidoClienteChat[]) : [],
+      pedidos: normalizarPedidosClienteChat(
+        Array.isArray(data.pedidos) ? (data.pedidos as PedidoClienteChat[]) : []
+      ),
       codigoPedidoActual: data.codigoPedidoActual ? String(data.codigoPedidoActual) : null,
     };
   } catch (e) {
@@ -14019,10 +14047,217 @@ export async function iniciarNuevoPedidoChatAction(entrada: {
     if (error || !data?.ok) {
       return { ok: false, error: error?.message || data?.error || "No se pudo iniciar el pedido nuevo." };
     }
+    let datosNuevos: DatosVentaConversacion = (data.datosVenta as DatosVentaConversacion) || {};
+    // Marca el inicio del pedido nuevo: los mensajes anteriores no vuelven a llenar los campos.
+    if (!datosNuevos.pedidoIniciadoEn) {
+      datosNuevos = { ...datosNuevos, pedidoIniciadoEn: new Date().toISOString() };
+      try {
+        const { data: resG } = await esquemaComercio.rpc("com_fn_omnicanal_guardar_datos_venta", {
+          p_negocio: neg,
+          p_conversacion_id: entrada.conversacionId,
+          p_datos_venta: datosNuevos,
+        });
+        if (resG?.ok && resG.datosVenta) datosNuevos = resG.datosVenta as DatosVentaConversacion;
+      } catch {
+        // La nota interna de "pedido nuevo" también sirve como inicio
+      }
+    }
     return {
       ok: true,
-      datosVenta: (data.datosVenta as DatosVentaConversacion) || {},
+      datosVenta: datosNuevos,
       pedidoAnteriorCodigo: data.pedidoAnteriorCodigo ? String(data.pedidoAnteriorCodigo) : null,
+    };
+  } catch (e) {
+    return { ok: false, error: String((e as Error)?.message ?? e) };
+  }
+}
+
+/**
+ * Carga un pedido del cliente en los Campos de Venta para editarlo desde el chat. Los cambios
+ * se sincronizan a ese mismo pedido (Pedidos y Taller). Si había un pedido nuevo sin enviar,
+ * sus campos quedan guardados para volver a ellos.
+ */
+export async function cargarPedidoEnChatAction(entrada: {
+  negocio: string;
+  conversacionId: string;
+  codigo: string;
+}): Promise<{ ok: true; datosVenta: DatosVentaConversacion } | { ok: false; error: string }> {
+  try {
+    const neg = normalizarNegocioComercio(entrada.negocio);
+    const codigo = String(entrada.codigo || "").trim().toUpperCase();
+    if (!codigo || !/^[0-9a-f-]{36}$/i.test(String(entrada.conversacionId || ""))) {
+      return { ok: false, error: "Pedido no válido." };
+    }
+    const { crearClienteServidor, crearClienteAdmin } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user?.id) return { ok: false, error: "Debes iniciar sesión." };
+    const esquemaComercio = supabase.schema("comun_comercio") as any;
+
+    // El pedido debe ser de este cliente (por chat o teléfono) y estar abierto.
+    const { data: resLista } = await esquemaComercio.rpc("com_fn_omnicanal_pedidos_cliente_chat", {
+      p_negocio: neg,
+      p_conversacion_id: entrada.conversacionId,
+      p_token: null,
+    });
+    if (!resLista?.ok) return { ok: false, error: resLista?.error || "No se pudieron leer los pedidos." };
+    const pedidoLista = normalizarPedidosClienteChat(
+      Array.isArray(resLista.pedidos) ? (resLista.pedidos as PedidoClienteChat[]) : []
+    ).find((p) => p.codigo === codigo);
+    if (!pedidoLista) return { ok: false, error: `El pedido ${codigo} no es de este cliente.` };
+    if (!pedidoLista.pendiente) {
+      return { ok: false, error: `El pedido ${codigo} ya fue entregado; no se puede editar desde el chat.` };
+    }
+
+    const db: any = crearClienteAdmin() ?? supabase;
+    const [{ data: orden }, { data: cnv }] = await Promise.all([
+      db
+        .schema("comun_comercio")
+        .from("com_orden_taller")
+        .select("*")
+        .eq("ota_codigo", codigo)
+        .is("ota_eliminado_en", null)
+        .maybeSingle(),
+      db
+        .schema("comun_agentes")
+        .from("agc_conversacion")
+        .select("cnv_detalle_conversacion")
+        .eq("cnv_id", entrada.conversacionId)
+        .maybeSingle(),
+    ]);
+    if (!orden?.ota_id) return { ok: false, error: `No se encontró el pedido ${codigo}.` };
+
+    const actual: DatosVentaConversacion =
+      (cnv?.cnv_detalle_conversacion?.datos_venta as DatosVentaConversacion) || {};
+    const { borradorPedidoNuevo: borradorPrevio, ...actualSinBorrador } = actual;
+    const borrador =
+      !actual.codigoPedido && datosVentaTienenPedido(actualSinBorrador)
+        ? actualSinBorrador
+        : borradorPrevio ?? null;
+
+    const desdeOrden = construirDatosVentaDesdeOrdenTaller(orden);
+    const datosVenta: DatosVentaConversacion = {
+      ...desdeOrden,
+      nombreCliente: actual.nombreCliente || desdeOrden.nombreCliente,
+      codigoPedido: codigo,
+      pedidoIniciadoEn: new Date().toISOString(),
+      ...(actual.pedidoAnteriorCodigo && actual.pedidoAnteriorCodigo !== codigo
+        ? { pedidoAnteriorCodigo: actual.pedidoAnteriorCodigo }
+        : {}),
+      ...(borrador ? { borradorPedidoNuevo: borrador } : {}),
+      ...((actual as Record<string, unknown>).alertaMultiplesLineasNotificada
+        ? {
+            alertaMultiplesLineasNotificada: (actual as Record<string, unknown>)
+              .alertaMultiplesLineasNotificada,
+          }
+        : {}),
+      alertaAtencionHumanaRevisada: true,
+      alertaRevisionHumanaRevisada: true,
+    };
+    const { data: resG, error: errG } = await esquemaComercio.rpc("com_fn_omnicanal_guardar_datos_venta", {
+      p_negocio: neg,
+      p_conversacion_id: entrada.conversacionId,
+      p_datos_venta: datosVenta,
+    });
+    if (errG || !resG?.ok) {
+      return { ok: false, error: errG?.message || resG?.error || "No se pudo cargar el pedido en el chat." };
+    }
+    return { ok: true, datosVenta: (resG.datosVenta as DatosVentaConversacion) || datosVenta };
+  } catch (e) {
+    return { ok: false, error: String((e as Error)?.message ?? e) };
+  }
+}
+
+/**
+ * Deja el chat en un pedido nuevo: vuelve a los campos del pedido nuevo que se estaba armando
+ * (si se guardaron al editar otro pedido) o los deja en blanco. El pedido que se trabajaba
+ * queda vinculado al cliente hasta su entrega.
+ */
+export async function volverAPedidoNuevoChatAction(entrada: {
+  negocio: string;
+  conversacionId: string;
+  /** Texto de la nota interna (ej. "Pedido PED-… enviado al taller"). */
+  motivo?: string | null;
+}): Promise<
+  | { ok: true; datosVenta: DatosVentaConversacion; pedidoAnteriorCodigo: string | null }
+  | { ok: false; error: string }
+> {
+  try {
+    const neg = normalizarNegocioComercio(entrada.negocio);
+    if (!/^[0-9a-f-]{36}$/i.test(String(entrada.conversacionId || ""))) {
+      return { ok: false, error: "Conversación no válida." };
+    }
+    const { crearClienteServidor, crearClienteAdmin } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user?.id) return { ok: false, error: "Debes iniciar sesión." };
+    const esquemaComercio = supabase.schema("comun_comercio") as any;
+    const db: any = crearClienteAdmin() ?? supabase;
+    const { data: cnv } = await db
+      .schema("comun_agentes")
+      .from("agc_conversacion")
+      .select("cnv_detalle_conversacion")
+      .eq("cnv_id", entrada.conversacionId)
+      .maybeSingle();
+    const actual: DatosVentaConversacion =
+      (cnv?.cnv_detalle_conversacion?.datos_venta as DatosVentaConversacion) || {};
+    const codigoAnterior = String(actual.codigoPedido || "").trim() || actual.pedidoAnteriorCodigo || null;
+    const borrador =
+      actual.borradorPedidoNuevo && typeof actual.borradorPedidoNuevo === "object"
+        ? actual.borradorPedidoNuevo
+        : {};
+    const { codigoPedido: _sinCodigo, borradorPedidoNuevo: _sinBorrador, ...borradorLimpio } =
+      borrador as DatosVentaConversacion;
+    const datosVenta: DatosVentaConversacion = {
+      ...borradorLimpio,
+      nombreCliente: borradorLimpio.nombreCliente || actual.nombreCliente,
+      pedidoIniciadoEn: borradorLimpio.pedidoIniciadoEn || new Date().toISOString(),
+      ...(codigoAnterior ? { pedidoAnteriorCodigo: codigoAnterior } : {}),
+      ...((actual as Record<string, unknown>).alertaMultiplesLineasNotificada
+        ? {
+            alertaMultiplesLineasNotificada: (actual as Record<string, unknown>)
+              .alertaMultiplesLineasNotificada,
+          }
+        : {}),
+      alertaAtencionHumanaRevisada: true,
+      alertaRevisionHumanaRevisada: true,
+    };
+    if (!datosVenta.nombreCliente) delete datosVenta.nombreCliente;
+    const { data: resG, error: errG } = await esquemaComercio.rpc("com_fn_omnicanal_guardar_datos_venta", {
+      p_negocio: neg,
+      p_conversacion_id: entrada.conversacionId,
+      p_datos_venta: datosVenta,
+    });
+    if (errG || !resG?.ok) {
+      return { ok: false, error: errG?.message || resG?.error || "No se pudo pasar a un pedido nuevo." };
+    }
+    if (entrada.motivo?.trim()) {
+      try {
+        await db
+          .schema("comun_agentes")
+          .from("agc_mensaje")
+          .insert({
+            msg_negocio: neg,
+            msg_conversacion_id: entrada.conversacionId,
+            msg_origen: "NOTA_INTERNA",
+            msg_autor_nombre: "Nuevo pedido",
+            msg_contenido: `🆕 ${entrada.motivo.trim()}`,
+            msg_tipo_contenido: "TEXTO",
+            msg_estado_entrega: "ENTREGADO",
+            msg_detalle_mensaje: { tipo_nota: "NUEVO_PEDIDO_CHAT", pedido_anterior: codigoAnterior },
+          });
+      } catch {
+        // La nota es solo informativa
+      }
+    }
+    return {
+      ok: true,
+      datosVenta: (resG.datosVenta as DatosVentaConversacion) || datosVenta,
+      pedidoAnteriorCodigo: codigoAnterior,
     };
   } catch (e) {
     return { ok: false, error: String((e as Error)?.message ?? e) };

@@ -338,6 +338,18 @@ export function ModalImprimirTarjetaTaller({
           ? "MENSAJE_Y_QR"
           : "SOLO_MENSAJE";
   const soloQrEfectivo = modoImpresionEfectivo === "SOLO_QR";
+  // Tarjeta sin mensaje: puede ser un pedido duplicado o que el cliente escribió su tarjeta en el
+  // enlace de otro pedido. Se avisa y se pide confirmar antes de imprimirla así.
+  const sinMensajeTarjeta = !soloQrEfectivo && !mensajeEditable.trim();
+  const [confirmoSinMensaje, setConfirmoSinMensaje] = useState<boolean>(false);
+  const exigirMensajeAntesDeImprimir = (): boolean => {
+    if (!sinMensajeTarjeta || confirmoSinMensaje) return false;
+    setConfirmoSinMensaje(true);
+    setErrorMsg(
+      "Esta tarjeta no tiene mensaje. Si el cliente escribió su tarjeta en el enlace de otro pedido, cópiela aquí con Editar. Para imprimirla así (solo firma), presione de nuevo."
+    );
+    return true;
+  };
   const incluirQrEnEsquina = !esCondolencias && modoImpresionEfectivo === "MENSAJE_Y_QR";
 
   const seleccionarModoImpresion = (nuevoModo: ModoImpresionTarjeta) => {
@@ -579,6 +591,7 @@ export function ModalImprimirTarjetaTaller({
   };
 
   const handleDescargarPdf = async () => {
+    if (exigirMensajeAntesDeImprimir()) return;
     setDescargandoPdf(true);
     setErrorMsg(null);
     try {
@@ -688,6 +701,7 @@ export function ModalImprimirTarjetaTaller({
   };
 
   const handleLanzarImpresion = async () => {
+    if (exigirMensajeAntesDeImprimir()) return;
     setImprimiendo(true);
     setErrorMsg(null);
     try {
@@ -845,12 +859,10 @@ export function ModalImprimirTarjetaTaller({
               if (blk.rol === "firma" && (!disenoNorm.mostrarFirma || !esFirmaVisibleValida(deEditable))) {
                 return null;
               }
+              // Sin mensaje no se imprime ningún texto de ejemplo (el taller lo tomaría como real).
               const contenidoBase =
                 blk.rol === "mensaje"
-                  ? mensajeEditable ||
-                    (esCondolencias
-                      ? "Expresamos nuestras más sentidas condolencias."
-                      : "Con todo mi cariño")
+                  ? mensajeEditable.trim()
                   : blk.rol === "firma"
                     ? deEditable.trim()
                     : (blk.texto || "").trim();
@@ -1280,13 +1292,16 @@ export function ModalImprimirTarjetaTaller({
                   style={{
                     fontSize: "0.78rem",
                     fontWeight: 700,
-                    color: "#2B4A36",
-                    background: "#F2F6F3",
+                    color: sinMensajeTarjeta ? "#9A3412" : "#2B4A36",
+                    background: sinMensajeTarjeta ? "#FFF7ED" : "#F2F6F3",
+                    border: sinMensajeTarjeta ? "1px solid #FDBA74" : "none",
                     padding: "4px 10px",
                     borderRadius: "8px",
                   }}
                 >
-                  {fueEditadaPorCliente ? "Diseñada por el cliente" : "Diseñada por el equipo"} · Lista para imprimir
+                  {sinMensajeTarjeta
+                    ? "⚠️ Sin mensaje · Revise si el cliente escribió su tarjeta en otro pedido"
+                    : `${fueEditadaPorCliente ? "Diseñada por el cliente" : "Diseñada por el equipo"} · Lista para imprimir`}
                   {conteoImpresiones > 0 ? ` · Impresa ${conteoImpresiones}x` : ""}
                 </span>
                 <button

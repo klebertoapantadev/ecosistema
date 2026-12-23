@@ -587,11 +587,9 @@ export async function renderizarTarjetaEnCanvasPng(params: {
     for (const bloque of params.diseno.bloquesTexto) {
       let texto = "";
       if (bloque.rol === "mensaje") {
-        const textoBase =
-          params.mensaje.trim() ||
-          (params.esCondolencias
-            ? "Expresamos nuestras más sentidas condolencias."
-            : "Con todo mi cariño");
+        // Sin mensaje no se dibuja texto de ejemplo: esta imagen es la que se imprime y se comparte.
+        const textoBase = params.mensaje.trim();
+        if (!textoBase) continue;
         texto = ajustarTextoParaDoblezDiptico(
           textoBase,
           params.esCondolencias,

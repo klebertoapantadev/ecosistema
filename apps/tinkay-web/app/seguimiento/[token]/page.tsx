@@ -6,6 +6,7 @@ import {
   construirUrlWhatsappTienda,
   formatearFechaConDiaSemanaEspanol,
   franjaHoraEnTextoNatural,
+  nivelEstadoPedidoCliente,
   obtenerConfiguracionTiendaCheckoutAction,
   obtenerSeguimientoPedidoPublicoAction,
 } from '@eco/comercio';
@@ -28,13 +29,10 @@ const BORDE = '#E6E2DA';
 const TEXTO = '#1F1C19';
 const TEXTO_SUAVE = '#57524C';
 
+// Estado unificado de la orden: Enviado a taller / En preparación = 1, Listo en el taller = 2,
+// En ruta = 3, Entregado / Confirmado / Cerrado = 4.
 function nivelEstado(estadoTaller: string, enRuta: boolean): number {
-  const est = (estadoTaller || '').toUpperCase();
-  if (est === 'ENTREGADO') return 4;
-  if (enRuta) return 3;
-  if (est === 'LISTO_ENTREGA') return 2;
-  if (est === 'EN_PREPARACION') return 1;
-  return 0;
+  return Math.max(0, nivelEstadoPedidoCliente(estadoTaller, enRuta));
 }
 
 export default async function SeguimientoPedidoPage({ params }: PropsPage) {

@@ -42,12 +42,17 @@ import {
 } from "../logistica";
 import {
   actualizarConversacionOmnicanalAction,
+  cargarPedidoEnChatAction,
   enviarMensajeAsesorOmnicanalAction,
   generarYObtenerLinkTarjetaChatAction,
   guardarDatosVentaOmnicanalAction,
+  volverAPedidoNuevoChatAction,
 } from "../acciones-omnicanal";
 import { PedidosClienteChat } from "./PedidosClienteChat";
-import { crearOActualizarPedidoOperadorAction } from "../acciones-operaciones-taller";
+import {
+  buscarPedidosSimilaresAction,
+  crearOActualizarPedidoOperadorAction,
+} from "../acciones-operaciones-taller";
 import {
   CLASIFICACIONES_OPERATIVAS_PEDIDO,
   OPCIONES_SALA_EXEQUIALES,
@@ -59,6 +64,7 @@ import {
   validarRangoPersonalizadoHorario,
   type ClasificacionOperativaPedido,
   type ModoSelectorHorarioEntrega,
+  type PedidoSimilarEncontrado,
 } from "../operaciones-taller";
 import { SelectorHorarioEntregaPedido } from "./SelectorHorarioEntregaPedido";
 import {
@@ -188,6 +194,12 @@ export function PanelCamposVentaChat({
   const [guardando, setGuardando] = useState<boolean>(false);
   const [cotizandoGps, setCotizandoGps] = useState<boolean>(false);
   const [enviandoTaller, setEnviandoTaller] = useState<boolean>(false);
+  const enviandoTallerRef = useRef<boolean>(false);
+  // Pedidos de la misma fecha con la misma hora, ubicación o tarjeta (posible duplicado)
+  const [avisoSimilares, setAvisoSimilares] = useState<PedidoSimilarEncontrado[] | null>(null);
+  const [cambiandoPedido, setCambiandoPedido] = useState<boolean>(false);
+  // Fuerza recargar la lista de pedidos del cliente (tras enviar a taller o cambiar de pedido)
+  const [recargaPedidos, setRecargaPedidos] = useState<number>(0);
   const [guardadoReciente, setGuardadoReciente] = useState<boolean>(false);
   const [fichaCopiada, setFichaCopiada] = useState<boolean>(false);
   const [cargandoLinkTarjeta, setCargandoLinkTarjeta] = useState<boolean>(false);
@@ -392,6 +404,8 @@ export function PanelCamposVentaChat({
 
   // Huella de datosVenta persistidos en servidor (cuando webhook/MCP actualiza ubicación, sector, envío o alerta >10 km)
   const firmaDatosServidor = JSON.stringify({
+    pedidoIniciadoEn: conversacion.datosVenta?.pedidoIniciadoEn ?? null,
+    codigoPedidoSrv: conversacion.datosVenta?.codigoPedido ?? null,
     clasificacionPedido: conversacion.datosVenta?.clasificacionPedido ?? null,
     salaServicio: conversacion.datosVenta?.salaServicio ?? null,
     ubicacionUrl: conversacion.datosVenta?.ubicacionUrl ?? null,
@@ -424,6 +438,18 @@ export function PanelCamposVentaChat({
   useEffect(() => {
     setForm((prev) => {
       const srv = conversacion.datosVenta ?? {};
+      // El chat pasó a otro pedido en el servidor (pedido nuevo, pedido entregado o un pedido
+      // cargado para editar): los campos anteriores no se mezclan con los del pedido nuevo.
+      const cicloSrv = String(srv.pedidoIniciadoEn ?? "");
+      const cicloForm = String(prev.pedidoIniciadoEn ?? "");
+      const entregadoYLiberado =
+        Boolean(prev.codigoPedido) &&
+        !srv.codigoPedido &&
+        srv.ultimoPedidoEntregadoCodigo === prev.codigoPedido;
+      if ((cicloSrv && cicloSrv > cicloForm) || entregadoYLiberado) {
+        camposEditadosManualRef.current = new Set();
+        return autoCompletarDatosVentaDesdeMensajes(srv, mensajesPropios, conversacion);
+      }
       const combinado: DatosVentaConversacion = {
         ...prev,
         ...(!prev.clasificacionPedido && srv.clasificacionPedido
@@ -831,7 +857,13 @@ export function PanelCamposVentaChat({
     }
   };
 
-  const handleEnviarATaller = async () => {
+  const handleEnviarATaller = async (opciones?: {
+    /** La persona vio el aviso de pedidos parecidos y confirmó que es otro pedido. */
+    confirmadoSimilares?: boolean;
+    /** Es el mismo pedido que uno ya registrado: actualizar ese en vez de crear otro. */
+    actualizarOrdenId?: string | null;
+  }) => {
+    if (enviandoTaller || enviandoTallerRef.current) return;
     const resumenProd = [
       form.producto?.trim(),
       form.preferenciasDetalle?.trim() ? `(${form.preferenciasDetalle.trim()})` : null,
@@ -895,6 +927,7 @@ export function PanelCamposVentaChat({
     const horarioChat = construirValoresHorarioGuardar(modoChat, form.horaExacta || "");
     const fechaFinal = form.fechaEntrega || fechaIsoOffsetDias(0);
     setEnviandoTaller(true);
+    enviandoTallerRef.current = true;
     setErrorLocal(null);
 
     try {
@@ -910,11 +943,42 @@ export function PanelCamposVentaChat({
         (form.estadoCobro === "CREDITO_PENDIENTE" ||
           (esClienteCredito && form.estadoCobro !== "PAGADO"));
 
+      const convIdValido = /^[0-9a-f-]{36}$/i.test(conversacion.id) ? conversacion.id : undefined;
+      const ubicacionEnvio = esExeq
+        ? "Exequiales"
+        : [form.sector?.trim(), form.direccionReferencia?.trim()].filter(Boolean).join(" · ") ||
+          undefined;
+      const codigoChat = form.codigoPedido?.trim() || undefined;
+
+      // Pedido nuevo: avisar si ya hay otro de la misma fecha con la misma hora, ubicación o tarjeta.
+      if (!codigoChat && !opciones?.confirmadoSimilares && !opciones?.actualizarOrdenId) {
+        const resSim = await buscarPedidosSimilaresAction({
+          negocio,
+          conversacionId: convIdValido ?? null,
+          fechaEntrega: fechaFinal,
+          franjaHoraria: horarioChat.franjaHoraria ?? null,
+          horaEspecifica: horarioChat.horaEspecifica ?? null,
+          ubicacion: ubicacionEnvio ?? null,
+          enlaceMapa: esExeq ? null : form.ubicacionUrl?.trim() || null,
+          dedicatoria: esExeq ? null : dedicatoriaCompleta || null,
+          telefono: esExeq ? null : conversacion.remitenteTelefono || null,
+          producto: resumenProd,
+        });
+        if (resSim.ok && !resSim.pedidoAbiertoDelChat && resSim.similares.length > 0) {
+          setAvisoSimilares(resSim.similares.slice(0, 3));
+          return;
+        }
+      }
+      setAvisoSimilares(null);
+
       const res = await crearOActualizarPedidoOperadorAction({
         negocio,
         origenTipo: esExeq ? "EXEQUIALES_LLAMADA" : "MANUAL_ADMIN",
         clasificacionPedido: clasifResuelta,
-        conversacionId: /^[0-9a-f-]{36}$/i.test(conversacion.id) ? conversacion.id : undefined,
+        conversacionId: convIdValido,
+        ...(opciones?.actualizarOrdenId ? { ordenId: opciones.actualizarOrdenId } : {}),
+        codigoPedidoChat: codigoChat,
+        similaresConfirmados: Boolean(opciones?.confirmadoSimilares),
         enviarATaller: true,
         fechaEntrega: fechaFinal,
         franjaHoraria: horarioChat.franjaHoraria ?? undefined,
@@ -930,10 +994,7 @@ export function PanelCamposVentaChat({
           esExeq || clasifResuelta === "CONDOLENCIAS"
             ? form.salaServicio?.trim() || undefined
             : undefined,
-        ubicacionEntrega: esExeq
-          ? "Exequiales"
-          : [form.sector?.trim(), form.direccionReferencia?.trim()].filter(Boolean).join(" · ") ||
-            undefined,
+        ubicacionEntrega: ubicacionEnvio,
         sectorReparto: esExeq ? undefined : form.sectorReparto?.trim() || undefined,
         enlaceMapa: esExeq ? undefined : form.ubicacionUrl?.trim() || undefined,
         dedicatoria: esExeq ? undefined : dedicatoriaCompleta || undefined,
@@ -967,6 +1028,34 @@ export function PanelCamposVentaChat({
         return;
       }
 
+      const textoVinculo =
+        res.creado === false ? ` Se actualizó el pedido existente (no se creó otro).` : "";
+      const pagadoOCredito =
+        esExeq || form.estadoCobro === "PAGADO" || form.estadoCobro === "CREDITO_PENDIENTE" || esOrdenCredito;
+
+      if (pagadoOCredito && convIdValido) {
+        // Enviado y pagado: los campos quedan listos para un pedido nuevo; el pedido sigue
+        // vinculado al cliente (lista de pedidos) hasta que se entregue.
+        const resNuevo = await volverAPedidoNuevoChatAction({
+          negocio,
+          conversacionId: convIdValido,
+          motivo: `Pedido ${res.codigo} enviado al taller. Los campos quedaron listos para un pedido nuevo; ${res.codigo} sigue vinculado al cliente hasta su entrega.`,
+        });
+        if (resNuevo.ok) {
+          camposEditadosManualRef.current = new Set();
+          edicionPendienteRef.current = false;
+          datosServidorRef.current = { id: conversacion.id, datos: resNuevo.datosVenta };
+          setForm(resNuevo.datosVenta);
+          onGuardado?.(resNuevo.datosVenta);
+          setRecargaPedidos((n) => n + 1);
+          onNotificar?.(
+            `Pedido ${res.codigo} enviado al Taller.${textoVinculo} Los campos quedaron listos para un pedido nuevo.`
+          );
+          return;
+        }
+      }
+
+      // Sin pago confirmado: el chat sigue trabajando este pedido hasta que se confirme el pago.
       const conCodigo: DatosVentaConversacion = {
         ...form,
         ...(esOrdenCredito && form.estadoCobro !== "PAGADO"
@@ -977,9 +1066,61 @@ export function PanelCamposVentaChat({
       };
       setForm(conCodigo);
       await persistirDatos(conCodigo);
-      onNotificar?.(`Pedido ${res.codigo} enviado en vivo al Taller Floral.`);
+      setRecargaPedidos((n) => n + 1);
+      onNotificar?.(`Pedido ${res.codigo} enviado en vivo al Taller Floral.${textoVinculo}`);
     } finally {
+      enviandoTallerRef.current = false;
       setEnviandoTaller(false);
+    }
+  };
+
+  // Editar un pedido del cliente: sus datos pasan a los campos y los cambios se guardan en ese
+  // pedido (Pedidos y Taller). Un pedido nuevo sin enviar queda guardado para volver a él.
+  const handleEditarPedidoExistente = async (codigo: string) => {
+    if (cambiandoPedido || conversacion.id.startsWith("rt-")) return;
+    setCambiandoPedido(true);
+    setErrorLocal(null);
+    try {
+      if (edicionPendienteRef.current) await persistirDatos(formRef.current, "antes de editar otro pedido");
+      const res = await cargarPedidoEnChatAction({ negocio, conversacionId: conversacion.id, codigo });
+      if (!res.ok) {
+        setErrorLocal(res.error);
+        return;
+      }
+      camposEditadosManualRef.current = new Set();
+      edicionPendienteRef.current = false;
+      datosServidorRef.current = { id: conversacion.id, datos: res.datosVenta };
+      setForm(res.datosVenta);
+      setAvisoSimilares(null);
+      setSeccion("pedido");
+      onGuardado?.(res.datosVenta);
+      setRecargaPedidos((n) => n + 1);
+      onNotificar?.(`Editando ${codigo}: los cambios se guardan en el pedido y se ven en Pedidos y Taller.`);
+    } finally {
+      setCambiandoPedido(false);
+    }
+  };
+
+  const handleVolverAPedidoNuevo = async () => {
+    if (cambiandoPedido || conversacion.id.startsWith("rt-")) return;
+    setCambiandoPedido(true);
+    setErrorLocal(null);
+    try {
+      if (edicionPendienteRef.current) await persistirDatos(formRef.current, "antes de volver al pedido nuevo");
+      const res = await volverAPedidoNuevoChatAction({ negocio, conversacionId: conversacion.id });
+      if (!res.ok) {
+        setErrorLocal(res.error);
+        return;
+      }
+      camposEditadosManualRef.current = new Set();
+      edicionPendienteRef.current = false;
+      datosServidorRef.current = { id: conversacion.id, datos: res.datosVenta };
+      setForm(res.datosVenta);
+      setAvisoSimilares(null);
+      onGuardado?.(res.datosVenta);
+      setRecargaPedidos((n) => n + 1);
+    } finally {
+      setCambiandoPedido(false);
     }
   };
 
@@ -1136,9 +1277,17 @@ export function PanelCamposVentaChat({
         negocio={negocio}
         conversacionId={conversacion.id}
         codigoPedidoActual={form.codigoPedido || null}
+        codigoPedidoReciente={form.pedidoAnteriorCodigo || null}
         pedidoActualPagado={form.estadoCobro === "PAGADO" || form.estadoCobro === "CREDITO_PENDIENTE"}
+        recargarClave={recargaPedidos}
+        cambiandoPedido={cambiandoPedido}
+        onEditarPedido={(codigo) => void handleEditarPedidoExistente(codigo)}
         onNuevoPedido={(datosNuevos) => {
+          camposEditadosManualRef.current = new Set();
+          edicionPendienteRef.current = false;
+          datosServidorRef.current = { id: conversacion.id, datos: datosNuevos };
           setForm(datosNuevos);
+          setAvisoSimilares(null);
           onGuardado?.(datosNuevos);
         }}
         onNotificar={onNotificar}
@@ -1154,9 +1303,60 @@ export function PanelCamposVentaChat({
           flexWrap: "wrap",
         }}
       >
-        <strong style={{ fontSize: "0.79rem", color: "var(--ct-221e1b, #221E1B)" }}>
-          Campos de Venta
-        </strong>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+          <strong style={{ fontSize: "0.79rem", color: "var(--ct-221e1b, #221E1B)" }}>
+            Campos de Venta
+          </strong>
+          {form.codigoPedido ? (
+            <span
+              title="Los cambios de estos campos se guardan en este pedido y se ven en Pedidos y Taller"
+              style={{
+                padding: "1px 8px",
+                borderRadius: "999px",
+                background: "#E3F1E6",
+                color: "#2D4734",
+                fontSize: "0.68rem",
+                fontWeight: 700,
+              }}
+            >
+              Editando {form.codigoPedido}
+            </span>
+          ) : (
+            <span
+              title="Pedido nuevo: recibe su número al enviarlo a Taller o al confirmar el pago"
+              style={{
+                padding: "1px 8px",
+                borderRadius: "999px",
+                background: "#F2EFEA",
+                color: "#57524C",
+                fontSize: "0.68rem",
+                fontWeight: 700,
+              }}
+            >
+              Pedido nuevo
+            </span>
+          )}
+          {form.codigoPedido && form.borradorPedidoNuevo ? (
+            <button
+              type="button"
+              onClick={() => void handleVolverAPedidoNuevo()}
+              disabled={cambiandoPedido}
+              title="Volver a los campos del pedido nuevo que estaba armando"
+              style={{
+                padding: "1px 8px",
+                borderRadius: "999px",
+                border: "1px solid #B45309",
+                background: "#FFF7ED",
+                color: "#9A3412",
+                fontSize: "0.68rem",
+                fontWeight: 700,
+                cursor: cambiandoPedido ? "wait" : "pointer",
+              }}
+            >
+              Volver al pedido nuevo
+            </button>
+          ) : null}
+        </div>
         <div style={{ display: "inline-flex", alignItems: "center", gap: "5px", flexWrap: "wrap" }}>
           <span
             style={{
@@ -2823,6 +3023,97 @@ export function PanelCamposVentaChat({
           </div>,
           document.body
         )}
+
+      {/* Aviso: ya hay pedidos parecidos (misma fecha + hora, ubicación o tarjeta) */}
+      {avisoSimilares && avisoSimilares.length > 0 ? (
+        <div
+          role="alert"
+          style={{
+            border: "1px solid #F59E0B",
+            background: "#FFFBEB",
+            borderRadius: "9px",
+            padding: "8px 10px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "6px",
+            fontSize: "0.74rem",
+            color: "#78350F",
+          }}
+        >
+          <strong style={{ fontSize: "0.76rem" }}>⚠️ Ya hay un pedido parecido</strong>
+          <ul style={{ margin: 0, paddingLeft: "16px", display: "flex", flexDirection: "column", gap: "2px" }}>
+            {avisoSimilares.map((sim) => (
+              <li key={sim.codigo}>{sim.resumen}</li>
+            ))}
+          </ul>
+          <span>Puede pasar, pero es raro. ¿Es otro pedido distinto?</span>
+          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              disabled={enviandoTaller}
+              onClick={() => void handleEnviarATaller({ confirmadoSimilares: true })}
+              style={{
+                padding: "5px 10px",
+                borderRadius: "8px",
+                border: "1px solid #B45309",
+                background: "#FFFFFF",
+                color: "#9A3412",
+                fontWeight: 700,
+                fontSize: "0.72rem",
+                cursor: "pointer",
+              }}
+            >
+              Sí, es otro pedido
+            </button>
+            {(() => {
+              const mismoCliente = avisoSimilares.find(
+                (sim) => sim.ordenId && sim.coincidencias.includes("cliente")
+              );
+              return mismoCliente ? (
+                <button
+                  type="button"
+                  disabled={enviandoTaller}
+                  onClick={() =>
+                    void handleEnviarATaller({
+                      confirmadoSimilares: true,
+                      actualizarOrdenId: mismoCliente.ordenId,
+                    })
+                  }
+                  title="No crear otro: guardar estos datos en el pedido existente y enviarlo a Taller"
+                  style={{
+                    padding: "5px 10px",
+                    borderRadius: "8px",
+                    border: "none",
+                    background: "#2F4737",
+                    color: "#FFFFFF",
+                    fontWeight: 700,
+                    fontSize: "0.72rem",
+                    cursor: "pointer",
+                  }}
+                >
+                  Es el mismo: actualizar {mismoCliente.codigo}
+                </button>
+              ) : null;
+            })()}
+            <button
+              type="button"
+              onClick={() => setAvisoSimilares(null)}
+              style={{
+                padding: "5px 10px",
+                borderRadius: "8px",
+                border: "1px solid var(--cb-d6d0c6, #D6D0C6)",
+                background: "transparent",
+                color: "var(--ct-57524c, #57524C)",
+                fontWeight: 600,
+                fontSize: "0.72rem",
+                cursor: "pointer",
+              }}
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {/* Estado de autoguardado + Enviar directo a Taller */}
       <div style={{ display: "flex", alignItems: "center", gap: "8px", paddingTop: "2px" }}>

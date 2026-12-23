@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DataGrid, SelectConBuscador, type ColumnaDataGrid } from "@eco/datagrid";
 import { useVistaPanelQuery } from "@eco/primitivas";
 import { validarTextoConfirmacionEliminacion } from "@eco/primitivas";
@@ -31,6 +31,7 @@ import {
   obtenerConsolaTallerYDespachoAction,
   restaurarPedidoEliminadoAction,
   type DatosConsolaTallerYDespacho,
+  buscarPedidosSimilaresAction,
 } from "../acciones-operaciones-taller";
 import { obtenerClientesCreditoActivosAction } from "../acciones-cuentas-por-cobrar";
 import { obtenerConfiguracionLogisticaAction } from "../acciones-logistica";
@@ -189,6 +190,8 @@ export function ConsolaEnvioPedidosTaller({
   const [manClienteCreditoId, setManClienteCreditoId] = useState<string>("");
   const [manACredito, setManACredito] = useState<boolean>(false);
   const [guardandoManual, setGuardandoManual] = useState<boolean>(false);
+  // Aviso de pedido parecido ya mostrado para estos datos: al guardar de nuevo, se crea igual.
+  const firmaSimilaresAvisadaRef = useRef<string>("");
 
   // Modal de edición rápida de un pedido antes o después de enviarlo
   const [ordenEditando, setOrdenEditando] = useState<OrdenTrabajoTaller | null>(null);
@@ -818,10 +821,51 @@ export function ConsolaEnvioPedidosTaller({
 
     const esOrdenManCredito = !esManExeq && manACredito && Boolean(manClienteCreditoId);
 
+    // Posible duplicado: misma fecha y además misma hora, ubicación o tarjeta que otro pedido.
+    const ubicacionManual = esManExeq
+      ? "Exequiales"
+      : manRetiroLocal
+        ? "Retiro en Tienda"
+        : manDireccion.trim();
+    const firmaSimilares = [
+      manFechaEntrega,
+      horarioManual.franjaHoraria ?? "",
+      horarioManual.horaEspecifica ?? "",
+      ubicacionManual,
+      manEnlaceMapa.trim(),
+      manDedicatoria.trim(),
+      resumen,
+    ].join("|");
+    if (firmaSimilaresAvisadaRef.current !== firmaSimilares) {
+      const resSim = await buscarPedidosSimilaresAction({
+        negocio: negNorm,
+        fechaEntrega: manFechaEntrega,
+        franjaHoraria: horarioManual.franjaHoraria ?? null,
+        horaEspecifica: horarioManual.horaEspecifica ?? null,
+        ubicacion: manRetiroLocal ? null : ubicacionManual,
+        enlaceMapa: esManExeq ? null : manEnlaceMapa.trim() || null,
+        dedicatoria: esManExeq ? null : manDedicatoria.trim() || null,
+        telefono: esManExeq ? null : manTelefono.trim() || null,
+        producto: resumen,
+      });
+      if (resSim.ok && resSim.similares.length > 0) {
+        firmaSimilaresAvisadaRef.current = firmaSimilares;
+        setGuardandoManual(false);
+        setErrorMsg(
+          `⚠️ Ya hay un pedido parecido: ${resSim.similares
+            .slice(0, 3)
+            .map((x) => x.resumen)
+            .join("; ")}. Si es otro pedido distinto, presione Guardar de nuevo.`
+        );
+        return;
+      }
+    }
+
     const res = await crearOActualizarPedidoOperadorAction({
       negocio: negNorm,
       origenTipo: esManExeq ? "EXEQUIALES_LLAMADA" : "MANUAL_ADMIN",
       clasificacionPedido: manClasificacion,
+      similaresConfirmados: firmaSimilaresAvisadaRef.current === firmaSimilares,
       enviarATaller: enviarAhora,
       fechaEntrega: manFechaEntrega,
       fechaElaboracion: enviarAhora ? hoyYmd : undefined,
