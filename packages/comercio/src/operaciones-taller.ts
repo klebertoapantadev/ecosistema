@@ -3702,3 +3702,76 @@ export function leerPermisoEmbedYoutube(html: string | null | undefined): boolea
   if (t.includes('"playableInEmbed":false')) return false;
   return null;
 }
+
+/** Resultado de probar un video de YouTube dentro de la app (reproductor oculto y sin sonido). */
+export type PermisoVideoYoutubeTv = "OK" | "BLOQUEADO" | "PROBANDO" | "DESCONOCIDO";
+
+export interface RegistroPermisoYoutubeTv {
+  permiso: "OK" | "BLOQUEADO";
+  /** Fecha de la prueba (ms) */
+  en: number;
+}
+
+/** Cuántos días se recuerda que un video funciona o está bloqueado. */
+export const DIAS_MEMORIA_PERMISO_YOUTUBE_TV = 30;
+const MAX_REGISTROS_PERMISO_YOUTUBE_TV = 800;
+
+/** Lee la memoria guardada (localStorage) descartando lo viejo o mal formado. */
+export function leerMemoriaPermisosYoutubeTv(
+  raw: string | null | undefined,
+  ahoraMs = Date.now()
+): Record<string, RegistroPermisoYoutubeTv> {
+  const salida: Record<string, RegistroPermisoYoutubeTv> = {};
+  if (!raw) return salida;
+  try {
+    const obj = JSON.parse(raw) as Record<string, unknown>;
+    const limite = ahoraMs - DIAS_MEMORIA_PERMISO_YOUTUBE_TV * 24 * 3600 * 1000;
+    for (const [id, valor] of Object.entries(obj ?? {})) {
+      if (!/^[a-zA-Z0-9_-]{11}$/.test(id) || !valor || typeof valor !== "object") continue;
+      const v = valor as Record<string, unknown>;
+      const permiso = v.permiso === "OK" || v.permiso === "BLOQUEADO" ? v.permiso : null;
+      const en = Number(v.en);
+      if (!permiso || !Number.isFinite(en) || en < limite) continue;
+      salida[id] = { permiso, en };
+    }
+  } catch {
+    return {};
+  }
+  return salida;
+}
+
+/** Guarda la memoria con un tope de registros (los más recientes). */
+export function serializarMemoriaPermisosYoutubeTv(
+  memoria: Record<string, RegistroPermisoYoutubeTv>
+): string {
+  const entradas = Object.entries(memoria)
+    .sort((a, b) => b[1].en - a[1].en)
+    .slice(0, MAX_REGISTROS_PERMISO_YOUTUBE_TV);
+  return JSON.stringify(Object.fromEntries(entradas));
+}
+
+/** Resultados en orden útil: primero los que funcionan, al final los bloqueados por la disquera. */
+export function ordenarResultadosPorPermisoYoutubeTv<T extends { videoId: string }>(
+  lista: T[],
+  permisos: Record<string, PermisoVideoYoutubeTv | undefined>
+): T[] {
+  const peso = (id: string) => {
+    const p = permisos[id];
+    if (p === "OK") return 0;
+    if (p === "PROBANDO" || p === undefined) return 1;
+    if (p === "DESCONOCIDO") return 2;
+    return 3;
+  };
+  return lista
+    .map((item, i) => ({ item, i }))
+    .sort((a, b) => peso(a.item.videoId) - peso(b.item.videoId) || a.i - b.i)
+    .map((x) => x.item);
+}
+
+/** Cola para reproducir sin los videos que ya sabemos bloqueados (mantiene el elegido si funciona). */
+export function colaReproducibleYoutubeTv<T extends { videoId: string }>(
+  lista: T[],
+  permisos: Record<string, PermisoVideoYoutubeTv | undefined>
+): T[] {
+  return lista.filter((item) => permisos[item.videoId] !== "BLOQUEADO");
+}

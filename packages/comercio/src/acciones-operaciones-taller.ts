@@ -8967,7 +8967,7 @@ export async function buscarVideosYoutubeTvAction(consulta: string): Promise<
       })
     );
 
-    const resultados = verificados.filter((x): x is ResultadoBusquedaYoutubeTv => x !== null).slice(0, 12);
+    const resultados = verificados.filter((x): x is ResultadoBusquedaYoutubeTv => x !== null).slice(0, 18);
 
     if (resultados.length === 0) {
       return {

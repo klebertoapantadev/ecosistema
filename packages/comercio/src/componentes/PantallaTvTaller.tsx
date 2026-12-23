@@ -59,8 +59,14 @@ import {
 import {
   CONFIG_TV_TALLER_DEFECTO,
   clasificarErrorYoutubeTv,
+  colaReproducibleYoutubeTv,
   extraerYoutubeVideoOPlaylist,
+  leerMemoriaPermisosYoutubeTv,
   mensajeErrorYoutubeTv,
+  ordenarResultadosPorPermisoYoutubeTv,
+  serializarMemoriaPermisosYoutubeTv,
+  type PermisoVideoYoutubeTv,
+  type RegistroPermisoYoutubeTv,
   formatearHorarioEntregaOrden,
   ordenarPedidosPorPrioridadTaller,
   parsearColoresPedido,
@@ -129,6 +135,31 @@ interface YTPlayerInstance {
   loadVideoById?: (id: string) => void;
   loadPlaylist?: (opts: { list: string; listType: string; index?: number }) => void;
   getIframe?: () => HTMLIFrameElement;
+  stopVideo?: () => void;
+}
+
+const CLAVE_MEMORIA_PERMISOS_YT = "tinkay-tv-permisos-youtube";
+
+/** Carga la API de YouTube una sola vez y espera a que YT.Player exista (máx. 12 s). */
+function asegurarApiYoutubeTv(): Promise<boolean> {
+  if (typeof window === "undefined") return Promise.resolve(false);
+  if (window.YT?.Player) return Promise.resolve(true);
+  const scriptId = "eco-youtube-iframe-api";
+  if (!document.getElementById(scriptId)) {
+    const tag = document.createElement("script");
+    tag.id = scriptId;
+    tag.src = "https://www.youtube.com/iframe_api";
+    document.head.appendChild(tag);
+  }
+  return new Promise((resolve) => {
+    const inicio = Date.now();
+    const revisar = () => {
+      if (window.YT?.Player) return resolve(true);
+      if (Date.now() - inicio > 12000) return resolve(false);
+      window.setTimeout(revisar, 200);
+    };
+    revisar();
+  });
 }
 
 function reproducirCampanaTv(urgente = false) {
@@ -258,6 +289,46 @@ export function PantallaTvTaller({
   const fallosNavegadorYtRef = useRef<number>(0);
   const saltosConsecutivosRef = useRef<number>(0);
   const colaYtRef = useRef<ResultadoBusquedaYoutubeTv[]>([]);
+  // Prueba de cada video antes de ofrecerlo: OK / BLOQUEADO (disquera) / PROBANDO / DESCONOCIDO.
+  // Lo comprobado se recuerda 30 días en este equipo.
+  const memoriaPermisosYtRef = useRef<Record<string, RegistroPermisoYoutubeTv>>({});
+  const [permisosYt, setPermisosYt] = useState<Record<string, PermisoVideoYoutubeTv>>(() => {
+    try {
+      const memoria = leerMemoriaPermisosYoutubeTv(
+        typeof window !== "undefined" ? window.localStorage.getItem(CLAVE_MEMORIA_PERMISOS_YT) : null
+      );
+      memoriaPermisosYtRef.current = memoria;
+      return Object.fromEntries(Object.entries(memoria).map(([id, r]) => [id, r.permiso]));
+    } catch {
+      return {};
+    }
+  });
+  const permisosYtRef = useRef<Record<string, PermisoVideoYoutubeTv>>(permisosYt);
+  permisosYtRef.current = permisosYt;
+  const marcarPermisoYt = useCallback((videoId: string | null | undefined, permiso: PermisoVideoYoutubeTv) => {
+    if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return;
+    setPermisosYt((prev) => (prev[videoId] === permiso ? prev : { ...prev, [videoId]: permiso }));
+    if (permiso === "OK" || permiso === "BLOQUEADO") {
+      memoriaPermisosYtRef.current = {
+        ...memoriaPermisosYtRef.current,
+        [videoId]: { permiso, en: Date.now() },
+      };
+      try {
+        window.localStorage.setItem(
+          CLAVE_MEMORIA_PERMISOS_YT,
+          serializarMemoriaPermisosYoutubeTv(memoriaPermisosYtRef.current)
+        );
+      } catch {
+        // Sin almacenamiento local: se recuerda solo mientras la pantalla esté abierta
+      }
+    }
+  }, []);
+  const probadorContenedorRef = useRef<HTMLDivElement | null>(null);
+  const probadorYtRef = useRef<YTPlayerInstance | null>(null);
+  const colaPruebaYtRef = useRef<string[]>([]);
+  const probandoYtRef = useRef<{ id: string; llegoABuffer: boolean; timer: number } | null>(null);
+  // Cierra la prueba en curso (los avisos del reproductor de prueba siempre llaman a la actual)
+  const terminarPruebaYtRef = useRef<((permiso: PermisoVideoYoutubeTv) => void) | null>(null);
   const indiceColaYtRef = useRef<number>(-1);
 
   // Navegación D-Pad / Control Remoto TV
@@ -609,13 +680,18 @@ export function PantallaTvTaller({
 
   const reproducirDesdeListaYt = useCallback(
     (lista: ResultadoBusquedaYoutubeTv[], indice: number, cerrarModal = true) => {
-      const item = lista[indice];
-      if (!item) return;
+      const elegido = lista[indice];
+      if (!elegido) return;
       saltosConsecutivosRef.current = 0;
-      setColaYt(lista);
-      setIndiceColaYt(indice);
-      colaYtRef.current = lista;
-      indiceColaYtRef.current = indice;
+      // La cola no incluye los videos que ya sabemos bloqueados por la disquera
+      const cola = colaReproducibleYoutubeTv(lista, permisosYtRef.current);
+      const listaFinal = cola.some((v) => v.videoId === elegido.videoId) ? cola : [elegido, ...cola];
+      const indiceFinal = Math.max(0, listaFinal.findIndex((v) => v.videoId === elegido.videoId));
+      const item = listaFinal[indiceFinal] ?? elegido;
+      setColaYt(listaFinal);
+      setIndiceColaYt(indiceFinal);
+      colaYtRef.current = listaFinal;
+      indiceColaYtRef.current = indiceFinal;
       void aplicarNuevaUrlYoutube(item.url, cerrarModal);
     },
     [aplicarNuevaUrlYoutube]
@@ -636,7 +712,12 @@ export function PantallaTvTaller({
         } else {
           saltosConsecutivosRef.current = 0;
         }
-        const siguienteIdx = (idxActual + 1) % lista.length;
+        let siguienteIdx = (idxActual + 1) % lista.length;
+        for (let i = 0; i < lista.length - 1; i++) {
+          const cand = lista[siguienteIdx];
+          if (!cand || permisosYtRef.current[cand.videoId] !== "BLOQUEADO") break;
+          siguienteIdx = (siguienteIdx + 1) % lista.length;
+        }
         const nextItem = lista[siguienteIdx];
         if (nextItem) {
           setIndiceColaYt(siguienteIdx);
@@ -1058,6 +1139,7 @@ export function PantallaTvTaller({
           onStateChange: (ev) => {
             // 1 = PLAYING -> resetear contador de saltos por bloqueo
             if (ev.data === 1) {
+              marcarPermisoYt(extraerYoutubeVideoOPlaylist(ytUrlCargadaRef.current).videoId, "OK");
               saltosConsecutivosRef.current = 0;
               fallosNavegadorYtRef.current = 0;
               setErrorReproductorYt(false);
@@ -1073,6 +1155,9 @@ export function PantallaTvTaller({
             ultimoCodigoErrorYtRef.current = Number.isFinite(codigo) ? codigo : null;
             setCodigoErrorYt(Number.isFinite(codigo) ? codigo : null);
             const causa = clasificarErrorYoutubeTv(codigo);
+            if (causa === "DUENO_BLOQUEA" || causa === "NO_EXISTE") {
+              marcarPermisoYt(extraerYoutubeVideoOPlaylist(ytUrlCargadaRef.current).videoId, "BLOQUEADO");
+            }
             // Navegador de la TV (5 / 152 / 153): no es la disquera. Si ya falló con 2 videos
             // distintos, dejar de saltar y explicar qué pasa.
             if (causa === "NAVEGADOR_TV") {
@@ -1128,6 +1213,137 @@ export function PantallaTvTaller({
     nodoContenedorYt,
     intentoYt,
   ]);
+
+  // Probador: reproduce cada resultado de la búsqueda en un reproductor oculto y sin sonido para
+  // saber si la disquera lo bloquea fuera de YouTube (error 101/150) antes de ponerlo en la cola.
+  const procesarSiguientePruebaYt = useCallback(async () => {
+    if (probandoYtRef.current) return;
+    const id = colaPruebaYtRef.current.shift();
+    if (!id) return;
+    if (permisosYtRef.current[id] === "OK" || permisosYtRef.current[id] === "BLOQUEADO") {
+      void procesarSiguientePruebaYt();
+      return;
+    }
+    const contenedor = probadorContenedorRef.current;
+    const apiLista = await asegurarApiYoutubeTv();
+    if (!apiLista || !contenedor || !window.YT?.Player) {
+      marcarPermisoYt(id, "DESCONOCIDO");
+      colaPruebaYtRef.current = [];
+      return;
+    }
+    const terminar = (permiso: PermisoVideoYoutubeTv) => {
+      const actual = probandoYtRef.current;
+      if (!actual || actual.id !== id) return;
+      window.clearTimeout(actual.timer);
+      probandoYtRef.current = null;
+      marcarPermisoYt(id, permiso);
+      try {
+        probadorYtRef.current?.stopVideo?.();
+      } catch {
+        // Ignorar
+      }
+      window.setTimeout(() => void procesarSiguientePruebaYt(), 150);
+    };
+    terminarPruebaYtRef.current = terminar;
+    probandoYtRef.current = {
+      id,
+      llegoABuffer: false,
+      timer: window.setTimeout(() => {
+        // Sin respuesta en 8 s: si llegó a cargar, se considera que funciona
+        terminar(probandoYtRef.current?.llegoABuffer ? "OK" : "DESCONOCIDO");
+      }, 8000),
+    };
+    // Si el reproductor de prueba quedó fuera de pantalla, crearlo de nuevo
+    let vivo = false;
+    try {
+      const iframe = probadorYtRef.current?.getIframe?.();
+      vivo = Boolean(iframe && iframe.isConnected && contenedor.contains(iframe));
+    } catch {
+      vivo = false;
+    }
+    if (vivo && probadorYtRef.current?.loadVideoById) {
+      try {
+        probadorYtRef.current.mute?.();
+        probadorYtRef.current.loadVideoById(id);
+        return;
+      } catch {
+        // Crear de nuevo abajo
+      }
+    }
+    try {
+      probadorYtRef.current?.destroy?.();
+    } catch {
+      // Ignorar
+    }
+    contenedor.innerHTML = "";
+    const nodo = document.createElement("div");
+    contenedor.appendChild(nodo);
+    probadorYtRef.current = new window.YT.Player(nodo, {
+      width: "220",
+      height: "220",
+      videoId: id,
+      playerVars: {
+        autoplay: 1,
+        mute: 1,
+        controls: 0,
+        playsinline: 1,
+        enablejsapi: 1,
+        origin: window.location.origin,
+      },
+      events: {
+        onReady: (ev) => {
+          try {
+            ev.target.mute?.();
+            ev.target.playVideo?.();
+          } catch {
+            // Ignorar
+          }
+        },
+        onStateChange: (ev) => {
+          const actual = probandoYtRef.current;
+          if (!actual) return;
+          if (ev.data === 3) actual.llegoABuffer = true;
+          if (ev.data === 1) terminarPruebaYtRef.current?.("OK");
+        },
+        onError: (ev) => {
+          const causa = clasificarErrorYoutubeTv(Number(ev.data));
+          terminarPruebaYtRef.current?.(
+            causa === "DUENO_BLOQUEA" || causa === "NO_EXISTE" ? "BLOQUEADO" : "DESCONOCIDO"
+          );
+        },
+      },
+    });
+  }, [marcarPermisoYt]);
+
+  useEffect(() => {
+    if (resultadosYt.length === 0) return;
+    const nuevos = resultadosYt
+      .map((r) => r.videoId)
+      .filter((id) => {
+        const p = permisosYtRef.current[id];
+        return p !== "OK" && p !== "BLOQUEADO" && !colaPruebaYtRef.current.includes(id);
+      });
+    if (nuevos.length === 0) return;
+    setPermisosYt((prev) => {
+      const sig = { ...prev };
+      for (const id of nuevos) sig[id] = "PROBANDO";
+      return sig;
+    });
+    colaPruebaYtRef.current.push(...nuevos);
+    void procesarSiguientePruebaYt();
+  }, [resultadosYt, procesarSiguientePruebaYt]);
+
+  useEffect(
+    () => () => {
+      try {
+        probadorYtRef.current?.destroy?.();
+      } catch {
+        // Ignorar
+      }
+      if (probandoYtRef.current) window.clearTimeout(probandoYtRef.current.timer);
+    },
+    []
+  );
 
   // Ajustar volumen cuando cambia en configuración
   useEffect(() => {
@@ -3746,7 +3962,33 @@ export function PantallaTvTaller({
                 <div style={{ padding: "28px", textAlign: "center", color: "var(--ct-94a3b8, #94A3B8)" }}>
                   <Loader2 size={22} /> Buscando videos en YouTube...
                 </div>
-              ) : resultadosYt.length > 0 ? (
+              ) : resultadosYt.length > 0 ? (() => {
+                const resultadosOrdenados = ordenarResultadosPorPermisoYoutubeTv(resultadosYt, permisosYt);
+                const nOk = resultadosYt.filter((v) => permisosYt[v.videoId] === "OK").length;
+                const nBloq = resultadosYt.filter((v) => permisosYt[v.videoId] === "BLOQUEADO").length;
+                const nProbando = resultadosYt.filter((v) => permisosYt[v.videoId] === "PROBANDO").length;
+                return (
+                <>
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    gap: "10px",
+                    marginBottom: "10px",
+                    fontSize: "0.8rem",
+                    fontWeight: 700,
+                    color: "#CBD5E1",
+                  }}
+                >
+                  <span style={{ color: "#4ADE80" }}>✓ {nOk} funcionan</span>
+                  <span style={{ color: "#F87171" }}>✗ {nBloq} bloqueados por la disquera</span>
+                  {nProbando > 0 && (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                      <Loader2 size={13} /> probando {nProbando}…
+                    </span>
+                  )}
+                </div>
                 <div
                   style={{
                     display: "grid",
@@ -3754,12 +3996,22 @@ export function PantallaTvTaller({
                     gap: "12px",
                   }}
                 >
-                  {resultadosYt.map((vid, idx) => {
+                  {resultadosOrdenados.map((vid, idx) => {
                     const esFav = favoritosLocales.some((f) => f.url === vid.url);
+                    const permiso = permisosYt[vid.videoId];
+                    const bloqueado = permiso === "BLOQUEADO";
                     return (
                     <div
                       key={vid.videoId}
+                      title={
+                        bloqueado
+                          ? "La disquera no permite este video fuera de YouTube"
+                          : permiso === "OK"
+                            ? "Probado: se puede ver en la pantalla"
+                            : undefined
+                      }
                       style={{
+                        opacity: bloqueado ? 0.45 : 1,
                         padding: "8px",
                         borderRadius: "12px",
                         border: "1px solid var(--cb-94a3b8-a250, rgba(148,163,184,0.25))",
@@ -3772,7 +4024,8 @@ export function PantallaTvTaller({
                     >
                       <button
                         type="button"
-                        onClick={() => reproducirDesdeListaYt(resultadosYt, idx, true)}
+                        disabled={bloqueado}
+                        onClick={() => reproducirDesdeListaYt(resultadosOrdenados, idx, true)}
                         style={{
                           textAlign: "left",
                           padding: 0,
@@ -3791,6 +4044,28 @@ export function PantallaTvTaller({
                           alt={vid.titulo}
                           style={{ width: "100%", height: "100%", objectFit: "cover" }}
                         />
+                        {permiso && permiso !== "DESCONOCIDO" && (
+                          <span
+                            style={{
+                              position: "absolute",
+                              left: "6px",
+                              top: "6px",
+                              padding: "2px 7px",
+                              borderRadius: "999px",
+                              fontSize: "0.68rem",
+                              fontWeight: 800,
+                              color: "#FFFFFF",
+                              background:
+                                permiso === "OK"
+                                  ? "rgba(22,163,74,0.92)"
+                                  : permiso === "BLOQUEADO"
+                                    ? "rgba(185,28,28,0.92)"
+                                    : "rgba(15,23,42,0.85)",
+                            }}
+                          >
+                            {permiso === "OK" ? "✓ Funciona" : permiso === "BLOQUEADO" ? "✗ Bloqueado" : "Probando…"}
+                          </span>
+                        )}
                         {vid.duracion && (
                           <span
                             style={{
@@ -3827,10 +4102,11 @@ export function PantallaTvTaller({
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px", paddingTop: "4px", borderTop: "1px solid var(--cb-94a3b8-a160, rgba(148,163,184,0.16))" }}>
                         <button
                           type="button"
-                          onClick={() => reproducirDesdeListaYt(resultadosYt, idx, true)}
-                          style={hudBtnStyle("#0284C7")}
+                          disabled={bloqueado}
+                          onClick={() => reproducirDesdeListaYt(resultadosOrdenados, idx, true)}
+                          style={{ ...hudBtnStyle("#0284C7"), ...(bloqueado ? { cursor: "not-allowed" } : {}) }}
                         >
-                          <Play size={12} /> Reproducir
+                          <Play size={12} /> {bloqueado ? "Bloqueado" : "Reproducir"}
                         </button>
                         <button
                           type="button"
@@ -3845,7 +4121,9 @@ export function PantallaTvTaller({
                     </div>
                   );})}
                 </div>
-              ) : null}
+                </>
+                );
+              })() : null}
                 </>
               )}
             </div>
@@ -4229,6 +4507,25 @@ export function PantallaTvTaller({
           </div>
         );
       })()}
+
+      {/* Reproductor oculto y sin sonido para probar si cada video se puede ver fuera de YouTube.
+          Debe estar dentro de la pantalla (YouTube pide al menos 200×200 px), pero invisible. */}
+      <div
+        key="tv-probador-youtube"
+        ref={probadorContenedorRef}
+        aria-hidden
+        style={{
+          position: "fixed",
+          left: 0,
+          bottom: 0,
+          width: "220px",
+          height: "220px",
+          opacity: 0.01,
+          pointerEvents: "none",
+          zIndex: 0,
+          overflow: "hidden",
+        }}
+      />
 
       {/* Portal: Ventana Flotante SIEMPRE ENCIMA (Document Picture-in-Picture sobre youtube.com real) */}
       {pipContainer &&
