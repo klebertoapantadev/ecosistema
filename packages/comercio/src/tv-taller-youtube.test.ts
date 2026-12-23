@@ -11,6 +11,11 @@ describe("Pantalla TV: errores del reproductor de YouTube", () => {
     expect(clasificarErrorYoutubeTv(null)).toBe("DESCONOCIDO");
   });
 
+  it("si el reproductor no carga (pantalla negra) lo dice y propone reintentar", () => {
+    expect(clasificarErrorYoutubeTv(-1)).toBe("NO_CARGO");
+    expect(mensajeErrorYoutubeTv(-1)).toContain("Reintentar");
+  });
+
   it("el error 5 ya no dice que la disquera bloqueó el video", () => {
     expect(mensajeErrorYoutubeTv(5)).not.toMatch(/disquera/i);
     expect(mensajeErrorYoutubeTv(5, 2)).toContain("navegador de esta TV");

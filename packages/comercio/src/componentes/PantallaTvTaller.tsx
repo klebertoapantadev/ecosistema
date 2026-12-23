@@ -128,6 +128,7 @@ interface YTPlayerInstance {
   unMute?: () => void;
   loadVideoById?: (id: string) => void;
   loadPlaylist?: (opts: { list: string; listType: string; index?: number }) => void;
+  getIframe?: () => HTMLIFrameElement;
 }
 
 function reproducirCampanaTv(urgente = false) {
@@ -281,6 +282,27 @@ export function PantallaTvTaller({
 
   // Refs YouTube IFrame API & Audio Ducking
   const ytContainerRef = useRef<HTMLDivElement | null>(null);
+  // El espacio del video se crea y se quita al cambiar entre Indicadores / Radio / YouTube:
+  // guardarlo en estado hace que el reproductor se vuelva a crear dentro del espacio nuevo.
+  const [nodoContenedorYt, setNodoContenedorYt] = useState<HTMLDivElement | null>(null);
+  const asignarContenedorYt = useCallback((el: HTMLDivElement | null) => {
+    ytContainerRef.current = el;
+    setNodoContenedorYt(el);
+    // Al salir de YouTube (Indicadores / Radio) el espacio del video desaparece: descartar el
+    // reproductor para que no quede colgado encima de otra vista.
+    if (!el) {
+      try {
+        ytPlayerRef.current?.destroy?.();
+      } catch {
+        // Ignorar
+      }
+      ytPlayerRef.current = null;
+      ytUrlCargadaRef.current = "";
+    }
+  }, []);
+  const ytListoRef = useRef<boolean>(false);
+  const creacionYtRef = useRef<number>(0);
+  const [intentoYt, setIntentoYt] = useState(0);
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
   const ytUrlCargadaRef = useRef<string>("");
   const idsPreviosRef = useRef<Set<string>>(
@@ -922,7 +944,31 @@ export function PantallaTvTaller({
     if (!videoId && !playlistId) return;
 
     const inicializarPlayer = () => {
-      if (!ytContainerRef.current || !window.YT?.Player) return;
+      const contenedor = ytContainerRef.current;
+      if (!contenedor || !window.YT?.Player) return;
+
+      // Si el reproductor anterior quedó fuera de pantalla (el espacio del video se volvió a
+      // crear), descartarlo: si no, el video "carga" en un reproductor invisible (pantalla negra).
+      if (ytPlayerRef.current) {
+        let iframeActual: HTMLIFrameElement | null = null;
+        try {
+          iframeActual = ytPlayerRef.current.getIframe?.() ?? null;
+        } catch {
+          iframeActual = null;
+        }
+        const playerVivo = Boolean(
+          iframeActual && iframeActual.isConnected && contenedor.contains(iframeActual)
+        );
+        if (!playerVivo) {
+          try {
+            ytPlayerRef.current.destroy?.();
+          } catch {
+            // Ignorar
+          }
+          ytPlayerRef.current = null;
+          ytUrlCargadaRef.current = "";
+        }
+      }
 
       // Si ya existe el player y solo cambió la URL, cargar nuevo video/playlist sin destruir
       if (ytPlayerRef.current && ytUrlCargadaRef.current !== youtubeUrlActual) {
@@ -976,13 +1022,30 @@ export function PantallaTvTaller({
       }
 
       ytUrlCargadaRef.current = youtubeUrlActual;
-      ytPlayerRef.current = new window.YT.Player(ytContainerRef.current, {
+      contenedor.innerHTML = "";
+      const nodoReproductor = document.createElement("div");
+      nodoReproductor.style.width = "100%";
+      nodoReproductor.style.height = "100%";
+      contenedor.appendChild(nodoReproductor);
+      ytListoRef.current = false;
+      creacionYtRef.current += 1;
+      const idCreacionYt = creacionYtRef.current;
+      // Si en 12 s el reproductor no avisa que está listo, mostrarlo en vez de dejar la pantalla negra
+      window.setTimeout(() => {
+        if (!ytListoRef.current && creacionYtRef.current === idCreacionYt) {
+          ultimoCodigoErrorYtRef.current = -1;
+          setCodigoErrorYt(-1);
+          setErrorReproductorYt(true);
+        }
+      }, 12000);
+      ytPlayerRef.current = new window.YT.Player(nodoReproductor, {
         width: "100%",
         height: "100%",
         videoId: videoId ?? undefined,
         playerVars,
         events: {
           onReady: (ev) => {
+            ytListoRef.current = true;
             setErrorReproductorYt(false);
             setCodigoErrorYt(null);
             try {
@@ -1056,7 +1119,15 @@ export function PantallaTvTaller({
       prevCb?.();
       inicializarPlayer();
     };
-  }, [cfg.volumenYoutube, fuenteMedia, modoBarraLateral, siguienteCancionYt, youtubeUrlActual]);
+  }, [
+    cfg.volumenYoutube,
+    fuenteMedia,
+    modoBarraLateral,
+    siguienteCancionYt,
+    youtubeUrlActual,
+    nodoContenedorYt,
+    intentoYt,
+  ]);
 
   // Ajustar volumen cuando cambia en configuración
   useEffect(() => {
@@ -2308,8 +2379,11 @@ export function PantallaTvTaller({
             </div>
           )}
 
-          {/* Contenedor real del IFrame YouTube (1px oculto en modo solo audio para mantener audio continuo) */}
+          {/* Contenedor real del IFrame YouTube (1px oculto en modo solo audio para mantener audio continuo).
+              La key evita que React reutilice este elemento para Indicadores o Radio (el iframe
+              de YouTube quedaba colgado encima de otra vista o en negro). */}
           <div
+            key="tv-contenedor-youtube"
             style={
               esSoloAudio
                 ? {
@@ -2322,7 +2396,7 @@ export function PantallaTvTaller({
                 : { width: "100%", height: "100%", position: "relative" }
             }
           >
-            <div ref={ytContainerRef} style={{ width: "100%", height: "100%" }} />
+            <div key="tv-nodo-youtube" ref={asignarContenedorYt} style={{ width: "100%", height: "100%" }} />
             {!esSoloAudio && avisoSaltoYt && (
               <div
                 style={{
@@ -2365,6 +2439,37 @@ export function PantallaTvTaller({
                 <span style={{ fontSize: "0.84rem", fontWeight: 700, color: "#E5B4AC", maxWidth: "520px" }}>
                   {mensajeErrorYoutubeTv(codigoErrorYt, fallosNavegadorYtRef.current)}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      ytPlayerRef.current?.destroy?.();
+                    } catch {
+                      // Ignorar
+                    }
+                    ytPlayerRef.current = null;
+                    ytUrlCargadaRef.current = "";
+                    fallosNavegadorYtRef.current = 0;
+                    setErrorReproductorYt(false);
+                    setCodigoErrorYt(null);
+                    setIntentoYt((n) => n + 1);
+                  }}
+                  style={{
+                    padding: "7px 12px",
+                    borderRadius: "8px",
+                    border: "1px solid #64748B",
+                    background: "#1E293B",
+                    color: "#F6F1E8",
+                    fontSize: "0.8rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                  }}
+                >
+                  <RefreshCw size={14} /> Reintentar
+                </button>
                 <button
                   type="button"
                   onClick={() => setAbiertoBuscadorYt(true)}

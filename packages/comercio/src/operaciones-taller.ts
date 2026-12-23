@@ -3645,7 +3645,12 @@ export function construirFichaTextoPedidoWhatsApp(datos: DatosFichaTextoPedidoWh
 // =====================================================================================
 
 /** Tipo de error del reproductor de YouTube (códigos de la IFrame API). */
-export type CausaErrorYoutubeTv = "DUENO_BLOQUEA" | "NO_EXISTE" | "NAVEGADOR_TV" | "DESCONOCIDO";
+export type CausaErrorYoutubeTv =
+  | "DUENO_BLOQUEA"
+  | "NO_EXISTE"
+  | "NAVEGADOR_TV"
+  | "NO_CARGO"
+  | "DESCONOCIDO";
 
 /**
  * Traduce el código de error del reproductor de YouTube a una causa entendible:
@@ -3658,6 +3663,8 @@ export function clasificarErrorYoutubeTv(codigo: number | null | undefined): Cau
   if (codigo === 101 || codigo === 150) return "DUENO_BLOQUEA";
   if (codigo === 100 || codigo === 2) return "NO_EXISTE";
   if (codigo === 5 || codigo === 152 || codigo === 153) return "NAVEGADOR_TV";
+  // -1: código propio, el reproductor no avisó que estaba listo (no cargó)
+  if (codigo === -1) return "NO_CARGO";
   return "DESCONOCIDO";
 }
 
@@ -3667,6 +3674,9 @@ export function mensajeErrorYoutubeTv(
   fallosNavegadorSeguidos = 0
 ): string {
   const causa = clasificarErrorYoutubeTv(codigo);
+  if (causa === "NO_CARGO") {
+    return "El reproductor de YouTube no cargó. Revise la conexión o si un bloqueador de anuncios lo impide, y pulse Reintentar.";
+  }
   const sufijo = codigo != null ? ` (código ${codigo})` : "";
   if (causa === "DUENO_BLOQUEA") {
     return `El dueño o la disquera no permite ver este video fuera de YouTube${sufijo}.`;
