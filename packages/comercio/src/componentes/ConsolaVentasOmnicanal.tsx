@@ -64,6 +64,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Reply,
   RotateCcw,
   Search,
   Send,
@@ -1319,6 +1320,7 @@ export function ConsolaVentasOmnicanal({
   const [origenSaltoMensajeId, setOrigenSaltoMensajeId] = useState<string | null>(null);
   const [selectorReaccionMsgId, setSelectorReaccionMsgId] = useState<string | null>(null);
   const [enviandoReaccionMsgId, setEnviandoReaccionMsgId] = useState<string | null>(null);
+  const [mensajeResponderCita, setMensajeResponderCita] = useState<MensajeOmnicanal | null>(null);
   const deepLinkProcesadoRef = useRef<boolean>(false);
 
   const EMOJIS_REACCION_CHAT = ["👍", "❤️", "🙏", "😊", "💐", "✅"] as const;
@@ -1326,6 +1328,7 @@ export function ConsolaVentasOmnicanal({
   useEffect(() => {
     setOrigenSaltoMensajeId(null);
     setSelectorReaccionMsgId(null);
+    setMensajeResponderCita(null);
     setFiltroCategoriaChat("TODAS");
   }, [conversacionActivaId]);
 
@@ -3981,6 +3984,7 @@ export function ConsolaVentasOmnicanal({
       botonUrlTexto: botonUrlAdjunto?.texto ?? null,
       botonUrlDestino: botonUrlAdjunto?.url ?? null,
       botonUrlTitulo: botonUrlAdjunto?.titulo ?? null,
+      responderAMensajeId: !modoNotaInterna ? mensajeResponderCita?.id ?? null : null,
     });
     setEnviandoMensaje(false);
 
@@ -3997,6 +4001,7 @@ export function ConsolaVentasOmnicanal({
     setTextoRespuesta("");
     setImagenAdjuntaAsesorUrl(null);
     setDocumentoAdjuntoAsesor(null);
+    setMensajeResponderCita(null);
     const respuestaUsadaId = respuestaSeleccionadaId;
     setBotonUrlAdjunto(null);
     setQrDeunaSugeridoUrl(null);
@@ -6487,9 +6492,42 @@ export function ConsolaVentasOmnicanal({
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
+            gap: "10px",
+            flexWrap: "wrap",
           }}
         >
-          <span>{mensajeInfo}</span>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            <span>{mensajeInfo}</span>
+            {/chat\s+(?:grupal\s+)?del\s+equipo/i.test(mensajeInfo) && pestana !== "chat_equipo" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPestana("chat_equipo");
+                  setMensajeInfo(null);
+                }}
+                title="Abrir el Chat Grupal del Equipo"
+                aria-label="Abrir Chat Equipo"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "5px",
+                  padding: "4px 10px",
+                  borderRadius: "999px",
+                  border: "1px solid #2E6F56",
+                  background: "#2E6F56",
+                  color: "#FFFFFF",
+                  fontSize: "0.75rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <Users size={12} />
+                <span>Abrir Chat Equipo</span>
+                <ArrowUpRight size={12} />
+              </button>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => setMensajeInfo(null)}
@@ -6545,11 +6583,37 @@ export function ConsolaVentasOmnicanal({
           PESTAÑA CHAT GRUPAL DEL EQUIPO (MENCIONES @KLEBER, FOTOS Y REENVÍO)
       ===================================================================== */}
       {pestana === "chat_equipo" && (
-        <ChatEquipoInterno
-          negocio={negNorm}
-          embebido
-          onAbrirConversacionCliente={handleAbrirConversacionDesdeEquipo}
-        />
+        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+            <button
+              type="button"
+              onClick={() => setPestana("inbox")}
+              title="Volver a la bandeja de Chats"
+              aria-label="Volver a Chats"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "6px 12px",
+                borderRadius: "999px",
+                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                background: "var(--cf-ffffff, #FFFFFF)",
+                color: "var(--ct-221e1b, #221E1B)",
+                fontSize: "0.78rem",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              <ArrowLeft size={13} />
+              <span>Volver a Chats</span>
+            </button>
+          </div>
+          <ChatEquipoInterno
+            negocio={negNorm}
+            embebido
+            onAbrirConversacionCliente={handleAbrirConversacionDesdeEquipo}
+          />
+        </div>
       )}
 
       {/* =====================================================================
@@ -7209,6 +7273,32 @@ export function ConsolaVentasOmnicanal({
 
                       <button
                         type="button"
+                        onClick={() => setPestana("chat_equipo")}
+                        title="Abrir Chat Grupal del Equipo (menciones @kleber, @taller y mensajes compartidos)"
+                        aria-label="Chat equipo"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          padding: "5px 10px",
+                          borderRadius: "999px",
+                          border: "1px solid #C6DFD2",
+                          background: "#ECFDF3",
+                          color: "#1B5E42",
+                          fontSize: "0.73rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          whiteSpace: "nowrap",
+                          flexShrink: 0,
+                          marginLeft: "auto",
+                        }}
+                      >
+                        <Users size={12} />
+                        <span>Chat equipo</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => {
                           setModoSeleccionMasiva((v) => !v);
                           setSeleccionMasiva({});
@@ -7230,7 +7320,6 @@ export function ConsolaVentasOmnicanal({
                           cursor: "pointer",
                           whiteSpace: "nowrap",
                           flexShrink: 0,
-                          marginLeft: "auto",
                         }}
                       >
                         <Check size={12} />
@@ -11796,6 +11885,49 @@ export function ConsolaVentasOmnicanal({
                                       </div>
                                     )}
 
+                                    {m.origen !== "NOTA_INTERNA" && (
+                                      <button
+                                        type="button"
+                                        className="btn-responsive-accion"
+                                        onClick={() => {
+                                          setModoNotaInterna(false);
+                                          setMensajeResponderCita(m);
+                                          setTimeout(() => textareaCompositorRef.current?.focus(), 40);
+                                        }}
+                                        title={
+                                          conversacionActiva.canal === "whatsapp"
+                                            ? "Responder citando este mensaje (mantiene la trazabilidad en el WhatsApp del cliente)"
+                                            : "Responder citando este mensaje"
+                                        }
+                                        aria-label="Responder mensaje"
+                                        style={{
+                                          display: "inline-flex",
+                                          alignItems: "center",
+                                          gap: "4px",
+                                          padding: "2px 7px",
+                                          borderRadius: "6px",
+                                          border:
+                                            mensajeResponderCita?.id === m.id
+                                              ? "1px solid #2E6F56"
+                                              : "1px solid var(--cb-18181b-a100, rgba(24, 24, 27, 0.10))",
+                                          background:
+                                            mensajeResponderCita?.id === m.id
+                                              ? "#ECFDF3"
+                                              : "var(--cf-ffffff-a720, rgba(255, 255, 255, 0.72))",
+                                          color:
+                                            mensajeResponderCita?.id === m.id
+                                              ? "#14532D"
+                                              : "var(--ct-6e6861, #6E6861)",
+                                          fontSize: "0.67rem",
+                                          fontWeight: 600,
+                                          cursor: "pointer",
+                                        }}
+                                      >
+                                        <Reply size={11} />
+                                        <span className="btn-texto-responsive">Responder</span>
+                                      </button>
+                                    )}
+
                                     {puedeReaccionar && (
                                       <button
                                         type="button"
@@ -12477,6 +12609,117 @@ export function ConsolaVentasOmnicanal({
                       </button>
                     </div>
                   )}
+
+                  {mensajeResponderCita && !modoNotaInterna && (() => {
+                    const imgCitaPreview = extraerTodasLasImagenesMensaje(mensajeResponderCita)[0]?.url ?? null;
+                    const textoCitaPreview = mensajeResponderCita.contenido
+                      .replace(/!\s*\[[^\]]*\]\s*\([^)]+\)/g, "")
+                      .replace(/\s+/g, " ")
+                      .trim();
+                    const autorCitaPreview =
+                      mensajeResponderCita.autorNombre ||
+                      (mensajeResponderCita.origen === "CLIENTE"
+                        ? conversacionActiva.remitenteNombre
+                        : "Equipo");
+                    const detCita = (mensajeResponderCita.detalle ?? {}) as Record<string, any>;
+                    const tieneWamidCita = Boolean(
+                      String(mensajeResponderCita.idExterno || "").trim() ||
+                        String(detCita.wamid || "").trim() ||
+                        (Array.isArray(detCita.mensajes_enviados) &&
+                          detCita.mensajes_enviados[0]?.wamid)
+                    );
+                    return (
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "9px",
+                          padding: "7px 10px",
+                          borderRadius: "10px",
+                          background: "var(--cf-f5f8f6, #F5F8F6)",
+                          border: "1px solid #C6DFD2",
+                          borderLeft: "3.5px solid #2E6F56",
+                        }}
+                      >
+                        {imgCitaPreview && (
+                          <img
+                            src={construirUrlProxyMediaOmnicanal(imgCitaPreview)}
+                            alt="Mensaje citado"
+                            style={{
+                              width: "36px",
+                              height: "36px",
+                              objectFit: "cover",
+                              borderRadius: "6px",
+                              flexShrink: 0,
+                              border: "1px solid var(--cb-dcd8d0, #DCD8D0)",
+                            }}
+                          />
+                        )}
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "6px",
+                              flexWrap: "wrap",
+                              fontSize: "0.72rem",
+                              fontWeight: 700,
+                              color: "#1B5E42",
+                            }}
+                          >
+                            <Reply size={12} />
+                            <span>Respondiendo a {autorCitaPreview}</span>
+                            {conversacionActiva.canal === "whatsapp" && tieneWamidCita && (
+                              <span
+                                style={{
+                                  padding: "1px 6px",
+                                  borderRadius: "999px",
+                                  background: "#DCFCE7",
+                                  color: "#166534",
+                                  fontSize: "0.64rem",
+                                  fontWeight: 700,
+                                }}
+                              >
+                                Cita nativa WhatsApp
+                              </span>
+                            )}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: "0.75rem",
+                              color: "var(--ct-57524c, #57524C)",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                              marginTop: "2px",
+                            }}
+                          >
+                            {textoCitaPreview || (imgCitaPreview ? "📷 Fotografía" : "Mensaje")}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setMensajeResponderCita(null)}
+                          title="Cancelar respuesta citada"
+                          aria-label="Cancelar respuesta"
+                          style={{
+                            width: "28px",
+                            height: "28px",
+                            border: "none",
+                            background: "transparent",
+                            color: "var(--ct-6e6861, #6E6861)",
+                            cursor: "pointer",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            flexShrink: 0,
+                          }}
+                        >
+                          <X size={15} />
+                        </button>
+                      </div>
+                    );
+                  })()}
 
                   {imagenAdjuntaAsesorUrl && (
                     <div

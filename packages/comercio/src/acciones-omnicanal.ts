@@ -2169,6 +2169,7 @@ export async function enviarMensajeAsesorOmnicanalAction(entrada: {
   botonUrlTexto?: string | null;
   botonUrlDestino?: string | null;
   botonUrlTitulo?: string | null;
+  responderAMensajeId?: string | null;
 }): Promise<
   | {
       ok: true;
@@ -2238,7 +2239,14 @@ export async function enviarMensajeAsesorOmnicanalAction(entrada: {
             : null,
       };
 
-      let { data, error } = await esquemaComercio.rpc("com_fn_omnicanal_enviar_mensaje_asesor", {
+      const responderAId =
+        !entrada.esNotaInterna &&
+        entrada.responderAMensajeId &&
+        /^[0-9a-f-]{36}$/i.test(entrada.responderAMensajeId)
+          ? entrada.responderAMensajeId
+          : null;
+
+      const args11 = {
         ...argsBase5,
         p_imagen_url: imgUrl,
         p_documento_url: docUrl,
@@ -2246,7 +2254,18 @@ export async function enviarMensajeAsesorOmnicanalAction(entrada: {
         p_boton_url_texto: entrada.botonUrlTexto?.trim() || null,
         p_boton_url_destino: entrada.botonUrlDestino?.trim() || null,
         p_boton_url_titulo: entrada.botonUrlTitulo?.trim() || null,
+      };
+
+      let { data, error } = await esquemaComercio.rpc("com_fn_omnicanal_enviar_mensaje_asesor", {
+        ...args11,
+        p_responder_a_mensaje_id: responderAId,
       });
+
+      if (error && esFuncionRpcPendienteMigracion(error.message)) {
+        const intento11 = await esquemaComercio.rpc("com_fn_omnicanal_enviar_mensaje_asesor", args11);
+        data = intento11.data;
+        error = intento11.error;
+      }
 
       if (error && esFuncionRpcPendienteMigracion(error.message)) {
         const intento8 = await esquemaComercio.rpc("com_fn_omnicanal_enviar_mensaje_asesor", {

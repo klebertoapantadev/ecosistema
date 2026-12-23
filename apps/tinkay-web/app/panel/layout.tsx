@@ -106,6 +106,7 @@ const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
     seccion: "Ventas",
     subitems: [
       { clave: "chat_bandeja", nombre: "Chats", ruta: "/panel/conversaciones?vista=inbox" },
+      { clave: "chat_equipo_sub", nombre: "Chat del equipo", ruta: "/panel/chat-equipo" },
       { clave: "chat_compras", nombre: "Compras", ruta: "/panel/conversaciones?vista=compras" },
       { clave: "chat_clientes", nombre: "Clientes", ruta: "/panel/conversaciones?vista=usuarios" },
       { clave: "chat_respuestas", nombre: "Respuestas", ruta: "/panel/conversaciones?vista=respuestas_rapidas" },
