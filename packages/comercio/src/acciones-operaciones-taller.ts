@@ -10476,6 +10476,24 @@ export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
                 },
               });
           }
+          // Al confirmar entrega, remover automáticamente "Pagado" y "Seguimiento"
+          const { data: etqsQuitar } = await db
+            .schema("comun_agentes")
+            .from("agc_etiqueta")
+            .select("etq_id")
+            .eq("etq_negocio", neg)
+            .in("etq_slug", ["pagado", "seguimiento"])
+            .is("etq_eliminado_en", null);
+          const idsQuitar = (etqsQuitar ?? []).map((x: any) => x.etq_id).filter(Boolean);
+          if (idsQuitar.length > 0) {
+            await db
+              .schema("comun_agentes")
+              .from("agc_conversacion_etiqueta")
+              .update({ cet_eliminado_en: ahoraIso, cet_actualizado_en: ahoraIso })
+              .eq("cet_conversacion_id", convId)
+              .in("cet_etiqueta_id", idsQuitar)
+              .is("cet_eliminado_en", null);
+          }
         }
       } catch {
         // Respaldo: el trigger trg_com_orden_taller_auto_etiqueta_entregado también asigna la etiqueta

@@ -2710,8 +2710,25 @@ export function ConsolaVentasOmnicanal({
     [etiquetasClasificacion]
   );
 
+  const idsEtiquetaEntregado = useMemo(
+    () =>
+      new Set(
+        etiquetasClasificacion
+          .filter((e) => e.slug === "entregado" || e.nombre.toLowerCase() === "entregado")
+          .map((e) => e.id)
+      ),
+    [etiquetasClasificacion]
+  );
+
+  const esConvEntregada = useCallback(
+    (c: ConversacionOmnicanal) =>
+      (c.etiquetasIds ?? []).some((id) => idsEtiquetaEntregado.has(id)),
+    [idsEtiquetaEntregado]
+  );
+
   const esConvPagada = useCallback(
     (c: ConversacionOmnicanal) => {
+      if (esConvEntregada(c)) return false;
       const dv = c.datosVenta;
       if (
         String(dv?.estadoCobro || "").toUpperCase() === "PAGADO" ||
@@ -2721,12 +2738,12 @@ export function ConsolaVentasOmnicanal({
       }
       return (c.etiquetasIds ?? []).some((id) => idsEtiquetaPagado.has(id));
     },
-    [idsEtiquetaPagado]
+    [esConvEntregada, idsEtiquetaPagado]
   );
 
   const esConvSeguimiento = useCallback(
     (c: ConversacionOmnicanal) => {
-      if (esConvPagada(c)) return false;
+      if (esConvEntregada(c) || esConvPagada(c)) return false;
       const dv = c.datosVenta;
       if (
         String(dv?.ubicacionUrl || "").trim() ||
@@ -2737,7 +2754,7 @@ export function ConsolaVentasOmnicanal({
       }
       return (c.etiquetasIds ?? []).some((id) => idsEtiquetaSeguimiento.has(id));
     },
-    [esConvPagada, idsEtiquetaSeguimiento]
+    [esConvEntregada, esConvPagada, idsEtiquetaSeguimiento]
   );
 
   const conversacionesFiltradas = useMemo(() => {
@@ -7886,15 +7903,21 @@ export function ConsolaVentasOmnicanal({
                     const etiquetasGrupo = grupo.etiquetasIds
                       .map((etqId) => mapaEtiquetas.get(etqId))
                       .filter((etq): etq is EtiquetaOmnicanal => Boolean(etq));
+                    const esEntregadoGrupo = etiquetasGrupo.some(
+                      (e) => e.slug === "entregado" || e.nombre.toLowerCase() === "entregado"
+                    );
                     const esPagadoGrupo =
-                      grupo.conversaciones.some((c) => {
+                      !esEntregadoGrupo &&
+                      (grupo.conversaciones.some((c) => {
                         const dv = c.datosVenta;
                         return (
                           String(dv?.estadoCobro || "").toUpperCase() === "PAGADO" ||
                           Boolean(String(dv?.pagoConfirmadoEn || "").trim())
                         );
                       }) ||
-                      etiquetasGrupo.some((e) => e.slug === "pagado" || e.nombre.toLowerCase() === "pagado");
+                        etiquetasGrupo.some(
+                          (e) => e.slug === "pagado" || e.nombre.toLowerCase() === "pagado"
+                        ));
                     const tieneDireccionGrupo = grupo.conversaciones.some((c) => {
                       const dv = c.datosVenta;
                       return Boolean(
@@ -7904,12 +7927,19 @@ export function ConsolaVentasOmnicanal({
                       );
                     });
                     const esSeguimientoGrupo =
+                      !esEntregadoGrupo &&
                       !esPagadoGrupo &&
                       (tieneDireccionGrupo ||
                         etiquetasGrupo.some(
                           (e) => e.slug === "seguimiento" || e.nombre.toLowerCase() === "seguimiento"
                         ));
-                    const etiquetasVisiblesBase = [...etiquetasGrupo];
+                    const etiquetasVisiblesBase = esEntregadoGrupo
+                      ? etiquetasGrupo.filter(
+                          (e) =>
+                            e.slug !== "pagado" &&
+                            e.nombre.toLowerCase() !== "pagado"
+                        )
+                      : [...etiquetasGrupo];
                     if (
                       esPagadoGrupo &&
                       !etiquetasVisiblesBase.some(
