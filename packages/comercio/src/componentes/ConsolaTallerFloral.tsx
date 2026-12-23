@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { DataGrid, type ColumnaDataGrid } from "@eco/datagrid";
+import { DataGrid, SelectConBuscador, type ColumnaDataGrid } from "@eco/datagrid";
 import { BarraVistasPanel, useVistaPanelQuery } from "@eco/primitivas";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
 import {
@@ -14,6 +14,7 @@ import {
   Calendar,
   Camera,
   CheckCircle2,
+  Columns3,
   Eye,
   EyeOff,
   Hammer,
@@ -36,6 +37,7 @@ import {
   type DatosConsolaTallerYDespacho,
 } from "../acciones-operaciones-taller";
 import {
+  ETAPAS_KANBAN_TALLER,
   compararPedidosPorHorarioEntrega,
   esEntregaConfirmadaOrden,
   esEstadoVisibleEnTaller,
@@ -44,7 +46,9 @@ import {
   formatearFechaHoraCabeceraPedido,
   formatearHorarioEntregaOrden,
   inferirClasificacionPedido,
+  normalizarEtapaKanbanTaller,
   obtenerFechaHoyEcuadorYmd,
+  sumarDiasYmd,
   type ClasificacionOperativaPedido,
   type EstadoOrdenTaller,
   type OrdenTrabajoTaller,
@@ -55,10 +59,11 @@ import {
 } from "./InsigniaClasificacionPedido";
 import { CalendarioPedidosTaller } from "./CalendarioPedidosTaller";
 import { ControlRemotoTvTaller } from "./ControlRemotoTvTaller";
+import { KanbanTallerFloral, ModalDetalleOrdenTaller } from "./KanbanTallerFloral";
 import { ModalImprimirTarjetaTaller } from "./ModalImprimirTarjetaTaller";
 
-export type VistaTallerFloral = "produccion" | "calendario";
-const VISTAS_TALLER_FLORAL: readonly VistaTallerFloral[] = ["produccion", "calendario"];
+export type VistaTallerFloral = "produccion" | "kanban" | "calendario";
+const VISTAS_TALLER_FLORAL: readonly VistaTallerFloral[] = ["produccion", "kanban", "calendario"];
 
 export interface PropsConsolaTallerFloral {
   negocio: string;
@@ -156,6 +161,7 @@ export function ConsolaTallerFloral({
   const [pedidoEnfocado, setPedidoEnfocado] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [ordenParaImprimir, setOrdenParaImprimir] = useState<OrdenTrabajoTaller | null>(null);
+  const [ordenDetalleId, setOrdenDetalleId] = useState<string | null>(null);
   const [mostrarControlTv, setMostrarControlTv] = useState<boolean>(false);
 
   useEffect(() => {
@@ -396,11 +402,49 @@ export function ConsolaTallerFloral({
 
   const esOrdenHistorica = useCallback(
     (o: OrdenTrabajoTaller) => {
-      if (o.estadoTaller === "ENTREGADO") return true;
+      if (
+        o.estadoTaller === "ENTREGADO" ||
+        o.estadoTaller === "CONFIRMADO" ||
+        o.estadoTaller === "CERRADO"
+      ) {
+        return true;
+      }
       const f = (o.fechaEntrega || "").slice(0, 10);
       return Boolean(f && f < hoyYmd && o.estadoTaller === "LISTO_ENTREGA");
     },
     [hoyYmd]
+  );
+
+  // Pedidos para el tablero Kanban: incluye todas las etapas cronológicas 1..6 (incluso Confirmado y Cerrado)
+  const ordenesKanbanBase = useMemo(() => {
+    const etapasOperativas = new Set([
+      "EN_PREPARACION",
+      "LISTO_TALLER",
+      "EN_RUTA",
+      "ENTREGADO",
+      "ENTREGADO_CONFIRMADO",
+      "CERRADO",
+    ]);
+    return datos.ordenes.filter((o) => {
+      if (o.estadoTaller === "ANULADO") return false;
+      const ep = String(o.estadoPago || "").trim().toUpperCase();
+      if (etapasOperativas.has(ep)) return true;
+      return ordenEsVisibleEnTaller(o, datos.estadosConfig);
+    });
+  }, [datos.ordenes, datos.estadosConfig, ordenEsVisibleEnTaller]);
+
+  const ordenesKanbanVentanaConteo = useMemo(() => {
+    const desde = sumarDiasYmd(hoyYmd, -2);
+    const hasta = sumarDiasYmd(hoyYmd, 1);
+    return ordenesKanbanBase.filter((o) => {
+      const f = (o.fechaEntrega || "").slice(0, 10);
+      return !f || (f >= desde && f <= hasta);
+    }).length;
+  }, [ordenesKanbanBase, hoyYmd]);
+
+  const ordenDetalleActiva = useMemo(
+    () => (ordenDetalleId ? datos.ordenes.find((o) => o.id === ordenDetalleId) ?? null : null),
+    [ordenDetalleId, datos.ordenes]
   );
 
   const ordenesVisiblesBase = useMemo(() => {
@@ -532,11 +576,18 @@ export function ConsolaTallerFloral({
         return;
       }
 
+      const etapaDef = ETAPAS_KANBAN_TALLER.find((e) => e.estadoTaller === nuevoEstado);
       setDatos((prev) => {
         const next: DatosConsolaTallerYDespacho = {
           ...prev,
           ordenes: prev.ordenes.map((o) =>
-            o.id === orden.id ? { ...o, estadoTaller: nuevoEstado } : o
+            o.id === orden.id
+              ? {
+                  ...o,
+                  estadoTaller: nuevoEstado,
+                  ...(etapaDef ? { estadoPago: etapaDef.estadoPedido } : {}),
+                }
+              : o
           ),
         };
         try {
@@ -831,27 +882,37 @@ export function ConsolaTallerFloral({
         render: (o) => {
           const proc = idProcesando === o.id;
           const esExeq = resolverClasifTaller(o) === "EXEQUIALES";
-          if (o.estadoTaller === "ENTREGADO") {
-            return (
-              <span
-                style={{
-                  padding: "4px 10px",
-                  borderRadius: "999px",
-                  background: "var(--cf-f4f2ee, #F4F2EE)",
-                  color: "var(--ct-57524c, #57524C)",
-                  fontSize: "0.74rem",
-                  fontWeight: 700,
-                }}
-              >
-                ✅ Entregado
-              </span>
-            );
-          }
-
+          const etapaActual = normalizarEtapaKanbanTaller(o.estadoTaller, o.estadoPago);
+          const etapaDef =
+            ETAPAS_KANBAN_TALLER.find((e) => e.estadoTaller === etapaActual) ??
+            ETAPAS_KANBAN_TALLER[0]!;
           const impresiones = o.tarjetaMetadata?.impresiones || 0;
 
           return (
             <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+              <button
+                type="button"
+                onClick={() => setOrdenDetalleId(o.id)}
+                title={`Abrir detalle completo de ${o.codigo}`}
+                aria-label="Abrir Pedido"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  padding: "6px 9px",
+                  borderRadius: "8px",
+                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  background: "var(--cf-ffffff, #FFFFFF)",
+                  color: "var(--ct-1f1c19, #1F1C19)",
+                  fontSize: "0.75rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                <Eye size={13} />
+                <span>Abrir</span>
+              </button>
+
               {!esExeq && (
                 <button
                   type="button"
@@ -862,12 +923,12 @@ export function ConsolaTallerFloral({
                     display: "inline-flex",
                     alignItems: "center",
                     gap: "4px",
-                    padding: "7px 10px",
+                    padding: "6px 9px",
                     borderRadius: "8px",
                     border: impresiones > 0 ? "1px solid #8F6A2E" : "1px solid var(--cb-221e1b, #221E1B)",
                     background: impresiones > 0 ? "var(--cf-faf6ee, #FAF6EE)" : "var(--cf-f4f2ee, #F4F2EE)",
                     color: impresiones > 0 ? "var(--ct-745622, #745622)" : "var(--ct-3a3530, #3A3530)",
-                    fontSize: "0.76rem",
+                    fontSize: "0.75rem",
                     fontWeight: 800,
                     cursor: "pointer",
                   }}
@@ -877,61 +938,56 @@ export function ConsolaTallerFloral({
                 </button>
               )}
 
-              <button
-                type="button"
+              <SelectConBuscador
+                value={etapaActual}
                 disabled={proc}
-                onClick={() => void handleCambiarEstado(o, "EN_PREPARACION")}
-                title="Marcar pedido como En preparación"
-                aria-label="En Preparación"
+                ordenarAlfabeticamente={false}
+                umbralBuscador={99}
+                onChange={(e) => void handleCambiarEstado(o, e.target.value as EstadoOrdenTaller)}
+                aria-label={`Estado de ${o.codigo}`}
                 style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "5px",
-                  padding: "7px 11px",
+                  padding: "6px 9px",
                   borderRadius: "8px",
-                  border:
-                    o.estadoTaller === "EN_PREPARACION"
-                      ? "2px solid #745622"
-                      : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                  background: o.estadoTaller === "EN_PREPARACION" ? "var(--cf-f5efe3, #F5EFE3)" : "var(--cf-ffffff, #FFFFFF)",
-                  color: o.estadoTaller === "EN_PREPARACION" ? "var(--ct-745622, #745622)" : "var(--ct-57524c, #57524C)",
-                  fontSize: "0.76rem",
+                  border: `1.5px solid ${etapaDef.colorBorde}`,
+                  background: etapaDef.colorFondo,
+                  color: etapaDef.colorTexto,
+                  fontSize: "0.75rem",
                   fontWeight: 800,
                   cursor: proc ? "wait" : "pointer",
                 }}
               >
-                <Hammer size={13} />
-                <span>En Preparación</span>
-              </button>
+                {ETAPAS_KANBAN_TALLER.map((op) => (
+                  <option key={op.estadoTaller} value={op.estadoTaller}>
+                    {op.etiqueta}
+                  </option>
+                ))}
+              </SelectConBuscador>
 
-              <button
-                type="button"
-                disabled={proc}
-                onClick={() => void handleCambiarEstado(o, "LISTO_ENTREGA")}
-                title={
-                  o.estadoTaller === "LISTO_ENTREGA"
-                    ? "Arreglo marcado como hecho y enviado al final de la lista"
-                    : "Confirmar que el arreglo está hecho (cambia de color y pasa al final de la lista)"
-                }
-                aria-label="Confirmar Hecho"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "5px",
-                  padding: "7px 12px",
-                  borderRadius: "8px",
-                  border:
-                    o.estadoTaller === "LISTO_ENTREGA" ? "1.5px solid #16A34A" : "none",
-                  background: o.estadoTaller === "LISTO_ENTREGA" ? "#DCFCE7" : "#2F4737",
-                  color: o.estadoTaller === "LISTO_ENTREGA" ? "#166534" : "#FFFFFF",
-                  fontSize: "0.76rem",
-                  fontWeight: 800,
-                  cursor: proc ? "wait" : "pointer",
-                }}
-              >
-                <CheckCircle2 size={13} />
-                <span>{o.estadoTaller === "LISTO_ENTREGA" ? "Hecho ✓" : "Hecho"}</span>
-              </button>
+              {etapaActual === "EN_PREPARACION" && (
+                <button
+                  type="button"
+                  disabled={proc}
+                  onClick={() => void handleCambiarEstado(o, "LISTO_ENTREGA")}
+                  title="Marcar arreglo terminado como 2. Listo en Taller (no sale a ruta todavía)"
+                  aria-label="Listo en Taller"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    padding: "6px 11px",
+                    borderRadius: "8px",
+                    border: "none",
+                    background: "#2F4737",
+                    color: "#FFFFFF",
+                    fontSize: "0.75rem",
+                    fontWeight: 800,
+                    cursor: proc ? "wait" : "pointer",
+                  }}
+                >
+                  <CheckCircle2 size={13} />
+                  <span>Listo en Taller</span>
+                </button>
+              )}
             </div>
           );
         },
@@ -1044,13 +1100,20 @@ export function ConsolaTallerFloral({
                 { id: "activos_hoy_y_futuros", etiqueta: "Activos", n: conteos.activas },
                 { id: "futuros", etiqueta: "Próximos", n: conteos.futuros },
                 { id: "todos", etiqueta: "Todos", n: todasOrdenesTaller.length },
+                { id: "kanban", etiqueta: "Kanban", n: ordenesKanbanVentanaConteo },
                 { id: "calendario", etiqueta: "Calendario", n: null },
-              ] as Array<{ id: FiltroHorizonteTaller | "calendario"; etiqueta: string; n: number | null }>
+              ] as Array<{
+                id: FiltroHorizonteTaller | "kanban" | "calendario";
+                etiqueta: string;
+                n: number | null;
+              }>
             ).map((t) => {
               const activa =
                 t.id === "calendario"
                   ? vistaActiva === "calendario"
-                  : vistaActiva === "produccion" && filtro === t.id;
+                  : t.id === "kanban"
+                    ? vistaActiva === "kanban"
+                    : vistaActiva === "produccion" && filtro === t.id;
               return (
                 <button
                   key={t.id}
@@ -1060,6 +1123,10 @@ export function ConsolaTallerFloral({
                   onClick={() => {
                     if (t.id === "calendario") {
                       setVistaActiva("calendario");
+                      return;
+                    }
+                    if (t.id === "kanban") {
+                      setVistaActiva("kanban");
                       return;
                     }
                     setVistaActiva("produccion");
@@ -1498,7 +1565,15 @@ export function ConsolaTallerFloral({
               badge: ordenesFiltradas.length,
               icono: <Hammer size={15} />,
               descripcion:
-                "Pedidos activos para armar hoy y próximos días, con actualización directa a En Preparación o Listo Entrega.",
+                "Pedidos activos para armar hoy y próximos días, con actualización directa de estado.",
+            },
+            {
+              id: "kanban",
+              etiqueta: "Kanban Taller",
+              badge: ordenesKanbanVentanaConteo,
+              icono: <Columns3 size={15} />,
+              descripcion:
+                "Tablero por etapas (1. En Taller a 6. Cerrado) para hoy, mañana y últimos 2 días, con resumen tenue de anteriores y futuros.",
             },
             {
               id: "calendario",
@@ -1510,6 +1585,42 @@ export function ConsolaTallerFloral({
             },
           ]}
         />
+      )}
+
+      {/* VISTA KANBAN TALLER (VENTANA HOY, MAÑANA Y 2 DÍAS ATRÁS + RESUMEN TENUE ANTERIORES/FUTUROS) */}
+      {vistaActiva === "kanban" && (
+        <div
+          style={{
+            background: "var(--cf-ffffff, #FFFFFF)",
+            border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+            borderRadius: "16px",
+            padding: "16px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "12px",
+          }}
+        >
+          <BarraFiltroClasificacionPedido
+            seleccionada={filtroClasificacion}
+            onSeleccionar={setFiltroClasificacion}
+            conteos={conteosClasificacion}
+            totalGeneral={ordenesKanbanBase.length}
+            compacta
+          />
+          <KanbanTallerFloral
+            ordenes={
+              filtroClasificacion === "TODOS"
+                ? ordenesKanbanBase
+                : ordenesKanbanBase.filter((o) => resolverClasifTaller(o) === filtroClasificacion)
+            }
+            hoyYmd={hoyYmd}
+            esSoloTaller={esSoloTaller}
+            idProcesando={idProcesando}
+            onCambiarEstado={(o, est) => void handleCambiarEstado(o, est)}
+            onAbrirDetalle={(o) => setOrdenDetalleId(o.id)}
+            onImprimirTarjeta={(o) => setOrdenParaImprimir(o)}
+          />
+        </div>
       )}
 
       {/* CALENDARIO DE PEDIDOS EN TALLER (DÍA / SEMANA / MES + CONFIRMADAS EN TONO OPACO) */}
@@ -1764,6 +1875,16 @@ export function ConsolaTallerFloral({
         abierto={mostrarControlTv}
         onCerrar={() => setMostrarControlTv(false)}
         onPrioridadActualizada={() => void recargarTaller(true)}
+      />
+
+      <ModalDetalleOrdenTaller
+        orden={ordenDetalleActiva}
+        hoyYmd={hoyYmd}
+        esSoloTaller={esSoloTaller}
+        procesando={Boolean(ordenDetalleActiva && idProcesando === ordenDetalleActiva.id)}
+        onCerrar={() => setOrdenDetalleId(null)}
+        onCambiarEstado={(o, est) => void handleCambiarEstado(o, est)}
+        onImprimirTarjeta={(o) => setOrdenParaImprimir(o)}
       />
 
       {ordenParaImprimir && (

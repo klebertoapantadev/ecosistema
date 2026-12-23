@@ -162,13 +162,19 @@ function convertirPedidoTiendaAOrdenTaller(p: PedidoTiendaRegistrado): OrdenTrab
           ? "MANUAL_ADMIN"
           : "VENTA_TIENDA",
     estadoTaller:
-      p.estado === "ENTREGADO" || p.estado === "ENTREGADO_CONFIRMADO"
-        ? "ENTREGADO"
-        : p.estado === "EN_RUTA"
-          ? "LISTO_ENTREGA"
-          : p.estado === "EN_PREPARACION"
-            ? "EN_PREPARACION"
-            : "PENDIENTE_ENVIO",
+      p.estado === "CERRADO"
+        ? "CERRADO"
+        : p.estado === "ENTREGADO_CONFIRMADO"
+          ? "CONFIRMADO"
+          : p.estado === "ENTREGADO"
+            ? "ENTREGADO"
+            : p.estado === "EN_RUTA"
+              ? "EN_RUTA"
+              : p.estado === "LISTO_TALLER"
+                ? "LISTO_ENTREGA"
+                : p.estado === "EN_PREPARACION"
+                  ? "EN_PREPARACION"
+                  : "PENDIENTE_ENVIO",
     estadoPago: p.estado,
     metodoPago: p.metodoPago,
     fechaPedido: p.creadoEn,
@@ -1622,6 +1628,7 @@ export function BandejaPedidosTienda({
               <SelectConBuscador
                 value={p.estado}
                 disabled={actualizandoId === p.id}
+                ordenarAlfabeticamente={false}
                 onChange={(e) => void cambiarEstado(p.id, e.target.value)}
                 aria-label={`Estado de ${p.codigoOrden}`}
                 style={{
@@ -3189,6 +3196,7 @@ export function BandejaPedidosTienda({
                                 <SelectConBuscador
                                   value={p.estado}
                                   disabled={actualizandoId === p.id}
+                                  ordenarAlfabeticamente={false}
                                   onChange={(e) => void cambiarEstado(p.id, e.target.value)}
                                   aria-label={`Estado de ${p.codigoOrden}`}
                                   style={{

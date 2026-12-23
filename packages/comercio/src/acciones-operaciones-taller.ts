@@ -3464,9 +3464,17 @@ export async function obtenerConsolaTallerYDespachoAction(
       const tipoOrig = String(det.tipo_origen || "");
       if (
         tipoOrig === "PROFORMA_EVENTO" &&
-        !["ORDEN_CONFIRMADA", "RESERVADA_70", "APROBADA", "EN_PREPARACION", "EN_RUTA", "ENTREGADO"].includes(
-          estadoPrf
-        )
+        ![
+          "ORDEN_CONFIRMADA",
+          "RESERVADA_70",
+          "APROBADA",
+          "EN_PREPARACION",
+          "LISTO_TALLER",
+          "EN_RUTA",
+          "ENTREGADO",
+          "ENTREGADO_CONFIRMADO",
+          "CERRADO",
+        ].includes(estadoPrf)
       ) {
         continue;
       }
@@ -3502,13 +3510,19 @@ export async function obtenerConsolaTallerYDespachoAction(
       });
 
       const estTaller: EstadoOrdenTaller = (det.estado_taller as EstadoOrdenTaller) ||
-        (estadoPrf === "ENTREGADO" || det.entrega_confirmada
-          ? "ENTREGADO"
-          : estadoPrf === "EN_RUTA"
-            ? "LISTO_ENTREGA"
-            : estadoPrf === "EN_PREPARACION"
-              ? "EN_PREPARACION"
-              : "PENDIENTE_ENVIO");
+        (estadoPrf === "CERRADO"
+          ? "CERRADO"
+          : estadoPrf === "ENTREGADO_CONFIRMADO"
+            ? "CONFIRMADO"
+            : estadoPrf === "ENTREGADO" || det.entrega_confirmada
+              ? "ENTREGADO"
+              : estadoPrf === "EN_RUTA"
+                ? "EN_RUTA"
+                : estadoPrf === "LISTO_TALLER"
+                  ? "LISTO_ENTREGA"
+                  : estadoPrf === "EN_PREPARACION"
+                    ? "EN_PREPARACION"
+                    : "PENDIENTE_ENVIO");
 
       const resumenProdPrf =
         items.map((i) => `${i.cantidad}x ${i.descripcion}`).join(" + ") || "Pedido floral";
@@ -4485,10 +4499,16 @@ export async function actualizarEstadoOrdenTallerAction(entrada: {
         .update({
           prf_estado:
             entrada.nuevoEstado === "LISTO_ENTREGA"
-              ? "EN_RUTA"
-              : entrada.nuevoEstado === "ENTREGADO"
-                ? "ENTREGADO"
-                : "EN_PREPARACION",
+              ? "LISTO_TALLER"
+              : entrada.nuevoEstado === "EN_RUTA"
+                ? "EN_RUTA"
+                : entrada.nuevoEstado === "ENTREGADO"
+                  ? "ENTREGADO"
+                  : entrada.nuevoEstado === "CONFIRMADO"
+                    ? "ENTREGADO_CONFIRMADO"
+                    : entrada.nuevoEstado === "CERRADO"
+                      ? "CERRADO"
+                      : "EN_PREPARACION",
           prf_detalle_proforma: {
             ...det,
             estado_taller: entrada.nuevoEstado,

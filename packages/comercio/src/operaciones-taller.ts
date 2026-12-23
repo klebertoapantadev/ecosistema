@@ -943,8 +943,108 @@ export type EstadoOrdenTaller =
   | "ENVIADO_TALLER"
   | "EN_PREPARACION"
   | "LISTO_ENTREGA"
+  | "EN_RUTA"
   | "ENTREGADO"
+  | "CONFIRMADO"
+  | "CERRADO"
   | "ANULADO";
+
+export interface EtapaKanbanTallerDef {
+  paso: number;
+  estadoTaller: EstadoOrdenTaller;
+  estadoPedido: string;
+  etiqueta: string;
+  etiquetaCorta: string;
+  colorFondo: string;
+  colorTexto: string;
+  colorBorde: string;
+}
+
+export const ETAPAS_KANBAN_TALLER: readonly EtapaKanbanTallerDef[] = [
+  {
+    paso: 1,
+    estadoTaller: "EN_PREPARACION",
+    estadoPedido: "EN_PREPARACION",
+    etiqueta: "1. En Taller",
+    etiquetaCorta: "En Taller",
+    colorFondo: "#E0F2FE",
+    colorTexto: "#0369A1",
+    colorBorde: "#7DD3FC",
+  },
+  {
+    paso: 2,
+    estadoTaller: "LISTO_ENTREGA",
+    estadoPedido: "LISTO_TALLER",
+    etiqueta: "2. Listo en Taller",
+    etiquetaCorta: "Listo en Taller",
+    colorFondo: "#D1FAE5",
+    colorTexto: "#065F46",
+    colorBorde: "#6EE7B7",
+  },
+  {
+    paso: 3,
+    estadoTaller: "EN_RUTA",
+    estadoPedido: "EN_RUTA",
+    etiqueta: "3. En Ruta",
+    etiquetaCorta: "En Ruta",
+    colorFondo: "#E0E7FF",
+    colorTexto: "#3730A3",
+    colorBorde: "#A5B4FC",
+  },
+  {
+    paso: 4,
+    estadoTaller: "ENTREGADO",
+    estadoPedido: "ENTREGADO",
+    etiqueta: "4. Entregado",
+    etiquetaCorta: "Entregado",
+    colorFondo: "#F0FDF4",
+    colorTexto: "#15803D",
+    colorBorde: "#86EFAC",
+  },
+  {
+    paso: 5,
+    estadoTaller: "CONFIRMADO",
+    estadoPedido: "ENTREGADO_CONFIRMADO",
+    etiqueta: "5. Confirmado",
+    etiquetaCorta: "Confirmado",
+    colorFondo: "#ECFDF5",
+    colorTexto: "#065F46",
+    colorBorde: "#34D399",
+  },
+  {
+    paso: 6,
+    estadoTaller: "CERRADO",
+    estadoPedido: "CERRADO",
+    etiqueta: "6. Cerrado",
+    etiquetaCorta: "Cerrado",
+    colorFondo: "#E2E8F0",
+    colorTexto: "#334155",
+    colorBorde: "#CBD5E1",
+  },
+];
+
+export function normalizarEtapaKanbanTaller(
+  estadoTaller?: string | null,
+  estadoPago?: string | null
+): EstadoOrdenTaller {
+  const t = String(estadoTaller || "").trim().toUpperCase();
+  const p = String(estadoPago || "").trim().toUpperCase();
+  if (t === "CERRADO" || p === "CERRADO") return "CERRADO";
+  if (t === "CONFIRMADO" || p === "ENTREGADO_CONFIRMADO") return "CONFIRMADO";
+  if (t === "ENTREGADO" || p === "ENTREGADO") return "ENTREGADO";
+  if (t === "EN_RUTA" || p === "EN_RUTA") return "EN_RUTA";
+  if (t === "LISTO_ENTREGA" || t === "LISTO_TALLER" || p === "LISTO_TALLER") return "LISTO_ENTREGA";
+  return "EN_PREPARACION";
+}
+
+export function obtenerSiguienteEtapaTaller(
+  estadoActual: EstadoOrdenTaller
+): EtapaKanbanTallerDef | null {
+  const norm = normalizarEtapaKanbanTaller(estadoActual);
+  const idx = ETAPAS_KANBAN_TALLER.findIndex((e) => e.estadoTaller === norm);
+  if (idx < 0 || idx >= ETAPAS_KANBAN_TALLER.length - 1) return null;
+  return ETAPAS_KANBAN_TALLER[idx + 1] ?? null;
+}
 
 export type OrigenOrdenTaller =
   | "VENTA_TIENDA"
@@ -1628,7 +1728,10 @@ export function compararPedidosPorHorarioEntrega(
   if (enviarHechos) {
     const pesoEstado = (est?: string | null) => {
       const e = String(est || "").toUpperCase();
-      if (e === "ENTREGADO") return 2;
+      if (e === "CERRADO") return 5;
+      if (e === "CONFIRMADO") return 4;
+      if (e === "ENTREGADO") return 3;
+      if (e === "EN_RUTA") return 2;
       if (e === "LISTO_ENTREGA") return 1;
       return 0;
     };
@@ -2556,37 +2659,55 @@ export const ESTADOS_PEDIDO_DEFECTO: EstadoPedidoConfig[] = [
   },
   {
     valor: "EN_PREPARACION",
-    etiqueta: "En Taller",
+    etiqueta: "1. En Taller",
     colorFondo: "#E0F2FE",
     colorTexto: "#0369A1",
-    orden: 60,
+    orden: 50,
+    activo: true,
+    visibleEnTaller: true,
+  },
+  {
+    valor: "LISTO_TALLER",
+    etiqueta: "2. Listo en Taller",
+    colorFondo: "#D1FAE5",
+    colorTexto: "#065F46",
+    orden: 55,
     activo: true,
     visibleEnTaller: true,
   },
   {
     valor: "EN_RUTA",
-    etiqueta: "En Ruta",
+    etiqueta: "3. En Ruta",
     colorFondo: "#E0E7FF",
     colorTexto: "#3730A3",
-    orden: 70,
+    orden: 60,
     activo: true,
     visibleEnTaller: true,
   },
   {
     valor: "ENTREGADO",
-    etiqueta: "Entregado",
+    etiqueta: "4. Entregado",
     colorFondo: "#F0FDF4",
     colorTexto: "#15803D",
-    orden: 80,
+    orden: 70,
     activo: true,
     visibleEnTaller: true,
   },
   {
     valor: "ENTREGADO_CONFIRMADO",
-    etiqueta: "Entregado - Confirmado",
+    etiqueta: "5. Confirmado",
     colorFondo: "#ECFDF5",
     colorTexto: "#065F46",
-    orden: 85,
+    orden: 75,
+    activo: true,
+    visibleEnTaller: false,
+  },
+  {
+    valor: "CERRADO",
+    etiqueta: "6. Cerrado",
+    colorFondo: "#E2E8F0",
+    colorTexto: "#334155",
+    orden: 80,
     activo: true,
     visibleEnTaller: false,
   },
@@ -2649,15 +2770,42 @@ export function normalizarEstadosPedidosConfig(
     return ESTADOS_PEDIDO_DEFECTO;
   }
 
-  // Asegurar que configuraciones previas en cfg_negocio dispongan de ENTREGADO_CONFIRMADO
+  // Asegurar que configuraciones previas en cfg_negocio dispongan de LISTO_TALLER, ENTREGADO_CONFIRMADO y CERRADO
+  if (!vistos.has("LISTO_TALLER")) {
+    const ordenTaller = limpios.find((e) => e.valor === "EN_PREPARACION")?.orden ?? 50;
+    limpios.push({
+      valor: "LISTO_TALLER",
+      etiqueta: "2. Listo en Taller",
+      colorFondo: "#D1FAE5",
+      colorTexto: "#065F46",
+      orden: ordenTaller + 5,
+      activo: true,
+      visibleEnTaller: true,
+    });
+  }
+
   if (vistos.has("ENTREGADO") && !vistos.has("ENTREGADO_CONFIRMADO")) {
-    const ordenEntregado = limpios.find((e) => e.valor === "ENTREGADO")?.orden ?? 80;
+    const ordenEntregado = limpios.find((e) => e.valor === "ENTREGADO")?.orden ?? 70;
     limpios.push({
       valor: "ENTREGADO_CONFIRMADO",
-      etiqueta: "Entregado - Confirmado",
+      etiqueta: "5. Confirmado",
       colorFondo: "#ECFDF5",
       colorTexto: "#065F46",
       orden: ordenEntregado + 5,
+      activo: true,
+      visibleEnTaller: false,
+    });
+  }
+
+  if (!vistos.has("CERRADO")) {
+    const ordenConfirmado =
+      limpios.find((e) => e.valor === "ENTREGADO_CONFIRMADO")?.orden ?? 75;
+    limpios.push({
+      valor: "CERRADO",
+      etiqueta: "6. Cerrado",
+      colorFondo: "#E2E8F0",
+      colorTexto: "#334155",
+      orden: ordenConfirmado + 5,
       activo: true,
       visibleEnTaller: false,
     });
@@ -2725,6 +2873,7 @@ const ESTADOS_PEDIDO_CONFIRMADO = new Set<string>([
   "DESPACHADO",
   "ENTREGADO",
   "ENTREGADO_CONFIRMADO",
+  "CERRADO",
   "ENTREGADA",
   "COMPLETADO",
   "COMPLETADA",
@@ -2733,8 +2882,8 @@ const ESTADOS_PEDIDO_CONFIRMADO = new Set<string>([
 /**
  * Determina si un pedido pertenece al historial de entregados oculto por defecto
  * en la consulta de Pedidos Tienda:
- * - Todo pedido en estado `ENTREGADO_CONFIRMADO`.
- * - Toda entrega de Exequiales en estado `ENTREGADO` (o `ENTREGADO_CONFIRMADO`).
+ * - Todo pedido en estado `ENTREGADO_CONFIRMADO` o `CERRADO`.
+ * - Toda entrega de Exequiales en estado `ENTREGADO` (o `ENTREGADO_CONFIRMADO` / `CERRADO`).
  */
 export function esPedidoHistoricoOcultoPorDefecto(params: {
   estado?: string | null;
@@ -2742,7 +2891,7 @@ export function esPedidoHistoricoOcultoPorDefecto(params: {
   tipoOrigen?: string | null;
 }): boolean {
   const est = String(params.estado ?? "").trim().toUpperCase();
-  if (est === "ENTREGADO_CONFIRMADO") return true;
+  if (est === "ENTREGADO_CONFIRMADO" || est === "CERRADO") return true;
   if (est !== "ENTREGADO") return false;
   const clasif = String(params.clasificacion ?? "").trim().toUpperCase();
   const origen = String(params.tipoOrigen ?? "").trim().toUpperCase();
