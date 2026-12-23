@@ -14,6 +14,7 @@ import {
   Loader2,
   MapPin,
   Pencil,
+  Plus,
   Save,
   Send,
   ShoppingBag,
@@ -190,6 +191,11 @@ export function PanelCamposVentaChat({
     /** "PREGUNTA": el vendedor pide un dato al cliente (ej. el arreglo); por defecto es un aviso de cambio. */
     tipo?: "AVISO" | "PREGUNTA";
   } | null>(null);
+  const [opcionesAvisoAbiertas, setOpcionesAvisoAbiertas] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!avisoCliente) setOpcionesAvisoAbiertas(false);
+  }, [avisoCliente]);
 
   const abrirPreguntaDatoCliente = (dato: string) => {
     const pregunta = construirPreguntaDatoFaltanteChat(
@@ -2581,42 +2587,111 @@ export function PanelCamposVentaChat({
                   opacity: deshabilitado && !avisoCliente.enviando ? 0.6 : 1,
                 });
                 return (
-                  <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", flexWrap: "wrap" }}>
-                    <button
-                      type="button"
-                      onClick={() => setAvisoCliente(null)}
-                      disabled={avisoCliente.enviando}
-                      style={estiloSecundario}
+                  <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "10px",
+                        justifyContent: "flex-end",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                      }}
                     >
-                      {esPregunta ? "Cancelar" : "No avisar"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleEnviarAvisoCliente()}
-                      disabled={deshabilitado}
-                      title={
-                        iaPausada
-                          ? "Envía el mensaje; la IA sigue pausada"
-                          : "Envía el mensaje; Carolina (IA) sigue activa"
-                      }
-                      style={estiloPrincipal("#1D4ED8")}
-                    >
-                      {avisoCliente.enviando
-                        ? "Enviando…"
-                        : esPregunta
-                          ? "📤 Revisar y enviar"
-                          : "📤 Enviar al cliente"}
-                    </button>
-                    {iaPausada && (
                       <button
                         type="button"
-                        onClick={() => void handleEnviarAvisoCliente({ reiniciarIa: true })}
-                        disabled={deshabilitado}
-                        title="Envía el mensaje y vuelve a activar a Carolina (IA) en este chat"
-                        style={estiloPrincipal("#15803D")}
+                        onClick={() => setOpcionesAvisoAbiertas((prev) => !prev)}
+                        disabled={avisoCliente.enviando}
+                        aria-expanded={opcionesAvisoAbiertas}
+                        title="Mostrar opciones para enviar mensaje al cliente"
+                        aria-label="Más opciones de envío"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          padding: "10px 14px",
+                          borderRadius: "10px",
+                          border: opcionesAvisoAbiertas
+                            ? "1px solid #1E3A8A"
+                            : "1px solid #CBD5E1",
+                          background: opcionesAvisoAbiertas ? "#EFF6FF" : "#F8FAFC",
+                          color: opcionesAvisoAbiertas ? "#1E3A8A" : "#334155",
+                          fontSize: "0.88rem",
+                          fontWeight: 700,
+                          cursor: avisoCliente.enviando ? "wait" : "pointer",
+                        }}
                       >
-                        ▶ Enviar y reiniciar IA
+                        <Plus
+                          size={15}
+                          style={{
+                            transform: opcionesAvisoAbiertas ? "rotate(45deg)" : "none",
+                            transition: "transform 150ms ease",
+                          }}
+                        />
+                        <span>Opciones</span>
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setAvisoCliente(null)}
+                        disabled={avisoCliente.enviando}
+                        title={esPregunta ? "Cerrar sin enviar" : "Cerrar sin avisar al cliente"}
+                        aria-label={esPregunta ? "Cancelar" : "No avisar"}
+                        style={{
+                          ...estiloSecundario,
+                          background: "#1F1C19",
+                          color: "#FFFFFF",
+                          border: "none",
+                          fontWeight: 700,
+                        }}
+                      >
+                        {esPregunta ? "Cancelar" : "No avisar"}
+                      </button>
+                    </div>
+
+                    {opcionesAvisoAbiertas && (
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: "8px",
+                          justifyContent: "flex-end",
+                          flexWrap: "wrap",
+                          padding: "10px 12px",
+                          borderRadius: "10px",
+                          background: "#F8FAFC",
+                          border: "1px solid #E2E8F0",
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => void handleEnviarAvisoCliente()}
+                          disabled={deshabilitado}
+                          title={
+                            iaPausada
+                              ? "Envía el mensaje; la IA sigue pausada"
+                              : "Envía el mensaje; Carolina (IA) sigue activa"
+                          }
+                          aria-label="Enviar al cliente"
+                          style={estiloPrincipal("#1D4ED8")}
+                        >
+                          {avisoCliente.enviando
+                            ? "Enviando…"
+                            : esPregunta
+                              ? "📤 Enviar pregunta"
+                              : "📤 Enviar al cliente"}
+                        </button>
+                        {iaPausada && (
+                          <button
+                            type="button"
+                            onClick={() => void handleEnviarAvisoCliente({ reiniciarIa: true })}
+                            disabled={deshabilitado}
+                            title="Envía el mensaje y vuelve a activar a Carolina (IA) en este chat"
+                            aria-label="Enviar y reiniciar IA"
+                            style={estiloPrincipal("#15803D")}
+                          >
+                            ▶ Enviar y reiniciar IA
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 );
