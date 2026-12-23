@@ -92,6 +92,7 @@ export function KanbanTallerFloral({
 }: PropsKanbanTallerFloral) {
   const [mostrarAnteriores, setMostrarAnteriores] = useState(false);
   const [mostrarFuturos, setMostrarFuturos] = useState(false);
+  const [ordenHorario, setOrdenHorario] = useState<"ASC" | "DESC">("ASC");
   const [imagenZoom, setImagenZoom] = useState<{ url: string; titulo: string } | null>(null);
 
   const hace2DiasYmd = useMemo(() => sumarDiasYmd(hoyYmd, -2), [hoyYmd]);
@@ -115,20 +116,21 @@ export function KanbanTallerFloral({
     }
 
     const ordenar = (arr: OrdenTrabajoTaller[]) =>
-      [...arr].sort((a, b) =>
-        compararPedidosPorHorarioEntrega(a, b, {
-          respetarPrioridadManual: true,
+      [...arr].sort((a, b) => {
+        const cmp = compararPedidosPorHorarioEntrega(a, b, {
+          respetarPrioridadManual: ordenHorario === "ASC",
           hoyYmd,
           enviarHechosAlFinal: false,
-        })
-      );
+        });
+        return ordenHorario === "ASC" ? cmp : -cmp;
+      });
 
     return {
       enVentana: ordenar(vent),
       anteriores: [...ant].sort((a, b) => (b.fechaEntrega || "").localeCompare(a.fechaEntrega || "")),
       futuros: ordenar(fut),
     };
-  }, [ordenes, hace2DiasYmd, mananaYmd, hoyYmd]);
+  }, [ordenes, hace2DiasYmd, mananaYmd, hoyYmd, ordenHorario]);
 
   const columnasPorEtapa = useMemo(() => {
     const mapa = new Map<EstadoOrdenTaller, OrdenTrabajoTaller[]>();
@@ -479,6 +481,29 @@ export function KanbanTallerFloral({
             {enVentana.length === 1 ? "" : "s"}
           </span>
         </span>
+        <button
+          type="button"
+          onClick={() => setOrdenHorario((prev) => (prev === "ASC" ? "DESC" : "ASC"))}
+          title="Ordenar columnas según la fecha y hora de entrega"
+          aria-label="Ordenar por fecha y hora de entrega"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "5px",
+            padding: "4px 10px",
+            borderRadius: "8px",
+            border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+            background: "var(--cf-ffffff, #FFFFFF)",
+            color: "var(--ct-2e2a26, #2E2A26)",
+            fontSize: "0.73rem",
+            fontWeight: 700,
+            cursor: "pointer",
+            whiteSpace: "nowrap",
+          }}
+        >
+          <Clock size={12} />
+          <span>{ordenHorario === "ASC" ? "Entrega: Próxima ↑" : "Entrega: Última ↓"}</span>
+        </button>
       </div>
 
       {/* Tablero Kanban horizontal — solo muestra estados con pedidos */}

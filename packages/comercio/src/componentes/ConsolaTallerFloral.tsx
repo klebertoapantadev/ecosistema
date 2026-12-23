@@ -58,9 +58,119 @@ import {
   InsigniaClasificacionPedido,
 } from "./InsigniaClasificacionPedido";
 import { CalendarioPedidosTaller } from "./CalendarioPedidosTaller";
+import type { PedidoTiendaRegistrado } from "../acciones-logistica";
 import { ControlRemotoTvTaller } from "./ControlRemotoTvTaller";
-import { KanbanTallerFloral, ModalDetalleOrdenTaller } from "./KanbanTallerFloral";
+import { KanbanTallerFloral } from "./KanbanTallerFloral";
+import { ModalDetallePedidoCompleto } from "./ModalDetallePedidoCompleto";
 import { ModalImprimirTarjetaTaller } from "./ModalImprimirTarjetaTaller";
+
+function ordenTallerAPedidoResumen(
+  o: OrdenTrabajoTaller,
+  negocio: string
+): PedidoTiendaRegistrado {
+  const clasif = o.clasificacionPedido;
+  const esExeq = clasif === "EXEQUIALES";
+  const items =
+    o.items && o.items.length > 0
+      ? o.items.map((it) => ({
+          descripcion: it.descripcion,
+          varianteNombre: "",
+          cantidad: it.cantidad || 1,
+          precioUnitario: Number(it.precioUnitario ?? 0),
+          totalLinea: Number(it.precioUnitario ?? 0) * (it.cantidad || 1),
+          imagen: it.fotoReferenciaUrl || it.imagenUrl || undefined,
+        }))
+      : [
+          {
+            descripcion: o.productoResumen || "Arreglo floral",
+            varianteNombre: "",
+            cantidad: 1,
+            precioUnitario: 0,
+            totalLinea: 0,
+            imagen: o.fotoReferenciaUrl || undefined,
+          },
+        ];
+
+  return {
+    id: o.proformaId || o.id,
+    secuencial: 0,
+    codigoOrden: o.codigo,
+    tipoOrigen: o.origenTipo,
+    clasificacionPedido: clasif,
+    exequiales: esExeq
+      ? {
+          salaServicio: o.salaServicio ?? null,
+          quienSolicita: o.clienteSolicita || null,
+          nombreFallecido: o.destinatarioFallecido || null,
+          horaServicio: o.horaEspecifica ?? null,
+        }
+      : undefined,
+    evidenciaEntrega: o.evidenciaFotoUrl
+      ? {
+          confirmada: true,
+          entregaId: o.entregaId ?? null,
+          fotoUrl: o.evidenciaFotoUrl,
+          mapaUrl: o.evidenciaMapaUrl ?? null,
+          capturadoEn: o.entregadoEn ?? null,
+          entregadorNombre: o.entregadoPorNombre ?? null,
+          direccionGps: o.evidenciaDireccionGps ?? null,
+          salaServicio: o.salaServicio ?? null,
+        }
+      : null,
+    negocio,
+    estado: o.estadoTaller,
+    estadoPago: o.estadoPago ?? null,
+    metodoPago: o.metodoPago || "",
+    compradorNombre: o.clienteSolicita || "",
+    compradorIdentificacion: "",
+    compradorCorreo: "",
+    compradorTelefono: o.clienteTelefono || "",
+    subtotal: Number(o.totalUsd ?? 0),
+    iva: 0,
+    costoEnvio: 0,
+    recargoHorarioExacto: 0,
+    total: Number(o.totalUsd ?? 0),
+    creadoEn: o.enviadoTallerEn || o.fechaPedido || new Date().toISOString(),
+    logistica: {
+      modalidadEntrega: o.retiroEnLocal ? "RETIRO_LOCAL" : "DOMICILIO",
+      retiroEnLocal: Boolean(o.retiroEnLocal),
+      destinatarioNombre: o.destinatarioFallecido || o.clienteSolicita || "",
+      destinatarioTelefono: "",
+      direccion: o.ubicacionEntrega || "",
+      referencia: o.observaciones || "",
+      fechaEntrega: o.fechaEntrega,
+      franjaHoraria: o.franjaHoraria || "",
+      horaExacta: o.horaEspecifica || undefined,
+      enlaceMapa: o.enlaceMapa || undefined,
+      sectorReparto: o.sectorReparto || undefined,
+      formulaCalculoInterno: "",
+    },
+    items,
+    conversacionId: o.conversacionId ?? null,
+    fotoReferenciaUrl: o.fotoReferenciaUrl ?? null,
+    mostrarValorEnTaller: Boolean(o.mostrarValorEnTaller),
+    prioridadOrden: o.prioridadOrden ?? null,
+    ordenTallerId: o.id,
+    entregaId: o.entregaId ?? null,
+    salaServicio: o.salaServicio ?? null,
+    tarjeta: o.tarjetaToken
+      ? {
+          token: o.tarjetaToken,
+          tokenEdicion: o.tarjetaTokenEdicion,
+          confidencial: Boolean(o.tarjetaConfidencial),
+          diseno: o.tarjetaDiseno,
+          tipo: o.tarjetaTipo || "DIPTICO",
+          mensaje: o.dedicatoria || "",
+          para: o.destinatarioFallecido || "",
+          de: o.clienteSolicita || "",
+          musicaUrl: o.tarjetaMusicaUrl ?? null,
+          musicaTitulo: o.tarjetaMusicaTitulo ?? null,
+          lyrics: o.tarjetaLyrics ?? [],
+          metadata: o.tarjetaMetadata,
+        }
+      : undefined,
+  };
+}
 
 export type VistaTallerFloral = "produccion" | "kanban" | "calendario";
 const VISTAS_TALLER_FLORAL: readonly VistaTallerFloral[] = ["produccion", "kanban", "calendario"];
@@ -1877,15 +1987,22 @@ export function ConsolaTallerFloral({
         onPrioridadActualizada={() => void recargarTaller(true)}
       />
 
-      <ModalDetalleOrdenTaller
-        orden={ordenDetalleActiva}
-        hoyYmd={hoyYmd}
-        esSoloTaller={esSoloTaller}
-        procesando={Boolean(ordenDetalleActiva && idProcesando === ordenDetalleActiva.id)}
-        onCerrar={() => setOrdenDetalleId(null)}
-        onCambiarEstado={(o, est) => void handleCambiarEstado(o, est)}
-        onImprimirTarjeta={(o) => setOrdenParaImprimir(o)}
-      />
+      {ordenDetalleActiva && (
+        <ModalDetallePedidoCompleto
+          negocio={negocio}
+          pedido={ordenTallerAPedidoResumen(ordenDetalleActiva, negocio)}
+          modoInicial="ver"
+          esSoloTaller={esSoloTaller}
+          sectoresReparto={[]}
+          onCerrar={() => setOrdenDetalleId(null)}
+          onGuardado={async () => {
+            await recargarTaller(true);
+          }}
+          onAbrirTarjeta={() => {
+            setOrdenParaImprimir(ordenDetalleActiva);
+          }}
+        />
+      )}
 
       {ordenParaImprimir && (
         <ModalImprimirTarjetaTaller

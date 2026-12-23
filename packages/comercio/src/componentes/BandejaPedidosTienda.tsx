@@ -367,6 +367,7 @@ export function BandejaPedidosTienda({
   const [filtroClasificacion, setFiltroClasificacion] = useState<
     ClasificacionOperativaPedido | "TODOS"
   >("TODOS");
+  const [ordenKanbanHorario, setOrdenKanbanHorario] = useState<"ASC" | "DESC">("ASC");
   const [visorEvidencia, setVisorEvidencia] = useState<DatosVisorEvidenciaModal | null>(null);
   const [proformaEditandoVariacion, setProformaEditandoVariacion] =
     useState<PedidoTiendaRegistrado | null>(null);
@@ -909,8 +910,8 @@ export function BandejaPedidosTienda({
       filtroClasificacion === "TODOS"
         ? pedidosPorFecha
         : pedidosPorFecha.filter((p) => resolverClasificacionPedidoTienda(p) === filtroClasificacion);
-    return [...base].sort((a, b) =>
-      compararPedidosPorHorarioEntrega(
+    return [...base].sort((a, b) => {
+      const cmp = compararPedidosPorHorarioEntrega(
         {
           fechaEntrega: a.logistica.fechaEntrega,
           franjaHoraria: a.logistica.franjaHoraria,
@@ -926,12 +927,13 @@ export function BandejaPedidosTienda({
           codigo: b.codigoOrden,
         },
         {
-          respetarPrioridadManual: true,
+          respetarPrioridadManual: ordenKanbanHorario === "ASC",
           hoyYmd: hoyEcuadorYmd,
         }
-      )
-    );
-  }, [pedidosPorFecha, filtroClasificacion, hoyEcuadorYmd]);
+      );
+      return ordenKanbanHorario === "ASC" ? cmp : -cmp;
+    });
+  }, [pedidosPorFecha, filtroClasificacion, hoyEcuadorYmd, ordenKanbanHorario]);
 
   const columnasKanbanDisponibles = useMemo(() => {
     const q = (busquedaKanban || pedidoEnfocado || "").trim().toLowerCase();
@@ -2859,21 +2861,48 @@ export function BandejaPedidosTienda({
         {modoVista === "kanban" ? (
           <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
             <div
-              className="eco-solo-escritorio-pedidos"
               style={{
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
+                flexWrap: "wrap",
                 gap: "10px",
               }}
             >
-              <span style={{ fontSize: "0.74rem", color: "var(--ct-847d74, #847D74)", fontWeight: 600 }}>
+              <span
+                className="eco-solo-escritorio-pedidos"
+                style={{ fontSize: "0.74rem", color: "var(--ct-847d74, #847D74)", fontWeight: 600 }}
+              >
                 {columnasKanbanDisponibles.length}{" "}
                 {columnasKanbanDisponibles.length === 1 ? "estado activo" : "estados activos"} ·{" "}
                 {!verPapelera
                   ? "Arrastra una tarjeta o cambia su estado desde el selector"
                   : "Vista de Papelera (solo Administrador)"}
               </span>
+              <button
+                type="button"
+                onClick={() => setOrdenKanbanHorario((prev) => (prev === "ASC" ? "DESC" : "ASC"))}
+                title="Ordenar columnas según la fecha y hora de entrega"
+                aria-label="Ordenar por fecha y hora de entrega"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "5px",
+                  padding: "4px 10px",
+                  borderRadius: "8px",
+                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  background: "var(--cf-ffffff, #FFFFFF)",
+                  color: "var(--ct-2e2a26, #2E2A26)",
+                  fontSize: "0.73rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  marginLeft: "auto",
+                }}
+              >
+                <Clock size={12} />
+                <span>{ordenKanbanHorario === "ASC" ? "Entrega: Próxima ↑" : "Entrega: Última ↓"}</span>
+              </button>
             </div>
 
             {columnasKanbanDisponibles.length === 0 ? (
