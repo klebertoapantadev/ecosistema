@@ -5695,8 +5695,33 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
           });
         }
 
+        const clasifOtaNormalizada = (() => {
+          const c = String(entrada.clasificacionPedido || "").trim().toUpperCase();
+          if (!c) return undefined;
+          if (
+            c === "EXEQUIALES" ||
+            c === "EVENTOS" ||
+            c === "DOMICILIO" ||
+            c === "LOCAL" ||
+            c === "MOBILIARIO"
+          ) {
+            return c;
+          }
+          if (c === "FLORISTERIA_OCASIONES" || c === "CONDOLENCIAS") {
+            const esRetiro =
+              entrada.retiroEnLocal !== undefined
+                ? Boolean(entrada.retiroEnLocal)
+                : Boolean(filaOta.ota_retiro_en_local);
+            return esRetiro ? "LOCAL" : "DOMICILIO";
+          }
+          return undefined;
+        })();
+
         const detOtaNuevo = {
           ...detOtaPrev,
+          ...(entrada.clasificacionPedido
+            ? { clasificacion_operativa: entrada.clasificacionPedido }
+            : {}),
           ...(entrada.fotoReferenciaUrl !== undefined ? { foto_referencia_url: fotoNuevaOta } : {}),
           ...(entrada.mostrarValorEnTaller !== undefined
             ? { mostrar_valor_en_taller: Boolean(entrada.mostrarValorEnTaller) }
@@ -5721,8 +5746,8 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
           .schema("comun_comercio")
           .from("com_orden_taller")
           .update({
-            ...(entrada.clasificacionPedido
-              ? { ota_clasificacion_pedido: entrada.clasificacionPedido }
+            ...(clasifOtaNormalizada
+              ? { ota_clasificacion_pedido: clasifOtaNormalizada }
               : {}),
             ota_cliente_solicita: compNombreNuevoOta,
             ota_cliente_telefono: compTelNuevoOta,
@@ -5782,39 +5807,41 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
           }
         } else {
           ultimoErrorDb = errOta.message;
-          // Respaldo inmediato vía RPC SECURITY DEFINER ya desplegada (20261118000009) si falta GRANT UPDATE
-          const { data: resPubFb, error: errPubFb } = await invocarRpcComercio(
-            supabase,
-            "com_fn_editar_tarjeta_publica",
-            {
-              p_token: filaOta.ota_tarjeta_token || filaOta.ota_id,
-              p_payload: {
-                dedicatoria: dedNueva || "",
-                para:
-                  entrada.destinatarioNombre !== undefined
-                    ? entrada.destinatarioNombre.trim()
-                    : filaOta.ota_destinatario_fallecido,
-                de: entrada.compradorNombre?.trim() || filaOta.ota_cliente_solicita,
-                confidencial: confOta,
-                diseno: disenoOta ?? null,
-                musicaUrl: musNueva,
-                musicaTitulo: esCondolOta
-                  ? null
-                  : entrada.tarjetaMusicaTitulo !== undefined
-                    ? entrada.tarjetaMusicaTitulo?.trim() || null
-                    : filaOta.ota_tarjeta_musica_titulo,
-                lyrics: esCondolOta
-                  ? []
-                  : entrada.tarjetaLyrics !== undefined
-                    ? entrada.tarjetaLyrics
-                    : filaOta.ota_tarjeta_lyrics ?? [],
-              },
+          // El respaldo RPC solo aplica a ediciones exclusivas de tarjeta; nunca debe ocultar fallos de campos del pedido (horario, fecha, valores, etc.)
+          if (esSoloEdicionTarjeta) {
+            const { data: resPubFb, error: errPubFb } = await invocarRpcComercio(
+              supabase,
+              "com_fn_editar_tarjeta_publica",
+              {
+                p_token: filaOta.ota_tarjeta_token || filaOta.ota_id,
+                p_payload: {
+                  dedicatoria: dedNueva || "",
+                  para:
+                    entrada.destinatarioNombre !== undefined
+                      ? entrada.destinatarioNombre.trim()
+                      : filaOta.ota_destinatario_fallecido,
+                  de: entrada.compradorNombre?.trim() || filaOta.ota_cliente_solicita,
+                  confidencial: confOta,
+                  diseno: disenoOta ?? null,
+                  musicaUrl: musNueva,
+                  musicaTitulo: esCondolOta
+                    ? null
+                    : entrada.tarjetaMusicaTitulo !== undefined
+                      ? entrada.tarjetaMusicaTitulo?.trim() || null
+                      : filaOta.ota_tarjeta_musica_titulo,
+                  lyrics: esCondolOta
+                    ? []
+                    : entrada.tarjetaLyrics !== undefined
+                      ? entrada.tarjetaLyrics
+                      : filaOta.ota_tarjeta_lyrics ?? [],
+                },
+              }
+            );
+            if (!errPubFb && resPubFb?.ok) {
+              actualizadoEnBdd = true;
+              tokenFinal = tokenOta;
+              metaFinal = nuevaMeta;
             }
-          );
-          if (!errPubFb && resPubFb?.ok) {
-            actualizadoEnBdd = true;
-            tokenFinal = tokenOta;
-            metaFinal = nuevaMeta;
           }
         }
       }
