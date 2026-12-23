@@ -33,6 +33,8 @@ import {
   normalizarFechaEntregaEspanol,
   construirPedidoConfirmarUbicacion,
   construirEnlaceMapaSimple,
+  construirSolicitudUbicacionMapsParaEstarSeguros,
+  clienteIndicaNoPuedeEnviarMaps,
   esDireccionEscritaPorCliente,
   productoDesdeMensajesWebCliente,
   pareceDireccionOUbicacionCliente,
@@ -5550,93 +5552,104 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             }
           }
 
-          // Dirección escrita por el cliente (sin enlace de mapa), ej. "Estación metro Labrador":
-          // cotizar el envío con la tarifa oficial y guardar dirección, sector y sector de reparto.
+          // Dirección escrita en texto SIN link/pin de Google Maps (ej. "Estación metro labrador"):
+          // 1) Nunca dar por confirmada la ubicación sin Maps: guardar la referencia y pedir amablemente
+          //    la ubicación de Google Maps / pin de WhatsApp para estar seguros.
+          // 2) Si ya insistimos por Maps y el cliente vuelve a responder sin Maps (texto o "no tengo maps"),
+          //    alertar al equipo humano para validar el punto exacto y costo de envío.
           const ultimoMsgEquipoWa = [...mensajesHistTipados]
             .reverse()
             .find((m) => m.origen === "BOT_ARIA" || m.origen === "ASESORA_HUMANA");
-          if (
+          const esRetiroEnLocalTextoWa =
+            /\b(?:retiro\s+en\s+(?:local|tienda|florister[ií]a)|paso\s+a\s+retirar|voy\s+a\s+retirar|retiro\s+personal)\b/i.test(
+              textoCliente
+            );
+          const yaInsistioMapsWa = Boolean(datosDesdeDb.ubicacionMapsInsistida);
+          const clienteNoPuedeMapsWa = clienteIndicaNoPuedeEnviarMaps(textoCliente);
+          const clienteEscribioDireccionSinMapsWa =
             negocio === "tinkay" &&
             !datosUbicacionParcialWa &&
             !datosDesdeDb.ubicacionUrl &&
-            !String(datosDesdeDb.direccionReferencia || "").trim() &&
-            esDireccionEscritaPorCliente(textoCliente, ultimoMsgEquipoWa?.contenido)
-          ) {
-            try {
-              const { cotizarEnvioDesdeEntradaAction } = await import("./acciones-logistica");
-              const cotTxt = await cotizarEnvioDesdeEntradaAction({
-                negocio,
-                enlaceOTexto: textoCliente.trim(),
-                clienteRegistrado: true,
-              });
-              if (cotTxt.ok) {
-                const c = cotTxt.cotizacion;
-                const ubiDet = cotTxt.ubicacionFrecuenteDetectada;
-                const dirDetectada = ubiDet
-                  ? [ubiDet.nombre, ubiDet.direccion].filter(Boolean).join(", ")
-                  : c.detalleDireccion?.resumenDireccion || cotTxt.direccionDetectada || "";
-                const dirCliente = textoCliente.trim().slice(0, 160);
-                const tarifaFijaUbi =
-                  ubiDet &&
-                  typeof ubiDet.tarifaEnvioUsd === "number" &&
-                  Number.isFinite(ubiDet.tarifaEnvioUsd) &&
-                  ubiDet.tarifaEnvioUsd >= 0;
-                const costoEnvioTxt = tarifaFijaUbi
-                  ? Math.round(ubiDet!.tarifaEnvioUsd! * 100) / 100
-                  : aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
-                const fraseTxt = construirRespuestaEnvioClienteSinKm({
-                  direccionReferencial: dirDetectada || dirCliente,
-                  costoEnvioUsd: costoEnvioTxt,
-                  dentroCobertura: c.dentroCobertura,
-                });
-                const supera10KmTxt = evaluarAlertaDistanciaEntregaKm({
-                  distanciaVialKm: c.distanciaVialKm,
-                  distanciaLinealKm: c.distanciaLinealKm,
-                  dentroCobertura: c.dentroCobertura,
-                });
-                const motivoKmTxt = supera10KmTxt
-                  ? c.dentroCobertura
-                    ? `Entrega a ${c.distanciaVialKm.toFixed(1)} km (> ${UMBRAL_ALERTA_DISTANCIA_HUMANA_KM} km) — ${dirCliente}`
-                    : `Dirección fuera de cobertura automática (${c.distanciaVialKm.toFixed(1)} km) — ${dirCliente}`
-                  : null;
-                const parcialDirTxt: Partial<DatosVentaConversacion> = {
-                  ubicacionUrl: ubiDet?.urlMaps || c.urlGoogleMapsDestino,
-                  costoEnvio: costoEnvioTxt,
-                  sector:
-                    ubiDet?.sector ||
-                    c.zonaDetectada?.nombre ||
-                    c.detalleDireccion?.parroquia ||
-                    c.etiquetaResumen.replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*km\s*\)/gi, "").trim(),
-                  sectorReparto: c.sectorReparto?.nombre ?? "",
-                  sectorRepartoManual: false,
-                  direccionReferencia:
-                    dirDetectada && !dirDetectada.toLowerCase().includes(dirCliente.toLowerCase())
-                      ? `${dirCliente} (ubicación aproximada: ${dirDetectada})`
-                      : dirCliente,
-                  distanciaVialKm: c.distanciaVialKm,
-                  alertaRevisionHumanaKm: supera10KmTxt,
-                  alertaRevisionHumanaMotivo: motivoKmTxt ?? "",
-                  alertaRevisionHumanaRevisada: false,
-                };
-                datosUbicacionParcialWa = parcialDirTxt;
-                const pinTxt = ubiDet?.urlMaps || construirEnlaceMapaSimple(c.destino);
-                const pedirConfirmarTxt = !ubiDet && pinTxt ? construirPedidoConfirmarUbicacion(pinTxt) : "";
-                fraseEnvioReconocidoWa = pedirConfirmarTxt ? `${fraseTxt}\n\n${pedirConfirmarTxt}` : fraseTxt;
-                bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO (PROHIBIDO mencionar kilómetros ni distancia al cliente, es dato interno): Responde exactamente usando esta frase: "${fraseTxt}"${pedirConfirmarTxt ? ` y, en un párrafo aparte, pide confirmar el punto con exactamente: "${pedirConfirmarTxt}"` : ""}. La ubicación se calculó desde el texto del cliente: si es un lugar público (estación, parque, centro comercial), pide el nombre y el teléfono de quien recibe.]`;
-                const prevDirTxt = { ...datosPersistidosWa };
-                datosVentaActualesWa = { ...datosVentaActualesWa, ...parcialDirTxt };
-                datosPersistidosWa = { ...datosPersistidosWa, ...parcialDirTxt };
-                await ejecutarRpcSeguro(
-                  esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
-                    p_token: entrada.token,
-                    p_conversacion_id: rec.conversacionId,
-                    p_parcial: parcialDirTxt,
-                  })
-                );
-                await registrarLogDatosPedidoWa(prevDirTxt, parcialDirTxt);
+            !esRetiroEnLocalTextoWa &&
+            (esDireccionEscritaPorCliente(textoCliente, ultimoMsgEquipoWa?.contenido) ||
+              (yaInsistioMapsWa && clienteNoPuedeMapsWa));
+
+          if (clienteEscribioDireccionSinMapsWa) {
+            const dirClienteTxt = textoCliente.trim().slice(0, 160);
+            const dirAcumulada =
+              datosDesdeDb.direccionReferencia &&
+              !datosDesdeDb.direccionReferencia.toLowerCase().includes(dirClienteTxt.toLowerCase()) &&
+              !clienteNoPuedeMapsWa
+                ? `${datosDesdeDb.direccionReferencia} · ${dirClienteTxt}`.slice(0, 220)
+                : clienteNoPuedeMapsWa && datosDesdeDb.direccionReferencia
+                  ? datosDesdeDb.direccionReferencia
+                  : dirClienteTxt;
+
+            if (!yaInsistioMapsWa && !clienteNoPuedeMapsWa) {
+              // Primer intento: guardar referencia escrita y pedir ubicación de Google Maps para estar seguros
+              const parcialPedirMaps: Partial<DatosVentaConversacion> = {
+                direccionReferencia: dirAcumulada,
+                ubicacionMapsInsistida: true,
+              };
+              const prevDirTxt = { ...datosPersistidosWa };
+              datosVentaActualesWa = { ...datosVentaActualesWa, ...parcialPedirMaps };
+              datosPersistidosWa = { ...datosPersistidosWa, ...parcialPedirMaps };
+              await ejecutarRpcSeguro(
+                esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+                  p_token: entrada.token,
+                  p_conversacion_id: rec.conversacionId,
+                  p_parcial: parcialPedirMaps,
+                })
+              );
+              await registrarLogDatosPedidoWa(prevDirTxt, parcialPedirMaps);
+
+              const msgPedirMaps = construirSolicitudUbicacionMapsParaEstarSeguros();
+              const envPedirMaps = await despacharRespuestaRapidaSistemaWa(msgPedirMaps);
+              if (envPedirMaps) {
+                return { ok: true, status: 200, accion: "SOLICITAR_UBICACION_MAPS" };
               }
-            } catch {
-              // Si no se pudo ubicar, ARIA pide el enlace de Google Maps como siempre
+            } else {
+              // Segundo intento sin Maps (o el cliente indica que no puede enviar Maps): alertar a un humano
+              const motivoSinMaps = `Cliente indicó dirección en texto ("${dirAcumulada}") sin enviar ubicación de Google Maps — validar punto exacto y costo de envío.`;
+              const parcialAlertaMaps: Partial<DatosVentaConversacion> = {
+                direccionReferencia: dirAcumulada,
+                ubicacionMapsInsistida: true,
+                alertaAtencionHumana: true,
+                alertaAtencionHumanaTipo: "UBICACION_SIN_MAPS",
+                alertaAtencionHumanaMotivo: motivoSinMaps,
+                alertaAtencionHumanaRevisada: false,
+              };
+              const prevDirTxt = { ...datosPersistidosWa };
+              datosVentaActualesWa = { ...datosVentaActualesWa, ...parcialAlertaMaps };
+              datosPersistidosWa = { ...datosPersistidosWa, ...parcialAlertaMaps };
+              await ejecutarRpcSeguro(
+                esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+                  p_token: entrada.token,
+                  p_conversacion_id: rec.conversacionId,
+                  p_parcial: parcialAlertaMaps,
+                })
+              );
+              await registrarLogDatosPedidoWa(
+                prevDirTxt,
+                parcialAlertaMaps,
+                `📍 Sin ubicación de Google Maps: "${dirAcumulada}" — requiere revisión humana`
+              );
+              try {
+                await esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_sistema_webhook", {
+                  p_token: entrada.token,
+                  p_conversacion_id: rec.conversacionId,
+                  p_contenido: `⚠️ ${motivoSinMaps}`,
+                  p_detalle: { tipo_nota: "ALERTA_UBICACION_SIN_MAPS" },
+                });
+              } catch {
+                // Continuar aunque no exista la RPC de nota
+              }
+              const msgValidandoDir =
+                "🙏🏼 Gracias por indicarnos. Permítame validar esa dirección en el mapa con mis compañeros de entregas y en unos minutos le confirmo el costo exacto del envío.";
+              const envAlertaMaps = await despacharRespuestaRapidaSistemaWa(msgValidandoDir);
+              if (envAlertaMaps) {
+                return { ok: true, status: 200, accion: "ALERTA_UBICACION_SIN_MAPS" };
+              }
             }
           }
 

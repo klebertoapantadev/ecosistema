@@ -206,7 +206,8 @@ describe("Reproducción chat d9407982 y Cambio 4/5/6", () => {
     });
     expect(pasoUb?.paso).toBe("PEDIR_UBICACION");
     expect(pasoUb?.mensaje).toContain("Viernes 25 de diciembre, entre 1:00pm y 5:00pm");
-    expect(pasoUb?.mensaje).toContain("¿A qué dirección lo enviamos?");
+    expect(pasoUb?.mensaje).toContain("Google Maps");
+    expect(pasoUb?.mensaje.toLowerCase()).not.toContain("escribirla");
   });
 
   it("con reserva futura 25-dic en Rango B, las reglas para ARIA ofrecen Rango A sin cortes de hoy", () => {

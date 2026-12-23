@@ -1256,7 +1256,8 @@ describe("omnicanal — normalización, plantillas y cruce cliente-compras", () 
     });
     expect(pasoSinProdTrasHora?.paso).toBe("PEDIR_UBICACION");
     expect(pasoSinProdTrasHora?.mensaje).toContain("Jueves 10 de diciembre, entre 1:00pm y 5:00pm");
-    expect(pasoSinProdTrasHora?.mensaje).toContain("¿A qué dirección lo enviamos?");
+    expect(pasoSinProdTrasHora?.mensaje).toContain("Google Maps");
+    expect(pasoSinProdTrasHora?.mensaje.toLowerCase()).not.toContain("escribirla");
     expect(pasoSinProdTrasHora?.mensaje.toLowerCase()).not.toContain("funeraria");
     expect(pasoSinProdTrasHora?.mensaje.toLowerCase()).not.toContain("gratuito");
     expect(pasoSinProdTrasHora?.mensaje.toLowerCase()).not.toContain("transferencia");

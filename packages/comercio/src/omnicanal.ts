@@ -176,6 +176,8 @@ export interface DatosVentaConversacion {
   sectorRepartoManual?: boolean;
   direccionReferencia?: string; // Dirección escrita / sala funeraria (antes `-❓ Donde`)
   ubicacionUrl?: string; // Link Google Maps / Waze / GPS (antes `.📍Ubicacion`)
+  /** true cuando el cliente envió dirección en texto sin Maps y ya se le insistió una vez por ubicación de Google Maps */
+  ubicacionMapsInsistida?: boolean;
   distanciaVialKm?: number | null; // Última distancia vial cotizada (km, solo uso interno)
   alertaRevisionHumanaKm?: boolean; // true cuando la dirección supera 10 km o está fuera de cobertura
   alertaRevisionHumanaMotivo?: string | null; // Detalle legible de la alerta >10 km
@@ -186,6 +188,7 @@ export interface DatosVentaConversacion {
     | "CATALOGO_REPETIDO"
     | "HORARIO_ESPECIFICO"
     | "ENTREGA_LEJANA_10KM"
+    | "UBICACION_SIN_MAPS"
     | "ESCALADO_IA"
     | "AUDIO_NO_CLARO"
     | "IMAGEN_NO_RECONOCIDA"
@@ -2203,7 +2206,9 @@ export function evaluarRequiereAtencionHumanaConversacion(
             ? "⏰ Hora / Urg."
             : tipo === "ENTREGA_LEJANA_10KM"
               ? "📍 >10 km"
-              : tipo === "AUDIO_NO_CLARO"
+              : tipo === "UBICACION_SIN_MAPS"
+                ? "📍 Sin Maps"
+                : tipo === "AUDIO_NO_CLARO"
                 ? "🎙️ Audio"
                 : tipo === "IMAGEN_NO_RECONOCIDA"
                   ? "🖼️ Foto sin ID"
@@ -3502,7 +3507,7 @@ export function resolverSiguientePasoFlujoGuiadoChat(params: {
         ? `¡Listo! ✅ ${fechaCapUb}, ${horarioLegibleUb}. `
         : "";
     // (Eventos no llega aquí: su flujo guiado termina antes, la proforma se arma en la web.)
-    const msgUbicacion = `${resumenFechaHora}¿A qué dirección lo enviamos? Puede escribirla o compartir su ubicación 📍`;
+    const msgUbicacion = `${resumenFechaHora}¿Me comparte por favor la ubicación de entrega por Google Maps o el pin de WhatsApp 📍 para cotizar el envío exacto?`;
     return {
       paso: "PEDIR_UBICACION",
       mensaje: `${prefijo}${msgUbicacion}`,
@@ -8079,7 +8084,29 @@ export function productoDesdeMensajesWebCliente(
 }
 
 const PATRON_EQUIPO_PIDIO_DIRECCION =
-  /(a\s+qu[eé]\s+direcci[oó]n|direcci[oó]n\s+de\s+(?:la\s+)?entrega|compartir\s+su\s+ubicaci[oó]n|comparta\s+su\s+ubicaci[oó]n|d[oó]nde\s+(?:lo|la|le|los)\s+(?:entregamos|enviamos|llevamos)|ubicaci[oó]n\s+de\s+(?:la\s+)?entrega|lugar\s+de\s+(?:la\s+)?entrega)/i;
+  /(a\s+qu[eé]\s+direcci[oó]n|direcci[oó]n\s+de\s+(?:la\s+)?entrega|compartir\s+su\s+ubicaci[oó]n|comparta\s+su\s+ubicaci[oó]n|comparte\s+(?:por\s+favor\s+)?la\s+ubicaci[oó]n|ubicaci[oó]n\s+de\s+google\s+maps|pin\s+de\s+whatsapp|d[oó]nde\s+(?:lo|la|le|los)\s+(?:entregamos|enviamos|llevamos)|ubicaci[oó]n\s+de\s+(?:la\s+)?entrega|lugar\s+de\s+(?:la\s+)?entrega)/i;
+
+/**
+ * Mensaje amable para insistir por la ubicación de Google Maps / pin de WhatsApp
+ * cuando el cliente escribió una dirección en texto sin enviar el enlace o pin.
+ */
+export function construirSolicitudUbicacionMapsParaEstarSeguros(): string {
+  return "🙏🏼 Para estar seguros del punto exacto de entrega y validar el costo de envío, ¿me ayuda por favor compartiendo la ubicación de Google Maps o el pin de WhatsApp 📍?";
+}
+
+/**
+ * Detecta si el cliente indica explícitamente que no puede o no sabe enviar la ubicación de Maps.
+ */
+export function clienteIndicaNoPuedeEnviarMaps(texto: string | null | undefined): boolean {
+  const n = String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (!n || /(https?:\/\/|maps\.|waze|goo\.gl)/.test(n)) return false;
+  return /\b(?:no\s+(?:tengo|puedo|se|sabria)|sin\s+(?:maps|ubicacion|gps)|no\s+me\s+(?:deja|permite))\b[\s\S]{0,40}\b(?:maps|ubicacion|pin|gps|enlace|link|compartir|enviar|mandar)\b|\bno\s+(?:se|sabria)\s+como\s+(?:enviar|mandar|compartir)\b/.test(
+    n
+  );
+}
 
 /**
  * ¿El cliente escribió una dirección o un lugar de entrega (sin enlace de mapa)?

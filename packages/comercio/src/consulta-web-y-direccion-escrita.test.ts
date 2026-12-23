@@ -63,12 +63,24 @@ describe("producto desde el botón 'Más información' de la web", () => {
 });
 
 describe("dirección escrita por el cliente", () => {
-  const PIDIO = "¡Listo! ✅ Miércoles 23 de diciembre, entre 5:00pm y 8:00pm. ¿A qué dirección lo enviamos? Puede escribirla o compartir su ubicación 📍";
+  const PIDIO =
+    "¡Listo! ✅ Miércoles 23 de diciembre, entre 5:00pm y 8:00pm. ¿Me comparte por favor la ubicación de entrega por Google Maps o el pin de WhatsApp 📍 para cotizar el envío exacto?";
 
-  it("reconoce un lugar cuando se pidió la dirección", () => {
+  it("reconoce un lugar cuando se pidió la ubicación de Maps", () => {
     expect(esDireccionEscritaPorCliente("Estación metro labrador", PIDIO)).toBe(true);
     expect(esDireccionEscritaPorCliente("La Carolina, junto al parque", PIDIO)).toBe(true);
     expect(esDireccionEscritaPorCliente("Conocoto, barrio La Moya", PIDIO)).toBe(true);
+  });
+
+  it("genera el mensaje de insistencia por Maps y detecta cuando el cliente no puede enviarlo", async () => {
+    const {
+      construirSolicitudUbicacionMapsParaEstarSeguros,
+      clienteIndicaNoPuedeEnviarMaps,
+    } = await import("./omnicanal");
+    expect(construirSolicitudUbicacionMapsParaEstarSeguros()).toContain("Google Maps");
+    expect(clienteIndicaNoPuedeEnviarMaps("No tengo maps ni se como enviar la ubicacion")).toBe(true);
+    expect(clienteIndicaNoPuedeEnviarMaps("No puedo compartir el pin")).toBe(true);
+    expect(clienteIndicaNoPuedeEnviarMaps("https://maps.app.goo.gl/abc123")).toBe(false);
   });
 
   it("reconoce una calle aunque no se la hayan pedido", () => {
