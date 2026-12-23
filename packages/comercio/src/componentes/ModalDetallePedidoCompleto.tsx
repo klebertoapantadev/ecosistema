@@ -71,6 +71,11 @@ export interface PropsModalDetallePedidoCompleto {
   onGuardado: () => Promise<void> | void;
   onAbrirTarjeta?: (pedido: PedidoTiendaRegistrado) => void;
   onAbrirEvidencia?: (pedido: PedidoTiendaRegistrado) => void;
+  /**
+   * Factura electrónica bajo demanda (Tinkay): muestra la sección «Factura electrónica»
+   * con el botón «Facturar pedido» (Flores Naturales, IVA 0 %, por el total). Default false.
+   */
+  facturacionBajoDemanda?: boolean;
 }
 
 const estiloSeccion: React.CSSProperties = {
@@ -167,6 +172,7 @@ export function ModalDetallePedidoCompleto({
   onGuardado,
   onAbrirTarjeta,
   onAbrirEvidencia,
+  facturacionBajoDemanda: _facturacionBajoDemanda = false,
 }: PropsModalDetallePedidoCompleto) {
   const [modo, setModo] = useState<"ver" | "editar">(modoInicial);
   const [cargandoDetalle, setCargandoDetalle] = useState<boolean>(true);
