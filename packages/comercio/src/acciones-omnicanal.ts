@@ -31,6 +31,8 @@ import {
   MENSAJE_ESPERA_ESCALAMIENTO_HUMANO,
   INSTRUCCION_REINTENTO_SIN_FOTOS_REPETIDAS,
   normalizarFechaEntregaEspanol,
+  esDireccionEscritaPorCliente,
+  productoDesdeMensajesWebCliente,
   pareceDireccionOUbicacionCliente,
   adaptarTextoWhatsappSegunTipoVenta,
   construirBloquePedidosClienteParaAria,
@@ -5474,6 +5476,121 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             ...datosDesdeDb,
             ...datosVentaActualesWa,
           };
+
+          // Producto consultado desde la Tienda Web ("deseo más información sobre *X* — $Y"):
+          // dejarlo en el pedido desde el primer mensaje (también si llegó con la IA en pausa).
+          if (!limpiarNombreProductoConversacional(datosDesdeDb.producto)) {
+            const prodWebWa = productoDesdeMensajesWebCliente([
+              ...mensajesHistTipados.filter((m) => m.origen === "CLIENTE").map((m) => m.contenido),
+              textoCliente,
+            ]);
+            if (prodWebWa) {
+              const parcialProdWeb: Partial<DatosVentaConversacion> = {
+                producto: prodWebWa.producto,
+                ...(prodWebWa.precioProducto ? { precioProducto: prodWebWa.precioProducto } : {}),
+              };
+              const prevProdWeb = { ...datosPersistidosWa };
+              datosVentaActualesWa = { ...datosVentaActualesWa, ...parcialProdWeb };
+              datosPersistidosWa = { ...datosPersistidosWa, ...parcialProdWeb };
+              productoYaIdentificadoWa = productoYaIdentificadoWa || prodWebWa.producto;
+              await ejecutarRpcSeguro(
+                esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+                  p_token: entrada.token,
+                  p_conversacion_id: rec.conversacionId,
+                  p_parcial: parcialProdWeb,
+                })
+              );
+              await registrarLogDatosPedidoWa(prevProdWeb, parcialProdWeb);
+            }
+          }
+
+          // Dirección escrita por el cliente (sin enlace de mapa), ej. "Estación metro Labrador":
+          // cotizar el envío con la tarifa oficial y guardar dirección, sector y sector de reparto.
+          const ultimoMsgEquipoWa = [...mensajesHistTipados]
+            .reverse()
+            .find((m) => m.origen === "BOT_ARIA" || m.origen === "ASESORA_HUMANA");
+          if (
+            negocio === "tinkay" &&
+            !datosUbicacionParcialWa &&
+            !datosDesdeDb.ubicacionUrl &&
+            !String(datosDesdeDb.direccionReferencia || "").trim() &&
+            esDireccionEscritaPorCliente(textoCliente, ultimoMsgEquipoWa?.contenido)
+          ) {
+            try {
+              const { cotizarEnvioDesdeEntradaAction } = await import("./acciones-logistica");
+              const cotTxt = await cotizarEnvioDesdeEntradaAction({
+                negocio,
+                enlaceOTexto: textoCliente.trim(),
+                clienteRegistrado: true,
+              });
+              if (cotTxt.ok) {
+                const c = cotTxt.cotizacion;
+                const ubiDet = cotTxt.ubicacionFrecuenteDetectada;
+                const dirDetectada = ubiDet
+                  ? [ubiDet.nombre, ubiDet.direccion].filter(Boolean).join(", ")
+                  : c.detalleDireccion?.resumenDireccion || cotTxt.direccionDetectada || "";
+                const dirCliente = textoCliente.trim().slice(0, 160);
+                const tarifaFijaUbi =
+                  ubiDet &&
+                  typeof ubiDet.tarifaEnvioUsd === "number" &&
+                  Number.isFinite(ubiDet.tarifaEnvioUsd) &&
+                  ubiDet.tarifaEnvioUsd >= 0;
+                const costoEnvioTxt = tarifaFijaUbi
+                  ? Math.round(ubiDet!.tarifaEnvioUsd! * 100) / 100
+                  : aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
+                const fraseTxt = construirRespuestaEnvioClienteSinKm({
+                  direccionReferencial: dirDetectada || dirCliente,
+                  costoEnvioUsd: costoEnvioTxt,
+                  dentroCobertura: c.dentroCobertura,
+                });
+                const supera10KmTxt = evaluarAlertaDistanciaEntregaKm({
+                  distanciaVialKm: c.distanciaVialKm,
+                  distanciaLinealKm: c.distanciaLinealKm,
+                  dentroCobertura: c.dentroCobertura,
+                });
+                const motivoKmTxt = supera10KmTxt
+                  ? c.dentroCobertura
+                    ? `Entrega a ${c.distanciaVialKm.toFixed(1)} km (> ${UMBRAL_ALERTA_DISTANCIA_HUMANA_KM} km) — ${dirCliente}`
+                    : `Dirección fuera de cobertura automática (${c.distanciaVialKm.toFixed(1)} km) — ${dirCliente}`
+                  : null;
+                const parcialDirTxt: Partial<DatosVentaConversacion> = {
+                  ubicacionUrl: ubiDet?.urlMaps || c.urlGoogleMapsDestino,
+                  costoEnvio: costoEnvioTxt,
+                  sector:
+                    ubiDet?.sector ||
+                    c.zonaDetectada?.nombre ||
+                    c.detalleDireccion?.parroquia ||
+                    c.etiquetaResumen.replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*km\s*\)/gi, "").trim(),
+                  sectorReparto: c.sectorReparto?.nombre ?? "",
+                  sectorRepartoManual: false,
+                  direccionReferencia:
+                    dirDetectada && !dirDetectada.toLowerCase().includes(dirCliente.toLowerCase())
+                      ? `${dirCliente} (ubicación aproximada: ${dirDetectada})`
+                      : dirCliente,
+                  distanciaVialKm: c.distanciaVialKm,
+                  alertaRevisionHumanaKm: supera10KmTxt,
+                  alertaRevisionHumanaMotivo: motivoKmTxt ?? "",
+                  alertaRevisionHumanaRevisada: false,
+                };
+                datosUbicacionParcialWa = parcialDirTxt;
+                fraseEnvioReconocidoWa = fraseTxt;
+                bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO (PROHIBIDO mencionar kilómetros ni distancia al cliente, es dato interno): Responde exactamente usando esta frase: "${fraseTxt}". La ubicación se calculó desde el texto del cliente: si es un lugar público (estación, parque, centro comercial), pide el nombre y el teléfono de quien recibe.]`;
+                const prevDirTxt = { ...datosPersistidosWa };
+                datosVentaActualesWa = { ...datosVentaActualesWa, ...parcialDirTxt };
+                datosPersistidosWa = { ...datosPersistidosWa, ...parcialDirTxt };
+                await ejecutarRpcSeguro(
+                  esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+                    p_token: entrada.token,
+                    p_conversacion_id: rec.conversacionId,
+                    p_parcial: parcialDirTxt,
+                  })
+                );
+                await registrarLogDatosPedidoWa(prevDirTxt, parcialDirTxt);
+              }
+            } catch {
+              // Si no se pudo ubicar, ARIA pide el enlace de Google Maps como siempre
+            }
+          }
 
           // Ciclos de pedido: si el pedido actual ya está pagado y el cliente elige otro arreglo
           // o pide explícitamente otro pedido, el chat pasa a un pedido NUEVO. El anterior queda

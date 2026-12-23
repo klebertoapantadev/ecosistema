@@ -4382,6 +4382,16 @@ export function autoCompletarDatosVentaDesdeMensajes(
       ultimoProductoBoton = null;
       ultimoProductoCitado = null;
     }
+    // Producto traído desde la Tienda Web ("Más información" o "Comprar en WhatsApp")
+    if (m.origen === "CLIENTE" && !respA) {
+      const prodWeb = productoDesdeMensajesWebCliente([txt]);
+      if (prodWeb) {
+        ultimoProductoCitado = {
+          producto: prodWeb.producto,
+          precioProducto: prodWeb.precioProducto ?? null,
+        };
+      }
+    }
     const matchBtnComprarTxt =
       m.origen === "CLIENTE"
         ? txt.trim().match(/^(?:👆\s*)?comprar\s+\$\s*(\d+(?:[.,]\d{1,2})?)/i)
@@ -7882,4 +7892,99 @@ export function extraerListaInteractivaMensaje(texto: string | null | undefined)
     botonLista,
     opciones,
   };
+}
+
+/**
+ * Parsea el mensaje que envía el botón "Más información" de un producto en la Tienda Web:
+ *   `Hola Tinkay 🌿, deseo más información sobre *Bouquet Mix Floral* (Rosas rosadas) — $23.00 USD.`
+ *   `🌸 Incluye: …`
+ *   `🔗 https://www.tinkay.net/producto/bouquet-mix-floral?variante=TIN-BOUQUETM&ref=TNK-XXXXXX`
+ * Devuelve el producto y su precio para dejarlos en los datos del pedido desde el primer mensaje.
+ */
+export function parsearConsultaProductoWebWhatsapp(
+  texto: string | null | undefined
+): { producto: string; precioProducto?: number } | null {
+  const raw = String(texto || "").trim();
+  if (!raw) return null;
+  const m =
+    raw.match(
+      /deseo\s+m[aá]s\s+informaci[oó]n\s+sobre\s*:?\s*\*([^*\n]{2,160}?)\*\s*(?:\(([^)\n]{1,60})\))?\s*(?:[—–-]\s*\$\s*([0-9]+(?:[.,][0-9]{1,2})?)\s*(?:usd)?)?/iu
+    ) ||
+    raw.match(
+      /deseo\s+m[aá]s\s+informaci[oó]n\s+sobre\s*:?\s*([^*\n$—–]{2,160}?)\s*(?:\(([^)\n]{1,60})\))?\s*[—–-]\s*\$\s*([0-9]+(?:[.,][0-9]{1,2})?)/iu
+    );
+  if (!m?.[1]) return null;
+  const nombre = m[1].replace(/\*/g, "").trim();
+  if (!nombre || esTextoOperativoNoProducto(nombre)) return null;
+  const variante = String(m[2] || "").trim();
+  const producto = (variante ? `${nombre} (${variante})` : nombre).slice(0, 140);
+  const precio = m[3] ? Number(m[3].replace(",", ".")) : NaN;
+  return {
+    producto,
+    ...(Number.isFinite(precio) && precio > 0 ? { precioProducto: Number(precio.toFixed(2)) } : {}),
+  };
+}
+
+/**
+ * Último producto que el cliente trajo desde la Tienda Web ("Más información" o "Comprar en
+ * WhatsApp") en sus mensajes, del más reciente al más antiguo.
+ */
+export function productoDesdeMensajesWebCliente(
+  textosCliente: Array<string | null | undefined>
+): { producto: string; precioProducto?: number } | null {
+  for (let i = textosCliente.length - 1; i >= 0; i -= 1) {
+    const t = textosCliente[i];
+    const compra = parsearRetornoCompraWebWhatsapp(t);
+    if (compra?.producto) {
+      return {
+        producto: compra.producto,
+        ...(compra.precioProducto ? { precioProducto: compra.precioProducto } : {}),
+      };
+    }
+    const consulta = parsearConsultaProductoWebWhatsapp(t);
+    if (consulta) return consulta;
+  }
+  return null;
+}
+
+const PATRON_EQUIPO_PIDIO_DIRECCION =
+  /(a\s+qu[eé]\s+direcci[oó]n|direcci[oó]n\s+de\s+(?:la\s+)?entrega|compartir\s+su\s+ubicaci[oó]n|comparta\s+su\s+ubicaci[oó]n|d[oó]nde\s+(?:lo|la|le|los)\s+(?:entregamos|enviamos|llevamos)|ubicaci[oó]n\s+de\s+(?:la\s+)?entrega|lugar\s+de\s+(?:la\s+)?entrega)/i;
+
+/**
+ * ¿El cliente escribió una dirección o un lugar de entrega (sin enlace de mapa)?
+ * Se usa para cotizar el envío y guardar la dirección cuando el cliente la escribe,
+ * por ejemplo "Estación metro Labrador" después de "¿A qué dirección lo enviamos?".
+ */
+export function esDireccionEscritaPorCliente(
+  texto: string | null | undefined,
+  ultimoMensajeEquipo?: string | null
+): boolean {
+  const s = String(texto ?? "").trim();
+  if (s.length < 4 || s.length > 180 || s.includes("?")) return false;
+  const n = s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (/(https?:\/\/|maps\.|waze|goo\.gl)/.test(n)) return false;
+  if (!/[a-z]{4,}/.test(n)) return false;
+  if (n.split(/\s+/).length > 28) return false;
+  // Respuestas de botones, horarios, fechas o pago
+  if (
+    /^(?:s[ií]|no|ok|okay|gracias|listo|perfecto|bueno|hoy|manana|via\s+transferencia|tarjeta|deuna|efectivo|hola|buen[oa]s)\b/.test(n) ||
+    /\d{1,2}:\d{2}\s*(?:am|pm)?\s*(?:a|-)\s*\d{1,2}:\d{2}/.test(n) ||
+    /^(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(n)
+  ) {
+    return false;
+  }
+  // El cliente aún no la tiene o la enviará después
+  if (/\b(?:no\s+se|todavia|aun\s+no|luego|despues|mas\s+tarde|le\s+(?:envio|paso|confirmo|aviso)|ahorita|un\s+momento|espere)\b/.test(n)) {
+    return false;
+  }
+  const lugarClaro =
+    pareceDireccionOUbicacionCliente(s) ||
+    /\b(?:estacion|metro|parada|ecovia|trole|centro\s+comercial|\bcc\b|mall|parque|hospital|clinica|universidad|colegio|escuela|iglesia|hotel|oficina|torre|plaza|redondel|junto\s+a|frente\s+a|diagonal\s+a|cerca\s+de)\b/.test(n);
+  const equipoPidio = PATRON_EQUIPO_PIDIO_DIRECCION.test(String(ultimoMensajeEquipo ?? ""));
+  if (equipoPidio) return lugarClaro || n.split(/\s+/).length <= 12;
+  // Sin que se la hayan pedido: solo con señas claras de calle o sector
+  return pareceDireccionOUbicacionCliente(s);
 }
