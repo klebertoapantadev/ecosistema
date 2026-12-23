@@ -363,6 +363,8 @@ export type ClasificacionContactoFicha =
 export interface FichaClienteOmnicanal {
   nombrePersonalizado?: string | null;
   nombreConfirmado?: boolean;
+  /** Cómo tratar/saludar al cliente cuando nombreConfirmado es true (ej. "Kebin", "Don Carlos"). */
+  nombreSaludo?: string | null;
   calificacionEstrellas?: number | null;
   notasCliente?: string | null;
   clasificacionContacto?: ClasificacionContactoFicha | null;
@@ -375,15 +377,22 @@ export interface FichaClienteOmnicanal {
 }
 
 /**
- * Devuelve el saludo personalizado usando solo el primer nombre cuando el vendedor
- * confirmó explícitamente el nombre del cliente (`nombreConfirmado = true`).
- * Caso contrario devuelve "Estimada/o Cliente".
+ * Devuelve el saludo personalizado usando el nombre de trato editable (`nombreSaludo`)
+ * o el primer nombre cuando el vendedor confirmó explícitamente el nombre del cliente
+ * (`nombreConfirmado = true`). Caso contrario devuelve "Estimada/o Cliente".
  */
 export function construirSaludoClienteConfirmado(
   nombre?: string | null,
-  nombreConfirmado?: boolean | null
+  nombreConfirmado?: boolean | null,
+  nombreSaludo?: string | null
 ): string {
   if (!nombreConfirmado) return "Estimada/o Cliente";
+  const trato = String(nombreSaludo || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (trato.length >= 2) {
+    return trato;
+  }
   const limpio = String(nombre || "")
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{1F1E6}-\u{1F1FF}]/gu, " ")
     .replace(/\s+/g, " ")
@@ -397,9 +406,10 @@ export function construirSaludoClienteConfirmado(
 
 export function construirMensajeConfirmaEntrega(
   nombre?: string | null,
-  nombreConfirmado?: boolean | null
+  nombreConfirmado?: boolean | null,
+  nombreSaludo?: string | null
 ): string {
-  const saludo = construirSaludoClienteConfirmado(nombre, nombreConfirmado);
+  const saludo = construirSaludoClienteConfirmado(nombre, nombreConfirmado, nombreSaludo);
   return [
     saludo,
     "",
@@ -543,6 +553,14 @@ export function detectarSolicitudHorarioEspecifico(texto: string | null | undefi
     .replace(/\s+/g, " ")
     .trim();
 
+  // Preguntas por el horario de la tienda ("¿abren desde las 9?") no son una hora de entrega
+  if (
+    /\b(?:atienden|abren|abierto|abierta|cierran|horario\s+de\s+atencion)\b/.test(norm) &&
+    !/\b(?:entreg|llev|envi|recib)/.test(norm)
+  ) {
+    return false;
+  }
+
   // Ignorar selección directa de rangos estándar
   if (
     /^(?:rango\s*[abc]|[abc]\)|(?:0?9:00|9:00\s*am)\s*[-–a]\s*(?:13:00|1:00\s*pm)|(?:13:00|1:00\s*pm)\s*[-–a]\s*(?:17:00|5(?::00)?\s*pm)|(?:17:00|5(?::00)?\s*pm)\s*[-–a]\s*(?:20:00|8(?::00)?\s*pm))$/i.test(
@@ -576,7 +594,7 @@ export function detectarSolicitudHorarioEspecifico(texto: string | null | undefi
   }
 
   if (
-    /\b(?:hasta\s+(?:max(?:imo)?\s+)?(?:a\s+)?las?|a\s+mas\s+tardar\s+(?:a\s+)?las?|maximo\s+(?:a\s+|hasta\s+)?las?|no\s+mas\s+tarde\s+de\s+las?|a\s+las?|para\s+las?|antes\s+de\s+las?|despues\s+de\s+las?|exactamente\s+a\s+las?|puntual\s+a\s+las?|tipo|sobre\s+las?)\s+\d{1,2}(?:[:h]\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|h|hrs?|de\s+la\s+(?:manana|tarde|noche))?\b/.test(
+    /\b(?:hasta\s+(?:max(?:imo)?\s+)?(?:a\s+)?las?|a\s+mas\s+tardar\s+(?:a\s+)?las?|maximo\s+(?:a\s+|hasta\s+)?las?|no\s+mas\s+tarde\s+de\s+las?|a\s+las?|para\s+las?|antes\s+de\s+las?|despues\s+de\s+las?|luego\s+de\s+las?|desde\s+las?|a\s+partir\s+de\s+las?|pasad[ao]s?\s+las?|alrededor\s+de\s+las?|como\s+a\s+las?|a\s+eso\s+de\s+las?|exactamente\s+a\s+las?|puntual\s+a\s+las?|tipo|sobre\s+las?)\s+\d{1,2}(?:[:h]\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|h|hrs?|de\s+la\s+(?:manana|tarde|noche))?\b/.test(
       sinRangos
     )
   ) {
@@ -7573,28 +7591,87 @@ export function anexarWrefEnlacesTinkay(texto: string, wref: string | null | und
  * Sin am/pm: de 1 a 7 se asume pm (13:00 a 19:00); de 8 a 12 se toma tal cual.
  */
 export function extraerHoraSolicitadaCliente(texto: string | null | undefined): number | null {
+  return analizarHoraSolicitadaCliente(texto)?.minutos ?? null;
+}
+
+/**
+ * Hora que pide el cliente y de qué tipo es:
+ *  - EXACTA: "a las 10", "10:30", "tipo 12" → se propone ±30 min.
+ *  - LIMITE: "antes de las 11", "hasta las 12" → la hora previa (10:00 a 11:00).
+ *  - DESDE: "llego a las 7", "estaría alrededor de las 7", "después de las 7" → desde esa hora (7:00 a 8:00).
+ * Si menciona varias horas, se queda con la de cuándo puede recibir y no con la de cuándo sale
+ * ("salgo del trabajo a las 6 … estaría alrededor de las 7" → 7 pm, DESDE). Ignora los rangos
+ * citados ("de 5 a 8pm").
+ */
+export function analizarHoraSolicitadaCliente(
+  texto: string | null | undefined
+): { minutos: number; tipo: "EXACTA" | "LIMITE" | "DESDE" } | null {
   const norm = String(texto ?? "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/\s+/g, " ");
-  const m =
-    norm.match(
-      /\b(?:hasta\s+(?:las?\s+|max(?:imo)?\s+(?:a\s+)?las?\s+)|a\s+mas\s+tardar\s+(?:a\s+)?las?\s+|maximo\s+(?:a\s+|hasta\s+)?las?\s+|no\s+mas\s+tarde\s+de\s+las?\s+|a\s+las?\s+|para\s+las?\s+|antes\s+de\s+las?\s+|despues\s+de\s+las?\s+|tipo\s+|sobre\s+las?\s+|exactamente\s+a\s+las?\s+|puntual\s+a\s+las?\s+)(\d{1,2})(?:\s*[:h]\s*(\d{2}))?\s*(am|pm|a\.\s*m\.?|p\.\s*m\.?|de\s+la\s+(?:manana|tarde|noche))?/
-    ) ||
-    norm.match(/\b(\d{1,2})\s*:\s*(\d{2})\s*(am|pm|a\.\s*m\.?|p\.\s*m\.?|de\s+la\s+(?:manana|tarde|noche))?/) ||
-    norm.match(/\b(\d{1,2})()\s*(am|pm|a\.\s*m\.?|p\.\s*m\.?)\b/);
-  if (!m) return null;
-  let hora = Number(m[1]);
-  const minutos = m[2] ? Number(m[2]) : 0;
-  const sufijo = String(m[3] || "").replace(/\s+/g, "");
-  if (!Number.isFinite(hora) || hora > 23 || minutos > 59) return null;
-  const esPm = /^p|tarde|noche/.test(sufijo);
-  const esAm = /^a|manana/.test(sufijo);
-  if (esPm && hora < 12) hora += 12;
-  else if (esAm && hora === 12) hora = 0;
-  else if (!esPm && !esAm && hora >= 1 && hora <= 7) hora += 12;
-  return hora * 60 + minutos;
+  // Rangos citados ("de 5 a 8pm", "9:00am a 1:00pm", "17:00 - 20:00") no son la hora pedida
+  const sinRangos = norm.replace(
+    /\b(?:de\s+(?:las?\s+)?)?\d{1,2}(?:[:h]\d{2})?\s*(?:am|pm|h)?\s*(?:-|–|\ba\b)\s*(?:las?\s+)?\d{1,2}(?:[:h]\d{2})?\s*(?:am|pm|h)?\b/g,
+    (m) => " ".repeat(m.length)
+  );
+  const PREFIJO =
+    "(hasta\\s+(?:las?\\s+|max(?:imo)?\\s+(?:a\\s+)?las?\\s+)|a\\s+mas\\s+tardar\\s+(?:a\\s+)?las?\\s+|maximo\\s+(?:a\\s+|hasta\\s+)?las?\\s+|no\\s+mas\\s+tarde\\s+de\\s+las?\\s+|antes\\s+de\\s+las?\\s+|despues\\s+de\\s+las?\\s+|luego\\s+de\\s+las?\\s+|desde\\s+las?\\s+|a\\s+partir\\s+de\\s+las?\\s+|pasad[ao]s?\\s+las?\\s+|alrededor\\s+de\\s+las?\\s+|como\\s+a\\s+las?\\s+|a\\s+eso\\s+de\\s+las?\\s+|a\\s+las?\\s+|para\\s+las?\\s+|tipo\\s+|sobre\\s+las?\\s+|exactamente\\s+a\\s+las?\\s+|puntual\\s+a\\s+las?\\s+)";
+  const SUFIJO = "(am|pm|a\\.\\s*m\\.?|p\\.\\s*m\\.?|de\\s+la\\s+(?:manana|tarde|noche))?";
+  const patrones: RegExp[] = [
+    new RegExp(`\\b${PREFIJO}(\\d{1,2})(?:\\s*[:h]\\s*(\\d{2}))?\\s*${SUFIJO}`, "g"),
+    new RegExp(`()\\b(\\d{1,2})\\s*:\\s*(\\d{2})\\s*${SUFIJO}`, "g"),
+    new RegExp(`()\\b(\\d{1,2})()\\s*(am|pm|a\\.\\s*m\\.?|p\\.\\s*m\\.?)\\b`, "g"),
+  ];
+  type Candidata = { inicio: number; minutos: number; prefijo: string; puntaje: number };
+  const candidatas: Candidata[] = [];
+  const posicionesUsadas = new Set<number>();
+  for (const patron of patrones) {
+    for (const m of sinRangos.matchAll(patron)) {
+      const inicioNum = (m.index ?? 0) + (m[0].length - m[0].trimStart().length) + String(m[1] || "").length;
+      if (posicionesUsadas.has(inicioNum)) continue;
+      posicionesUsadas.add(inicioNum);
+      let hora = Number(m[2]);
+      const minutos = m[3] ? Number(m[3]) : 0;
+      const sufijo = String(m[4] || "").replace(/\s+/g, "");
+      if (!Number.isFinite(hora) || hora > 23 || minutos > 59) continue;
+      const esPm = /^p|tarde|noche/.test(sufijo);
+      const esAm = /^a|manana/.test(sufijo);
+      if (esPm && hora < 12) hora += 12;
+      else if (esAm && hora === 12) hora = 0;
+      else if (!esPm && !esAm && hora >= 1 && hora <= 7) hora += 12;
+      const prefijo = String(m[1] || "").trim();
+      const antes = sinRangos.slice(Math.max(0, (m.index ?? 0) - 45), m.index ?? 0);
+      let puntaje = 0;
+      // Hora de salida / de trabajo: no es cuándo puede recibir
+      if (/\b(?:salgo|salimos|sale|salir|termino|terminamos|entro|entramos|trabajo\s+hasta|cierro|cierran)\b[^.,;]{0,30}$/.test(antes + " ")) {
+        puntaje -= 3;
+      }
+      // Hora en la que estará o llegará: es la que importa para la entrega
+      if (
+        /\b(?:estar(?:e|ia|a)?|estoy|llego|llegare|llegaria|llegamos|llegar|recibo|recibir|recibiria|puedo|podria|podre|disponible|me\s+encuentro|recien)\b[^.,;]{0,30}$/.test(antes + " ") ||
+        /^(?:alrededor|como|a\s+eso|desde|a\s+partir|despues|luego|pasad)/.test(prefijo)
+      ) {
+        puntaje += 2;
+      }
+      candidatas.push({ inicio: m.index ?? 0, minutos: hora * 60 + minutos, prefijo, puntaje });
+    }
+  }
+  if (candidatas.length === 0) return null;
+  candidatas.sort((x, y) => y.puntaje - x.puntaje || x.inicio - y.inicio);
+  const elegida = candidatas[0]!;
+  const antesElegida = sinRangos.slice(Math.max(0, elegida.inicio - 45), elegida.inicio);
+  let tipo: "EXACTA" | "LIMITE" | "DESDE" = "EXACTA";
+  if (/^(?:hasta|a\s+mas\s+tardar|maximo|no\s+mas\s+tarde|antes)/.test(elegida.prefijo)) {
+    tipo = "LIMITE";
+  } else if (
+    /^(?:desde|a\s+partir|despues|luego|pasad)/.test(elegida.prefijo) ||
+    /\b(?:llego|llegare|llegaria|llegamos|recien|estaria|estare)\b[^.,;]{0,30}$/.test(antesElegida + " ")
+  ) {
+    tipo = "DESDE";
+  }
+  return { minutos: elegida.minutos, tipo };
 }
 
 function formatearHoraAmPm(minutosDia: number): { hora: string; sufijo: "am" | "pm" } {
@@ -7649,14 +7726,16 @@ export function construirRespuestaHoraExactaCliente(params: {
   texto: string | null | undefined;
   ultimoMensajeBot?: string | null;
 }): string | null {
-  const minutos = extraerHoraSolicitadaCliente(params.texto);
-  if (minutos === null) return null;
-  const esLimite = esHoraLimiteCliente(params.texto);
+  const analisis = analizarHoraSolicitadaCliente(params.texto);
+  if (!analisis) return null;
+  const minutos = analisis.minutos;
+  const esDesde = analisis.tipo === "DESDE";
+  const esLimite = !esDesde && (analisis.tipo === "LIMITE" || esHoraLimiteCliente(params.texto));
   const ultimoBot = String(params.ultimoMensajeBot || "");
   const yaExplicado =
     /rango\s+de\s+1\s+hora|rango\s+de\s+una\s+hora|no\s+manejamos\s+horas?\s+exactas?/i.test(ultimoBot);
-  const inicio = esLimite ? minutos - 60 : minutos - 30;
-  const fin = esLimite ? minutos : minutos + 30;
+  const inicio = esLimite ? minutos - 60 : esDesde ? minutos : minutos - 30;
+  const fin = esLimite ? minutos : esDesde ? minutos + 60 : minutos + 30;
   if (inicio < 0 || fin > 24 * 60) return null;
   const rango = construirRangoHorasTexto(inicio, fin);
   if (yaExplicado) {
@@ -7664,7 +7743,11 @@ export function construirRespuestaHoraExactaCliente(params: {
   }
   const pedida = formatearHoraAmPm(minutos);
   const horaTxt = `${pedida.hora.startsWith("1:") ? "la" : "las"} ${pedida.hora} ${pedida.sufijo}`;
-  const objetivo = esLimite ? `Para que llegue antes de ${horaTxt}` : `Para ${horaTxt}`;
+  const objetivo = esLimite
+    ? `Para que llegue antes de ${horaTxt}`
+    : esDesde
+      ? `Para entregarle desde ${horaTxt}`
+      : `Para ${horaTxt}`;
   const fueraDeRangos = inicio < 9 * 60 || fin > 20 * 60;
   return (
     `No manejamos horas exactas; nuestras entregas son por rangos:\n${RANGOS_ENTREGA_TEXTO}\n\n` +

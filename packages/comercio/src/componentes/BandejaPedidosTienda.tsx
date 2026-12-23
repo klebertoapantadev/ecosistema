@@ -57,7 +57,10 @@ import {
   registrarFotoEntregaPedidoYConfirmarAction,
   restaurarPedidoEliminadoAction,
 } from "../acciones-operaciones-taller";
-import { construirMensajeConfirmaEntrega } from "../omnicanal";
+import {
+  construirMensajeConfirmaEntrega,
+  construirSaludoClienteConfirmado,
+} from "../omnicanal";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
 import { subirArchivoOperativoStorage } from "../utils/evidenciaImagenGps";
 import { obtenerDeliveriesRegistradosCascadaAction } from "../acciones-omnicanal";
@@ -1083,10 +1086,17 @@ export function BandejaPedidosTienda({
       });
       if (ctx.ok) {
         const nom = ctx.nombreCliente || p.compradorNombre;
-        setMensajeConfirmacionWa(construirMensajeConfirmaEntrega(nom, ctx.nombreConfirmado));
+        const saludoFinal = construirSaludoClienteConfirmado(
+          nom,
+          ctx.nombreConfirmado,
+          ctx.nombreSaludo
+        );
+        setMensajeConfirmacionWa(
+          construirMensajeConfirmaEntrega(nom, ctx.nombreConfirmado, ctx.nombreSaludo)
+        );
         setAvisoNombreConfirmado(
           ctx.nombreConfirmado
-            ? `✅ Nombre confirmado: se saludará como "${nom.trim().split(/\s+/)[0]}".`
+            ? `✅ Nombre confirmado: se saludará como "${saludoFinal}".`
             : "Nombre sin confirmar en ficha: se usa «Estimada/o Cliente»."
         );
       } else {

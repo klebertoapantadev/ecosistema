@@ -3644,7 +3644,8 @@ export function ConsolaVentasOmnicanal({
     const saludoCliente = construirSaludoClienteConfirmado(
       conversacionActiva?.fichaCliente?.nombrePersonalizado ||
         conversacionActiva?.remitenteNombre,
-      conversacionActiva?.fichaCliente?.nombreConfirmado
+      conversacionActiva?.fichaCliente?.nombreConfirmado,
+      conversacionActiva?.fichaCliente?.nombreSaludo
     );
     const interpolado = interpolarRespuestaRapida(r.contenido, {
       nombre: conversacionActiva?.remitenteNombre,
@@ -15592,7 +15593,7 @@ export function ConsolaVentasOmnicanal({
           setConversacionActivaId(convDestinoId);
           setVistaMovilInbox("chat");
         }}
-        onGuardado={(resultado) => {
+        onGuardado={(resultado, opciones) => {
           const idsSet = new Set(resultado.conversacionesActualizadasIds);
           const telRes = normalizarTelefonoOmnicanal(resultado.remitenteTelefono);
           const mailRes = String(resultado.remitenteCorreo || "").trim().toLowerCase();
@@ -15658,7 +15659,9 @@ export function ConsolaVentasOmnicanal({
               };
             }),
           }));
-          setMensajeInfo("Ficha del cliente guardada y sincronizada en todos sus canales.");
+          if (!opciones?.esAutoguardado) {
+            setMensajeInfo("Ficha del cliente guardada y sincronizada en todos sus canales.");
+          }
         }}
       />
 

@@ -10297,12 +10297,19 @@ export async function obtenerContextoConfirmacionEntregaAction(entrada: {
   conversacionId: string | null;
   nombreCliente: string;
   nombreConfirmado: boolean;
+  nombreSaludo: string | null;
 }> {
   try {
     const { crearClienteAdmin } = await import("@eco/supabase/servidor");
     const db: any = crearClienteAdmin();
     if (!db) {
-      return { ok: true, conversacionId: null, nombreCliente: "", nombreConfirmado: false };
+      return {
+        ok: true,
+        conversacionId: null,
+        nombreCliente: "",
+        nombreConfirmado: false,
+        nombreSaludo: null,
+      };
     }
 
     let ota: any = null;
@@ -10331,6 +10338,7 @@ export async function obtenerContextoConfirmacionEntregaAction(entrada: {
       null;
     let nombreCliente = String(ota?.ota_cliente_solicita || "").trim();
     let nombreConfirmado = false;
+    let nombreSaludo: string | null = null;
 
     if (convId && /^[0-9a-f-]{36}$/i.test(convId)) {
       const { data: cnv } = await db
@@ -10341,16 +10349,25 @@ export async function obtenerContextoConfirmacionEntregaAction(entrada: {
         .maybeSingle();
       const ficha = cnv?.cnv_detalle_conversacion?.ficha_cliente;
       if (ficha) {
-        nombreCliente = String(ficha.nombrePersonalizado || nombreCliente || cnv?.cnv_remitente_nombre || "").trim();
+        nombreCliente = String(
+          ficha.nombrePersonalizado || nombreCliente || cnv?.cnv_remitente_nombre || ""
+        ).trim();
         nombreConfirmado = Boolean(ficha.nombreConfirmado);
+        nombreSaludo = String(ficha.nombreSaludo || "").trim() || null;
       } else if (!nombreCliente) {
         nombreCliente = String(cnv?.cnv_remitente_nombre || "").trim();
       }
     }
 
-    return { ok: true, conversacionId: convId, nombreCliente, nombreConfirmado };
+    return { ok: true, conversacionId: convId, nombreCliente, nombreConfirmado, nombreSaludo };
   } catch {
-    return { ok: true, conversacionId: null, nombreCliente: "", nombreConfirmado: false };
+    return {
+      ok: true,
+      conversacionId: null,
+      nombreCliente: "",
+      nombreConfirmado: false,
+      nombreSaludo: null,
+    };
   }
 }
 

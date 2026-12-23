@@ -110,3 +110,28 @@ describe("confirmar el punto de entrega", () => {
     expect(txt).toContain("https://www.google.com/maps?q=-0.1373654,-78.4794823");
   });
 });
+
+describe("hora en la que el cliente puede recibir (chat c6ecd16f)", () => {
+  const KEVIN =
+    "Bouquet Mix Floral (rosas rosadas) \n\n\nTengo una pregunta \n\nYo salgo del trabajo recién a las 6 y ese tema de rangos de horarios de 5 a 8pm. Y yo recién en la estación estaría alrededor de las 7";
+
+  it("toma la hora en que estará (7 pm) y no la de salida del trabajo ni el rango citado", async () => {
+    const { analizarHoraSolicitadaCliente, construirRespuestaHoraExactaCliente, detectarSolicitudHorarioEspecifico } =
+      await import("./omnicanal");
+    expect(analizarHoraSolicitadaCliente(KEVIN)).toEqual({ minutos: 19 * 60, tipo: "DESDE" });
+    expect(detectarSolicitudHorarioEspecifico(KEVIN)).toBe(true);
+    const r = construirRespuestaHoraExactaCliente({ texto: KEVIN })!;
+    expect(r).toContain("entre las 7:00 y 8:00 pm");
+    expect(r).not.toContain("5:30");
+  });
+
+  it("'después de las' y 'llego a las' proponen la hora siguiente; 'a las' sigue siendo ±30 min", async () => {
+    const { construirRespuestaHoraExactaCliente, detectarSolicitudHorarioEspecifico } = await import("./omnicanal");
+    expect(construirRespuestaHoraExactaCliente({ texto: "después de las 7" })).toContain("entre las 7:00 y 8:00 pm");
+    expect(construirRespuestaHoraExactaCliente({ texto: "llego a mi casa a las 6" })).toContain("entre las 6:00 y 7:00 pm");
+    expect(construirRespuestaHoraExactaCliente({ texto: "a las 10 am" })).toContain("entre las 9:30 y 10:30 am");
+    expect(construirRespuestaHoraExactaCliente({ texto: "antes de las 11 am" })).toContain("entre las 10:00 y 11:00 am");
+    expect(detectarSolicitudHorarioEspecifico("estaría alrededor de las 7")).toBe(true);
+    expect(detectarSolicitudHorarioEspecifico("¿Abren desde las 9?")).toBe(false);
+  });
+});

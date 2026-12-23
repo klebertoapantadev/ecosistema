@@ -4860,6 +4860,31 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       // Audio claro: continuar automáticamente hacia ARIA usando `transcripcionNotaVoz`
     }
 
+    // Chat atendido por una persona (IA en pausa): igual se guardan en el pedido los datos que
+    // llegan claros, sin responder nada al cliente: el producto elegido en la web y la ubicación
+    // (pin de WhatsApp o link de mapa, guardado como link simple con el pin).
+    if (accion === "SILENCIADO_HUMANO" && negocio === "tinkay" && rec.conversacionId) {
+      try {
+        await capturarDatosChatManualWhatsapp({
+          esquemaComercio,
+          supabase,
+          negocio,
+          token: entrada.token,
+          conversacionId: String(rec.conversacionId),
+          claveHilo: String(rec.claveHilo || ""),
+          remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
+          remitenteTelefono: String(rec.remitenteTelefono || ""),
+          estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "EN_ATENCION_ASESORA",
+          esChatPrivado,
+          texto: textoBrutoEntrante,
+          latitud: rec.latitud != null ? Number(rec.latitud) : null,
+          longitud: rec.longitud != null ? Number(rec.longitud) : null,
+        });
+      } catch {
+        // Nunca bloquear el webhook por la captura de datos
+      }
+    }
+
     if (accion !== "INVOCAR_ARIA") {
       return { ok: true, status: 200, accion };
     }
@@ -7958,6 +7983,152 @@ export async function verificarWebhookMetaOmnicanalAction(entrada: {
 }
 
 /**
+ * Captura silenciosa de datos en un chat de WhatsApp atendido por una persona (IA en pausa):
+ * producto traído desde la Tienda Web y ubicación (pin o link de mapa). No envía nada al cliente;
+ * solo actualiza los datos del pedido, deja el "Log Pedido" y avisa al panel en vivo.
+ */
+async function capturarDatosChatManualWhatsapp(p: {
+  esquemaComercio: any;
+  supabase: any;
+  negocio: string;
+  token: string | null | undefined;
+  conversacionId: string;
+  claveHilo: string;
+  remitenteNombre: string;
+  remitenteTelefono: string;
+  estadoAtencion: EstadoAtencionOmnicanal;
+  esChatPrivado: boolean;
+  texto: string;
+  latitud: number | null;
+  longitud: number | null;
+}): Promise<void> {
+  const texto = String(p.texto || "");
+  const prodWeb = productoDesdeMensajesWebCliente([texto]);
+  const { extraerPrimeraUrlDeTexto } = await import("./logistica");
+  const urlMapa = extraerPrimeraUrlDeTexto(texto);
+  const esLinkMapa = Boolean(
+    urlMapa &&
+      /(maps\.app\.goo\.gl|goo\.gl\/maps|google\.[a-z.]+\/maps|maps\.google|waze\.com)/i.test(urlMapa)
+  );
+  const tienePin =
+    p.latitud != null &&
+    p.longitud != null &&
+    Number.isFinite(p.latitud) &&
+    Number.isFinite(p.longitud) &&
+    !(p.latitud === 0 && p.longitud === 0);
+  if (!prodWeb && !esLinkMapa && !tienePin) return;
+
+  const { data: ctx } = await p.esquemaComercio.rpc("com_fn_omnicanal_obtener_contexto_webhook_whatsapp", {
+    p_token: p.token,
+    p_conversacion_id: p.conversacionId,
+  });
+  const datosActuales: DatosVentaConversacion =
+    ctx?.datosVenta && typeof ctx.datosVenta === "object" ? (ctx.datosVenta as DatosVentaConversacion) : {};
+  if (datosActuales.estadoCobro === "PAGADO") return;
+
+  const parcial: Partial<DatosVentaConversacion> = {};
+  if (prodWeb && !limpiarNombreProductoConversacional(datosActuales.producto)) {
+    parcial.producto = prodWeb.producto;
+    if (prodWeb.precioProducto) parcial.precioProducto = prodWeb.precioProducto;
+  }
+
+  if (esLinkMapa || tienePin) {
+    const { cotizarEnvioDesdeEntradaAction } = await import("./acciones-logistica");
+    const cot = await cotizarEnvioDesdeEntradaAction({
+      negocio: p.negocio,
+      enlaceOTexto: tienePin ? `${p.latitud},${p.longitud}` : String(urlMapa),
+      clienteRegistrado: true,
+    });
+    if (cot.ok) {
+      const c = cot.cotizacion;
+      const ubiDet = cot.ubicacionFrecuenteDetectada;
+      const dirRef = ubiDet
+        ? [ubiDet.nombre, ubiDet.direccion].filter(Boolean).join(", ")
+        : c.detalleDireccion?.resumenDireccion || cot.direccionDetectada || "Pin GPS verificado";
+      const tarifaFija =
+        ubiDet &&
+        typeof ubiDet.tarifaEnvioUsd === "number" &&
+        Number.isFinite(ubiDet.tarifaEnvioUsd) &&
+        ubiDet.tarifaEnvioUsd >= 0;
+      const costoEnvio = tarifaFija
+        ? Math.round(ubiDet!.tarifaEnvioUsd! * 100) / 100
+        : aplicarTarifaMinimaAdicionalEnvio(c.costoTotalEnvio);
+      const linkSimple = ubiDet?.urlMaps || construirEnlaceMapaSimple(c.destino) || urlMapa || c.urlGoogleMapsDestino;
+      const supera10Km = evaluarAlertaDistanciaEntregaKm({
+        distanciaVialKm: c.distanciaVialKm,
+        distanciaLinealKm: c.distanciaLinealKm,
+        dentroCobertura: c.dentroCobertura,
+      });
+      Object.assign(parcial, {
+        ubicacionUrl: linkSimple,
+        ...(!ubiDet?.urlMaps && urlMapa && urlMapa !== linkSimple ? { ubicacionUrlOriginal: urlMapa } : {}),
+        costoEnvio,
+        sector:
+          ubiDet?.sector ||
+          c.zonaDetectada?.nombre ||
+          c.detalleDireccion?.parroquia ||
+          c.etiquetaResumen.replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*km\s*\)/gi, "").trim(),
+        sectorReparto: c.sectorReparto?.nombre ?? "",
+        sectorRepartoManual: false,
+        direccionReferencia: dirRef,
+        distanciaVialKm: c.distanciaVialKm,
+        alertaRevisionHumanaKm: supera10Km,
+        alertaRevisionHumanaMotivo: supera10Km
+          ? `Entrega a ${c.distanciaVialKm.toFixed(1)} km (> ${UMBRAL_ALERTA_DISTANCIA_HUMANA_KM} km) — ${dirRef}`
+          : "",
+        alertaRevisionHumanaRevisada: false,
+      } satisfies Partial<DatosVentaConversacion>);
+    }
+  }
+  if (Object.keys(parcial).length === 0) return;
+
+  await ejecutarRpcSeguro(
+    p.esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+      p_token: p.token,
+      p_conversacion_id: p.conversacionId,
+      p_parcial: parcial,
+    })
+  );
+  const lineasLog = construirLineasLogDatosPedido({
+    anterior: datosActuales,
+    parcial,
+    tipoVenta: clasificarTipoVentaOmnicanal({ datosVenta: datosActuales, textoAdicional: texto }),
+  });
+  const contenidoLog = lineasLog.length > 0 ? lineasLog.join(" · ") : null;
+  if (contenidoLog) {
+    await ejecutarRpcSeguro(
+      p.esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+        p_token: p.token,
+        p_conversacion_id: p.conversacionId,
+        p_autor: "Log Pedido",
+        p_contenido: contenidoLog,
+        p_detalle: { tipo_nota: "LOG_DATO_PEDIDO", items: lineasLog, captura_chat_manual: true },
+      })
+    );
+  }
+  await emitirBroadcastServidorOmnicanal(
+    p.supabase,
+    p.negocio,
+    "actividad_chat_web",
+    {
+      eventoId: `log-ped-manual-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      claveHilo: p.claveHilo,
+      conversacionId: p.conversacionId,
+      canal: "whatsapp",
+      fase: "NOTA_INTERNA",
+      contenido: contenidoLog ?? "Datos del pedido actualizados",
+      autorNombre: "Log Pedido",
+      remitenteNombre: p.remitenteNombre,
+      remitenteTelefono: p.remitenteTelefono || null,
+      estadoAtencion: p.estadoAtencion,
+      datosVentaParcial: parcial,
+      creadoEn: new Date().toISOString(),
+    },
+    p.esChatPrivado
+  );
+}
+
+/**
  * Procesador de eventos entrantes POST desde Meta Graph API (Facebook Messenger e Instagram Direct).
  * - Por defecto todo chat nuevo entra en modo Manual (`EN_ATENCION_ASESORA`) para que las asesoras
  *   respondan directamente desde `/panel/conversaciones`.
@@ -10139,6 +10310,7 @@ export interface EntradaGuardarFichaClienteOmnicanal {
   usuarioId?: string | null;
   nombre: string;
   nombreConfirmado?: boolean | null;
+  nombreSaludo?: string | null;
   telefono?: string | null;
   correo?: string | null;
   calificacionEstrellas?: number | null;
@@ -10305,11 +10477,20 @@ export async function guardarFichaClienteOmnicanalAction(
           : undefined;
 
     const ahoraIso = new Date().toISOString();
+    const nombreConfirmadoSolicitado =
+      entrada.nombreConfirmado !== undefined && entrada.nombreConfirmado !== null
+        ? Boolean(entrada.nombreConfirmado)
+        : undefined;
+    const nombreSaludoLimpio =
+      entrada.nombreSaludo !== undefined
+        ? String(entrada.nombreSaludo || "").trim().slice(0, 60) || null
+        : undefined;
     const fichaCliente: FichaClienteOmnicanal = {
       nombrePersonalizado: nombreLimpio,
-      ...(entrada.nombreConfirmado !== undefined && entrada.nombreConfirmado !== null
-        ? { nombreConfirmado: Boolean(entrada.nombreConfirmado) }
+      ...(nombreConfirmadoSolicitado !== undefined
+        ? { nombreConfirmado: nombreConfirmadoSolicitado }
         : {}),
+      ...(nombreSaludoLimpio !== undefined ? { nombreSaludo: nombreSaludoLimpio } : {}),
       calificacionEstrellas: estrellas,
       notasCliente: notasLimpias,
       clasificacionContacto: clasificacionLimpia,
@@ -10327,10 +10508,15 @@ export async function guardarFichaClienteOmnicanalAction(
     const convId = String(entrada.conversacionId || "").trim();
     const esUuidConv = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(convId);
 
-    // Helper para sincronizar la clasificación del contacto (CLIENTE / PROVEEDOR / PERSONAL / DELIVERY_AUTO / DELIVERY_MOTO)
-    // y la prioridad de delivery tanto en `comun_comercio.com_contacto_directorio` como en `agc_conversacion`.
+    // Helper para sincronizar campos extendidos de ficha_cliente (nombreConfirmado, nombreSaludo,
+    // clasificación CLIENTE / PROVEEDOR / PERSONAL / DELIVERY y prioridad) en `agc_conversacion`
+    // y en `agc_contacto_directorio`, ya que la RPC base no recibe todos estos campos.
     const sincronizarClasificacionContacto = async (idsConvs: string[], telRef: string | null) => {
-      if (!clasificacionLimpia) return;
+      const hayCamposExtendidos =
+        Boolean(clasificacionLimpia) ||
+        nombreConfirmadoSolicitado !== undefined ||
+        nombreSaludoLimpio !== undefined;
+      if (!hayCamposExtendidos) return;
       try {
         const uuidsValidos = idsConvs.filter((x) =>
           /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x)
@@ -10352,8 +10538,19 @@ export async function guardarFichaClienteOmnicanalAction(
                   ...detPrev,
                   ficha_cliente: {
                     ...fichaPrev,
-                    clasificacionContacto: clasificacionLimpia,
-                    prioridadDelivery: prioridadLimpia,
+                    nombrePersonalizado: nombreLimpio,
+                    ...(nombreConfirmadoSolicitado !== undefined
+                      ? { nombreConfirmado: nombreConfirmadoSolicitado }
+                      : {}),
+                    ...(nombreSaludoLimpio !== undefined
+                      ? { nombreSaludo: nombreSaludoLimpio }
+                      : {}),
+                    ...(clasificacionLimpia
+                      ? {
+                          clasificacionContacto: clasificacionLimpia,
+                          prioridadDelivery: prioridadLimpia,
+                        }
+                      : {}),
                   },
                 },
                 cnv_actualizado_en: ahoraIso,
@@ -10364,6 +10561,8 @@ export async function guardarFichaClienteOmnicanalAction(
       } catch {
         // Ignorar si falla actualización complementaria en agc_conversacion
       }
+
+      if (!clasificacionLimpia) return;
 
       try {
         const telDigitos = normalizarTelefonoOmnicanal(telRef);
@@ -10629,6 +10828,11 @@ export async function guardarFichaClienteOmnicanalAction(
           });
           const fichaRpc: FichaClienteOmnicanal = {
             ...((rpcData.fichaCliente as FichaClienteOmnicanal) ?? fichaCliente),
+            nombrePersonalizado: nombreLimpio,
+            ...(nombreConfirmadoSolicitado !== undefined
+              ? { nombreConfirmado: nombreConfirmadoSolicitado }
+              : {}),
+            ...(nombreSaludoLimpio !== undefined ? { nombreSaludo: nombreSaludoLimpio } : {}),
             clasificacionContacto: clasificacionLimpia,
             prioridadDelivery: prioridadLimpia,
             tieneCredito: syncCredRpc.tieneCredito,

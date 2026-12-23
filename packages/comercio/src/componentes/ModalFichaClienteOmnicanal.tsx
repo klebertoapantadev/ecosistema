@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bike,
   Car,
@@ -52,7 +52,10 @@ export interface PropiedadesModalFichaClienteOmnicanal {
   pedidosWeb: PedidoWebConTipoCliente[];
   onCerrar: () => void;
   onSeleccionarConversacion?: (conversacionId: string) => void;
-  onGuardado: (resultado: RespuestaGuardarFichaClienteOmnicanal) => void;
+  onGuardado: (
+    resultado: RespuestaGuardarFichaClienteOmnicanal,
+    opciones?: { esAutoguardado?: boolean }
+  ) => void;
 }
 
 function construirEnlaceDirectoWhatsappCliente(telefono?: string | null): string | null {
@@ -82,6 +85,7 @@ export function ModalFichaClienteOmnicanal({
 }: PropiedadesModalFichaClienteOmnicanal) {
   const [nombre, setNombre] = useState("");
   const [nombreConfirmado, setNombreConfirmado] = useState<boolean>(false);
+  const [nombreSaludo, setNombreSaludo] = useState<string>("");
   const [telefono, setTelefono] = useState("");
   const [correo, setCorreo] = useState("");
   const [estrellas, setEstrellas] = useState<number | null>(null);
@@ -91,8 +95,16 @@ export function ModalFichaClienteOmnicanal({
   const [etiquetaCredito, setEtiquetaCredito] = useState<string>("VIP");
   const [notas, setNotas] = useState("");
   const [guardando, setGuardando] = useState(false);
+  const [estadoAutoguardado, setEstadoAutoguardado] = useState<
+    "idle" | "pendiente" | "guardando" | "guardado" | "error"
+  >("idle");
   const [errorLocal, setErrorLocal] = useState<string | null>(null);
   const [copiadoCampo, setCopiadoCampo] = useState<"tel" | "mail" | null>(null);
+
+  const hidratadoRef = useRef<boolean>(false);
+  const ultimaFirmaGuardadaRef = useRef<string>("");
+  const timerAutoguardadoRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const guardandoRef = useRef<boolean>(false);
 
   const normalizarClasifInicial = (
     valor?: string | null,
@@ -114,102 +126,133 @@ export function ModalFichaClienteOmnicanal({
     return "CLIENTE";
   };
 
-  // Hidratar formulario al abrir o cambiar de cliente
+  // Hidratar formulario SOLO al abrir o cambiar de cliente (no al autoguardar)
   useEffect(() => {
-    if (!abierto) return;
+    if (!abierto) {
+      hidratadoRef.current = false;
+      if (timerAutoguardadoRef.current) {
+        clearTimeout(timerAutoguardadoRef.current);
+        timerAutoguardadoRef.current = null;
+      }
+      return;
+    }
+    hidratadoRef.current = false;
     setErrorLocal(null);
     setCopiadoCampo(null);
+    setEstadoAutoguardado("idle");
 
     if (conversacion) {
-      setNombre(
+      const nomIni =
         conversacion.fichaCliente?.nombrePersonalizado ||
-          conversacion.remitenteNombre ||
-          ""
-      );
-      setNombreConfirmado(Boolean(conversacion.fichaCliente?.nombreConfirmado));
-      setTelefono(conversacion.remitenteTelefono || contactoDirectorio?.telefono || "");
-      setCorreo(conversacion.remitenteCorreo || contactoDirectorio?.correo || "");
-      setEstrellas(
+        conversacion.remitenteNombre ||
+        "";
+      const confIni = Boolean(conversacion.fichaCliente?.nombreConfirmado);
+      const salIni = String(conversacion.fichaCliente?.nombreSaludo || "");
+      const telIni = conversacion.remitenteTelefono || contactoDirectorio?.telefono || "";
+      const mailIni = conversacion.remitenteCorreo || contactoDirectorio?.correo || "";
+      const estIni =
         conversacion.fichaCliente?.calificacionEstrellas ??
-          contactoDirectorio?.calificacionEstrellas ??
-          null
+        contactoDirectorio?.calificacionEstrellas ??
+        null;
+      const clasifIni = normalizarClasifInicial(
+        conversacion.fichaCliente?.clasificacionContacto ??
+          conversacion.contactoClasificacion ??
+          contactoDirectorio?.clasificacionContacto,
+        conversacion.visibilidad
       );
-      setClasificacion(
-        normalizarClasifInicial(
-          conversacion.fichaCliente?.clasificacionContacto ??
-            conversacion.contactoClasificacion ??
-            contactoDirectorio?.clasificacionContacto,
-          conversacion.visibilidad
-        )
+      const prioIni = Math.max(
+        1,
+        Number(
+          conversacion.fichaCliente?.prioridadDelivery ??
+            contactoDirectorio?.prioridadDelivery ??
+            1
+        ) || 1
       );
-      setPrioridadDelivery(
-        Math.max(
-          1,
-          Number(
-            conversacion.fichaCliente?.prioridadDelivery ??
-              contactoDirectorio?.prioridadDelivery ??
-              1
-          ) || 1
-        )
-      );
-      setNotas(
+      const notasIni =
         conversacion.fichaCliente?.notasCliente ??
-          contactoDirectorio?.notasCliente ??
-          ""
+        contactoDirectorio?.notasCliente ??
+        "";
+      const credIni = Boolean(
+        conversacion.tieneCredito ||
+          conversacion.fichaCliente?.tieneCredito ||
+          contactoDirectorio?.tieneCredito
       );
-      setTieneCredito(
-        Boolean(
-          conversacion.tieneCredito ||
-            conversacion.fichaCliente?.tieneCredito ||
-            contactoDirectorio?.tieneCredito
-        )
+      const etiqIni = String(
+        conversacion.etiquetaCredito ||
+          conversacion.fichaCliente?.etiquetaCredito ||
+          contactoDirectorio?.etiquetaCredito ||
+          "VIP"
       );
-      setEtiquetaCredito(
-        String(
-          conversacion.etiquetaCredito ||
-            conversacion.fichaCliente?.etiquetaCredito ||
-            contactoDirectorio?.etiquetaCredito ||
-            "VIP"
-        )
-      );
+
+      setNombre(nomIni);
+      setNombreConfirmado(confIni);
+      setNombreSaludo(salIni);
+      setTelefono(telIni);
+      setCorreo(mailIni);
+      setEstrellas(estIni);
+      setClasificacion(clasifIni);
+      setPrioridadDelivery(prioIni);
+      setNotas(notasIni);
+      setTieneCredito(credIni);
+      setEtiquetaCredito(etiqIni);
+
+      ultimaFirmaGuardadaRef.current = JSON.stringify({
+        nom: nomIni.trim(),
+        conf: confIni,
+        sal: salIni.trim(),
+        tel: telIni.trim(),
+        mail: mailIni.trim().toLowerCase(),
+        est: estIni,
+        clasif: clasifIni,
+        prio: prioIni,
+        cred: credIni,
+        etiq: etiqIni.trim(),
+        notas: notasIni.trim(),
+      });
+      hidratadoRef.current = true;
       return;
     }
 
     if (contactoDirectorio) {
-      setNombre(contactoDirectorio.nombre || "");
+      const nomIni = contactoDirectorio.nombre || "";
+      const telIni = contactoDirectorio.telefono || "";
+      const mailIni = contactoDirectorio.correo || "";
+      const estIni = contactoDirectorio.calificacionEstrellas ?? null;
+      const clasifIni = normalizarClasifInicial(contactoDirectorio.clasificacionContacto);
+      const prioIni = Math.max(1, Number(contactoDirectorio.prioridadDelivery ?? 1) || 1);
+      const credIni = Boolean(contactoDirectorio.tieneCredito);
+      const etiqIni = String(contactoDirectorio.etiquetaCredito || "VIP");
+      const notasIni = contactoDirectorio.notasCliente || "";
+
+      setNombre(nomIni);
       setNombreConfirmado(false);
-      setTelefono(contactoDirectorio.telefono || "");
-      setCorreo(contactoDirectorio.correo || "");
-      setEstrellas(contactoDirectorio.calificacionEstrellas ?? null);
-      setClasificacion(normalizarClasifInicial(contactoDirectorio.clasificacionContacto));
-      setPrioridadDelivery(Math.max(1, Number(contactoDirectorio.prioridadDelivery ?? 1) || 1));
-      setTieneCredito(Boolean(contactoDirectorio.tieneCredito));
-      setEtiquetaCredito(String(contactoDirectorio.etiquetaCredito || "VIP"));
-      setNotas(contactoDirectorio.notasCliente || "");
+      setNombreSaludo("");
+      setTelefono(telIni);
+      setCorreo(mailIni);
+      setEstrellas(estIni);
+      setClasificacion(clasifIni);
+      setPrioridadDelivery(prioIni);
+      setTieneCredito(credIni);
+      setEtiquetaCredito(etiqIni);
+      setNotas(notasIni);
+
+      ultimaFirmaGuardadaRef.current = JSON.stringify({
+        nom: nomIni.trim(),
+        conf: false,
+        sal: "",
+        tel: telIni.trim(),
+        mail: mailIni.trim().toLowerCase(),
+        est: estIni,
+        clasif: clasifIni,
+        prio: prioIni,
+        cred: credIni,
+        etiq: etiqIni.trim(),
+        notas: notasIni.trim(),
+      });
+      hidratadoRef.current = true;
     }
-  }, [
-    abierto,
-    conversacion?.id,
-    conversacion?.remitenteNombre,
-    conversacion?.remitenteTelefono,
-    conversacion?.remitenteCorreo,
-    conversacion?.visibilidad,
-    conversacion?.contactoClasificacion,
-    conversacion?.tieneCredito,
-    conversacion?.etiquetaCredito,
-    conversacion?.fichaCliente?.nombrePersonalizado,
-    conversacion?.fichaCliente?.calificacionEstrellas,
-    conversacion?.fichaCliente?.clasificacionContacto,
-    conversacion?.fichaCliente?.prioridadDelivery,
-    conversacion?.fichaCliente?.tieneCredito,
-    conversacion?.fichaCliente?.etiquetaCredito,
-    conversacion?.fichaCliente?.notasCliente,
-    contactoDirectorio?.claveUnica,
-    contactoDirectorio?.clasificacionContacto,
-    contactoDirectorio?.prioridadDelivery,
-    contactoDirectorio?.tieneCredito,
-    contactoDirectorio?.etiquetaCredito,
-  ]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abierto, conversacion?.id, contactoDirectorio?.claveUnica]);
 
   // Conversaciones vinculadas al mismo cliente a través de cualquier canal
   const conversacionesCliente = useMemo(() => {
@@ -301,6 +344,153 @@ export function ModalFichaClienteOmnicanal({
     };
   }, [conversacionesCliente, conversacion, negocio]);
 
+  const firmaActual = useMemo(
+    () =>
+      JSON.stringify({
+        nom: nombre.trim(),
+        conf: nombreConfirmado,
+        sal: nombreSaludo.trim(),
+        tel: telefono.trim(),
+        mail: correo.trim().toLowerCase(),
+        est: estrellas,
+        clasif: clasificacion,
+        prio: prioridadDelivery,
+        cred: tieneCredito,
+        etiq: etiquetaCredito.trim(),
+        notas: notas.trim(),
+      }),
+    [
+      nombre,
+      nombreConfirmado,
+      nombreSaludo,
+      telefono,
+      correo,
+      estrellas,
+      clasificacion,
+      prioridadDelivery,
+      tieneCredito,
+      etiquetaCredito,
+      notas,
+    ]
+  );
+
+  const persistirFicha = useCallback(
+    async (opciones?: { cerrarAlTerminar?: boolean; esAutoguardado?: boolean }) => {
+      if (!nombre.trim()) {
+        if (!opciones?.esAutoguardado) {
+          setErrorLocal("Ingresa el nombre del cliente para guardarlo en el registro.");
+        }
+        return false;
+      }
+      if (guardandoRef.current) return false;
+
+      guardandoRef.current = true;
+      setGuardando(true);
+      setEstadoAutoguardado("guardando");
+      setErrorLocal(null);
+
+      const convDestinoId =
+        conversacion?.id ?? conversacionesCliente[0]?.id ?? null;
+      const esDelivery =
+        clasificacion === "DELIVERY_AUTO" || clasificacion === "DELIVERY_MOTO";
+      const firmaGuardando = firmaActual;
+
+      try {
+        const res = await guardarFichaClienteOmnicanalAction({
+          negocio,
+          conversacionId: convDestinoId,
+          clienteId: conversacion?.clienteId ?? contactoDirectorio?.clienteId ?? null,
+          usuarioId: conversacion?.usuarioId ?? contactoDirectorio?.usuarioId ?? null,
+          nombre: nombre.trim(),
+          nombreConfirmado,
+          nombreSaludo: nombreSaludo.trim() || null,
+          telefono: telefono.trim() || null,
+          correo: correo.trim() || null,
+          calificacionEstrellas: estrellas,
+          notasCliente: notas.trim() || null,
+          clasificacionContacto: clasificacion,
+          prioridadDelivery: esDelivery ? Math.max(1, Math.round(prioridadDelivery || 1)) : null,
+          ...(puedeConfigurarCredito
+            ? {
+                tieneCredito,
+                etiquetaCredito: tieneCredito ? etiquetaCredito.trim() || "VIP" : null,
+              }
+            : {}),
+        });
+
+        if (!res || !res.ok) {
+          setEstadoAutoguardado("error");
+          setErrorLocal(res?.error || "No se pudo guardar la ficha. Intenta nuevamente.");
+          return false;
+        }
+
+        ultimaFirmaGuardadaRef.current = firmaGuardando;
+        setEstadoAutoguardado("guardado");
+        onGuardado(res, { esAutoguardado: Boolean(opciones?.esAutoguardado) });
+        if (opciones?.cerrarAlTerminar) {
+          onCerrar();
+        }
+        return true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        setEstadoAutoguardado("error");
+        setErrorLocal(
+          /Failed to find Server Action|version|fetch/i.test(msg)
+            ? "La aplicación se actualizó en segundo plano. Recarga la página (F5) y vuelve a guardar."
+            : msg || "Ocurrió un error al guardar la ficha. Intenta nuevamente."
+        );
+        return false;
+      } finally {
+        guardandoRef.current = false;
+        setGuardando(false);
+      }
+    },
+    [
+      nombre,
+      nombreConfirmado,
+      nombreSaludo,
+      telefono,
+      correo,
+      estrellas,
+      clasificacion,
+      prioridadDelivery,
+      tieneCredito,
+      etiquetaCredito,
+      notas,
+      negocio,
+      conversacion,
+      conversacionesCliente,
+      contactoDirectorio,
+      puedeConfigurarCredito,
+      firmaActual,
+      onGuardado,
+      onCerrar,
+    ]
+  );
+
+  // Autoguardado automático tras cualquier cambio (debounce 700ms)
+  useEffect(() => {
+    if (!abierto || !hidratadoRef.current) return;
+    if (firmaActual === ultimaFirmaGuardadaRef.current) return;
+    if (!nombre.trim()) return;
+
+    setEstadoAutoguardado("pendiente");
+    if (timerAutoguardadoRef.current) {
+      clearTimeout(timerAutoguardadoRef.current);
+    }
+    timerAutoguardadoRef.current = setTimeout(() => {
+      timerAutoguardadoRef.current = null;
+      void persistirFicha({ esAutoguardado: true });
+    }, 700);
+
+    return () => {
+      if (timerAutoguardadoRef.current) {
+        clearTimeout(timerAutoguardadoRef.current);
+        timerAutoguardadoRef.current = null;
+      }
+    };
+  }, [abierto, firmaActual, nombre, persistirFicha]);
+
   if (!abierto || (!conversacion && !contactoDirectorio)) return null;
 
   const canalPrincipal: CanalOmnicanal = conversacion?.canal ?? "web";
@@ -327,60 +517,25 @@ export function ModalFichaClienteOmnicanal({
     setNotas(`${actual}${separador}${etiquetaChip}`);
   };
 
-  const handleGuardar = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!nombre.trim()) {
-      setErrorLocal("Ingresa el nombre del cliente para guardarlo en el registro.");
+  const handleCerrarSeguro = async () => {
+    if (timerAutoguardadoRef.current) {
+      clearTimeout(timerAutoguardadoRef.current);
+      timerAutoguardadoRef.current = null;
+    }
+    if (hidratadoRef.current && firmaActual !== ultimaFirmaGuardadaRef.current && nombre.trim()) {
+      await persistirFicha({ cerrarAlTerminar: true, esAutoguardado: true });
       return;
     }
-    setGuardando(true);
-    setErrorLocal(null);
+    onCerrar();
+  };
 
-    const convDestinoId =
-      conversacion?.id ?? conversacionesCliente[0]?.id ?? null;
-
-    const esDelivery =
-      clasificacion === "DELIVERY_AUTO" || clasificacion === "DELIVERY_MOTO";
-
-    try {
-      const res = await guardarFichaClienteOmnicanalAction({
-        negocio,
-        conversacionId: convDestinoId,
-        clienteId: conversacion?.clienteId ?? contactoDirectorio?.clienteId ?? null,
-        usuarioId: conversacion?.usuarioId ?? contactoDirectorio?.usuarioId ?? null,
-        nombre: nombre.trim(),
-        nombreConfirmado,
-        telefono: telefono.trim() || null,
-        correo: correo.trim() || null,
-        calificacionEstrellas: estrellas,
-        notasCliente: notas.trim() || null,
-        clasificacionContacto: clasificacion,
-        prioridadDelivery: esDelivery ? Math.max(1, Math.round(prioridadDelivery || 1)) : null,
-        ...(puedeConfigurarCredito
-          ? {
-              tieneCredito,
-              etiquetaCredito: tieneCredito ? etiquetaCredito.trim() || "VIP" : null,
-            }
-          : {}),
-      });
-
-      if (!res || !res.ok) {
-        setErrorLocal(res?.error || "No se pudo guardar la ficha. Intenta nuevamente.");
-        return;
-      }
-
-      onGuardado(res);
-      onCerrar();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "";
-      setErrorLocal(
-        /Failed to find Server Action|version|fetch/i.test(msg)
-          ? "La aplicación se actualizó en segundo plano. Recarga la página (F5) y vuelve a guardar."
-          : msg || "Ocurrió un error al guardar la ficha. Intenta nuevamente."
-      );
-    } finally {
-      setGuardando(false);
+  const handleGuardar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (timerAutoguardadoRef.current) {
+      clearTimeout(timerAutoguardadoRef.current);
+      timerAutoguardadoRef.current = null;
     }
+    await persistirFicha({ cerrarAlTerminar: true, esAutoguardado: false });
   };
 
   return (
@@ -389,7 +544,7 @@ export function ModalFichaClienteOmnicanal({
       aria-modal="true"
       aria-label="Ficha e información del cliente"
       onClick={() => {
-        if (!guardando) onCerrar();
+        if (!guardando) void handleCerrarSeguro();
       }}
       style={{
         position: "fixed",
@@ -479,7 +634,7 @@ export function ModalFichaClienteOmnicanal({
 
           <button
             type="button"
-            onClick={onCerrar}
+            onClick={() => void handleCerrarSeguro()}
             title="Cerrar ficha del cliente"
             aria-label="Cerrar"
             style={{
@@ -915,30 +1070,67 @@ export function ModalFichaClienteOmnicanal({
                   boxSizing: "border-box",
                 }}
               />
-              <label
+              <div
                 style={{
-                  display: "inline-flex",
+                  display: "flex",
                   alignItems: "center",
-                  gap: "7px",
-                  fontSize: "0.74rem",
-                  color: nombreConfirmado ? "#166534" : "var(--ct-57524c, #57524C)",
-                  fontWeight: nombreConfirmado ? 700 : 500,
-                  cursor: "pointer",
-                  marginTop: "2px",
+                  gap: "8px",
+                  flexWrap: "wrap",
+                  marginTop: "4px",
+                  padding: "7px 10px",
+                  borderRadius: "9px",
+                  background: nombreConfirmado ? "#ECFDF3" : "var(--cf-f8f7f4, #F8F7F4)",
+                  border: `1px solid ${nombreConfirmado ? "#BBF7D0" : "var(--cb-e6e2da, #E6E2DA)"}`,
                 }}
               >
-                <input
-                  type="checkbox"
-                  checked={nombreConfirmado}
-                  onChange={(e) => setNombreConfirmado(e.target.checked)}
-                />
-                <span>
-                  Nombre confirmado · Saludo:{" "}
-                  <strong>
-                    {construirSaludoClienteConfirmado(nombre, nombreConfirmado)}
-                  </strong>
-                </span>
-              </label>
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "7px",
+                    fontSize: "0.74rem",
+                    color: nombreConfirmado ? "#166534" : "var(--ct-57524c, #57524C)",
+                    fontWeight: nombreConfirmado ? 700 : 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={nombreConfirmado}
+                    onChange={(e) => setNombreConfirmado(e.target.checked)}
+                  />
+                  <span>Nombre confirmado · Tratar como:</span>
+                </label>
+
+                {nombreConfirmado ? (
+                  <input
+                    id="ficha-cliente-saludo"
+                    type="text"
+                    value={nombreSaludo}
+                    onChange={(e) => setNombreSaludo(e.target.value)}
+                    placeholder={construirSaludoClienteConfirmado(nombre, true)}
+                    aria-label="Nombre para tratar al cliente"
+                    title="Nombre exacto con el que se saludará al cliente (ej. Kebin, Don Carlos)"
+                    style={{
+                      flex: "1 1 130px",
+                      minWidth: "110px",
+                      minHeight: "32px",
+                      padding: "4px 9px",
+                      borderRadius: "7px",
+                      border: "1px solid #86EFAC",
+                      background: "#FFFFFF",
+                      color: "#14532D",
+                      fontSize: esMovil ? "16px" : "0.8rem",
+                      fontWeight: 700,
+                      boxSizing: "border-box",
+                    }}
+                  />
+                ) : (
+                  <span style={{ fontSize: "0.74rem", fontWeight: 600, color: "#847D74" }}>
+                    Estimada/o Cliente
+                  </span>
+                )}
+              </div>
             </div>
 
             <div
@@ -1402,7 +1594,7 @@ export function ModalFichaClienteOmnicanal({
           )}
         </div>
 
-        {/* Pie fijo de acciones */}
+        {/* Pie fijo de acciones con indicador de autoguardado */}
         <div
           style={{
             padding: esMovil
@@ -1411,54 +1603,73 @@ export function ModalFichaClienteOmnicanal({
             borderTop: "1px solid var(--cb-ece8e1, #ECE8E1)",
             background: "var(--cf-faf8f5, #FAF8F5)",
             display: "flex",
-            justifyContent: "flex-end",
-            gap: "8px",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "10px",
+            flexWrap: "wrap",
           }}
         >
-          <button
-            type="button"
-            disabled={guardando}
-            onClick={onCerrar}
-            title="Cerrar sin guardar cambios"
-            aria-label="Cancelar"
+          <span
             style={{
-              minHeight: "40px",
-              padding: "8px 14px",
-              borderRadius: "10px",
-              border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-              background: "var(--cf-ffffff, #FFFFFF)",
-              color: "var(--ct-57524c, #57524C)",
-              fontSize: "0.82rem",
-              fontWeight: 600,
-              cursor: guardando ? "not-allowed" : "pointer",
-            }}
-          >
-            Cancelar
-          </button>
-
-          <button
-            type="submit"
-            disabled={guardando}
-            title="Guardar nombre, estrellas y notas del cliente en todos los canales"
-            aria-label="Guardar ficha"
-            style={{
-              minHeight: "40px",
-              padding: "8px 16px",
-              borderRadius: "10px",
-              border: "none",
-              background: "#221E1B",
-              color: "#FFFFFF",
-              fontSize: "0.82rem",
-              fontWeight: 700,
-              cursor: guardando ? "wait" : "pointer",
               display: "inline-flex",
               alignItems: "center",
-              gap: "6px",
+              gap: "5px",
+              fontSize: "0.74rem",
+              fontWeight: 700,
+              color:
+                estadoAutoguardado === "guardado"
+                  ? "#166534"
+                  : estadoAutoguardado === "error"
+                    ? "#991B1B"
+                    : "var(--ct-6e6861, #6E6861)",
             }}
           >
-            {guardando ? <Loader2 size={15} /> : <Save size={15} />}
-            <span>{guardando ? "Guardando…" : "Guardar ficha"}</span>
-          </button>
+            {estadoAutoguardado === "guardando" && (
+              <>
+                <Loader2 size={13} style={{ animation: "spin 1s linear infinite" }} />
+                <span>Autoguardando…</span>
+              </>
+            )}
+            {estadoAutoguardado === "pendiente" && <span>Cambios pendientes…</span>}
+            {estadoAutoguardado === "guardado" && (
+              <>
+                <Check size={14} />
+                <span>Guardado automáticamente</span>
+              </>
+            )}
+            {estadoAutoguardado === "error" && <span>No se pudo autoguardar</span>}
+            {estadoAutoguardado === "idle" && <span>Autoguardado activo</span>}
+          </span>
+
+          <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+            <button
+              type="submit"
+              disabled={guardando}
+              title="Guardar y cerrar la ficha del cliente"
+              aria-label="Listo"
+              style={{
+                minHeight: "38px",
+                padding: "8px 16px",
+                borderRadius: "10px",
+                border: "none",
+                background: "#221E1B",
+                color: "#FFFFFF",
+                fontSize: "0.82rem",
+                fontWeight: 700,
+                cursor: guardando ? "wait" : "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+              }}
+            >
+              {guardando ? (
+                <Loader2 size={15} style={{ animation: "spin 1s linear infinite" }} />
+              ) : (
+                <Save size={15} />
+              )}
+              <span>{guardando ? "Guardando…" : "Listo"}</span>
+            </button>
+          </div>
         </div>
       </form>
     </div>
