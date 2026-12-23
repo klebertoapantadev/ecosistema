@@ -1472,6 +1472,8 @@ export function ConsolaVentasOmnicanal({
     botonTexto?: string;
     botonUrl?: string;
     imagenUrl?: string;
+    /** Preguntas del cliente que contesta (una por línea). undefined = no se tocan al guardar. */
+    preguntasCliente?: string;
   }>({
     atajo: "",
     titulo: "",
@@ -3851,6 +3853,7 @@ export function ConsolaVentasOmnicanal({
           botonTexto: encontrada.botonTexto ?? "",
           botonUrl: encontrada.botonUrl ?? "",
           imagenUrl: encontrada.imagenUrl ?? "",
+          preguntasCliente: (encontrada.preguntasCliente ?? []).join("\n"),
         });
       }
     }
@@ -5427,12 +5430,16 @@ export function ConsolaVentasOmnicanal({
       botonTexto: formRespuesta.botonTexto?.trim() || null,
       botonUrl: formRespuesta.botonUrl?.trim() || null,
       imagenUrl: formRespuesta.imagenUrl?.trim() || null,
+      ...(formRespuesta.preguntasCliente !== undefined
+        ? { preguntasCliente: String(formRespuesta.preguntasCliente).split("\n") }
+        : {}),
     });
     setGuardandoRespuesta(false);
     if (!res.ok) {
       setErrorMsg(res.error);
       return;
     }
+    if (res.aviso) setErrorMsg(res.aviso);
     setFormRespuesta({
       atajo: "",
       titulo: "",
@@ -15021,6 +15028,42 @@ export function ConsolaVentasOmnicanal({
                   />
                 )}
               </div>
+              <label
+                style={{
+                  gridColumn: "1 / -1",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "4px",
+                  fontSize: "0.74rem",
+                  fontWeight: 700,
+                  color: "var(--ct-57524c, #57524C)",
+                }}
+              >
+                <span>
+                  ❓ Preguntas del cliente que responde (opcional, una por línea)
+                </span>
+                <textarea
+                  value={formRespuesta.preguntasCliente ?? ""}
+                  onChange={(e) => setFormRespuesta((p) => ({ ...p, preguntasCliente: e.target.value }))}
+                  placeholder={"¿Puedo pagar con tarjeta?\n¿Aceptan transferencia?"}
+                  aria-label="Preguntas del cliente que responde"
+                  rows={3}
+                  style={{
+                    padding: "8px 10px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    fontSize: "0.8rem",
+                    fontFamily: "inherit",
+                    fontWeight: 400,
+                    background: "#FFFFFF",
+                    resize: "vertical",
+                  }}
+                />
+                <span style={{ fontWeight: 400, fontSize: "0.7rem", color: "var(--ct-847d74, #847D74)" }}>
+                  Carolina responde con este texto cuando el cliente hace una de estas preguntas. Úselo con la
+                  categoría «Preguntas frecuentes».
+                </span>
+              </label>
             </form>
 
             <div
@@ -15786,6 +15829,23 @@ export function ConsolaVentasOmnicanal({
                                 📷 Con imagen
                               </span>
                             )}
+                            {(r.preguntasCliente ?? []).length > 0 && (
+                              <span
+                                title={`Carolina la usa para responder:\n${(r.preguntasCliente ?? []).join("\n")}`}
+                                style={{
+                                  fontSize: "0.64rem",
+                                  fontWeight: 700,
+                                  padding: "1px 6px",
+                                  borderRadius: "999px",
+                                  background: "#FEF3C7",
+                                  border: "1px solid #FDE68A",
+                                  color: "#92400E",
+                                }}
+                              >
+                                ❓ Responde {(r.preguntasCliente ?? []).length} pregunta
+                                {(r.preguntasCliente ?? []).length === 1 ? "" : "s"}
+                              </span>
+                            )}
                           </div>
                         </div>
                         <div style={{ display: "inline-flex", alignItems: "center", gap: "4px", flexShrink: 0 }}>
@@ -15801,6 +15861,7 @@ export function ConsolaVentasOmnicanal({
                                 botonTexto: r.botonTexto ?? "",
                                 botonUrl: r.botonUrl ?? "",
                                 imagenUrl: r.imagenUrl ?? "",
+                                preguntasCliente: (r.preguntasCliente ?? []).join("\n"),
                               });
                             }}
                             title={`Editar ${r.atajo}`}
@@ -16636,6 +16697,7 @@ export function ConsolaVentasOmnicanal({
                             botonTexto: r.botonTexto ?? "",
                             botonUrl: r.botonUrl ?? "",
                             imagenUrl: r.imagenUrl ?? "",
+                            preguntasCliente: (r.preguntasCliente ?? []).join("\n"),
                           })
                         }
                         style={{
@@ -16860,6 +16922,30 @@ export function ConsolaVentasOmnicanal({
                       />
                     )}
                   </div>
+                </label>
+
+                <label style={{ display: "flex", flexDirection: "column", gap: "3px", fontSize: "0.72rem", fontWeight: 700 }}>
+                  <span>❓ Preguntas del cliente que responde (opcional, una por línea)</span>
+                  <textarea
+                    value={formRespuesta.preguntasCliente ?? ""}
+                    onChange={(e) =>
+                      setFormRespuesta((prev) => ({ ...prev, preguntasCliente: e.target.value }))
+                    }
+                    placeholder={"¿Puedo pagar con tarjeta?\n¿Aceptan transferencia?"}
+                    rows={3}
+                    style={{
+                      padding: "7px 9px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      fontSize: "0.8rem",
+                      fontFamily: "inherit",
+                      fontWeight: 400,
+                      resize: "vertical",
+                    }}
+                  />
+                  <span style={{ fontWeight: 400, fontSize: "0.68rem", color: "var(--ct-716c66, #716C66)" }}>
+                    Carolina responde con este texto cuando el cliente hace una de estas preguntas.
+                  </span>
                 </label>
 
                 <div style={{ fontSize: "0.7rem", color: "var(--ct-716c66, #716C66)" }}>

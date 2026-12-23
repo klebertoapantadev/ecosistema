@@ -41,6 +41,13 @@ import {
   adaptarTextoWhatsappSegunTipoVenta,
   construirBloquePedidosClienteParaAria,
   normalizarPedidosClienteChat,
+  interpolarRespuestaRapida,
+  buscarPreguntaFrecuenteCliente,
+  construirBloquePreguntasFrecuentesParaAria,
+  construirRespuestaMetodosPagoDisponibles,
+  detectarConsultaMetodoPagoDisponible,
+  normalizarPreguntasCliente,
+  type PreguntaFrecuenteChat,
   construirDatosVentaDesdeOrdenTaller,
   datosVentaTienenPedido,
   construirBloquePreguntarFechaAntesDeOfrecer,
@@ -1694,6 +1701,7 @@ async function obtenerTableroOmnicanalCompleto(
             imagenUrl: r.rrp_detalle_respuesta?.imagen_url
               ? String(r.rrp_detalle_respuesta.imagen_url)
               : null,
+            preguntasCliente: normalizarPreguntasCliente(r.rrp_detalle_respuesta?.preguntas_cliente ?? []),
             clicsConteo: 0,
           }))
         : almacen.respuestasRapidas;
@@ -3586,13 +3594,23 @@ export async function guardarRespuestaRapidaOmnicanalAction(entrada: {
   botonTexto?: string | null;
   botonUrl?: string | null;
   imagenUrl?: string | null;
-}): Promise<{ ok: true; respuesta: RespuestaRapidaOmnicanal } | { ok: false; error: string }> {
+  /** Preguntas del cliente que contesta (una por elemento). undefined = no cambiarlas. */
+  preguntasCliente?: string[] | null;
+}): Promise<
+  | { ok: true; respuesta: RespuestaRapidaOmnicanal; aviso?: string }
+  | { ok: false; error: string }
+> {
   const neg = normalizarNegocioComercio(entrada.negocio);
   const { crearClienteServidor } = await import("@eco/supabase/servidor");
   const supabase = await crearClienteServidor();
   const esquemaComercio = supabase.schema("comun_comercio") as any;
+  const preguntasEnviar =
+    entrada.preguntasCliente === undefined || entrada.preguntasCliente === null
+      ? undefined
+      : normalizarPreguntasCliente(entrada.preguntasCliente);
+  let avisoPreguntas: string | undefined;
 
-  let { data, error } = await esquemaComercio.rpc("com_fn_omnicanal_guardar_respuesta_rapida", {
+  const parametrosBase = {
     p_negocio: neg,
     p_atajo: entrada.atajo,
     p_titulo: entrada.titulo,
@@ -3602,7 +3620,21 @@ export async function guardarRespuestaRapidaOmnicanalAction(entrada: {
     p_boton_texto: entrada.botonTexto?.trim() || null,
     p_boton_url: entrada.botonUrl?.trim() || null,
     p_imagen_url: entrada.imagenUrl?.trim() || null,
+  };
+  let { data, error } = await esquemaComercio.rpc("com_fn_omnicanal_guardar_respuesta_rapida", {
+    ...parametrosBase,
+    ...(preguntasEnviar !== undefined ? { p_preguntas_cliente: preguntasEnviar } : {}),
   });
+  // Base sin la migración de preguntas frecuentes: guardar igual, sin las preguntas.
+  if (error && preguntasEnviar !== undefined && esFuncionRpcPendienteMigracion(error.message)) {
+    const sinPreguntas = await esquemaComercio.rpc("com_fn_omnicanal_guardar_respuesta_rapida", parametrosBase);
+    data = sinPreguntas.data;
+    error = sinPreguntas.error;
+    if (!error && data?.ok && preguntasEnviar.length > 0) {
+      avisoPreguntas =
+        "Se guardó la respuesta, pero las preguntas del cliente necesitan la actualización de la base (migración 20261223000007).";
+    }
+  }
 
   if (error && esFuncionRpcPendienteMigracion(error.message)) {
     const intento6 = await esquemaComercio.rpc("com_fn_omnicanal_guardar_respuesta_rapida", {
@@ -3618,7 +3650,15 @@ export async function guardarRespuestaRapidaOmnicanalAction(entrada: {
   }
 
   if (!error && data?.ok) {
-    return { ok: true, respuesta: data.respuesta as RespuestaRapidaOmnicanal };
+    const respuestaGuardada = data.respuesta as RespuestaRapidaOmnicanal;
+    return {
+      ok: true,
+      respuesta: {
+        ...respuestaGuardada,
+        preguntasCliente: normalizarPreguntasCliente(respuestaGuardada?.preguntasCliente ?? []),
+      },
+      ...(avisoPreguntas ? { aviso: avisoPreguntas } : {}),
+    };
   }
   if (error && !esFuncionRpcPendienteMigracion(error.message)) {
     return { ok: false, error: error.message };
@@ -3638,6 +3678,7 @@ export async function guardarRespuestaRapidaOmnicanalAction(entrada: {
     botonTexto: entrada.botonTexto?.trim() || null,
     botonUrl: entrada.botonUrl?.trim() || null,
     imagenUrl: entrada.imagenUrl?.trim() || null,
+    preguntasCliente: preguntasEnviar ?? [],
     clicsConteo: 0,
   };
   const idx = almacen.respuestasRapidas.findIndex(
@@ -5522,6 +5563,34 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       );
     };
 
+    // Preguntas frecuentes del equipo (Respuestas Rápidas con "preguntas del cliente").
+    let preguntasFrecuentesWaCache: PreguntaFrecuenteChat[] | null = null;
+    const obtenerPreguntasFrecuentesWa = async (): Promise<PreguntaFrecuenteChat[]> => {
+      if (preguntasFrecuentesWaCache) return preguntasFrecuentesWaCache;
+      try {
+        const { data: resFaq } = await esquemaComercio.rpc(
+          "com_fn_omnicanal_preguntas_frecuentes_webhook",
+          { p_token: entrada.token }
+        );
+        preguntasFrecuentesWaCache =
+          resFaq?.ok && Array.isArray(resFaq.preguntasFrecuentes)
+            ? (resFaq.preguntasFrecuentes as any[])
+                .map((f) => ({
+                  atajo: String(f?.atajo || ""),
+                  titulo: f?.titulo ? String(f.titulo) : null,
+                  contenido: String(f?.contenido || ""),
+                  imagenUrl: f?.imagenUrl ? String(f.imagenUrl) : null,
+                  preguntas: normalizarPreguntasCliente(f?.preguntas ?? []),
+                }))
+                .filter((f) => f.contenido.trim() && f.preguntas.length > 0)
+            : [];
+      } catch {
+        // Sin la migración de preguntas frecuentes: se sigue sin ellas
+        preguntasFrecuentesWaCache = [];
+      }
+      return preguntasFrecuentesWaCache;
+    };
+
     const despacharRespuestaRapidaSistemaWa = async (
       textoRespuestaOriginal: string,
       imagenUrlResp?: string | null
@@ -6919,15 +6988,67 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           const seleccionPago = preguntaComoPagar
             ? null
             : detectarSeleccionMetodoPagoBoton(textoCliente);
+          const cobroListoWa =
+            Number(datosVentaActualesWa.totalManual) > 0 ||
+            Boolean(
+              limpiarNombreProductoConversacional(datosVentaActualesWa.producto) &&
+                Number(datosVentaActualesWa.precioProducto) > 0
+            );
+
+          // Preguntas frecuentes del equipo: si el mensaje es solo esa pregunta, se responde con la
+          // respuesta aprobada. Si ya hay monto para cobrar y pregunta cómo pagar, sigue el flujo de pago.
+          if (!btnReplyIdEntrante && !(cobroListoWa && (preguntaComoPagar || seleccionPago))) {
+            const faqEncontradaWa = buscarPreguntaFrecuenteCliente(
+              textoCliente,
+              await obtenerPreguntasFrecuentesWa()
+            );
+            if (faqEncontradaWa) {
+              const textoFaq = interpolarRespuestaRapida(faqEncontradaWa.faq.contenido, {
+                nombre: datosVentaActualesWa.nombreCliente || nombreCorto,
+                negocio,
+                producto: datosVentaActualesWa.producto || productoYaIdentificadoWa,
+              }).trim();
+              const msgFaqFinal = saludoRetornoWa.debeSaludarRetorno
+                ? `${saludoRetornoWa.saludoCorto}\n\n${textoFaq}`
+                : textoFaq;
+              const envFaq = await despacharRespuestaRapidaSistemaWa(
+                msgFaqFinal,
+                faqEncontradaWa.faq.imagenUrl ?? null
+              );
+              if (envFaq) {
+                return { ok: true, status: 200, accion: "RESPUESTA_PREGUNTA_FRECUENTE" };
+              }
+            }
+          }
+
+          // "¿Puedo pagar con tarjeta?" sin monto para cobrar: es una pregunta, se responde primero
+          // (en Eventos se habla de la proforma, no de un arreglo).
+          const consultaMetodoPagoWa = detectarConsultaMetodoPagoDisponible(textoCliente);
+          if (consultaMetodoPagoWa && !cobroListoWa) {
+            const envConsultaPago = await despacharRespuestaRapidaSistemaWa(
+              construirRespuestaMetodosPagoDisponibles({
+                tipoVenta: tipoVentaActualWa,
+                metodo: consultaMetodoPagoWa,
+                faltaProducto: !limpiarNombreProductoConversacional(
+                  datosVentaActualesWa.producto || productoYaIdentificadoWa
+                ),
+              })
+            );
+            if (envConsultaPago) {
+              return { ok: true, status: 200, accion: "RESPUESTA_METODOS_PAGO_DISPONIBLES" };
+            }
+          }
 
           // Nunca cobrar sin el arreglo: sin producto y precio el total sería solo el envío.
-          const faltaProductoParaCobroWa =
-            (preguntaComoPagar || seleccionPago) &&
-            !(Number(datosVentaActualesWa.totalManual) > 0) &&
-            !(
-              limpiarNombreProductoConversacional(datosVentaActualesWa.producto) &&
-              Number(datosVentaActualesWa.precioProducto) > 0
+          const faltaProductoParaCobroWa = (preguntaComoPagar || seleccionPago) && !cobroListoWa;
+          if (faltaProductoParaCobroWa && tipoVentaActualWa === "EVENTOS") {
+            const envEventoPago = await despacharRespuestaRapidaSistemaWa(
+              construirRespuestaMetodosPagoDisponibles({ tipoVenta: "EVENTOS", metodo: "GENERAL" })
             );
+            if (envEventoPago) {
+              return { ok: true, status: 200, accion: "PAGO_EVENTO_SIN_PROFORMA" };
+            }
+          }
           if (faltaProductoParaCobroWa) {
             const envSinProducto = await despacharRespuestaRapidaSistemaWa(
               tipoVentaActualWa === "CONDOLENCIAS"
@@ -7743,9 +7864,12 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     } catch {
       // Sin bloque de pedidos si la migración aún no está aplicada.
     }
+    const bloquePreguntasFrecuentesWa = construirBloquePreguntasFrecuentesParaAria(
+      await obtenerPreguntasFrecuentesWa()
+    );
     const promptCompleto =
       `${encabezadoUsuario}${bloqueFiltroRelevanciaWa}${bloqueSaludoInicial}${bloqueTipoVentaWa}${bloqueReanudacionIaWa}${bloqueCitaActualWa}${bloqueDatosConfirmadosWa}${bloqueDatosFaltantesWa}${bloqueMemoriaVisualWa}${bloqueHorarioEspecificoWa}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
-      `${bloqueComprobanteEnValidacionWa}${bloqueRescateTempranoWa}${bloquePedidosClienteWa}${reglasHorarioBotonesWa}\n` +
+      `${bloqueComprobanteEnValidacionWa}${bloqueRescateTempranoWa}${bloquePedidosClienteWa}${bloquePreguntasFrecuentesWa}${reglasHorarioBotonesWa}\n` +
       bloqueProductosCatalogoWa +
       bloqueCotizacionGps;
 

@@ -123,6 +123,11 @@ export interface RespuestaRapidaOmnicanal {
   botonUrl?: string | null;
   imagenUrl?: string | null;
   clicsConteo?: number;
+  /**
+   * Preguntas frecuentes que esta respuesta contesta, como las escribe el cliente
+   * ("¿Puedo pagar con tarjeta?"). Carolina la usa para responder esas preguntas.
+   */
+  preguntasCliente?: string[];
 }
 
 export interface MiembroEquipoOmnicanal {
@@ -8470,4 +8475,189 @@ export function esMensajeSoloCortesia(texto: string): boolean {
     if (!PALABRAS_RELLENO_CORTESIA.has(p)) return false;
   }
   return tieneAncla;
+}
+
+
+// ------------------------------------------------------------------------------
+// Preguntas frecuentes (Respuestas Rápidas con "preguntas del cliente")
+// ------------------------------------------------------------------------------
+
+export const CATEGORIA_PREGUNTAS_FRECUENTES = "Preguntas frecuentes";
+
+export interface PreguntaFrecuenteChat {
+  atajo: string;
+  titulo?: string | null;
+  contenido: string;
+  imagenUrl?: string | null;
+  preguntas: string[];
+}
+
+/** Lista limpia de preguntas (una por línea, sin vacías ni repetidas, máx. 15). */
+export function normalizarPreguntasCliente(valor: unknown): string[] {
+  const lista = Array.isArray(valor)
+    ? valor.map((v) => String(v ?? ""))
+    : String(valor ?? "").split(/\r?\n/);
+  const vistas = new Set<string>();
+  const salida: string[] = [];
+  for (const crudo of lista) {
+    const t = crudo.replace(/\s+/g, " ").trim().slice(0, 160);
+    if (t.length < 3) continue;
+    const clave = t.toLowerCase();
+    if (vistas.has(clave)) continue;
+    vistas.add(clave);
+    salida.push(t);
+    if (salida.length >= 15) break;
+  }
+  return salida;
+}
+
+const PALABRAS_VACIAS_FAQ = new Set([
+  "de", "del", "la", "el", "los", "las", "un", "una", "unos", "unas", "y", "o", "a", "al", "en", "con",
+  "por", "para", "que", "q", "se", "me", "mi", "mis", "su", "sus", "lo", "le", "les", "es", "son", "esta",
+  "este", "eso", "hola", "buenas", "buenos", "buen", "dia", "dias", "tardes", "noches", "favor", "porfa",
+  "porfavor", "xfa", "gracias", "disculpe", "disculpa", "consulta", "pregunta", "quisiera", "saber",
+  "una", "ustedes", "usted", "uds", "ud", "si", "tambien", "ademas", "entonces", "bueno", "ok", "oye",
+  "senor", "senora", "senorita", "estimado", "estimada", "como", "cual", "cuales", "cuanto", "ahi", "aqui",
+]);
+
+/** Une variantes de una misma palabra (pagar/pago, aceptan/reciben, tarjetas/tc). */
+function raizPalabraFaq(p: string): string {
+  if (/^pag(?:o|os|ar|ue|an|amos|arle|arlo|ando)$/.test(p)) return "pagar";
+  if (/^(?:acept|recib|admit|manej)\w*$/.test(p)) return "aceptar";
+  if (/^(?:tarjetas?|tc|tdc|visa|mastercard)$/.test(p)) return "tarjeta";
+  if (/^(?:transferencias?|transferir|deposito|depositos|depositar)$/.test(p)) return "transferencia";
+  if (/^(?:horarios?|hora|horas|abren|abiertos?|atienden|atencion|cierran)$/.test(p)) return "horario";
+  if (/^(?:ubicad[oa]s?|ubicacion|direccion|local|tienda|quedan|encuentran)$/.test(p)) return "ubicacion";
+  if (/^(?:puedo|podria|puede|pueden|podemos|posible)$/.test(p)) return "poder";
+  return p.length > 4 && p.endsWith("s") ? p.slice(0, -1) : p;
+}
+
+/** Palabras clave de un texto para comparar con las preguntas frecuentes. */
+export function palabrasClavePreguntaFrecuente(texto: string | null | undefined): string[] {
+  const norm = String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9ñ\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!norm) return [];
+  const salida: string[] = [];
+  for (const p of norm.split(" ")) {
+    if (!p || PALABRAS_VACIAS_FAQ.has(p)) continue;
+    const r = raizPalabraFaq(p);
+    if (!salida.includes(r)) salida.push(r);
+  }
+  return salida;
+}
+
+/**
+ * Busca la pregunta frecuente que el cliente hizo. Solo responde cuando el mensaje es corto y
+ * trata de eso: tiene todas (o casi todas) las palabras clave de una de sus preguntas y no habla
+ * mucho de otra cosa. Si el mensaje mezcla otros temas, se deja a Carolina (que también recibe
+ * las preguntas frecuentes en su contexto).
+ */
+export function buscarPreguntaFrecuenteCliente(
+  texto: string | null | undefined,
+  faqs: PreguntaFrecuenteChat[] | null | undefined
+): { faq: PreguntaFrecuenteChat; pregunta: string; puntaje: number } | null {
+  const crudo = String(texto ?? "").trim();
+  if (!crudo || crudo.length > 160 || !Array.isArray(faqs) || faqs.length === 0) return null;
+  const claveMsg = palabrasClavePreguntaFrecuente(crudo);
+  if (claveMsg.length === 0 || claveMsg.length > 9) return null;
+  let mejor: { faq: PreguntaFrecuenteChat; pregunta: string; puntaje: number } | null = null;
+  for (const faq of faqs) {
+    if (!faq?.contenido?.trim()) continue;
+    for (const pregunta of faq.preguntas ?? []) {
+      const claveP = palabrasClavePreguntaFrecuente(pregunta);
+      if (claveP.length === 0) continue;
+      const comunes = claveP.filter((p) => claveMsg.includes(p)).length;
+      const cobertura = comunes / claveP.length;
+      const precision = comunes / claveMsg.length;
+      // Preguntas de 1-2 palabras clave: deben estar todas; más largas: todas menos una.
+      const coberturaMin = claveP.length <= 2 ? 1 : (claveP.length - 1) / claveP.length;
+      if (cobertura < coberturaMin || precision < 0.6) continue;
+      const puntaje = cobertura * 0.6 + precision * 0.4;
+      if (!mejor || puntaje > mejor.puntaje) mejor = { faq, pregunta, puntaje };
+    }
+  }
+  return mejor;
+}
+
+/** Bloque para Carolina con las preguntas frecuentes y sus respuestas aprobadas. */
+export function construirBloquePreguntasFrecuentesParaAria(
+  faqs: PreguntaFrecuenteChat[] | null | undefined
+): string {
+  const lista = (faqs ?? []).filter((f) => f?.contenido?.trim() && (f.preguntas ?? []).length > 0).slice(0, 15);
+  if (lista.length === 0) return "";
+  const lineas = lista.map((f) => {
+    const preguntas = (f.preguntas ?? []).slice(0, 4).map((p) => `«${p}»`).join(" / ");
+    const respuesta = f.contenido.replace(/\s+/g, " ").trim().slice(0, 420);
+    return `- ${preguntas} → ${respuesta}`;
+  });
+  return (
+    `\n[PREGUNTAS FRECUENTES (respuestas aprobadas por la tienda). Si el cliente pregunta algo de esto, ` +
+    `responde con esta información (puedes ajustar el saludo y el tono, sin cambiar los datos) y luego ` +
+    `retoma la venta. Si pregunta además por otra cosa, responde ambas:\n${lineas.join("\n")}]`
+  );
+}
+
+/**
+ * El cliente pregunta si se puede pagar de cierta forma ("¿puedo pagar con tarjeta?",
+ * "¿aceptan transferencia?", "¿tienen link de pago?"). Es una pregunta, no la elección del pago.
+ */
+export function detectarConsultaMetodoPagoDisponible(
+  texto: string | null | undefined
+): "TARJETA" | "TRANSFERENCIA" | "GENERAL" | null {
+  const norm = String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9ñ\s?¿]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!norm || norm.length > 160) return null;
+  if (/\b(?:dedicatoria|mensaje\s+de\s+la\s+tarjeta|tarjeta\s+de\s+(?:saludo|condolencia|regalo))\b/.test(norm)) {
+    return null;
+  }
+  const esConsulta =
+    /^(?:y\s+|tambien\s+|ademas\s+)?(?:se\s+puede|puedo|podria|podemos|pueden|aceptan|acepta|reciben|recibe|tienen|tiene|hay|manejan|es\s+posible|trabajan\s+con|cobran\s+con)\b/.test(
+      norm
+    ) || /\b(?:aceptan|reciben|manejan)\b/.test(norm);
+  if (!esConsulta) return null;
+  const tarjeta = /\b(?:tarjeta|tarjetas|tc|credito|debito|visa|mastercard|link\s+de\s+pago|enlace\s+de\s+pago|plux|payphone)\b/.test(norm);
+  const transferencia = /\b(?:transferencia|transferencias|deuna|deposito|banco)\b/.test(norm);
+  if (tarjeta && transferencia) return "GENERAL";
+  if (tarjeta) return "TARJETA";
+  if (transferencia) return "TRANSFERENCIA";
+  if (/\b(?:pagar|pago)\b/.test(norm) && /\b(?:formas?|maneras?|metodos?|medios?)\b/.test(norm)) return "GENERAL";
+  return null;
+}
+
+/**
+ * Respuesta cuando el cliente pregunta si puede pagar de cierta forma y todavía no hay un monto
+ * para cobrar: primero se contesta la pregunta y después se retoma lo que falta.
+ */
+export function construirRespuestaMetodosPagoDisponibles(opciones: {
+  tipoVenta?: string | null;
+  metodo?: "TARJETA" | "TRANSFERENCIA" | "GENERAL" | null;
+  faltaProducto?: boolean;
+}): string {
+  const esCondolencias = opciones.tipoVenta === "CONDOLENCIAS";
+  const esEventos = opciones.tipoVenta === "EVENTOS";
+  const inicio =
+    opciones.metodo === "TARJETA"
+      ? "Sí, puede pagar con tarjeta de crédito o débito mediante un enlace de pago seguro, o si prefiere, por transferencia bancaria."
+      : opciones.metodo === "TRANSFERENCIA"
+        ? "Sí, puede pagar por transferencia bancaria, o si prefiere, con tarjeta de crédito o débito mediante un enlace de pago seguro."
+        : "Puede pagar por transferencia bancaria o con tarjeta de crédito o débito mediante un enlace de pago seguro.";
+  const cierre = esEventos
+    ? "Cuando tengamos lista la proforma de su evento, le enviamos los datos o el enlace para el pago."
+    : opciones.faltaProducto
+      ? esCondolencias
+        ? "¿Me indica qué arreglo eligió? Puede tocar «Comprar» en la foto del arreglo o escribirme su nombre, y le envío los datos para el pago."
+        : "¿Me indica qué arreglo eligió? Puede tocar «Comprar» en la foto del arreglo o escribirme su nombre, y le envío los datos para el pago 🌸"
+      : "Cuando confirmemos su pedido, le envío los datos o el enlace para pagar.";
+  const texto = `${inicio}\n\n${cierre}`;
+  return esCondolencias ? texto.replace(/\p{Extended_Pictographic}\uFE0F?[ \t]?/gu, "").trim() : texto;
 }
