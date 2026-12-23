@@ -14588,20 +14588,57 @@ export function ConsolaVentasOmnicanal({
                   background: "#FFFFFF",
                 }}
               />
-              <input
-                type="url"
-                value={formRespuesta.botonUrl ?? ""}
-                onChange={(e) => setFormRespuesta((p) => ({ ...p, botonUrl: e.target.value }))}
-                placeholder="URL del botón (opcional, ej. https://photos.app.goo.gl/...)"
+              <div
                 style={{
                   gridColumn: modoLayoutInbox === "desktop" ? "2 / -1" : "1 / -1",
-                  padding: "8px 10px",
-                  borderRadius: "8px",
-                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                  fontSize: "0.8rem",
-                  background: "#FFFFFF",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px",
                 }}
-              />
+              >
+                <input
+                  type="url"
+                  value={formRespuesta.botonUrl ?? ""}
+                  onChange={(e) => setFormRespuesta((p) => ({ ...p, botonUrl: e.target.value }))}
+                  placeholder="URL del botón (opcional, ej. https://photos.app.goo.gl/...)"
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    padding: "8px 10px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    fontSize: "0.8rem",
+                    background: "#FFFFFF",
+                  }}
+                />
+                {/^https?:\/\//i.test(String(formRespuesta.botonUrl || "").trim()) && (
+                  <a
+                    href={String(formRespuesta.botonUrl).trim()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Abrir y probar enlace en nueva pestaña"
+                    aria-label="Probar link"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "4px",
+                      padding: "8px 11px",
+                      borderRadius: "8px",
+                      border: "1px solid #C6DEC9",
+                      background: "#EAF3ED",
+                      color: "#166534",
+                      fontSize: "0.78rem",
+                      fontWeight: 700,
+                      textDecoration: "none",
+                      whiteSpace: "nowrap",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <ExternalLink size={13} />
+                    <span>Probar link</span>
+                  </a>
+                )}
+              </div>
               <div
                 style={{
                   gridColumn: "1 / -1",
@@ -15247,6 +15284,11 @@ export function ConsolaVentasOmnicanal({
                 const esPorDefecto = r.id.startsWith("rrp-");
                 const usoSistema = obtenerUsoSistemaRespuestaRapida(r.atajo);
                 const esSistema = Boolean(usoSistema);
+                const urlEnlaceProbar =
+                  (r.botonUrl && /^https?:\/\//i.test(r.botonUrl.trim())
+                    ? r.botonUrl.trim()
+                    : null) ??
+                  (r.contenido.match(/https?:\/\/[^\s<>"')\].,;]+/i)?.[0] ?? null);
                 const editandoEsta =
                   formRespuesta.atajo.trim().toLowerCase() === r.atajo.trim().toLowerCase();
                 return (
@@ -15351,7 +15393,10 @@ export function ConsolaVentasOmnicanal({
                             </span>
                             {r.botonUrl && (
                               <>
-                                <span
+                                <a
+                                  href={r.botonUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
                                   style={{
                                     fontSize: "0.64rem",
                                     fontWeight: 700,
@@ -15360,11 +15405,12 @@ export function ConsolaVentasOmnicanal({
                                     background: "#EAF3ED",
                                     border: "1px solid #C6DEC9",
                                     color: "#15803D",
+                                    textDecoration: "none",
                                   }}
-                                  title={r.botonUrl}
+                                  title={`Abrir y probar: ${r.botonUrl}`}
                                 >
                                   ↗ {r.botonTexto || "Ver ejemplos"}
-                                </span>
+                                </a>
                                 <span
                                   style={{
                                     fontSize: "0.64rem",
@@ -15472,6 +15518,33 @@ export function ConsolaVentasOmnicanal({
                       >
                         {r.contenido}
                       </p>
+                      {urlEnlaceProbar && (
+                        <div style={{ marginTop: "8px", display: "flex", alignItems: "center", gap: "6px" }}>
+                          <a
+                            href={urlEnlaceProbar}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={`Abrir y probar enlace: ${urlEnlaceProbar}`}
+                            aria-label={`Probar link de ${r.titulo}`}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "5px",
+                              padding: "5px 10px",
+                              borderRadius: "7px",
+                              border: "1px solid #C6DEC9",
+                              background: "#EAF3ED",
+                              color: "#166534",
+                              fontSize: "0.72rem",
+                              fontWeight: 700,
+                              textDecoration: "none",
+                            }}
+                          >
+                            <ExternalLink size={12} />
+                            <span>Probar link</span>
+                          </a>
+                        </div>
+                      )}
                       {r.imagenUrl && (
                         <div style={{ marginTop: "8px", display: "flex", alignItems: "center", gap: "8px" }}>
                           <img
