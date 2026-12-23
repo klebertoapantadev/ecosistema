@@ -224,6 +224,16 @@ export function PantallaTvTaller({
   datosIniciales = null,
 }: PropsPantallaTvTaller) {
   const negNorm = negocio.trim().toLowerCase();
+  // Cuando ESTA pantalla guarda la configuración, al recargar no debe tomarlo como un cambio
+  // hecho desde el celular (eso borraba el modo Eventos y volvía a Taller).
+  const ultimoGuardadoPropioRef = useRef<number>(0);
+  const guardarConfigTvPropia = useCallback(
+    (entrada: Parameters<typeof guardarConfigTvTallerAction>[0]) => {
+      ultimoGuardadoPropioRef.current = Date.now();
+      return guardarConfigTvTallerAction(entrada);
+    },
+    []
+  );
 
   const [tablero, setTablero] = useState<DatosTableroTvTaller>(
     datosIniciales ?? {
@@ -387,10 +397,19 @@ export function PantallaTvTaller({
   const cfg = tablero.configTv;
   const esOperadorOAdmin = Boolean(tablero.esOperadorOAdmin);
   const modoActivo: ModoPantallaTv = modoLocal ?? cfg.modoActivo;
+  const modoActivoRef = useRef<ModoPantallaTv>(modoActivo);
+  modoActivoRef.current = modoActivo;
   const fuenteMediaRaw: FuenteMediaTv = fuenteMediaLocal ?? cfg.fuenteMedia ?? "RADIO";
-  // Seguridad UI: el modo INDICADORES solo puede activarse para operadores/administradores
+  // Seguridad UI: el modo INDICADORES solo puede activarse para operadores/administradores.
+  // En Eventos suena siempre la música ambiental configurada (YouTube), no la radio del taller.
   const fuenteMedia: FuenteMediaTv =
-    fuenteMediaRaw === "INDICADORES" && !esOperadorOAdmin ? "RADIO" : fuenteMediaRaw;
+    modoActivo === "EVENTOS" && cfg.youtubeUrlEventosAudio
+      ? "YOUTUBE"
+      : fuenteMediaRaw === "INDICADORES" && !esOperadorOAdmin
+        ? "RADIO"
+        : fuenteMediaRaw;
+  // Música más baja en Eventos (ambiente para atender clientes)
+  const volumenYtActual = modoActivo === "EVENTOS" ? cfg.volumenEventos : cfg.volumenYoutube;
   const posicionLateral: PosicionLateralTv = ladoLocal ?? cfg.posicionLateral;
   const densidadConfig: DensidadLayoutTv = densidadLocal ?? cfg.densidadLayout;
   const mostrarFranjaListos: boolean = mostrarListosLocal ?? cfg.mostrarFranjaListos;
@@ -483,7 +502,7 @@ export function PantallaTvTaller({
       }, 40);
 
       if (tablero.modoAcceso === "AUTENTICADO") {
-        void guardarConfigTvTallerAction({
+        void guardarConfigTvPropia({
           negocio: negNorm,
           config: { fuenteMedia: "RADIO", radioActual: emisora },
         });
@@ -541,7 +560,7 @@ export function PantallaTvTaller({
         : [emisora, ...radiosFavoritasLocal];
       setRadiosFavoritasLocal(nuevas);
       if (tablero.modoAcceso === "AUTENTICADO") {
-        await guardarConfigTvTallerAction({
+        await guardarConfigTvPropia({
           negocio: negNorm,
           config: { radiosFavoritas: nuevas },
         });
@@ -667,7 +686,7 @@ export function PantallaTvTaller({
       if (cerrarModal) setAbiertoBuscadorYt(false);
       // Persistir en configuración del negocio si el usuario tiene sesión autenticada
       if (tablero.modoAcceso === "AUTENTICADO") {
-        void guardarConfigTvTallerAction({
+        void guardarConfigTvPropia({
           negocio: negNorm,
           config:
             modoActivo === "EVENTOS"
@@ -698,8 +717,75 @@ export function PantallaTvTaller({
     [aplicarNuevaUrlYoutube]
   );
 
+  // Cambiar entre Taller y Eventos: en Eventos se detiene la música del taller (video o radio) y
+  // suena la música ambiental configurada, más baja. Se guarda para que no vuelva solo a Taller.
+  const radioAntesDeEventosRef = useRef<boolean>(false);
+  const cambiarModoTv = useCallback(
+    (nuevo: ModoPantallaTv) => {
+      setModoLocal(nuevo);
+      setYoutubeUrlLocal(null);
+      setErrorReproductorYt(false);
+      setCodigoErrorYt(null);
+      setAvisoSaltoYt(null);
+      const radioEl = radioAudioRef.current;
+      if (nuevo === "EVENTOS") {
+        setIndiceSlide(0);
+        setPausadoShowroom(false);
+        radioAntesDeEventosRef.current = Boolean(radioEl && !radioEl.paused);
+        try {
+          radioEl?.pause();
+        } catch {
+          // Ignorar
+        }
+        setRadioReproduciendo(false);
+      } else if (radioAntesDeEventosRef.current && radioEl?.src) {
+        // Volver a Taller: retomar la radio que sonaba antes de Eventos
+        radioAntesDeEventosRef.current = false;
+        void radioEl
+          .play()
+          .then(() => setRadioReproduciendo(true))
+          .catch(() => {
+            // El usuario puede darle Play
+          });
+      }
+      if (tablero.modoAcceso === "AUTENTICADO") {
+        void guardarConfigTvPropia({ negocio: negNorm, config: { modoActivo: nuevo } }).then((res) => {
+          // Usar la configuración guardada (con su nueva fecha) para que el próximo refresco
+          // no la tome como un cambio remoto
+          if (res?.ok && res.config?.modoActivo === nuevo) {
+            setTablero((prev) => ({ ...prev, configTv: res.config }));
+            setModoLocal(null);
+          }
+        });
+      }
+    },
+    [guardarConfigTvPropia, negNorm, tablero.modoAcceso]
+  );
+
+  // Si el modo Eventos se activa desde el celular, también se apaga la radio del taller
+  useEffect(() => {
+    if (modoActivo !== "EVENTOS") return;
+    try {
+      if (radioAudioRef.current && !radioAudioRef.current.paused) {
+        radioAudioRef.current.pause();
+        setRadioReproduciendo(false);
+      }
+    } catch {
+      // Ignorar
+    }
+  }, [modoActivo]);
+
   const siguienteCancionYt = useCallback(
     (porBloqueo = false) => {
+      // En Eventos se avanza dentro de su propia lista de música, nunca en la cola del taller
+      if (modoActivoRef.current === "EVENTOS") {
+        try {
+          ytPlayerRef.current?.nextVideo?.();
+        } catch {
+          // Ignorar
+        }
+        return;
+      }
       const lista = colaYtRef.current;
       const idxActual = indiceColaYtRef.current;
       if (lista.length > 1 && idxActual >= 0) {
@@ -747,6 +833,15 @@ export function PantallaTvTaller({
   );
 
   const anteriorCancionYt = useCallback(() => {
+    // En Eventos se retrocede dentro de su propia lista de música
+    if (modoActivoRef.current === "EVENTOS") {
+      try {
+        ytPlayerRef.current?.previousVideo?.();
+      } catch {
+        // Ignorar
+      }
+      return;
+    }
     const lista = colaYtRef.current;
     const idxActual = indiceColaYtRef.current;
     if (lista.length > 1 && idxActual >= 0) {
@@ -785,7 +880,7 @@ export function PantallaTvTaller({
           ];
       setFavoritosLocales(nuevos);
       if (tablero.modoAcceso === "AUTENTICADO") {
-        await guardarConfigTvTallerAction({
+        await guardarConfigTvPropia({
           negocio: negNorm,
           config: { favoritosYoutube: nuevos },
         });
@@ -862,7 +957,7 @@ export function PantallaTvTaller({
       if (sonidoAlertas) {
         const player = ytPlayerRef.current;
         const radioEl = radioAudioRef.current;
-        const volOriginal = cfg.volumenYoutube || 75;
+        const volOriginal = volumenYtActual || 75;
         try {
           player?.setVolume?.(16);
           if (radioEl && !radioEl.paused) radioEl.volume = 0.14;
@@ -913,7 +1008,8 @@ export function PantallaTvTaller({
 
       // Si el remoto actualizó configTv (ej. cambiaron modo o YouTube desde celular), limpiar overrides locales
       setTablero((prev) => {
-        if (prev.configTv.actualizadoEn !== res.datos.configTv.actualizadoEn) {
+        const cambioPropioReciente = Date.now() - ultimoGuardadoPropioRef.current < 20000;
+        if (prev.configTv.actualizadoEn !== res.datos.configTv.actualizadoEn && !cambioPropioReciente) {
           setModoLocal(null);
           setLadoLocal(null);
           setDensidadLocal(null);
@@ -1059,15 +1155,16 @@ export function PantallaTvTaller({
         }
       }
 
-      // Si ya existe el player y solo cambió la URL, cargar nuevo video/playlist sin destruir
-      if (ytPlayerRef.current && ytUrlCargadaRef.current !== youtubeUrlActual) {
+      // Si ya existe el player y solo cambió la URL, cargar el nuevo video sin destruir.
+      // Con una lista (playlist) se crea de nuevo para que siga la lista y no se quede en un video.
+      if (ytPlayerRef.current && ytUrlCargadaRef.current !== youtubeUrlActual && !playlistId) {
         try {
           if (playlistId && !videoId) {
             ytPlayerRef.current.loadPlaylist?.({ list: playlistId, listType: "playlist", index: 0 });
           } else if (videoId) {
             ytPlayerRef.current.loadVideoById?.(videoId);
           }
-          ytPlayerRef.current.setVolume?.(cfg.volumenYoutube);
+          ytPlayerRef.current.setVolume?.(volumenYtActual);
           ytUrlCargadaRef.current = youtubeUrlActual;
           return;
         } catch {
@@ -1076,7 +1173,7 @@ export function PantallaTvTaller({
       }
 
       if (ytPlayerRef.current && ytUrlCargadaRef.current === youtubeUrlActual) {
-        ytPlayerRef.current.setVolume?.(cfg.volumenYoutube);
+        ytPlayerRef.current.setVolume?.(volumenYtActual);
         return;
       }
 
@@ -1138,7 +1235,7 @@ export function PantallaTvTaller({
             setErrorReproductorYt(false);
             setCodigoErrorYt(null);
             try {
-              ev.target.setVolume?.(cfg.volumenYoutube);
+              ev.target.setVolume?.(volumenYtActual);
               ev.target.playVideo?.();
             } catch {
               // Autoplay puede esperar interacción
@@ -1153,8 +1250,8 @@ export function PantallaTvTaller({
               setErrorReproductorYt(false);
               setCodigoErrorYt(null);
             }
-            // 0 = ENDED -> pasar automáticamente a la siguiente canción de la cola
-            if (ev.data === 0 && colaYtRef.current.length > 1) {
+            // 0 = ENDED -> pasar automáticamente a la siguiente canción de la cola (solo Taller)
+            if (ev.data === 0 && modoActivoRef.current !== "EVENTOS" && colaYtRef.current.length > 1) {
               siguienteCancionYt(false);
             }
           },
@@ -1165,6 +1262,23 @@ export function PantallaTvTaller({
             const causa = clasificarErrorYoutubeTv(codigo);
             if (causa === "DUENO_BLOQUEA" || causa === "NO_EXISTE") {
               marcarPermisoYt(extraerYoutubeVideoOPlaylist(ytUrlCargadaRef.current).videoId, "BLOQUEADO");
+            }
+            // Eventos: la música ambiental tiene su propia lista. Si un tema falla, pasar al
+            // siguiente de ESA lista (sin tocar la cola del taller ni cambiar de modo).
+            if (modoActivoRef.current === "EVENTOS") {
+              const listaEventos = extraerYoutubeVideoOPlaylist(ytUrlCargadaRef.current).playlistId;
+              if (listaEventos && causa !== "NAVEGADOR_TV") {
+                setTimeout(() => {
+                  try {
+                    ev.target.nextVideo?.();
+                  } catch {
+                    // Ignorar
+                  }
+                }, 600);
+              } else {
+                setErrorReproductorYt(true);
+              }
+              return;
             }
             // Navegador de la TV (5 / 152 / 153): no es la disquera. Si ya falló con 2 videos
             // distintos, dejar de saltar y explicar qué pasa.
@@ -1213,7 +1327,7 @@ export function PantallaTvTaller({
       inicializarPlayer();
     };
   }, [
-    cfg.volumenYoutube,
+    volumenYtActual,
     fuenteMedia,
     modoBarraLateral,
     siguienteCancionYt,
@@ -1356,11 +1470,11 @@ export function PantallaTvTaller({
   // Ajustar volumen cuando cambia en configuración
   useEffect(() => {
     try {
-      ytPlayerRef.current?.setVolume?.(cfg.volumenYoutube);
+      ytPlayerRef.current?.setVolume?.(volumenYtActual);
     } catch {
       // Ignorar
     }
-  }, [cfg.volumenYoutube]);
+  }, [volumenYtActual]);
 
   // Extraer fotos HD de álbumes de Google Fotos cuando estamos en Modo Eventos
   useEffect(() => {
@@ -1479,6 +1593,14 @@ export function PantallaTvTaller({
           descripcion: p.descripcion,
           imagenUrl: p.imagenUrl,
           precioDesde: p.precioDesde,
+          // QR para que el cliente vea el arreglo en la web y lo cotice desde su celular
+          ...(p.slug
+            ? {
+                qrUrl: `${
+                  typeof window !== "undefined" ? window.location.origin : "https://www.tinkay.net"
+                }/producto/${encodeURIComponent(p.slug)}`,
+              }
+            : {}),
         });
       }
     }
@@ -1541,6 +1663,17 @@ export function PantallaTvTaller({
       }
 
       if (modoActivo === "EVENTOS") {
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+          e.preventDefault();
+          const filtros = ["TODOS", "CATALOGO", ...cfg.albumesGoogleFotos.map((a) => a.id)];
+          setFiltroShowroom((actual) => {
+            const i = Math.max(0, filtros.indexOf(actual));
+            const sig = e.key === "ArrowDown" ? (i + 1) % filtros.length : (i - 1 + filtros.length) % filtros.length;
+            return filtros[sig] ?? "TODOS";
+          });
+          setIndiceSlide(0);
+          return;
+        }
         if (e.key === "ArrowRight") {
           e.preventDefault();
           setIndiceSlide((i) => (slidesEventos.length > 0 ? (i + 1) % slidesEventos.length : 0));
@@ -1603,6 +1736,7 @@ export function PantallaTvTaller({
   }, [
     abiertoBuscadorYt,
     avanzarEstadoDesdeTv,
+    cfg.albumesGoogleFotos,
     botonConfirmFoco,
     despertarHud,
     indiceFoco,
@@ -1823,7 +1957,7 @@ export function PantallaTvTaller({
                   }
                 }
                 if (tablero.modoAcceso === "AUTENTICADO") {
-                  void guardarConfigTvTallerAction({
+                  void guardarConfigTvPropia({
                     negocio: negNorm,
                     config: { fuenteMedia: nuevaFuente },
                   });
@@ -1927,7 +2061,7 @@ export function PantallaTvTaller({
 
           <button
             type="button"
-            onClick={() => setModoLocal(modoActivo === "TALLER" ? "EVENTOS" : "TALLER")}
+            onClick={() => cambiarModoTv(modoActivo === "TALLER" ? "EVENTOS" : "TALLER")}
             title="Cambiar entre Modo Taller y Modo Showroom Eventos"
             style={hudBtnStyle(modoActivo === "EVENTOS" ? "#7D4759" : "#26201C")}
           >
@@ -3175,6 +3309,25 @@ export function PantallaTvTaller({
               </div>
 
               <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                <span
+                  style={{ fontSize: "0.78rem", color: "#94A3B8", fontWeight: 600, marginRight: "8px" }}
+                  title="Control remoto"
+                >
+                  ◀ ▶ cambiar · OK pausa · ▲ ▼ categoría
+                </span>
+                {slidesEventos.length > 0 && (
+                  <span
+                    style={{
+                      fontSize: "0.86rem",
+                      fontWeight: 800,
+                      color: "#F8FAFC",
+                      minWidth: "64px",
+                      textAlign: "center",
+                    }}
+                  >
+                    {Math.min(indiceSlide + 1, slidesEventos.length)} / {slidesEventos.length}
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={() =>
@@ -3338,7 +3491,7 @@ export function PantallaTvTaller({
                   >
                     <img
                       src={`https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(slideActual.qrUrl)}`}
-                      alt="QR Álbum Google Fotos"
+                      alt={slideActual.tipo === "PRODUCTO" ? "QR del producto en la web" : "QR Álbum Google Fotos"}
                       width={132}
                       height={132}
                       style={{ borderRadius: "8px" }}
@@ -3352,7 +3505,8 @@ export function PantallaTvTaller({
                         gap: "4px",
                       }}
                     >
-                      <QrCode size={13} /> Escanea el álbum
+                      <QrCode size={13} />{" "}
+                      {slideActual.tipo === "PRODUCTO" ? "Escanea para ver y cotizar" : "Escanea el álbum"}
                     </div>
                   </div>
                 )}

@@ -2152,6 +2152,8 @@ export interface ConfiguracionTvTaller {
   ocultarEntregadosMinutos: number;
   sonidoAlertas: boolean;
   volumenYoutube: number;
+  /** Volumen de la música ambiental del modo Eventos (más bajo que en Taller) */
+  volumenEventos: number;
   mostrarPreciosEventos: boolean;
   segundosSlideEventos: number;
   albumesGoogleFotos: AlbumGoogleFotosTv[];
@@ -2168,13 +2170,15 @@ export const CONFIG_TV_TALLER_DEFECTO: ConfiguracionTvTaller = {
   radioActual: null,
   radiosFavoritas: [],
   youtubeUrlTaller: "https://www.youtube.com/watch?v=4xDzrJKXOOY",
-  youtubeUrlEventosAudio: "https://www.youtube.com/watch?v=4oStw0r33so",
+  youtubeUrlEventosAudio:
+    "https://www.youtube.com/watch?v=9IsZ_S47iX0&list=PLXiD2q0zhyEGW44B30oVDrMvGo6Qs6pla&index=5",
   posicionLateral: "derecha",
   densidadLayout: "AUTO",
   mostrarFranjaListos: true,
   ocultarEntregadosMinutos: 15,
   sonidoAlertas: true,
   volumenYoutube: 75,
+  volumenEventos: 35,
   mostrarPreciosEventos: false,
   segundosSlideEventos: 10,
   albumesGoogleFotos: [],
@@ -2264,8 +2268,11 @@ export function normalizarConfigTvTaller(raw?: Record<string, unknown> | null): 
       typeof src.youtubeUrlTaller === "string" && src.youtubeUrlTaller.trim()
         ? src.youtubeUrlTaller.trim()
         : CONFIG_TV_TALLER_DEFECTO.youtubeUrlTaller,
+    // La URL anterior por defecto (4oStw0r33so) era una transmisión que ya no está disponible
     youtubeUrlEventosAudio:
-      typeof src.youtubeUrlEventosAudio === "string" && src.youtubeUrlEventosAudio.trim()
+      typeof src.youtubeUrlEventosAudio === "string" &&
+      src.youtubeUrlEventosAudio.trim() &&
+      !src.youtubeUrlEventosAudio.includes("4oStw0r33so")
         ? src.youtubeUrlEventosAudio.trim()
         : CONFIG_TV_TALLER_DEFECTO.youtubeUrlEventosAudio,
     posicionLateral,
@@ -2286,6 +2293,10 @@ export function normalizarConfigTvTaller(raw?: Record<string, unknown> | null): 
       typeof src.volumenYoutube === "number"
         ? Math.max(0, Math.min(100, Math.round(src.volumenYoutube)))
         : CONFIG_TV_TALLER_DEFECTO.volumenYoutube,
+    volumenEventos:
+      typeof src.volumenEventos === "number"
+        ? Math.max(0, Math.min(100, Math.round(src.volumenEventos)))
+        : CONFIG_TV_TALLER_DEFECTO.volumenEventos,
     mostrarPreciosEventos:
       typeof src.mostrarPreciosEventos === "boolean"
         ? src.mostrarPreciosEventos

@@ -929,6 +929,22 @@ export function ControlRemotoTvTaller({
                 />
               </div>
 
+              <div>
+                <label style={labelStyle}>
+                  Volumen de la música en Eventos ({config.volumenEventos}%) — más bajo para atender clientes
+                </label>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={config.volumenEventos}
+                  onChange={(e) =>
+                    setConfig((prev) => ({ ...prev, volumenEventos: Number(e.target.value) }))
+                  }
+                  style={{ width: "100%" }}
+                />
+              </div>
+
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", alignItems: "center" }}>
                 <div>
                   <label style={labelStyle}>Segundos por diapositiva</label>
