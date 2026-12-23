@@ -3984,6 +3984,8 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
   tarjetaMusicaTitulo?: string;
   tarjetaLyrics?: any;
   observaciones?: string;
+  /** Notas de la entrega para el repartidor (logistica_entrega.instrucciones_entrega). */
+  instruccionesEntrega?: string;
   precioProductoUsd?: number;
   precioExtrasUsd?: number;
   costoEnvioUsd?: number;
@@ -4506,6 +4508,9 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
                 retiro_en_local: Boolean(entrada.retiroEnLocal),
                 fecha_entrega: entrada.fechaEntrega,
                 franja_horaria: normalizarFranjaHorariaTienda(entrada.franjaHoraria),
+                ...(entrada.instruccionesEntrega !== undefined
+                  ? { instrucciones_entrega: entrada.instruccionesEntrega.trim() || null }
+                  : {}),
               },
               items: itemsMapeados,
               notas_taller: entrada.observaciones || "",
@@ -4586,6 +4591,9 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
             fecha_entrega: entrada.fechaEntrega,
             franja_horaria: normalizarFranjaHorariaTienda(entrada.franjaHoraria),
             sala_servicio: entrada.salaServicio || undefined,
+            ...(entrada.instruccionesEntrega?.trim()
+              ? { instrucciones_entrega: entrada.instruccionesEntrega.trim() }
+              : {}),
           },
           items: itemsMapeados,
           notas_taller: entrada.observaciones || "",

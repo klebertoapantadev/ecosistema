@@ -1238,7 +1238,8 @@ export async function confirmarPagoPluxAction(entrada: {
           .is("msg_eliminado_en", null)
           .order("msg_creado_en", { ascending: false })
           .limit(18);
-        const { clasificarTipoVentaOmnicanal, calcularTotalDatosVenta } = await import("./omnicanal");
+        const { clasificarTipoVentaOmnicanal, calcularTotalDatosVenta, componerObservacionesTallerDatosVenta } =
+          await import("./omnicanal");
         const tipoVentaVinc = clasificarTipoVentaOmnicanal({
           datosVenta: dvCnvV,
           mensajes: Array.isArray(msgsVinc)
@@ -1310,7 +1311,8 @@ export async function confirmarPagoPluxAction(entrada: {
             enlaceMapa: String(dvCnvV.ubicacionUrl || "").trim() || undefined,
             dedicatoria: dedicatoriaCompV || undefined,
             tarjetaTipo: tipoVentaVinc === "CONDOLENCIAS" ? "CONDOLENCIAS_PLANA" : "DIPTICO",
-            observaciones: String(dvCnvV.preferenciasDetalle || "").trim() || undefined,
+            observaciones: componerObservacionesTallerDatosVenta(dvCnvV) || undefined,
+            instruccionesEntrega: String(dvCnvV.notasEntrega || "").trim() || undefined,
             totalUsd: totalCalcV > 0 ? totalCalcV : undefined,
             estadoPago: "PAGADO",
           });

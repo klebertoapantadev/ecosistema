@@ -153,7 +153,11 @@ export interface DatosVentaConversacion {
   // 🛒 1. Producto y Valores
   clasificacionPedido?: string; // 'FLORISTERIA_OCASIONES' | 'CONDOLENCIAS' | 'EVENTOS' | 'EXEQUIALES'
   producto?: string;
-  preferenciasDetalle?: string; // Unifica Colores, NumGirasoles/tallos y NOTAS de elaboración
+  preferenciasDetalle?: string; // Colores, tallos y detalles de elaboración del arreglo
+  /** Notas del pedido para el taller (qué hacer o tener en cuenta al preparar). */
+  notasPedido?: string;
+  /** Notas de la entrega para el repartidor (llamar antes, portería, horario del lugar…). */
+  notasEntrega?: string;
   fotoReferenciaUrl?: string; // Foto que eligió el cliente en la web ("Mismos colores de la foto")
   precioProducto?: number | null;
   extras?: string;
@@ -7688,7 +7692,9 @@ const CAMPOS_LOG_CAMBIOS_MANUALES: Array<{
 }> = [
   { clave: "clasificacionPedido", etiqueta: "Tipo de pedido", tipo: "clasificacion" },
   { clave: "producto", etiqueta: "Producto", tipo: "texto" },
-  { clave: "preferenciasDetalle", etiqueta: "Notas taller", tipo: "texto" },
+  { clave: "preferenciasDetalle", etiqueta: "Colores y tallos", tipo: "texto" },
+  { clave: "notasPedido", etiqueta: "Notas del pedido", tipo: "texto" },
+  { clave: "notasEntrega", etiqueta: "Notas de la entrega", tipo: "texto" },
   { clave: "precioProducto", etiqueta: "$ Producto", tipo: "dinero" },
   { clave: "costoEnvio", etiqueta: "$ Envío", tipo: "dinero" },
   { clave: "extras", etiqueta: "Extras", tipo: "texto" },
@@ -8660,4 +8666,18 @@ export function construirRespuestaMetodosPagoDisponibles(opciones: {
       : "Cuando confirmemos su pedido, le envío los datos o el enlace para pagar.";
   const texto = `${inicio}\n\n${cierre}`;
   return esCondolencias ? texto.replace(/\p{Extended_Pictographic}\uFE0F?[ \t]?/gu, "").trim() : texto;
+}
+
+/**
+ * Texto que va al taller (observaciones del pedido): colores/tallos y notas del pedido,
+ * cada uno con su etiqueta para que no se confundan con las notas de la entrega.
+ */
+export function componerObservacionesTallerDatosVenta(
+  dv: Pick<DatosVentaConversacion, "preferenciasDetalle" | "notasPedido"> | null | undefined
+): string {
+  const colores = String(dv?.preferenciasDetalle ?? "").trim();
+  const notas = String(dv?.notasPedido ?? "").trim();
+  if (colores && notas) return `Colores y tallos: ${colores}\nNotas del pedido: ${notas}`;
+  if (notas) return `Notas del pedido: ${notas}`;
+  return colores;
 }

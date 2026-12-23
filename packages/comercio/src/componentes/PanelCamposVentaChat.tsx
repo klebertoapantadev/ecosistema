@@ -85,6 +85,7 @@ import {
   type MensajeOmnicanal,
   type PedidoClienteChat,
   construirEnlaceMapaSimple,
+  componerObservacionesTallerDatosVenta,
 } from "../omnicanal";
 
 /**
@@ -1003,7 +1004,8 @@ export function PanelCamposVentaChat({
         enlaceMapa: esExeq ? undefined : form.ubicacionUrl?.trim() || undefined,
         dedicatoria: esExeq ? undefined : dedicatoriaCompleta || undefined,
         tarjetaTipo: clasifResuelta === "CONDOLENCIAS" ? "CONDOLENCIAS_PLANA" : undefined,
-        observaciones: form.preferenciasDetalle?.trim() || undefined,
+        observaciones: componerObservacionesTallerDatosVenta(form) || undefined,
+        instruccionesEntrega: esExeq ? undefined : form.notasEntrega?.trim() || undefined,
         precioProductoUsd:
           form.precioProducto != null && Number.isFinite(Number(form.precioProducto))
             ? Number(form.precioProducto)
@@ -1768,12 +1770,23 @@ export function PanelCamposVentaChat({
           </label>
 
           <label style={estiloLabel}>
-            <span>Colores, tallos y notas Taller</span>
+            <span>Colores y tallos</span>
             <textarea
               rows={2}
               value={form.preferenciasDetalle ?? ""}
               onChange={(e) => actualizarCampo("preferenciasDetalle", e.target.value)}
               placeholder="Ej: Rosas rojas + papel negro, 6 girasoles…"
+              style={{ ...estiloInput, resize: "vertical" }}
+            />
+          </label>
+
+          <label style={estiloLabel}>
+            <span>Notas del pedido (para el taller)</span>
+            <textarea
+              rows={2}
+              value={form.notasPedido ?? ""}
+              onChange={(e) => actualizarCampo("notasPedido", e.target.value)}
+              placeholder="Ej: Sin lirios (alergia), poner el nombre en la cinta, entregar en caja…"
               style={{ ...estiloInput, resize: "vertical" }}
             />
           </label>
@@ -2429,6 +2442,17 @@ export function PanelCamposVentaChat({
                   "Pedir la dirección o lugar de entrega",
                   true
                 )}
+              </label>
+
+              <label style={estiloLabel}>
+                <span>Notas de la entrega (para el repartidor)</span>
+                <textarea
+                  rows={2}
+                  value={form.notasEntrega ?? ""}
+                  onChange={(e) => actualizarCampo("notasEntrega", e.target.value)}
+                  placeholder="Ej: Llamar antes de llegar, dejar en portería, es sorpresa (no decir quién envía)…"
+                  style={{ ...estiloInput, resize: "vertical" }}
+                />
               </label>
 
               {esCondolenciasForm && (
