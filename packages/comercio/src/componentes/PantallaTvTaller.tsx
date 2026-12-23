@@ -58,7 +58,9 @@ import {
 } from "../acciones-operaciones-taller";
 import {
   CONFIG_TV_TALLER_DEFECTO,
+  clasificarErrorYoutubeTv,
   extraerYoutubeVideoOPlaylist,
+  mensajeErrorYoutubeTv,
   formatearHorarioEntregaOrden,
   ordenarPedidosPorPrioridadTaller,
   parsearColoresPedido,
@@ -248,6 +250,11 @@ export function PantallaTvTaller({
   );
   const [avisoSaltoYt, setAvisoSaltoYt] = useState<string | null>(null);
   const [errorReproductorYt, setErrorReproductorYt] = useState<boolean>(false);
+  // Código real del error del reproductor (101/150 dueño o disquera; 5/152/153 navegador de la TV)
+  const [codigoErrorYt, setCodigoErrorYt] = useState<number | null>(null);
+  const ultimoCodigoErrorYtRef = useRef<number | null>(null);
+  // Videos distintos que fallaron seguidos por el navegador de la TV (no por la disquera)
+  const fallosNavegadorYtRef = useRef<number>(0);
   const saltosConsecutivosRef = useRef<number>(0);
   const colaYtRef = useRef<ResultadoBusquedaYoutubeTv[]>([]);
   const indiceColaYtRef = useRef<number>(-1);
@@ -562,6 +569,7 @@ export function PantallaTvTaller({
       setFuenteMediaLocal("YOUTUBE");
       setYoutubeUrlLocal(limpia);
       setErrorReproductorYt(false);
+      setCodigoErrorYt(null);
       if (cerrarModal) setAbiertoBuscadorYt(false);
       // Persistir en configuración del negocio si el usuario tiene sesión autenticada
       if (tablero.modoAcceso === "AUTENTICADO") {
@@ -612,7 +620,12 @@ export function PantallaTvTaller({
           setIndiceColaYt(siguienteIdx);
           indiceColaYtRef.current = siguienteIdx;
           if (porBloqueo) {
-            setAvisoSaltoYt(`Disquera bloqueó esa canción → Saltando a: ${nextItem.titulo}`);
+            const causaSalto = clasificarErrorYoutubeTv(ultimoCodigoErrorYtRef.current);
+            setAvisoSaltoYt(
+              causaSalto === "DUENO_BLOQUEA"
+                ? `La disquera no permite esa canción fuera de YouTube → Saltando a: ${nextItem.titulo}`
+                : `No se pudo reproducir esa canción → Saltando a: ${nextItem.titulo}`
+            );
             setTimeout(() => setAvisoSaltoYt(null), 4500);
           }
           void aplicarNuevaUrlYoutube(nextItem.url, false);
@@ -947,6 +960,14 @@ export function PantallaTvTaller({
         enablejsapi: 1,
         loop: 1,
       };
+      // YouTube exige saber desde qué sitio se inserta el video (sin esto algunos navegadores
+      // de TV dan el error 152/153 en todos los videos).
+      try {
+        playerVars.origin = window.location.origin;
+        playerVars.widget_referrer = window.location.href;
+      } catch {
+        // Sin window (no debería pasar en el cliente)
+      }
       if (playlistId) {
         playerVars.listType = "playlist";
         playerVars.list = playlistId;
@@ -963,6 +984,7 @@ export function PantallaTvTaller({
         events: {
           onReady: (ev) => {
             setErrorReproductorYt(false);
+            setCodigoErrorYt(null);
             try {
               ev.target.setVolume?.(cfg.volumenYoutube);
               ev.target.playVideo?.();
@@ -974,7 +996,9 @@ export function PantallaTvTaller({
             // 1 = PLAYING -> resetear contador de saltos por bloqueo
             if (ev.data === 1) {
               saltosConsecutivosRef.current = 0;
+              fallosNavegadorYtRef.current = 0;
               setErrorReproductorYt(false);
+              setCodigoErrorYt(null);
             }
             // 0 = ENDED -> pasar automáticamente a la siguiente canción de la cola
             if (ev.data === 0 && colaYtRef.current.length > 1) {
@@ -982,8 +1006,22 @@ export function PantallaTvTaller({
             }
           },
           onError: (ev) => {
-            // 100 / 101 / 150 = video no disponible o bloqueado por disquera -> saltar automáticamente
-            if (ev.data === 100 || ev.data === 101 || ev.data === 150 || ev.data === 2 || ev.data === 5) {
+            const codigo = Number(ev.data);
+            ultimoCodigoErrorYtRef.current = Number.isFinite(codigo) ? codigo : null;
+            setCodigoErrorYt(Number.isFinite(codigo) ? codigo : null);
+            const causa = clasificarErrorYoutubeTv(codigo);
+            // Navegador de la TV (5 / 152 / 153): no es la disquera. Si ya falló con 2 videos
+            // distintos, dejar de saltar y explicar qué pasa.
+            if (causa === "NAVEGADOR_TV") {
+              fallosNavegadorYtRef.current += 1;
+              if (fallosNavegadorYtRef.current >= 2 || colaYtRef.current.length <= 1) {
+                setAvisoSaltoYt(null);
+                setErrorReproductorYt(true);
+                return;
+              }
+            }
+            // 100 / 101 / 150 / 2 = video bloqueado por el dueño o no disponible -> saltar automáticamente
+            if (causa !== "DESCONOCIDO") {
               if (colaYtRef.current.length > 1) {
                 setTimeout(() => siguienteCancionYt(true), 600);
               } else {
@@ -2324,8 +2362,8 @@ export function PantallaTvTaller({
                   boxShadow: "0 12px 30px rgba(0,0,0,0.6)",
                 }}
               >
-                <span style={{ fontSize: "0.84rem", fontWeight: 700, color: "#E5B4AC" }}>
-                  La disquera bloqueó este video fuera de youtube.com.
+                <span style={{ fontSize: "0.84rem", fontWeight: 700, color: "#E5B4AC", maxWidth: "520px" }}>
+                  {mensajeErrorYoutubeTv(codigoErrorYt, fallosNavegadorYtRef.current)}
                 </span>
                 <button
                   type="button"

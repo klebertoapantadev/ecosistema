@@ -3639,3 +3639,56 @@ export function construirFichaTextoPedidoWhatsApp(datos: DatosFichaTextoPedidoWh
 
   return lineas.join("\n");
 }
+
+// =====================================================================================
+// Pantalla TV del taller: errores del reproductor de YouTube
+// =====================================================================================
+
+/** Tipo de error del reproductor de YouTube (códigos de la IFrame API). */
+export type CausaErrorYoutubeTv = "DUENO_BLOQUEA" | "NO_EXISTE" | "NAVEGADOR_TV" | "DESCONOCIDO";
+
+/**
+ * Traduce el código de error del reproductor de YouTube a una causa entendible:
+ *  - 101 / 150: el dueño o la disquera no permite ver ese video fuera de YouTube.
+ *  - 100 / 2: el video no existe, es privado o el enlace no es válido.
+ *  - 5 / 152 / 153: el navegador de la TV no puede reproducir video incrustado (o no envía
+ *    la referencia del sitio que YouTube exige). No es culpa de la disquera.
+ */
+export function clasificarErrorYoutubeTv(codigo: number | null | undefined): CausaErrorYoutubeTv {
+  if (codigo === 101 || codigo === 150) return "DUENO_BLOQUEA";
+  if (codigo === 100 || codigo === 2) return "NO_EXISTE";
+  if (codigo === 5 || codigo === 152 || codigo === 153) return "NAVEGADOR_TV";
+  return "DESCONOCIDO";
+}
+
+/** Mensaje para la pantalla según la causa (y si ya falló con varios videos seguidos). */
+export function mensajeErrorYoutubeTv(
+  codigo: number | null | undefined,
+  fallosNavegadorSeguidos = 0
+): string {
+  const causa = clasificarErrorYoutubeTv(codigo);
+  const sufijo = codigo != null ? ` (código ${codigo})` : "";
+  if (causa === "DUENO_BLOQUEA") {
+    return `El dueño o la disquera no permite ver este video fuera de YouTube${sufijo}.`;
+  }
+  if (causa === "NO_EXISTE") return `Este video ya no existe o es privado${sufijo}.`;
+  if (causa === "NAVEGADOR_TV") {
+    return fallosNavegadorSeguidos >= 2
+      ? `El navegador de esta TV no puede reproducir videos de YouTube dentro de la app${sufijo}. Use Radio en vivo o abra esta pantalla en Chrome.`
+      : `El navegador de esta TV no pudo reproducir este video${sufijo}.`;
+  }
+  return `No se pudo reproducir este video${sufijo}.`;
+}
+
+/**
+ * Lee la página de un video de YouTube y dice si se puede incrustar:
+ * true = permitido, false = bloqueado por el dueño, null = no se pudo saber
+ * (por ejemplo, YouTube respondió con su control anti-robots). En la duda se deja pasar:
+ * la TV salta sola los videos bloqueados al intentar reproducirlos.
+ */
+export function leerPermisoEmbedYoutube(html: string | null | undefined): boolean | null {
+  const t = String(html || "");
+  if (t.includes('"playableInEmbed":true')) return true;
+  if (t.includes('"playableInEmbed":false')) return false;
+  return null;
+}

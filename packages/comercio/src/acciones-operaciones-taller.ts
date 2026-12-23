@@ -49,6 +49,7 @@ import {
   type RegistroEntregaEvidencia,
   type RepartidorDisponibleNegocio,
   type TipoOrigenEntrega,
+  leerPermisoEmbedYoutube,
 } from "./operaciones-taller";
 import {
   CATALOGO_SEMILLA_VARIEDADES_ROSAS,
@@ -8951,13 +8952,15 @@ export async function buscarVideosYoutubeTvAction(consulta: string): Promise<
             },
             cache: "no-store",
           });
-          if (!r.ok) return null;
+          // Si YouTube no responde bien (control anti-robots, límite), no se descarta el video:
+          // la TV salta sola los que estén bloqueados al reproducirlos.
+          if (!r.ok) return cand;
           const body = await r.text();
-          // YouTube incluye explícitamente "playableInEmbed":true solo cuando el propietario/disquera permite embed
-          const permiteEmbed = body.includes('"playableInEmbed":true');
-          return permiteEmbed ? cand : null;
+          // Solo se descarta cuando YouTube dice explícitamente que el dueño no permite incrustarlo
+          const permiso = leerPermisoEmbedYoutube(body);
+          return permiso === false ? null : cand;
         } catch {
-          return null;
+          return cand;
         } finally {
           clearTimeout(timer);
         }
