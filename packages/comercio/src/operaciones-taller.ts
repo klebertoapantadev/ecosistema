@@ -1046,6 +1046,140 @@ export function obtenerSiguienteEtapaTaller(
   return ETAPAS_KANBAN_TALLER[idx + 1] ?? null;
 }
 
+export type EstadoOrdenUnico =
+  | "NUEVO_POR_CONFIRMAR"
+  | "EN_PREPARACION"
+  | "LISTO_TALLER"
+  | "EN_RUTA"
+  | "ENTREGADO"
+  | "ENTREGADO_CONFIRMADO"
+  | "CERRADO"
+  | "CANCELADO";
+
+/**
+ * Unifica cualquier estado histórico o de taller en un solo Estado de la Orden:
+ * 0. Nuevo / Reserva -> 1. En Taller -> 2. Listo en Taller -> 3. En Ruta
+ * -> 4. Entregado -> 5. Confirmado -> 6. Cerrado (o Cancelado).
+ */
+export function normalizarEstadoOrdenUnico(
+  estadoOrden?: string | null,
+  estadoTaller?: string | null
+): EstadoOrdenUnico {
+  const t = String(estadoTaller || "").trim().toUpperCase();
+  const o = String(estadoOrden || "").trim().toUpperCase();
+
+  if (
+    t === "ANULADO" ||
+    o === "CANCELADO" ||
+    o === "CANCELADA" ||
+    o === "ANULADO" ||
+    o === "ANULADA" ||
+    o === "NO_ACEPTADA"
+  ) {
+    return "CANCELADO";
+  }
+  if (t === "CERRADO" || o === "CERRADO") return "CERRADO";
+  if (t === "CONFIRMADO" || o === "ENTREGADO_CONFIRMADO" || o === "CONFIRMADO") {
+    return "ENTREGADO_CONFIRMADO";
+  }
+  if (t === "ENTREGADO" || o === "ENTREGADO") return "ENTREGADO";
+  if (t === "EN_RUTA" || o === "EN_RUTA") return "EN_RUTA";
+  if (t === "LISTO_ENTREGA" || t === "LISTO_TALLER" || o === "LISTO_TALLER" || o === "LISTO_ENTREGA") {
+    return "LISTO_TALLER";
+  }
+  if (t === "EN_PREPARACION" || t === "ENVIADO_TALLER" || o === "EN_PREPARACION") {
+    return "EN_PREPARACION";
+  }
+  return "NUEVO_POR_CONFIRMAR";
+}
+
+export interface InsigniaEstadoPagoPedido {
+  codigo: "PAGADO" | "PAGO_PENDIENTE" | "CREDITO" | "CONVENIO_IESS";
+  etiqueta: string;
+  bg: string;
+  fg: string;
+  border: string;
+}
+
+/**
+ * Resuelve el Estado del Pago de forma completamente independiente al Estado de la Orden.
+ */
+export function resolverEstadoPagoPedido(params: {
+  estadoPago?: string | null;
+  estadoOrden?: string | null;
+  metodoPago?: string | null;
+  esExequiales?: boolean;
+  tieneRespuestaPlux?: boolean;
+  tieneComprobante?: boolean;
+}): InsigniaEstadoPagoPedido {
+  const ep = String(params.estadoPago || "").trim().toUpperCase();
+  const eo = String(params.estadoOrden || "").trim().toUpperCase();
+  const mp = String(params.metodoPago || "").trim().toLowerCase();
+
+  if (params.esExequiales || mp.includes("convenio") || ep === "CONVENIO_IESS") {
+    return {
+      codigo: "CONVENIO_IESS",
+      etiqueta: "Convenio IESS",
+      bg: "#F1F5F9",
+      fg: "#334155",
+      border: "#CBD5E1",
+    };
+  }
+  if (ep.includes("CREDITO") || mp === "credito") {
+    return {
+      codigo: "CREDITO",
+      etiqueta: "Crédito",
+      bg: "#EFF6FF",
+      fg: "#1D4ED8",
+      border: "#BFDBFE",
+    };
+  }
+  if (
+    ep === "PENDIENTE_PAGO" ||
+    ep === "PENDIENTE" ||
+    ep === "COTIZANDO" ||
+    ep === "PAGO_SOLICITADO" ||
+    (!ep && (eo === "PENDIENTE_PAGO" || eo === "ENVIADA" || eo === "NUEVO_POR_CONFIRMAR"))
+  ) {
+    return {
+      codigo: "PAGO_PENDIENTE",
+      etiqueta: "Pago pendiente",
+      bg: "#FEF3C7",
+      fg: "#92400E",
+      border: "#FCD34D",
+    };
+  }
+  if (
+    params.tieneRespuestaPlux ||
+    ep === "PAGADO" ||
+    ep === "PAGADA" ||
+    ep === "APROBADA" ||
+    ep === "APROBADO" ||
+    ep === "VALIDADO" ||
+    ep === "ABONADO" ||
+    ep === "ORDEN_CONFIRMADA" ||
+    ep === "NUEVO_CONFIRMADO" ||
+    ep === "RESERVA_CONFIRMADA" ||
+    params.tieneComprobante ||
+    ["EN_PREPARACION", "LISTO_TALLER", "EN_RUTA", "ENTREGADO", "ENTREGADO_CONFIRMADO", "CERRADO"].includes(eo)
+  ) {
+    return {
+      codigo: "PAGADO",
+      etiqueta: "Pagado",
+      bg: "#DCFCE7",
+      fg: "#166534",
+      border: "#86EFAC",
+    };
+  }
+  return {
+    codigo: "PAGO_PENDIENTE",
+    etiqueta: "Pago pendiente",
+    bg: "#FEF3C7",
+    fg: "#92400E",
+    border: "#FCD34D",
+  };
+}
+
 export type OrigenOrdenTaller =
   | "VENTA_TIENDA"
   | "PROFORMA_EVENTO"
@@ -2606,67 +2740,12 @@ export function estadoVisibleEnTallerPorDefecto(valorEstado: string): boolean {
 export const ESTADOS_PEDIDO_DEFECTO: EstadoPedidoConfig[] = [
   {
     valor: "NUEVO_POR_CONFIRMAR",
-    etiqueta: "Nuevo - Por Confirmar",
+    etiqueta: "0. Nuevo / Reserva",
     colorFondo: "#FEF3C7",
-    colorTexto: "#B45309",
+    colorTexto: "#92400E",
     orden: 5,
     activo: true,
     visibleEnTaller: false,
-  },
-  {
-    valor: "NUEVO_CONFIRMADO",
-    etiqueta: "Nuevo - Confirmado",
-    colorFondo: "#DCFCE7",
-    colorTexto: "#166534",
-    orden: 8,
-    activo: true,
-    visibleEnTaller: true,
-  },
-  {
-    valor: "ENVIADA",
-    etiqueta: "Proforma Emitida",
-    colorFondo: "#F3E8FF",
-    colorTexto: "#6B21A8",
-    orden: 10,
-    activo: true,
-    visibleEnTaller: false,
-  },
-  {
-    valor: "PENDIENTE_PAGO",
-    etiqueta: "Pendiente Pago",
-    colorFondo: "#FEF3C7",
-    colorTexto: "#92400E",
-    orden: 20,
-    activo: true,
-    visibleEnTaller: false,
-  },
-  {
-    valor: "ORDEN_CONFIRMADA",
-    etiqueta: "Orden Confirmada",
-    colorFondo: "#FEF9C3",
-    colorTexto: "#854D0E",
-    orden: 30,
-    activo: true,
-    visibleEnTaller: true,
-  },
-  {
-    valor: "RESERVADA_70",
-    etiqueta: "Reserva 70%",
-    colorFondo: "#DBEAFE",
-    colorTexto: "#1D4ED8",
-    orden: 40,
-    activo: true,
-    visibleEnTaller: true,
-  },
-  CONFIG_ESTADO_RESERVA_CONFIRMADA,
-  {
-    valor: "APROBADA",
-    etiqueta: "Confirmado",
-    colorFondo: "#DCFCE7",
-    colorTexto: "#166534",
-    orden: 50,
-    activo: true,
-    visibleEnTaller: true,
   },
   {
     valor: "EN_PREPARACION",
@@ -2719,15 +2798,6 @@ export const ESTADOS_PEDIDO_DEFECTO: EstadoPedidoConfig[] = [
     colorFondo: "#E2E8F0",
     colorTexto: "#334155",
     orden: 80,
-    activo: true,
-    visibleEnTaller: false,
-  },
-  {
-    valor: "NO_ACEPTADA",
-    etiqueta: "No Aceptada",
-    colorFondo: "#F1F5F9",
-    colorTexto: "#64748B",
-    orden: 90,
     activo: true,
     visibleEnTaller: false,
   },
@@ -2820,11 +2890,6 @@ export function normalizarEstadosPedidosConfig(
       activo: true,
       visibleEnTaller: false,
     });
-  }
-
-  // Asegurar el estado "Reserva Confirmada" (pedidos pagados con fecha futura)
-  if (!vistos.has("RESERVA_CONFIRMADA")) {
-    limpios.push({ ...CONFIG_ESTADO_RESERVA_CONFIRMADA });
   }
 
   return limpios.sort((a, b) => a.orden - b.orden);

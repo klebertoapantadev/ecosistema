@@ -46,6 +46,7 @@ import {
   ESTADOS_PEDIDO_DEFECTO,
   esEstadoVisibleEnTaller,
   inferirClasificacionPedido,
+  normalizarEstadoOrdenUnico,
   normalizarEstadosPedidosConfig,
   type ClasificacionOperativaPedido,
   type DisenoVisualTarjeta,
@@ -1196,6 +1197,8 @@ export interface PedidoTiendaRegistrado {
   };
   negocio: string;
   estado: string;
+  /** Estado del pago independiente del estado operativo de la orden (PAGADO, PENDIENTE_PAGO, CREDITO_PENDIENTE, CONVENIO_IESS). */
+  estadoPago?: string | null;
   metodoPago: string;
   compradorNombre: string;
   compradorIdentificacion: string;
@@ -2759,7 +2762,18 @@ export async function obtenerPedidosTiendaAction(
           }
         : undefined,
       negocio: String(f.prf_negocio || negNorm),
-      estado: String(f.prf_estado || det.estado || "APROBADA"),
+      estado: normalizarEstadoOrdenUnico(
+        String(f.prf_estado || det.estado || "NUEVO_POR_CONFIRMAR"),
+        det.estado_taller ? String(det.estado_taller) : null
+      ),
+      estadoPago: String(
+        det.estado_pago ||
+          (String(f.prf_estado || "").toUpperCase() === "PENDIENTE_PAGO"
+            ? "PENDIENTE_PAGO"
+            : det.respuesta_plux || det.pago_confirmado_en
+              ? "PAGADO"
+              : String(f.prf_estado || ""))
+      ),
       metodoPago: String(det.metodo_pago || (esProformaEvento ? "proforma" : "plux")),
       compradorNombre: String(f.prf_cliente_nombre || contacto.nombreCompleto || "Cliente"),
       compradorIdentificacion: String(contacto.identificacion || ""),
@@ -3430,26 +3444,7 @@ export async function obtenerPedidosTiendaAction(
       const esExeq = String(o.origenTipo || "").toUpperCase() === "EXEQUIALES_LLAMADA";
       const estTaller = String(o.estadoTaller || "").toUpperCase();
       const estPagoRaw = String(o.estadoPago || "").toUpperCase().trim();
-      const estadoMapeado =
-        estPagoRaw === "NUEVO_POR_CONFIRMAR"
-          ? "NUEVO_POR_CONFIRMAR"
-          : estPagoRaw === "ENTREGADO_CONFIRMADO"
-            ? "ENTREGADO_CONFIRMADO"
-            : estTaller === "ENTREGADO"
-              ? "ENTREGADO"
-              : estTaller === "LISTO_ENTREGA"
-                ? "EN_RUTA"
-                : estTaller === "EN_PREPARACION" || estTaller === "ENVIADO_TALLER"
-                  ? "EN_PREPARACION"
-                  : estTaller === "ANULADO"
-                    ? "CANCELADO"
-                    : !esExeq &&
-                        estTaller === "PENDIENTE_ENVIO" &&
-                        ESTADOS_PAGO_PEDIDO_CONFIRMADO.has(estPagoRaw)
-                      ? "RESERVA_CONFIRMADA"
-                      : estPagoRaw && clavesEstadosConfig.has(estPagoRaw)
-                        ? estPagoRaw
-                        : "ORDEN_CONFIRMADA";
+      const estadoMapeado = normalizarEstadoOrdenUnico(null, estTaller);
 
       const itemsOta = Array.isArray(o.items) && o.items.length > 0
         ? o.items
@@ -3545,6 +3540,7 @@ export async function obtenerPedidosTiendaAction(
         autorizaWhatsapp: false,
         negocio: negNorm,
         estado: estadoMapeado,
+        estadoPago: esExeq ? "CONVENIO_IESS" : estPagoRaw || "PAGADO",
         metodoPago: esExeq ? "convenio iess" : String(o.metodoPago || "manual"),
         compradorNombre: String(o.clienteSolicita || "Cliente"),
         compradorIdentificacion: "",
@@ -4103,19 +4099,22 @@ export async function actualizarEstadoPedidoTiendaAction(
     repartidorAsignadoId = rpcUpd.repartidorAsignadoId ? String(rpcUpd.repartidorAsignadoId) : null;
   } else {
   // 2. Verificar si es una orden directa de Taller / Manual / Exequiales o estado personalizado aún no soportado en RPC
-    const visibleEnTallerNuevo = esEstadoVisibleEnTaller(nuevoEstado, estadosConfig);
     const estadoTallerEquiv =
-      nuevoEstado === "ENTREGADO" || nuevoEstado === "ENTREGADO_CONFIRMADO"
-        ? "ENTREGADO"
-        : nuevoEstado === "EN_RUTA"
-          ? "LISTO_ENTREGA"
-          : nuevoEstado === "EN_PREPARACION"
-            ? "EN_PREPARACION"
-            : nuevoEstado === "CANCELADO" || nuevoEstado === "NO_ACEPTADA"
-              ? "ANULADO"
-              : visibleEnTallerNuevo
-                ? "ENVIADO_TALLER"
-                : "PENDIENTE_ENVIO";
+      nuevoEstado === "CERRADO"
+        ? "CERRADO"
+        : nuevoEstado === "ENTREGADO_CONFIRMADO"
+          ? "CONFIRMADO"
+          : nuevoEstado === "ENTREGADO"
+            ? "ENTREGADO"
+            : nuevoEstado === "EN_RUTA"
+              ? "EN_RUTA"
+              : nuevoEstado === "LISTO_TALLER"
+                ? "LISTO_ENTREGA"
+                : nuevoEstado === "EN_PREPARACION"
+                  ? "EN_PREPARACION"
+                  : nuevoEstado === "CANCELADO" || nuevoEstado === "NO_ACEPTADA"
+                    ? "ANULADO"
+                    : "PENDIENTE_ENVIO";
 
     const { data: rpcTallerUpd, error: rpcTallerErr } = await (supabase as any)
       .schema("comun_comercio")
@@ -4129,17 +4128,6 @@ export async function actualizarEstadoPedidoTiendaAction(
     if (!rpcTallerErr && rpcTallerUpd?.ok) {
       codigoOrden = String(rpcTallerUpd.codigo || "PEDIDO");
       compradorNombre = String(rpcTallerUpd.productoResumen || "Cliente");
-      // Sincronizar también ota_estado_pago para conservar estados personalizados, NUEVO_POR_CONFIRMAR y NUEVO_CONFIRMADO
-      try {
-        await db
-          .schema("comun_comercio")
-          .from("com_orden_taller")
-          .update({ ota_estado_pago: nuevoEstado, ota_actualizado_en: new Date().toISOString() })
-          .eq("ota_id", pedidoId)
-          .eq("ota_negocio", negNorm);
-      } catch {
-        // Opcional
-      }
     } else if (
       !rpcErr &&
       rpcUpd &&
@@ -4171,13 +4159,12 @@ export async function actualizarEstadoPedidoTiendaAction(
         };
       }
 
-      // Espejar también en com_orden_taller asociada según visibleEnTaller
+      // Espejar únicamente el estado operativo en com_orden_taller sin sobrescribir ota_estado_pago
       try {
         await db
           .schema("comun_comercio")
           .from("com_orden_taller")
           .update({
-            ota_estado_pago: nuevoEstado,
             ota_estado_taller: estadoTallerEquiv,
             ota_actualizado_en: new Date().toISOString(),
           })

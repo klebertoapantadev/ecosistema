@@ -80,9 +80,11 @@ import {
   esPedidoHistoricoOcultoPorDefecto,
   formatearHorarioEntregaOrden,
   inferirClasificacionPedido,
+  normalizarEstadoOrdenUnico,
   obtenerDefinicionClasificacionPedido,
   obtenerFechaHoyEcuadorYmd,
   resolverEstadoInicialHorario,
+  resolverEstadoPagoPedido,
   type ClasificacionOperativaPedido,
   type EstadoPedidoConfig,
   type ModoSelectorHorarioEntrega,
@@ -934,7 +936,7 @@ export function BandejaPedidosTienda({
 
     const agrupados = new Map<string, PedidoTiendaRegistrado[]>();
     for (const p of filtradosTexto) {
-      const clave = String(p.estado || "ORDEN_CONFIRMADA").toUpperCase();
+      const clave = normalizarEstadoOrdenUnico(p.estado);
       const lista = agrupados.get(clave);
       if (lista) lista.push(p);
       else agrupados.set(clave, [p]);
@@ -1485,11 +1487,36 @@ export function BandejaPedidosTienda({
         valor: (p) => p.total,
         render: (p) => {
           const esConvenio = p.metodoPago.toLowerCase().includes("convenio");
+          const badgePago = resolverEstadoPagoPedido({
+            estadoPago: p.estadoPago,
+            estadoOrden: p.estado,
+            metodoPago: p.metodoPago,
+            esExequiales: esConvenio || resolverClasificacionPedidoTienda(p) === "EXEQUIALES",
+            tieneRespuestaPlux: Boolean(p.respuestaPlux),
+            tieneComprobante: Boolean(p.comprobanteTransferencia?.url),
+          });
           return (
-            <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-              <strong style={{ fontSize: "0.85rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
-                {esConvenio && p.total === 0 ? "Convenio IESS" : `$${p.total.toFixed(2)}`}
-              </strong>
+            <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "5px", flexWrap: "wrap" }}>
+                <strong style={{ fontSize: "0.85rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
+                  {esConvenio && p.total === 0 ? "Convenio IESS" : `$${p.total.toFixed(2)}`}
+                </strong>
+                <span
+                  title="Estado del pago (independiente del estado de la orden)"
+                  style={{
+                    fontSize: "0.65rem",
+                    fontWeight: 700,
+                    padding: "1px 6px",
+                    borderRadius: "999px",
+                    background: badgePago.bg,
+                    color: badgePago.fg,
+                    border: `1px solid ${badgePago.border}`,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {badgePago.etiqueta}
+                </span>
+              </div>
               {typeof p.montoAbonadoUsd === "number" && p.montoAbonadoUsd > 0 && (
                 <span style={{ fontSize: "0.7rem", color: "var(--ct-221e1b, #221E1B)", fontWeight: 700 }}>
                   Abono: ${p.montoAbonadoUsd.toFixed(2)} · Saldo: $
@@ -1618,15 +1645,16 @@ export function BandejaPedidosTienda({
             );
           }
 
-          const est = estiloEstado(p.estado, estadosConfig);
+          const estadoUnico = normalizarEstadoOrdenUnico(p.estado);
+          const est = estiloEstado(estadoUnico, estadosConfig);
           const esExeq = resolverClasificacionPedidoTienda(p) === "EXEQUIALES";
-          const pedidoConfirmado = esEstadoPedidoConfirmado(p.estado, estadosConfig);
+          const pedidoConfirmado = esEstadoPedidoConfirmado(estadoUnico, estadosConfig);
           const impresiones = Number(p.tarjeta?.metadata?.impresiones ?? 0);
           const editadaCliente = Boolean(p.tarjeta?.metadata?.editado_por_cliente);
           return (
             <div style={{ display: "flex", flexDirection: "column", gap: "5px", alignItems: "flex-start" }}>
               <SelectConBuscador
-                value={p.estado}
+                value={estadoUnico}
                 disabled={actualizandoId === p.id}
                 ordenarAlfabeticamente={false}
                 onChange={(e) => void cambiarEstado(p.id, e.target.value)}
@@ -3150,26 +3178,58 @@ export function BandejaPedidosTienda({
                                 ) : null}
                               </div>
 
-                              <div
-                                style={{
-                                  display: "flex",
-                                  justifyContent: "space-between",
-                                  alignItems: "center",
-                                  gap: "6px",
-                                  fontSize: "0.72rem",
-                                  color: "var(--ct-2f4737, #2F4737)",
-                                  background: "var(--cf-f2f6f3, #F2F6F3)",
-                                  padding: "4px 7px",
-                                  borderRadius: "6px",
-                                }}
-                              >
-                                <span style={{ fontWeight: 700 }}>
-                                  🕒 {p.logistica.fechaEntrega || "Hoy"} · {horaMostrar}
-                                </span>
-                                <strong style={{ color: "var(--ct-1f1c19, #1F1C19)" }}>
-                                  {esExeq ? "IESS" : `$${p.total.toFixed(2)}`}
-                                </strong>
-                              </div>
+                              {(() => {
+                                const badgePagoCard = resolverEstadoPagoPedido({
+                                  estadoPago: p.estadoPago,
+                                  estadoOrden: p.estado,
+                                  metodoPago: p.metodoPago,
+                                  esExequiales: esExeq,
+                                  tieneRespuestaPlux: Boolean(p.respuestaPlux),
+                                  tieneComprobante: Boolean(p.comprobanteTransferencia?.url),
+                                });
+                                return (
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      justifyContent: "space-between",
+                                      alignItems: "center",
+                                      gap: "6px",
+                                      flexWrap: "wrap",
+                                      fontSize: "0.72rem",
+                                      color: "var(--ct-2f4737, #2F4737)",
+                                      background: "var(--cf-f2f6f3, #F2F6F3)",
+                                      padding: "4px 7px",
+                                      borderRadius: "6px",
+                                    }}
+                                  >
+                                    <span style={{ fontWeight: 700 }}>
+                                      🕒 {p.logistica.fechaEntrega || "Hoy"} · {horaMostrar}
+                                    </span>
+                                    <div style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                                      <span
+                                        title="Estado del pago (independiente del estado de la orden)"
+                                        style={{
+                                          fontSize: "0.64rem",
+                                          fontWeight: 700,
+                                          padding: "1px 6px",
+                                          borderRadius: "999px",
+                                          background: badgePagoCard.bg,
+                                          color: badgePagoCard.fg,
+                                          border: `1px solid ${badgePagoCard.border}`,
+                                          whiteSpace: "nowrap",
+                                        }}
+                                      >
+                                        {badgePagoCard.etiqueta}
+                                      </span>
+                                      {!esExeq && (
+                                        <strong style={{ color: "var(--ct-1f1c19, #1F1C19)" }}>
+                                          ${p.total.toFixed(2)}
+                                        </strong>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })()}
 
                               {p.eliminadoEn && esAdminEstricto ? (
                                 <div
@@ -3194,7 +3254,7 @@ export function BandejaPedidosTienda({
                                 </div>
                               ) : (
                                 <SelectConBuscador
-                                  value={p.estado}
+                                  value={normalizarEstadoOrdenUnico(p.estado)}
                                   disabled={actualizandoId === p.id}
                                   ordenarAlfabeticamente={false}
                                   onChange={(e) => void cambiarEstado(p.id, e.target.value)}
