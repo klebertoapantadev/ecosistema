@@ -68,6 +68,7 @@ import {
   type DatosVentaConversacion,
   type EstadoCobroChatVenta,
   type MensajeOmnicanal,
+  construirEnlaceMapaSimple,
 } from "../omnicanal";
 
 /**
@@ -634,6 +635,19 @@ export function PanelCamposVentaChat({
         sector: c.zonaDetectada?.nombre || c.detalleDireccion?.parroquia || c.etiquetaResumen.replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*km\s*\)/gi, "").trim() || "",
         sectorReparto: c.sectorReparto?.nombre ?? "",
         sectorRepartoManual: false,
+        // Link simple con el pin exacto; el link que pegó el cliente queda como original
+        ...(() => {
+          const urlFrecuente = res.ubicacionFrecuenteDetectada?.urlMaps;
+          const simple = urlFrecuente || construirEnlaceMapaSimple(c.destino);
+          if (!simple) return {};
+          const pegado = (form.ubicacionUrl || "").trim();
+          return {
+            ubicacionUrl: simple,
+            ...(pegado && pegado !== simple && /^https?:\/\//i.test(pegado)
+              ? { ubicacionUrlOriginal: pegado }
+              : {}),
+          };
+        })(),
         direccionReferencia: dirNueva,
         distanciaVialKm: c.distanciaVialKm,
         alertaRevisionHumanaKm: supera10Km,

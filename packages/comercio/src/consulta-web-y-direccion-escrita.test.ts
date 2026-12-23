@@ -84,3 +84,29 @@ describe("dirección escrita por el cliente", () => {
     expect(esDireccionEscritaPorCliente("Quiero rosas rojas", null)).toBe(false);
   });
 });
+
+describe("link simple del mapa", () => {
+  it("convierte un link de Street View en el pin exacto (chat c6ecd16f)", async () => {
+    const { extraerCoordenadasDeTextoOUrl } = await import("./logistica");
+    const { construirEnlaceMapaSimple } = await import("./omnicanal");
+    const url =
+      "https://www.google.com/maps/@-0.1373654,-78.4794823,2843a,89y,-4.51h,68.07t/data=!3m5!1e1!3m3!1sAbDiNpnU4bakNGe7Xam-sg!2e0!6shttps:%2F%2Fstreetviewpixels-pa.googleapis.com";
+    const punto = extraerCoordenadasDeTextoOUrl(url);
+    expect(construirEnlaceMapaSimple(punto)).toBe("https://www.google.com/maps?q=-0.1373654,-78.4794823");
+  });
+
+  it("no arma links con coordenadas inválidas", async () => {
+    const { construirEnlaceMapaSimple } = await import("./omnicanal");
+    expect(construirEnlaceMapaSimple({ lat: 0, lng: 0 })).toBeNull();
+    expect(construirEnlaceMapaSimple(null)).toBeNull();
+  });
+});
+
+describe("confirmar el punto de entrega", () => {
+  it("pide confirmar con el link simple", async () => {
+    const { construirPedidoConfirmarUbicacion } = await import("./omnicanal");
+    const txt = construirPedidoConfirmarUbicacion("https://www.google.com/maps?q=-0.1373654,-78.4794823");
+    expect(txt).toContain("¿Nos confirma que este es el punto exacto de entrega?");
+    expect(txt).toContain("https://www.google.com/maps?q=-0.1373654,-78.4794823");
+  });
+});

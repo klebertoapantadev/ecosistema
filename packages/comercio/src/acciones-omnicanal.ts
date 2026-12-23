@@ -31,6 +31,8 @@ import {
   MENSAJE_ESPERA_ESCALAMIENTO_HUMANO,
   INSTRUCCION_REINTENTO_SIN_FOTOS_REPETIDAS,
   normalizarFechaEntregaEspanol,
+  construirPedidoConfirmarUbicacion,
+  construirEnlaceMapaSimple,
   esDireccionEscritaPorCliente,
   productoDesdeMensajesWebCliente,
   pareceDireccionOUbicacionCliente,
@@ -5158,12 +5160,20 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO (PROHIBIDO mencionar kilómetros ni distancia al cliente, es dato interno): Responde exactamente usando esta frase: "${fraseEnvioLimpia}"${notaAltEcon}]`;
 
           // Auto-poblar y actualizar SIEMPRE con los últimos valores de ubicación/envío entregados por el cliente
-          const linkGuardar =
-            ubiDet?.urlMaps ||
-            urlMapa ||
-            (latPin != null && lngPin != null
-              ? `https://www.google.com/maps?q=${latPin},${lngPin}`
-              : c.urlGoogleMapsDestino);
+          // Link simple con el pin exacto (https://www.google.com/maps?q=lat,lng): los links cortos
+          // del cliente pueden abrir Street View o una búsqueda difícil de ver. El original se conserva aparte.
+          const linkGuardar = ubiDet?.urlMaps || construirEnlaceMapaSimple(c.destino) || urlMapa || c.urlGoogleMapsDestino;
+          const linkOriginalCliente =
+            !ubiDet?.urlMaps && urlMapa && urlMapa !== linkGuardar ? urlMapa : undefined;
+          // Si convertimos el link del cliente en un pin, pedirle que confirme el punto
+          if (linkOriginalCliente && linkGuardar) {
+            const pedirConfirmarPin = construirPedidoConfirmarUbicacion(linkGuardar);
+            fraseEnvioReconocidoWa = `${fraseEnvioLimpia}\n\n${pedirConfirmarPin}`;
+            bloqueCotizacionGps = bloqueCotizacionGps.replace(
+              `"${fraseEnvioLimpia}"`,
+              `"${fraseEnvioLimpia}" y, en un párrafo aparte, pide confirmar el punto con exactamente: "${pedirConfirmarPin}"`
+            );
+          }
           const supera10Km = evaluarAlertaDistanciaEntregaKm({
             distanciaVialKm: c.distanciaVialKm,
             distanciaLinealKm: c.distanciaLinealKm,
@@ -5195,6 +5205,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               p_conversacion_id: rec.conversacionId,
               p_parcial: {
                 ubicacionUrl: linkGuardar,
+                ...(linkOriginalCliente ? { ubicacionUrlOriginal: linkOriginalCliente } : {}),
                 costoEnvio: costoEnvioCliente,
                 sector: datosUbicacionParcialWa.sector,
                 sectorReparto: c.sectorReparto?.nombre ?? "",
@@ -5573,8 +5584,10 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                   alertaRevisionHumanaRevisada: false,
                 };
                 datosUbicacionParcialWa = parcialDirTxt;
-                fraseEnvioReconocidoWa = fraseTxt;
-                bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO (PROHIBIDO mencionar kilómetros ni distancia al cliente, es dato interno): Responde exactamente usando esta frase: "${fraseTxt}". La ubicación se calculó desde el texto del cliente: si es un lugar público (estación, parque, centro comercial), pide el nombre y el teléfono de quien recibe.]`;
+                const pinTxt = ubiDet?.urlMaps || construirEnlaceMapaSimple(c.destino);
+                const pedirConfirmarTxt = !ubiDet && pinTxt ? construirPedidoConfirmarUbicacion(pinTxt) : "";
+                fraseEnvioReconocidoWa = pedirConfirmarTxt ? `${fraseTxt}\n\n${pedirConfirmarTxt}` : fraseTxt;
+                bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO (PROHIBIDO mencionar kilómetros ni distancia al cliente, es dato interno): Responde exactamente usando esta frase: "${fraseTxt}"${pedirConfirmarTxt ? ` y, en un párrafo aparte, pide confirmar el punto con exactamente: "${pedirConfirmarTxt}"` : ""}. La ubicación se calculó desde el texto del cliente: si es un lugar público (estación, parque, centro comercial), pide el nombre y el teléfono de quien recibe.]`;
                 const prevDirTxt = { ...datosPersistidosWa };
                 datosVentaActualesWa = { ...datosVentaActualesWa, ...parcialDirTxt };
                 datosPersistidosWa = { ...datosPersistidosWa, ...parcialDirTxt };
@@ -8775,12 +8788,18 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
             : "";
           bloqueCotizacionGps = `\n[COTIZACIÓN OFICIAL DE ENVÍO (PROHIBIDO mencionar km al cliente): Responde usando exactamente: "${fraseEnvioMeta}"${notaAltEcon}]`;
 
-            const linkGuardar =
-              ubiDetMeta?.urlMaps ||
-              urlMapa ||
-              (latPin != null && lngPin != null
-                ? `https://www.google.com/maps?q=${latPin},${lngPin}`
-                : c.urlGoogleMapsDestino);
+            // Link simple con el pin exacto (https://www.google.com/maps?q=lat,lng): los links cortos
+            // del cliente pueden abrir Street View o una búsqueda difícil de ver. El original se conserva aparte.
+            const linkGuardar = ubiDetMeta?.urlMaps || construirEnlaceMapaSimple(c.destino) || urlMapa || c.urlGoogleMapsDestino;
+            const linkOriginalCliente =
+              !ubiDetMeta?.urlMaps && urlMapa && urlMapa !== linkGuardar ? urlMapa : undefined;
+            if (linkOriginalCliente && linkGuardar) {
+              const pedirConfirmarPinMeta = construirPedidoConfirmarUbicacion(linkGuardar);
+              bloqueCotizacionGps = bloqueCotizacionGps.replace(
+                `"${fraseEnvioMeta}"`,
+                `"${fraseEnvioMeta}" y, en un párrafo aparte, pide confirmar el punto con exactamente: "${pedirConfirmarPinMeta}"`
+              );
+            }
             const supera10Km = evaluarAlertaDistanciaEntregaKm({
               distanciaVialKm: c.distanciaVialKm,
               distanciaLinealKm: c.distanciaLinealKm,
@@ -8811,6 +8830,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
                 p_conversacion_id: conversacionId,
                 p_parcial: {
                   ubicacionUrl: linkGuardar,
+                  ...(linkOriginalCliente ? { ubicacionUrlOriginal: linkOriginalCliente } : {}),
                   costoEnvio: costoEnvioMeta,
                   sector: datosUbicacionParcialMeta.sector,
                 sectorReparto: c.sectorReparto?.nombre ?? "",

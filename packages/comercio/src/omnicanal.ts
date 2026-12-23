@@ -168,6 +168,8 @@ export interface DatosVentaConversacion {
   horaExacta?: string; // Ej. `10:30` cuando aplica hora puntual
   salaServicio?: string; // Sala Exequiales (Sala 1..4 / Capilla / Oficina)
   sector?: string; // Ej. Centro-Norte, Cumbayá, Sur (antes `.📍Sector`)
+  /** Link de mapa tal como lo envió el cliente (el campo `ubicacionUrl` guarda el link simple con el pin) */
+  ubicacionUrlOriginal?: string;
   /** Sector de reparto (Norte, Sur, Cumbayá…) para organizar las entregas; se asigna por la ubicación */
   sectorReparto?: string;
   /** true cuando el sector de reparto lo eligió una persona (no se reemplaza con la clasificación automática del mismo punto) */
@@ -7987,4 +7989,25 @@ export function esDireccionEscritaPorCliente(
   if (equipoPidio) return lugarClaro || n.split(/\s+/).length <= 12;
   // Sin que se la hayan pedido: solo con señas claras de calle o sector
   return pareceDireccionOUbicacionCliente(s);
+}
+
+/** Link simple de Google Maps con el pin exacto: https://www.google.com/maps?q=lat,lng */
+export function construirEnlaceMapaSimple(
+  punto: { lat: number; lng: number } | null | undefined
+): string | null {
+  if (!punto) return null;
+  const lat = Number(punto.lat);
+  const lng = Number(punto.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  if (lat === 0 && lng === 0) return null;
+  const fmt = (v: number) => String(Math.round(v * 1e7) / 1e7);
+  return `https://www.google.com/maps?q=${fmt(lat)},${fmt(lng)}`;
+}
+
+/**
+ * Pide al cliente confirmar el punto de entrega cuando lo calculamos nosotros (link corto o de
+ * Street View convertido a pin, o dirección escrita ubicada en el mapa).
+ */
+export function construirPedidoConfirmarUbicacion(urlPinSimple: string): string {
+  return `📍 ¿Nos confirma que este es el punto exacto de entrega?\n${urlPinSimple}\nSi no lo es, envíenos la ubicación correcta 🙏`;
 }
