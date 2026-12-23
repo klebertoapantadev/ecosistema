@@ -2980,6 +2980,11 @@ export function detectarContenidoSpamONoRelacionadoChat(
   const raw = String(texto || "").trim();
   if (!raw) return { esNoRelacionado: false, motivo: null };
 
+  // Temas que nunca son una compra aunque mencionen flores o precios (proveedores, empleo,
+  // número equivocado): se revisan primero.
+  const ajeno = detectarTemaAjenoAFloristeria(raw);
+  if (ajeno) return { esNoRelacionado: true, motivo: ajeno };
+
   // Nunca marcar como spam si contiene intención comercial floral, de eventos, entregas o pagos
   if (
     PATRON_VENTA_CONDOLENCIAS.test(raw) ||
@@ -3042,6 +3047,46 @@ export function detectarContenidoSpamONoRelacionadoChat(
 }
 
 /**
+ * Temas claramente ajenos a una compra en la floristería. Devuelve el motivo (para el equipo)
+ * o null. Se usa para pausar la IA y avisar, en lugar de que Carolina conteste.
+ */
+export function detectarTemaAjenoAFloristeria(texto: string | null | undefined): string | null {
+  const norm = String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!norm) return null;
+  if (
+    /\b(?:busco\s+(?:trabajo|empleo)|buscando\s+(?:trabajo|empleo)|hoja\s+de\s+vida|curriculum|curriculo|mi\s+cv\b|vacantes?|estan\s+contratando|necesitan\s+personal|requieren\s+personal|postular(?:me)?|trabajar\s+con\s+ustedes|oportunidad\s+de\s+(?:trabajo|empleo)|pasantias?)\b/.test(norm)
+  ) {
+    return "Busca empleo o envía su hoja de vida; no es una compra.";
+  }
+  if (
+    /\b(?:soy\s+(?:proveedor|distribuidor|vendedor\s+de)|somos\s+(?:proveedores|distribuidores|importadores|productores|una\s+(?:distribuidora|importadora|finca))|(?:le|les)\s+ofrec(?:emos|ezco)\s+(?:nuestros?|nuestras?|mis|el\s+servicio|los\s+servicios|servicios?|productos?|insumos|empaques)|quisiera\s+ofrecerle|distribuimos|representante\s+(?:de\s+ventas|comercial)|visitador(?:a)?\s+comercial|agendar\s+una\s+(?:visita|reunion)\s+comercial|catalogo\s+de\s+(?:insumos|empaques|cajas|papel|cintas))\b/.test(norm)
+  ) {
+    return "Oferta de un proveedor o venta a la tienda; no es un cliente.";
+  }
+  if (
+    /\b(?:numero\s+equivocado|me\s+equivoque\s+de\s+(?:numero|chat|contacto)|se\s+equivoco\s+de\s+numero|mensaje\s+equivocado|no\s+era\s+para\s+(?:usted|ustedes|este\s+numero)|perdon\s+no\s+era\s+para)\b/.test(norm)
+  ) {
+    return "Número equivocado; no es un cliente.";
+  }
+  if (
+    /\b(?:codigo\s+de\s+verificacion|tu\s+codigo\s+(?:es|de\s+acceso)|codigo\s+otp|clave\s+temporal|su\s+cuenta\s+(?:ha\s+sido|sera|fue)\s+(?:bloqueada|suspendida|desactivada)|gestion\s+de\s+cobranza|departamento\s+de\s+cobranzas?|buro\s+de\s+credito)\b/.test(norm)
+  ) {
+    return "Aviso bancario, código o cobranza; no es una compra.";
+  }
+  if (
+    /\b(?:reenvia\s+(?:este\s+mensaje|a\s+\d+)|comparte\s+(?:este\s+mensaje\s+)?con\s+\d+\s+(?:contactos|personas)|cadena\s+de\s+oracion|no\s+rompas\s+la\s+cadena)\b/.test(norm)
+  ) {
+    return "Cadena o mensaje reenviado; no es una compra.";
+  }
+  return null;
+}
+
+/**
  * Bloque de instrucciones inyectado a ARIA en WhatsApp, Facebook Messenger e Instagram
  * para evaluar texto, imágenes (visión) y transcripciones de audio: si es publicidad,
  * spam, no claro o ajeno a la venta de flores, ARIA NO responde al cliente y emite
@@ -3056,12 +3101,13 @@ export function construirBloqueFiltroRelevanciaFloralParaAria(
     `\n[FILTRO ESTRICTO DE RELEVANCIA, PUBLICIDAD Y CONTENIDO NO CLARO (OBLIGATORIO):\n` +
     `Antes de responder, analiza el texto, la imagen adjunta (si existe) y/o la transcripción de audio.\n` +
     `Si el contenido:\n` +
-    `1) Es publicidad, spam, código promocional, casino/apuestas, cripto/inversiones, préstamos, oferta de agencia/proveedor, cadena o enlace ajeno a la tienda, O\n` +
-    `2) NO tiene relación con la venta de flores, arreglos florales, condolencias, eventos, entregas o atención al cliente de ${nombreTienda} (ej. memes, reenvíos accidentales, capturas sin relación), O\n` +
+    `1) Es publicidad, spam, código promocional, casino/apuestas, cripto/inversiones, préstamos, oferta de agencia/proveedor (aunque ofrezca flores o insumos a la tienda), búsqueda de empleo u hoja de vida, cobranza o aviso bancario, cadena o enlace ajeno a la tienda, O\n` +
+    `2) NO tiene relación con la venta de flores, arreglos florales, condolencias, eventos, entregas o atención al cliente de ${nombreTienda} (ej. número equivocado, mensajes personales o familiares dirigidos a una persona del equipo como "Hola Kleber, ¿cómo estás?", coordinación interna de trabajo, memes, reenvíos accidentales, capturas sin relación), O\n` +
     `3) La imagen, mensaje o audio NO es claro y no permite entender qué busca el cliente en la floristería (y NO es un saludo simple, ni una foto de arreglo floral, ni un comprobante de pago/transferencia, ni un dato de entrega/tarjeta):\n` +
     `PROHIBIDO responder al cliente, PROHIBIDO saludar y PROHIBIDO ofrecer catálogo.\n` +
     `Devuelve ÚNICAMENTE esta etiqueta exacta en una sola línea (sin texto adicional):\n` +
     `[SIN_RESPUESTA_HUMANO: <motivo breve de máximo 12 palabras, ej. "Imagen promocional/publicidad ajena a la floristería">]\n` +
+    `Si el contenido solo NO es claro, escribe en el motivo "no es claro" (ej. "Audio no es claro"); en los demás casos la IA queda en pausa hasta que una persona revise el chat.\n` +
     `Excepciones donde SÍ respondes normalmente: saludos cordiales ("Hola", "Buenas tardes"), consultas de flores/arreglos/condolencias/eventos/horarios/ubicación/precios, fotos de arreglos florales o comprobantes de pago.]`
   );
 }

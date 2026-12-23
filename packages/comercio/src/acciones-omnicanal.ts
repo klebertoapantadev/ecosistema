@@ -5025,12 +5025,22 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           p_parcial: parcialSpamWa,
         })
       );
+      // El chat no es sobre la floristería: pausar la IA (como si una persona tomara el chat)
+      // para que no siga respondiendo los mensajes siguientes.
+      await ejecutarRpcSeguro(
+        esquemaComercio.rpc("com_fn_omnicanal_pausar_ia_webhook", {
+          p_token: entrada.token,
+          p_conversacion_id: rec.conversacionId,
+          p_motivo: motivoSpamWa,
+          p_tipo_alerta: "CONTENIDO_NO_RELACIONADO",
+        })
+      );
       await ejecutarRpcSeguro(
         esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
           p_token: entrada.token,
           p_conversacion_id: rec.conversacionId,
           p_autor: "Filtro Anti-Spam / Relevancia",
-          p_contenido: `🚫 ${motivoSpamWa} (No se envió respuesta automática.)`,
+          p_contenido: `🚫 ${motivoSpamWa} — IA en pausa: el chat no es sobre la floristería. Revíselo y reanude la IA si corresponde.`,
           p_detalle: {
             tipo_nota: "ALERTA_CONTENIDO_NO_RELACIONADO",
             motivo: motivoSpamWa,
@@ -5047,11 +5057,11 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           conversacionId: String(rec.conversacionId),
           canal: "whatsapp",
           fase: "NOTA_INTERNA",
-          contenido: `🚫 ${motivoSpamWa} (No se envió respuesta automática.)`,
+          contenido: `🚫 ${motivoSpamWa} — IA en pausa: el chat no es sobre la floristería. Revíselo y reanude la IA si corresponde.`,
           autorNombre: "Filtro Anti-Spam / Relevancia",
           remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
           remitenteTelefono: tel || null,
-          estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+          estadoAtencion: "EN_ATENCION_ASESORA",
           datosVentaParcial: parcialSpamWa,
           creadoEn: new Date().toISOString(),
         },
@@ -5064,9 +5074,9 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         soloVentas: !esChatPrivado,
         soloAdmins: visibilidadChat === "SOLO_ADMIN",
         soloUsuarioId: visibilidadChat === "SOLO_TITULAR" ? titularPrivadoId : null,
-        titulo: `🚫 Revisar mensaje · ${String(rec.remitenteNombre || "Cliente WhatsApp")}`,
-        cuerpoPlano: motivoSpamWa,
-        contenidoHtml: `<p><strong>Posible publicidad / fuera de tema (sin respuesta IA):</strong> ${motivoSpamWa}</p>`,
+        titulo: `🚫 IA en pausa · ${String(rec.remitenteNombre || "Cliente WhatsApp")}`,
+        cuerpoPlano: `${motivoSpamWa}. El chat no es sobre la floristería: la IA quedó en pausa.`,
+        contenidoHtml: `<p><strong>IA en pausa (el chat no es sobre la floristería):</strong> ${motivoSpamWa}</p>`,
         tag: `wa-spam-${String(rec.conversacionId)}`,
         claveRefBase: `alerta-spam-${String(rec.mensajeId || Date.now())}`,
         resolverUrlPorRol: () =>
@@ -7758,15 +7768,31 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         alertaAtencionHumanaMotivo: motivoSql,
         alertaAtencionHumanaRevisada: false,
       };
-      // Cambio 6: escalar a ESCALADO_HUMANO y enviar mensaje de espera una sola vez
-      await ejecutarRpcSeguro(
-        esquemaComercio.rpc("com_fn_omnicanal_escalar_humano_webhook", {
-          p_token: entrada.token,
-          p_conversacion_id: rec.conversacionId,
-          p_motivo: motivoSql,
-        })
-      );
-      await despacharRespuestaRapidaSistemaWa(MENSAJE_ESPERA_ESCALAMIENTO_HUMANO);
+      // Tema ajeno a la floristería: la IA ya quedó en pausa (SQL). No escalar ni escribirle
+      // "estoy revisando su pedido" a alguien que no es cliente.
+      const iaPausadaFueraTemaWa =
+        tipoAlertaSql === "CONTENIDO_NO_RELACIONADO" &&
+        (resAria.iaPausada === true || resAria.estadoAtencion === "EN_ATENCION_ASESORA");
+      if (iaPausadaFueraTemaWa) {
+        await ejecutarRpcSeguro(
+          esquemaComercio.rpc("com_fn_omnicanal_pausar_ia_webhook", {
+            p_token: entrada.token,
+            p_conversacion_id: rec.conversacionId,
+            p_motivo: motivoSql,
+            p_tipo_alerta: "CONTENIDO_NO_RELACIONADO",
+          })
+        );
+      } else {
+        // Cambio 6: escalar a ESCALADO_HUMANO y enviar mensaje de espera una sola vez
+        await ejecutarRpcSeguro(
+          esquemaComercio.rpc("com_fn_omnicanal_escalar_humano_webhook", {
+            p_token: entrada.token,
+            p_conversacion_id: rec.conversacionId,
+            p_motivo: motivoSql,
+          })
+        );
+        await despacharRespuestaRapidaSistemaWa(MENSAJE_ESPERA_ESCALAMIENTO_HUMANO);
+      }
       await emitirBroadcastServidorOmnicanal(
         supabase,
         negocio,
@@ -7777,11 +7803,13 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           conversacionId: String(resAria.conversacionId || rec.conversacionId),
           canal: "whatsapp",
           fase: "NOTA_INTERNA",
-          contenido: `${iconoAlertaSql} ${motivoSql}`,
+          contenido: iaPausadaFueraTemaWa
+            ? `${iconoAlertaSql} ${motivoSql} — IA en pausa: el chat no es sobre la floristería. Revíselo y reanude la IA si corresponde.`
+            : `${iconoAlertaSql} ${motivoSql}`,
           autorNombre: "Alerta Atención Humana",
           remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
           remitenteTelefono: tel || null,
-          estadoAtencion: "ESCALADO_HUMANO",
+          estadoAtencion: iaPausadaFueraTemaWa ? "EN_ATENCION_ASESORA" : "ESCALADO_HUMANO",
           datosVentaParcial: parcialDup,
           creadoEn: new Date().toISOString(),
         },
@@ -7794,8 +7822,12 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         soloVentas: !esChatPrivado,
         soloAdmins: visibilidadChat === "SOLO_ADMIN",
         soloUsuarioId: visibilidadChat === "SOLO_TITULAR" ? titularPrivadoId : null,
-        titulo: `${iconoAlertaSql} Atención humana · ${String(rec.remitenteNombre || "Cliente WhatsApp")}`,
-        cuerpoPlano: motivoSql,
+        titulo: iaPausadaFueraTemaWa
+          ? `🚫 IA en pausa · ${String(rec.remitenteNombre || "Cliente WhatsApp")}`
+          : `${iconoAlertaSql} Atención humana · ${String(rec.remitenteNombre || "Cliente WhatsApp")}`,
+        cuerpoPlano: iaPausadaFueraTemaWa
+          ? `${motivoSql}. El chat no es sobre la floristería: la IA quedó en pausa.`
+          : motivoSql,
         contenidoHtml: `<p><strong>Atención humana requerida:</strong> ${motivoSql}</p>`,
         tag: `wa-hum-${String(rec.conversacionId)}`,
         claveRefBase: `alerta-hum-${String(rec.mensajeId || Date.now())}`,
@@ -8641,11 +8673,19 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
           })
         );
         await ejecutarRpcSeguro(
+          esquemaComercio.rpc("com_fn_omnicanal_pausar_ia_webhook", {
+            p_token: tokenWebhook,
+            p_conversacion_id: conversacionId,
+            p_motivo: motivoSpamMeta,
+            p_tipo_alerta: "CONTENIDO_NO_RELACIONADO",
+          })
+        );
+        await ejecutarRpcSeguro(
           esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
             p_token: tokenWebhook,
             p_conversacion_id: conversacionId,
             p_autor: "Filtro Anti-Spam / Relevancia",
-            p_contenido: `🚫 ${motivoSpamMeta} (No se envió respuesta automática.)`,
+            p_contenido: `🚫 ${motivoSpamMeta} — IA en pausa: el chat no es sobre la floristería. Revíselo y reanude la IA si corresponde.`,
             p_detalle: {
               tipo_nota: "ALERTA_CONTENIDO_NO_RELACIONADO",
               canal: canalEv,
@@ -8659,11 +8699,11 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
           conversacionId,
           canal: canalEv,
           fase: "NOTA_INTERNA",
-          contenido: `🚫 ${motivoSpamMeta} (No se envió respuesta automática.)`,
+          contenido: `🚫 ${motivoSpamMeta} — IA en pausa: el chat no es sobre la floristería. Revíselo y reanude la IA si corresponde.`,
           autorNombre: "Filtro Anti-Spam / Relevancia",
           remitenteNombre,
           remitenteTelefono: null,
-          estadoAtencion,
+          estadoAtencion: "EN_ATENCION_ASESORA",
           datosVentaParcial: parcialSpamMeta,
           creadoEn: new Date().toISOString(),
         });
@@ -8672,9 +8712,9 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
           negocio,
           tokenWebhook,
           soloVentas: true,
-          titulo: `🚫 Revisar mensaje · ${remitenteNombre} (${etiquetaCanal})`,
-          cuerpoPlano: motivoSpamMeta,
-          contenidoHtml: `<p><strong>Posible publicidad / fuera de tema (${etiquetaCanal}, sin respuesta IA):</strong> ${motivoSpamMeta}</p>`,
+          titulo: `🚫 IA en pausa · ${remitenteNombre} (${etiquetaCanal})`,
+          cuerpoPlano: `${motivoSpamMeta}. El chat no es sobre la floristería: la IA quedó en pausa.`,
+          contenidoHtml: `<p><strong>IA en pausa (${etiquetaCanal}, el chat no es sobre la floristería):</strong> ${motivoSpamMeta}</p>`,
           tag: `${canalEv}-spam-${conversacionId}`,
           claveRefBase: `alerta-spam-${canalEv}-${mensajeId || Date.now()}`,
           resolverUrlPorRol: () =>
@@ -9192,7 +9232,10 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
           negocio,
           tokenWebhook,
           soloVentas: true,
-          titulo: `${iconoAlertaMetaSql} Revisar chat · ${remitenteNombre} (${etiquetaCanal})`,
+          titulo:
+            resAria.estadoAtencion === "EN_ATENCION_ASESORA"
+              ? `🚫 IA en pausa · ${remitenteNombre} (${etiquetaCanal})`
+              : `${iconoAlertaMetaSql} Revisar chat · ${remitenteNombre} (${etiquetaCanal})`,
           cuerpoPlano: motivoMetaSql,
           contenidoHtml: `<p><strong>Atención humana requerida (${etiquetaCanal}, sin respuesta IA):</strong> ${motivoMetaSql}</p>`,
           tag: `${canalEv}-hum-${conversacionId}`,

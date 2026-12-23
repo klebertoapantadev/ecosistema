@@ -135,3 +135,31 @@ describe("hora en la que el cliente puede recibir (chat c6ecd16f)", () => {
     expect(detectarSolicitudHorarioEspecifico("¿Abren desde las 9?")).toBe(false);
   });
 });
+
+describe("temas ajenos a la floristería (pausan la IA)", () => {
+  it("detecta empleo, proveedores, número equivocado, bancos y cadenas", async () => {
+    const { detectarContenidoSpamONoRelacionadoChat, detectarTemaAjenoAFloristeria } = await import("./omnicanal");
+    expect(detectarTemaAjenoAFloristeria("Buenas tardes, estoy buscando trabajo, les envío mi hoja de vida")).toContain("empleo");
+    expect(detectarTemaAjenoAFloristeria("Somos distribuidores de rosas de exportación, le ofrecemos precios de finca")).toContain("proveedor");
+    expect(detectarTemaAjenoAFloristeria("Perdón, número equivocado")).toContain("equivocado");
+    expect(detectarTemaAjenoAFloristeria("Buenos días, le ofrecemos nuestros servicios de transporte")).toContain("proveedor");
+    expect(detectarTemaAjenoAFloristeria("Tu código de verificación es 482913")).toContain("bancario");
+    // aunque mencione flores o precios, un proveedor no es cliente
+    expect(detectarContenidoSpamONoRelacionadoChat("Soy proveedor de flores, le paso mi lista de precios").esNoRelacionado).toBe(true);
+  });
+
+  it("no confunde a clientes", async () => {
+    const { detectarContenidoSpamONoRelacionadoChat } = await import("./omnicanal");
+    for (const t of [
+      "Hola, quiero un arreglo para mi mamá",
+      "Somos una empresa y necesitamos 10 arreglos para nuestros clientes",
+      "¿Tienen precios al por mayor para 50 arreglos?",
+      "Trabajo en el hospital Metropolitano, ¿pueden entregar ahí?",
+      "Hola Tinkay 🌿, deseo más información sobre *Bouquet Mix Floral* — $23.00 USD.",
+      "Estación metro labrador",
+      "Le ofrezco $40 por el arreglo, ¿se puede?",
+    ]) {
+      expect(detectarContenidoSpamONoRelacionadoChat(t).esNoRelacionado).toBe(false);
+    }
+  });
+});

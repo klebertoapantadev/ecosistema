@@ -16,6 +16,8 @@
 --       antes 09:00  "… le confirmo más tarde, a partir de las 9:00 am."
 --       desde 18:00  "… le confirmo mañana a primera hora."
 -- Se puede ejecutar más de una vez (si ya está aplicado, no hace nada).
+-- Corrección 22-dic-2026: la variable de hora se llama v_hora_coordinar (v_hora_ec ya existía en la
+-- función de WhatsApp y la primera versión fallaba con "duplicate declaration").
 -- =====================================================================================
 
 do $do$
@@ -65,7 +67,7 @@ begin
   v_nota_equipo_modelo text := null;
   v_nota_tmp text := null;
   v_frase_coordinar text := null;
-  v_hora_ec time := null;$a$);
+  v_hora_coordinar time := null;$a$);
 
     -- 1) Notas para el equipo: fuera del mensaje al cliente
     v_def := replace(v_def, v_ancla_escala, $a$  -- Notas para el equipo que escriba el modelo ("*Asesora:* …", "[NOTA_INTERNA: …]"): NUNCA al cliente.
@@ -87,10 +89,10 @@ $a$ || v_ancla_escala);
 
   v_escala := v_escala or (v_nota_equipo_modelo is not null);
   if v_escala and v_respuesta <> '' then
-    v_hora_ec := (now() at time zone 'America/Guayaquil')::time;
+    v_hora_coordinar := (now() at time zone 'America/Guayaquil')::time;
     v_frase_coordinar := case
-      when v_hora_ec < time '09:00' then 'Permítame coordinarlo con mis compañeros del taller; le confirmo más tarde, a partir de las 9:00 am.'
-      when v_hora_ec >= time '18:00' then 'Permítame coordinarlo con mis compañeros del taller; le confirmo mañana a primera hora.'
+      when v_hora_coordinar < time '09:00' then 'Permítame coordinarlo con mis compañeros del taller; le confirmo más tarde, a partir de las 9:00 am.'
+      when v_hora_coordinar >= time '18:00' then 'Permítame coordinarlo con mis compañeros del taller; le confirmo mañana a primera hora.'
       else 'Permítame revisarlo con mis compañeros del taller y en unos minutos le confirmo.'
     end;
     v_respuesta := regexp_replace(
