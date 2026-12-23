@@ -3581,7 +3581,10 @@ export function ConsolaVentasOmnicanal({
     setTimeout(() => textareaCompositorRef.current?.focus(), 60);
   };
 
-  const aplicarComandoLinkTarjeta = async () => {
+  const aplicarComandoLinkTarjeta = async (opciones?: {
+    clasificacionPedido?: string | null;
+    codigoPedido?: string | null;
+  }) => {
     if (!conversacionActiva) return;
     setMostrarMenuRespuestas(false);
     setMostrarMenuAdjuntar(false);
@@ -3593,10 +3596,18 @@ export function ConsolaVentasOmnicanal({
       !/localhost|127\.0\.0\.1/i.test(window.location.origin)
         ? window.location.origin
         : null;
+    const codigoResuelto =
+      opciones?.codigoPedido ??
+      conversacionActiva.datosVenta?.codigoPedido ??
+      comprasDeConversacionActiva[0]?.codigoOrden ??
+      null;
+    const clasifResuelta =
+      opciones?.clasificacionPedido ?? conversacionActiva.datosVenta?.clasificacionPedido ?? null;
     const res = await generarYObtenerLinkTarjetaChatAction({
       negocio: negNorm,
       conversacionId: conversacionActiva.id,
-      codigoPedido: conversacionActiva.datosVenta?.codigoPedido ?? null,
+      codigoPedido: codigoResuelto,
+      clasificacionPedido: clasifResuelta,
       urlBase: origenActual,
     });
     if (!res.ok) {
@@ -3607,6 +3618,30 @@ export function ConsolaVentasOmnicanal({
     setBotonUrlAdjunto(null);
     setRespuestaSeleccionadaId(null);
     setQrDeunaSugeridoUrl(null);
+    setMostrarFichaTablet(false);
+    if (modoLayoutInbox === "movil") {
+      setVistaMovilInbox("chat");
+    }
+    setTablero((prev) => ({
+      ...prev,
+      conversaciones: prev.conversaciones.map((c) =>
+        c.id === conversacionActiva.id
+          ? {
+              ...c,
+              datosVenta: {
+                ...(c.datosVenta ?? {}),
+                urlTarjetaVirtual: res.urlTarjeta,
+                ...(res.codigoPedido ? { codigoPedido: res.codigoPedido } : {}),
+              },
+            }
+          : c
+      ),
+    }));
+    setMensajeInfo(
+      res.esCondolencias
+        ? "🔗 Link de tarjeta de condolencias cargado — revisa y presiona Enviar."
+        : "🔗 Link de tarjeta de dedicatoria cargado — revisa y presiona Enviar."
+    );
     setTimeout(() => textareaCompositorRef.current?.focus(), 60);
   };
 
@@ -14102,6 +14137,12 @@ export function ConsolaVentasOmnicanal({
                     onAbrirLinkPago={(montoActual) => {
                       abrirModalLinkPago(montoActual > 0 ? montoActual : null);
                     }}
+                    onEnviarLinkTarjeta={(clasif, cod) =>
+                      aplicarComandoLinkTarjeta({
+                        clasificacionPedido: clasif,
+                        codigoPedido: cod,
+                      })
+                    }
                     onInvocarRespuestaRapida={(atajo, datosActuales, totalCalc) => {
                       handleInvocarRespuestaRapidaDesdeCampos(atajo, datosActuales, totalCalc);
                     }}

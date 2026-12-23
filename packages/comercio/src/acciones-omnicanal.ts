@@ -14145,6 +14145,7 @@ export async function generarYObtenerLinkTarjetaChatAction(entrada: {
   negocio: string;
   conversacionId: string;
   codigoPedido?: string | null;
+  clasificacionPedido?: string | null;
   urlBase?: string | null;
 }): Promise<
   | {
@@ -14181,7 +14182,7 @@ export async function generarYObtenerLinkTarjetaChatAction(entrada: {
     const { data: convRow } = await db
       .schema("comun_agentes")
       .from("agc_conversacion")
-      .select("cnv_id, cnv_detalle_conversacion")
+      .select("cnv_id, cnv_remitente_telefono, cnv_detalle_conversacion")
       .eq("cnv_id", convId)
       .maybeSingle();
 
@@ -14200,7 +14201,7 @@ export async function generarYObtenerLinkTarjetaChatAction(entrada: {
     const { data: ordenes } = await db
       .schema("comun_comercio")
       .from("com_orden_taller")
-      .select("ota_id, ota_codigo, ota_clasificacion_pedido, ota_tarjeta_token, ota_tarjeta_tipo, ota_estado_taller")
+      .select("ota_id, ota_codigo, ota_clasificacion_pedido, ota_tarjeta_token, ota_tarjeta_tipo, ota_estado_taller, ota_cliente_telefono")
       .eq("ota_negocio", neg)
       .is("ota_eliminado_en", null)
       .or(filtroOr)
@@ -14208,37 +14209,76 @@ export async function generarYObtenerLinkTarjetaChatAction(entrada: {
       .limit(5);
 
     const lista = Array.isArray(ordenes) ? (ordenes as any[]) : [];
-    const ord =
+    let ord =
       (codigoBuscado
         ? lista.find((o) => String(o.ota_codigo || "").trim() === codigoBuscado)
         : null) ??
       lista.find((o) => o.ota_estado_taller !== "ANULADO") ??
       null;
 
+    // Respaldo: buscar pedido reciente por últimos 9 dígitos del teléfono del cliente si aún no estaba enlazado al chat
+    if (!ord && convRow?.cnv_remitente_telefono) {
+      const ult9 = String(convRow.cnv_remitente_telefono).replace(/\D/g, "").slice(-9);
+      if (ult9.length === 9) {
+        const { data: ordenesTel } = await db
+          .schema("comun_comercio")
+          .from("com_orden_taller")
+          .select("ota_id, ota_codigo, ota_clasificacion_pedido, ota_tarjeta_token, ota_tarjeta_tipo, ota_estado_taller, ota_cliente_telefono")
+          .eq("ota_negocio", neg)
+          .is("ota_eliminado_en", null)
+          .neq("ota_estado_taller", "ANULADO")
+          .ilike("ota_cliente_telefono", `%${ult9}`)
+          .order("ota_creado_en", { ascending: false })
+          .limit(3);
+        if (Array.isArray(ordenesTel) && ordenesTel.length > 0) {
+          ord = ordenesTel[0];
+        }
+      }
+    }
+
+    const clasifExplicita = String(entrada.clasificacionPedido || "").trim().toUpperCase();
     let urlFinal = "";
     let codigoFinal: string | null = codigoBuscado || null;
     let esCondolencias =
-      String(dv.clasificacionPedido || "").toUpperCase() === "CONDOLENCIAS";
+      clasifExplicita === "CONDOLENCIAS"
+        ? true
+        : clasifExplicita === "FLORISTERIA_OCASIONES"
+          ? false
+          : String(dv.clasificacionPedido || "").toUpperCase() === "CONDOLENCIAS";
 
     if (ord?.ota_id) {
       codigoFinal = String(ord.ota_codigo || codigoFinal || "").trim() || null;
-      esCondolencias =
-        String(ord.ota_clasificacion_pedido || "").toUpperCase() === "CONDOLENCIAS" ||
-        String(ord.ota_tarjeta_tipo || "").toUpperCase() === "CONDOLENCIAS_PLANA" ||
-        esCondolencias;
+      if (!clasifExplicita) {
+        esCondolencias =
+          String(ord.ota_clasificacion_pedido || "").toUpperCase() === "CONDOLENCIAS" ||
+          String(ord.ota_tarjeta_tipo || "").toUpperCase() === "CONDOLENCIAS_PLANA" ||
+          esCondolencias;
+      }
 
       let tokenVista = String(ord.ota_tarjeta_token || "").trim();
+      const parcheOrden: Record<string, unknown> = {};
       if (!tokenVista) {
         const { randomBytes } = await import("crypto");
         tokenVista = randomBytes(9).toString("hex");
+        parcheOrden.ota_tarjeta_token = tokenVista;
+        parcheOrden.ota_conversacion_id = convId;
+      }
+      if (clasifExplicita === "CONDOLENCIAS" && String(ord.ota_tarjeta_tipo || "").toUpperCase() !== "CONDOLENCIAS_PLANA") {
+        parcheOrden.ota_tarjeta_tipo = "CONDOLENCIAS_PLANA";
+        parcheOrden.ota_clasificacion_pedido = "CONDOLENCIAS";
+      } else if (
+        clasifExplicita === "FLORISTERIA_OCASIONES" &&
+        String(ord.ota_tarjeta_tipo || "").toUpperCase() === "CONDOLENCIAS_PLANA"
+      ) {
+        parcheOrden.ota_tarjeta_tipo = "DIPTICO";
+        parcheOrden.ota_clasificacion_pedido = "FLORISTERIA_OCASIONES";
+      }
+      if (Object.keys(parcheOrden).length > 0) {
+        parcheOrden.ota_actualizado_en = new Date().toISOString();
         await db
           .schema("comun_comercio")
           .from("com_orden_taller")
-          .update({
-            ota_tarjeta_token: tokenVista,
-            ota_conversacion_id: convId,
-            ota_actualizado_en: new Date().toISOString(),
-          })
+          .update(parcheOrden)
           .eq("ota_id", ord.ota_id);
       }
 

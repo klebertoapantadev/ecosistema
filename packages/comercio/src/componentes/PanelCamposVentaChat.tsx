@@ -101,6 +101,10 @@ export interface PropsPanelCamposVentaChat {
   onGuardado?: (datos: DatosVentaConversacion, remitenteNombre?: string) => void;
   onNotificar?: (mensaje: string) => void;
   onAbrirLinkPago?: (montoActual: number, datosActuales: DatosVentaConversacion) => void;
+  onEnviarLinkTarjeta?: (
+    clasificacionPedido: ClasificacionOperativaPedido,
+    codigoPedido?: string | null
+  ) => Promise<void> | void;
   onInvocarRespuestaRapida?: (
     atajo: string,
     datosActuales: DatosVentaConversacion,
@@ -161,6 +165,7 @@ export function PanelCamposVentaChat({
   onGuardado,
   onNotificar,
   onAbrirLinkPago,
+  onEnviarLinkTarjeta,
   onInvocarRespuestaRapida,
   onAbrirEditorRespuestasRapidas,
   resolverTextoRespuestaRapida,
@@ -179,6 +184,7 @@ export function PanelCamposVentaChat({
   const [enviandoTaller, setEnviandoTaller] = useState<boolean>(false);
   const [guardadoReciente, setGuardadoReciente] = useState<boolean>(false);
   const [fichaCopiada, setFichaCopiada] = useState<boolean>(false);
+  const [cargandoLinkTarjeta, setCargandoLinkTarjeta] = useState<boolean>(false);
   const [modalGaleriaFotoRefAbierto, setModalGaleriaFotoRefAbierto] = useState<boolean>(false);
   const [imagenAmpliadaUrl, setImagenAmpliadaUrl] = useState<string | null>(null);
   const [subiendoFotoRef, setSubiendoFotoRef] = useState<boolean>(false);
@@ -2285,18 +2291,57 @@ export function PanelCamposVentaChat({
                 </>
               )}
             </div>
-            {!tarjetaCompleta && onInvocarRespuestaRapida && (
-              <button
-                type="button"
-                onClick={() => invocarAtajo(!tieneQuienRecibe ? "/QuienRecibe" : "/DatosTarjeta")}
-                title="Solicitar datos pendientes de entrega y tarjeta"
-                aria-label={!tieneQuienRecibe ? "Pedir Receptor" : "Pedir Tarjeta"}
-                style={estiloBtnPedirDato}
-              >
-                <Send size={10} />
-                <span>{!tieneQuienRecibe ? "Pedir Receptor" : "Pedir Tarjeta"}</span>
-              </button>
-            )}
+            <div style={{ display: "inline-flex", alignItems: "center", gap: "5px", flexWrap: "wrap" }}>
+              {!tarjetaCompleta && onInvocarRespuestaRapida && (
+                <button
+                  type="button"
+                  onClick={() => invocarAtajo(!tieneQuienRecibe ? "/QuienRecibe" : "/DatosTarjeta")}
+                  title="Solicitar datos pendientes de entrega y tarjeta"
+                  aria-label={!tieneQuienRecibe ? "Pedir Receptor" : "Pedir Tarjeta"}
+                  style={estiloBtnPedirDato}
+                >
+                  <Send size={10} />
+                  <span>{!tieneQuienRecibe ? "Pedir Receptor" : "Pedir Tarjeta"}</span>
+                </button>
+              )}
+              {!esExequialesForm && !esEventosForm && onEnviarLinkTarjeta && puedePedirDatos && (
+                <button
+                  type="button"
+                  disabled={cargandoLinkTarjeta}
+                  onClick={async () => {
+                    setCargandoLinkTarjeta(true);
+                    try {
+                      await onEnviarLinkTarjeta(
+                        esCondolenciasForm ? "CONDOLENCIAS" : "FLORISTERIA_OCASIONES",
+                        form.codigoPedido || conversacion.comprasVinculadas?.[0]?.codigoOrden || null
+                      );
+                    } finally {
+                      setCargandoLinkTarjeta(false);
+                    }
+                  }}
+                  title={
+                    esCondolenciasForm
+                      ? "Enviar al cliente el enlace para llenar su tarjeta de condolencias"
+                      : "Enviar al cliente el enlace para llenar su tarjeta de dedicatoria"
+                  }
+                  aria-label={esCondolenciasForm ? "Link Condolencias" : "Link Tarjeta"}
+                  style={{
+                    ...estiloBtnPedirDato,
+                    border: "1px solid #B7D3C5",
+                    background: "#ECFDF3",
+                    color: "#1B5E42",
+                    cursor: cargandoLinkTarjeta ? "wait" : "pointer",
+                  }}
+                >
+                  {cargandoLinkTarjeta ? (
+                    <Loader2 size={10} style={{ animation: "spin 1s linear infinite" }} />
+                  ) : (
+                    <Link2 size={10} />
+                  )}
+                  <span>{esCondolenciasForm ? "Link Condolencias" : "Link Tarjeta"}</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <label style={estiloLabel}>
