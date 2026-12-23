@@ -199,6 +199,7 @@ export interface DatosVentaConversacion {
     | "SEGUIMIENTO_RED_SOCIAL"
     | "MULTIPLES_LINEAS_WHATSAPP"
     | "CAMBIO_ENTREGA_CLIENTE"
+    | "MENSAJE_CORTESIA"
     | null;
   alertaAtencionHumanaMotivo?: string | null;
   alertaAtencionHumanaRevisada?: boolean;
@@ -2233,7 +2234,9 @@ export function evaluarRequiereAtencionHumanaConversacion(
                               ? "📱 +1 WhatsApp"
                               : tipo === "CAMBIO_ENTREGA_CLIENTE"
                                 ? "✏️ Cambio cliente"
-                                : "⚠️ Humano";
+                                : tipo === "MENSAJE_CORTESIA"
+                                  ? "🙏 Agradece"
+                                  : "⚠️ Humano";
     return {
       requiere: true,
       etiquetaCorta,
@@ -8410,4 +8413,61 @@ export function construirDatosVentaDesdeOrdenTaller(o: Record<string, any>): Dat
     if (datos[k] === undefined) delete datos[k];
   }
   return datos;
+}
+
+
+// ------------------------------------------------------------------------------
+// Mensajes de solo cortesía («gracias por todo», «muchas gracias, quedaron hermosas 🙏»)
+// La IA no les responde: el chat queda con una alerta para el vendedor.
+// ------------------------------------------------------------------------------
+
+const ANCLAS_CORTESIA = new Set([
+  "gracias", "graciass", "grax", "thanks", "agradezco", "agradecido", "agradecida",
+  "agradecidos", "agradecidas", "agradecimiento", "bendiciones", "igualmente",
+]);
+
+const PALABRAS_RELLENO_CORTESIA = new Set([
+  "muchas", "muchisimas", "mil", "muy", "mucho", "por", "todo", "toda", "todos", "su", "sus", "tu",
+  "tus", "la", "las", "el", "los", "de", "del", "a", "al", "y", "e", "que", "q", "le", "les", "lo",
+  "me", "nos", "mi", "mis", "usted", "ustedes", "ud", "uds", "atencion", "servicio", "ayuda",
+  "amable", "amables", "gentileza", "paciencia", "hermoso", "hermosa", "hermosos", "hermosas",
+  "bello", "bella", "bellos", "bellas", "lindo", "linda", "lindos", "lindas", "precioso", "preciosa",
+  "preciosos", "preciosas", "flores", "arreglo", "arreglos", "ramo", "detalle", "pedido", "entrega",
+  "quedo", "quedaron", "llego", "llegaron", "encanto", "encantaron", "gusto", "gustaron", "fue",
+  "es", "son", "estuvo", "estuvieron", "siempre", "orden", "ordenes", "saludos", "abrazo",
+  "abrazos", "dios", "bendiga", "bendigan", "igual", "tambien", "un", "una", "buen", "buena",
+  "buenas", "dia", "dias", "tarde", "tardes", "noche", "noches", "feliz", "felices", "navidad",
+  "ano", "nuevo", "fiestas", "senor", "senora", "senorita", "recibido", "recibi", "recibimos",
+  "mama", "mami", "esposa", "hija",
+  "amor", "corazon", "hasta", "pronto", "luego", "con", "ti", "trabajo", "bonito", "bonita",
+  "bonitas", "bonitos", "encantada", "encantado",
+]);
+
+/**
+ * true si el texto es solo un agradecimiento (sin preguntas, cifras ni pedidos nuevos).
+ * Exige una palabra de gratitud («gracias», «agradezco», «bendiciones», «igualmente»):
+ * «ok», «sí», «listo», «perfecto» o «excelente» pueden ser un «sí» a una pregunta de la IA:
+ * si aparecen, el mensaje no se trata como cortesía y la IA responde como siempre.
+ */
+export function esMensajeSoloCortesia(texto: string): boolean {
+  const crudo = String(texto || "").trim();
+  if (!crudo || crudo.length > 160) return false;
+  if (/[?¿0-9]/.test(crudo)) return false;
+  const normalizado = crudo
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z\s]/g, " ")
+    .trim();
+  const palabras = normalizado.split(/\s+/).filter(Boolean);
+  if (palabras.length === 0 || palabras.length > 16) return false;
+  let tieneAncla = false;
+  for (const p of palabras) {
+    if (ANCLAS_CORTESIA.has(p)) {
+      tieneAncla = true;
+      continue;
+    }
+    if (!PALABRAS_RELLENO_CORTESIA.has(p)) return false;
+  }
+  return tieneAncla;
 }

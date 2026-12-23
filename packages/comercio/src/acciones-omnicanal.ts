@@ -107,6 +107,7 @@ import {
   UMBRAL_ALERTA_DISTANCIA_HUMANA_KM,
   formatearTelefonoEstandarOmnicanal,
   emparejarComprasConConversacion,
+  esMensajeSoloCortesia,
   generarCodigoRefVisitanteWeb,
   generarCodigoRefWhatsapp,
   nombreCanalRealtimeChatEquipo,
@@ -5014,6 +5015,58 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           imagenUrlCliente = cons.imagenUrlPrincipal;
         }
       }
+    }
+
+    // 5.10. Mensaje de solo agradecimiento («gracias por todo», «mil gracias, quedaron hermosas»):
+    //       la IA NO responde (no hace falta y suena a vendedor insistente). El chat queda con una
+    //       alerta «🙏 Agradece» para que el vendedor decida si contesta o lo cierra. Solo Tinkay.
+    if (
+      negocio === "tinkay" &&
+      rec.conversacionId &&
+      !btnReplyIdEntrante &&
+      !imagenUrlCliente &&
+      !audioUrlCliente &&
+      !documentoUrlCliente &&
+      rec.latitud == null &&
+      rec.longitud == null &&
+      esMensajeSoloCortesia(textoRafagaConsolidadoWa || String(rec.caption || contenidoCliente || ""))
+    ) {
+      const textoCortesia = (textoRafagaConsolidadoWa || String(rec.caption || contenidoCliente || ""))
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 90);
+      const parcialCortesia: Partial<DatosVentaConversacion> = {
+        alertaAtencionHumana: true,
+        alertaAtencionHumanaTipo: "MENSAJE_CORTESIA",
+        alertaAtencionHumanaMotivo: `El cliente agradeció («${textoCortesia}»). La IA no respondió: contesta tú si hace falta o cierra el chat.`,
+        alertaAtencionHumanaRevisada: false,
+      };
+      await ejecutarRpcSeguro(
+        esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+          p_token: entrada.token,
+          p_conversacion_id: rec.conversacionId,
+          p_parcial: parcialCortesia,
+        })
+      );
+      await emitirBroadcastServidorOmnicanal(
+        supabase,
+        negocio,
+        "actividad_chat_web",
+        {
+          eventoId: `alerta-cortesia-${String(rec.mensajeId || Date.now())}`,
+          claveHilo: String(rec.claveHilo || ""),
+          conversacionId: String(rec.conversacionId),
+          canal: "whatsapp",
+          fase: "DATOS_VENTA_ACTUALIZADOS",
+          remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
+          remitenteTelefono: rec.remitenteTelefono ? String(rec.remitenteTelefono) : null,
+          estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+          datosVentaParcial: parcialCortesia,
+          creadoEn: new Date().toISOString(),
+        },
+        esChatPrivado
+      );
+      return { ok: true, status: 200, accion: "CORTESIA_SIN_IA_ALERTA_VENDEDOR" };
     }
 
     // Construir prompt para Mía (ARIA) con el formato exacto de WhatsApp + Entrega Inmediata + Cotización GPS
