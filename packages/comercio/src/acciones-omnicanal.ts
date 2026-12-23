@@ -3078,6 +3078,11 @@ export async function guardarDatosVentaOmnicanalAction(entrada: {
                 prevDatos?.dedicatoriaTarjeta,
                 ordObjetivo.ota_dedicatoria
               );
+              const firmaNueva = resolverCampoTxt(
+                datosGuardados.firmaTarjeta,
+                prevDatos?.firmaTarjeta,
+                ordObjetivo.ota_cliente_solicita
+              );
 
               // Construir ubicación combinando sector tarifario + dirección si aplica
               const dirChat = String(datosGuardados.direccionReferencia ?? "").trim();
@@ -3257,11 +3262,11 @@ export async function guardarDatosVentaOmnicanalAction(entrada: {
                     ota_franja_horaria: franjaNueva || null,
                     ota_hora_especifica: horaNueva || null,
                     ota_sala_servicio: salaNueva || null,
-                    ota_cliente_solicita: clienteNuevo || ordObjetivo.ota_cliente_solicita,
+                    ota_cliente_solicita: firmaNueva || clienteNuevo || ordObjetivo.ota_cliente_solicita,
                     ota_destinatario_fallecido: destNombreNuevo || ordObjetivo.ota_destinatario_fallecido,
                     ota_ubicacion_entrega: ubicacionNueva || null,
                     ota_enlace_mapa: mapaNuevo || null,
-                    ...(dedicatoriaNueva ? { ota_dedicatoria: dedicatoriaNueva } : {}),
+                    ota_dedicatoria: dedicatoriaNueva || null,
                     ...(hayPrecioChat && totalCalculadoSync > 0 ? { ota_total_usd: totalCalculadoSync } : {}),
                     ota_items: itemsAct,
                     ota_conversacion_id: entrada.conversacionId,
@@ -3336,9 +3341,14 @@ export async function guardarDatosVentaOmnicanalAction(entrada: {
                             ...(pEnvioChat != null ? { costo_envio_usd: pEnvioChat } : {}),
                           },
                           ...(itemsPrfAct.length > 0 ? { items: itemsPrfAct } : {}),
-                          ...(dedicatoriaNueva
-                            ? { tarjeta: { ...tarPrfPrev, mensaje: dedicatoriaNueva } }
-                            : {}),
+                          tarjeta: {
+                            ...tarPrfPrev,
+                            ...(dedicatoriaNueva || datosGuardados.dedicatoriaTarjeta !== undefined
+                              ? { mensaje: dedicatoriaNueva || "" }
+                              : {}),
+                            ...(firmaNueva ? { de: firmaNueva } : {}),
+                            ...(destNombreNuevo ? { para: destNombreNuevo } : {}),
+                          },
                         },
                         prf_actualizado_en: ahoraSync,
                       })

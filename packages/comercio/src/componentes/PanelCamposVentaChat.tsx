@@ -43,6 +43,7 @@ import {
 import {
   actualizarConversacionOmnicanalAction,
   enviarMensajeAsesorOmnicanalAction,
+  generarYObtenerLinkTarjetaChatAction,
   guardarDatosVentaOmnicanalAction,
 } from "../acciones-omnicanal";
 import { PedidosClienteChat } from "./PedidosClienteChat";
@@ -190,6 +191,69 @@ export function PanelCamposVentaChat({
   const [guardadoReciente, setGuardadoReciente] = useState<boolean>(false);
   const [fichaCopiada, setFichaCopiada] = useState<boolean>(false);
   const [cargandoLinkTarjeta, setCargandoLinkTarjeta] = useState<boolean>(false);
+  const [copiandoLinkTarjeta, setCopiandoLinkTarjeta] = useState<boolean>(false);
+  const [linkTarjetaCopiado, setLinkTarjetaCopiado] = useState<boolean>(false);
+
+  const resolverLinkTarjetaDirecto = async (): Promise<string | null> => {
+    setErrorLocal(null);
+    const origenActual =
+      typeof window !== "undefined" &&
+      window.location?.origin &&
+      !/localhost|127\.0\.0\.1/i.test(window.location.origin)
+        ? window.location.origin
+        : typeof window !== "undefined"
+          ? window.location.origin
+          : null;
+    const res = await generarYObtenerLinkTarjetaChatAction({
+      negocio,
+      conversacionId: conversacion.id,
+      codigoPedido: form.codigoPedido || conversacion.comprasVinculadas?.[0]?.codigoOrden || null,
+      clasificacionPedido:
+        form.clasificacionPedido === "CONDOLENCIAS" ? "CONDOLENCIAS" : "FLORISTERIA_OCASIONES",
+      urlBase: origenActual,
+    });
+    if (!res.ok) {
+      setErrorLocal(res.error);
+      return null;
+    }
+    const actualizado: DatosVentaConversacion = {
+      ...form,
+      urlTarjetaVirtual: res.urlTarjeta,
+      ...(res.codigoPedido ? { codigoPedido: res.codigoPedido } : {}),
+    };
+    setForm(actualizado);
+    onGuardado?.(actualizado);
+    return res.urlTarjeta;
+  };
+
+  const handleCopiarLinkTarjetaPanel = async () => {
+    setCopiandoLinkTarjeta(true);
+    try {
+      const url = await resolverLinkTarjetaDirecto();
+      if (!url) return;
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        // Fallback manual si clipboard está restringido
+      }
+      setLinkTarjetaCopiado(true);
+      onNotificar?.("🔗 Enlace editable de la tarjeta copiado al portapapeles.");
+      setTimeout(() => setLinkTarjetaCopiado(false), 2600);
+    } finally {
+      setCopiandoLinkTarjeta(false);
+    }
+  };
+
+  const handleAbrirLinkTarjetaPanel = async () => {
+    setCopiandoLinkTarjeta(true);
+    try {
+      const url = await resolverLinkTarjetaDirecto();
+      if (!url || typeof window === "undefined") return;
+      window.open(url, "_blank", "noopener,noreferrer");
+    } finally {
+      setCopiandoLinkTarjeta(false);
+    }
+  };
   const [modalGaleriaFotoRefAbierto, setModalGaleriaFotoRefAbierto] = useState<boolean>(false);
   const [imagenAmpliadaUrl, setImagenAmpliadaUrl] = useState<string | null>(null);
   const [subiendoFotoRef, setSubiendoFotoRef] = useState<boolean>(false);
@@ -350,6 +414,10 @@ export function PanelCamposVentaChat({
     fotoReferenciaUrl: conversacion.datosVenta?.fotoReferenciaUrl ?? null,
     codigoPedido: conversacion.datosVenta?.codigoPedido ?? null,
     estadoCobro: conversacion.datosVenta?.estadoCobro ?? null,
+    quienRecibe: conversacion.datosVenta?.quienRecibe ?? null,
+    dedicatoriaTarjeta: conversacion.datosVenta?.dedicatoriaTarjeta ?? null,
+    firmaTarjeta: conversacion.datosVenta?.firmaTarjeta ?? null,
+    urlTarjetaVirtual: conversacion.datosVenta?.urlTarjetaVirtual ?? null,
   });
 
   // Actualizar en vivo los últimos valores de ubicación/entrega cuando el servidor o el cliente envían nuevos datos
@@ -389,6 +457,16 @@ export function PanelCamposVentaChat({
           : {}),
         ...(!prev.extras && srv.extras ? { extras: srv.extras } : {}),
         ...(!prev.precioExtras && srv.precioExtras ? { precioExtras: srv.precioExtras } : {}),
+        ...(srv.quienRecibe && !camposEditadosManualRef.current.has("quienRecibe")
+          ? { quienRecibe: srv.quienRecibe }
+          : {}),
+        ...(srv.dedicatoriaTarjeta && !camposEditadosManualRef.current.has("dedicatoriaTarjeta")
+          ? { dedicatoriaTarjeta: srv.dedicatoriaTarjeta }
+          : {}),
+        ...(srv.firmaTarjeta && !camposEditadosManualRef.current.has("firmaTarjeta")
+          ? { firmaTarjeta: srv.firmaTarjeta }
+          : {}),
+        ...(srv.urlTarjetaVirtual ? { urlTarjetaVirtual: srv.urlTarjetaVirtual } : {}),
         ...(srv.fotoReferenciaUrl ? { fotoReferenciaUrl: srv.fotoReferenciaUrl } : {}),
         ...(!prev.codigoPedido && srv.codigoPedido ? { codigoPedido: srv.codigoPedido } : {}),
       };
@@ -2258,42 +2336,88 @@ export function PanelCamposVentaChat({
                   <span>{!tieneQuienRecibe ? "Pedir Receptor" : "Pedir Tarjeta"}</span>
                 </button>
               )}
-              {!esExequialesForm && !esEventosForm && onEnviarLinkTarjeta && puedePedirDatos && (
-                <button
-                  type="button"
-                  disabled={cargandoLinkTarjeta}
-                  onClick={async () => {
-                    setCargandoLinkTarjeta(true);
-                    try {
-                      await onEnviarLinkTarjeta(
-                        esCondolenciasForm ? "CONDOLENCIAS" : "FLORISTERIA_OCASIONES",
-                        form.codigoPedido || conversacion.comprasVinculadas?.[0]?.codigoOrden || null
-                      );
-                    } finally {
-                      setCargandoLinkTarjeta(false);
-                    }
-                  }}
-                  title={
-                    esCondolenciasForm
-                      ? "Enviar al cliente el enlace para llenar su tarjeta de condolencias"
-                      : "Enviar al cliente el enlace para llenar su tarjeta de dedicatoria"
-                  }
-                  aria-label={esCondolenciasForm ? "Link Condolencias" : "Link Tarjeta"}
-                  style={{
-                    ...estiloBtnPedirDato,
-                    border: "1px solid #B7D3C5",
-                    background: "#ECFDF3",
-                    color: "#1B5E42",
-                    cursor: cargandoLinkTarjeta ? "wait" : "pointer",
-                  }}
-                >
-                  {cargandoLinkTarjeta ? (
-                    <Loader2 size={10} style={{ animation: "spin 1s linear infinite" }} />
-                  ) : (
-                    <Link2 size={10} />
+              {!esExequialesForm && !esEventosForm && puedePedirDatos && (
+                <>
+                  {onEnviarLinkTarjeta && (
+                    <button
+                      type="button"
+                      disabled={cargandoLinkTarjeta}
+                      onClick={async () => {
+                        setCargandoLinkTarjeta(true);
+                        try {
+                          await onEnviarLinkTarjeta(
+                            esCondolenciasForm ? "CONDOLENCIAS" : "FLORISTERIA_OCASIONES",
+                            form.codigoPedido || conversacion.comprasVinculadas?.[0]?.codigoOrden || null
+                          );
+                        } finally {
+                          setCargandoLinkTarjeta(false);
+                        }
+                      }}
+                      title={
+                        esCondolenciasForm
+                          ? "Cargar en el chat el enlace para llenar la tarjeta de condolencias"
+                          : "Cargar en el chat el enlace para llenar la tarjeta de dedicatoria"
+                      }
+                      aria-label={esCondolenciasForm ? "Link Condolencias" : "Link Tarjeta"}
+                      style={{
+                        ...estiloBtnPedirDato,
+                        border: "1px solid #B7D3C5",
+                        background: "#ECFDF3",
+                        color: "#1B5E42",
+                        cursor: cargandoLinkTarjeta ? "wait" : "pointer",
+                      }}
+                    >
+                      {cargandoLinkTarjeta ? (
+                        <Loader2 size={10} style={{ animation: "spin 1s linear infinite" }} />
+                      ) : (
+                        <Link2 size={10} />
+                      )}
+                      <span>{esCondolenciasForm ? "Link Condolencias" : "Link Tarjeta"}</span>
+                    </button>
                   )}
-                  <span>{esCondolenciasForm ? "Link Condolencias" : "Link Tarjeta"}</span>
-                </button>
+
+                  <button
+                    type="button"
+                    disabled={copiandoLinkTarjeta}
+                    onClick={() => void handleCopiarLinkTarjetaPanel()}
+                    title="Generar y copiar el enlace editable de la tarjeta al portapapeles"
+                    aria-label="Copiar link tarjeta"
+                    style={{
+                      ...estiloBtnPedirDato,
+                      border: "1px solid #D5CFC4",
+                      background: linkTarjetaCopiado ? "#DCFCE7" : "#FFFFFF",
+                      color: linkTarjetaCopiado ? "#166534" : "#221E1B",
+                      cursor: copiandoLinkTarjeta ? "wait" : "pointer",
+                    }}
+                  >
+                    {copiandoLinkTarjeta ? (
+                      <Loader2 size={10} style={{ animation: "spin 1s linear infinite" }} />
+                    ) : linkTarjetaCopiado ? (
+                      <Check size={10} />
+                    ) : (
+                      <Copy size={10} />
+                    )}
+                    <span>{linkTarjetaCopiado ? "Copiado" : "Copiar link"}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={copiandoLinkTarjeta}
+                    onClick={() => void handleAbrirLinkTarjetaPanel()}
+                    title="Abrir el editor web de la tarjeta en una nueva pestaña"
+                    aria-label="Editar tarjeta web"
+                    style={{
+                      ...estiloBtnPedirDato,
+                      border: "1px solid #D5CFC4",
+                      background: "#FFFFFF",
+                      color: "#221E1B",
+                      cursor: copiandoLinkTarjeta ? "wait" : "pointer",
+                    }}
+                  >
+                    <ExternalLink size={10} />
+                    <span>Editar web</span>
+                  </button>
+                </>
               )}
             </div>
           </div>

@@ -6491,12 +6491,21 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
           }
           if (entrada.compradorNombre !== undefined && entrada.compradorNombre.trim()) {
             dvNuevo.nombreCliente = entrada.compradorNombre.trim();
+            if (entrada.dedicatoria !== undefined || entrada.tarjetaTipo !== undefined) {
+              dvNuevo.firmaTarjeta = entrada.compradorNombre.trim();
+            }
           }
           if (entrada.salaServicio !== undefined) {
             dvNuevo.salaServicio = entrada.salaServicio?.trim() || null;
           }
           if (entrada.dedicatoria !== undefined) {
             dvNuevo.dedicatoriaTarjeta = entrada.dedicatoria.trim() || null;
+          }
+          if (tokenFinal) {
+            const tokEdSync = generarTokenEdicionTarjetaServidor(tokenFinal);
+            const baseUrlSync =
+              neg === "tinkay" ? "https://www.tinkay.net" : `https://${neg}-web.vercel.app`;
+            dvNuevo.urlTarjetaVirtual = `${baseUrlSync}/tarjeta-editar/${encodeURIComponent(tokEdSync)}`;
           }
           if (entrada.fotoReferenciaUrl !== undefined) {
             dvNuevo.fotoReferenciaUrl = entrada.fotoReferenciaUrl.trim() || null;
@@ -7511,7 +7520,105 @@ export async function editarTarjetaClienteAction(entrada: {
       }
     );
 
+    const sincronizarTarjetaEditadaHaciaChat = async (
+      tokVista: string,
+      tokEdicion: string,
+      datosTarjeta: { dedicatoria: string; para?: string; de?: string }
+    ) => {
+      try {
+        let convIdSync: string | null = null;
+        let negocioSync = "tinkay";
+        const { data: otaRef } = await db
+          .schema("comun_comercio")
+          .from("com_orden_taller")
+          .select("ota_conversacion_id, ota_proforma_id, ota_negocio")
+          .eq("ota_tarjeta_token", tokVista)
+          .is("ota_eliminado_en", null)
+          .limit(1)
+          .maybeSingle();
+
+        if (otaRef) {
+          if (otaRef.ota_negocio) negocioSync = String(otaRef.ota_negocio);
+          if (otaRef.ota_conversacion_id) convIdSync = String(otaRef.ota_conversacion_id);
+          if (!convIdSync && otaRef.ota_proforma_id) {
+            const { data: prfRef } = await db
+              .schema("comun_comercio")
+              .from("com_proforma")
+              .select("prf_detalle_proforma")
+              .eq("prf_id", otaRef.ota_proforma_id)
+              .maybeSingle();
+            const cId = (prfRef?.prf_detalle_proforma as any)?.conversacion_id;
+            if (cId) convIdSync = String(cId);
+          }
+        } else {
+          const { data: prfRef } = await db
+            .schema("comun_comercio")
+            .from("com_proforma")
+            .select("prf_negocio, prf_detalle_proforma")
+            .eq("prf_token_aprobacion", tokVista)
+            .is("prf_eliminado_en", null)
+            .limit(1)
+            .maybeSingle();
+          if (prfRef) {
+            if (prfRef.prf_negocio) negocioSync = String(prfRef.prf_negocio);
+            const cId = (prfRef.prf_detalle_proforma as any)?.conversacion_id;
+            if (cId) convIdSync = String(cId);
+          }
+        }
+
+        if (!convIdSync || !/^[0-9a-f-]{36}$/i.test(convIdSync)) return;
+        const { data: convRow } = await db
+          .schema("comun_agentes")
+          .from("agc_conversacion")
+          .select("cnv_id, cnv_detalle_conversacion")
+          .eq("cnv_id", convIdSync)
+          .maybeSingle();
+        if (!convRow?.cnv_id) return;
+
+        const detCnv =
+          convRow.cnv_detalle_conversacion && typeof convRow.cnv_detalle_conversacion === "object"
+            ? { ...convRow.cnv_detalle_conversacion }
+            : {};
+        const dvPrev =
+          detCnv.datos_venta && typeof detCnv.datos_venta === "object"
+            ? { ...detCnv.datos_venta }
+            : {};
+        const baseUrl =
+          negocioSync === "tinkay" ? "https://www.tinkay.net" : `https://${negocioSync}-web.vercel.app`;
+        const dvAct: Record<string, any> = {
+          ...dvPrev,
+          dedicatoriaTarjeta: datosTarjeta.dedicatoria.trim() || null,
+          urlTarjetaVirtual: `${baseUrl}/tarjeta-editar/${encodeURIComponent(tokEdicion)}`,
+        };
+        if (datosTarjeta.de !== undefined && datosTarjeta.de.trim()) {
+          dvAct.firmaTarjeta = datosTarjeta.de.trim();
+        }
+        if (datosTarjeta.para !== undefined && datosTarjeta.para.trim()) {
+          dvAct.quienRecibe = datosTarjeta.para.trim();
+        }
+
+        await db
+          .schema("comun_agentes")
+          .from("agc_conversacion")
+          .update({
+            cnv_detalle_conversacion: {
+              ...detCnv,
+              datos_venta: dvAct,
+            },
+            cnv_actualizado_en: new Date().toISOString(),
+          })
+          .eq("cnv_id", convRow.cnv_id);
+      } catch {
+        // No bloquear el guardado del cliente si falla el espejado al chat
+      }
+    };
+
     if (!errRpcEdit && resRpcEdit?.ok) {
+      await sincronizarTarjetaEditadaHaciaChat(tokenVista, entrada.token, {
+        dedicatoria: entrada.dedicatoria,
+        para: entrada.para,
+        de: entrada.de,
+      });
       try {
         revalidatePath(`/dedicatoria/${tokenVista}`);
         revalidatePath(`/tarjeta-editar/${entrada.token}`);
@@ -7809,6 +7916,12 @@ export async function editarTarjetaClienteAction(entrada: {
           "No se pudo guardar los cambios en este momento. Verifica que la migración de tarjetas esté aplicada en Supabase.",
       };
     }
+
+    await sincronizarTarjetaEditadaHaciaChat(tokenVista, entrada.token, {
+      dedicatoria: entrada.dedicatoria,
+      para: entrada.para,
+      de: entrada.de,
+    });
 
     try {
       revalidatePath(`/dedicatoria/${tokenVista}`);

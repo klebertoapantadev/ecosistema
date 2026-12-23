@@ -461,7 +461,7 @@ export function ModalImprimirTarjetaTaller({
     }
   };
 
-  const persistirCambiosTarjeta = async (silencioso = false): Promise<boolean> => {
+  const persistirCambiosTarjeta = async (silencioso = false): Promise<string | boolean> => {
     if (!silencioso) setGuardando(true);
     setErrorMsg(null);
     if (!silencioso) setAvisoOk(null);
@@ -540,7 +540,42 @@ export function ModalImprimirTarjetaTaller({
     if (!silencioso) {
       setAvisoOk("✅ Tarjeta guardada correctamente.");
     }
-    return true;
+    return nuevoTokEdicion || true;
+  };
+
+  const asegurarUrlEdicionCliente = async (): Promise<string | null> => {
+    if (urlEdicionTarjeta) return urlEdicionTarjeta;
+    const resTok = await persistirCambiosTarjeta(true);
+    const tok =
+      typeof resTok === "string" && resTok.trim()
+        ? resTok.trim()
+        : tokenEdicionActual.trim();
+    if (!tok || typeof window === "undefined") return null;
+    const origen = `${window.location.protocol}//${window.location.host}`;
+    const url = `${origen}/tarjeta-editar/${tok}`;
+    setUrlEdicionTarjeta(url);
+    return url;
+  };
+
+  const handleCopiarLinkEdicionDirecto = async () => {
+    setErrorMsg(null);
+    const url = await asegurarUrlEdicionCliente();
+    if (!url) {
+      setErrorMsg("No se pudo generar el enlace editable de la tarjeta. Intenta guardar primero.");
+      return;
+    }
+    handleCopiar(url, "edicion");
+    setAvisoOk("🔗 Enlace editable de la tarjeta copiado al portapapeles.");
+  };
+
+  const handleAbrirEditorWebTarjeta = async () => {
+    setErrorMsg(null);
+    const url = await asegurarUrlEdicionCliente();
+    if (!url) {
+      setErrorMsg("No se pudo generar el enlace editable de la tarjeta.");
+      return;
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
   };
 
   const handleDescargarPdf = async () => {
@@ -1273,6 +1308,52 @@ export function ModalImprimirTarjetaTaller({
                   }}
                 >
                   <Pencil size={14} /> Editar
+                </button>
+                <button
+                  type="button"
+                  disabled={guardando}
+                  onClick={() => void handleCopiarLinkEdicionDirecto()}
+                  title="Generar y copiar enlace editable de la tarjeta para compartir con el cliente"
+                  aria-label="Copiar link tarjeta"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    padding: "6px 12px",
+                    borderRadius: "10px",
+                    border: "1px solid #B7D3C5",
+                    background: copiadoEdicion ? "#DCFCE7" : "#ECFDF3",
+                    color: "#1B5E42",
+                    fontWeight: 700,
+                    fontSize: "0.8rem",
+                    cursor: guardando ? "wait" : "pointer",
+                  }}
+                >
+                  {copiadoEdicion ? <Check size={14} /> : <Copy size={14} />}
+                  <span>{copiadoEdicion ? "Link copiado" : "Copiar link"}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={guardando}
+                  onClick={() => void handleAbrirEditorWebTarjeta()}
+                  title="Abrir enlace de edición web de la tarjeta en una nueva pestaña"
+                  aria-label="Abrir editor web"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    padding: "6px 11px",
+                    borderRadius: "10px",
+                    border: "1px solid #D6D3D1",
+                    background: "#FFFFFF",
+                    color: "#221E1B",
+                    fontWeight: 700,
+                    fontSize: "0.8rem",
+                    cursor: guardando ? "wait" : "pointer",
+                  }}
+                >
+                  <ExternalLink size={14} />
+                  <span>Abrir link</span>
                 </button>
               </div>
               {urlVistaLista ? (
