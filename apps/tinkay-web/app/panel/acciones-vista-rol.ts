@@ -31,7 +31,8 @@ export async function cambiarRolVistaPreviaTinkayAction(
   const store = await cookies();
 
   if (rolDestino === "REAL" || rolDestino === rolReal) {
-    store.delete(COOKIE_VISTA_ROL_TINKAY);
+    store.set(COOKIE_VISTA_ROL_TINKAY, "", { path: "/", maxAge: 0 });
+    store.set(COOKIE_VISTA_ROL_TINKAY, "", { path: "/panel", maxAge: 0 });
     revalidatePath("/panel", "layout");
     return {
       ok: true,
@@ -47,10 +48,12 @@ export async function cambiarRolVistaPreviaTinkayAction(
     return { ok: false, error: "No tienes permisos para previsualizar SuperAdmin." };
   }
 
+  // Limpiar cookie heredada en path /panel antes de fijar en path /
+  store.set(COOKIE_VISTA_ROL_TINKAY, "", { path: "/panel", maxAge: 0 });
   store.set(COOKIE_VISTA_ROL_TINKAY, rolDestino, {
     httpOnly: true,
     sameSite: "lax",
-    path: "/panel",
+    path: "/",
     maxAge: 60 * 60 * 8, // 8 horas
   });
 

@@ -679,7 +679,8 @@ async function cerrarSesionYRedirigir() {
   try {
     const { cookies } = await import("next/headers");
     const store = await cookies();
-    store.delete("tinkay_preview_rol");
+    store.set("tinkay_preview_rol", "", { path: "/", maxAge: 0 });
+    store.set("tinkay_preview_rol", "", { path: "/panel", maxAge: 0 });
   } catch {}
   await cerrarSesion();
   redirect("/");

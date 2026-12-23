@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { Eye, Loader2, RotateCcw } from "lucide-react";
 import { cambiarRolVistaPreviaTinkayAction } from "./acciones-vista-rol";
 import type { OpcionRolVistaPreviaTinkay, RolTinkayPortal } from "./acceso-tinkay";
@@ -24,7 +24,6 @@ export function SelectorVistaRolSidebar({
   rolSimulado,
   opcionesRoles,
 }: PropsSelectorVistaRolAdmin) {
-  const router = useRouter();
   const [cambiando, startTransition] = useTransition();
 
   const valorActual = rolSimulado ?? "REAL";
@@ -34,8 +33,7 @@ export function SelectorVistaRolSidebar({
     startTransition(async () => {
       const res = await cambiarRolVistaPreviaTinkayAction(nuevo as RolTinkayPortal | "REAL");
       if (res.ok) {
-        router.push(res.rutaDestino);
-        router.refresh();
+        window.location.assign(res.rutaDestino);
       }
     });
   };
@@ -147,10 +145,11 @@ export function BannerVistaRolActiva({
   etiquetaRolActivo,
   opcionesRoles,
 }: PropsSelectorVistaRolAdmin) {
-  const router = useRouter();
+  const pathname = usePathname();
   const [cambiando, startTransition] = useTransition();
 
-  if (!rolSimulado) return null;
+  // Solo visible en el menú Inicio (/panel); en el resto de pantallas se oculta para no restar espacio.
+  if (!rolSimulado || pathname !== "/panel") return null;
 
   const opcionesFiltradas = opcionesRoles.filter((op) => op.rol !== rolReal);
 
@@ -158,8 +157,7 @@ export function BannerVistaRolActiva({
     startTransition(async () => {
       const res = await cambiarRolVistaPreviaTinkayAction(nuevo as RolTinkayPortal | "REAL");
       if (res.ok) {
-        router.push(res.rutaDestino);
-        router.refresh();
+        window.location.assign(res.rutaDestino);
       }
     });
   };
@@ -169,13 +167,12 @@ export function BannerVistaRolActiva({
       role="status"
       aria-live="polite"
       style={{
-        position: "sticky",
-        top: 0,
-        zIndex: 9900,
         background: "#FFFBEB",
-        borderBottom: "1px solid #FCD34D",
+        border: "1px solid #FCD34D",
+        borderRadius: "10px",
         color: "#78350F",
-        padding: "7px 14px",
+        padding: "8px 14px",
+        marginBottom: "12px",
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
