@@ -22,7 +22,15 @@ import {
 import { crearClienteServidor } from "@eco/supabase/servidor";
 import { MarcoEcommerceClienteTinkay } from "../../modulos/ecommerce/componentes/MarcoEcommerceClienteTinkay";
 import { contarPedidosYProformasCliente } from "../../modulos/ecommerce/estado-cliente";
-import { obtenerContextoAccesoTinkay } from "./acceso-tinkay";
+import {
+  ETIQUETAS_ROL_TINKAY,
+  ROLES_VISTA_PREVIA_ADMIN_TINKAY,
+  obtenerContextoAccesoTinkay,
+} from "./acceso-tinkay";
+import {
+  BannerVistaRolActiva,
+  SelectorVistaRolSidebar,
+} from "./SelectorVistaRolAdmin";
 
 const NEGOCIO = "tinkay";
 
@@ -333,6 +341,9 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
   const ctx = await obtenerContextoAccesoTinkay();
   const {
     rolPrincipal,
+    rolReal,
+    esAdminReal,
+    rolSimulado,
     etiquetaRol,
     rutaInicioRol,
     esSuperAdmin,
@@ -340,12 +351,14 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
     esCliente,
     clavesAutorizadas,
   } = ctx;
+  const esSuperAdminReal = rolReal === "SUPERADMIN";
+  const etiquetaRolReal = ETIQUETAS_ROL_TINKAY[rolReal] || etiquetaRol;
   let perfil = ctx.perfil;
   if (!perfil) redirect("/ingresar");
 
   // Aislamiento estricto: si la sesión viene de otro negocio sin membresía en Tinkay, exigir ingreso/registro propio.
   // Si ya completó explícitamente la bienvenida de Tinkay pero quedó sin membresía por un fallo previo de RPC, auto-reparar una vez.
-  if (!perfil.tiene_membresia_negocio && !esSuperAdmin) {
+  if (!perfil.tiene_membresia_negocio && !esSuperAdminReal) {
     const regTinkay = obtenerRegistroNegocioDetalle(perfil.usu_detalle_usuario, NEGOCIO);
     if (regTinkay?.onboarding_completo) {
       const supabase = await crearClienteServidor();
@@ -370,11 +383,11 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
   }
 
   // PLT-001 regla 2: confirmar identidad + WhatsApp en Tinkay antes de usar el panel.
-  if (!perfil.usu_onboarding_completo && !esSuperAdmin) redirect("/bienvenida");
+  if (!perfil.usu_onboarding_completo && !esSuperAdminReal) redirect("/bienvenida");
   // Registro por correo/contraseña exige verificar el OTP enviado
-  if (!perfil.usu_correo_verificado_en && !esSuperAdmin) redirect("/verificar-correo");
+  if (!perfil.usu_correo_verificado_en && !esSuperAdminReal) redirect("/verificar-correo");
 
-  if (esSuperAdmin && !perfil.tiene_membresia_negocio) {
+  if (esSuperAdminReal && !perfil.tiene_membresia_negocio) {
     const supabase = await crearClienteServidor();
     await asegurarMembresiaCliente(supabase, perfil.usu_id, NEGOCIO);
   }
@@ -398,17 +411,28 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
     ).toUpperCase();
 
     return (
-      <MarcoEcommerceClienteTinkay
-        usuarioId={perfil.usu_id}
-        nombreCompleto={nombreComp}
-        correo={perfil.usu_correo || ""}
-        iniciales={iniciales}
-        conteoPedidosInicial={conteoPedidos}
-        conteoProformasInicial={conteoProformas}
-        cerrarSesionAction={cerrarSesionYRedirigir}
-      >
-        {children}
-      </MarcoEcommerceClienteTinkay>
+      <>
+        {esAdminReal && rolSimulado && (
+          <BannerVistaRolActiva
+            rolReal={rolReal}
+            etiquetaRolReal={etiquetaRolReal}
+            rolSimulado={rolSimulado}
+            etiquetaRolActivo={etiquetaRol}
+            opcionesRoles={ROLES_VISTA_PREVIA_ADMIN_TINKAY}
+          />
+        )}
+        <MarcoEcommerceClienteTinkay
+          usuarioId={perfil.usu_id}
+          nombreCompleto={nombreComp}
+          correo={perfil.usu_correo || ""}
+          iniciales={iniciales}
+          conteoPedidosInicial={conteoPedidos}
+          conteoProformasInicial={conteoProformas}
+          cerrarSesionAction={cerrarSesionYRedirigir}
+        >
+          {children}
+        </MarcoEcommerceClienteTinkay>
+      </>
     );
   }
 
@@ -610,12 +634,31 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
                 </button>
               </form>
             </div>
+
+            {esAdminReal && (
+              <SelectorVistaRolSidebar
+                rolReal={rolReal}
+                etiquetaRolReal={etiquetaRolReal}
+                rolSimulado={rolSimulado}
+                etiquetaRolActivo={etiquetaRol}
+                opcionesRoles={ROLES_VISTA_PREVIA_ADMIN_TINKAY}
+              />
+            )}
           </div>
 
           <NavegacionPanelLateral items={navItemsVisibles} />
         </>
       }
     >
+      {esAdminReal && rolSimulado && (
+        <BannerVistaRolActiva
+          rolReal={rolReal}
+          etiquetaRolReal={etiquetaRolReal}
+          rolSimulado={rolSimulado}
+          etiquetaRolActivo={etiquetaRol}
+          opcionesRoles={ROLES_VISTA_PREVIA_ADMIN_TINKAY}
+        />
+      )}
       <GestorPushChatsOmnicanal
         negocio={NEGOCIO}
         usuarioId={perfil.usu_id}
@@ -632,6 +675,11 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
 
 async function cerrarSesionYRedirigir() {
   "use server";
+  try {
+    const { cookies } = await import("next/headers");
+    const store = await cookies();
+    store.delete("tinkay_preview_rol");
+  } catch {}
   await cerrarSesion();
   redirect("/");
 }
