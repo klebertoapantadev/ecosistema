@@ -106,6 +106,7 @@ import {
   eliminarRespuestaRapidaOmnicanalAction,
   obtenerPedidosChatParaEliminarAction,
   enviarMensajeAsesorOmnicanalAction,
+  generarYObtenerLinkTarjetaChatAction,
   guardarCategoriasRespuestasOmnicanalAction,
   guardarDatosVentaOmnicanalAction,
   guardarRespuestaRapidaOmnicanalAction,
@@ -3091,6 +3092,15 @@ export function ConsolaVentasOmnicanal({
         aliases: ["/confianza", "/testimonios", "/clientes", "/resenas", "/reseñas"],
       },
       {
+        clave: "LINK_TARJETA" as const,
+        atajo: "/LinkTarjeta",
+        categoria: "Tarjeta y Entrega",
+        titulo: "Generar Link Editable de Tarjeta (Pedido del chat)",
+        descripcion:
+          "Genera y pega el enlace /tarjeta-editar del pedido activo para que el cliente llene o edite su tarjeta.",
+        aliases: ["/linktarjeta", "/tarjetaeditar", "/editartarjeta", "/llenartarjeta", "/tarjeta"],
+      },
+      {
         clave: "TARJETA_DEDICATORIA" as const,
         atajo: "/TarjetaDedicatoria",
         categoria: "Tarjeta y Entrega",
@@ -3551,12 +3561,42 @@ export function ConsolaVentasOmnicanal({
     setTimeout(() => textareaCompositorRef.current?.focus(), 60);
   };
 
+  const aplicarComandoLinkTarjeta = async () => {
+    if (!conversacionActiva) return;
+    setMostrarMenuRespuestas(false);
+    setMostrarMenuAdjuntar(false);
+    setModoNotaInterna(false);
+    setErrorMsg(null);
+    const origenActual =
+      typeof window !== "undefined" &&
+      window.location?.origin &&
+      !/localhost|127\.0\.0\.1/i.test(window.location.origin)
+        ? window.location.origin
+        : null;
+    const res = await generarYObtenerLinkTarjetaChatAction({
+      negocio: negNorm,
+      conversacionId: conversacionActiva.id,
+      codigoPedido: conversacionActiva.datosVenta?.codigoPedido ?? null,
+      urlBase: origenActual,
+    });
+    if (!res.ok) {
+      setErrorMsg(res.error);
+      return;
+    }
+    setTextoRespuesta(res.textoMensaje);
+    setBotonUrlAdjunto(null);
+    setRespuestaSeleccionadaId(null);
+    setQrDeunaSugeridoUrl(null);
+    setTimeout(() => textareaCompositorRef.current?.focus(), 60);
+  };
+
   const handleSeleccionarHerramientaCobro = (
     clave:
       | "LINK_PAGO"
       | "COMO_PAGAR"
       | "DATOS_PAGO"
       | "CONFIANZA"
+      | "LINK_TARJETA"
       | "TARJETA_DEDICATORIA"
       | "TARJETA_VIRTUAL"
       | "TARJETA_CONDOLENCIAS"
@@ -3572,6 +3612,10 @@ export function ConsolaVentasOmnicanal({
     }
     if (clave === "CONFIANZA") {
       aplicarComandoConfianza();
+      return;
+    }
+    if (clave === "LINK_TARJETA") {
+      void aplicarComandoLinkTarjeta();
       return;
     }
     if (clave === "TARJETA_DEDICATORIA") {

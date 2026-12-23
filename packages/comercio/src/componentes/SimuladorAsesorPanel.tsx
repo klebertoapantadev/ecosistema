@@ -129,6 +129,14 @@ const HERRAMIENTAS_SISTEMA_SIMULADOR = [
     aliases: ["/confianza", "/testimonios", "/clientes", "/resenas", "/reseñas"],
   },
   {
+    clave: "LINK_TARJETA" as const,
+    atajo: "/LinkTarjeta",
+    categoria: "Tarjeta y Entrega",
+    titulo: "Generar Link Editable de Tarjeta (Pedido del chat)",
+    descripcion: "Enlace /tarjeta-editar para que el cliente escriba o edite su tarjeta.",
+    aliases: ["/linktarjeta", "/tarjetaeditar", "/editartarjeta", "/llenartarjeta", "/tarjeta"],
+  },
+  {
     clave: "TARJETA_DEDICATORIA" as const,
     atajo: "/TarjetaDedicatoria",
     categoria: "Tarjeta y Entrega",
@@ -733,6 +741,15 @@ export function SimuladorAsesorPanel({
         setTextoCompositor(construirMensajeConfianzaChat(negNorm, { urlBase: origenPublico }));
         setBotonUrlAdjunto(null);
       }
+      setTimeout(() => textareaRef.current?.focus(), 50);
+      return;
+    }
+    if (clave === "LINK_TARJETA") {
+      const urlEjemplo = `${origenPublico}/tarjeta-ejemplo/dedicatoria`;
+      setTextoCompositor(
+        `✨ Puede revisar su pedido y escribir o editar su tarjeta de dedicatoria aquí (editable hasta momentos antes de coordinar la entrega):\n${urlEjemplo}\n\n_(En un chat real este enlace apunta a /tarjeta-editar/[token] único del pedido)_`
+      );
+      setBotonUrlAdjunto({ texto: "Editar tarjeta", url: urlEjemplo });
       setTimeout(() => textareaRef.current?.focus(), 50);
       return;
     }

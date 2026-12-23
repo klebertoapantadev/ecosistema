@@ -14104,3 +14104,161 @@ export async function obtenerWhatsappRetornoTarjetaAction(entrada: {
   if (digitos.startsWith("0") && digitos.length === 10) digitos = `593${digitos.slice(1)}`;
   return `https://wa.me/${digitos}?text=${encodeURIComponent(mensaje)}`;
 }
+
+/**
+ * Obtiene o genera el enlace editable único de la tarjeta del pedido activo en un chat
+ * (/tarjeta-editar/[token]) para usarlo con el comando /LinkTarjeta cuando la IA está pausada.
+ */
+export async function generarYObtenerLinkTarjetaChatAction(entrada: {
+  negocio: string;
+  conversacionId: string;
+  codigoPedido?: string | null;
+  urlBase?: string | null;
+}): Promise<
+  | {
+      ok: true;
+      urlTarjeta: string;
+      codigoPedido: string | null;
+      esCondolencias: boolean;
+      textoMensaje: string;
+    }
+  | { ok: false; error: string }
+> {
+  try {
+    const neg = normalizarNegocioComercio(entrada.negocio);
+    const convId = String(entrada.conversacionId || "").trim();
+    if (!/^[0-9a-f-]{36}$/i.test(convId)) {
+      return { ok: false, error: "Conversación no válida para generar el enlace de tarjeta." };
+    }
+
+    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user?.id) {
+      return { ok: false, error: "Sesión expirada. Vuelve a iniciar sesión." };
+    }
+
+    const db: any = crearClienteAdmin() ?? supabase;
+    const baseUrl = (
+      entrada.urlBase?.trim() ||
+      (neg === "tinkay" ? "https://www.tinkay.net" : `https://${neg}-web.vercel.app`)
+    ).replace(/\/+$/, "");
+
+    const { data: convRow } = await db
+      .schema("comun_agentes")
+      .from("agc_conversacion")
+      .select("cnv_id, cnv_detalle_conversacion")
+      .eq("cnv_id", convId)
+      .maybeSingle();
+
+    const detCnv =
+      convRow?.cnv_detalle_conversacion && typeof convRow.cnv_detalle_conversacion === "object"
+        ? { ...convRow.cnv_detalle_conversacion }
+        : {};
+    const dv =
+      detCnv.datos_venta && typeof detCnv.datos_venta === "object" ? { ...detCnv.datos_venta } : {};
+
+    const codigoBuscado = String(entrada.codigoPedido || dv.codigoPedido || "").trim();
+    const filtroOr = codigoBuscado
+      ? `ota_codigo.eq.${codigoBuscado},ota_conversacion_id.eq.${convId}`
+      : `ota_conversacion_id.eq.${convId}`;
+
+    const { data: ordenes } = await db
+      .schema("comun_comercio")
+      .from("com_orden_taller")
+      .select("ota_id, ota_codigo, ota_clasificacion_pedido, ota_tarjeta_token, ota_tarjeta_tipo, ota_estado_taller")
+      .eq("ota_negocio", neg)
+      .is("ota_eliminado_en", null)
+      .or(filtroOr)
+      .order("ota_creado_en", { ascending: false })
+      .limit(5);
+
+    const lista = Array.isArray(ordenes) ? (ordenes as any[]) : [];
+    const ord =
+      (codigoBuscado
+        ? lista.find((o) => String(o.ota_codigo || "").trim() === codigoBuscado)
+        : null) ??
+      lista.find((o) => o.ota_estado_taller !== "ANULADO") ??
+      null;
+
+    let urlFinal = "";
+    let codigoFinal: string | null = codigoBuscado || null;
+    let esCondolencias =
+      String(dv.clasificacionPedido || "").toUpperCase() === "CONDOLENCIAS";
+
+    if (ord?.ota_id) {
+      codigoFinal = String(ord.ota_codigo || codigoFinal || "").trim() || null;
+      esCondolencias =
+        String(ord.ota_clasificacion_pedido || "").toUpperCase() === "CONDOLENCIAS" ||
+        String(ord.ota_tarjeta_tipo || "").toUpperCase() === "CONDOLENCIAS_PLANA" ||
+        esCondolencias;
+
+      let tokenVista = String(ord.ota_tarjeta_token || "").trim();
+      if (!tokenVista) {
+        const { randomBytes } = await import("crypto");
+        tokenVista = randomBytes(9).toString("hex");
+        await db
+          .schema("comun_comercio")
+          .from("com_orden_taller")
+          .update({
+            ota_tarjeta_token: tokenVista,
+            ota_conversacion_id: convId,
+            ota_actualizado_en: new Date().toISOString(),
+          })
+          .eq("ota_id", ord.ota_id);
+      }
+
+      const { generarTokenEdicionTarjetaServidor } = await import("./token-orden-firmada");
+      const tokenEdicion = generarTokenEdicionTarjetaServidor(tokenVista);
+      urlFinal = `${baseUrl}/tarjeta-editar/${encodeURIComponent(tokenEdicion)}`;
+
+      // Guardar el link en datos_venta del chat para referencia rápida
+      if (convRow?.cnv_id && dv.urlTarjetaVirtual !== urlFinal) {
+        await db
+          .schema("comun_agentes")
+          .from("agc_conversacion")
+          .update({
+            cnv_detalle_conversacion: {
+              ...detCnv,
+              datos_venta: {
+                ...dv,
+                urlTarjetaVirtual: urlFinal,
+                ...(codigoFinal ? { codigoPedido: codigoFinal } : {}),
+              },
+            },
+            cnv_actualizado_en: new Date().toISOString(),
+          })
+          .eq("cnv_id", convRow.cnv_id);
+      }
+    } else if (typeof dv.urlTarjetaVirtual === "string" && /^https?:\/\//i.test(dv.urlTarjetaVirtual.trim())) {
+      urlFinal = dv.urlTarjetaVirtual.trim();
+    }
+
+    if (!urlFinal) {
+      return {
+        ok: false,
+        error:
+          "Este chat aún no tiene un pedido registrado. Crea el pedido primero (botón 'A Taller' o /LinkPago) para generar su enlace editable de tarjeta.",
+      };
+    }
+
+    const textoMensaje = esCondolencias
+      ? `🤍 Puede revisar su pedido y escribir o editar su tarjeta de condolencias aquí (editable hasta momentos antes de coordinar la entrega):\n${urlFinal}`
+      : `✨ Puede revisar su pedido y escribir o editar su tarjeta de dedicatoria aquí (editable hasta momentos antes de coordinar la entrega):\n${urlFinal}`;
+
+    return {
+      ok: true,
+      urlTarjeta: urlFinal,
+      codigoPedido: codigoFinal,
+      esCondolencias,
+      textoMensaje,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "No se pudo generar el enlace de tarjeta.",
+    };
+  }
+}
