@@ -128,6 +128,7 @@ interface YTPlayerInstance {
   playVideo?: () => void;
   pauseVideo?: () => void;
   nextVideo?: () => void;
+  previousVideo?: () => void;
   setVolume?: (vol: number) => void;
   getVolume?: () => number;
   mute?: () => void;
@@ -756,7 +757,14 @@ export function PantallaTvTaller({
         setIndiceColaYt(prevIdx);
         indiceColaYtRef.current = prevIdx;
         void aplicarNuevaUrlYoutube(prevItem.url, false);
+        return;
       }
+    }
+    // Fallback: si es una playlist nativa de YouTube, retroceder en el player
+    try {
+      ytPlayerRef.current?.previousVideo?.();
+    } catch {
+      // Ignorar
     }
   }, [aplicarNuevaUrlYoutube]);
 
@@ -1829,23 +1837,27 @@ export function PantallaTvTaller({
             </button>
           )}
 
-          {colaYt.length > 1 && fuenteMedia === "YOUTUBE" && (
+          {fuenteMedia === "YOUTUBE" && (
             <>
               <button
                 type="button"
                 onClick={anteriorCancionYt}
-                title="Canción anterior en la cola"
+                title="Video anterior (cola o playlist de YouTube)"
+                aria-label="Video anterior"
                 style={hudBtnStyle("#26201C")}
               >
                 <SkipBack size={14} />
+                <span className="btn-texto-responsive">Anterior</span>
               </button>
               <button
                 type="button"
                 onClick={() => siguienteCancionYt(false)}
-                title="Siguiente canción en la cola"
+                title="Siguiente video (cola o playlist de YouTube)"
+                aria-label="Siguiente video"
                 style={hudBtnStyle("#26201C")}
               >
                 <SkipForward size={14} />
+                <span className="btn-texto-responsive">Siguiente</span>
               </button>
             </>
           )}
@@ -2685,6 +2697,32 @@ export function PantallaTvTaller({
                   }}
                 >
                   <RefreshCw size={14} /> Reintentar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    fallosNavegadorYtRef.current = 0;
+                    setErrorReproductorYt(false);
+                    setCodigoErrorYt(null);
+                    siguienteCancionYt(false);
+                  }}
+                  title="Saltar al siguiente video"
+                  aria-label="Siguiente video"
+                  style={{
+                    padding: "7px 12px",
+                    borderRadius: "8px",
+                    border: "1px solid #86EFAC",
+                    background: "#166534",
+                    color: "#FFFFFF",
+                    fontSize: "0.8rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                  }}
+                >
+                  <SkipForward size={14} /> Siguiente
                 </button>
                 <button
                   type="button"
