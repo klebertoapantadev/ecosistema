@@ -12117,6 +12117,7 @@ export function ConsolaVentasOmnicanal({
                           style={{
                             width: "100%",
                             minHeight: "48px",
+                            flexShrink: 0,
                             padding: "9px 12px",
                             border: "none",
                             borderBottom: "1px solid var(--cb-e6e2da, #E6E2DA)",
@@ -12188,6 +12189,7 @@ export function ConsolaVentasOmnicanal({
                           style={{
                             display: "flex",
                             alignItems: "stretch",
+                            flexShrink: 0,
                             borderBottom: "1px solid var(--cb-f4f2ee, #F4F2EE)",
                             background: "var(--cf-ffffff, #FFFFFF)",
                           }}
@@ -16136,6 +16138,7 @@ export function ConsolaVentasOmnicanal({
                     border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
                     fontSize: "0.76rem",
                     background: "var(--cf-ffffff, #FFFFFF)",
+                    flexShrink: 0,
                   }}
                 />
                 <select
@@ -16149,6 +16152,7 @@ export function ConsolaVentasOmnicanal({
                     fontSize: "0.74rem",
                     background: "var(--cf-f8f7f4, #F8F7F4)",
                     color: "var(--ct-221e1b, #221E1B)",
+                    flexShrink: 0,
                   }}
                 >
                   <option value="TODAS">Todas ({respuestasRapidasCombinadas.length})</option>
@@ -16181,6 +16185,7 @@ export function ConsolaVentasOmnicanal({
                     fontWeight: 700,
                     cursor: "pointer",
                     textAlign: "left",
+                    flexShrink: 0,
                   }}
                 >
                   + Nueva plantilla
@@ -16196,6 +16201,7 @@ export function ConsolaVentasOmnicanal({
                       style={{
                         display: "flex",
                         alignItems: "stretch",
+                        flexShrink: 0,
                         borderRadius: "8px",
                         border: sel ? "1.5px solid #221E1B" : "1px solid var(--cb-e6e2da, #E6E2DA)",
                         background: sel ? "#F5F3EE" : "var(--cf-ffffff, #FFFFFF)",

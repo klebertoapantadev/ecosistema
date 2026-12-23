@@ -585,7 +585,7 @@ export function SimuladorAsesorPanel({
       }
       return a.atajo.localeCompare(b.atajo, "es");
     });
-    return ordenadas.slice(0, 120);
+    return ordenadas;
   }, [respuestasCombinadas, filtroSlashTexto, filtroCategoriaChat, ordenUsoRespuestas]);
 
   const agregarEventoSistema = (texto: string) => {
@@ -1713,7 +1713,17 @@ export function SimuladorAsesorPanel({
               </span>
             </div>
 
-            <div style={{ overflowY: "auto", padding: "6px", display: "flex", flexDirection: "column", gap: "4px" }}>
+            <div
+              style={{
+                flex: 1,
+                minHeight: 0,
+                overflowY: "auto",
+                padding: "6px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "4px",
+              }}
+            >
               {herramientasFiltradas.map((h) => (
                 <button
                   key={h.clave}
@@ -1721,6 +1731,7 @@ export function SimuladorAsesorPanel({
                   onClick={() => aplicarHerramientaSistema(h.clave)}
                   style={{
                     width: "100%",
+                    flexShrink: 0,
                     textAlign: "left",
                     padding: "8px 10px",
                     borderRadius: "9px",
@@ -1765,6 +1776,7 @@ export function SimuladorAsesorPanel({
                     style={{
                       display: "flex",
                       alignItems: "stretch",
+                      flexShrink: 0,
                       borderRadius: "9px",
                       border: "1px solid #EFECE6",
                       background: "#FFFFFF",
