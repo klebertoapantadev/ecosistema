@@ -33,6 +33,7 @@ export interface PropsPedidosClienteChat {
   pedidoActualPagado?: boolean;
   dominioWeb?: string;
   onNuevoPedido?: (datosVenta: DatosVentaConversacion, pedidoAnterior: string | null) => void;
+  onPedidosCargados?: (pedidos: PedidoClienteChat[]) => void;
   onNotificar?: (mensaje: string) => void;
 }
 
@@ -60,6 +61,7 @@ export function PedidosClienteChat({
   pedidoActualPagado = false,
   dominioWeb = "https://www.tinkay.net",
   onNuevoPedido,
+  onPedidosCargados,
   onNotificar,
 }: PropsPedidosClienteChat) {
   const [pedidos, setPedidos] = useState<PedidoClienteChat[]>([]);
@@ -76,11 +78,13 @@ export function PedidosClienteChat({
     if (!res.ok) {
       setError(res.error);
       setPedidos([]);
+      onPedidosCargados?.([]);
       return;
     }
     setError(null);
     setPedidos(res.pedidos);
-  }, [negocio, conversacionId]);
+    onPedidosCargados?.(res.pedidos);
+  }, [negocio, conversacionId, onPedidosCargados]);
 
   useEffect(() => {
     void cargar();

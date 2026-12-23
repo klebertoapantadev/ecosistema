@@ -55,12 +55,14 @@ import {
 } from "../acciones-operaciones-taller";
 import {
   CLASIFICACIONES_OPERATIVAS_PEDIDO,
+  ETAPAS_KANBAN_TALLER,
   OPCIONES_SALA_EXEQUIALES,
   RANGOS_HORARIO_ENTREGA_TIENDA,
   construirFichaTextoPedidoWhatsApp,
   construirValoresHorarioGuardar,
   esNombreFallecidoPendiente,
   inferirClasificacionPedido,
+  normalizarEtapaKanbanTaller,
   validarRangoPersonalizadoHorario,
   type ClasificacionOperativaPedido,
   type ModoSelectorHorarioEntrega,
@@ -81,6 +83,7 @@ import {
   type DatosVentaConversacion,
   type EstadoCobroChatVenta,
   type MensajeOmnicanal,
+  type PedidoClienteChat,
   construirEnlaceMapaSimple,
 } from "../omnicanal";
 
@@ -202,6 +205,7 @@ export function PanelCamposVentaChat({
   const [recargaPedidos, setRecargaPedidos] = useState<number>(0);
   const [guardadoReciente, setGuardadoReciente] = useState<boolean>(false);
   const [fichaCopiada, setFichaCopiada] = useState<boolean>(false);
+  const [pedidosClienteLista, setPedidosClienteLista] = useState<PedidoClienteChat[]>([]);
   const [cargandoLinkTarjeta, setCargandoLinkTarjeta] = useState<boolean>(false);
   const [copiandoLinkTarjeta, setCopiandoLinkTarjeta] = useState<boolean>(false);
   const [linkTarjetaCopiado, setLinkTarjetaCopiado] = useState<boolean>(false);
@@ -1196,6 +1200,67 @@ export function PanelCamposVentaChat({
       ? tieneSala && tieneQuienRecibe && tieneDedicatoria
       : tieneQuienRecibe && tieneDedicatoria && tieneFirma;
 
+  // Regla de envío a Taller:
+  // 1) Si el pedido actual ya fue enviado a taller, deshabilitar el botón y mostrar su estado real (1..6).
+  // 2) Solo habilitar si ya tenemos los datos mínimos de Pedido y Entrega.
+  const codigoActualNorm = String(form.codigoPedido || "").trim().toUpperCase();
+  const pedidoTallerActual = useMemo(() => {
+    if (!codigoActualNorm) return null;
+    return (
+      pedidosClienteLista.find(
+        (p) => String(p.codigo || "").trim().toUpperCase() === codigoActualNorm
+      ) ?? null
+    );
+  }, [codigoActualNorm, pedidosClienteLista]);
+
+  const compraVinculadaActual = useMemo(() => {
+    if (!codigoActualNorm) return null;
+    return (
+      conversacion.comprasVinculadas?.find(
+        (p) => String(p.codigoOrden || "").trim().toUpperCase() === codigoActualNorm
+      ) ?? null
+    );
+  }, [codigoActualNorm, conversacion.comprasVinculadas]);
+
+  const estadoEnviadoATaller = useMemo(() => {
+    if (!codigoActualNorm) return null;
+    const estT = String(pedidoTallerActual?.estadoTaller || "").trim().toUpperCase();
+    const estComp = String(compraVinculadaActual?.estado || "").trim().toUpperCase();
+    const enTallerEstados = new Set([
+      "ENVIADO_TALLER",
+      "EN_PREPARACION",
+      "LISTO_ENTREGA",
+      "LISTO_TALLER",
+      "EN_RUTA",
+      "ENTREGADO",
+      "ENTREGADO_CONFIRMADO",
+      "CONFIRMADO",
+      "CERRADO",
+    ]);
+    if (!enTallerEstados.has(estT) && !enTallerEstados.has(estComp)) {
+      return null;
+    }
+    const etapa = normalizarEtapaKanbanTaller(
+      pedidoTallerActual?.enRuta && estT === "LISTO_ENTREGA" ? "EN_RUTA" : estT || null,
+      estComp || pedidoTallerActual?.estadoPago || null
+    );
+    return (
+      ETAPAS_KANBAN_TALLER.find((e) => e.estadoTaller === etapa) ?? ETAPAS_KANBAN_TALLER[0]!
+    );
+  }, [codigoActualNorm, pedidoTallerActual, compraVinculadaActual]);
+
+  const faltantesParaTaller = useMemo(() => {
+    const faltan: string[] = [];
+    if (!tieneProducto) faltan.push("Producto");
+    if (!esExequialesForm && !tienePrecioProd) faltan.push("Precio");
+    if (!tieneFecha) faltan.push("Fecha");
+    if (!tieneHorario) faltan.push("Horario");
+    if (!esExequialesForm && !tieneUbicacionMin) faltan.push("Ubicación");
+    return faltan;
+  }, [tieneProducto, esExequialesForm, tienePrecioProd, tieneFecha, tieneHorario, tieneUbicacionMin]);
+
+  const listoParaEnviarATaller = faltantesParaTaller.length === 0;
+
   const invocarAtajo = (atajo: string) => {
     onInvocarRespuestaRapida?.(atajo, form, totalCalculado);
   };
@@ -1290,6 +1355,7 @@ export function PanelCamposVentaChat({
           setAvisoSimilares(null);
           onGuardado?.(datosNuevos);
         }}
+        onPedidosCargados={setPedidosClienteLista}
         onNotificar={onNotificar}
       />
 
@@ -3156,32 +3222,69 @@ export function PanelCamposVentaChat({
           )}
         </div>
 
-        <button
-          type="button"
-          disabled={enviandoTaller}
-          onClick={() => void handleEnviarATaller()}
-          title="Generar Orden de Trabajo con estos campos y enviarla directo a Taller"
-          aria-label="Enviar a Taller"
-          style={{
-            flex: 1.2,
-            minHeight: "40px",
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: "5px",
-            padding: "8px 10px",
-            borderRadius: "9px",
-            border: "none",
-            background: "#2F4737",
-            color: "#FFFFFF",
-            fontSize: "0.78rem",
-            fontWeight: 700,
-            cursor: enviandoTaller ? "wait" : "pointer",
-          }}
-        >
-          {enviandoTaller ? <Loader2 size={14} /> : <Hammer size={14} />}
-          <span>A Taller</span>
-        </button>
+        {estadoEnviadoATaller ? (
+          <button
+            type="button"
+            disabled
+            title={`Pedido ${form.codigoPedido} ya enviado al Taller (${estadoEnviadoATaller.etiqueta}). Los cambios se guardan automáticamente.`}
+            aria-label={`Estado del pedido: ${estadoEnviadoATaller.etiqueta}`}
+            style={{
+              flex: 1.2,
+              minHeight: "40px",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "6px",
+              padding: "8px 10px",
+              borderRadius: "9px",
+              border: `1.5px solid ${estadoEnviadoATaller.colorBorde}`,
+              background: estadoEnviadoATaller.colorFondo,
+              color: estadoEnviadoATaller.colorTexto,
+              fontSize: "0.76rem",
+              fontWeight: 800,
+              cursor: "default",
+            }}
+          >
+            <Check size={14} />
+            <span>{estadoEnviadoATaller.etiqueta}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={enviandoTaller || !listoParaEnviarATaller}
+            onClick={() => void handleEnviarATaller()}
+            title={
+              !listoParaEnviarATaller
+                ? `Completa Pedido y Entrega antes de enviar a Taller (falta: ${faltantesParaTaller.join(", ")})`
+                : "Generar Orden de Trabajo con estos campos y enviarla directo a Taller"
+            }
+            aria-label="Enviar a Taller"
+            style={{
+              flex: 1.2,
+              minHeight: "40px",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "5px",
+              padding: "8px 10px",
+              borderRadius: "9px",
+              border: !listoParaEnviarATaller ? "1px solid var(--cb-d5cfc4, #D5CFC4)" : "none",
+              background: !listoParaEnviarATaller ? "var(--cf-efebe4, #EFEBE4)" : "#2F4737",
+              color: !listoParaEnviarATaller ? "var(--ct-847d74, #847D74)" : "#FFFFFF",
+              fontSize: "0.78rem",
+              fontWeight: 700,
+              cursor: enviandoTaller
+                ? "wait"
+                : !listoParaEnviarATaller
+                  ? "not-allowed"
+                  : "pointer",
+              opacity: !listoParaEnviarATaller ? 0.8 : 1,
+            }}
+          >
+            {enviandoTaller ? <Loader2 size={14} /> : <Hammer size={14} />}
+            <span>A Taller</span>
+          </button>
+        )}
       </div>
     </div>
   );
