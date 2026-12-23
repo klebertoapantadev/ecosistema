@@ -6515,102 +6515,131 @@ export function ConsolaVentasOmnicanal({
         </div>
       )}
 
-      {mensajeInfo && (
+      {(mensajeInfo || errorMsg) && (
         <div
+          role={errorMsg ? "alert" : "status"}
+          aria-live="polite"
           style={{
-            padding: "10px 14px",
-            borderRadius: "10px",
-            background: "var(--cf-f2f6f3, #F2F6F3)",
-            border: "1px solid var(--cb-ceddd3, #CEDDD3)",
-            color: "var(--ct-2b4a36, #2B4A36)",
-            fontSize: "0.82rem",
+            position: "fixed",
+            left: "50%",
+            transform: "translateX(-50%)",
+            bottom:
+              modoLayoutInbox === "movil"
+                ? "calc(76px + env(safe-area-inset-bottom, 0px))"
+                : "20px",
+            width: "min(560px, calc(100vw - 24px))",
+            zIndex: 9980,
             display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "10px",
-            flexWrap: "wrap",
+            flexDirection: "column",
+            gap: "8px",
+            pointerEvents: "none",
           }}
         >
-          <div style={{ display: "inline-flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-            <span>{mensajeInfo}</span>
-            {/chat\s+(?:grupal\s+)?del\s+equipo/i.test(mensajeInfo) && pestana !== "chat_equipo" && (
+          {mensajeInfo && (
+            <div
+              style={{
+                pointerEvents: "auto",
+                padding: "10px 14px",
+                borderRadius: "12px",
+                background: "var(--cf-f2f6f3, #F2F6F3)",
+                border: "1px solid var(--cb-ceddd3, #CEDDD3)",
+                color: "var(--ct-2b4a36, #2B4A36)",
+                fontSize: "0.82rem",
+                fontWeight: 600,
+                boxShadow: "0 10px 28px rgba(15, 23, 42, 0.18)",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "10px",
+                flexWrap: "wrap",
+              }}
+            >
+              <div style={{ display: "inline-flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                <span>{mensajeInfo}</span>
+                {/chat\s+(?:grupal\s+)?del\s+equipo/i.test(mensajeInfo) && pestana !== "chat_equipo" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPestana("chat_equipo");
+                      setMensajeInfo(null);
+                    }}
+                    title="Abrir el Chat Grupal del Equipo"
+                    aria-label="Abrir Chat Equipo"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      padding: "4px 10px",
+                      borderRadius: "999px",
+                      border: "1px solid #2E6F56",
+                      background: "#2E6F56",
+                      color: "#FFFFFF",
+                      fontSize: "0.75rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    <Users size={12} />
+                    <span>Abrir Chat Equipo</span>
+                    <ArrowUpRight size={12} />
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={() => {
-                  setPestana("chat_equipo");
-                  setMensajeInfo(null);
-                }}
-                title="Abrir el Chat Grupal del Equipo"
-                aria-label="Abrir Chat Equipo"
+                onClick={() => setMensajeInfo(null)}
+                title="Cerrar aviso"
+                aria-label="Cerrar aviso"
                 style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "5px",
-                  padding: "4px 10px",
-                  borderRadius: "999px",
-                  border: "1px solid #2E6F56",
-                  background: "#2E6F56",
-                  color: "#FFFFFF",
-                  fontSize: "0.75rem",
+                  border: "none",
+                  background: "transparent",
+                  color: "var(--ct-2b4a36, #2B4A36)",
                   fontWeight: 700,
                   cursor: "pointer",
-                  whiteSpace: "nowrap",
                 }}
               >
-                <Users size={12} />
-                <span>Abrir Chat Equipo</span>
-                <ArrowUpRight size={12} />
+                ✕
               </button>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => setMensajeInfo(null)}
-            title="Cerrar aviso"
-            aria-label="Cerrar aviso"
-            style={{
-              border: "none",
-              background: "transparent",
-              color: "var(--ct-2b4a36, #2B4A36)",
-              fontWeight: 700,
-              cursor: "pointer",
-            }}
-          >
-            ✕
-          </button>
-        </div>
-      )}
+            </div>
+          )}
 
-      {errorMsg && (
-        <div
-          style={{
-            padding: "10px 14px",
-            borderRadius: "10px",
-            background: "var(--cf-faf2f2, #FAF2F2)",
-            border: "1px solid var(--cb-e5caca, #E5CACA)",
-            color: "var(--ct-8a2e2e, #8A2E2E)",
-            fontSize: "0.82rem",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-          }}
-        >
-          <span>{errorMsg}</span>
-          <button
-            type="button"
-            onClick={() => setErrorMsg(null)}
-            title="Cerrar alerta"
-            aria-label="Cerrar alerta"
-            style={{
-              border: "none",
-              background: "transparent",
-              color: "var(--ct-8a2e2e, #8A2E2E)",
-              fontWeight: 700,
-              cursor: "pointer",
-            }}
-          >
-            ✕
-          </button>
+          {errorMsg && (
+            <div
+              style={{
+                pointerEvents: "auto",
+                padding: "10px 14px",
+                borderRadius: "12px",
+                background: "var(--cf-faf2f2, #FAF2F2)",
+                border: "1px solid var(--cb-e5caca, #E5CACA)",
+                color: "var(--ct-8a2e2e, #8A2E2E)",
+                fontSize: "0.82rem",
+                fontWeight: 600,
+                boxShadow: "0 10px 28px rgba(15, 23, 42, 0.18)",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "10px",
+              }}
+            >
+              <span>{errorMsg}</span>
+              <button
+                type="button"
+                onClick={() => setErrorMsg(null)}
+                title="Cerrar alerta"
+                aria-label="Cerrar alerta"
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: "var(--ct-8a2e2e, #8A2E2E)",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                ✕
+              </button>
+            </div>
+          )}
         </div>
       )}
 
