@@ -44,8 +44,11 @@ import {
 } from "../acciones-logistica";
 import {
   clasificarSectorReparto,
+  crearConfiguracionLogisticaPorDefecto,
   extraerCoordenadasDeTexto,
   normalizarSectoresReparto,
+  resolverHorariosRepartoParaFecha,
+  type ConfiguracionLogisticaNegocio,
   type SectorRepartoLogistica,
 } from "../logistica";
 import { subirComprobanteTransferenciaAction } from "../acciones-tienda-checkout";
@@ -85,6 +88,7 @@ import {
   obtenerFechaHoyEcuadorYmd,
   resolverEstadoInicialHorario,
   resolverEstadoPagoPedido,
+  validarRangoPersonalizadoHorario,
   type ClasificacionOperativaPedido,
   type EstadoPedidoConfig,
   type ModoSelectorHorarioEntrega,
@@ -106,6 +110,7 @@ import { ModalEditarVariacionProforma } from "./ModalEditarVariacionProforma";
 import { ModalDetallePedidoCompleto } from "./ModalDetallePedidoCompleto";
 import { ModalImprimirTarjetaTaller } from "./ModalImprimirTarjetaTaller";
 import { ModalWizardPedidoAria } from "./ModalWizardPedidoAria";
+import { SelectorHorarioEntregaPedido } from "./SelectorHorarioEntregaPedido";
 
 interface PropsBandejaPedidosTienda {
   negocio: string;
@@ -478,11 +483,15 @@ export function BandejaPedidosTienda({
     const n = negocio.trim().toLowerCase();
     return n === "tinkay" || n === "margaritas" ? normalizarSectoresReparto(undefined) : [];
   });
+  const [configLogistica, setConfigLogistica] = useState<ConfiguracionLogisticaNegocio | null>(null);
 
   useEffect(() => {
     let cancelado = false;
     obtenerConfiguracionLogisticaAction(negocio)
       .then((cfg) => {
+        if (!cancelado && cfg) {
+          setConfigLogistica(cfg);
+        }
         if (!cancelado && Array.isArray(cfg?.sectoresReparto)) {
           setSectoresReparto(cfg.sectoresReparto);
         }
@@ -593,9 +602,22 @@ export function BandejaPedidosTienda({
       );
       return;
     }
-    if (formEdicionPedido.modoHorario === "HORA_EXACTA" && !formEdicionPedido.horaExacta.trim()) {
-      setErrorModalEdicion("Selecciona la hora exacta de entrega.");
-      return;
+    if (formEdicionPedido.modoHorario === "HORA_EXACTA") {
+      const cfgH = configLogistica ?? crearConfiguracionLogisticaPorDefecto(negocio);
+      const resF = resolverHorariosRepartoParaFecha(cfgH, formEdicionPedido.fechaEntrega, undefined, {
+        omitirFiltroHoraActual: true,
+      });
+      if (resF.esFechaEspecial && !resF.permitirHoraExacta) {
+        setErrorModalEdicion(
+          `En ${resF.nombreFechaEspecial || "esta fecha especial"} solo se permiten los rangos habilitados.`
+        );
+        return;
+      }
+      const valRango = validarRangoPersonalizadoHorario(formEdicionPedido.horaExacta);
+      if (!valRango.ok) {
+        setErrorModalEdicion(valRango.error);
+        return;
+      }
     }
 
     const horarioFinal = construirValoresHorarioGuardar(
@@ -5157,120 +5179,54 @@ export function BandejaPedidosTienda({
                 </div>
               ) : (
                 <div>
-                  <label style={{ display: "block", fontSize: "0.76rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)", marginBottom: "3px" }}>
-                    Hora de Entrega *
-                  </label>
-                  <SelectConBuscador
-                    value={formEdicionPedido.modoHorario}
-                    onChange={(e) => {
-                      const nuevoModo = e.target.value as ModoSelectorHorarioEntrega;
+                  <SelectorHorarioEntregaPedido
+                    negocio={negocio}
+                    fechaEntrega={formEdicionPedido.fechaEntrega}
+                    configLogistica={configLogistica}
+                    esExequiales={false}
+                    modoHorario={formEdicionPedido.modoHorario}
+                    rangoPersonalizado={formEdicionPedido.horaExacta}
+                    onCambiarModo={(nuevoModo) =>
                       setFormEdicionPedido((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              modoHorario: nuevoModo,
-                              horaExacta:
-                                nuevoModo === "HORA_EXACTA" && !prev.horaExacta
-                                  ? "10:30"
-                                  : prev.horaExacta,
-                            }
-                          : null
-                      );
-                    }}
-                    style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--cb-d5cfc4, #D5CFC4)", fontSize: "0.82rem" }}
-                  >
-                    {RANGOS_HORARIO_ENTREGA_TIENDA.map((r) => (
-                      <option key={r.codigo} value={r.valor}>
-                        {r.etiqueta}
-                      </option>
-                    ))}
-                    <option value="HORA_EXACTA">⏰ Hora exacta</option>
-                  </SelectConBuscador>
+                        prev ? { ...prev, modoHorario: nuevoModo } : null
+                      )
+                    }
+                    onCambiarRango={(nuevoRango) =>
+                      setFormEdicionPedido((prev) =>
+                        prev ? { ...prev, horaExacta: nuevoRango } : null
+                      )
+                    }
+                    estiloLabel={{ display: "block", fontSize: "0.76rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)", marginBottom: "3px" }}
+                    estiloInput={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--cb-d5cfc4, #D5CFC4)", fontSize: "0.82rem" }}
+                  />
                 </div>
               )}
             </div>
 
-            {/* 2B. HORA DE ENTREGA EN EXEQUIALES O CAMPO DE HORA EXACTA CUANDO APLIQUE */}
-            {formEdicionPedido.clasificacionPedido === "EXEQUIALES" ? (
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns:
-                    formEdicionPedido.modoHorario === "HORA_EXACTA" ? "1fr 1fr" : "1fr",
-                  gap: "10px",
-                }}
-              >
-                <div>
-                  <label style={{ display: "block", fontSize: "0.76rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)", marginBottom: "3px" }}>
-                    Hora de Entrega *
-                  </label>
-                  <SelectConBuscador
-                    value={formEdicionPedido.modoHorario}
-                    onChange={(e) => {
-                      const nuevoModo = e.target.value as ModoSelectorHorarioEntrega;
-                      setFormEdicionPedido((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              modoHorario: nuevoModo,
-                              horaExacta:
-                                nuevoModo === "HORA_EXACTA" && !prev.horaExacta
-                                  ? "10:30"
-                                  : prev.horaExacta,
-                            }
-                          : null
-                      );
-                    }}
-                    style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--cb-d5cfc4, #D5CFC4)", fontSize: "0.82rem" }}
-                  >
-                    <option value="LO_ANTES_POSIBLE">⚡ Lo antes posible</option>
-                    {RANGOS_HORARIO_ENTREGA_TIENDA.map((r) => (
-                      <option key={r.codigo} value={r.valor}>
-                        {r.etiqueta}
-                      </option>
-                    ))}
-                    <option value="HORA_EXACTA">⏰ Hora exacta</option>
-                  </SelectConBuscador>
-                </div>
-
-                {formEdicionPedido.modoHorario === "HORA_EXACTA" && (
-                  <div>
-                    <label style={{ display: "block", fontSize: "0.76rem", fontWeight: 700, color: "var(--ct-2f4737, #2F4737)", marginBottom: "3px" }}>
-                      Indicar Hora Exacta *
-                    </label>
-                    <input
-                      type="time"
-                      required
-                      value={formEdicionPedido.horaExacta}
-                      onChange={(e) =>
-                        setFormEdicionPedido((prev) =>
-                          prev ? { ...prev, horaExacta: e.target.value } : null
-                        )
-                      }
-                      style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1.5px solid #2F4737", fontSize: "0.84rem", fontWeight: 700, boxSizing: "border-box" }}
-                    />
-                  </div>
-                )}
+            {/* 2B. HORA DE ENTREGA EN EXEQUIALES */}
+            {formEdicionPedido.clasificacionPedido === "EXEQUIALES" && (
+              <div>
+                <SelectorHorarioEntregaPedido
+                  negocio={negocio}
+                  fechaEntrega={formEdicionPedido.fechaEntrega}
+                  configLogistica={configLogistica}
+                  esExequiales
+                  modoHorario={formEdicionPedido.modoHorario}
+                  rangoPersonalizado={formEdicionPedido.horaExacta}
+                  onCambiarModo={(nuevoModo) =>
+                    setFormEdicionPedido((prev) =>
+                      prev ? { ...prev, modoHorario: nuevoModo } : null
+                    )
+                  }
+                  onCambiarRango={(nuevoRango) =>
+                    setFormEdicionPedido((prev) =>
+                      prev ? { ...prev, horaExacta: nuevoRango } : null
+                    )
+                  }
+                  estiloLabel={{ display: "block", fontSize: "0.76rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)", marginBottom: "3px" }}
+                  estiloInput={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--cb-d5cfc4, #D5CFC4)", fontSize: "0.82rem" }}
+                />
               </div>
-            ) : (
-              formEdicionPedido.modoHorario === "HORA_EXACTA" && (
-                <div>
-                  <label style={{ display: "block", fontSize: "0.76rem", fontWeight: 700, color: "var(--ct-2f4737, #2F4737)", marginBottom: "3px" }}>
-                    Indicar Hora Exacta de Entrega *
-                  </label>
-                  <input
-                    type="time"
-                    required
-                    value={formEdicionPedido.horaExacta}
-                    onChange={(e) =>
-                      setFormEdicionPedido((prev) =>
-                        prev ? { ...prev, horaExacta: e.target.value } : null
-                      )
-                    }
-                    style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1.5px solid #2F4737", fontSize: "0.84rem", fontWeight: 700, boxSizing: "border-box" }}
-                  />
-                </div>
-              )
             )}
 
             {/* 3. COMPRADOR / QUIÉN SOLICITA (+ TELÉFONO EXCEPTO EN EXEQUIALES) */}
@@ -5837,6 +5793,7 @@ export function BandejaPedidosTienda({
           pedido={modalDetallePedido.pedido}
           modoInicial={modalDetallePedido.modo}
           sectoresReparto={sectoresReparto}
+          configLogistica={configLogistica}
           facturacionBajoDemanda={facturacionBajoDemanda}
           onCerrar={() => setModalDetallePedido(null)}
           onGuardado={async () => {

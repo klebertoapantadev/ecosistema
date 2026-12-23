@@ -517,16 +517,34 @@ export function EditorHorariosReparto({
                       value={esp.tipoRecurrencia}
                       onChange={(e) =>
                         actualizarFechaEspecial(idxEsp, {
-                          tipoRecurrencia: e.target.value as "FECHA_EXACTA" | "ANUAL_MES_DIA",
+                          tipoRecurrencia: e.target.value as
+                            | "FECHA_EXACTA"
+                            | "ANUAL_MES_DIA"
+                            | "SEGUNDO_DOMINGO_MAYO",
                         })
                       }
                       style={estiloInput}
                     >
                       <option value="ANUAL_MES_DIA">Anual (MM-DD)</option>
+                      <option value="SEGUNDO_DOMINGO_MAYO">2.º domingo de mayo (Día de la Madre EC)</option>
                       <option value="FECHA_EXACTA">Fecha exacta / rango</option>
                     </select>
                   </div>
-                  {esp.tipoRecurrencia === "ANUAL_MES_DIA" ? (
+                  {esp.tipoRecurrencia === "SEGUNDO_DOMINGO_MAYO" ? (
+                    <div>
+                      <label style={estiloLabel}>Cálculo automático</label>
+                      <div
+                        style={{
+                          ...estiloInput,
+                          background: "var(--cf-f8f7f4, #F8F7F4)",
+                          color: "var(--ct-57524c, #57524C)",
+                          fontWeight: 600,
+                        }}
+                      >
+                        2.º domingo de mayo (cada año)
+                      </div>
+                    </div>
+                  ) : esp.tipoRecurrencia === "ANUAL_MES_DIA" ? (
                     <div>
                       <label style={estiloLabel}>Mes-Día (MM-DD)</label>
                       <input

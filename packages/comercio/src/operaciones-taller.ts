@@ -768,11 +768,16 @@ export type ModoSelectorHorarioEntrega =
   | "B) 13:00 - 17:00"
   | "C) 17:00 - 20:00"
   | "HORA_EXACTA"
-  | "LO_ANTES_POSIBLE";
+  | "LO_ANTES_POSIBLE"
+  | (string & {});
 
 export function normalizarFranjaHorariaTienda(valor?: string | null): string {
   const v = (valor || "").trim();
   if (!v) return "A) 09:00 - 13:00";
+  // Respetar franjas especiales o configuradas explícitamente con rango HH:MM - HH:MM (ej. "A) 07:00 - 14:00")
+  if (/^[A-Za-z]\)\s*\d{1,2}:\d{2}\s*[-–]\s*\d{1,2}:\d{2}/.test(v)) {
+    return v;
+  }
   const low = v.toLowerCase();
   if (low === "manana" || low === "mañana" || low.startsWith("a)") || low.includes("09:00")) {
     return "A) 09:00 - 13:00";
@@ -803,6 +808,73 @@ export function extraerHoraHhMm(valor?: string | null): string {
   return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
 }
 
+export function sumarMinutosHhMm(hhmm: string, minutos: number): string {
+  const base = extraerHoraHhMm(hhmm);
+  if (!base) return "11:00";
+  const [h, m] = base.split(":").map(Number);
+  const total = Math.max(0, Math.min(23 * 60 + 59, (h ?? 0) * 60 + (m ?? 0) + minutos));
+  const nh = Math.floor(total / 60);
+  const nm = total % 60;
+  return `${String(nh).padStart(2, "0")}:${String(nm).padStart(2, "0")}`;
+}
+
+export function parsearRangoPersonalizadoHorario(valor?: string | null): {
+  inicio: string;
+  fin: string;
+} {
+  const txt = String(valor || "").trim();
+  const matches = Array.from(txt.matchAll(/\b(\d{1,2}):(\d{2})\b/g));
+  const formatear = (m: RegExpMatchArray) => {
+    const hh = Number(m[1]);
+    const mm = Number(m[2]);
+    if (Number.isNaN(hh) || Number.isNaN(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) return "";
+    return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+  };
+  const h1 = matches[0] ? formatear(matches[0]) : "";
+  const h2 = matches[1] ? formatear(matches[1]) : "";
+  if (h1 && h2) {
+    return { inicio: h1, fin: h2 };
+  }
+  if (h1) {
+    return { inicio: h1, fin: sumarMinutosHhMm(h1, 60) };
+  }
+  return { inicio: "10:00", fin: "11:00" };
+}
+
+export function validarRangoPersonalizadoHorario(
+  valor?: string | null
+):
+  | { ok: true; inicio: string; fin: string; rangoFormateado: string; duracionMin: number }
+  | { ok: false; error: string } {
+  const txt = String(valor || "").trim();
+  const matches = Array.from(txt.matchAll(/\b(\d{1,2}):(\d{2})\b/g));
+  if (matches.length < 2) {
+    return {
+      ok: false,
+      error: "Indica un rango horario (hora inicio y hora fin, mínimo 30 min; recomendado 1 hora).",
+    };
+  }
+  const { inicio, fin } = parsearRangoPersonalizadoHorario(txt);
+  const [h1, m1] = inicio.split(":").map(Number);
+  const [h2, m2] = fin.split(":").map(Number);
+  const min1 = (h1 ?? 0) * 60 + (m1 ?? 0);
+  const min2 = (h2 ?? 0) * 60 + (m2 ?? 0);
+  const duracionMin = min2 - min1;
+  if (duracionMin < 30) {
+    return {
+      ok: false,
+      error: "El rango personalizado debe tener al menos 30 minutos entre inicio y fin (recomendado 1 hora).",
+    };
+  }
+  return {
+    ok: true,
+    inicio,
+    fin,
+    rangoFormateado: `${inicio} - ${fin}`,
+    duracionMin,
+  };
+}
+
 export function inferirFranjaDesdeHoraExacta(hora?: string | null): string {
   const hhmm = extraerHoraHhMm(hora);
   if (!hhmm) return "A) 09:00 - 13:00";
@@ -826,9 +898,7 @@ export function resolverEstadoInicialHorario(entrada: {
       return { modo: "LO_ANTES_POSIBLE", horaExacta: "" };
     }
     if (
-      lowH.startsWith("a)") ||
-      lowH.startsWith("b)") ||
-      lowH.startsWith("c)") ||
+      /^[a-z]\)\s*\d{1,2}:\d{2}\s*[-–]\s*\d{1,2}:\d{2}/i.test(hEsp) ||
       lowH.includes("09:00 - 13:00") ||
       lowH.includes("13:00 - 17:00") ||
       lowH.includes("17:00 - 20:00")
@@ -840,7 +910,8 @@ export function resolverEstadoInicialHorario(entrada: {
     }
     const hhmm = extraerHoraHhMm(hEsp);
     if (hhmm) {
-      return { modo: "HORA_EXACTA", horaExacta: hhmm };
+      const { inicio, fin } = parsearRangoPersonalizadoHorario(hEsp);
+      return { modo: "HORA_EXACTA", horaExacta: `${inicio} - ${fin}` };
     }
   }
 
@@ -850,7 +921,11 @@ export function resolverEstadoInicialHorario(entrada: {
       return { modo: "LO_ANTES_POSIBLE", horaExacta: "" };
     }
     if (lowF === "hora_exacta") {
-      return { modo: "HORA_EXACTA", horaExacta: extraerHoraHhMm(hEsp) || "10:30" };
+      const { inicio, fin } = parsearRangoPersonalizadoHorario(hEsp || "10:00 - 11:00");
+      return { modo: "HORA_EXACTA", horaExacta: `${inicio} - ${fin}` };
+    }
+    if (/^[a-z]\)\s*\d{1,2}:\d{2}\s*[-–]\s*\d{1,2}:\d{2}/i.test(franja)) {
+      return { modo: franja as ModoSelectorHorarioEntrega, horaExacta: "" };
     }
     const hhmmEnFranja =
       !lowF.startsWith("a)") &&
@@ -860,7 +935,8 @@ export function resolverEstadoInicialHorario(entrada: {
         ? extraerHoraHhMm(franja)
         : "";
     if (hhmmEnFranja) {
-      return { modo: "HORA_EXACTA", horaExacta: hhmmEnFranja };
+      const { inicio, fin } = parsearRangoPersonalizadoHorario(hhmmEnFranja);
+      return { modo: "HORA_EXACTA", horaExacta: `${inicio} - ${fin}` };
     }
     const norm = normalizarFranjaHorariaTienda(franja);
     if (
@@ -889,10 +965,17 @@ export function construirValoresHorarioGuardar(
     };
   }
   if (modo === "HORA_EXACTA") {
-    const limpia = extraerHoraHhMm(horaExacta) || horaExacta.trim();
+    const val = validarRangoPersonalizadoHorario(horaExacta);
+    if (val.ok) {
+      return {
+        franjaHoraria: inferirFranjaDesdeHoraExacta(val.inicio),
+        horaEspecifica: val.rangoFormateado,
+      };
+    }
+    const { inicio, fin } = parsearRangoPersonalizadoHorario(horaExacta);
     return {
-      franjaHoraria: limpia ? inferirFranjaDesdeHoraExacta(limpia) : "A) 09:00 - 13:00",
-      horaEspecifica: limpia || null,
+      franjaHoraria: inferirFranjaDesdeHoraExacta(inicio),
+      horaEspecifica: `${inicio} - ${fin}`,
     };
   }
   return {
@@ -912,9 +995,13 @@ export function formatearHorarioEntregaOrden(entrada: {
     if (hEsp.toLowerCase().includes("antes posible")) {
       return "Lo antes posible";
     }
+    const valRango = validarRangoPersonalizadoHorario(hEsp);
+    if (valRango.ok) {
+      return `Rango ${valRango.rangoFormateado}`;
+    }
     const hhmm = extraerHoraHhMm(hEsp);
     if (hhmm) {
-      return `Hora exacta: ${hhmm}`;
+      return `${hhmm} - ${sumarMinutosHhMm(hhmm, 60)}`;
     }
     return hEsp;
   }

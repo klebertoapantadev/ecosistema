@@ -76,7 +76,20 @@ export interface FranjaHorarioReparto {
   cupoMaximo?: number | null;
 }
 
-export type TipoRecurrenciaFechaEspecial = "FECHA_EXACTA" | "ANUAL_MES_DIA";
+export type TipoRecurrenciaFechaEspecial =
+  | "FECHA_EXACTA"
+  | "ANUAL_MES_DIA"
+  | "SEGUNDO_DOMINGO_MAYO";
+
+/** Retorna true si fechaIso (YYYY-MM-DD) cae en el 2.º domingo de mayo (Día de la Madre Ecuador). */
+export function esSegundoDomingoDeMayo(fechaIso?: string | null): boolean {
+  const f = String(fechaIso || "").trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return false;
+  const [y, m, d] = f.split("-").map(Number);
+  if (!y || m !== 5 || !d || d < 8 || d > 14) return false;
+  const dt = new Date(Date.UTC(y, 4, d, 12, 0, 0));
+  return dt.getUTCDay() === 0;
+}
 
 export interface FechaEspecialReparto {
   id: string;
@@ -2387,52 +2400,111 @@ export function crearHorariosRepartoPorDefecto(): ConfiguracionHorariosReparto {
           {
             id: "sv_a",
             codigo: "A",
-            etiqueta: "A) 08:00 - 13:00",
-            horaInicio: "08:00",
-            horaFin: "13:00",
+            etiqueta: "A) 07:00 - 14:00",
+            horaInicio: "07:00",
+            horaFin: "14:00",
             activo: true,
           },
           {
             id: "sv_b",
             codigo: "B",
-            etiqueta: "B) 13:00 - 18:00",
-            horaInicio: "13:00",
-            horaFin: "18:00",
+            etiqueta: "B) 14:00 - 21:00",
+            horaInicio: "14:00",
+            horaFin: "21:00",
             activo: true,
           },
         ],
         notaCliente:
-          "Por alta demanda de San Valentín, trabajamos únicamente en 2 rangos de entrega (sin hora exacta).",
+          "Por alta demanda de San Valentín, trabajamos únicamente en 2 rangos de entrega (07:00 - 14:00 y 14:00 - 21:00).",
         activo: true,
       },
       {
-        id: "dia_de_la_madre_2027",
-        nombre: "Día de la Madre 2027",
-        tipoRecurrencia: "FECHA_EXACTA",
-        fechaInicio: "2027-05-09",
-        fechaFin: "2027-05-09",
+        id: "dia_de_la_mujer",
+        nombre: "Día de la Mujer (8 de Marzo)",
+        tipoRecurrencia: "ANUAL_MES_DIA",
+        mesDia: "03-08",
         cerradoTotal: false,
         permitirHoraExacta: false,
         franjas: [
           {
-            id: "dm_a",
+            id: "dmj_a",
             codigo: "A",
-            etiqueta: "A) 08:00 - 13:00",
-            horaInicio: "08:00",
-            horaFin: "13:00",
+            etiqueta: "A) 07:00 - 14:00",
+            horaInicio: "07:00",
+            horaFin: "14:00",
             activo: true,
           },
           {
-            id: "dm_b",
+            id: "dmj_b",
             codigo: "B",
-            etiqueta: "B) 13:00 - 18:00",
-            horaInicio: "13:00",
-            horaFin: "18:00",
+            etiqueta: "B) 14:00 - 21:00",
+            horaInicio: "14:00",
+            horaFin: "21:00",
             activo: true,
           },
         ],
         notaCliente:
-          "Por alta demanda del Día de la Madre, trabajamos únicamente en 2 rangos de entrega (sin hora exacta).",
+          "Por alta demanda del Día de la Mujer, trabajamos únicamente en 2 rangos de entrega (07:00 - 14:00 y 14:00 - 21:00).",
+        activo: true,
+      },
+      {
+        id: "dia_de_la_madre_ec",
+        nombre: "Día de la Madre Ecuador (2.º domingo de Mayo)",
+        tipoRecurrencia: "SEGUNDO_DOMINGO_MAYO",
+        mesDia: null,
+        fechaInicio: null,
+        fechaFin: null,
+        cerradoTotal: false,
+        permitirHoraExacta: false,
+        franjas: [
+          {
+            id: "dmd_a",
+            codigo: "A",
+            etiqueta: "A) 07:00 - 14:00",
+            horaInicio: "07:00",
+            horaFin: "14:00",
+            activo: true,
+          },
+          {
+            id: "dmd_b",
+            codigo: "B",
+            etiqueta: "B) 14:00 - 21:00",
+            horaInicio: "14:00",
+            horaFin: "21:00",
+            activo: true,
+          },
+        ],
+        notaCliente:
+          "Por alta demanda del Día de la Madre, trabajamos únicamente en 2 rangos de entrega (07:00 - 14:00 y 14:00 - 21:00).",
+        activo: true,
+      },
+      {
+        id: "flores_amarillas",
+        nombre: "Flores Amarillas (21 de Septiembre)",
+        tipoRecurrencia: "ANUAL_MES_DIA",
+        mesDia: "09-21",
+        cerradoTotal: false,
+        permitirHoraExacta: false,
+        franjas: [
+          {
+            id: "fa_a",
+            codigo: "A",
+            etiqueta: "A) 07:00 - 14:00",
+            horaInicio: "07:00",
+            horaFin: "14:00",
+            activo: true,
+          },
+          {
+            id: "fa_b",
+            codigo: "B",
+            etiqueta: "B) 14:00 - 21:00",
+            horaInicio: "14:00",
+            horaFin: "21:00",
+            activo: true,
+          },
+        ],
+        notaCliente:
+          "Por alta demanda de Flores Amarillas, trabajamos únicamente en 2 rangos de entrega (07:00 - 14:00 y 14:00 - 21:00).",
         activo: true,
       },
     ],
@@ -2481,7 +2553,11 @@ export function normalizarHorariosReparto(raw: unknown): ConfiguracionHorariosRe
           const e = item as Record<string, unknown>;
           const tipoRaw = String(e.tipoRecurrencia || e.tipo_recurrencia || "FECHA_EXACTA").toUpperCase();
           const tipoRecurrencia: TipoRecurrenciaFechaEspecial =
-            tipoRaw === "ANUAL_MES_DIA" ? "ANUAL_MES_DIA" : "FECHA_EXACTA";
+            tipoRaw === "SEGUNDO_DOMINGO_MAYO"
+              ? "SEGUNDO_DOMINGO_MAYO"
+              : tipoRaw === "ANUAL_MES_DIA"
+                ? "ANUAL_MES_DIA"
+                : "FECHA_EXACTA";
           const franjasEsp = Array.isArray(e.franjas)
             ? e.franjas
                 .map((f, fIdx) => normalizarFranjaReparto(f, fIdx))
@@ -2570,7 +2646,8 @@ export function consultarHorariosEntregaValidado(
 export function resolverHorariosRepartoParaFecha(
   config: ConfiguracionLogisticaNegocio,
   fechaIso?: string | null,
-  ahoraEcuador?: { fecha: string; hora: string }
+  ahoraEcuador?: { fecha: string; hora: string },
+  opciones?: { omitirFiltroHoraActual?: boolean }
 ): ResultadoHorariosRepartoFecha {
   const reloj = ahoraEcuador ?? obtenerFechaHoraEcuador();
   const fecha =
@@ -2593,11 +2670,14 @@ export function resolverHorariosRepartoParaFecha(
 
   const matchAnual =
     matchExacto ??
-    activasEspeciales.find((e) => e.tipoRecurrencia === "ANUAL_MES_DIA" && e.mesDia === mesDia);
+    activasEspeciales.find((e) => e.tipoRecurrencia === "ANUAL_MES_DIA" && e.mesDia === mesDia) ??
+    activasEspeciales.find(
+      (e) => e.tipoRecurrencia === "SEGUNDO_DOMINGO_MAYO" && esSegundoDomingoDeMayo(fecha)
+    );
 
   const filtrarSiEsHoy = (lista: FranjaHorarioReparto[]): FranjaHorarioReparto[] => {
     const soloActivas = lista.filter((f) => f.activo !== false);
-    if (fecha !== reloj.fecha) return soloActivas;
+    if (opciones?.omitirFiltroHoraActual || fecha !== reloj.fecha) return soloActivas;
     const minAhora = minutosDesdeHHMM(reloj.hora);
     const minCorte = horarios.horaCorteMismoDia
       ? minutosDesdeHHMM(horarios.horaCorteMismoDia)

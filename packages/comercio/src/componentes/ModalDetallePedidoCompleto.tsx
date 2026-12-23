@@ -42,7 +42,10 @@ import {
 } from "../acciones-operaciones-taller";
 import {
   clasificarSectorReparto,
+  crearConfiguracionLogisticaPorDefecto,
   extraerCoordenadasDeTexto,
+  resolverHorariosRepartoParaFecha,
+  type ConfiguracionLogisticaNegocio,
   type SectorRepartoLogistica,
 } from "../logistica";
 import {
@@ -56,10 +59,12 @@ import {
   formatearHorarioEntregaOrden,
   inferirClasificacionPedido,
   resolverEstadoInicialHorario,
+  validarRangoPersonalizadoHorario,
   type ClasificacionOperativaPedido,
   type ModoSelectorHorarioEntrega,
 } from "../operaciones-taller";
 import { InsigniaClasificacionPedido } from "./InsigniaClasificacionPedido";
+import { SelectorHorarioEntregaPedido } from "./SelectorHorarioEntregaPedido";
 
 export interface PropsModalDetallePedidoCompleto {
   negocio: string;
@@ -67,6 +72,7 @@ export interface PropsModalDetallePedidoCompleto {
   modoInicial?: "ver" | "editar";
   esSoloTaller?: boolean;
   sectoresReparto: SectorRepartoLogistica[];
+  configLogistica?: ConfiguracionLogisticaNegocio | null;
   onCerrar: () => void;
   onGuardado: () => Promise<void> | void;
   onAbrirTarjeta?: (pedido: PedidoTiendaRegistrado) => void;
@@ -168,6 +174,7 @@ export function ModalDetallePedidoCompleto({
   modoInicial = "ver",
   esSoloTaller = false,
   sectoresReparto,
+  configLogistica = null,
   onCerrar,
   onGuardado,
   onAbrirTarjeta,
@@ -430,9 +437,22 @@ export function ModalDetallePedidoCompleto({
       setErrorMsg("En pedidos de Exequiales, el nombre de la Persona Fallecida es obligatorio.");
       return;
     }
-    if (modoHorario === "HORA_EXACTA" && !horaExacta.trim()) {
-      setErrorMsg("Indica la hora exacta de entrega.");
-      return;
+    const cfgHorario = configLogistica ?? crearConfiguracionLogisticaPorDefecto(negocio);
+    const resHorarioFecha = resolverHorariosRepartoParaFecha(cfgHorario, fechaEntrega, undefined, {
+      omitirFiltroHoraActual: true,
+    });
+    if (modoHorario === "HORA_EXACTA") {
+      if (resHorarioFecha.esFechaEspecial && !resHorarioFecha.permitirHoraExacta) {
+        setErrorMsg(
+          `En ${resHorarioFecha.nombreFechaEspecial || "esta fecha especial"} solo se permiten los rangos habilitados (sin rango personalizado).`
+        );
+        return;
+      }
+      const valRango = validarRangoPersonalizadoHorario(horaExacta);
+      if (!valRango.ok) {
+        setErrorMsg(valRango.error);
+        return;
+      }
     }
 
     const horarioFinal = construirValoresHorarioGuardar(modoHorario, horaExacta);
@@ -1844,40 +1864,42 @@ export function ModalDetallePedidoCompleto({
                     type="date"
                     required
                     value={fechaEntrega}
-                    onChange={(e) => setFechaEntrega(e.target.value)}
+                    onChange={(e) => {
+                      const nuevaFecha = e.target.value;
+                      setFechaEntrega(nuevaFecha);
+                      const cfgH = configLogistica ?? crearConfiguracionLogisticaPorDefecto(negocio);
+                      const resF = resolverHorariosRepartoParaFecha(cfgH, nuevaFecha, undefined, {
+                        omitirFiltroHoraActual: true,
+                      });
+                      if (resF.franjas.length > 0) {
+                        const etiquetas = resF.franjas.map((f) => f.etiqueta);
+                        const sigueValido =
+                          (modoHorario === "LO_ANTES_POSIBLE" && esExeq) ||
+                          (modoHorario === "HORA_EXACTA" && (!resF.esFechaEspecial || resF.permitirHoraExacta)) ||
+                          etiquetas.includes(String(modoHorario));
+                        if (!sigueValido) {
+                          setModoHorario(etiquetas[0] as ModoSelectorHorarioEntrega);
+                        }
+                      }
+                    }}
                     style={estiloInput}
                   />
                 </div>
 
-                <div>
-                  <label style={estiloLabel}>Horario de Entrega *</label>
-                  <SelectConBuscador
-                    value={modoHorario}
-                    onChange={(e) => setModoHorario(e.target.value as ModoSelectorHorarioEntrega)}
-                    style={estiloInput}
-                  >
-                    {esExeq && <option value="LO_ANTES_POSIBLE">⚡ Lo antes posible</option>}
-                    {RANGOS_HORARIO_ENTREGA_TIENDA.map((r) => (
-                      <option key={r.codigo} value={r.valor}>
-                        {r.etiqueta}
-                      </option>
-                    ))}
-                    <option value="HORA_EXACTA">⏰ Hora exacta</option>
-                  </SelectConBuscador>
+                <div style={{ gridColumn: modoHorario === "HORA_EXACTA" ? "1 / -1" : undefined }}>
+                  <SelectorHorarioEntregaPedido
+                    negocio={negocio}
+                    fechaEntrega={fechaEntrega}
+                    configLogistica={configLogistica}
+                    esExequiales={esExeq}
+                    modoHorario={modoHorario}
+                    rangoPersonalizado={horaExacta}
+                    onCambiarModo={setModoHorario}
+                    onCambiarRango={setHoraExacta}
+                    estiloLabel={estiloLabel}
+                    estiloInput={estiloInput}
+                  />
                 </div>
-
-                {modoHorario === "HORA_EXACTA" && (
-                  <div>
-                    <label style={estiloLabel}>Hora Exacta *</label>
-                    <input
-                      type="time"
-                      required
-                      value={horaExacta}
-                      onChange={(e) => setHoraExacta(e.target.value)}
-                      style={estiloInput}
-                    />
-                  </div>
-                )}
 
                 {esExeq && (
                   <div>
@@ -2262,7 +2284,6 @@ export function ModalDetallePedidoCompleto({
             </div>
           </section>
           )}
-
 
           {/* NOTA DEL CAMBIO (EN MODO EDICIÓN) */}
           {modo === "editar" && (
