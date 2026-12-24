@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, Loader2, Package, Pencil, Plus } from "lucide-react";
 import {
   obtenerPedidosClienteChatAction,
@@ -37,6 +37,11 @@ export interface PropsPedidosClienteChat {
   onNotificar?: (mensaje: string) => void;
 }
 
+// Últimos pedidos leídos por chat: al volver a un chat se muestran al instante y, si tienen más
+// de 60 s, se actualizan en segundo plano (evita una consulta en cada cambio de chat).
+const cachePedidosPorChat = new Map<string, { en: number; pedidos: PedidoClienteChat[] }>();
+const VIGENCIA_CACHE_PEDIDOS_MS = 60 * 1000;
+
 function colorEstado(p: PedidoClienteChat) {
   const nivel = nivelEstadoPedidoCliente(p.estadoTaller, p.enRuta);
   if (nivel >= 4 || !p.pendiente) return { fondo: "#E3F1E6", texto: "#2D4734" };
@@ -64,31 +69,50 @@ export function PedidosClienteChat({
   onPedidosCargados,
   onNotificar,
 }: PropsPedidosClienteChat) {
-  const [pedidos, setPedidos] = useState<PedidoClienteChat[]>([]);
-  const [cargando, setCargando] = useState<boolean>(true);
+  const enCacheInicial = cachePedidosPorChat.get(conversacionId) ?? null;
+  const [pedidos, setPedidos] = useState<PedidoClienteChat[]>(enCacheInicial?.pedidos ?? []);
+  const [cargando, setCargando] = useState<boolean>(!enCacheInicial);
   const [error, setError] = useState<string | null>(null);
   const [confirmandoNuevo, setConfirmandoNuevo] = useState<boolean>(false);
   const [creandoNuevo, setCreandoNuevo] = useState<boolean>(false);
   const [verSinPagar, setVerSinPagar] = useState<boolean>(false);
 
-  const cargar = useCallback(async () => {
-    setCargando(true);
-    const res = await obtenerPedidosClienteChatAction({ negocio, conversacionId });
-    setCargando(false);
-    if (!res.ok) {
-      setError(res.error);
-      setPedidos([]);
-      onPedidosCargados?.([]);
-      return;
-    }
-    setError(null);
-    setPedidos(res.pedidos);
-    onPedidosCargados?.(res.pedidos);
-  }, [negocio, conversacionId, onPedidosCargados]);
+  const cargar = useCallback(
+    async (forzar = false) => {
+      const enCache = cachePedidosPorChat.get(conversacionId);
+      if (enCache) {
+        setPedidos(enCache.pedidos);
+        setCargando(false);
+        onPedidosCargados?.(enCache.pedidos);
+        if (!forzar && Date.now() - enCache.en < VIGENCIA_CACHE_PEDIDOS_MS) return;
+      } else {
+        setCargando(true);
+      }
+      const res = await obtenerPedidosClienteChatAction({ negocio, conversacionId });
+      setCargando(false);
+      if (!res.ok) {
+        setError(res.error);
+        if (!enCache) {
+          setPedidos([]);
+          onPedidosCargados?.([]);
+        }
+        return;
+      }
+      cachePedidosPorChat.set(conversacionId, { en: Date.now(), pedidos: res.pedidos });
+      setError(null);
+      setPedidos(res.pedidos);
+      onPedidosCargados?.(res.pedidos);
+    },
+    [negocio, conversacionId, onPedidosCargados]
+  );
 
+  // Al abrir el chat se usa la caché; si cambia el pedido del chat o se pide recargar, se lee de nuevo.
+  const primeraCargaRef = useRef<string | null>(null);
   useEffect(() => {
-    void cargar();
-  }, [cargar, codigoPedidoActual, recargarClave]);
+    const esPrimera = primeraCargaRef.current !== conversacionId;
+    primeraCargaRef.current = conversacionId;
+    void cargar(!esPrimera);
+  }, [cargar, conversacionId, codigoPedidoActual, recargarClave]);
 
   const handleNuevoPedido = async () => {
     if (!confirmandoNuevo) {
@@ -116,7 +140,7 @@ export function PedidosClienteChat({
         ? `Pedido nuevo iniciado. ${res.pedidoAnteriorCodigo} sigue pendiente de entrega.`
         : "Pedido nuevo iniciado."
     );
-    void cargar();
+    void cargar(true);
   };
 
   // Enlaces de pago que el cliente no pagó: no son reservas, van aparte y no cuentan como pendientes

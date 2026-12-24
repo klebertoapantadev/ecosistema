@@ -108,6 +108,23 @@ function preferirEntregaGuardada(
   return resultado;
 }
 
+// Configuración de logística compartida entre chats: el panel se vuelve a montar en cada chat
+// y no hace falta pedirla al servidor cada vez (se renueva cada 10 minutos).
+const cacheConfigLogisticaPanel = new Map<
+  string,
+  { en: number; promesa: ReturnType<typeof obtenerConfiguracionLogisticaAction> }
+>();
+function obtenerConfigLogisticaCompartida(negocio: string) {
+  const previa = cacheConfigLogisticaPanel.get(negocio);
+  if (previa && Date.now() - previa.en < 10 * 60 * 1000) return previa.promesa;
+  const promesa = obtenerConfiguracionLogisticaAction(negocio).catch((e) => {
+    cacheConfigLogisticaPanel.delete(negocio);
+    throw e;
+  });
+  cacheConfigLogisticaPanel.set(negocio, { en: Date.now(), promesa });
+  return promesa;
+}
+
 export interface PropsPanelCamposVentaChat {
   negocio: string;
   conversacion: ConversacionOmnicanal;
@@ -371,7 +388,7 @@ export function PanelCamposVentaChat({
 
   useEffect(() => {
     let cancelado = false;
-    obtenerConfiguracionLogisticaAction(negocio)
+    obtenerConfigLogisticaCompartida(negocio)
       .then((cfg) => {
         if (!cancelado && cfg) {
           setConfigLogistica(cfg);

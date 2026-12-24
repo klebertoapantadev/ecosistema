@@ -255,6 +255,11 @@ export interface PropsConsolaVentasOmnicanal {
    */
   urlTablero?: string;
   /**
+   * Ruta GET para leer los mensajes de un chat (ej. /api/omnicanal/mensajes). Las Server Actions
+   * de Next.js se ejecutan de una en una: con una ruta GET, abrir un chat no espera a otras acciones.
+   */
+  urlMensajes?: string;
+  /**
    * Usuario con sesión. Si se pasa, el tablero guardado en este navegador solo se
    * muestra al abrir la página cuando pertenece a este mismo usuario (los chats
    * privados de una persona no se ven, ni por un instante, con otra sesión).
@@ -1204,6 +1209,7 @@ export function ConsolaVentasOmnicanal({
   contactosBajoDemanda = false,
   recargasLigeras = false,
   urlTablero,
+  urlMensajes,
   usuarioActualId,
 }: PropsConsolaVentasOmnicanal) {
   const negNorm = negocio.trim().toLowerCase();
@@ -1258,6 +1264,9 @@ export function ConsolaVentasOmnicanal({
   );
   const [mensajesActivos, setMensajesActivos] = useState<MensajeOmnicanal[]>([]);
   const [mensajesConversacionId, setMensajesConversacionId] = useState<string | null>(null);
+  // Ventana de mensajes dibujados (los últimos N; el resto al pedirlo o al saltar a uno anterior)
+  const MENSAJES_VENTANA_INICIAL = 60;
+  const [limiteMensajesVisibles, setLimiteMensajesVisibles] = useState<number>(MENSAJES_VENTANA_INICIAL);
   const [cargandoMensajes, setCargandoMensajes] = useState<boolean>(false);
 
   // Compositor de respuesta humana / nota interna / menú Opciones unificado
@@ -1897,6 +1906,65 @@ export function ConsolaVentasOmnicanal({
   }, [datosIniciales, cacheKey, recargarTablero, usuarioActualId]);
 
   const ultimaLecturaPropiaRef = useRef<{ id: string; en: number }>({ id: "", en: 0 });
+
+  // Mensajes de los últimos chats abiertos: al volver a uno se muestran al instante y se
+  // actualizan en segundo plano.
+  const cacheMensajesRef = useRef<Map<string, MensajeOmnicanal[]>>(new Map());
+  const guardarMensajesEnCache = useCallback((convId: string, mensajes: MensajeOmnicanal[]) => {
+    if (!convId || convId.startsWith("rt-")) return;
+    const cache = cacheMensajesRef.current;
+    cache.delete(convId);
+    cache.set(convId, mensajes);
+    while (cache.size > 30) {
+      const masAntiguo = cache.keys().next().value;
+      if (masAntiguo === undefined) break;
+      cache.delete(masAntiguo);
+    }
+  }, []);
+  // Un solo pedido por chat a la vez (el clic reutiliza el que empezó al presionar).
+  const pedidosMensajesEnCursoRef = useRef<
+    Map<string, Promise<Awaited<ReturnType<typeof obtenerMensajesConversacionAction>>>>
+  >(new Map());
+  const pedirMensajesServidor = useCallback(
+    (convId: string) => {
+      const enCurso = pedidosMensajesEnCursoRef.current.get(convId);
+      if (enCurso) return enCurso;
+      const promesa = (async () => {
+        if (urlMensajes && /^[0-9a-f-]{36}$/i.test(convId)) {
+          try {
+            const resp = await fetch(
+              `${urlMensajes}?conversacion=${encodeURIComponent(convId)}`,
+              { cache: "no-store", credentials: "same-origin" }
+            );
+            if (resp.ok) {
+              const json = (await resp.json()) as Awaited<
+                ReturnType<typeof obtenerMensajesConversacionAction>
+              >;
+              if (json && typeof json.ok === "boolean") return json;
+            }
+          } catch {
+            // Se intenta por la acción del servidor
+          }
+        }
+        return obtenerMensajesConversacionAction(negNorm, convId);
+      })().finally(() => {
+        pedidosMensajesEnCursoRef.current.delete(convId);
+      });
+      pedidosMensajesEnCursoRef.current.set(convId, promesa);
+      return promesa;
+    },
+    [negNorm, urlMensajes]
+  );
+  // Al presionar un chat de la lista se empiezan a pedir sus mensajes (antes de soltar el clic).
+  const precargarMensajesChat = useCallback(
+    (convId: string) => {
+      if (!urlMensajes || convId === conversacionActivaIdRef.current) return;
+      if (!/^[0-9a-f-]{36}$/i.test(convId)) return;
+      void pedirMensajesServidor(convId);
+    },
+    [pedirMensajesServidor, urlMensajes]
+  );
+
   const cargarMensajesConversacion = useCallback(
     async (convId: string, silencioso = false) => {
       if (convId.startsWith("rt-")) {
@@ -1907,7 +1975,8 @@ export function ConsolaVentasOmnicanal({
         return;
       }
       if (!silencioso) setCargandoMensajes(true);
-      const res = await obtenerMensajesConversacionAction(negNorm, convId);
+      const res = await pedirMensajesServidor(convId);
+      if (res.ok) guardarMensajesEnCache(convId, res.mensajes);
       // Leer mensajes marca la conversación como leída (UPDATE en agc_conversacion) y eso
       // vuelve por Realtime: se recuerda para no tomarlo como un cambio nuevo.
       ultimaLecturaPropiaRef.current = { id: convId, en: Date.now() };
@@ -1929,7 +1998,7 @@ export function ConsolaVentasOmnicanal({
       }
       if (!silencioso) setCargandoMensajes(false);
     },
-    [negNorm]
+    [pedirMensajesServidor, guardarMensajesEnCache]
   );
 
   const iniciarPullMovil = useCallback(
@@ -2003,13 +2072,31 @@ export function ConsolaVentasOmnicanal({
     setVistaMenuOpciones("principal");
     setMostrarMenuRespuestas(false);
     setNotaCierreInput("");
-    setMensajesConversacionId(null);
-    setMensajesActivos([]);
     if (!conversacionActivaId) {
+      setMensajesConversacionId(null);
+      setMensajesActivos([]);
       return;
     }
+    const enCache = cacheMensajesRef.current.get(conversacionActivaId);
+    if (enCache) {
+      // Chat abierto hace poco: se muestra al instante y se actualiza en segundo plano.
+      setMensajesActivos(enCache);
+      setMensajesConversacionId(conversacionActivaId);
+      setCargandoMensajes(false);
+      void cargarMensajesConversacion(conversacionActivaId, true);
+      return;
+    }
+    setMensajesConversacionId(null);
+    setMensajesActivos([]);
     void cargarMensajesConversacion(conversacionActivaId, false);
   }, [conversacionActivaId, cargarMensajesConversacion]);
+
+  // Lo que llega en vivo (mensajes nuevos, reacciones) también queda en la caché del chat.
+  useEffect(() => {
+    if (mensajesConversacionId && mensajesConversacionId === conversacionActivaIdRef.current) {
+      guardarMensajesEnCache(mensajesConversacionId, mensajesActivos);
+    }
+  }, [mensajesActivos, mensajesConversacionId, guardarMensajesEnCache]);
 
   useEffect(() => {
     const t = setInterval(() => {
@@ -2166,7 +2253,7 @@ export function ConsolaVentasOmnicanal({
       contenedor.scrollTop = contenedor.scrollHeight;
       usuarioCercaDelFondoRef.current = true;
     }
-  }, [mensajesActivos, conversacionActivaId, mensajeResaltadoId, citaResaltadaTexto]);
+  }, [mensajesActivos, conversacionActivaId, mensajeResaltadoId, citaResaltadaTexto, limiteMensajesVisibles]);
 
   // Canal WebSocket Instantáneo (<50ms Broadcast) + Postgres Changes + respaldo periódico suave
   useEffect(() => {
@@ -3043,10 +3130,41 @@ export function ConsolaVentasOmnicanal({
     [conversacionActiva, enviandoReaccionMsgId, negNorm]
   );
 
+  // Lista de chats: se dibujan los primeros y el resto al bajar (más rápido al escribir y al
+  // cambiar de chat). El chat abierto siempre se dibuja aunque esté más abajo.
+  const CHATS_VENTANA_INICIAL = 70;
+  const [limiteChatsVisibles, setLimiteChatsVisibles] = useState<number>(CHATS_VENTANA_INICIAL);
+  const centinelaListaChatsRef = useRef<HTMLDivElement | null>(null);
+
   const gruposClientesFiltrados = useMemo(
     () => agruparConversacionesPorClienteOmnicanal(conversacionesFiltradas),
     [conversacionesFiltradas]
   );
+
+  const gruposClientesEnVentana = useMemo(() => {
+    if (gruposClientesFiltrados.length <= limiteChatsVisibles) return gruposClientesFiltrados;
+    const visibles = gruposClientesFiltrados.slice(0, limiteChatsVisibles);
+    const idxActivo = conversacionActivaId
+      ? gruposClientesFiltrados.findIndex((g) => g.conversaciones.some((c) => c.id === conversacionActivaId))
+      : -1;
+    if (idxActivo >= limiteChatsVisibles) visibles.push(gruposClientesFiltrados[idxActivo]!);
+    return visibles;
+  }, [gruposClientesFiltrados, limiteChatsVisibles, conversacionActivaId]);
+  const chatsOcultosVentana = Math.max(0, gruposClientesFiltrados.length - limiteChatsVisibles);
+
+  // Al llegar al final de la lista se dibujan más chats.
+  useEffect(() => {
+    const nodo = centinelaListaChatsRef.current;
+    if (!nodo || chatsOcultosVentana === 0 || typeof IntersectionObserver === "undefined") return;
+    const obs = new IntersectionObserver(
+      (entradas) => {
+        if (entradas.some((e) => e.isIntersecting)) setLimiteChatsVisibles((n) => n + 70);
+      },
+      { rootMargin: "400px 0px" }
+    );
+    obs.observe(nodo);
+    return () => obs.disconnect();
+  }, [chatsOcultosVentana]);
 
   const todosGruposClientes = useMemo(
     () => agruparConversacionesPorClienteOmnicanal(tablero.conversaciones),
@@ -5198,6 +5316,39 @@ export function ConsolaVentasOmnicanal({
         setErrorMsg(res.error);
       }
     }
+  };
+
+  // ---- Ventana de mensajes: en chats largos se dibujan los últimos y el resto al pedirlo ----
+  useEffect(() => {
+    setLimiteMensajesVisibles(MENSAJES_VENTANA_INICIAL);
+  }, [conversacionActivaId]);
+  // Si hay que ir a un mensaje anterior (cita, búsqueda, chat grupal), se amplía la ventana.
+  useEffect(() => {
+    const objetivo = mensajeResaltadoId || origenSaltoMensajeId;
+    if (!objetivo) return;
+    const idx = mensajesActivos.findIndex((m) => m.id === objetivo);
+    const inicioVentana = Math.max(0, mensajesActivos.length - limiteMensajesVisibles);
+    if (idx >= 0 && idx < inicioVentana) {
+      setLimiteMensajesVisibles(mensajesActivos.length - idx + 10);
+    }
+  }, [mensajeResaltadoId, origenSaltoMensajeId, mensajesActivos, limiteMensajesVisibles]);
+  const mensajesEnVentana = useMemo(
+    () =>
+      mensajesActivos.length > limiteMensajesVisibles
+        ? mensajesActivos.slice(mensajesActivos.length - limiteMensajesVisibles)
+        : mensajesActivos,
+    [mensajesActivos, limiteMensajesVisibles]
+  );
+  const mensajesOcultosVentana = mensajesActivos.length - mensajesEnVentana.length;
+  const mostrarMensajesAnteriores = () => {
+    const contenedor = scrollMensajesRef.current;
+    const distanciaAlFinal = contenedor ? contenedor.scrollHeight - contenedor.scrollTop : 0;
+    setLimiteMensajesVisibles((n) => n + 100);
+    // Mantener a la vista el mismo mensaje después de agregar los anteriores arriba
+    requestAnimationFrame(() => {
+      const c = scrollMensajesRef.current;
+      if (c) c.scrollTop = c.scrollHeight - distanciaAlFinal;
+    });
   };
 
   // ---- Buscar texto en el chat abierto ----
@@ -8352,7 +8503,8 @@ export function ConsolaVentasOmnicanal({
                     )}
                   </div>
                 ) : (
-                  gruposClientesFiltrados.map((grupo) => {
+                  <>
+                  {gruposClientesEnVentana.map((grupo) => {
                     const conv = grupo.conversacionPrincipal;
                     const seleccionada = grupo.conversaciones.some(
                       (c) => c.id === conversacionActivaId
@@ -8459,6 +8611,9 @@ export function ConsolaVentasOmnicanal({
                     return (
                       <div
                         key={grupo.claveGrupo}
+                        onPointerDown={() => {
+                          if (!modoSeleccionMasiva) precargarMensajesChat(convActivaEnGrupo.id);
+                        }}
                         onClick={() => {
                           if (modoSeleccionMasiva) {
                             alternarSeleccionGrupo();
@@ -9108,7 +9263,28 @@ export function ConsolaVentasOmnicanal({
                         </div>
                       </div>
                     );
-                  })
+                  })}
+                  {chatsOcultosVentana > 0 && (
+                    <div ref={centinelaListaChatsRef} style={{ padding: "10px", textAlign: "center" }}>
+                      <button
+                        type="button"
+                        onClick={() => setLimiteChatsVisibles((n) => n + 70)}
+                        style={{
+                          padding: "6px 14px",
+                          borderRadius: "999px",
+                          border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                          background: "var(--cf-ffffff, #FFFFFF)",
+                          color: "var(--ct-57524c, #57524C)",
+                          fontSize: "0.76rem",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Ver más chats ({chatsOcultosVentana})
+                      </button>
+                    </div>
+                  )}
+                  </>
                 )}
               </div>
             </div>
@@ -11601,7 +11777,28 @@ export function ConsolaVentasOmnicanal({
                       Aún no hay mensajes registrados en este hilo.
                     </div>
                   ) : (
-                    mensajesActivos.map((m) => {
+                    <>
+                    {mensajesOcultosVentana > 0 && (
+                      <button
+                        type="button"
+                        onClick={mostrarMensajesAnteriores}
+                        style={{
+                          alignSelf: "center",
+                          padding: "6px 14px",
+                          borderRadius: "999px",
+                          border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                          background: "var(--cf-ffffff, #FFFFFF)",
+                          color: "var(--ct-57524c, #57524C)",
+                          fontSize: "0.76rem",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Ver {Math.min(100, mensajesOcultosVentana)} mensajes anteriores
+                        {mensajesOcultosVentana > 100 ? ` (quedan ${mensajesOcultosVentana})` : ""}
+                      </button>
+                    )}
+                    {mensajesEnVentana.map((m) => {
                       if (m.origen === "SISTEMA") {
                         return (
                           <div
@@ -12521,7 +12718,8 @@ export function ConsolaVentasOmnicanal({
                           })()}
                         </div>
                       );
-                    })
+                    })}
+                    </>
                   )}
                   {estaEsperandoRespuestaClienteChat(conversacionActiva, mensajesActivos) && (
                     <div
