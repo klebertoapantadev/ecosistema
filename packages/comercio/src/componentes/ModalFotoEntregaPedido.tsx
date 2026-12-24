@@ -31,6 +31,8 @@ export interface PropsModalFotoEntregaPedido {
     whatsappEnviado: boolean;
     aviso?: string;
     fotoUrl: string;
+    chatCerrado?: boolean;
+    datosVentaLimpios?: Record<string, unknown> | null;
   }) => Promise<void> | void;
 }
 
@@ -183,6 +185,8 @@ export function ModalFotoEntregaPedido({
         whatsappEnviado: res.whatsappEnviado,
         aviso: res.aviso,
         fotoUrl: urlFinal,
+        chatCerrado: res.chatCerrado,
+        datosVentaLimpios: res.datosVentaLimpios ?? null,
       });
     } catch (err) {
       setErrorLocal(

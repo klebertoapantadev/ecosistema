@@ -8483,6 +8483,52 @@ export function esMensajeSoloCortesia(texto: string): boolean {
   return tieneAncla;
 }
 
+const ANCLAS_CIERRE_POST_ENTREGA = new Set([
+  "ok", "okay", "okey", "oki", "okis", "listo", "perfecto", "excelente", "genial",
+  "super", "chevere", "recibido", "confirmado", "entendido", "maravilloso", "increible",
+  "espectacular", "divino", "divina", "hermoso", "hermosa", "hermosos", "hermosas",
+  "precioso", "preciosa", "lindo", "linda", "bello", "bella", "encanto", "encantaron",
+  "gusto", "gustaron", "bien", "trabajo", "servicio", "amable", "amables",
+]);
+
+/**
+ * true si el mensaje es solo una reacción, emoji o confirmación corta de cortesía
+ * después de haber confirmado una entrega (ej. «ok», «gracias», «buen trabajo», «🙏👍»).
+ * Solo se aplica sobre chats recién cerrados por entrega (sin preguntas pendientes de la IA).
+ */
+export function esMensajeCierrePostEntrega(texto: string): boolean {
+  const crudo = String(texto || "").trim();
+  if (!crudo || crudo.length > 160) return false;
+  if (/[?¿0-9]/.test(crudo)) return false;
+  if (esMensajeSoloCortesia(crudo)) return true;
+
+  // Reacciones de WhatsApp registradas como "Mensaje (reaction)" o solo emojis cortos
+  if (/^mensaje\s*\(\s*reaction\s*\)$/i.test(crudo)) return true;
+  const sinEspaciosNiPuntuacion = crudo.replace(/[\s.,!¡…\-_~*]+/g, "");
+  const sinLetras = crudo.replace(/[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ0-9?¿]/g, "").trim();
+  if (sinEspaciosNiPuntuacion.length > 0 && sinLetras.length >= sinEspaciosNiPuntuacion.length) {
+    return true;
+  }
+
+  const normalizado = crudo
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z\s]/g, " ")
+    .trim();
+  const palabras = normalizado.split(/\s+/).filter(Boolean);
+  if (palabras.length === 0 || palabras.length > 14) return false;
+  let tieneAncla = false;
+  for (const p of palabras) {
+    if (ANCLAS_CORTESIA.has(p) || ANCLAS_CIERRE_POST_ENTREGA.has(p)) {
+      tieneAncla = true;
+      continue;
+    }
+    if (!PALABRAS_RELLENO_CORTESIA.has(p)) return false;
+  }
+  return tieneAncla;
+}
+
 
 // ------------------------------------------------------------------------------
 // Preguntas frecuentes (Respuestas Rápidas con "preguntas del cliente")

@@ -114,6 +114,7 @@ import {
   UMBRAL_ALERTA_DISTANCIA_HUMANA_KM,
   formatearTelefonoEstandarOmnicanal,
   emparejarComprasConConversacion,
+  esMensajeCierrePostEntrega,
   esMensajeSoloCortesia,
   componerObservacionesTallerDatosVenta,
   generarCodigoRefVisitanteWeb,
@@ -5200,11 +5201,15 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       }
     }
 
-    // 5.10. Mensaje de solo agradecimiento («gracias por todo», «mil gracias, quedaron hermosas»):
-    //       la IA NO responde (no hace falta y suena a vendedor insistente). El chat queda con una
-    //       alerta «🙏 Agradece» para que el vendedor decida si contesta o lo cierra. Solo Tinkay.
+    // 5.10. Mensaje de solo cortesía / agradecimiento tras entrega o durante la atención:
+    //       (a) Si el chat se cerró por entrega hace < 48 h y el cliente solo responde cortesía
+    //           («gracias», «ok», «buen trabajo», reacciones, emojis), el chat permanece CERRADO
+    //           sin reabrirse ni activar la IA; el mensaje igual queda guardado en el historial.
+    //       (b) En otros casos de solo agradecimiento (Tinkay), la IA no responde y queda alerta
+    //           «🙏 Agradece» para el vendedor.
+    const textoEntranteCortesia =
+      textoRafagaConsolidadoWa || String(rec.caption || contenidoCliente || "");
     if (
-      negocio === "tinkay" &&
       rec.conversacionId &&
       !btnReplyIdEntrante &&
       !imagenUrlCliente &&
@@ -5212,44 +5217,84 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       !documentoUrlCliente &&
       rec.latitud == null &&
       rec.longitud == null &&
-      esMensajeSoloCortesia(textoRafagaConsolidadoWa || String(rec.caption || contenidoCliente || ""))
+      esMensajeCierrePostEntrega(textoEntranteCortesia)
     ) {
-      const textoCortesia = (textoRafagaConsolidadoWa || String(rec.caption || contenidoCliente || ""))
-        .replace(/\s+/g, " ")
-        .trim()
-        .slice(0, 90);
-      const parcialCortesia: Partial<DatosVentaConversacion> = {
-        alertaAtencionHumana: true,
-        alertaAtencionHumanaTipo: "MENSAJE_CORTESIA",
-        alertaAtencionHumanaMotivo: `El cliente agradeció («${textoCortesia}»). La IA no respondió: contesta tú si hace falta o cierra el chat.`,
-        alertaAtencionHumanaRevisada: false,
-      };
-      await ejecutarRpcSeguro(
-        esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
-          p_token: entrada.token,
-          p_conversacion_id: rec.conversacionId,
-          p_parcial: parcialCortesia,
-        })
-      );
-      await emitirBroadcastServidorOmnicanal(
-        supabase,
-        negocio,
-        "actividad_chat_web",
-        {
-          eventoId: `alerta-cortesia-${String(rec.mensajeId || Date.now())}`,
-          claveHilo: String(rec.claveHilo || ""),
-          conversacionId: String(rec.conversacionId),
-          canal: "whatsapp",
-          fase: "DATOS_VENTA_ACTUALIZADOS",
-          remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
-          remitenteTelefono: rec.remitenteTelefono ? String(rec.remitenteTelefono) : null,
-          estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
-          datosVentaParcial: parcialCortesia,
-          creadoEn: new Date().toISOString(),
-        },
-        esChatPrivado
-      );
-      return { ok: true, status: 200, accion: "CORTESIA_SIN_IA_ALERTA_VENDEDOR" };
+      let mantenerCerradoPostEntrega = false;
+      try {
+        const dbPost: any = adminClient ?? supabase;
+        const { data: cnvPost } = await dbPost
+          .schema("comun_agentes")
+          .from("agc_conversacion")
+          .select("cnv_detalle_conversacion")
+          .eq("cnv_id", rec.conversacionId)
+          .maybeSingle();
+        const detPost = (cnvPost?.cnv_detalle_conversacion ?? {}) as Record<string, any>;
+        const cerradoEntregaIso =
+          String(detPost?.datos_venta?.entregadoCerradoEn || "").trim() ||
+          (detPost?.cierre?.motivoCodigo === "VENTA_COMPLETADA"
+            ? String(detPost?.cierre?.cerradoEn || "").trim()
+            : "");
+        if (cerradoEntregaIso) {
+          const msDesdeEntrega = Date.now() - new Date(cerradoEntregaIso).getTime();
+          if (Number.isFinite(msDesdeEntrega) && msDesdeEntrega >= 0 && msDesdeEntrega <= 48 * 60 * 60 * 1000) {
+            mantenerCerradoPostEntrega = true;
+            await dbPost
+              .schema("comun_agentes")
+              .from("agc_conversacion")
+              .update({
+                cnv_estado_atencion: "CERRADO",
+                cnv_no_leidos_asesora: 0,
+                cnv_actualizado_en: new Date().toISOString(),
+              })
+              .eq("cnv_id", rec.conversacionId);
+          }
+        }
+      } catch {
+        // Si falla la consulta, continuar con flujo normal
+      }
+
+      if (mantenerCerradoPostEntrega) {
+        return { ok: true, status: 200, accion: "CORTESIA_POST_ENTREGA_MANTIENE_CERRADO" };
+      }
+
+      if (negocio === "tinkay" && esMensajeSoloCortesia(textoEntranteCortesia)) {
+        const textoCortesia = textoEntranteCortesia
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 90);
+        const parcialCortesia: Partial<DatosVentaConversacion> = {
+          alertaAtencionHumana: true,
+          alertaAtencionHumanaTipo: "MENSAJE_CORTESIA",
+          alertaAtencionHumanaMotivo: `El cliente agradeció («${textoCortesia}»). La IA no respondió: contesta tú si hace falta o cierra el chat.`,
+          alertaAtencionHumanaRevisada: false,
+        };
+        await ejecutarRpcSeguro(
+          esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+            p_token: entrada.token,
+            p_conversacion_id: rec.conversacionId,
+            p_parcial: parcialCortesia,
+          })
+        );
+        await emitirBroadcastServidorOmnicanal(
+          supabase,
+          negocio,
+          "actividad_chat_web",
+          {
+            eventoId: `alerta-cortesia-${String(rec.mensajeId || Date.now())}`,
+            claveHilo: String(rec.claveHilo || ""),
+            conversacionId: String(rec.conversacionId),
+            canal: "whatsapp",
+            fase: "DATOS_VENTA_ACTUALIZADOS",
+            remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
+            remitenteTelefono: rec.remitenteTelefono ? String(rec.remitenteTelefono) : null,
+            estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+            datosVentaParcial: parcialCortesia,
+            creadoEn: new Date().toISOString(),
+          },
+          esChatPrivado
+        );
+        return { ok: true, status: 200, accion: "CORTESIA_SIN_IA_ALERTA_VENDEDOR" };
+      }
     }
 
     // Construir prompt para Mía (ARIA) con el formato exacto de WhatsApp + Entrega Inmediata + Cotización GPS
@@ -14401,10 +14446,13 @@ export async function cargarPedidoEnChatAction(entrada: {
   negocio: string;
   conversacionId: string;
   codigo: string;
+  /** true = toma los datos del pedido (incluso entregado) como plantilla de un pedido NUEVO sin tocar el original. */
+  comoNuevoPedido?: boolean;
 }): Promise<{ ok: true; datosVenta: DatosVentaConversacion } | { ok: false; error: string }> {
   try {
     const neg = normalizarNegocioComercio(entrada.negocio);
     const codigo = String(entrada.codigo || "").trim().toUpperCase();
+    const comoNuevo = Boolean(entrada.comoNuevoPedido);
     if (!codigo || !/^[0-9a-f-]{36}$/i.test(String(entrada.conversacionId || ""))) {
       return { ok: false, error: "Pedido no válido." };
     }
@@ -14416,7 +14464,7 @@ export async function cargarPedidoEnChatAction(entrada: {
     if (!user?.id) return { ok: false, error: "Debes iniciar sesión." };
     const esquemaComercio = supabase.schema("comun_comercio") as any;
 
-    // El pedido debe ser de este cliente (por chat o teléfono) y estar abierto.
+    // El pedido debe ser de este cliente (por chat o teléfono). Si es edición directa, debe seguir abierto.
     const { data: resLista } = await esquemaComercio.rpc("com_fn_omnicanal_pedidos_cliente_chat", {
       p_negocio: neg,
       p_conversacion_id: entrada.conversacionId,
@@ -14427,8 +14475,8 @@ export async function cargarPedidoEnChatAction(entrada: {
       Array.isArray(resLista.pedidos) ? (resLista.pedidos as PedidoClienteChat[]) : []
     ).find((p) => p.codigo === codigo);
     if (!pedidoLista) return { ok: false, error: `El pedido ${codigo} no es de este cliente.` };
-    if (!pedidoLista.pendiente) {
-      return { ok: false, error: `El pedido ${codigo} ya fue entregado; no se puede editar desde el chat.` };
+    if (!comoNuevo && !pedidoLista.pendiente) {
+      return { ok: false, error: `El pedido ${codigo} ya fue entregado; usa «En nuevo pedido» para repetirlo.` };
     }
 
     const db: any = crearClienteAdmin() ?? supabase;
@@ -14458,24 +14506,57 @@ export async function cargarPedidoEnChatAction(entrada: {
         : borradorPrevio ?? null;
 
     const desdeOrden = construirDatosVentaDesdeOrdenTaller(orden);
-    const datosVenta: DatosVentaConversacion = {
-      ...desdeOrden,
-      nombreCliente: actual.nombreCliente || desdeOrden.nombreCliente,
-      codigoPedido: codigo,
-      pedidoIniciadoEn: new Date().toISOString(),
-      ...(actual.pedidoAnteriorCodigo && actual.pedidoAnteriorCodigo !== codigo
-        ? { pedidoAnteriorCodigo: actual.pedidoAnteriorCodigo }
-        : {}),
-      ...(borrador ? { borradorPedidoNuevo: borrador } : {}),
-      ...((actual as Record<string, unknown>).alertaMultiplesLineasNotificada
-        ? {
-            alertaMultiplesLineasNotificada: (actual as Record<string, unknown>)
-              .alertaMultiplesLineasNotificada,
-          }
-        : {}),
-      alertaAtencionHumanaRevisada: true,
-      alertaRevisionHumanaRevisada: true,
-    };
+    let datosVenta: DatosVentaConversacion;
+    if (comoNuevo) {
+      const {
+        codigoPedido: _c,
+        fechaEntrega: _f,
+        franjaHora: _fr,
+        horaExacta: _he,
+        estadoCobro: _ec,
+        pagoConfirmadoEn: _pc,
+        pagoSolicitadoEn: _ps,
+        pagoMetodoConfirmado: _pm,
+        linkPagoToken: _lt,
+        linkPagoTotal: _ltt,
+        urlTarjetaVirtual: _ut,
+        ...plantillaNueva
+      } = desdeOrden;
+      datosVenta = {
+        ...plantillaNueva,
+        nombreCliente: actual.nombreCliente || desdeOrden.nombreCliente,
+        estadoCobro: "COTIZANDO",
+        pedidoIniciadoEn: new Date().toISOString(),
+        pedidoAnteriorCodigo: codigo,
+        ...((actual as Record<string, unknown>).alertaMultiplesLineasNotificada
+          ? {
+              alertaMultiplesLineasNotificada: (actual as Record<string, unknown>)
+                .alertaMultiplesLineasNotificada,
+            }
+          : {}),
+        alertaAtencionHumanaRevisada: true,
+        alertaRevisionHumanaRevisada: true,
+      };
+    } else {
+      datosVenta = {
+        ...desdeOrden,
+        nombreCliente: actual.nombreCliente || desdeOrden.nombreCliente,
+        codigoPedido: codigo,
+        pedidoIniciadoEn: new Date().toISOString(),
+        ...(actual.pedidoAnteriorCodigo && actual.pedidoAnteriorCodigo !== codigo
+          ? { pedidoAnteriorCodigo: actual.pedidoAnteriorCodigo }
+          : {}),
+        ...(borrador ? { borradorPedidoNuevo: borrador } : {}),
+        ...((actual as Record<string, unknown>).alertaMultiplesLineasNotificada
+          ? {
+              alertaMultiplesLineasNotificada: (actual as Record<string, unknown>)
+                .alertaMultiplesLineasNotificada,
+            }
+          : {}),
+        alertaAtencionHumanaRevisada: true,
+        alertaRevisionHumanaRevisada: true,
+      };
+    }
     const { data: resG, error: errG } = await esquemaComercio.rpc("com_fn_omnicanal_guardar_datos_venta", {
       p_negocio: neg,
       p_conversacion_id: entrada.conversacionId,

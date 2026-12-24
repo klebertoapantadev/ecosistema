@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, ExternalLink, Loader2, Package, Pencil, Plus } from "lucide-react";
+import { Camera, CopyPlus, ExternalLink, Eye, History, Loader2, Package, Pencil, Plus } from "lucide-react";
 import {
   obtenerPedidosClienteChatAction,
   volverAPedidoNuevoChatAction,
@@ -27,8 +27,12 @@ export interface PropsPedidosClienteChat {
   recargarClave?: number;
   /** El panel está cargando un pedido para editar. */
   cambiandoPedido?: boolean;
+  /** Controla qué bloque mostrar: pendientes arriba, historial entregados abajo, o todos. */
+  modo?: "todos" | "pendientes" | "historial";
   /** Cargar un pedido en los Campos de Venta para editarlo (se actualiza en Pedidos y Taller). */
   onEditarPedido?: (codigo: string) => void;
+  /** Cargar los datos de un pedido (entregado o previo) como plantilla en un pedido NUEVO. */
+  onClonarEnNuevoPedido?: (codigo: string) => void;
   /** Abrir el modal de foto de entrega y confirmación WhatsApp para un pedido. */
   onFotoEntregaPedido?: (pedido: PedidoClienteChat) => void;
   /** El pedido actual ya está pagado: se puede pasar a un pedido nuevo. */
@@ -64,7 +68,9 @@ export function PedidosClienteChat({
   codigoPedidoReciente,
   recargarClave = 0,
   cambiandoPedido = false,
+  modo = "todos",
   onEditarPedido,
+  onClonarEnNuevoPedido,
   onFotoEntregaPedido,
   pedidoActualPagado = false,
   dominioWeb = "https://www.tinkay.net",
@@ -79,6 +85,7 @@ export function PedidosClienteChat({
   const [confirmandoNuevo, setConfirmandoNuevo] = useState<boolean>(false);
   const [creandoNuevo, setCreandoNuevo] = useState<boolean>(false);
   const [verSinPagar, setVerSinPagar] = useState<boolean>(false);
+  const [detalleAbiertoCodigo, setDetalleAbiertoCodigo] = useState<string | null>(null);
 
   const cargar = useCallback(
     async (forzar = false) => {
@@ -157,13 +164,262 @@ export function PedidosClienteChat({
   const entregados = pagados.filter((p) => !p.pendiente && !esPedidoClienteSinPagar(p));
   const puedeIniciarNuevo = pedidoActualPagado || Boolean(codigoPedidoActual);
 
-  if (!cargando && !error && pedidos.length === 0 && !puedeIniciarNuevo) {
+  if (modo === "historial") {
+    if (cargando || error || entregados.length === 0) {
+      return null;
+    }
+    return (
+      <section
+        aria-label="Historial de pedidos entregados"
+        style={{
+          border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+          borderRadius: "10px",
+          padding: "9px 10px",
+          display: "flex",
+          flexDirection: "column",
+          gap: "7px",
+          background: "var(--cf-fbfaf8, #FBFAF8)",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+          <strong
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "5px",
+              fontSize: "0.75rem",
+              color: "var(--ct-57524c, #57524C)",
+            }}
+          >
+            <History size={13} /> Historial de pedidos
+            <span
+              style={{
+                padding: "1px 7px",
+                borderRadius: "999px",
+                background: "#E3F1E6",
+                color: "#2D4734",
+                fontSize: "0.66rem",
+              }}
+            >
+              {entregados.length}
+            </span>
+          </strong>
+        </div>
+
+        <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "6px" }}>
+          {entregados.map((p) => {
+            const color = colorEstado(p);
+            const fechaTxt = p.fechaEntrega
+              ? formatearFechaConDiaSemanaEspanol(String(p.fechaEntrega).slice(0, 10))
+              : "";
+            const franjaTxt = [
+              franjaHoraEnTextoNatural(p.franjaHora),
+              p.horaEspecifica ? `hora ${String(p.horaEspecifica).slice(0, 5)}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            const urlSeg = construirUrlSeguimientoPedido(dominioWeb, p.tokenSeguimiento);
+            const abierto = detalleAbiertoCodigo === p.codigo;
+            return (
+              <li
+                key={p.codigo}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "4px",
+                  padding: "7px 8px",
+                  borderRadius: "8px",
+                  background: "var(--cf-ffffff, #FFFFFF)",
+                  border: "1px solid var(--cb-eee9e1, #EEE9E1)",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "5px", flexWrap: "wrap" }}>
+                  <strong style={{ fontSize: "0.75rem", color: "var(--ct-221e1b, #221E1B)" }}>
+                    {p.codigo}
+                  </strong>
+                  <span
+                    style={{
+                      padding: "1px 7px",
+                      borderRadius: "999px",
+                      background: color.fondo,
+                      color: color.texto,
+                      fontSize: "0.65rem",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {p.estadoCliente || "Entregado"}
+                  </span>
+                  {typeof p.totalUsd === "number" && p.totalUsd > 0 && (
+                    <span style={{ fontSize: "0.68rem", fontWeight: 700, color: "#2D4734" }}>
+                      ${p.totalUsd.toFixed(2)}
+                    </span>
+                  )}
+
+                  <div style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                    <button
+                      type="button"
+                      onClick={() => setDetalleAbiertoCodigo(abierto ? null : p.codigo)}
+                      title="Ver detalle completo de este pedido entregado"
+                      aria-label={`Ver detalle ${p.codigo}`}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "3px",
+                        padding: "2px 7px",
+                        borderRadius: "7px",
+                        border: "1px solid var(--cb-d6d0c6, #D6D0C6)",
+                        background: abierto ? "#221E1B" : "var(--cf-ffffff, #FFFFFF)",
+                        color: abierto ? "#FFFFFF" : "var(--ct-57524c, #57524C)",
+                        fontSize: "0.66rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Eye size={11} /> Detalle
+                    </button>
+
+                    {onClonarEnNuevoPedido && (
+                      <button
+                        type="button"
+                        disabled={cambiandoPedido}
+                        onClick={() => onClonarEnNuevoPedido(p.codigo)}
+                        title="Cargar estos datos en un pedido nuevo para repetir o editar"
+                        aria-label={`Usar ${p.codigo} en nuevo pedido`}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "3px",
+                          padding: "2px 7px",
+                          borderRadius: "7px",
+                          border: "1px solid #C6DEC9",
+                          background: "#EAF3ED",
+                          color: "#1F352C",
+                          fontSize: "0.66rem",
+                          fontWeight: 700,
+                          cursor: cambiandoPedido ? "wait" : "pointer",
+                        }}
+                      >
+                        <CopyPlus size={11} /> En nuevo
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <span style={{ fontSize: "0.71rem", color: "var(--ct-57524c, #57524C)" }}>
+                  {[p.producto, [fechaTxt, franjaTxt].filter(Boolean).join(", "), p.ubicacion]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+
+                {abierto && (
+                  <div
+                    style={{
+                      marginTop: "4px",
+                      padding: "8px 9px",
+                      borderRadius: "8px",
+                      background: "var(--cf-f8f7f4, #F8F7F4)",
+                      border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "4px",
+                      fontSize: "0.72rem",
+                      color: "var(--ct-3a3530, #3A3530)",
+                    }}
+                  >
+                    {p.producto && (
+                      <div>
+                        <strong>Arreglo:</strong> {p.producto}
+                      </div>
+                    )}
+                    {(fechaTxt || franjaTxt) && (
+                      <div>
+                        <strong>Entrega:</strong> {[fechaTxt, franjaTxt].filter(Boolean).join(" · ")}
+                      </div>
+                    )}
+                    {p.ubicacion && (
+                      <div>
+                        <strong>Ubicación:</strong> {p.ubicacion}
+                      </div>
+                    )}
+                    {p.sala && (
+                      <div>
+                        <strong>Sala:</strong> {p.sala}
+                      </div>
+                    )}
+                    {p.destinatario && (
+                      <div>
+                        <strong>Destinatario:</strong> {p.destinatario}
+                      </div>
+                    )}
+                    {p.dedicatoria && (
+                      <div>
+                        <strong>Tarjeta:</strong> <em>“{p.dedicatoria}”</em>
+                      </div>
+                    )}
+                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", paddingTop: "4px" }}>
+                      <a
+                        href={`/panel/pedidos?pedido=${encodeURIComponent(p.codigo)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          fontSize: "0.69rem",
+                          fontWeight: 700,
+                          color: "#2D4734",
+                          textDecoration: "underline",
+                        }}
+                      >
+                        <ExternalLink size={11} /> Abrir en Pedidos
+                      </a>
+                      {urlSeg && (
+                        <a
+                          href={urlSeg}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "4px",
+                            fontSize: "0.69rem",
+                            fontWeight: 700,
+                            color: "#57524C",
+                            textDecoration: "underline",
+                          }}
+                        >
+                          <ExternalLink size={11} /> Seguimiento web
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    );
+  }
+
+  const listaVisiblePrincipal =
+    modo === "pendientes"
+      ? [...actualSinPagar, ...pendientes, ...(verSinPagar ? sinPagar : [])]
+      : [...actualSinPagar, ...pendientes, ...entregados, ...(verSinPagar ? sinPagar : [])];
+
+  if (
+    !cargando &&
+    !error &&
+    listaVisiblePrincipal.length === 0 &&
+    sinPagar.length === 0 &&
+    !puedeIniciarNuevo
+  ) {
     return null;
   }
 
   return (
     <section
-      aria-label="Pedidos del cliente"
+      aria-label={modo === "pendientes" ? "Pedidos pendientes" : "Pedidos del cliente"}
       style={{
         border: "1px solid var(--cb-e6e2da, #E6E2DA)",
         borderRadius: "10px",
@@ -184,7 +440,7 @@ export function PedidosClienteChat({
             color: "var(--ct-221e1b, #221E1B)",
           }}
         >
-          <Package size={13} /> Pedidos del cliente
+          <Package size={13} /> {modo === "pendientes" ? "Pedidos pendientes" : "Pedidos del cliente"}
           {pendientes.length > 0 ? (
             <span
               style={{
@@ -230,17 +486,13 @@ export function PedidosClienteChat({
         <span style={{ fontSize: "0.72rem", color: "var(--ct-78716c, #78716C)" }}>Cargando pedidos…</span>
       ) : error ? (
         <span style={{ fontSize: "0.72rem", color: "#9A3412" }}>{error}</span>
-      ) : pedidos.length === 0 ? (
+      ) : listaVisiblePrincipal.length === 0 ? (
         <span style={{ fontSize: "0.72rem", color: "var(--ct-78716c, #78716C)" }}>
-          El pedido en curso todavía no está registrado en el taller.
-        </span>
-      ) : pagados.length === 0 && !verSinPagar ? (
-        <span style={{ fontSize: "0.72rem", color: "var(--ct-78716c, #78716C)" }}>
-          Sin pedidos pagados pendientes.
+          Sin pedidos pendientes en curso.
         </span>
       ) : (
         <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "6px" }}>
-          {[...actualSinPagar, ...pendientes, ...entregados, ...(verSinPagar ? sinPagar : [])].map((p) => {
+          {listaVisiblePrincipal.map((p) => {
             const esSinPagar = esPedidoClienteSinPagar(p);
             const color = esSinPagar ? { fondo: "#F1F5F9", texto: "#64748B" } : colorEstado(p);
             const fechaTxt = p.fechaEntrega

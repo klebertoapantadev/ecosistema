@@ -5217,11 +5217,12 @@ export function ConsolaVentasOmnicanal({
 
     setMenuCabeceraAbierto(null);
     setNotaCierreInput("");
+    setConversacionActivaId(null);
+    setVistaMovilInbox("lista");
     setMensajeInfo(`✅ Conversación cerrada (${etiquetaCierre}).`);
 
     if (!conversacionActiva.id.startsWith("rt-")) {
       void recargarTablero(true);
-      void cargarMensajesConversacion(conversacionActiva.id, true);
     }
   };
 
@@ -19394,19 +19395,48 @@ export function ConsolaVentasOmnicanal({
         negocio={negNorm}
         objetivo={objetivoFotoEntrega}
         onCerrar={() => setObjetivoFotoEntrega(null)}
-        onExito={async ({ codigoOrden, whatsappEnviado, aviso }) => {
+        onExito={async ({ codigoOrden, whatsappEnviado, aviso, chatCerrado, datosVentaLimpios }) => {
           const cod = codigoOrden ? ` (${codigoOrden})` : "";
+          const convCerradaId = objetivoFotoEntrega?.conversacionId || conversacionActiva?.id || null;
+          if (convCerradaId && chatCerrado) {
+            const ahoraCierre = new Date().toISOString();
+            setTablero((prev) => ({
+              ...prev,
+              conversaciones: prev.conversaciones.map((c) =>
+                c.id === convCerradaId
+                  ? {
+                      ...c,
+                      estadoAtencion: "CERRADO",
+                      noLeidosAsesora: 0,
+                      recordatorioEn: null,
+                      recordatorioNota: null,
+                      ...(datosVentaLimpios
+                        ? { datosVenta: datosVentaLimpios as DatosVentaConversacion }
+                        : {}),
+                      cierre: {
+                        motivoCodigo: "VENTA_COMPLETADA",
+                        motivoEtiqueta: "✅ Venta completada",
+                        nota: codigoOrden
+                          ? `Entrega confirmada con foto (${codigoOrden})`
+                          : "Entrega confirmada con foto",
+                        cerradoEn: ahoraCierre,
+                        cerradoPor: tablero.usuarioActualNombre,
+                      },
+                    }
+                  : c
+              ),
+            }));
+            setConversacionActivaId(null);
+            setVistaMovilInbox("lista");
+          }
           setMensajeInfo(
             whatsappEnviado
-              ? `✅ Foto de entrega guardada y confirmación enviada por WhatsApp${cod}.`
+              ? `✅ Foto de entrega enviada y chat cerrado${cod}.`
               : aviso
-                ? `✅ Foto de entrega guardada${cod}. Aviso: ${aviso}`
-                : `✅ Foto de entrega guardada${cod}.`
+                ? `✅ Foto de entrega guardada${chatCerrado ? " y chat cerrado" : ""}${cod}. Aviso: ${aviso}`
+                : `✅ Foto de entrega guardada${chatCerrado ? " y chat cerrado" : ""}${cod}.`
           );
           setRecargaPedidosChatClave((n) => n + 1);
-          if (conversacionActiva && !conversacionActiva.id.startsWith("rt-")) {
-            void cargarMensajesConversacion(conversacionActiva.id, true);
-          }
           void recargarTablero(true);
         }}
       />

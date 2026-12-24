@@ -1130,6 +1130,37 @@ export function PanelCamposVentaChat({
     }
   };
 
+  // Repetir / editar un pedido entregado como base para un pedido NUEVO (sin tocar el original).
+  const handleClonarPedidoEnNuevo = async (codigo: string) => {
+    if (cambiandoPedido || conversacion.id.startsWith("rt-")) return;
+    setCambiandoPedido(true);
+    setErrorLocal(null);
+    try {
+      if (edicionPendienteRef.current) await persistirDatos(formRef.current, "antes de clonar pedido");
+      const res = await cargarPedidoEnChatAction({
+        negocio,
+        conversacionId: conversacion.id,
+        codigo,
+        comoNuevoPedido: true,
+      });
+      if (!res.ok) {
+        setErrorLocal(res.error);
+        return;
+      }
+      camposEditadosManualRef.current = new Set();
+      edicionPendienteRef.current = false;
+      datosServidorRef.current = { id: conversacion.id, datos: res.datosVenta };
+      setForm(res.datosVenta);
+      setAvisoSimilares(null);
+      setSeccion("pedido");
+      onGuardado?.(res.datosVenta);
+      setRecargaPedidos((n) => n + 1);
+      onNotificar?.(`Datos de ${codigo} cargados en un pedido nuevo (elige nueva fecha/horario).`);
+    } finally {
+      setCambiandoPedido(false);
+    }
+  };
+
   const handleVolverAPedidoNuevo = async () => {
     if (cambiandoPedido || conversacion.id.startsWith("rt-")) return;
     setCambiandoPedido(true);
@@ -1362,10 +1393,11 @@ export function PanelCamposVentaChat({
         gap: "10px",
       }}
     >
-      {/* Pedidos del cliente (pendientes y entregados) + iniciar un pedido nuevo */}
+      {/* Pedidos pendientes arriba + iniciar un pedido nuevo */}
       <PedidosClienteChat
         negocio={negocio}
         conversacionId={conversacion.id}
+        modo="pendientes"
         codigoPedidoActual={form.codigoPedido || null}
         codigoPedidoReciente={form.pedidoAnteriorCodigo || null}
         pedidoActualPagado={form.estadoCobro === "PAGADO" || form.estadoCobro === "CREDITO_PENDIENTE"}
@@ -3334,6 +3366,19 @@ export function PanelCamposVentaChat({
           </button>
         )}
       </div>
+
+      {/* Historial de pedidos entregados abajo (ver detalle o usar como base en un nuevo pedido) */}
+      <PedidosClienteChat
+        negocio={negocio}
+        conversacionId={conversacion.id}
+        modo="historial"
+        codigoPedidoActual={form.codigoPedido || null}
+        codigoPedidoReciente={form.pedidoAnteriorCodigo || null}
+        recargarClave={recargaPedidos + recargaPedidosExternoClave}
+        cambiandoPedido={cambiandoPedido}
+        onClonarEnNuevoPedido={(codigo) => void handleClonarPedidoEnNuevo(codigo)}
+        onNotificar={onNotificar}
+      />
     </div>
   );
 }

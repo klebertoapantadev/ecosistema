@@ -10893,7 +10893,13 @@ export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
   enviarConfirmacionWhatsapp: boolean;
   mensajeConfirmacion: string;
 }): Promise<
-  | { ok: true; whatsappEnviado: boolean; aviso?: string }
+  | {
+      ok: true;
+      whatsappEnviado: boolean;
+      aviso?: string;
+      chatCerrado?: boolean;
+      datosVentaLimpios?: Record<string, unknown> | null;
+    }
   | { ok: false; error: string }
 > {
   try {
@@ -11102,8 +11108,94 @@ export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
       }
     }
 
+    // Limpiar datos del pedido en el chat y cerrar la conversación automáticamente tras la entrega
+    let chatCerrado = false;
+    let datosVentaLimpios: Record<string, unknown> | null = null;
+    if (convId && /^[0-9a-f-]{36}$/i.test(convId)) {
+      try {
+        const supabaseUsr = await crearClienteServidor();
+        const { data: userData } = await supabaseUsr.auth.getUser();
+        const nombreCierre =
+          String(
+            userData?.user?.user_metadata?.nombre ||
+              userData?.user?.user_metadata?.full_name ||
+              userData?.user?.email ||
+              "Equipo"
+          ).trim() || "Equipo";
+
+        const { data: cnvRow } = await db
+          .schema("comun_agentes")
+          .from("agc_conversacion")
+          .select("cnv_detalle_conversacion")
+          .eq("cnv_id", convId)
+          .maybeSingle();
+
+        const detPrev =
+          cnvRow?.cnv_detalle_conversacion && typeof cnvRow.cnv_detalle_conversacion === "object"
+            ? { ...(cnvRow.cnv_detalle_conversacion as Record<string, unknown>) }
+            : {};
+        const dvPrev =
+          detPrev.datos_venta && typeof detPrev.datos_venta === "object"
+            ? (detPrev.datos_venta as Record<string, unknown>)
+            : {};
+
+        const codigoEntregado = String(ota?.ota_codigo || entrada.codigoOrden || "").trim() || null;
+        const dvLimpio: Record<string, unknown> = {
+          ...(dvPrev.nombreCliente ? { nombreCliente: dvPrev.nombreCliente } : {}),
+          ...(dvPrev.alertaMultiplesLineasNotificada
+            ? { alertaMultiplesLineasNotificada: dvPrev.alertaMultiplesLineasNotificada }
+            : {}),
+          ...(codigoEntregado ? { ultimoPedidoEntregadoCodigo: codigoEntregado } : {}),
+          pedidoIniciadoEn: ahoraIso,
+          entregadoCerradoEn: ahoraIso,
+          alertaAtencionHumanaRevisada: true,
+          alertaRevisionHumanaRevisada: true,
+        };
+
+        const detNuevo: Record<string, unknown> = {
+          ...detPrev,
+          datos_venta: dvLimpio,
+          cierre: {
+            motivoCodigo: "VENTA_COMPLETADA",
+            motivoEtiqueta: "✅ Venta completada",
+            nota: codigoEntregado
+              ? `Entrega confirmada con foto (${codigoEntregado})`
+              : "Entrega confirmada con foto",
+            cerradoEn: ahoraIso,
+            cerradoPor: nombreCierre,
+          },
+        };
+
+        const { error: errCierre } = await db
+          .schema("comun_agentes")
+          .from("agc_conversacion")
+          .update({
+            cnv_estado_atencion: "CERRADO",
+            cnv_no_leidos_asesora: 0,
+            cnv_recordatorio_en: null,
+            cnv_recordatorio_nota: null,
+            cnv_detalle_conversacion: detNuevo,
+            cnv_actualizado_en: ahoraIso,
+          })
+          .eq("cnv_id", convId);
+
+        if (!errCierre) {
+          chatCerrado = true;
+          datosVentaLimpios = dvLimpio;
+        }
+      } catch {
+        // No fallar la operación si el cierre del chat no se pudo aplicar
+      }
+    }
+
     revalidarRutasTienda(neg);
-    return { ok: true, whatsappEnviado, ...(aviso ? { aviso } : {}) };
+    return {
+      ok: true,
+      whatsappEnviado,
+      ...(aviso ? { aviso } : {}),
+      chatCerrado,
+      datosVentaLimpios,
+    };
   } catch (err) {
     return {
       ok: false,
