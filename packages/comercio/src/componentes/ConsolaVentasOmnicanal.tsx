@@ -1248,6 +1248,8 @@ export function ConsolaVentasOmnicanal({
   const [estadoAperturaFiltro, setEstadoAperturaFiltro] = useState<"abiertos" | "cerrados" | "todos">(
     "abiertos"
   );
+  const [diasAtrasCerrados, setDiasAtrasCerrados] = useState<number>(3);
+  const [forzandoActualizacionChats, setForzandoActualizacionChats] = useState<boolean>(false);
   const [busquedaInbox, setBusquedaInbox] = useState<string>("");
   const [modalEtiquetasAbierto, setModalEtiquetasAbierto] = useState<boolean>(false);
 
@@ -2770,6 +2772,18 @@ export function ConsolaVentasOmnicanal({
     [esConvEntregada, esConvPagada, idsEtiquetaSeguimiento]
   );
 
+  const esCerradoDentroDeRango = useCallback(
+    (c: ConversacionOmnicanal) => {
+      if (diasAtrasCerrados <= 0) return true;
+      const refIso = c.ultimoMensajeEn || c.creadoEn;
+      if (!refIso) return false;
+      const ts = new Date(refIso).getTime();
+      if (!Number.isFinite(ts)) return false;
+      return ahoraRelojMs - ts <= diasAtrasCerrados * 24 * 60 * 60 * 1000;
+    },
+    [diasAtrasCerrados, ahoraRelojMs]
+  );
+
   const conversacionesFiltradas = useMemo(() => {
     const q = busquedaInbox.trim().toLowerCase();
     return tablero.conversaciones.filter((c) => {
@@ -2778,6 +2792,10 @@ export function ConsolaVentasOmnicanal({
       } else if (estadoAperturaFiltro === "abiertos" && c.estadoAtencion === "CERRADO") {
         return false;
       } else if (estadoAperturaFiltro === "cerrados" && c.estadoAtencion !== "CERRADO") {
+        return false;
+      }
+
+      if (c.estadoAtencion === "CERRADO" && !esCerradoDentroDeRango(c)) {
         return false;
       }
 
@@ -2859,10 +2877,12 @@ export function ConsolaVentasOmnicanal({
     soloAtencionHumana,
     canalFiltro,
     busquedaInbox,
+    esCerradoDentroDeRango,
   ]);
 
   const cantidadFiltrosAvanzadosInbox =
     (filtroIzquierdo !== "todos" || estadoAperturaFiltro !== "abiertos" ? 1 : 0) +
+    (diasAtrasCerrados !== 3 ? 1 : 0) +
     (lineaWhatsappFiltroId ? 1 : 0) +
     (soloNoLeidos ? 1 : 0) +
     (soloAtencionHumana ? 1 : 0) +
@@ -2880,6 +2900,7 @@ export function ConsolaVentasOmnicanal({
   const limpiarFiltrosInbox = useCallback(() => {
     setFiltroIzquierdo("todos");
     setEstadoAperturaFiltro("abiertos");
+    setDiasAtrasCerrados(3);
     setCanalFiltro("todos");
     setEtiquetaFiltroId(null);
     setFiltroPagoRapido(null);
@@ -6216,26 +6237,51 @@ export function ConsolaVentasOmnicanal({
                 {sincronizandoFotosGoogle ? <Loader2 size={15} /> : <Camera size={15} />}
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => void recargarTablero(false)}
-              title="Actualizar conversaciones"
-              aria-label="Actualizar"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: "38px",
-                height: "38px",
-                borderRadius: "9px",
-                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                background: "var(--cf-ffffff, #FFFFFF)",
-                color: "var(--ct-1f1c19, #1F1C19)",
-                cursor: "pointer",
-              }}
-            >
-              {cargando ? <Loader2 size={15} /> : <RefreshCw size={15} />}
-            </button>
+            {modoLayoutInbox !== "movil" && (
+              <button
+                type="button"
+                disabled={cargando || forzandoActualizacionChats}
+                onClick={async () => {
+                  if (forzandoActualizacionChats) return;
+                  setForzandoActualizacionChats(true);
+                  try {
+                    const promesas: Array<Promise<unknown>> = [recargarTablero(false)];
+                    if (conversacionActivaId && !conversacionActivaId.startsWith("rt-")) {
+                      promesas.push(cargarMensajesConversacion(conversacionActivaId, true));
+                    }
+                    await Promise.all(promesas);
+                  } finally {
+                    setForzandoActualizacionChats(false);
+                  }
+                }}
+                title="Forzar actualización de chats y mensajes"
+                aria-label="Actualizar chats"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "5px",
+                  height: "36px",
+                  padding: "0 10px",
+                  borderRadius: "9px",
+                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  background: "var(--cf-ffffff, #FFFFFF)",
+                  color: "var(--ct-1f1c19, #1F1C19)",
+                  fontSize: "0.74rem",
+                  fontWeight: 700,
+                  cursor: cargando || forzandoActualizacionChats ? "wait" : "pointer",
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
+                }}
+              >
+                {cargando || forzandoActualizacionChats ? (
+                  <Loader2 size={14} style={{ animation: "spin 1s linear infinite" }} />
+                ) : (
+                  <RefreshCw size={14} />
+                )}
+                <span>Actualizar</span>
+              </button>
+            )}
     </>
   );
 
@@ -7149,10 +7195,9 @@ export function ConsolaVentasOmnicanal({
                     return esConvPagada(c) && fechaEnt !== hoyEcuadorIso;
                   }).length;
                   const cantAbiertas = metricas.conversacionesAbiertas;
-                  const cantCerradas = Math.max(
-                    0,
-                    metricas.totalConversaciones - metricas.conversacionesAbiertas
-                  );
+                  const cantCerradas = tablero.conversaciones.filter(
+                    (c) => c.estadoAtencion === "CERRADO" && esCerradoDentroDeRango(c)
+                  ).length;
 
                   const otrasEtiquetasConConteo = etiquetasClasificacion
                     .filter((etq) => !idsEtiquetaPagado.has(etq.id))
@@ -7704,12 +7749,60 @@ export function ConsolaVentasOmnicanal({
                         </option>
                       )}
                       <option value="cerrados">
-                        Cerrados ({metricas.totalConversaciones - metricas.conversacionesAbiertas})
+                        Cerrados (
+                        {
+                          tablero.conversaciones.filter(
+                            (c) => c.estadoAtencion === "CERRADO" && esCerradoDentroDeRango(c)
+                          ).length
+                        }
+                        )
                       </option>
                       <option value="todos_historial">
                         Todos ({metricas.totalConversaciones})
                       </option>
                     </SelectConBuscador>
+
+                    {/* Días atrás para chats cerrados (por defecto 3 días) */}
+                    <label
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        fontSize: "0.74rem",
+                        fontWeight: 600,
+                        color: "var(--ct-57524c, #57524C)",
+                      }}
+                    >
+                      <span>Cerrados:</span>
+                      <select
+                        value={diasAtrasCerrados}
+                        onChange={(e) => setDiasAtrasCerrados(Number(e.target.value))}
+                        aria-label="Días atrás para mostrar chats cerrados"
+                        title="Rango de días atrás para mostrar chats cerrados según su último mensaje"
+                        style={{
+                          padding: "5px 8px",
+                          borderRadius: "8px",
+                          border:
+                            diasAtrasCerrados !== 3
+                              ? "1px solid #1F1C19"
+                              : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          fontSize: "0.74rem",
+                          fontWeight: 600,
+                          background: "var(--cf-ffffff, #FFFFFF)",
+                          color: "var(--ct-221e1b, #221E1B)",
+                          fontFamily: "inherit",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <option value={1}>Último 1 día</option>
+                        <option value={3}>Últimos 3 días</option>
+                        <option value={7}>Últimos 7 días</option>
+                        <option value={15}>Últimos 15 días</option>
+                        <option value={30}>Últimos 30 días</option>
+                        <option value={90}>Últimos 90 días</option>
+                        <option value={0}>Todos</option>
+                      </select>
+                    </label>
 
                     {/* Selector de Línea WhatsApp cuando hay múltiples celulares conectados */}
                     {(tablero.lineasWhatsapp?.length ?? 0) > 1 && (
