@@ -4,7 +4,7 @@ import { ConsolaInventarioRosas, obtenerInventarioRosasAction } from "@eco/comer
 import { obtenerContextoAccesoTinkay } from "../acceso-tinkay";
 
 export const metadata: Metadata = {
-  title: "Inventario de Rosas (IA) — Tinkay Floristería",
+  title: "Inventario de flores — Tinkay Floristería",
 };
 export const dynamic = "force-dynamic";
 
@@ -39,10 +39,13 @@ export default async function PaginaInventarioRosasTinkay({
         gap: "16px",
       }}
     >
-      <div>
-        <h1 style={{ fontSize: "1.12rem", fontWeight: 600, margin: 0, color: "#1F1C19" }}>
-          Inventario de Rosas con Conteo IA (ARIA)
+      <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+        <h1 style={{ fontSize: "1.2rem", fontWeight: 700, margin: 0, color: "#1F1C19" }}>
+          Inventario de flores
         </h1>
+        <p style={{ margin: 0, fontSize: "0.85rem", color: "#6E6861" }}>
+          Lo que guardes aquí es lo que la tienda en línea muestra como disponible.
+        </p>
       </div>
 
       <ConsolaInventarioRosas

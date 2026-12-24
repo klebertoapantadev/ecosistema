@@ -85,6 +85,234 @@ export interface PropsConsolaInventarioRosas {
 type VistaInventarioRosas = "conteo" | "catalogo";
 const VISTAS_INVENTARIO_ROSAS: readonly VistaInventarioRosas[] = ["conteo", "catalogo"];
 
+type ItemFlorInventario = ItemConteoVariedad & { tipoFlor: TipoFlorInventario };
+
+const FLORES_INVENTARIO: Record<
+  TipoFlorInventario,
+  { singular: string; plural: string; emoji: string; unidad: string; unidadLarga: string }
+> = {
+  rosa: { singular: "Rosa", plural: "Rosas", emoji: "🌹", unidad: "paq.", unidadLarga: "Paquetes" },
+  orquidea: { singular: "Orquídea", plural: "Orquídeas", emoji: "🌺", unidad: "", unidadLarga: "Orquídeas" },
+  girasol: { singular: "Girasol", plural: "Girasoles", emoji: "🌻", unidad: "unid.", unidadLarga: "Unidades" },
+  gerbera: { singular: "Gerbera", plural: "Gerberas", emoji: "🌼", unidad: "unid.", unidadLarga: "Unidades" },
+  lirio: { singular: "Lirio", plural: "Lirios", emoji: "🌸", unidad: "varas", unidadLarga: "Varas" },
+};
+const ORDEN_FLORES_INVENTARIO: TipoFlorInventario[] = ["rosa", "orquidea", "girasol", "gerbera", "lirio"];
+
+function tipoFlorDeItem(it: ItemConteoVariedad): TipoFlorInventario {
+  if (it.tipoFlor === "girasol" || it.colorClave === "girasol") return "girasol";
+  return it.tipoFlor ?? "rosa";
+}
+
+/** Ítems de fotos y lotes manuales (formato nuevo con variedades o antiguo por colores). */
+function itemsDeFotosInventario(
+  fotos: FotoConteoBonches[],
+  catalogo: VariedadRosaCatalogo[]
+): ItemConteoVariedad[] {
+  return fotos.flatMap((f) =>
+    f.itemsVariedad && f.itemsVariedad.length > 0
+      ? f.itemsVariedad
+      : convertirConteoColoresAItemsVariedad(f.conteoColores || {}, catalogo, "ia")
+  );
+}
+
+/** Junta la misma flor/color/variedad en una sola línea, sumando cantidades (conserva el tipo de flor). */
+function agruparItemsPorFlor(
+  items: ItemConteoVariedad[],
+  incluir: (tipo: TipoFlorInventario) => boolean,
+  prefijoId: string
+): ItemFlorInventario[] {
+  const mapa = new Map<string, ItemFlorInventario>();
+  items.forEach((it, idx) => {
+    const tipo = tipoFlorDeItem(it);
+    if (!incluir(tipo)) return;
+    const cant = Math.max(0, Math.round(Number(it.cantidad) || 0));
+    const flores = Math.max(0, Math.round(Number(it.numeroFlores) || 0));
+    if (cant <= 0 && flores <= 0) return;
+    const color = tipo === "orquidea" ? normalizarColorOrquideaClave(it.colorClave) : it.colorClave;
+    const clave = `${tipo}::${color}::${String(it.variedadNombre || "").trim().toLowerCase()}`;
+    const existente = mapa.get(clave);
+    if (existente) {
+      existente.cantidad += cant;
+      if (tipo === "orquidea") {
+        existente.numeroFlores = (existente.numeroFlores ?? 0) + (flores > 0 ? flores : cant);
+      }
+      return;
+    }
+    mapa.set(clave, {
+      ...it,
+      id: `${prefijoId}-${tipo}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+      tipoFlor: tipo,
+      colorClave: color,
+      cantidad: cant,
+      ...(tipo === "orquidea" ? { numeroFlores: flores > 0 ? flores : cant } : {}),
+      origen: "manual",
+    });
+  });
+  return Array.from(mapa.values());
+}
+
+/** Total por tipo de flor (orquídeas en flores; rosas en paquetes; el resto en unidades/varas). */
+function totalesPorFlor(items: ItemConteoVariedad[]): Record<TipoFlorInventario, number> {
+  const tot: Record<TipoFlorInventario, number> = { rosa: 0, orquidea: 0, girasol: 0, gerbera: 0, lirio: 0 };
+  for (const it of items) {
+    const tipo = tipoFlorDeItem(it);
+    const valor =
+      tipo === "orquidea"
+        ? Math.round(Number(it.numeroFlores ?? it.cantidad) || 0)
+        : Math.round(Number(it.cantidad) || 0);
+    tot[tipo] += Math.max(0, valor);
+  }
+  return tot;
+}
+
+function textoCantidadFlor(tipo: TipoFlorInventario, cantidad: number): string {
+  const def = FLORES_INVENTARIO[tipo];
+  if (tipo === "orquidea") return `${cantidad} ${cantidad === 1 ? "orquídea" : "orquídeas"}`;
+  if (tipo === "rosa") return `${cantidad} paq. de rosas`;
+  return `${cantidad} ${def.unidad} ${def.plural.toLowerCase()}`.replace("  ", " ");
+}
+
+/** «hace 12 min», «hace 3 h», «hace 2 días» */
+function haceCuantoTexto(iso?: string | null): string {
+  if (!iso) return "";
+  const ms = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  const min = Math.round(ms / 60000);
+  if (min < 1) return "hace un momento";
+  if (min < 60) return `hace ${min} min`;
+  const horas = Math.round(min / 60);
+  if (horas < 24) return `hace ${horas} h`;
+  const dias = Math.round(horas / 24);
+  return `hace ${dias} ${dias === 1 ? "día" : "días"}`;
+}
+
+const ESTILO_BOTON_BASE: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "7px",
+  padding: "10px 16px",
+  borderRadius: "10px",
+  fontSize: "0.88rem",
+  fontWeight: 700,
+  cursor: "pointer",
+  minHeight: "44px",
+  boxSizing: "border-box",
+};
+const ESTILO_BOTON_PRIMARIO: React.CSSProperties = {
+  ...ESTILO_BOTON_BASE,
+  border: "1px solid #2F4737",
+  background: "#2F4737",
+  color: "#FFFFFF",
+};
+const ESTILO_BOTON_SECUNDARIO: React.CSSProperties = {
+  ...ESTILO_BOTON_BASE,
+  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+  background: "var(--cf-ffffff, #FFFFFF)",
+  color: "var(--ct-221e1b, #221E1B)",
+  fontWeight: 600,
+};
+const ESTILO_ETIQUETA_CAMPO: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: "5px",
+  fontSize: "0.8rem",
+  fontWeight: 600,
+  color: "var(--ct-3a3530, #3A3530)",
+};
+const ESTILO_SELECT: React.CSSProperties = {
+  padding: "9px 10px",
+  minHeight: "42px",
+  borderRadius: "9px",
+  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+  background: "var(--cf-ffffff, #FFFFFF)",
+  fontSize: "0.9rem",
+  color: "var(--ct-1f1c19, #1F1C19)",
+  width: "100%",
+  boxSizing: "border-box",
+};
+
+/** Campo numérico con botones − y + grandes (fácil en el celular). */
+function CampoCantidad({
+  valor,
+  etiqueta,
+  onSumar,
+  onFijar,
+  min = 0,
+  max = 999,
+  acento = "#221E1B",
+}: {
+  valor: number;
+  etiqueta: string;
+  onSumar: (delta: number) => void;
+  onFijar: (valor: number) => void;
+  min?: number;
+  max?: number;
+  acento?: string;
+}) {
+  const estiloBoton: React.CSSProperties = {
+    width: "40px",
+    height: "40px",
+    borderRadius: "9px",
+    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+    background: "var(--cf-ffffff, #FFFFFF)",
+    color: acento,
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    cursor: "pointer",
+    flexShrink: 0,
+  };
+  return (
+    <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+      <button
+        type="button"
+        onClick={() => onSumar(-1)}
+        disabled={valor <= min}
+        aria-label={`Restar 1 a ${etiqueta}`}
+        title="Restar 1"
+        style={{ ...estiloBoton, opacity: valor <= min ? 0.45 : 1 }}
+      >
+        <Minus size={16} />
+      </button>
+      <input
+        type="number"
+        inputMode="numeric"
+        min={min}
+        max={max}
+        value={valor}
+        onChange={(e) => onFijar(Math.max(min, Math.min(max, Math.round(Number(e.target.value) || 0))))}
+        onFocus={(e) => e.currentTarget.select()}
+        aria-label={etiqueta}
+        style={{
+          width: "58px",
+          height: "40px",
+          textAlign: "center",
+          fontSize: "1rem",
+          fontWeight: 700,
+          color: acento,
+          borderRadius: "9px",
+          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+          background: "var(--cf-ffffff, #FFFFFF)",
+          padding: "0 4px",
+          boxSizing: "border-box",
+        }}
+      />
+      <button
+        type="button"
+        onClick={() => onSumar(1)}
+        disabled={valor >= max}
+        aria-label={`Sumar 1 a ${etiqueta}`}
+        title="Sumar 1"
+        style={estiloBoton}
+      >
+        <Plus size={16} />
+      </button>
+    </div>
+  );
+}
+
 function formatearTextoConsolidadoVariedades(
   corte: CorteInventarioRosas | null,
   catalogo: VariedadRosaCatalogo[]
@@ -150,6 +378,8 @@ export function ConsolaInventarioRosas({
 
   const [fotosActuales, setFotosActuales] = useState<FotoConteoBonches[]>([]);
   const [mantenerFloresPersistentes, setMantenerFloresPersistentes] = useState<boolean>(true);
+  // Si el conteo nuevo no trae rosas: mantener las del último inventario (evita dejar la tienda sin rosas)
+  const [mantenerRosasPrevias, setMantenerRosasPrevias] = useState<boolean>(true);
   const [observaciones, setObservaciones] = useState<string>("");
   const [subiendoFotos, setSubiendoFotos] = useState<boolean>(false);
   const [analizandoFotoIds, setAnalizandoFotoIds] = useState<Record<string, boolean>>({});
@@ -324,18 +554,93 @@ export function ConsolaInventarioRosas({
     [fotosActuales, catalogoVariedades]
   );
 
-  const floresPersistentesPrevias = useMemo(() => {
-    const prev = consolidarVariedadesDesdeFotos(
-      ultimoCorte?.fotos ?? [],
-      catalogoVariedades
-    );
-    return prev.resumenVariedades.filter((v) => v.tipoFlor !== "rosa");
-  }, [ultimoCorte, catalogoVariedades]);
+  const itemsUltimoCorte = useMemo(
+    () => itemsDeFotosInventario(ultimoCorte?.fotos ?? [], catalogoVariedades),
+    [ultimoCorte, catalogoVariedades]
+  );
+
+  /** Orquídeas, girasoles, gerberas y lirios del último inventario (se conservan si no se cuentan). */
+  const floresPersistentesPrevias = useMemo(
+    () => agruparItemsPorFlor(itemsUltimoCorte, (t) => t !== "rosa", "pers"),
+    [itemsUltimoCorte]
+  );
+
+  /** Rosas del último inventario (se conservan si el conteo nuevo no trae rosas y así se elige). */
+  const rosasPrevias = useMemo(
+    () => agruparItemsPorFlor(itemsUltimoCorte, (t) => t === "rosa", "keep-rosa"),
+    [itemsUltimoCorte]
+  );
+
+  const itemsBorrador = useMemo(
+    () => itemsDeFotosInventario(fotosActuales, catalogoVariedades),
+    [fotosActuales, catalogoVariedades]
+  );
 
   const yaIncluyeFloresPersistentesEnBorrador = useMemo(
-    () => consolidadoEnCurso.resumenVariedades.some((v) => v.tipoFlor !== "rosa"),
-    [consolidadoEnCurso.resumenVariedades]
+    () => itemsBorrador.some((it) => tipoFlorDeItem(it) !== "rosa"),
+    [itemsBorrador]
   );
+
+  const borradorTieneRosas = useMemo(
+    () => itemsBorrador.some((it) => tipoFlorDeItem(it) === "rosa" && (Number(it.cantidad) || 0) > 0),
+    [itemsBorrador]
+  );
+
+  const preguntarMantenerRosas = !borradorTieneRosas && rosasPrevias.length > 0;
+  const preguntarMantenerOtras = !yaIncluyeFloresPersistentesEnBorrador && floresPersistentesPrevias.length > 0;
+  const seMantienenRosas = preguntarMantenerRosas && mantenerRosasPrevias;
+  const seMantienenOtras = preguntarMantenerOtras && mantenerFloresPersistentes;
+
+  /** Lo que se guarda: lo contado + lo que se decidió mantener del último inventario. */
+  const construirFotosFinales = useCallback(
+    (base: FotoConteoBonches[]): FotoConteoBonches[] => {
+      const extra: FotoConteoBonches[] = [];
+      if (seMantienenRosas) {
+        const itemsRosas = agruparItemsPorFlor(rosasPrevias, () => true, "keep-rosa");
+        extra.push({
+          id: `keep-rosas-${Date.now()}`,
+          imagenUrl: "",
+          nombreArchivo: "Rosas conservadas del último inventario",
+          esManual: true,
+          itemsVariedad: itemsRosas,
+          conteoColores: calcularResumenColoresDesdeItems(itemsRosas),
+          notaIa: "Rosas sin cambios respecto al último inventario",
+          analizadoPorIa: false,
+        });
+      }
+      if (seMantienenOtras) {
+        const itemsPers = agruparItemsPorFlor(floresPersistentesPrevias, () => true, "keep");
+        extra.push({
+          id: `keep-persistentes-${Date.now()}`,
+          imagenUrl: "",
+          nombreArchivo: "Inventario conservado (Orquídeas, Girasoles, Gerberas y Lirios)",
+          esManual: true,
+          itemsVariedad: itemsPers,
+          conteoColores: calcularResumenColoresDesdeItems(itemsPers),
+          notaIa: "Conservado del inventario anterior sin cambios",
+          analizadoPorIa: false,
+        });
+      }
+      return [...base, ...extra];
+    },
+    [seMantienenRosas, seMantienenOtras, rosasPrevias, floresPersistentesPrevias]
+  );
+
+  const fotosFinalesVista = useMemo(
+    () => (fotosActuales.length > 0 ? construirFotosFinales(fotosActuales) : []),
+    [fotosActuales, construirFotosFinales]
+  );
+  const consolidadoFinal = useMemo(
+    () => consolidarVariedadesDesdeFotos(fotosFinalesVista, catalogoVariedades),
+    [fotosFinalesVista, catalogoVariedades]
+  );
+  const itemsFinales = useMemo(
+    () => agruparItemsPorFlor(itemsDeFotosInventario(fotosFinalesVista, catalogoVariedades), () => true, "fin"),
+    [fotosFinalesVista, catalogoVariedades]
+  );
+  const totalesFinales = useMemo(() => totalesPorFlor(itemsFinales), [itemsFinales]);
+  const totalesUltimoCorte = useMemo(() => totalesPorFlor(itemsUltimoCorte), [itemsUltimoCorte]);
+  const totalFloresFinales = ORDEN_FLORES_INVENTARIO.reduce((acc, t) => acc + totalesFinales[t], 0);
 
   const cargarFloresPersistentesParaEditar = () => {
     if (floresPersistentesPrevias.length === 0) return;
@@ -354,48 +659,40 @@ export function ConsolaInventarioRosas({
       {
         id: `persistentes-${Date.now()}`,
         imagenUrl: "",
-        nombreArchivo: "Orquídeas, Girasoles, Gerberas y Lirios (del inventario anterior)",
+        nombreArchivo: "Orquídeas y otras flores (como están ahora)",
         esManual: true,
         itemsVariedad: itemsClonados,
         conteoColores: calcularResumenColoresDesdeItems(itemsClonados),
-        notaIa: "Cargado desde el inventario anterior para actualizar cantidades",
+        notaIa: "Corrige solo lo que cambió",
         analizadoPorIa: false,
       },
     ]);
     setMensajeExito(
-      "Se cargaron las orquídeas, girasoles, gerberas y lirios actuales para que puedas actualizarlos."
+      "Listo: abajo están las orquídeas y demás flores como están ahora. Corrige las cantidades y guarda."
     );
   };
 
   const cargarUltimoInventarioCompleto = () => {
     if (!ultimoCorte) return;
-    const prev = consolidarVariedadesDesdeFotos(ultimoCorte.fotos ?? [], catalogoVariedades);
-    const itemsTodos: ItemConteoVariedad[] = prev.resumenVariedades.map((v, idx) => ({
-      id: `edit-ult-${v.tipoFlor}-${Date.now()}-${idx}`,
-      tipoFlor: v.tipoFlor,
-      colorClave: v.colorClave,
-      variedadNombre: v.variedadNombre,
-      imagenUrl: v.imagenUrl,
-      cantidad: v.cantidad,
-      ...(v.tipoFlor === "orquidea" ? { numeroFlores: v.numeroFlores ?? v.cantidad } : {}),
-      origen: "manual",
-    }));
+    // Se parte de los ítems originales (no del consolidado) para conservar el tipo de cada flor
+    // (gerberas y lirios no deben convertirse en rosas al corregir).
+    const itemsTodos: ItemConteoVariedad[] = agruparItemsPorFlor(itemsUltimoCorte, () => true, "edit-ult");
     if (itemsTodos.length === 0) return;
     setFotosActuales([
       {
         id: `editar-ultimo-${Date.now()}`,
         imagenUrl: "",
-        nombreArchivo: `Edición del último inventario (${formatearFechaCorteInventario(ultimoCorte.fechaCorte)})`,
+        nombreArchivo: `Inventario actual (${formatearFechaCorteInventario(ultimoCorte.fechaCorte)})`,
         esManual: true,
         itemsVariedad: itemsTodos,
         conteoColores: calcularResumenColoresDesdeItems(itemsTodos),
-        notaIa: "Cargado desde el último inventario guardado (rosas y demás flores)",
+        notaIa: "Corrige solo lo que cambió",
         analizadoPorIa: false,
       },
     ]);
-    setMostrarPanelManual(true);
+    setMostrarPanelManual(false);
     setMensajeExito(
-      "Último inventario cargado (incluyendo rosas y demás flores). Ajusta las cantidades y guarda."
+      "Listo: abajo está el inventario actual completo. Corrige las cantidades y guarda."
     );
   };
 
@@ -477,8 +774,8 @@ export function ConsolaInventarioRosas({
   );
 
   const stockEnCurso = useMemo(
-    () => calcularStockVisual(consolidadoEnCurso.resumenColores, consolidadoEnCurso),
-    [calcularStockVisual, consolidadoEnCurso]
+    () => calcularStockVisual(consolidadoFinal.resumenColores, consolidadoFinal),
+    [calcularStockVisual, consolidadoFinal]
   );
 
   const obtenerEtiquetaClaveOferta = useCallback(
@@ -949,11 +1246,11 @@ export function ConsolaInventarioRosas({
         {
           id: `manual-${Date.now()}`,
           imagenUrl: "",
-          nombreArchivo: "Paquetes agregados manualmente (sin foto)",
+          nombreArchivo: "Flores escritas a mano",
           esManual: true,
           itemsVariedad: items,
           conteoColores: calcularResumenColoresDesdeItems(items),
-          notaIa: "Paquetes / orquídeas ingresados manualmente que no aparecen en las fotos",
+          notaIa: "Agregadas a mano (sin foto)",
           analizadoPorIa: false,
         },
       ];
@@ -990,6 +1287,7 @@ export function ConsolaInventarioRosas({
     setErrorMsg(null);
     setErrorOfertaMsg(null);
     setMensajeOfertaOk(null);
+    setMensajeExito(null);
     setMostrarEditorOfertasManual(false);
     setPasoNuevoInventario("ofertas");
     if (typeof window !== "undefined") {
@@ -1016,7 +1314,7 @@ export function ConsolaInventarioRosas({
       }
       if (Object.keys(descuentosLimpios).length === 0) {
         setErrorOfertaMsg(
-          'Selecciona al menos un color o flor en oferta, o pulsa "Sin ofertas" para publicar sin descuentos.'
+          "Toca al menos una flor para ponerla en oferta, o usa «Guardar sin ofertas»."
         );
         return;
       }
@@ -1041,36 +1339,7 @@ export function ConsolaInventarioRosas({
       };
     });
 
-    const fotosNormalizadas =
-      mantenerFloresPersistentes &&
-      !yaIncluyeFloresPersistentesEnBorrador &&
-      floresPersistentesPrevias.length > 0
-        ? [
-            ...fotosNormalizadasBase,
-            (() => {
-              const itemsPers: ItemConteoVariedad[] = floresPersistentesPrevias.map((v, idx) => ({
-                id: `keep-${v.tipoFlor}-${Date.now()}-${idx}`,
-                tipoFlor: v.tipoFlor,
-                colorClave: v.colorClave,
-                variedadNombre: v.variedadNombre,
-                imagenUrl: v.imagenUrl,
-                cantidad: v.cantidad,
-                ...(v.tipoFlor === "orquidea" ? { numeroFlores: v.numeroFlores ?? v.cantidad } : {}),
-                origen: "manual",
-              }));
-              return {
-                id: `keep-persistentes-${Date.now()}`,
-                imagenUrl: "",
-                nombreArchivo: "Inventario conservado (Orquídeas, Gerberas y Lirios)",
-                esManual: true,
-                itemsVariedad: itemsPers,
-                conteoColores: calcularResumenColoresDesdeItems(itemsPers),
-                notaIa: "Conservado del inventario anterior sin cambios",
-                analizadoPorIa: false,
-              };
-            })(),
-          ]
-        : fotosNormalizadasBase;
+    const fotosNormalizadas = construirFotosFinales(fotosNormalizadasBase);
 
     const consolidadoFinalGuardar = consolidarVariedadesDesdeFotos(
       fotosNormalizadas,
@@ -1132,6 +1401,13 @@ export function ConsolaInventarioRosas({
     setObservaciones("");
     setMostrarPanelManual(false);
     setPasoNuevoInventario("conteo");
+    setMantenerRosasPrevias(true);
+    setMantenerFloresPersistentes(true);
+    if (typeof window !== "undefined") {
+      window.setTimeout(() => {
+        nuevoInventarioRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+    }
 
     if (!resOferta.ok) {
       setMensajeExito(
@@ -1148,8 +1424,8 @@ export function ConsolaInventarioRosas({
     );
     setMensajeExito(
       modoOferta === "con_ofertas"
-        ? `Inventario publicado (${resumenPublicacion}) con ${listaClaves.length} oferta(s) activas en tienda.`
-        : `Inventario publicado (${resumenPublicacion}) y tienda actualizada sin ofertas.`
+        ? `✅ Inventario guardado (${resumenPublicacion}) con ${listaClaves.length} oferta(s) en la tienda.`
+        : `✅ Inventario guardado (${resumenPublicacion}). La tienda ya muestra estas cantidades.`
     );
   };
 
@@ -1157,7 +1433,7 @@ export function ConsolaInventarioRosas({
     () => [
       {
         id: "fecha",
-        encabezado: "Fecha y Hora del Corte",
+        encabezado: "Fecha",
         valor: (c) => new Date(c.fechaCorte).getTime(),
         render: (c) => (
           <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
@@ -1236,7 +1512,7 @@ export function ConsolaInventarioRosas({
       },
       {
         id: "desglose",
-        encabezado: "Consolidado por Variedad",
+        encabezado: "Detalle",
         valor: (c) => formatearTextoConsolidadoVariedades(c, catalogoVariedades),
         render: (c) => (
           <span style={{ fontSize: "0.8rem", color: "var(--ct-3a3530, #3A3530)" }}>
@@ -1246,7 +1522,7 @@ export function ConsolaInventarioRosas({
       },
       {
         id: "fotos",
-        encabezado: "Fotos / Manual",
+        encabezado: "Fotos",
         valor: (c) => (Array.isArray(c.fotos) ? c.fotos.length : 0),
         render: (c) => {
           const fotosConImg = Array.isArray(c.fotos)
@@ -1304,13 +1580,13 @@ export function ConsolaInventarioRosas({
           <span
             style={{
               display: "block",
-              fontSize: "0.73rem",
+              fontSize: "0.82rem",
               fontWeight: 700,
-              color: "var(--ct-57524c, #57524C)",
-              marginBottom: "6px",
+              color: "var(--ct-3a3530, #3A3530)",
+              marginBottom: "7px",
             }}
           >
-            🌹 Rosas en oferta (toca para activar y ajusta el % abajo):
+            🌹 Rosas: toca un color para ponerlo en oferta
           </span>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "7px" }}>
             {[...categoriasColores]
@@ -1415,13 +1691,13 @@ export function ConsolaInventarioRosas({
           <span
             style={{
               display: "block",
-              fontSize: "0.73rem",
+              fontSize: "0.82rem",
               fontWeight: 700,
-              color: "var(--ct-57524c, #57524C)",
-              marginBottom: "6px",
+              color: "var(--ct-3a3530, #3A3530)",
+              marginBottom: "7px",
             }}
           >
-            🌻 Girasoles y 🌺 Orquídeas en oferta:
+            🌺 Orquídeas y 🌻 girasoles: toca para ponerlos en oferta
           </span>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "7px" }}>
             {(() => {
@@ -1596,7 +1872,7 @@ export function ConsolaInventarioRosas({
             }}
           >
             <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "var(--ct-9d174d, #9D174D)" }}>
-              Porcentaje de descuento por cada color / flor seleccionado:
+              Descuento de cada flor en oferta (%):
             </span>
             <div
               style={{
@@ -1725,13 +2001,13 @@ export function ConsolaInventarioRosas({
               lineHeight: 1.4,
             }}
           >
-            🔥 En tienda aplicará automáticamente:{" "}
+            En la tienda se verá con descuento:{" "}
             <strong>
               {clavesOfertaActivas
                 .map((cl) => `${obtenerEtiquetaClaveOferta(cl)} (-${descuentosOfertaPorClave[cl]}%)`)
                 .join(", ")}
             </strong>{" "}
-            (siempre que conste con stock en el inventario vigente).
+            (solo si hay de esa flor en el inventario).
           </div>
         )}
         {mensajeOfertaOk && (
@@ -1746,6 +2022,240 @@ export function ConsolaInventarioRosas({
         )}
       </div>
     );
+  };
+
+  const hayOfertasVigentes = ofertaActiva && clavesOfertaActivas.length > 0;
+
+  const coloresPorTipoFlor = (tipo: TipoFlorInventario): Array<{ clave: string; etiqueta: string }> =>
+    tipo === "orquidea"
+      ? COLORES_ORQUIDEA_CYMBIDIUM
+      : tipo === "gerbera"
+        ? COLORES_GERBERA_ESTANDAR
+        : tipo === "lirio"
+          ? COLORES_LIRIO_ESTANDAR
+          : categoriasColores;
+
+  const valoresInicialesFlor = (tipo: TipoFlorInventario) => ({
+    color: tipo === "orquidea" || tipo === "lirio" ? "blanco" : tipo === "girasol" ? "girasol" : "rojo",
+    cantidad: tipo === "girasol" || tipo === "gerbera" ? 10 : tipo === "lirio" ? 5 : 1,
+  });
+
+  /** Campos para agregar una flor (los usa el ingreso a mano y «Agregar otra flor» de cada foto). */
+  const renderCamposNuevaFlor = (f: {
+    tipo: TipoFlorInventario;
+    setTipo: (t: TipoFlorInventario) => void;
+    color: string;
+    setColor: (c: string) => void;
+    variedadId: string;
+    setVariedadId: (v: string) => void;
+    variedades: VariedadRosaCatalogo[];
+    cantidad: number;
+    setCantidad: (n: number) => void;
+    numeroFlores: number;
+    setNumeroFlores: (n: number) => void;
+  }) => (
+    <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+        <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--ct-3a3530, #3A3530)" }}>¿Qué flor?</span>
+        <div style={{ display: "flex", gap: "7px", flexWrap: "wrap" }}>
+          {ORDEN_FLORES_INVENTARIO.map((t) => {
+            const activa = f.tipo === t;
+            return (
+              <button
+                key={t}
+                type="button"
+                aria-pressed={activa}
+                onClick={() => {
+                  const ini = valoresInicialesFlor(t);
+                  f.setTipo(t);
+                  f.setColor(ini.color);
+                  f.setCantidad(ini.cantidad);
+                  if (t === "orquidea") f.setNumeroFlores(9);
+                }}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "8px 13px",
+                  minHeight: "40px",
+                  borderRadius: "999px",
+                  border: activa ? "2px solid #2F4737" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  background: activa ? "#2F4737" : "var(--cf-ffffff, #FFFFFF)",
+                  color: activa ? "#FFFFFF" : "var(--ct-3a3530, #3A3530)",
+                  fontSize: "0.85rem",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                <span aria-hidden="true">{FLORES_INVENTARIO[t].emoji}</span>
+                <span>{FLORES_INVENTARIO[t].plural}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(190px, 100%), 1fr))",
+          gap: "12px",
+          alignItems: "end",
+        }}
+      >
+        {f.tipo !== "girasol" && (
+          <label style={ESTILO_ETIQUETA_CAMPO}>
+            Color
+            <select value={f.color} onChange={(e) => f.setColor(e.target.value)} style={ESTILO_SELECT}>
+              {coloresPorTipoFlor(f.tipo).map((c) => (
+                <option key={c.clave} value={c.clave}>
+                  {c.etiqueta}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        {f.tipo === "rosa" && (
+          <label style={ESTILO_ETIQUETA_CAMPO}>
+            Variedad
+            <select value={f.variedadId} onChange={(e) => f.setVariedadId(e.target.value)} style={ESTILO_SELECT}>
+              {f.variedades.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.esDefecto ? `★ ${v.nombre}` : v.nombre}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        {f.tipo === "orquidea" ? (
+          <>
+            <div style={ESTILO_ETIQUETA_CAMPO}>
+              <span style={{ color: "#6B21A8" }}>¿Cuántas orquídeas (flores)?</span>
+              <CampoCantidad
+                valor={f.numeroFlores}
+                etiqueta="número de orquídeas"
+                min={1}
+                max={500}
+                acento="#6B21A8"
+                onSumar={(d) => f.setNumeroFlores(Math.max(1, f.numeroFlores + d))}
+                onFijar={(v) => f.setNumeroFlores(Math.max(1, v))}
+              />
+            </div>
+            <div style={ESTILO_ETIQUETA_CAMPO}>
+              <span>¿En cuántas varas? (opcional)</span>
+              <CampoCantidad
+                valor={f.cantidad}
+                etiqueta="número de varas"
+                min={1}
+                max={200}
+                onSumar={(d) => f.setCantidad(Math.max(1, f.cantidad + d))}
+                onFijar={(v) => f.setCantidad(Math.max(1, v))}
+              />
+            </div>
+          </>
+        ) : (
+          <div style={ESTILO_ETIQUETA_CAMPO}>
+            <span>
+              {f.tipo === "rosa"
+                ? "¿Cuántos paquetes?"
+                : f.tipo === "lirio"
+                  ? "¿Cuántas varas de lirios?"
+                  : `¿Cuántos ${f.tipo === "gerbera" ? "gerberas" : "girasoles"}? (unidades)`}
+            </span>
+            <CampoCantidad
+              valor={f.cantidad}
+              etiqueta={f.tipo === "rosa" ? "número de paquetes" : "cantidad"}
+              min={1}
+              max={500}
+              onSumar={(d) => f.setCantidad(Math.max(1, f.cantidad + d))}
+              onFijar={(v) => f.setCantidad(Math.max(1, v))}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  /** Tarjeta grande de una forma de contar (pantalla de inicio). */
+  const renderTarjetaOpcion = (o: {
+    icono: React.ReactNode;
+    titulo: string;
+    texto: string;
+    destacada?: boolean;
+    acciones: React.ReactNode;
+  }) => (
+    <div
+      style={{
+        padding: "14px 16px",
+        borderRadius: "12px",
+        background: o.destacada ? "var(--cf-f2f6f3, #F2F6F3)" : "var(--cf-ffffff, #FFFFFF)",
+        border: o.destacada ? "1.5px solid #2F4737" : "1px solid var(--cb-e6e2da, #E6E2DA)",
+        display: "flex",
+        flexDirection: "column",
+        gap: "10px",
+        minWidth: 0,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}>
+        <span
+          aria-hidden="true"
+          style={{
+            width: "38px",
+            height: "38px",
+            borderRadius: "10px",
+            background: o.destacada ? "#2F4737" : "var(--cf-f6f4f0, #F6F4F0)",
+            color: o.destacada ? "#FFFFFF" : "var(--ct-2f4737, #2F4737)",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+          }}
+        >
+          {o.icono}
+        </span>
+        <div style={{ display: "flex", flexDirection: "column", gap: "3px", minWidth: 0 }}>
+          <strong style={{ fontSize: "0.95rem", color: "var(--ct-1f1c19, #1F1C19)" }}>{o.titulo}</strong>
+          <span style={{ fontSize: "0.82rem", color: "var(--ct-57524c, #57524C)", lineHeight: 1.4 }}>{o.texto}</span>
+        </div>
+      </div>
+      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "auto" }}>{o.acciones}</div>
+    </div>
+  );
+
+  const botonFoto = (modo: "camara" | "galeria", estilo: React.CSSProperties, texto: string) => (
+    <label
+      title={modo === "camara" ? "Abrir la cámara para tomar una foto" : "Elegir una o varias fotos del celular o computadora"}
+      style={{ ...estilo, cursor: subiendoFotos ? "wait" : "pointer", opacity: subiendoFotos ? 0.7 : 1 }}
+    >
+      {subiendoFotos ? <Loader2 size={16} /> : modo === "camara" ? <Camera size={16} /> : <Upload size={16} />}
+      <span>{subiendoFotos ? "Subiendo…" : texto}</span>
+      <input
+        type="file"
+        accept="image/*"
+        {...(modo === "camara" ? { capture: "environment" as const } : { multiple: true })}
+        onChange={(e) => void handleSeleccionarFotos(e)}
+        disabled={subiendoFotos}
+        style={{ display: "none" }}
+      />
+    </label>
+  );
+
+  const descartarConteo = () => {
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm("¿Descartar este conteo? Se borrará lo que contaste y no se guardará nada.")
+    ) {
+      return;
+    }
+    setFotosActuales([]);
+    setMostrarPanelManual(false);
+    setFotoAgregandoId(null);
+    setFotoEliminadaReciente(null);
+    setMensajeExito(null);
+    setErrorMsg(null);
+    setPasoNuevoInventario("conteo");
   };
 
   return (
@@ -1776,7 +2286,7 @@ export function ConsolaInventarioRosas({
             }}
           >
             <Camera size={14} />
-            <span>Conteo e Inventario</span>
+            <span>Contar inventario</span>
           </button>
 
           <button
@@ -1797,7 +2307,7 @@ export function ConsolaInventarioRosas({
             }}
           >
             <BookOpen size={14} />
-            <span>Catálogo Variedades ({catalogoVariedades.length})</span>
+            <span>Variedades y fotos ({catalogoVariedades.length})</span>
           </button>
         </div>
       )}
@@ -1844,15 +2354,17 @@ export function ConsolaInventarioRosas({
               }}
             >
               <div style={{ display: "flex", flexDirection: "column", gap: "2px", minWidth: 0 }}>
-                <h2 style={{ margin: 0, fontSize: "0.96rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
+                <h2 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
                   {pasoNuevoInventario === "ofertas"
-                    ? "Paso 2 · Registrar o Actualizar Ofertas"
-                    : "Nuevo Inventario"}
+                    ? "Paso 2 de 2 · Ofertas (opcional)"
+                    : "Contar el inventario"}
                 </h2>
-                <span style={{ fontSize: "0.75rem", color: "var(--ct-6e6861, #6E6861)", lineHeight: 1.35 }}>
+                <span style={{ fontSize: "0.82rem", color: "var(--ct-6e6861, #6E6861)", lineHeight: 1.4 }}>
                   {pasoNuevoInventario === "ofertas"
-                    ? "Elige los colores o flores con descuento para este nuevo inventario, o publícalo sin ofertas."
-                    : "Elige cómo registrar el conteo de hoy: subiendo fotos (con IA + edición manual) o ingresando manualmente."}
+                    ? "Toca una flor para ponerla en oferta y ajusta su descuento. Si no quieres ofertas, usa «Guardar sin ofertas»."
+                    : fotosActuales.length > 0
+                      ? "Corrige las cantidades con − y +. Al final revisa el resumen y guarda."
+                      : "Cuenta las flores que hay en la tienda. Al final revisas el resumen y guardas."}
                 </span>
               </div>
 
@@ -1873,7 +2385,7 @@ export function ConsolaInventarioRosas({
                     }}
                   >
                     {pasoNuevoInventario === "ofertas" && <Check size={11} />}
-                    <span>1. Conteo</span>
+                    <span>1. Contar</span>
                   </span>
                   <ArrowRight size={12} color="#847D74" />
                   <span
@@ -1894,7 +2406,7 @@ export function ConsolaInventarioRosas({
                     }}
                   >
                     <Tag size={11} />
-                    <span>2. Ofertas</span>
+                    <span>2. Ofertas (opcional)</span>
                   </span>
                 </div>
               )}
@@ -1933,8 +2445,8 @@ export function ConsolaInventarioRosas({
                   <div style={{ display: "flex", flexDirection: "column", gap: "2px", minWidth: 0, flex: 1 }}>
                     <strong style={{ fontSize: "0.8rem", color: "var(--ct-92400e, #92400E)", lineHeight: 1.35 }}>
                       {vigenciaInventario.horasDesdeUltimoCorte === null
-                        ? "Inventario pendiente (sin registro previo)"
-                        : `Han pasado ${vigenciaInventario.horasDesdeUltimoCorte}h desde el último inventario (límite ${vigenciaInventario.horasLimite}h)`}
+                        ? "Todavía no hay inventario: cuenta las flores para que la tienda muestre lo que hay."
+                        : `Hace ${vigenciaInventario.horasDesdeUltimoCorte} horas que no se cuenta el inventario (se debe contar cada ${vigenciaInventario.horasLimite} h).`}
                     </strong>
                     {mensajeAlertaEquipo && (
                       <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--ct-2b4a36, #2B4A36)" }}>
@@ -2098,618 +2610,249 @@ export function ConsolaInventarioRosas({
             </div>
           )}
 
-            {/* AVISO DE CONSERVACIÓN: ORQUÍDEAS, GIRASOLES, GERBERAS Y LIRIOS DEL INVENTARIO ACTUAL */}
-            {pasoNuevoInventario === "conteo" &&
-              floresPersistentesPrevias.length > 0 &&
-              !yaIncluyeFloresPersistentesEnBorrador && (
+            {/* INICIO: ELEGIR CÓMO CONTAR (FOTOS · CORREGIR EL ACTUAL · A MANO) */}
+            {pasoNuevoInventario === "conteo" && fotosActuales.length === 0 && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                <span style={{ fontSize: "0.86rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
+                  ¿Cómo quieres contar hoy?
+                </span>
                 <div
                   style={{
-                    padding: "11px 14px",
-                    borderRadius: "10px",
-                    background: "#FAF5FF",
-                    border: "1px solid #E9D5FF",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "8px",
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(min(250px, 100%), 1fr))",
+                    gap: "10px",
                   }}
                 >
+                  {renderTarjetaOpcion({
+                    icono: <Camera size={19} />,
+                    titulo: "Con fotos de las rosas",
+                    texto: "Toma o sube fotos de los paquetes. El sistema cuenta las rosas y tú solo revisas.",
+                    destacada: true,
+                    acciones: (
+                      <>
+                        {botonFoto("camara", ESTILO_BOTON_PRIMARIO, "Tomar foto")}
+                        {botonFoto("galeria", ESTILO_BOTON_SECUNDARIO, "Elegir fotos")}
+                      </>
+                    ),
+                  })}
+
+                  {ultimoCorte &&
+                    renderTarjetaOpcion({
+                      icono: <RefreshCw size={18} />,
+                      titulo: "Corregir el inventario actual",
+                      texto: `Abre lo que hay en la tienda (${haceCuantoTexto(ultimoCorte.fechaCorte) || formatearFechaCorteInventario(ultimoCorte.fechaCorte)}) y cambia solo lo necesario, por ejemplo las orquídeas.`,
+                      acciones: (
+                        <button type="button" onClick={cargarUltimoInventarioCompleto} style={ESTILO_BOTON_SECUNDARIO}>
+                          <RefreshCw size={16} />
+                          <span>Corregir el actual</span>
+                        </button>
+                      ),
+                    })}
+
+                  {renderTarjetaOpcion({
+                    icono: <ClipboardList size={18} />,
+                    titulo: "Escribir a mano",
+                    texto: "Sin fotos: eliges la flor y escribes cuántas hay.",
+                    acciones: (
+                      <button
+                        type="button"
+                        onClick={() => setMostrarPanelManual((prev) => !prev)}
+                        aria-pressed={mostrarPanelManual}
+                        style={
+                          mostrarPanelManual
+                            ? { ...ESTILO_BOTON_SECUNDARIO, border: "2px solid #2F4737", color: "#2F4737" }
+                            : ESTILO_BOTON_SECUNDARIO
+                        }
+                      >
+                        <ClipboardList size={16} />
+                        <span>{mostrarPanelManual ? "Cerrar" : "Escribir a mano"}</span>
+                      </button>
+                    ),
+                  })}
+                </div>
+
+                {/* Las demás flores se conservan: se muestran para que nadie piense que se pierden */}
+                {floresPersistentesPrevias.length > 0 && (
                   <div
                     style={{
+                      padding: "10px 13px",
+                      borderRadius: "10px",
+                      background: "#FAF5FF",
+                      border: "1px solid #E9D5FF",
                       display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
+                      flexDirection: "column",
                       gap: "8px",
-                      flexWrap: "wrap",
                     }}
                   >
-                    <strong style={{ fontSize: "0.8rem", color: "#581C87" }}>
-                      🌺 Otras flores actuales: Orquídeas, Girasoles, Gerberas y Lirios ({floresPersistentesPrevias.length}) — ¿mantener o cambiar?
-                    </strong>
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                      <label
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "5px",
-                          fontSize: "0.75rem",
-                          fontWeight: 600,
-                          color: "#581C87",
-                          cursor: "pointer",
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={mantenerFloresPersistentes}
-                          onChange={(e) => setMantenerFloresPersistentes(e.target.checked)}
-                        />
-                        <span>Mantener</span>
-                      </label>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span style={{ fontSize: "0.82rem", color: "#581C87", lineHeight: 1.4 }}>
+                        🌺 <strong>Orquídeas, girasoles, gerberas y lirios</strong> no se cuentan con fotos: se
+                        mantienen como están, salvo que los cambies.
+                      </span>
                       <button
                         type="button"
                         onClick={cargarFloresPersistentesParaEditar}
                         style={{
-                          padding: "5px 10px",
-                          borderRadius: "7px",
+                          ...ESTILO_BOTON_SECUNDARIO,
+                          minHeight: "38px",
+                          padding: "7px 12px",
                           border: "1px solid #C084FC",
-                          background: "#FFFFFF",
                           color: "#6B21A8",
-                          fontSize: "0.74rem",
-                          fontWeight: 700,
-                          cursor: "pointer",
+                          fontSize: "0.82rem",
                         }}
                       >
-                        Cambiar
+                        Cambiar solo estas flores
                       </button>
                     </div>
+                    <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                      {floresPersistentesPrevias.map((v, idx) => (
+                        <span
+                          key={`${v.tipoFlor}-${v.colorClave}-${idx}`}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "5px",
+                            padding: "3px 9px",
+                            borderRadius: "999px",
+                            background: "#FFFFFF",
+                            border: "1px solid #E9D5FF",
+                            fontSize: "0.76rem",
+                            fontWeight: 600,
+                            color: "#4C1D95",
+                          }}
+                        >
+                          {v.imagenUrl && (
+                            <img
+                              src={v.imagenUrl}
+                              alt=""
+                              style={{ width: "16px", height: "16px", borderRadius: "50%", objectFit: "cover" }}
+                            />
+                          )}
+                          <span>{v.variedadNombre}:</span>
+                          <strong>
+                            {v.tipoFlor === "orquidea" ? `${v.numeroFlores ?? v.cantidad}` : `${v.cantidad}`}
+                          </strong>
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                    {floresPersistentesPrevias.map((v, idx) => (
-                      <span
-                        key={`${v.tipoFlor}-${v.colorClave}-${idx}`}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "5px",
-                          padding: "3px 8px",
-                          borderRadius: "999px",
-                          background: "#FFFFFF",
-                          border: "1px solid #E9D5FF",
-                          fontSize: "0.72rem",
-                          fontWeight: 600,
-                          color: "#4C1D95",
-                        }}
-                      >
-                        {v.imagenUrl && (
-                          <img
-                            src={v.imagenUrl}
-                            alt={v.variedadNombre}
-                            style={{ width: "16px", height: "16px", borderRadius: "50%", objectFit: "cover" }}
-                          />
-                        )}
-                        <span>{v.variedadNombre}:</span>
-                        <strong>
-                          {v.tipoFlor === "orquidea"
-                            ? `${v.numeroFlores ?? v.cantidad} fl.`
-                            : `${v.cantidad}`}
-                        </strong>
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-            {/* BARRA UNIFICADA DE INVENTARIO: TOMAR FOTOS · SUBIR FOTOS · MANUAL · EDITAR ÚLTIMO */}
-            {pasoNuevoInventario === "conteo" && fotosActuales.length === 0 && (
-              <div
-                style={{
-                  padding: "13px 14px",
-                  borderRadius: "10px",
-                  background: "var(--cf-f8f7f4, #F8F7F4)",
-                  border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "10px",
-                }}
-              >
-                <span style={{ fontSize: "0.75rem", color: "var(--ct-6e6861, #6E6861)" }}>
-                  Las fotos cuentan las <strong>rosas</strong> con IA. Las demás flores (orquídeas, girasoles, gerberas y lirios) se conservan del último inventario salvo que elijas cambiarlas o uses <strong>Editar Último</strong>.
-                </span>
-                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-                  <label
-                    title="Tomar fotos de los bonches de rosas"
-                    aria-label="Tomar Fotos"
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "6px",
-                      padding: "8px 13px",
-                      borderRadius: "8px",
-                      border: "1px solid var(--cb-221e1b, #221E1B)",
-                      background: "#221E1B",
-                      color: "#FAF8F5",
-                      fontSize: "0.78rem",
-                      fontWeight: 600,
-                      cursor: subiendoFotos ? "wait" : "pointer",
-                    }}
-                  >
-                    {subiendoFotos ? <Loader2 size={14} /> : <Camera size={14} />}
-                    <span>Tomar Fotos</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      onChange={(e) => void handleSeleccionarFotos(e)}
-                      disabled={subiendoFotos}
-                      style={{ display: "none" }}
-                    />
-                  </label>
-
-                  <label
-                    title="Subir fotos de rosas desde galería o WhatsApp"
-                    aria-label="Subir Fotos"
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "6px",
-                      padding: "8px 13px",
-                      borderRadius: "8px",
-                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                      background: "var(--cf-ffffff, #FFFFFF)",
-                      color: "var(--ct-221e1b, #221E1B)",
-                      fontSize: "0.78rem",
-                      fontWeight: 600,
-                      cursor: subiendoFotos ? "wait" : "pointer",
-                    }}
-                  >
-                    {subiendoFotos ? <Loader2 size={14} /> : <Upload size={14} />}
-                    <span>Subir Fotos</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      onChange={(e) => void handleSeleccionarFotos(e)}
-                      disabled={subiendoFotos}
-                      style={{ display: "none" }}
-                    />
-                  </label>
-
-                  <button
-                    type="button"
-                    onClick={() => setMostrarPanelManual((prev) => !prev)}
-                    title="Ingresar inventario manualmente sin fotos"
-                    aria-label="Manual"
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "6px",
-                      padding: "8px 13px",
-                      borderRadius: "8px",
-                      border: mostrarPanelManual ? "1px solid #2F4737" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                      background: mostrarPanelManual ? "#2F4737" : "var(--cf-ffffff, #FFFFFF)",
-                      color: mostrarPanelManual ? "#FFFFFF" : "var(--ct-221e1b, #221E1B)",
-                      fontSize: "0.78rem",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <ClipboardList size={14} />
-                    <span>{mostrarPanelManual ? "Ocultar Manual" : "Manual"}</span>
-                  </button>
-
-                  {ultimoCorte && (
-                    <button
-                      type="button"
-                      onClick={cargarUltimoInventarioCompleto}
-                      title="Cargar el último inventario completo (incluyendo rosas) para editarlo"
-                      aria-label="Editar Último"
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "6px",
-                        padding: "8px 13px",
-                        borderRadius: "8px",
-                        border: "1px solid #C8A25A",
-                        background: "#FAF6EE",
-                        color: "#745622",
-                        fontSize: "0.78rem",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                      }}
-                    >
-                      <RefreshCw size={14} />
-                      <span>Editar Último</span>
-                    </button>
-                  )}
-                </div>
+                )}
               </div>
             )}
 
-            {/* BARRA COMPACTA CUANDO YA HAY FOTOS O LOTES EN EL CONTEO ACTUAL */}
+            {/* CON CONTEO EN CURSO: AGREGAR MÁS O EMPEZAR DE NUEVO */}
             {pasoNuevoInventario === "conteo" && fotosActuales.length > 0 && (
-              <div style={{ display: "flex", gap: "7px", flexWrap: "wrap", alignItems: "center" }}>
-                <label
-                  title="Tomar foto directa de los bonches u orquídeas"
-                  aria-label="Tomar Foto"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    padding: "7px 13px",
-                    borderRadius: "8px",
-                    border: "1px solid var(--cb-221e1b, #221E1B)",
-                    background: "#221E1B",
-                    color: "#FAF8F5",
-                    fontSize: "0.78rem",
-                    fontWeight: 600,
-                    cursor: subiendoFotos ? "wait" : "pointer",
-                  }}
-                >
-                  {subiendoFotos ? <Loader2 size={14} /> : <Camera size={14} />}
-                  <span>Tomar Foto</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    onChange={(e) => void handleSeleccionarFotos(e)}
-                    disabled={subiendoFotos}
-                    style={{ display: "none" }}
-                  />
-                </label>
-
-                <label
-                  title="Subir una o varias fotos desde galería o WhatsApp"
-                  aria-label="Subir Fotos"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    padding: "7px 13px",
-                    borderRadius: "8px",
-                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                    background: "var(--cf-ffffff, #FFFFFF)",
-                    color: "var(--ct-221e1b, #221E1B)",
-                    fontSize: "0.78rem",
-                    fontWeight: 600,
-                    cursor: subiendoFotos ? "wait" : "pointer",
-                  }}
-                >
-                  {subiendoFotos ? <Loader2 size={14} /> : <Upload size={14} />}
-                  <span>Subir Fotos</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    onChange={(e) => void handleSeleccionarFotos(e)}
-                    disabled={subiendoFotos}
-                    style={{ display: "none" }}
-                  />
-                </label>
-
+              <div
+                style={{
+                  display: "flex",
+                  gap: "8px",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+                  <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--ct-57524c, #57524C)" }}>
+                    Agregar más:
+                  </span>
+                  {botonFoto("camara", { ...ESTILO_BOTON_SECUNDARIO, minHeight: "40px", padding: "8px 13px" }, "Tomar foto")}
+                  {botonFoto("galeria", { ...ESTILO_BOTON_SECUNDARIO, minHeight: "40px", padding: "8px 13px" }, "Elegir fotos")}
+                  <button
+                    type="button"
+                    onClick={() => setMostrarPanelManual((prev) => !prev)}
+                    aria-pressed={mostrarPanelManual}
+                    style={{
+                      ...ESTILO_BOTON_SECUNDARIO,
+                      minHeight: "40px",
+                      padding: "8px 13px",
+                      ...(mostrarPanelManual ? { border: "2px solid #2F4737", color: "#2F4737" } : {}),
+                    }}
+                  >
+                    <ClipboardList size={16} />
+                    <span>Escribir a mano</span>
+                  </button>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setMostrarPanelManual((prev) => !prev)}
-                  title="Agregar rosas, girasoles u orquídeas manualmente"
-                  aria-label="Agregar Manual"
+                  onClick={descartarConteo}
+                  title="Borrar este conteo sin guardar y volver al inicio"
                   style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "5px",
+                    ...ESTILO_BOTON_SECUNDARIO,
+                    minHeight: "38px",
                     padding: "7px 12px",
-                    borderRadius: "8px",
-                    border: mostrarPanelManual ? "1px solid var(--cb-221e1b, #221E1B)" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                    background: mostrarPanelManual ? "var(--cf-f1efea, #F1EFEA)" : "var(--cf-ffffff, #FFFFFF)",
-                    color: "var(--ct-221e1b, #221E1B)",
-                    fontSize: "0.78rem",
-                    fontWeight: 600,
-                    cursor: "pointer",
+                    border: "1px solid var(--cb-e5caca, #E5CACA)",
+                    color: "var(--ct-8a2e2e, #8A2E2E)",
+                    fontSize: "0.8rem",
                   }}
                 >
-                  <Plus size={14} />
-                  <span>Agregar Manual</span>
+                  <X size={15} />
+                  <span>Empezar de nuevo</span>
                 </button>
               </div>
             )}
 
-            {/* PANEL RÁPIDO PARA AGREGAR ROSAS / GIRASOLES / ORQUÍDEAS MANUALMENTE */}
+            {/* ESCRIBIR A MANO: ELEGIR FLOR, COLOR Y CANTIDAD */}
             {pasoNuevoInventario === "conteo" && mostrarPanelManual && (
               <form
                 onSubmit={handleAgregarPaqueteManualSinFoto}
                 style={{
-                  padding: "13px 15px",
-                  borderRadius: "10px",
+                  padding: "14px 16px",
+                  borderRadius: "12px",
                   background: "var(--cf-f8f7f4, #F8F7F4)",
                   border: "1px solid var(--cb-e6e2da, #E6E2DA)",
                   display: "flex",
                   flexDirection: "column",
-                  gap: "11px",
+                  gap: "12px",
                 }}
               >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: "8px",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <strong style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--ct-1f1c19, #1F1C19)" }}>
-                      Agregar Rosas, Girasoles, Orquídeas, Gerberas o Lirios Manualmente
-                    </strong>
-                    <button
-                      type="button"
-                      onClick={() => setMostrarPanelManual(false)}
-                      title="Cerrar panel manual"
-                      aria-label="Cerrar panel manual"
-                      style={{
-                        border: "none",
-                        background: "transparent",
-                        color: "var(--ct-847d74, #847D74)",
-                        cursor: "pointer",
-                        padding: "2px",
-                        display: "inline-flex",
-                      }}
-                    >
-                      <X size={14} />
-                    </button>
-                  </div>
-                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setManualTipoFlor("rosa");
-                        setManualColor("rojo");
-                        setManualCantidad(1);
-                      }}
-                      style={{
-                        padding: "5px 10px",
-                        borderRadius: "7px",
-                        border: manualTipoFlor === "rosa" ? "1px solid var(--cb-221e1b, #221E1B)" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                        background: manualTipoFlor === "rosa" ? "#221E1B" : "var(--cf-ffffff, #FFFFFF)",
-                        color: manualTipoFlor === "rosa" ? "#FAF8F5" : "var(--ct-57524c, #57524C)",
-                        fontSize: "0.75rem",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                      }}
-                    >
-                      🌹 Rosas (Paq.)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setManualTipoFlor("girasol");
-                        setManualColor("girasol");
-                        setManualCantidad(10);
-                      }}
-                      style={{
-                        padding: "5px 10px",
-                        borderRadius: "7px",
-                        border: manualTipoFlor === "girasol" ? "1px solid #854D0E" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                        background: manualTipoFlor === "girasol" ? "#854D0E" : "var(--cf-ffffff, #FFFFFF)",
-                        color: manualTipoFlor === "girasol" ? "#FEFCE8" : "var(--ct-57524c, #57524C)",
-                        fontSize: "0.75rem",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                      }}
-                    >
-                      🌻 Girasoles
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setManualTipoFlor("orquidea");
-                        setManualColor("blanco");
-                        setManualCantidad(1);
-                        setManualNumeroFlores(9);
-                      }}
-                      style={{
-                        padding: "5px 10px",
-                        borderRadius: "7px",
-                        border: manualTipoFlor === "orquidea" ? "1px solid #6B21A8" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                        background: manualTipoFlor === "orquidea" ? "#6B21A8" : "var(--cf-ffffff, #FFFFFF)",
-                        color: manualTipoFlor === "orquidea" ? "#FAF5FF" : "var(--ct-57524c, #57524C)",
-                        fontSize: "0.75rem",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                      }}
-                    >
-                      🌺 Orquídeas
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setManualTipoFlor("gerbera");
-                        setManualColor("rojo");
-                        setManualCantidad(10);
-                      }}
-                      style={{
-                        padding: "5px 10px",
-                        borderRadius: "7px",
-                        border: manualTipoFlor === "gerbera" ? "1px solid #BE185D" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                        background: manualTipoFlor === "gerbera" ? "#BE185D" : "var(--cf-ffffff, #FFFFFF)",
-                        color: manualTipoFlor === "gerbera" ? "#FDF2F8" : "var(--ct-57524c, #57524C)",
-                        fontSize: "0.75rem",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                      }}
-                    >
-                      🌼 Gerberas
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setManualTipoFlor("lirio");
-                        setManualColor("blanco");
-                        setManualCantidad(5);
-                      }}
-                      style={{
-                        padding: "5px 10px",
-                        borderRadius: "7px",
-                        border: manualTipoFlor === "lirio" ? "1px solid #0F766E" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                        background: manualTipoFlor === "lirio" ? "#0F766E" : "var(--cf-ffffff, #FFFFFF)",
-                        color: manualTipoFlor === "lirio" ? "#F0FDFA" : "var(--ct-57524c, #57524C)",
-                        fontSize: "0.75rem",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                      }}
-                    >
-                      🌸 Lirios
-                    </button>
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-                    gap: "10px",
-                    alignItems: "end",
-                  }}
-                >
-                  {manualTipoFlor !== "girasol" && (
-                    <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "0.74rem", fontWeight: 600, color: "var(--ct-57524c, #57524C)" }}>
-                      Color
-                      <select
-                        value={manualColor}
-                        onChange={(e) => setManualColor(e.target.value)}
-                        style={{
-                          padding: "7px 10px",
-                          borderRadius: "8px",
-                          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                          background: "var(--cf-ffffff, #FFFFFF)",
-                          fontSize: "0.8rem",
-                          color: "var(--ct-1f1c19, #1F1C19)",
-                        }}
-                      >
-                        {(manualTipoFlor === "orquidea"
-                          ? COLORES_ORQUIDEA_CYMBIDIUM
-                          : manualTipoFlor === "gerbera"
-                            ? COLORES_GERBERA_ESTANDAR
-                            : manualTipoFlor === "lirio"
-                              ? COLORES_LIRIO_ESTANDAR
-                              : categoriasColores
-                        ).map((c) => (
-                          <option key={c.clave} value={c.clave}>
-                            {c.etiqueta}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-
-                  {manualTipoFlor === "rosa" && (
-                    <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "0.74rem", fontWeight: 600, color: "var(--ct-57524c, #57524C)" }}>
-                      Variedad
-                      <select
-                        value={manualVariedadId}
-                        onChange={(e) => setManualVariedadId(e.target.value)}
-                        style={{
-                          padding: "7px 10px",
-                          borderRadius: "8px",
-                          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                          background: "var(--cf-ffffff, #FFFFFF)",
-                          fontSize: "0.8rem",
-                          color: "var(--ct-1f1c19, #1F1C19)",
-                        }}
-                      >
-                        {variedadesColorManual.map((v) => (
-                          <option key={v.id} value={v.id}>
-                            {v.esDefecto ? `★ ${v.nombre}` : v.nombre}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-
-                  {manualTipoFlor === "orquidea" ? (
-                    <>
-                      <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "0.74rem", fontWeight: 700, color: "var(--ct-6b21a8, #6B21A8)" }}>
-                        Nº de Orquídeas (flores)
-                        <input
-                          type="number"
-                          min={1}
-                          max={500}
-                          value={manualNumeroFlores}
-                          onChange={(e) =>
-                            setManualNumeroFlores(Math.max(1, Number(e.target.value) || 1))
-                          }
-                          style={{
-                            padding: "7px 10px",
-                            borderRadius: "8px",
-                            border: "1.5px solid #C084FC",
-                            background: "var(--cf-ffffff, #FFFFFF)",
-                            fontSize: "0.81rem",
-                            fontWeight: 700,
-                            color: "var(--ct-581c87, #581C87)",
-                          }}
-                        />
-                      </label>
-                      <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "0.74rem", fontWeight: 600, color: "var(--ct-57524c, #57524C)" }}>
-                        Varas (opcional)
-                        <input
-                          type="number"
-                          min={1}
-                          max={200}
-                          value={manualCantidad}
-                          onChange={(e) => setManualCantidad(Math.max(1, Number(e.target.value) || 1))}
-                          style={{
-                            padding: "7px 10px",
-                            borderRadius: "8px",
-                            border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                            background: "var(--cf-ffffff, #FFFFFF)",
-                            fontSize: "0.81rem",
-                            color: "var(--ct-1f1c19, #1F1C19)",
-                          }}
-                        />
-                      </label>
-                    </>
-                  ) : (
-                    <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "0.74rem", fontWeight: 600, color: "var(--ct-57524c, #57524C)" }}>
-                      {manualTipoFlor === "girasol"
-                        ? "Nº de Girasoles (unidades)"
-                        : manualTipoFlor === "gerbera"
-                          ? "Nº de Gerberas (unidades)"
-                          : manualTipoFlor === "lirio"
-                            ? "Nº de Lirios (varas)"
-                            : "Paquetes (Bonches)"}
-                      <input
-                        type="number"
-                        min={1}
-                        max={500}
-                        value={manualCantidad}
-                        onChange={(e) => setManualCantidad(Math.max(1, Number(e.target.value) || 1))}
-                        style={{
-                          padding: "7px 10px",
-                          borderRadius: "8px",
-                          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                          background: "var(--cf-ffffff, #FFFFFF)",
-                          fontSize: "0.81rem",
-                          color: "var(--ct-1f1c19, #1F1C19)",
-                        }}
-                      />
-                    </label>
-                  )}
-
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                  <strong style={{ fontSize: "0.92rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
+                    Escribir flores a mano
+                  </strong>
                   <button
-                    type="submit"
+                    type="button"
+                    onClick={() => setMostrarPanelManual(false)}
+                    title="Cerrar"
+                    aria-label="Cerrar escribir a mano"
                     style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: "5px",
-                      padding: "8px 13px",
-                      borderRadius: "8px",
                       border: "none",
-                      background: "#2F4737",
-                      color: "#FFFFFF",
-                      fontSize: "0.79rem",
-                      fontWeight: 600,
+                      background: "transparent",
+                      color: "var(--ct-847d74, #847D74)",
                       cursor: "pointer",
+                      padding: "6px",
+                      display: "inline-flex",
                     }}
                   >
-                    <Plus size={14} />
-                    <span>Agregar</span>
+                    <X size={18} />
+                  </button>
+                </div>
+
+                {renderCamposNuevaFlor({
+                  tipo: manualTipoFlor,
+                  setTipo: setManualTipoFlor,
+                  color: manualColor,
+                  setColor: setManualColor,
+                  variedadId: manualVariedadId,
+                  setVariedadId: setManualVariedadId,
+                  variedades: variedadesColorManual,
+                  cantidad: manualCantidad,
+                  setCantidad: setManualCantidad,
+                  numeroFlores: manualNumeroFlores,
+                  setNumeroFlores: setManualNumeroFlores,
+                })}
+
+                <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                  <button type="submit" style={ESTILO_BOTON_PRIMARIO}>
+                    <Plus size={16} />
+                    <span>Agregar al conteo</span>
                   </button>
                 </div>
               </form>
@@ -2781,8 +2924,8 @@ export function ConsolaInventarioRosas({
                               type="button"
                               onClick={() => void analizarFotoIndividualConIa(foto.id, foto.imagenUrl)}
                               disabled={analizando}
-                              title="Volver a contar esta fotografía con ARIA IA"
-                              aria-label="Recontar con IA"
+                              title="Volver a contar automáticamente las flores de esta foto"
+                              aria-label="Volver a contar"
                               style={{
                                 display: "inline-flex",
                                 alignItems: "center",
@@ -2799,7 +2942,7 @@ export function ConsolaInventarioRosas({
                               }}
                             >
                               {analizando ? <Loader2 size={12} /> : <Sparkles size={12} />}
-                              <span>{analizando ? "Contando..." : "Recontar IA"}</span>
+                              <span>{analizando ? "Contando…" : "Volver a contar"}</span>
                             </button>
                           )}
                         </div>
@@ -2825,18 +2968,19 @@ export function ConsolaInventarioRosas({
                           }}
                         >
                           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                            <strong style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--ct-1f1c19, #1F1C19)" }}>
+                            <strong style={{ fontSize: "0.92rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
                               {foto.esManual || !foto.imagenUrl
-                                ? "Conteo Manual (Sin Foto)"
-                                : `Foto #${idx + 1}`}
+                                ? foto.nombreArchivo || "Flores escritas a mano"
+                                : `Foto ${idx + 1}`}
                               {" — "}
-                              {[
-                                subtotalRosas > 0 ? `${subtotalRosas} paq. rosas` : "",
-                                subtotalGirasoles > 0 ? `${subtotalGirasoles} girasoles` : "",
-                                subtotalOrqFlores > 0 ? `${subtotalOrqFlores} orquídeas` : "",
-                              ]
-                                .filter(Boolean)
-                                .join(" · ") || "0"}
+                              {(() => {
+                                const tot = totalesPorFlor(items);
+                                return (
+                                  ORDEN_FLORES_INVENTARIO.filter((t) => tot[t] > 0)
+                                    .map((t) => textoCantidadFlor(t, tot[t]))
+                                    .join(" · ") || "sin flores"
+                                );
+                              })()}
                             </strong>
                             <span
                               style={{
@@ -2849,19 +2993,31 @@ export function ConsolaInventarioRosas({
                             >
                               <Bot size={12} />
                               {analizando
-                                ? "ARIA analizando rosas y orquídeas..."
-                                : foto.notaIa || "Cambia la variedad o ajusta con +/-"}
+                                ? "Contando las flores de la foto…"
+                                : foto.notaIa || "Revisa y corrige con − y +"}
                             </span>
                           </div>
 
                           <div style={{ display: "flex", gap: "6px" }}>
                             <button
                               type="button"
-                              onClick={() =>
-                                setFotoAgregandoId((prev) => (prev === foto.id ? null : foto.id))
-                              }
-                              title="Agregar otra variedad o color en esta tarjeta"
-                              aria-label="Agregar variedad"
+                              onClick={() => {
+                                if (fotoAgregandoId === foto.id) {
+                                  setFotoAgregandoId(null);
+                                  return;
+                                }
+                                // Empieza con el mismo tipo de flor de este grupo (p. ej. orquídeas)
+                                const ultimo = items[items.length - 1];
+                                const tipoInicial = ultimo ? tipoFlorDeItem(ultimo) : "rosa";
+                                const ini = valoresInicialesFlor(tipoInicial);
+                                setInlineTipoFlor(tipoInicial);
+                                setInlineColor(ini.color);
+                                setInlineCantidad(ini.cantidad);
+                                setInlineNumeroFlores(9);
+                                setFotoAgregandoId(foto.id);
+                              }}
+                              title="Agregar otra flor a esta foto o grupo"
+                              aria-label="Agregar otra flor"
                               style={{
                                 display: "inline-flex",
                                 alignItems: "center",
@@ -2876,14 +3032,14 @@ export function ConsolaInventarioRosas({
                                 cursor: "pointer",
                               }}
                             >
-                              <Plus size={12} />
-                              <span>Variedad</span>
+                              <Plus size={14} />
+                              <span>Agregar otra flor</span>
                             </button>
 
                             <button
                               type="button"
                               onClick={() => handleQuitarFotoConDeshacer(foto, idx)}
-                              title="Quitar esta foto o lote"
+                              title="Quitar esta foto o grupo del conteo (se puede deshacer)"
                               aria-label="Quitar"
                               style={{
                                 display: "inline-flex",
@@ -2910,25 +3066,39 @@ export function ConsolaInventarioRosas({
                           <div
                             style={{
                               display: "grid",
-                              gridTemplateColumns: "repeat(auto-fill, minmax(min(215px, 100%), 1fr))",
-                              gap: "8px",
+                              gridTemplateColumns: "repeat(auto-fill, minmax(min(260px, 100%), 1fr))",
+                              gap: "10px",
                               minWidth: 0,
                             }}
                           >
                             {items.map((item) => {
-                              const esOrq = item.tipoFlor === "orquidea";
-                              const esGir = item.tipoFlor === "girasol";
+                              const tipoItem = tipoFlorDeItem(item);
+                              const esOrq = tipoItem === "orquidea";
+                              const esRosa = tipoItem === "rosa";
                               const colDef = esOrq
                                 ? COLORES_ORQUIDEA_CYMBIDIUM.find(
                                     (c) => c.clave === normalizarColorOrquideaClave(item.colorClave)
                                   )
-                                : esGir
-                                  ? { etiqueta: "Girasoles", colorHex: "#EAB308" }
-                                  : categoriasColores.find((c) => c.clave === item.colorClave);
-                              const opcionesVariedad =
-                                esOrq || esGir
-                                  ? []
-                                  : obtenerVariedadesPorColor(catalogoVariedades, item.colorClave);
+                                : tipoItem === "girasol"
+                                  ? { etiqueta: "Girasol", colorHex: "#EAB308" }
+                                  : tipoItem === "gerbera"
+                                    ? COLORES_GERBERA_ESTANDAR.find((c) => c.clave === item.colorClave)
+                                    : tipoItem === "lirio"
+                                      ? COLORES_LIRIO_ESTANDAR.find((c) => c.clave === item.colorClave)
+                                      : categoriasColores.find((c) => c.clave === item.colorClave);
+                              const opcionesVariedad = esRosa
+                                ? obtenerVariedadesPorColor(catalogoVariedades, item.colorClave)
+                                : [];
+                              const etiquetaTipo = esRosa
+                                ? `Rosa${colDef?.etiqueta ? ` · ${colDef.etiqueta}` : ""}`
+                                : FLORES_INVENTARIO[tipoItem].singular;
+                              const estiloFila: React.CSSProperties = {
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: "8px",
+                                flexWrap: "wrap",
+                              };
 
                               return (
                                 <div
@@ -2936,30 +3106,23 @@ export function ConsolaInventarioRosas({
                                   style={{
                                     display: "flex",
                                     flexDirection: "column",
-                                    gap: "7px",
-                                    padding: "9px 10px",
-                                    borderRadius: "9px",
+                                    gap: "9px",
+                                    padding: "10px 11px",
+                                    borderRadius: "10px",
                                     background: "var(--cf-ffffff, #FFFFFF)",
-                                    border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                                    border: esOrq ? "1px solid #E9D5FF" : "1px solid var(--cb-e6e2da, #E6E2DA)",
                                   }}
                                 >
-                                  <div
-                                    style={{
-                                      display: "flex",
-                                      alignItems: "center",
-                                      gap: "8px",
-                                      justifyContent: "space-between",
-                                    }}
-                                  >
-                                    <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0, flex: 1 }}>
+                                  <div style={{ display: "flex", alignItems: "center", gap: "8px", justifyContent: "space-between" }}>
+                                    <div style={{ display: "flex", alignItems: "center", gap: "9px", minWidth: 0, flex: 1 }}>
                                       {item.imagenUrl ? (
                                         <img
                                           src={item.imagenUrl}
-                                          alt={item.variedadNombre}
+                                          alt=""
                                           style={{
-                                            width: "32px",
-                                            height: "32px",
-                                            borderRadius: "7px",
+                                            width: "38px",
+                                            height: "38px",
+                                            borderRadius: "8px",
                                             objectFit: "cover",
                                             background: "#1F1C19",
                                             flexShrink: 0,
@@ -2967,31 +3130,32 @@ export function ConsolaInventarioRosas({
                                         />
                                       ) : (
                                         <div
+                                          aria-hidden="true"
                                           style={{
-                                            width: "32px",
-                                            height: "32px",
-                                            borderRadius: "7px",
+                                            width: "38px",
+                                            height: "38px",
+                                            borderRadius: "8px",
                                             background: "var(--cf-f6f4f0, #F6F4F0)",
                                             border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-                                            color: "var(--ct-57524c, #57524C)",
                                             display: "flex",
                                             alignItems: "center",
                                             justifyContent: "center",
                                             flexShrink: 0,
+                                            fontSize: "1.1rem",
                                           }}
                                         >
-                                          <Flower2 size={16} />
+                                          {FLORES_INVENTARIO[tipoItem].emoji}
                                         </div>
                                       )}
 
-                                      <div style={{ display: "flex", flexDirection: "column", gap: "3px", minWidth: 0, flex: 1 }}>
+                                      <div style={{ display: "flex", flexDirection: "column", gap: "4px", minWidth: 0, flex: 1 }}>
                                         <span
                                           style={{
                                             display: "inline-flex",
                                             alignItems: "center",
                                             gap: "5px",
-                                            fontSize: "0.68rem",
-                                            fontWeight: 600,
+                                            fontSize: "0.72rem",
+                                            fontWeight: 700,
                                             textTransform: "uppercase",
                                             letterSpacing: "0.04em",
                                             color: "var(--ct-6e6861, #6E6861)",
@@ -2999,37 +3163,23 @@ export function ConsolaInventarioRosas({
                                         >
                                           <span
                                             style={{
-                                              width: "7px",
-                                              height: "7px",
+                                              width: "8px",
+                                              height: "8px",
                                               borderRadius: "50%",
                                               background: colDef?.colorHex ?? "#847D74",
                                               border: "1px solid var(--cb-000000-a140, rgba(0,0,0,0.14))",
                                               flexShrink: 0,
                                             }}
                                           />
-                                          {esOrq ? "Orquídea" : esGir ? "🌻 Girasoles" : colDef?.etiqueta ?? item.colorClave}
+                                          {etiquetaTipo}
                                         </span>
 
                                         {esOrq ? (
                                           <select
                                             value={normalizarColorOrquideaClave(item.colorClave)}
-                                            onChange={(e) =>
-                                              handleCambiarColorOrquideaItem(
-                                                foto.id,
-                                                item.id,
-                                                e.target.value
-                                              )
-                                            }
-                                            style={{
-                                              padding: "3px 6px",
-                                              borderRadius: "6px",
-                                              border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                                              background: "var(--cf-ffffff, #FFFFFF)",
-                                              fontSize: "0.78rem",
-                                              fontWeight: 600,
-                                              color: "var(--ct-1f1c19, #1F1C19)",
-                                              width: "100%",
-                                            }}
+                                            onChange={(e) => handleCambiarColorOrquideaItem(foto.id, item.id, e.target.value)}
+                                            aria-label="Color de la orquídea"
+                                            style={{ ...ESTILO_SELECT, minHeight: "36px", padding: "6px 8px", fontWeight: 600, fontSize: "0.86rem" }}
                                           >
                                             {COLORES_ORQUIDEA_CYMBIDIUM.map((c) => (
                                               <option key={c.clave} value={c.clave}>
@@ -3037,41 +3187,25 @@ export function ConsolaInventarioRosas({
                                               </option>
                                             ))}
                                           </select>
-                                        ) : esGir ? (
-                                          <strong style={{ fontSize: "0.79rem", color: "var(--ct-854d0e, #854D0E)" }}>
-                                            Girasoles (Unidades)
-                                          </strong>
-                                        ) : (
+                                        ) : esRosa ? (
                                           <select
                                             value={item.variedadId ?? ""}
-                                            onChange={(e) =>
-                                              handleCambiarVariedadItem(
-                                                foto.id,
-                                                item.id,
-                                                e.target.value
-                                              )
-                                            }
-                                            title="Cambiar variedad de este color"
-                                            style={{
-                                              padding: "3px 6px",
-                                              borderRadius: "6px",
-                                              border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                                              background: "var(--cf-ffffff, #FFFFFF)",
-                                              fontSize: "0.78rem",
-                                              fontWeight: 600,
-                                              color: "var(--ct-1f1c19, #1F1C19)",
-                                              width: "100%",
-                                            }}
+                                            onChange={(e) => handleCambiarVariedadItem(foto.id, item.id, e.target.value)}
+                                            aria-label="Variedad de rosa"
+                                            title="Cambiar la variedad de esta rosa"
+                                            style={{ ...ESTILO_SELECT, minHeight: "36px", padding: "6px 8px", fontWeight: 600, fontSize: "0.86rem" }}
                                           >
-                                            {!item.variedadId && (
-                                              <option value="">{item.variedadNombre}</option>
-                                            )}
+                                            {!item.variedadId && <option value="">{item.variedadNombre}</option>}
                                             {opcionesVariedad.map((v) => (
                                               <option key={v.id} value={v.id}>
                                                 {v.esDefecto ? `★ ${v.nombre}` : v.nombre}
                                               </option>
                                             ))}
                                           </select>
+                                        ) : (
+                                          <strong style={{ fontSize: "0.9rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
+                                            {item.variedadNombre || FLORES_INVENTARIO[tipoItem].plural}
+                                          </strong>
                                         )}
                                       </div>
                                     </div>
@@ -3079,333 +3213,100 @@ export function ConsolaInventarioRosas({
                                     <button
                                       type="button"
                                       onClick={() => handleEliminarItem(foto.id, item.id)}
-                                      title="Quitar esta variedad"
-                                      aria-label="Quitar variedad"
+                                      title="Quitar esta flor del conteo"
+                                      aria-label={`Quitar ${item.variedadNombre}`}
                                       style={{
+                                        width: "36px",
+                                        height: "36px",
                                         border: "none",
+                                        borderRadius: "8px",
                                         background: "transparent",
                                         color: "var(--ct-847d74, #847D74)",
                                         cursor: "pointer",
-                                        padding: "2px",
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        flexShrink: 0,
                                       }}
                                     >
-                                      <X size={14} />
+                                      <X size={17} />
                                     </button>
                                   </div>
 
-                                  {/* Controles de cantidad (y Nº flores para Cymbidium) */}
-                                  <div
-                                    style={{
-                                      display: "flex",
-                                      alignItems: "center",
-                                      justifyContent: "space-between",
-                                      gap: "8px",
-                                      flexWrap: "wrap",
-                                    }}
-                                  >
-                                    <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
-                                      <span style={{ fontSize: "0.72rem", color: "var(--ct-6e6861, #6E6861)", fontWeight: 500 }}>
-                                        {esOrq ? "Varas:" : esGir ? "Unid.:" : "Paq.:"}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleCambiarCantidadItem(foto.id, item.id, -1)}
-                                        aria-label={esOrq ? `Disminuir varas de ${item.variedadNombre}` : `Disminuir paquetes de ${item.variedadNombre}`}
-                                        title="Disminuir cantidad"
-                                        style={{
-                                          minWidth: "36px",
-                                          minHeight: "36px",
-                                          borderRadius: "8px",
-                                          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                                          background: "var(--cf-ffffff, #FFFFFF)",
-                                          color: "var(--ct-221e1b, #221E1B)",
-                                          display: "inline-flex",
-                                          alignItems: "center",
-                                          justifyContent: "center",
-                                          cursor: "pointer",
-                                        }}
-                                      >
-                                        <Minus size={14} />
-                                      </button>
-                                      <input
-                                        type="number"
-                                        min={0}
-                                        max={999}
-                                        inputMode="numeric"
-                                        value={item.cantidad}
-                                        onChange={(e) => handleFijarCantidadItem(foto.id, item.id, Number(e.target.value))}
-                                        aria-label={esOrq ? `Varas de ${item.variedadNombre}` : `Paquetes de ${item.variedadNombre}`}
-                                        style={{
-                                          width: "48px",
-                                          height: "36px",
-                                          textAlign: "center",
-                                          fontSize: "0.84rem",
-                                          fontWeight: 600,
-                                          color: "var(--ct-1f1c19, #1F1C19)",
-                                          borderRadius: "8px",
-                                          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                                          background: "var(--cf-ffffff, #FFFFFF)",
-                                          padding: "0 4px",
-                                        }}
+                                  {esOrq && (
+                                    <div style={estiloFila}>
+                                      <span style={{ fontSize: "0.84rem", fontWeight: 700, color: "#6B21A8" }}>Orquídeas</span>
+                                      <CampoCantidad
+                                        valor={Number(item.numeroFlores ?? 0)}
+                                        etiqueta={`orquídeas de ${item.variedadNombre}`}
+                                        acento="#6B21A8"
+                                        onSumar={(d) => handleCambiarFloresOrquidea(foto.id, item.id, d)}
+                                        onFijar={(v) => handleFijarFloresOrquidea(foto.id, item.id, v)}
                                       />
-                                      <button
-                                        type="button"
-                                        onClick={() => handleCambiarCantidadItem(foto.id, item.id, 1)}
-                                        aria-label={esOrq ? `Aumentar varas de ${item.variedadNombre}` : `Aumentar paquetes de ${item.variedadNombre}`}
-                                        title="Aumentar cantidad"
-                                        style={{
-                                          minWidth: "36px",
-                                          minHeight: "36px",
-                                          borderRadius: "8px",
-                                          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                                          background: "var(--cf-ffffff, #FFFFFF)",
-                                          color: "var(--ct-221e1b, #221E1B)",
-                                          display: "inline-flex",
-                                          alignItems: "center",
-                                          justifyContent: "center",
-                                          cursor: "pointer",
-                                        }}
-                                      >
-                                        <Plus size={14} />
-                                      </button>
                                     </div>
-
-                                    {esOrq && (
-                                      <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
-                                        <span style={{ fontSize: "0.72rem", color: "var(--ct-6b21a8, #6B21A8)", fontWeight: 700 }}>
-                                          Nº Orq.:
-                                        </span>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            handleCambiarFloresOrquidea(foto.id, item.id, -1)
-                                          }
-                                          aria-label={`Disminuir flores de ${item.variedadNombre}`}
-                                          title="Disminuir número de flores"
-                                          style={{
-                                            minWidth: "36px",
-                                            minHeight: "36px",
-                                            borderRadius: "8px",
-                                            border: "1px solid var(--cb-e5d7bc, #E5D7BC)",
-                                            background: "var(--cf-ffffff, #FFFFFF)",
-                                            color: "var(--ct-745622, #745622)",
-                                            display: "inline-flex",
-                                            alignItems: "center",
-                                            justifyContent: "center",
-                                            cursor: "pointer",
-                                          }}
-                                        >
-                                          <Minus size={14} />
-                                        </button>
-                                        <input
-                                          type="number"
-                                          min={0}
-                                          max={999}
-                                          inputMode="numeric"
-                                          value={item.numeroFlores ?? 0}
-                                          onChange={(e) =>
-                                            handleFijarFloresOrquidea(foto.id, item.id, Number(e.target.value))
-                                          }
-                                          aria-label={`Número de flores de ${item.variedadNombre}`}
-                                          style={{
-                                            width: "48px",
-                                            height: "36px",
-                                            textAlign: "center",
-                                            fontSize: "0.84rem",
-                                            fontWeight: 600,
-                                            color: "var(--ct-745622, #745622)",
-                                            borderRadius: "8px",
-                                            border: "1px solid var(--cb-e5d7bc, #E5D7BC)",
-                                            background: "var(--cf-ffffff, #FFFFFF)",
-                                            padding: "0 4px",
-                                          }}
-                                        />
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            handleCambiarFloresOrquidea(foto.id, item.id, 1)
-                                          }
-                                          aria-label={`Aumentar flores de ${item.variedadNombre}`}
-                                          title="Aumentar número de flores"
-                                          style={{
-                                            minWidth: "36px",
-                                            minHeight: "36px",
-                                            borderRadius: "8px",
-                                            border: "1px solid var(--cb-e5d7bc, #E5D7BC)",
-                                            background: "var(--cf-ffffff, #FFFFFF)",
-                                            color: "var(--ct-745622, #745622)",
-                                            display: "inline-flex",
-                                            alignItems: "center",
-                                            justifyContent: "center",
-                                            cursor: "pointer",
-                                          }}
-                                        >
-                                          <Plus size={14} />
-                                        </button>
-                                      </div>
-                                    )}
+                                  )}
+                                  <div style={estiloFila}>
+                                    <span style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--ct-57524c, #57524C)" }}>
+                                      {esOrq ? "Varas" : FLORES_INVENTARIO[tipoItem].unidadLarga}
+                                    </span>
+                                    <CampoCantidad
+                                      valor={Number(item.cantidad) || 0}
+                                      etiqueta={`${esOrq ? "varas" : FLORES_INVENTARIO[tipoItem].unidadLarga.toLowerCase()} de ${item.variedadNombre}`}
+                                      onSumar={(d) => handleCambiarCantidadItem(foto.id, item.id, d)}
+                                      onFijar={(v) => handleFijarCantidadItem(foto.id, item.id, v)}
+                                    />
                                   </div>
                                 </div>
                               );
                             })}
+
                           </div>
                         ) : (
                           !analizando && (
                             <div style={{ fontSize: "0.8rem", color: "var(--ct-847d74, #847D74)" }}>
-                              Sin variedades cargadas aún. Usa el botón <strong>+ Variedad</strong>{" "}
-                              para añadir manualmente.
+                              Todavía no hay flores aquí. Usa <strong>+ Agregar otra flor</strong>.
                             </div>
                           )
                         )}
 
-                        {/* Formulario inline para agregar otra variedad a esta foto */}
+                        {/* Agregar otra flor a esta foto o grupo */}
                         {fotoAgregandoId === foto.id && (
                           <div
                             style={{
-                              padding: "10px",
+                              padding: "12px 13px",
                               borderRadius: "10px",
                               background: "var(--cf-ffffff, #FFFFFF)",
                               border: "1px dashed var(--cb-847d74, #847D74)",
                               display: "flex",
-                              gap: "8px",
-                              flexWrap: "wrap",
-                              alignItems: "center",
+                              flexDirection: "column",
+                              gap: "12px",
                             }}
                           >
-                            <select
-                              value={inlineTipoFlor}
-                              onChange={(e) => {
-                                const t = e.target.value as TipoFlorInventario;
-                                setInlineTipoFlor(t);
-                                setInlineColor(
-                                  t === "orquidea" ? "blanco" : t === "girasol" ? "girasol" : "rojo"
-                                );
-                              }}
-                              style={{
-                                padding: "6px 8px",
-                                borderRadius: "7px",
-                                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                                fontSize: "0.78rem",
-                              }}
-                            >
-                              <option value="rosa">🌹 Rosa (Paq.)</option>
-                              <option value="girasol">🌻 Girasoles (Unid.)</option>
-                              <option value="orquidea">🌺 Orquídea</option>
-                            </select>
-
-                            {inlineTipoFlor !== "girasol" && (
-                              <select
-                                value={inlineColor}
-                                onChange={(e) => setInlineColor(e.target.value)}
-                                style={{
-                                  padding: "6px 8px",
-                                  borderRadius: "7px",
-                                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                                  fontSize: "0.78rem",
-                                }}
-                              >
-                                {(inlineTipoFlor === "orquidea"
-                                  ? COLORES_ORQUIDEA_CYMBIDIUM
-                                  : categoriasColores
-                                ).map((c) => (
-                                  <option key={c.clave} value={c.clave}>
-                                    {c.etiqueta}
-                                  </option>
-                                ))}
-                              </select>
-                            )}
-
-                            {inlineTipoFlor === "rosa" && (
-                              <select
-                                value={inlineVariedadId}
-                                onChange={(e) => setInlineVariedadId(e.target.value)}
-                                style={{
-                                  padding: "6px 8px",
-                                  borderRadius: "7px",
-                                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                                  fontSize: "0.78rem",
-                                }}
-                              >
-                                {variedadesColorInline.map((v) => (
-                                  <option key={v.id} value={v.id}>
-                                    {v.esDefecto ? `★ ${v.nombre}` : v.nombre}
-                                  </option>
-                                ))}
-                              </select>
-                            )}
-
-                            {inlineTipoFlor === "orquidea" ? (
-                              <>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  value={inlineNumeroFlores}
-                                  onChange={(e) =>
-                                    setInlineNumeroFlores(Math.max(1, Number(e.target.value) || 1))
-                                  }
-                                  placeholder="Nº Orq."
-                                  title="Número de orquídeas (flores)"
-                                  style={{
-                                    width: "76px",
-                                    padding: "6px 8px",
-                                    borderRadius: "7px",
-                                    border: "1.5px solid #C084FC",
-                                    fontSize: "0.78rem",
-                                  }}
-                                />
-                                <input
-                                  type="number"
-                                  min={1}
-                                  value={inlineCantidad}
-                                  onChange={(e) =>
-                                    setInlineCantidad(Math.max(1, Number(e.target.value) || 1))
-                                  }
-                                  placeholder="Varas"
-                                  title="Varas"
-                                  style={{
-                                    width: "60px",
-                                    padding: "6px 8px",
-                                    borderRadius: "7px",
-                                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                                    fontSize: "0.78rem",
-                                  }}
-                                />
-                              </>
-                            ) : (
-                              <input
-                                type="number"
-                                min={1}
-                                value={inlineCantidad}
-                                onChange={(e) =>
-                                  setInlineCantidad(Math.max(1, Number(e.target.value) || 1))
-                                }
-                                title={inlineTipoFlor === "girasol" ? "Nº de Girasoles" : "Paquetes"}
-                                style={{
-                                  width: "66px",
-                                  padding: "6px 8px",
-                                  borderRadius: "7px",
-                                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                                  fontSize: "0.78rem",
-                                }}
-                              />
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={() => handleAgregarItemEnFoto(foto.id)}
-                              style={{
-                                padding: "6px 11px",
-                                borderRadius: "7px",
-                                border: "none",
-                                background: "#2F4737",
-                                color: "#FFFFFF",
-                                fontSize: "0.76rem",
-                                fontWeight: 600,
-                                cursor: "pointer",
-                              }}
-                            >
-                              Añadir
-                            </button>
+                            <strong style={{ fontSize: "0.88rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
+                              Agregar otra flor {foto.imagenUrl ? "a esta foto" : "a este grupo"}
+                            </strong>
+                            {renderCamposNuevaFlor({
+                              tipo: inlineTipoFlor,
+                              setTipo: setInlineTipoFlor,
+                              color: inlineColor,
+                              setColor: setInlineColor,
+                              variedadId: inlineVariedadId,
+                              setVariedadId: setInlineVariedadId,
+                              variedades: variedadesColorInline,
+                              cantidad: inlineCantidad,
+                              setCantidad: setInlineCantidad,
+                              numeroFlores: inlineNumeroFlores,
+                              setNumeroFlores: setInlineNumeroFlores,
+                            })}
+                            <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end", flexWrap: "wrap" }}>
+                              <button type="button" onClick={() => setFotoAgregandoId(null)} style={ESTILO_BOTON_SECUNDARIO}>
+                                Cancelar
+                              </button>
+                              <button type="button" onClick={() => handleAgregarItemEnFoto(foto.id)} style={ESTILO_BOTON_PRIMARIO}>
+                                <Plus size={16} />
+                                <span>Agregar</span>
+                              </button>
+                            </div>
                           </div>
                         )}
                       </div>
@@ -3413,39 +3314,78 @@ export function ConsolaInventarioRosas({
                   );
                 })}
 
-                {/* RESUMEN CONSOLIDADO DE TODAS LAS FOTOS + MANUALES ANTES DE GUARDAR */}
+                {/* RESUMEN: ASÍ QUEDARÁ LA TIENDA + QUÉ PASA CON LO NO CONTADO + GUARDAR */}
                 <div
                   style={{
-                    padding: "14px 16px",
-                    borderRadius: "10px",
+                    padding: "16px 18px",
+                    borderRadius: "12px",
                     background: "var(--cf-f8f7f4, #F8F7F4)",
                     border: "1px solid var(--cb-dfdad0, #DFDAD0)",
-                    borderLeft: "3px solid #2F4737",
+                    borderLeft: "4px solid #2F4737",
                     display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: "12px",
-                    flexWrap: "wrap",
+                    flexDirection: "column",
+                    gap: "14px",
                   }}
                 >
-                  <div style={{ display: "flex", flexDirection: "column", gap: "7px", flex: 1, minWidth: "220px" }}>
-                    <strong style={{ fontSize: "0.86rem", fontWeight: 600, color: "var(--ct-1f1c19, #1F1C19)" }}>
-                      Consolidado Total ({fotosActuales.length} foto/lote):{" "}
-                      <span style={{ color: "var(--ct-2f4737, #2F4737)" }}>
-                        {consolidadoEnCurso.totalPaquetes} paq. rosas
-                      </span>
-                      {consolidadoEnCurso.totalGirasoles > 0
-                        ? ` · 🌻 ${consolidadoEnCurso.totalGirasoles} girasoles`
-                        : ""}
-                      {consolidadoEnCurso.totalFloresOrquidea > 0
-                        ? ` · 🌺 ${consolidadoEnCurso.totalFloresOrquidea} orquídeas`
-                        : ""}
-                    </strong>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                    <strong style={{ fontSize: "0.98rem", color: "var(--ct-1f1c19, #1F1C19)" }}>Revisa y guarda</strong>
+                    <span style={{ fontSize: "0.82rem", color: "var(--ct-57524c, #57524C)" }}>
+                      Así quedará el inventario en la tienda:
+                    </span>
+                  </div>
 
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fill, minmax(min(115px, 100%), 1fr))",
+                      gap: "8px",
+                    }}
+                  >
+                    {ORDEN_FLORES_INVENTARIO.filter((t) => t === "rosa" || totalesFinales[t] > 0 || totalesUltimoCorte[t] > 0).map((t) => {
+                      const def = FLORES_INVENTARIO[t];
+                      const cantidad = totalesFinales[t];
+                      const antes = ultimoCorte ? totalesUltimoCorte[t] : null;
+                      const enCero = cantidad === 0;
+                      return (
+                        <div
+                          key={`tot-${t}`}
+                          style={{
+                            padding: "10px 12px",
+                            borderRadius: "10px",
+                            background: enCero ? "var(--cf-fffbeb, #FFFBEB)" : "var(--cf-ffffff, #FFFFFF)",
+                            border: enCero ? "1px solid #F59E0B" : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "2px",
+                          }}
+                        >
+                          <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "var(--ct-57524c, #57524C)" }}>
+                            {def.emoji} {def.plural}
+                          </span>
+                          <span style={{ fontSize: "1.35rem", fontWeight: 800, color: enCero ? "#92400E" : "var(--ct-1f1c19, #1F1C19)", lineHeight: 1.15 }}>
+                            {cantidad}
+                            {def.unidad && (
+                              <span style={{ fontSize: "0.78rem", fontWeight: 600, marginLeft: "4px", color: "var(--ct-6e6861, #6E6861)" }}>
+                                {def.unidad}
+                              </span>
+                            )}
+                          </span>
+                          {antes !== null && antes !== cantidad && (
+                            <span style={{ fontSize: "0.72rem", color: "var(--ct-6e6861, #6E6861)" }}>Antes: {antes}</span>
+                          )}
+                          {enCero && antes !== null && antes > 0 && (
+                            <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "#92400E" }}>Quedará sin {def.plural.toLowerCase()}</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {itemsFinales.length > 0 && (
                     <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                      {consolidadoEnCurso.resumenVariedades.map((v, i) => (
+                      {itemsFinales.map((v) => (
                         <span
-                          key={`${v.tipoFlor}-${v.colorClave}-${v.variedadNombre}-${i}`}
+                          key={`fin-${v.id}`}
                           style={{
                             display: "inline-flex",
                             alignItems: "center",
@@ -3454,117 +3394,224 @@ export function ConsolaInventarioRosas({
                             borderRadius: "999px",
                             background: "var(--cf-ffffff, #FFFFFF)",
                             border: "1px solid var(--cb-e2ddd4, #E2DDD4)",
-                            fontSize: "0.74rem",
+                            fontSize: "0.77rem",
                             fontWeight: 600,
                             color: "var(--ct-2e2a26, #2E2A26)",
                           }}
                         >
-                          {v.imagenUrl && (
-                            <img
-                              src={v.imagenUrl}
-                              alt={v.variedadNombre}
-                              style={{
-                                width: "15px",
-                                height: "15px",
-                                borderRadius: "50%",
-                                objectFit: "cover",
-                              }}
-                            />
+                          {v.imagenUrl ? (
+                            <img src={v.imagenUrl} alt="" style={{ width: "16px", height: "16px", borderRadius: "50%", objectFit: "cover" }} />
+                          ) : (
+                            <span aria-hidden="true">{FLORES_INVENTARIO[v.tipoFlor].emoji}</span>
                           )}
-                          {v.tipoFlor === "orquidea"
-                            ? `🌺 ${v.numeroFlores ?? v.cantidad} ${v.variedadNombre}`
-                            : v.tipoFlor === "girasol"
-                              ? `🌻 ${v.cantidad} Girasoles`
-                              : `${v.cantidad} ${v.variedadNombre}`}
+                          {v.tipoFlor === "orquidea" ? v.numeroFlores ?? v.cantidad : v.cantidad} {v.variedadNombre}
                         </span>
                       ))}
                     </div>
+                  )}
 
+                  {/* Lo que no se contó en esta ocasión: mantener o dejar en cero (decisión explícita) */}
+                  {(preguntarMantenerRosas || preguntarMantenerOtras) && (
+                    <div
+                      style={{
+                        padding: "11px 13px",
+                        borderRadius: "10px",
+                        background: "var(--cf-ffffff, #FFFFFF)",
+                        border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "10px",
+                      }}
+                    >
+                      <span style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
+                        Flores que no contaste esta vez
+                      </span>
+                      {preguntarMantenerRosas && (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                          <label style={{ display: "flex", alignItems: "flex-start", gap: "9px", cursor: "pointer", fontSize: "0.85rem", color: "var(--ct-1f1c19, #1F1C19)", lineHeight: 1.4 }}>
+                            <input
+                              type="checkbox"
+                              checked={mantenerRosasPrevias}
+                              onChange={(e) => setMantenerRosasPrevias(e.target.checked)}
+                              style={{ width: "20px", height: "20px", marginTop: "1px", flexShrink: 0 }}
+                            />
+                            <span>
+                              Mantener las <strong>rosas</strong> como están ({totalesUltimoCorte.rosa} paq.:{" "}
+                              {rosasPrevias.map((r) => `${r.cantidad} ${r.variedadNombre}`).join(", ")}
+                              {ultimoCorte ? ` · contadas ${haceCuantoTexto(ultimoCorte.fechaCorte)}` : ""})
+                            </span>
+                          </label>
+                          {!mantenerRosasPrevias && (
+                            <span style={{ marginLeft: "29px", fontSize: "0.78rem", fontWeight: 700, color: "#92400E" }}>
+                              ⚠️ La tienda quedará sin rosas.
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {preguntarMantenerOtras && (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                          <label style={{ display: "flex", alignItems: "flex-start", gap: "9px", cursor: "pointer", fontSize: "0.85rem", color: "var(--ct-1f1c19, #1F1C19)", lineHeight: 1.4 }}>
+                            <input
+                              type="checkbox"
+                              checked={mantenerFloresPersistentes}
+                              onChange={(e) => setMantenerFloresPersistentes(e.target.checked)}
+                              style={{ width: "20px", height: "20px", marginTop: "1px", flexShrink: 0 }}
+                            />
+                            <span>
+                              Mantener <strong>orquídeas, girasoles, gerberas y lirios</strong> como están (
+                              {floresPersistentesPrevias
+                                .map((v) => `${v.tipoFlor === "orquidea" ? v.numeroFlores ?? v.cantidad : v.cantidad} ${v.variedadNombre}`)
+                                .join(", ")}
+                              )
+                            </span>
+                          </label>
+                          <div style={{ marginLeft: "29px", display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                            {!mantenerFloresPersistentes && (
+                              <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "#92400E" }}>
+                                ⚠️ Esas flores quedarán en 0 en la tienda.
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={cargarFloresPersistentesParaEditar}
+                              style={{
+                                border: "none",
+                                background: "transparent",
+                                color: "#6B21A8",
+                                fontSize: "0.8rem",
+                                fontWeight: 700,
+                                textDecoration: "underline",
+                                cursor: "pointer",
+                                padding: "2px 0",
+                              }}
+                            >
+                              Cambiar sus cantidades
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <label style={{ ...ESTILO_ETIQUETA_CAMPO, maxWidth: "520px" }}>
+                    Nota (opcional)
                     <input
                       type="text"
                       value={observaciones}
                       onChange={(e) => setObservaciones(e.target.value)}
-                      placeholder="Nota opcional (ej. Rosas frescas llegada de finca Tabacundo)..."
-                      style={{
-                        marginTop: "2px",
-                        padding: "7px 10px",
-                        borderRadius: "8px",
-                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                        background: "var(--cf-ffffff, #FFFFFF)",
-                        color: "var(--ct-1f1c19, #1F1C19)",
-                        fontSize: "0.79rem",
-                        maxWidth: "440px",
-                      }}
+                      placeholder="Ej. Rosas frescas de la finca Tabacundo"
+                      style={{ ...ESTILO_SELECT, fontWeight: 400 }}
                     />
-                  </div>
+                  </label>
 
-                  <div style={{ display: "flex", flexDirection: "column", gap: "6px", alignItems: "flex-end" }}>
-                    {hayAnalisisEnCurso && (
-                      <span style={{ fontSize: "0.72rem", color: "var(--ct-92400e, #92400E)", fontWeight: 600 }}>
-                        ⏳ ARIA sigue analizando fotos...
-                      </span>
-                    )}
-                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "flex-end" }}>
-                      <button
-                        type="button"
-                        onClick={() => void handleFinalizarInventario("sin_ofertas")}
-                        disabled={guardando}
-                        title="Publicar este inventario y actualizar la tienda sin colores ni flores en oferta"
-                        aria-label="Actualizar sin ofertas"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "6px",
-                          padding: "9px 14px",
-                          borderRadius: "8px",
-                          border: "1px solid #2F4737",
-                          background: "var(--cf-ffffff, #FFFFFF)",
-                          color: "#2F4737",
-                          fontSize: "0.8rem",
-                          fontWeight: 700,
-                          cursor: guardando ? "wait" : "pointer",
-                          opacity: guardando ? 0.7 : 1,
-                        }}
-                      >
-                        {guardando && modoGuardadoFinal === "sin_ofertas" ? (
-                          <Loader2 size={15} />
-                        ) : (
-                          <Save size={15} />
-                        )}
-                        <span>
-                          {guardando && modoGuardadoFinal === "sin_ofertas"
-                            ? "Guardando..."
-                            : "Sin ofertas"}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={handleIrAPasoOfertas}
-                        disabled={guardando}
-                        title="Ir al paso 2 para registrar o actualizar colores y flores en oferta con este inventario"
-                        aria-label="Configurar ofertas"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "6px",
-                          padding: "9px 15px",
-                          borderRadius: "8px",
-                          border: "none",
-                          background: "#BE185D",
-                          color: "#FFFFFF",
-                          fontSize: "0.8rem",
-                          fontWeight: 700,
-                          cursor: guardando ? "wait" : "pointer",
-                          opacity: guardando ? 0.7 : 1,
-                        }}
-                      >
-                        <Tag size={15} />
-                        <span>Con ofertas</span>
-                        <ArrowRight size={14} />
-                      </button>
+                  {hayAnalisisEnCurso && (
+                    <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--ct-92400e, #92400E)", display: "flex", alignItems: "center", gap: "6px" }}>
+                      <Loader2 size={15} /> Espera un momento: todavía se están contando las fotos.
                     </div>
-                  </div>
+                  )}
+                  {totalFloresFinales === 0 && !hayAnalisisEnCurso && (
+                    <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--ct-92400e, #92400E)" }}>
+                      Agrega al menos una flor para poder guardar.
+                    </div>
+                  )}
+
+                  {(() => {
+                    const bloqueado = guardando || hayAnalisisEnCurso || totalFloresFinales === 0;
+                    const estiloBloqueo: React.CSSProperties = bloqueado
+                      ? { opacity: 0.55, cursor: guardando ? "wait" : "not-allowed" }
+                      : {};
+                    return (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                        <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
+                          {hayOfertasVigentes ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void handleFinalizarInventario("con_ofertas")}
+                                disabled={bloqueado}
+                                style={{ ...ESTILO_BOTON_PRIMARIO, ...estiloBloqueo }}
+                              >
+                                {guardando && modoGuardadoFinal === "con_ofertas" ? <Loader2 size={17} /> : <Check size={17} />}
+                                <span>
+                                  {guardando && modoGuardadoFinal === "con_ofertas"
+                                    ? "Guardando…"
+                                    : `Guardar inventario (mantiene ${clavesOfertaActivas.length} oferta${clavesOfertaActivas.length === 1 ? "" : "s"})`}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleIrAPasoOfertas}
+                                disabled={bloqueado}
+                                style={{ ...ESTILO_BOTON_SECUNDARIO, border: "1px solid #BE185D", color: "#9D174D", ...estiloBloqueo }}
+                              >
+                                <Tag size={16} />
+                                <span>Cambiar ofertas</span>
+                                <ArrowRight size={15} />
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void handleFinalizarInventario("sin_ofertas")}
+                                disabled={bloqueado}
+                                style={{ ...ESTILO_BOTON_PRIMARIO, ...estiloBloqueo }}
+                              >
+                                {guardando && modoGuardadoFinal === "sin_ofertas" ? <Loader2 size={17} /> : <Check size={17} />}
+                                <span>{guardando && modoGuardadoFinal === "sin_ofertas" ? "Guardando…" : "Guardar inventario"}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleIrAPasoOfertas}
+                                disabled={bloqueado}
+                                style={{ ...ESTILO_BOTON_SECUNDARIO, border: "1px solid #BE185D", color: "#9D174D", ...estiloBloqueo }}
+                              >
+                                <Tag size={16} />
+                                <span>Guardar y poner ofertas</span>
+                                <ArrowRight size={15} />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                        <span style={{ fontSize: "0.76rem", color: "var(--ct-6e6861, #6E6861)", lineHeight: 1.4 }}>
+                          {hayOfertasVigentes
+                            ? `Ofertas actuales en la tienda: ${clavesOfertaActivas
+                                .map((cl) => `${obtenerEtiquetaClaveOferta(cl)} -${descuentosOfertaPorClave[cl]}%`)
+                                .join(", ")}.`
+                            : "Las ofertas son opcionales: ponen un descuento en la tienda a las flores que elijas."}
+                          {hayOfertasVigentes && (
+                            <>
+                              {" "}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (
+                                    typeof window === "undefined" ||
+                                    window.confirm("¿Guardar el inventario y quitar todas las ofertas de la tienda?")
+                                  ) {
+                                    void handleFinalizarInventario("sin_ofertas");
+                                  }
+                                }}
+                                disabled={bloqueado}
+                                style={{
+                                  border: "none",
+                                  background: "transparent",
+                                  padding: 0,
+                                  color: "var(--ct-8a2e2e, #8A2E2E)",
+                                  fontSize: "0.76rem",
+                                  fontWeight: 700,
+                                  textDecoration: "underline",
+                                  cursor: bloqueado ? "not-allowed" : "pointer",
+                                }}
+                              >
+                                Guardar y quitar las ofertas
+                              </button>
+                            </>
+                          )}
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             )}
@@ -3588,16 +3635,12 @@ export function ConsolaInventarioRosas({
                 >
                   <div style={{ display: "flex", flexDirection: "column", gap: "3px", minWidth: 0 }}>
                     <span style={{ fontSize: "0.7rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--ct-2b4a36, #2B4A36)" }}>
-                      Nuevo inventario listo para publicar
+                      Así quedará la tienda (paso 1 listo)
                     </span>
-                    <strong style={{ fontSize: "0.84rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
-                      {consolidadoEnCurso.totalPaquetes} paq. rosas
-                      {consolidadoEnCurso.totalGirasoles > 0
-                        ? ` · 🌻 ${consolidadoEnCurso.totalGirasoles} girasoles`
-                        : ""}
-                      {consolidadoEnCurso.totalFloresOrquidea > 0
-                        ? ` · 🌺 ${consolidadoEnCurso.totalFloresOrquidea} orquídeas`
-                        : ""}
+                    <strong style={{ fontSize: "0.9rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
+                      {ORDEN_FLORES_INVENTARIO.filter((t) => t === "rosa" || totalesFinales[t] > 0)
+                        .map((t) => `${FLORES_INVENTARIO[t].emoji} ${textoCantidadFlor(t, totalesFinales[t])}`)
+                        .join(" · ")}
                     </strong>
                     {observaciones.trim() && (
                       <span style={{ fontSize: "0.73rem", color: "var(--ct-57524c, #57524C)" }}>
@@ -3610,7 +3653,7 @@ export function ConsolaInventarioRosas({
                     type="button"
                     onClick={() => setPasoNuevoInventario("conteo")}
                     disabled={guardando}
-                    title="Volver al paso 1 para editar cantidades o fotos"
+                    title="Volver al paso 1 para corregir cantidades o fotos"
                     aria-label="Volver al conteo"
                     style={{
                       display: "inline-flex",
@@ -3627,7 +3670,7 @@ export function ConsolaInventarioRosas({
                     }}
                   >
                     <ArrowLeft size={13} />
-                    <span>Volver</span>
+                    <span>Corregir el conteo</span>
                   </button>
                 </div>
 
@@ -3654,7 +3697,7 @@ export function ConsolaInventarioRosas({
                     onClick={() => setPasoNuevoInventario("conteo")}
                     disabled={guardando}
                     title="Regresar al conteo"
-                    aria-label="Volver"
+                    aria-label="Corregir el conteo"
                     style={{
                       display: "inline-flex",
                       alignItems: "center",
@@ -3670,7 +3713,7 @@ export function ConsolaInventarioRosas({
                     }}
                   >
                     <ArrowLeft size={14} />
-                    <span>Volver</span>
+                    <span>Corregir el conteo</span>
                   </button>
 
                   <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
@@ -3678,19 +3721,12 @@ export function ConsolaInventarioRosas({
                       type="button"
                       onClick={() => void handleFinalizarInventario("sin_ofertas")}
                       disabled={guardando}
-                      title="Publicar este inventario y dejar la tienda sin ofertas activas"
-                      aria-label="Actualizar sin ofertas"
+                      title="Guardar el inventario y dejar la tienda sin ofertas"
+                      aria-label="Guardar sin ofertas"
                       style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "6px",
-                        padding: "9px 14px",
-                        borderRadius: "8px",
+                        ...ESTILO_BOTON_SECUNDARIO,
                         border: "1px solid #2F4737",
-                        background: "var(--cf-ffffff, #FFFFFF)",
                         color: "#2F4737",
-                        fontSize: "0.79rem",
-                        fontWeight: 700,
                         cursor: guardando ? "wait" : "pointer",
                         opacity: guardando ? 0.7 : 1,
                       }}
@@ -3702,8 +3738,8 @@ export function ConsolaInventarioRosas({
                       )}
                       <span>
                         {guardando && modoGuardadoFinal === "sin_ofertas"
-                          ? "Guardando..."
-                          : "Sin ofertas"}
+                          ? "Guardando…"
+                          : "Guardar sin ofertas"}
                       </span>
                     </button>
 
@@ -3711,19 +3747,10 @@ export function ConsolaInventarioRosas({
                       type="button"
                       onClick={() => void handleFinalizarInventario("con_ofertas")}
                       disabled={guardando}
-                      title="Publicar el nuevo inventario y activar las ofertas seleccionadas en la tienda"
+                      title="Guardar el inventario y activar en la tienda las ofertas elegidas"
                       aria-label="Guardar con ofertas"
                       style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "6px",
-                        padding: "9px 16px",
-                        borderRadius: "8px",
-                        border: "none",
-                        background: "#2F4737",
-                        color: "#FFFFFF",
-                        fontSize: "0.79rem",
-                        fontWeight: 700,
+                        ...ESTILO_BOTON_PRIMARIO,
                         cursor: guardando ? "wait" : "pointer",
                         opacity: guardando ? 0.7 : 1,
                       }}
@@ -3735,8 +3762,8 @@ export function ConsolaInventarioRosas({
                       )}
                       <span>
                         {guardando && modoGuardadoFinal === "con_ofertas"
-                          ? "Publicando..."
-                          : "Guardar con ofertas"}
+                          ? "Guardando…"
+                          : `Guardar con ofertas${clavesOfertaActivas.length > 0 ? ` (${clavesOfertaActivas.length})` : ""}`}
                       </span>
                     </button>
                   </div>
@@ -3797,7 +3824,7 @@ export function ConsolaInventarioRosas({
                       fontWeight: 600,
                     }}
                   >
-                    Último inventario en tienda
+                    Inventario actual en la tienda
                   </div>
                   <div
                     style={{
@@ -3812,6 +3839,7 @@ export function ConsolaInventarioRosas({
                       <>
                         <span style={{ color: "var(--ct-2f4737, #2F4737)" }}>
                           {formatearFechaCorteInventario(ultimoCorte.fechaCorte)}
+                          {haceCuantoTexto(ultimoCorte.fechaCorte) ? ` (${haceCuantoTexto(ultimoCorte.fechaCorte)})` : ""}
                         </span>
                         {" · "}
                         <span>
@@ -3820,7 +3848,7 @@ export function ConsolaInventarioRosas({
                       </>
                     ) : (
                       <span style={{ color: "var(--ct-6e6861, #6E6861)", fontWeight: 500 }}>
-                        Aún no se ha registrado un corte de inventario
+                        Todavía no se ha guardado ningún inventario
                       </span>
                     )}
                   </div>
@@ -4022,8 +4050,8 @@ export function ConsolaInventarioRosas({
                       <Tag size={13} />
                       <span>
                         {ofertaActiva && clavesOfertaActivas.length > 0
-                          ? `Ofertas activas (${clavesOfertaActivas.length}):`
-                          : "Sin ofertas activas en tienda"}
+                          ? `Ofertas en la tienda (${clavesOfertaActivas.length}):`
+                          : "Sin ofertas en la tienda"}
                       </span>
                     </span>
                     {ofertaActiva &&
@@ -4072,7 +4100,7 @@ export function ConsolaInventarioRosas({
                     }}
                   >
                     <Tag size={13} />
-                    <span>{mostrarEditorOfertasManual ? "Ocultar ofertas" : "Editar ofertas"}</span>
+                    <span>{mostrarEditorOfertasManual ? "Cerrar ofertas" : "Cambiar ofertas"}</span>
                   </button>
                 </div>
 
@@ -4152,7 +4180,7 @@ export function ConsolaInventarioRosas({
                           }}
                         >
                           <X size={13} />
-                          <span>Sin ofertas</span>
+                          <span>Quitar todas</span>
                         </button>
 
                         <button
@@ -4177,7 +4205,7 @@ export function ConsolaInventarioRosas({
                           }}
                         >
                           {guardandoOferta ? <Loader2 size={13} /> : <Save size={13} />}
-                          <span>Guardar oferta</span>
+                          <span>Guardar ofertas</span>
                         </button>
                       </div>
                     </div>
@@ -4205,7 +4233,7 @@ export function ConsolaInventarioRosas({
             }}
           >
             <h3 style={{ margin: 0, fontSize: "0.88rem", fontWeight: 600, color: "var(--ct-1f1c19, #1F1C19)" }}>
-              Historial de Cortes de Inventario
+              Inventarios anteriores
             </h3>
             <DataGrid
               columnas={columnasHistorial}
