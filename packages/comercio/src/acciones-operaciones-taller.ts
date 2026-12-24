@@ -10796,6 +10796,7 @@ export async function obtenerContextoConfirmacionEntregaAction(entrada: {
   negocio: string;
   ordenTallerId?: string | null;
   codigoOrden?: string | null;
+  conversacionId?: string | null;
 }): Promise<{
   ok: true;
   conversacionId: string | null;
@@ -10804,12 +10805,12 @@ export async function obtenerContextoConfirmacionEntregaAction(entrada: {
   nombreSaludo: string | null;
 }> {
   try {
-    const { crearClienteAdmin } = await import("@eco/supabase/servidor");
-    const db: any = crearClienteAdmin();
+    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
+    const db: any = crearClienteAdmin() ?? (await crearClienteServidor());
     if (!db) {
       return {
         ok: true,
-        conversacionId: null,
+        conversacionId: entrada.conversacionId ?? null,
         nombreCliente: "",
         nombreConfirmado: false,
         nombreSaludo: null,
@@ -10838,8 +10839,12 @@ export async function obtenerContextoConfirmacionEntregaAction(entrada: {
     }
 
     const convId =
-      String(ota?.ota_conversacion_id || ota?.ota_detalle_orden?.conversacion_id || "").trim() ||
-      null;
+      String(
+        entrada.conversacionId ||
+          ota?.ota_conversacion_id ||
+          ota?.ota_detalle_orden?.conversacion_id ||
+          ""
+      ).trim() || null;
     let nombreCliente = String(ota?.ota_cliente_solicita || "").trim();
     let nombreConfirmado = false;
     let nombreSaludo: string | null = null;
@@ -10867,7 +10872,7 @@ export async function obtenerContextoConfirmacionEntregaAction(entrada: {
   } catch {
     return {
       ok: true,
-      conversacionId: null,
+      conversacionId: entrada.conversacionId ?? null,
       nombreCliente: "",
       nombreConfirmado: false,
       nombreSaludo: null,
@@ -10883,6 +10888,7 @@ export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
   negocio: string;
   ordenTallerId?: string | null;
   codigoOrden?: string | null;
+  conversacionId?: string | null;
   fotoUrl: string;
   enviarConfirmacionWhatsapp: boolean;
   mensajeConfirmacion: string;
@@ -10895,8 +10901,8 @@ export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
     const fotoUrl = String(entrada.fotoUrl || "").trim();
     if (!fotoUrl) return { ok: false, error: "Falta la URL de la fotografía de entrega." };
 
-    const { crearClienteAdmin } = await import("@eco/supabase/servidor");
-    const db: any = crearClienteAdmin();
+    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
+    const db: any = crearClienteAdmin() ?? (await crearClienteServidor());
     if (!db) return { ok: false, error: "No se pudo conectar con la base de datos." };
 
     const ahoraIso = new Date().toISOString();
@@ -10905,7 +10911,9 @@ export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
       const { data } = await db
         .schema("comun_comercio")
         .from("com_orden_taller")
-        .select("ota_id, ota_codigo, ota_conversacion_id, ota_detalle_orden")
+        .select(
+          "ota_id, ota_codigo, ota_proforma_id, ota_conversacion_id, ota_cliente_telefono, ota_detalle_orden"
+        )
         .eq("ota_id", entrada.ordenTallerId)
         .eq("ota_negocio", neg)
         .maybeSingle();
@@ -10914,35 +10922,104 @@ export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
       const { data } = await db
         .schema("comun_comercio")
         .from("com_orden_taller")
-        .select("ota_id, ota_codigo, ota_conversacion_id, ota_detalle_orden")
+        .select(
+          "ota_id, ota_codigo, ota_proforma_id, ota_conversacion_id, ota_cliente_telefono, ota_detalle_orden"
+        )
         .eq("ota_codigo", entrada.codigoOrden)
         .eq("ota_negocio", neg)
         .is("ota_eliminado_en", null)
         .limit(1)
         .maybeSingle();
       ota = data;
+    } else if (entrada.conversacionId && /^[0-9a-f-]{36}$/i.test(entrada.conversacionId.trim())) {
+      // Si se invocó desde el chat sin indicar orden explícita, vincular automáticamente la última orden activa del chat
+      const { data } = await db
+        .schema("comun_comercio")
+        .from("com_orden_taller")
+        .select(
+          "ota_id, ota_codigo, ota_proforma_id, ota_conversacion_id, ota_cliente_telefono, ota_detalle_orden"
+        )
+        .eq("ota_negocio", neg)
+        .eq("ota_conversacion_id", entrada.conversacionId.trim())
+        .is("ota_eliminado_en", null)
+        .neq("ota_estado_taller", "ANULADO")
+        .order("ota_creado_en", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      ota = data;
     }
 
-    if (!ota?.ota_id) {
-      return { ok: false, error: "No se encontró la orden en el taller." };
+    let convId = String(
+      entrada.conversacionId ||
+        ota?.ota_conversacion_id ||
+        ota?.ota_detalle_orden?.conversacion_id ||
+        ""
+    ).trim();
+
+    if (!ota?.ota_id && !(convId && /^[0-9a-f-]{36}$/i.test(convId))) {
+      return { ok: false, error: "No se encontró la orden en el taller ni un chat vinculado." };
     }
 
-    const { error: errUpd } = await db
-      .schema("comun_comercio")
-      .from("com_orden_taller")
-      .update({
-        ota_evidencia_foto_url: fotoUrl,
-        ota_estado_taller: "ENTREGADO",
-        ota_entregado_en: ahoraIso,
-        ota_actualizado_en: ahoraIso,
-      })
-      .eq("ota_id", ota.ota_id);
+    if (ota?.ota_id) {
+      const { error: errUpd } = await db
+        .schema("comun_comercio")
+        .from("com_orden_taller")
+        .update({
+          ota_evidencia_foto_url: fotoUrl,
+          ota_estado_taller: "ENTREGADO",
+          ota_entregado_en: ahoraIso,
+          ota_actualizado_en: ahoraIso,
+        })
+        .eq("ota_id", ota.ota_id);
 
-    if (errUpd) return { ok: false, error: errUpd.message };
+      if (errUpd) return { ok: false, error: errUpd.message };
+
+      if (ota.ota_proforma_id) {
+        try {
+          await db
+            .schema("comun_comercio")
+            .from("com_proforma")
+            .update({
+              prf_estado: "ENTREGADO",
+              prf_actualizado_en: ahoraIso,
+            })
+            .eq("prf_id", ota.ota_proforma_id)
+            .eq("prf_negocio", neg);
+        } catch {
+          // No bloquear si la proforma ya fue archivada
+        }
+      }
+    }
+
+    // Respaldo: si la orden no tiene conversacion_id pero sí teléfono, buscar último chat WhatsApp
+    if (!(convId && /^[0-9a-f-]{36}$/i.test(convId)) && ota?.ota_cliente_telefono) {
+      const tel9 = String(ota.ota_cliente_telefono).replace(/\D/g, "").slice(-9);
+      if (tel9.length === 9) {
+        try {
+          const { data: cnvs } = await db
+            .schema("comun_agentes")
+            .from("agc_conversacion")
+            .select("cnv_id, cnv_remitente_telefono, cnv_remitente_id")
+            .eq("cnv_negocio", neg)
+            .eq("cnv_canal", "whatsapp")
+            .is("cnv_eliminado_en", null)
+            .order("cnv_ultimo_mensaje_en", { ascending: false })
+            .limit(80);
+          const match = (cnvs ?? []).find((c: any) => {
+            const cTel = String(c.cnv_remitente_telefono || c.cnv_remitente_id || "")
+              .replace(/\D/g, "")
+              .slice(-9);
+            return cTel === tel9;
+          });
+          if (match?.cnv_id) convId = String(match.cnv_id);
+        } catch {
+          // Continuar sin chat vinculado
+        }
+      }
+    }
 
     let whatsappEnviado = false;
     let aviso: string | undefined;
-    const convId = String(ota.ota_conversacion_id || ota.ota_detalle_orden?.conversacion_id || "").trim();
 
     // Asignar automáticamente la etiqueta "Entregado" al chat vinculado
     if (convId && /^[0-9a-f-]{36}$/i.test(convId)) {
@@ -10976,7 +11053,7 @@ export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
                 cet_etiqueta_id: etqEnt.etq_id,
                 cet_detalle_asignacion: {
                   origen: "AUTO_FOTO_ENTREGA",
-                  ordenCodigo: ota.ota_codigo || null,
+                  ordenCodigo: ota?.ota_codigo || entrada.codigoOrden || null,
                 },
               });
           }
@@ -11012,7 +11089,7 @@ export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
           conversacionDestinoId: convId,
           texto: entrada.mensajeConfirmacion.trim(),
           imagenUrl: fotoUrl,
-          tituloImagen: `Entrega ${ota.ota_codigo || "Pedido"}`,
+          tituloImagen: `Entrega ${ota?.ota_codigo || entrada.codigoOrden || "Pedido"}`,
         });
         if (resWa.ok) {
           whatsappEnviado = !resWa.avisoWhatsApp;

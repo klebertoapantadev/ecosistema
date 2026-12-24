@@ -204,6 +204,10 @@ import {
   type SeleccionProductoCatalogoChat,
 } from "./ModalSelectorCatalogoChat";
 import { PanelCamposVentaChat } from "./PanelCamposVentaChat";
+import {
+  ModalFotoEntregaPedido,
+  type DatosObjetivoFotoEntrega,
+} from "./ModalFotoEntregaPedido";
 import { PanelEstadisticasUsoChats } from "./PanelEstadisticasUsoChats";
 import { SimuladorChatAriaPanel } from "./SimuladorChatAriaPanel";
 import {
@@ -1643,6 +1647,9 @@ export function ConsolaVentasOmnicanal({
     copiado: boolean;
   } | null>(null);
   const [modalEditarRespuestasAbierto, setModalEditarRespuestasAbierto] = useState<boolean>(false);
+  const [objetivoFotoEntrega, setObjetivoFotoEntrega] =
+    useState<DatosObjetivoFotoEntrega | null>(null);
+  const [recargaPedidosChatClave, setRecargaPedidosChatClave] = useState<number>(0);
   const [preguntarReanudarIaConvId, setPreguntarReanudarIaConvId] = useState<string | null>(null);
   const [validandoPagoAdmin, setValidandoPagoAdmin] = useState<boolean>(false);
   const [ahoraRelojMs, setAhoraRelojMs] = useState<number>(() => Date.now());
@@ -13869,6 +13876,31 @@ export function ConsolaVentasOmnicanal({
                               },
                             },
                             {
+                              clave: "foto_entrega",
+                              etiqueta: "Foto entrega",
+                              titulo: "Subir o tomar foto de entrega y confirmar al cliente",
+                              esPeligro: false,
+                              icono: <CheckCircle2 size={20} color="#166534" />,
+                              visible: !conversacionActiva.id.startsWith("rt-"),
+                              onAccion: () => {
+                                setMostrarMenuAdjuntar(false);
+                                const codAct =
+                                  conversacionActiva.datosVenta?.codigoPedido ||
+                                  comprasDeConversacionActiva[0]?.codigoOrden ||
+                                  null;
+                                setObjetivoFotoEntrega({
+                                  ordenTallerId: null,
+                                  codigoOrden: codAct,
+                                  conversacionId: conversacionActiva.id,
+                                  nombreCliente:
+                                    conversacionActiva.fichaCliente?.nombrePersonalizado ||
+                                    conversacionActiva.datosVenta?.nombreCliente ||
+                                    conversacionActiva.remitenteNombre,
+                                  fotoUrlActual: null,
+                                });
+                              },
+                            },
+                            {
                               clave: "rapida",
                               etiqueta: "Respuesta '/'",
                               titulo: "Abrir respuestas rápidas (/atajos)",
@@ -14807,6 +14839,19 @@ export function ConsolaVentasOmnicanal({
                         ),
                       }));
                       void cargarMensajesConversacion(idConv, true);
+                    }}
+                    recargaPedidosExternoClave={recargaPedidosChatClave}
+                    onFotoEntregaPedido={(ped) => {
+                      setObjetivoFotoEntrega({
+                        ordenTallerId: ped.ordenId ?? null,
+                        codigoOrden: ped.codigo,
+                        conversacionId: conversacionActiva.id,
+                        nombreCliente:
+                          conversacionActiva.fichaCliente?.nombrePersonalizado ||
+                          conversacionActiva.datosVenta?.nombreCliente ||
+                          conversacionActiva.remitenteNombre,
+                        fotoUrlActual: null,
+                      });
                     }}
                     resolverTextoRespuestaRapida={(atajo, datosActuales, totalCalc) => {
                       const plantilla = resolverRespuestaRapidaPorAtajo(atajo, tablero.respuestasRapidas);
@@ -18899,6 +18944,27 @@ export function ConsolaVentasOmnicanal({
           </div>
         </div>
       )}
+
+      <ModalFotoEntregaPedido
+        negocio={negNorm}
+        objetivo={objetivoFotoEntrega}
+        onCerrar={() => setObjetivoFotoEntrega(null)}
+        onExito={async ({ codigoOrden, whatsappEnviado, aviso }) => {
+          const cod = codigoOrden ? ` (${codigoOrden})` : "";
+          setMensajeInfo(
+            whatsappEnviado
+              ? `✅ Foto de entrega guardada y confirmación enviada por WhatsApp${cod}.`
+              : aviso
+                ? `✅ Foto de entrega guardada${cod}. Aviso: ${aviso}`
+                : `✅ Foto de entrega guardada${cod}.`
+          );
+          setRecargaPedidosChatClave((n) => n + 1);
+          if (conversacionActiva && !conversacionActiva.id.startsWith("rt-")) {
+            void cargarMensajesConversacion(conversacionActiva.id, true);
+          }
+          void recargarTablero(true);
+        }}
+      />
 
       <ModalConfirmarEliminacion
         abierto={Boolean(respuestaPendienteEliminar)}

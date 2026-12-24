@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ExternalLink, Loader2, Package, Pencil, Plus } from "lucide-react";
+import { Camera, ExternalLink, Loader2, Package, Pencil, Plus } from "lucide-react";
 import {
   obtenerPedidosClienteChatAction,
   volverAPedidoNuevoChatAction,
@@ -29,6 +29,8 @@ export interface PropsPedidosClienteChat {
   cambiandoPedido?: boolean;
   /** Cargar un pedido en los Campos de Venta para editarlo (se actualiza en Pedidos y Taller). */
   onEditarPedido?: (codigo: string) => void;
+  /** Abrir el modal de foto de entrega y confirmación WhatsApp para un pedido. */
+  onFotoEntregaPedido?: (pedido: PedidoClienteChat) => void;
   /** El pedido actual ya está pagado: se puede pasar a un pedido nuevo. */
   pedidoActualPagado?: boolean;
   dominioWeb?: string;
@@ -63,6 +65,7 @@ export function PedidosClienteChat({
   recargarClave = 0,
   cambiandoPedido = false,
   onEditarPedido,
+  onFotoEntregaPedido,
   pedidoActualPagado = false,
   dominioWeb = "https://www.tinkay.net",
   onNuevoPedido,
@@ -288,6 +291,30 @@ export function PedidosClienteChat({
                       Último enviado desde este chat
                     </span>
                   ) : null}
+                  {onFotoEntregaPedido && !esSinPagar ? (
+                    <button
+                      type="button"
+                      onClick={() => onFotoEntregaPedido(p)}
+                      title="Subir foto de entrega y enviar confirmación al cliente"
+                      aria-label={`Foto entrega ${p.codigo}`}
+                      style={{
+                        marginLeft: "auto",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "3px",
+                        padding: "2px 7px",
+                        borderRadius: "7px",
+                        border: "1px solid #86EFAC",
+                        background: "#DCFCE7",
+                        color: "#166534",
+                        fontSize: "0.66rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Camera size={11} /> Foto entrega
+                    </button>
+                  ) : null}
                   {puedeEditar ? (
                     <button
                       type="button"
@@ -296,7 +323,7 @@ export function PedidosClienteChat({
                       title="Cargar este pedido en los Campos de Venta para editarlo (se actualiza en Pedidos y Taller)"
                       aria-label={`Editar ${p.codigo}`}
                       style={{
-                        marginLeft: "auto",
+                        marginLeft: onFotoEntregaPedido && !esSinPagar ? 0 : "auto",
                         display: "inline-flex",
                         alignItems: "center",
                         gap: "3px",
@@ -320,7 +347,7 @@ export function PedidosClienteChat({
                       rel="noopener noreferrer"
                       title="Abrir la página de seguimiento que ve el cliente"
                       style={{
-                        marginLeft: puedeEditar ? 0 : "auto",
+                        marginLeft: puedeEditar || (onFotoEntregaPedido && !esSinPagar) ? 0 : "auto",
                         color: "var(--ct-57524c, #57524C)",
                         display: "inline-flex",
                       }}

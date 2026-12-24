@@ -150,6 +150,10 @@ export interface PropsPanelCamposVentaChat {
    */
   /** Avisa a la consola cuando el panel cambió el estado de atención (ej. reinició la IA). */
   onEstadoAtencionCambiado?: (estado: ConversacionOmnicanal["estadoAtencion"]) => void;
+  /** Abrir el modal de foto de entrega desde la lista de pedidos del chat. */
+  onFotoEntregaPedido?: (pedido: PedidoClienteChat) => void;
+  /** Clave externa para refrescar la lista de pedidos del cliente tras subir foto de entrega. */
+  recargaPedidosExternoClave?: number;
   resolverTextoRespuestaRapida?: (
     atajo: string,
     datosActuales: DatosVentaConversacion,
@@ -203,6 +207,8 @@ export function PanelCamposVentaChat({
   onAbrirEditorRespuestasRapidas,
   resolverTextoRespuestaRapida,
   onEstadoAtencionCambiado,
+  onFotoEntregaPedido,
+  recargaPedidosExternoClave = 0,
 }: PropsPanelCamposVentaChat) {
   const [seccion, setSeccion] = useState<"pedido" | "entrega" | "tarjeta">("pedido");
   const mensajesPropios = useMemo(
@@ -1363,9 +1369,10 @@ export function PanelCamposVentaChat({
         codigoPedidoActual={form.codigoPedido || null}
         codigoPedidoReciente={form.pedidoAnteriorCodigo || null}
         pedidoActualPagado={form.estadoCobro === "PAGADO" || form.estadoCobro === "CREDITO_PENDIENTE"}
-        recargarClave={recargaPedidos}
+        recargarClave={recargaPedidos + recargaPedidosExternoClave}
         cambiandoPedido={cambiandoPedido}
         onEditarPedido={(codigo) => void handleEditarPedidoExistente(codigo)}
+        onFotoEntregaPedido={onFotoEntregaPedido}
         onNuevoPedido={(datosNuevos) => {
           camposEditadosManualRef.current = new Set();
           edicionPendienteRef.current = false;

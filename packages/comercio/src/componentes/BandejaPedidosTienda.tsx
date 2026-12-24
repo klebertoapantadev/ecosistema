@@ -108,6 +108,7 @@ import {
 } from "./ModalDespachoDeliveryCascada";
 import { ModalEditarVariacionProforma } from "./ModalEditarVariacionProforma";
 import { ModalDetallePedidoCompleto } from "./ModalDetallePedidoCompleto";
+import { ModalFotoEntregaPedido } from "./ModalFotoEntregaPedido";
 import { ModalImprimirTarjetaTaller } from "./ModalImprimirTarjetaTaller";
 import { ModalWizardPedidoAria } from "./ModalWizardPedidoAria";
 import { SelectorHorarioEntregaPedido } from "./SelectorHorarioEntregaPedido";
@@ -396,14 +397,6 @@ export function BandejaPedidosTienda({
   const [mostrarAdminEstados, setMostrarAdminEstados] = useState<boolean>(false);
   const [subiendoEvidenciaPedidoId, setSubiendoEvidenciaPedidoId] = useState<string | null>(null);
   const [pedidoParaFotoEntrega, setPedidoParaFotoEntrega] = useState<PedidoTiendaRegistrado | null>(null);
-  const [archivoFotoEntrega, setArchivoFotoEntrega] = useState<File | null>(null);
-  const [previewFotoEntrega, setPreviewFotoEntrega] = useState<string | null>(null);
-  const [enviarConfirmacionWa, setEnviarConfirmacionWa] = useState<boolean>(true);
-  const [mensajeConfirmacionWa, setMensajeConfirmacionWa] = useState<string>("");
-  const [guardandoFotoEntrega, setGuardandoFotoEntrega] = useState<boolean>(false);
-  const [avisoNombreConfirmado, setAvisoNombreConfirmado] = useState<string>("");
-  const inputFotoEntregaRef = useRef<HTMLInputElement | null>(null);
-  const inputFotoEntregaCamaraRef = useRef<HTMLInputElement | null>(null);
   const [pedidoParaDelivery, setPedidoParaDelivery] = useState<PedidoTiendaRegistrado | null>(null);
   const [deliveriesCatalogo, setDeliveriesCatalogo] = useState<DeliveryCandidatoCascada[]>([]);
   const [cargandoDeliveryPedidoId, setCargandoDeliveryPedidoId] = useState<string | null>(null);
@@ -1099,113 +1092,9 @@ export function BandejaPedidosTienda({
     [negocio, estadosConfig]
   );
 
-  const abrirModalFotoEntrega = useCallback(
-    async (p: PedidoTiendaRegistrado) => {
-      const negNorm = negocio.trim().toLowerCase();
-      setPedidoParaFotoEntrega(p);
-      setArchivoFotoEntrega(null);
-      setPreviewFotoEntrega(p.evidenciaEntrega?.fotoUrl || null);
-      setEnviarConfirmacionWa(true);
-      setMensajeConfirmacionWa(construirMensajeConfirmaEntrega(p.compradorNombre, false));
-      setAvisoNombreConfirmado("Consultando confirmación de nombre…");
-      const ctx = await obtenerContextoConfirmacionEntregaAction({
-        negocio: negNorm,
-        ordenTallerId: p.ordenTallerId ?? null,
-        codigoOrden: p.codigoOrden,
-      });
-      if (ctx.ok) {
-        const nom = ctx.nombreCliente || p.compradorNombre;
-        const saludoFinal = construirSaludoClienteConfirmado(
-          nom,
-          ctx.nombreConfirmado,
-          ctx.nombreSaludo
-        );
-        setMensajeConfirmacionWa(
-          construirMensajeConfirmaEntrega(nom, ctx.nombreConfirmado, ctx.nombreSaludo)
-        );
-        setAvisoNombreConfirmado(
-          ctx.nombreConfirmado
-            ? `✅ Nombre confirmado: se saludará como "${saludoFinal}".`
-            : "Nombre sin confirmar en ficha: se usa «Estimada/o Cliente»."
-        );
-      } else {
-        setAvisoNombreConfirmado("");
-      }
-    },
-    [negocio]
-  );
-
-  const handleConfirmarFotoEntrega = useCallback(async () => {
-    if (!pedidoParaFotoEntrega || guardandoFotoEntrega) return;
-    if (!archivoFotoEntrega && !previewFotoEntrega) {
-      setErrorMsg("Selecciona o toma una foto de la entrega primero.");
-      return;
-    }
-    const negNorm = negocio.trim().toLowerCase();
-    setGuardandoFotoEntrega(true);
-    setErrorMsg(null);
-    try {
-      let urlFinal = previewFotoEntrega || "";
-      if (archivoFotoEntrega) {
-        const bytes = new Uint8Array(await archivoFotoEntrega.arrayBuffer());
-        const esPng = (archivoFotoEntrega.type || "").toLowerCase().includes("png") || archivoFotoEntrega.name.toLowerCase().endsWith(".png");
-        const ext: "jpg" | "png" = esPng ? "png" : "jpg";
-        const supabase = crearClienteNavegador();
-        const up = await subirArchivoOperativoStorage(
-          supabase,
-          "evidencias-entregas",
-          negNorm,
-          bytes,
-          ext,
-          archivoFotoEntrega.type || "image/jpeg"
-        );
-        if (!up.ok) {
-          setErrorMsg(`No se pudo subir la foto: ${up.error}`);
-          setGuardandoFotoEntrega(false);
-          return;
-        }
-        urlFinal = up.publicUrl;
-      }
-
-      const res = await registrarFotoEntregaPedidoYConfirmarAction({
-        negocio: negNorm,
-        ordenTallerId: pedidoParaFotoEntrega.ordenTallerId ?? null,
-        codigoOrden: pedidoParaFotoEntrega.codigoOrden,
-        fotoUrl: urlFinal,
-        enviarConfirmacionWhatsapp: enviarConfirmacionWa,
-        mensajeConfirmacion: mensajeConfirmacionWa,
-      });
-      if (!res.ok) {
-        setErrorMsg(res.error);
-        setGuardandoFotoEntrega(false);
-        return;
-      }
-      setPedidoParaFotoEntrega(null);
-      setArchivoFotoEntrega(null);
-      setPreviewFotoEntrega(null);
-      setMensajeInfo(
-        res.whatsappEnviado
-          ? `✅ Foto de entrega guardada y confirmación enviada por WhatsApp (${pedidoParaFotoEntrega.codigoOrden}).`
-          : res.aviso
-            ? `✅ Foto guardada (${pedidoParaFotoEntrega.codigoOrden}). Aviso: ${res.aviso}`
-            : `✅ Foto de entrega guardada (${pedidoParaFotoEntrega.codigoOrden}).`
-      );
-      await cargarPedidos();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Error al guardar la foto de entrega.");
-    } finally {
-      setGuardandoFotoEntrega(false);
-    }
-  }, [
-    pedidoParaFotoEntrega,
-    guardandoFotoEntrega,
-    archivoFotoEntrega,
-    previewFotoEntrega,
-    negocio,
-    enviarConfirmacionWa,
-    mensajeConfirmacionWa,
-    cargarPedidos,
-  ]);
+  const abrirModalFotoEntrega = useCallback((p: PedidoTiendaRegistrado) => {
+    setPedidoParaFotoEntrega(p);
+  }, []);
 
   const abrirModalEvidencia = useCallback((p: PedidoTiendaRegistrado) => {
     const clasif = resolverClasificacionPedidoTienda(p);
@@ -5721,267 +5610,35 @@ export function BandejaPedidosTienda({
         />
       )}
 
-      {pedidoParaFotoEntrega && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Subir foto de entrega"
-          onClick={() => {
-            if (!guardandoFotoEntrega) setPedidoParaFotoEntrega(null);
-          }}
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 9995,
-            background: "rgba(15, 23, 42, 0.56)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "16px",
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: "100%",
-              maxWidth: "460px",
-              background: "#FFFFFF",
-              borderRadius: "16px",
-              border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-              boxShadow: "0 20px 50px rgba(0,0,0,0.22)",
-              padding: "18px",
-              display: "flex",
-              flexDirection: "column",
-              gap: "12px",
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <strong style={{ fontSize: "0.95rem", color: "#1F1C19" }}>
-                📸 Foto de entrega · {pedidoParaFotoEntrega.codigoOrden}
-              </strong>
-              <button
-                type="button"
-                onClick={() => setPedidoParaFotoEntrega(null)}
-                disabled={guardandoFotoEntrega}
-                style={{ border: "none", background: "transparent", cursor: "pointer", color: "#57524C" }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <input
-              ref={inputFotoEntregaRef}
-              type="file"
-              accept="image/*"
-              style={{ display: "none" }}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = "";
-                if (!f) return;
-                setArchivoFotoEntrega(f);
-                const r = new FileReader();
-                r.onload = () => {
-                  if (typeof r.result === "string") setPreviewFotoEntrega(r.result);
-                };
-                r.readAsDataURL(f);
-              }}
-            />
-
-            <input
-              ref={inputFotoEntregaCamaraRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              style={{ display: "none" }}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = "";
-                if (!f) return;
-                setArchivoFotoEntrega(f);
-                const r = new FileReader();
-                r.onload = () => {
-                  if (typeof r.result === "string") setPreviewFotoEntrega(r.result);
-                };
-                r.readAsDataURL(f);
-              }}
-            />
-
-            <button
-              type="button"
-              onClick={() => inputFotoEntregaRef.current?.click()}
-              disabled={guardandoFotoEntrega}
-              title="Seleccionar foto desde tu dispositivo"
-              aria-label="Seleccionar foto de entrega"
-              style={{
-                width: "100%",
-                padding: previewFotoEntrega ? "8px" : "20px 12px",
-                borderRadius: "12px",
-                border: "1.5px dashed #86EFAC",
-                background: "#F0FDF4",
-                color: "#166534",
-                fontSize: "0.82rem",
-                fontWeight: 700,
-                cursor: "pointer",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                gap: "8px",
-              }}
-            >
-              {previewFotoEntrega ? (
-                <img
-                  src={previewFotoEntrega}
-                  alt="Vista previa de entrega"
-                  style={{ maxWidth: "100%", maxHeight: "200px", borderRadius: "8px", objectFit: "contain" }}
-                />
-              ) : (
-                <>
-                  <Upload size={22} />
-                  <span>Seleccionar foto del dispositivo</span>
-                </>
-              )}
-            </button>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-              <button
-                type="button"
-                onClick={() => inputFotoEntregaRef.current?.click()}
-                disabled={guardandoFotoEntrega}
-                title="Elegir una foto guardada en tu dispositivo"
-                aria-label="Elegir foto"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "6px",
-                  padding: "8px 10px",
-                  borderRadius: "9px",
-                  border: "1px solid #86EFAC",
-                  background: "#FFFFFF",
-                  color: "#166534",
-                  fontSize: "0.78rem",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
-              >
-                <Upload size={14} />
-                <span>Elegir foto</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => inputFotoEntregaCamaraRef.current?.click()}
-                disabled={guardandoFotoEntrega}
-                title="Abrir la cámara para tomar la foto ahora"
-                aria-label="Tomar foto"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "6px",
-                  padding: "8px 10px",
-                  borderRadius: "9px",
-                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                  background: "#FFFFFF",
-                  color: "#1F1C19",
-                  fontSize: "0.78rem",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
-              >
-                <Camera size={14} />
-                <span>Tomar foto</span>
-              </button>
-            </div>
-
-            <label
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "8px",
-                fontSize: "0.8rem",
-                fontWeight: 700,
-                color: "#1F1C19",
-                cursor: "pointer",
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={enviarConfirmacionWa}
-                onChange={(e) => setEnviarConfirmacionWa(e.target.checked)}
-                disabled={guardandoFotoEntrega}
-              />
-              <span>Enviar confirmación por WhatsApp al cliente</span>
-            </label>
-
-            {enviarConfirmacionWa && (
-              <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                {avisoNombreConfirmado && (
-                  <span style={{ fontSize: "0.72rem", color: "#57524C" }}>
-                    {avisoNombreConfirmado}
-                  </span>
-                )}
-                <textarea
-                  rows={6}
-                  value={mensajeConfirmacionWa}
-                  onChange={(e) => setMensajeConfirmacionWa(e.target.value)}
-                  disabled={guardandoFotoEntrega}
-                  style={{
-                    width: "100%",
-                    padding: "9px 11px",
-                    borderRadius: "10px",
-                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                    fontSize: "0.8rem",
-                    fontFamily: "inherit",
-                    boxSizing: "border-box",
-                  }}
-                />
-              </div>
-            )}
-
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
-              <button
-                type="button"
-                onClick={() => setPedidoParaFotoEntrega(null)}
-                disabled={guardandoFotoEntrega}
-                style={{
-                  padding: "8px 14px",
-                  borderRadius: "9px",
-                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                  background: "#FFFFFF",
-                  color: "#3A3530",
-                  fontSize: "0.8rem",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleConfirmarFotoEntrega()}
-                disabled={guardandoFotoEntrega || (!archivoFotoEntrega && !previewFotoEntrega)}
-                style={{
-                  padding: "8px 16px",
-                  borderRadius: "9px",
-                  border: "none",
-                  background: "#16A34A",
-                  color: "#FFFFFF",
-                  fontSize: "0.8rem",
-                  fontWeight: 700,
-                  cursor: guardandoFotoEntrega ? "wait" : "pointer",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "6px",
-                  opacity: guardandoFotoEntrega || (!archivoFotoEntrega && !previewFotoEntrega) ? 0.6 : 1,
-                }}
-              >
-                {guardandoFotoEntrega && <Loader2 size={14} />}
-                <span>{enviarConfirmacionWa ? "Guardar y enviar" : "Guardar foto"}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ModalFotoEntregaPedido
+        negocio={negocio}
+        objetivo={
+          pedidoParaFotoEntrega
+            ? {
+                ordenTallerId: pedidoParaFotoEntrega.ordenTallerId ?? null,
+                codigoOrden: pedidoParaFotoEntrega.codigoOrden,
+                conversacionId:
+                  pedidoParaFotoEntrega.conversacionId ||
+                  pedidoParaFotoEntrega.conversacionWebId ||
+                  null,
+                nombreCliente: pedidoParaFotoEntrega.compradorNombre,
+                fotoUrlActual: pedidoParaFotoEntrega.evidenciaEntrega?.fotoUrl || null,
+              }
+            : null
+        }
+        onCerrar={() => setPedidoParaFotoEntrega(null)}
+        onExito={async ({ codigoOrden, whatsappEnviado, aviso }) => {
+          const cod = codigoOrden || "Pedido";
+          setMensajeInfo(
+            whatsappEnviado
+              ? `✅ Foto de entrega guardada y confirmación enviada por WhatsApp (${cod}).`
+              : aviso
+                ? `✅ Foto guardada (${cod}). Aviso: ${aviso}`
+                : `✅ Foto de entrega guardada (${cod}).`
+          );
+          await cargarPedidos();
+        }}
+      />
     </div>
   );
 }
