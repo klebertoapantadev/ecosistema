@@ -46,6 +46,7 @@ import {
   Zap,
   Search,
   SlidersHorizontal,
+  FunnelX,
   Sparkles,
   Layers,
   Tag,
@@ -416,6 +417,11 @@ export function EncabezadoEcommerce() {
     (criterioOrden !== 'recomendados' ? 1 : 0) +
     (filtroPresupuesto !== 'todos' ? 1 : 0);
 
+  const hayFiltrosParaLimpiar =
+    cantidadFiltrosActivos > 0 ||
+    categoriaActiva !== 'cat-todos' ||
+    terminoBusqueda.trim().length > 0;
+
   const handleSeleccionMenu = (e: React.MouseEvent<HTMLAnchorElement>, catId: string) => {
     e.preventDefault();
     navegarACategoria(catId);
@@ -595,6 +601,27 @@ export function EncabezadoEcommerce() {
               {cantidadFiltrosActivos > 0 && (
                 <span className="badge-filtros-icono">{cantidadFiltrosActivos}</span>
               )}
+            </button>
+            <button
+              type="button"
+              disabled={!hayFiltrosParaLimpiar}
+              onClick={() => {
+                limpiarFiltrosCatalogo();
+                setFiltrosPanelAbierto(false);
+                yaDesplazoEnBusquedaRef.current = false;
+              }}
+              title={
+                hayFiltrosParaLimpiar
+                  ? 'Limpiar todos los filtros y la búsqueda'
+                  : 'No hay filtros activos por limpiar'
+              }
+              aria-label="Limpiar filtros"
+              className={`btn-icono-filtros-unificado btn-limpiar-filtros-unificado ${
+                hayFiltrosParaLimpiar ? 'con-filtros' : ''
+              }`}
+            >
+              <FunnelX size={16} />
+              <span className="texto-btn-filtros">Limpiar</span>
             </button>
           </div>
 

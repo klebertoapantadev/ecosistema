@@ -4623,6 +4623,25 @@
   background: var(--tinta);
   color: var(--blanco);
 }
+.btn-limpiar-filtros-unificado {
+  background: #F6F4EF;
+  color: #78716C;
+}
+.btn-limpiar-filtros-unificado:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.btn-limpiar-filtros-unificado:disabled:hover {
+  background: #F6F4EF;
+}
+.btn-limpiar-filtros-unificado.con-filtros {
+  background: #FEF2F2;
+  color: #9F1239;
+  border: 1px solid #FECDD3;
+}
+.btn-limpiar-filtros-unificado.con-filtros:hover {
+  background: #FFE4E6;
+}
 .badge-filtros-icono {
   display: inline-flex;
   align-items: center;
