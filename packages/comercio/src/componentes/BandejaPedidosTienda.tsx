@@ -403,6 +403,7 @@ export function BandejaPedidosTienda({
   const [guardandoFotoEntrega, setGuardandoFotoEntrega] = useState<boolean>(false);
   const [avisoNombreConfirmado, setAvisoNombreConfirmado] = useState<string>("");
   const inputFotoEntregaRef = useRef<HTMLInputElement | null>(null);
+  const inputFotoEntregaCamaraRef = useRef<HTMLInputElement | null>(null);
   const [pedidoParaDelivery, setPedidoParaDelivery] = useState<PedidoTiendaRegistrado | null>(null);
   const [deliveriesCatalogo, setDeliveriesCatalogo] = useState<DeliveryCandidatoCascada[]>([]);
   const [cargandoDeliveryPedidoId, setCargandoDeliveryPedidoId] = useState<string | null>(null);
@@ -586,10 +587,6 @@ export function BandejaPedidosTienda({
 
   const abrirDetallePedido = useCallback((p: PedidoTiendaRegistrado) => {
     setModalDetallePedido({ pedido: p, modo: "ver" });
-  }, []);
-
-  const abrirEdicionDatosPedido = useCallback((p: PedidoTiendaRegistrado) => {
-    setModalDetallePedido({ pedido: p, modo: "editar" });
   }, []);
 
   const handleGuardarEdicionPedido = async (e: React.FormEvent) => {
@@ -1749,28 +1746,6 @@ export function BandejaPedidosTienda({
                     <span>Ver chat</span>
                   </a>
                 )}
-                <button
-                  type="button"
-                  onClick={() => abrirEdicionDatosPedido(p)}
-                  title="Editar tipo de pedido, destinatario, horario y detalles"
-                  aria-label="Editar Pedido"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "4px",
-                    padding: "4px 8px",
-                    borderRadius: "6px",
-                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                    background: "var(--cf-ffffff, #FFFFFF)",
-                    color: "var(--ct-57524c, #57524C)",
-                    fontSize: "0.7rem",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                >
-                  <Edit3 size={11} />
-                  <span>Editar</span>
-                </button>
 
                 {!esExeq && (
                   <button
@@ -1873,38 +1848,6 @@ export function BandejaPedidosTienda({
                     </button>
                   </>
                 )}
-
-                {puedeEliminarLogico && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMotivoEliminacion("");
-                      setPedidoAEliminar(p);
-                    }}
-                    title={
-                      esAdminEstricto
-                        ? "Enviar a Papelera o eliminar definitivamente"
-                        : "Eliminar pedido (se enviará a Papelera)"
-                    }
-                    aria-label="Eliminar Pedido"
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "4px",
-                      padding: "4px 8px",
-                      borderRadius: "6px",
-                      border: "1px solid var(--cb-e5caca, #E5CACA)",
-                      background: "var(--cf-faf2f2, #FAF2F2)",
-                      color: "var(--ct-8a2e2e, #8A2E2E)",
-                      fontSize: "0.7rem",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <Trash2 size={11} />
-                    <span>Eliminar</span>
-                  </button>
-                )}
               </div>
             </div>
           );
@@ -1917,13 +1860,11 @@ export function BandejaPedidosTienda({
       cambiarClasificacion,
       abrirModalEvidencia,
       abrirDetallePedido,
-      abrirEdicionDatosPedido,
       abrirModalDeliveryPedido,
       abrirModalComisionPedido,
       cargandoDeliveryPedidoId,
       cargandoComisionPedidoId,
       esAdminEstricto,
-      puedeEliminarLogico,
       handleRestaurarPedido,
       estadosConfig,
     ]
@@ -3540,27 +3481,6 @@ export function BandejaPedidosTienda({
                                       </a>
                                     )}
 
-                                    <button
-                                      type="button"
-                                      onClick={() => abrirEdicionDatosPedido(p)}
-                                      style={{
-                                        display: "inline-flex",
-                                        alignItems: "center",
-                                        gap: "4px",
-                                        padding: "4px 8px",
-                                        borderRadius: "6px",
-                                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                                        background: "var(--cf-ffffff, #FFFFFF)",
-                                        color: "var(--ct-57524c, #57524C)",
-                                        fontSize: "0.7rem",
-                                        fontWeight: 700,
-                                        cursor: "pointer",
-                                      }}
-                                    >
-                                      <Edit3 size={11} />
-                                      <span>Editar</span>
-                                    </button>
-
                                     {!esExeq && (
                                       <button
                                         type="button"
@@ -3646,32 +3566,6 @@ export function BandejaPedidosTienda({
                                         </button>
                                       </>
                                     )}
-
-                                    {puedeEliminarLogico && (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setMotivoEliminacion("");
-                                          setPedidoAEliminar(p);
-                                        }}
-                                        style={{
-                                          display: "inline-flex",
-                                          alignItems: "center",
-                                          gap: "4px",
-                                          padding: "4px 8px",
-                                          borderRadius: "6px",
-                                          border: "1px solid var(--cb-e5caca, #E5CACA)",
-                                          background: "var(--cf-faf2f2, #FAF2F2)",
-                                          color: "var(--ct-8a2e2e, #8A2E2E)",
-                                          fontSize: "0.7rem",
-                                          fontWeight: 700,
-                                          cursor: "pointer",
-                                        }}
-                                      >
-                                        <Trash2 size={11} />
-                                        <span>Eliminar</span>
-                                      </button>
-                                    )}
                                   </>
                                 )}
                               </div>
@@ -3737,28 +3631,6 @@ export function BandejaPedidosTienda({
                       </strong>
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                      <button
-                        type="button"
-                        onClick={() => abrirEdicionDatosPedido(p)}
-                        title="Modificar destinatario, dirección, horario o notas del pedido"
-                        aria-label="Editar Pedido"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "4px",
-                          padding: "4px 9px",
-                          borderRadius: "6px",
-                          border: "1px solid var(--cb-221e1b, #221E1B)",
-                          background: "var(--cf-f4f2ee, #F4F2EE)",
-                          color: "var(--ct-3a3530, #3A3530)",
-                          fontSize: "0.72rem",
-                          fontWeight: 700,
-                          cursor: "pointer",
-                        }}
-                      >
-                        <Edit3 size={12} />
-                        <span>Editar Pedido</span>
-                      </button>
                       <InsigniaClasificacionPedido clasificacion={clasif} compacto />
                     </div>
                   </div>
@@ -5836,6 +5708,16 @@ export function BandejaPedidosTienda({
             setModalDetallePedido(null);
             abrirModalEvidencia(ped);
           }}
+          onEliminar={
+            puedeEliminarLogico && !modalDetallePedido.pedido.eliminadoEn
+              ? (ped) => {
+                  setModalDetallePedido(null);
+                  setMotivoEliminacion("");
+                  setTextoConfirmacionEliminacion("");
+                  setPedidoAEliminar(ped);
+                }
+              : undefined
+          }
         />
       )}
 
@@ -5891,6 +5773,24 @@ export function BandejaPedidosTienda({
               ref={inputFotoEntregaRef}
               type="file"
               accept="image/*"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (!f) return;
+                setArchivoFotoEntrega(f);
+                const r = new FileReader();
+                r.onload = () => {
+                  if (typeof r.result === "string") setPreviewFotoEntrega(r.result);
+                };
+                r.readAsDataURL(f);
+              }}
+            />
+
+            <input
+              ref={inputFotoEntregaCamaraRef}
+              type="file"
+              accept="image/*"
               capture="environment"
               style={{ display: "none" }}
               onChange={(e) => {
@@ -5910,9 +5810,11 @@ export function BandejaPedidosTienda({
               type="button"
               onClick={() => inputFotoEntregaRef.current?.click()}
               disabled={guardandoFotoEntrega}
+              title="Seleccionar foto desde tu dispositivo"
+              aria-label="Seleccionar foto de entrega"
               style={{
                 width: "100%",
-                padding: previewFotoEntrega ? "8px" : "22px 12px",
+                padding: previewFotoEntrega ? "8px" : "20px 12px",
                 borderRadius: "12px",
                 border: "1.5px dashed #86EFAC",
                 background: "#F0FDF4",
@@ -5935,10 +5837,61 @@ export function BandejaPedidosTienda({
               ) : (
                 <>
                   <Upload size={22} />
-                  <span>Tomar o seleccionar foto de entrega</span>
+                  <span>Seleccionar foto del dispositivo</span>
                 </>
               )}
             </button>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+              <button
+                type="button"
+                onClick={() => inputFotoEntregaRef.current?.click()}
+                disabled={guardandoFotoEntrega}
+                title="Elegir una foto guardada en tu dispositivo"
+                aria-label="Elegir foto"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "6px",
+                  padding: "8px 10px",
+                  borderRadius: "9px",
+                  border: "1px solid #86EFAC",
+                  background: "#FFFFFF",
+                  color: "#166534",
+                  fontSize: "0.78rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                <Upload size={14} />
+                <span>Elegir foto</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => inputFotoEntregaCamaraRef.current?.click()}
+                disabled={guardandoFotoEntrega}
+                title="Abrir la cámara para tomar la foto ahora"
+                aria-label="Tomar foto"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "6px",
+                  padding: "8px 10px",
+                  borderRadius: "9px",
+                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  background: "#FFFFFF",
+                  color: "#1F1C19",
+                  fontSize: "0.78rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                <Camera size={14} />
+                <span>Tomar foto</span>
+              </button>
+            </div>
 
             <label
               style={{

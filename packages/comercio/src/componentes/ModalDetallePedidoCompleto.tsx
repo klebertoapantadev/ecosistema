@@ -25,6 +25,7 @@ import {
   Navigation,
   Printer,
   Save,
+  Trash2,
   Upload,
   User,
   X,
@@ -78,6 +79,7 @@ export interface PropsModalDetallePedidoCompleto {
   onGuardado: () => Promise<void> | void;
   onAbrirTarjeta?: (pedido: PedidoTiendaRegistrado) => void;
   onAbrirEvidencia?: (pedido: PedidoTiendaRegistrado) => void;
+  onEliminar?: (pedido: PedidoTiendaRegistrado) => void;
   /**
    * Factura electrónica bajo demanda (Tinkay): muestra la sección «Factura electrónica»
    * con el botón «Facturar pedido» (Flores Naturales, IVA 0 %, por el total). Default false.
@@ -180,6 +182,7 @@ export function ModalDetallePedidoCompleto({
   onGuardado,
   onAbrirTarjeta,
   onAbrirEvidencia,
+  onEliminar,
   facturacionBajoDemanda = false,
 }: PropsModalDetallePedidoCompleto) {
   const [modo, setModo] = useState<"ver" | "editar">(modoInicial);
@@ -2438,6 +2441,54 @@ export function ModalDetallePedidoCompleto({
               </div>
             )}
           </section>
+
+          {!esSoloTaller && onEliminar && !pedido.eliminadoEn && (
+            <section
+              style={{
+                background: "#FAF2F2",
+                border: "1px solid #E5CACA",
+                borderRadius: "12px",
+                padding: "12px 15px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "12px",
+                flexWrap: "wrap",
+              }}
+            >
+              <div style={{ display: "flex", flexDirection: "column", gap: "2px", minWidth: "200px", flex: 1 }}>
+                <span style={{ fontSize: "0.8rem", fontWeight: 800, color: "#8A2E2E" }}>
+                  Eliminar pedido
+                </span>
+                <span style={{ fontSize: "0.73rem", color: "#6E3A3A" }}>
+                  Requiere confirmación antes de enviar a Papelera o eliminar definitivamente.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onEliminar(pedido)}
+                title="Eliminar este pedido (solicitará confirmación)"
+                aria-label="Eliminar pedido"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "5px",
+                  padding: "7px 12px",
+                  borderRadius: "8px",
+                  border: "1px solid #D9A5A5",
+                  background: "#FFFFFF",
+                  color: "#8A2E2E",
+                  fontSize: "0.78rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                <Trash2 size={13} />
+                <span>Eliminar pedido</span>
+              </button>
+            </section>
+          )}
         </div>
       </form>
       <ModalZoomImagen
