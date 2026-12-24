@@ -27,6 +27,8 @@ export interface MetadatosGaleria {
   albumes: AlbumGaleria[];
   /** Clave: ruta del archivo dentro del bucket (ej. "tinkay/portadas/1712-rosas.jpg") */
   medios: Record<string, DatosMedioGaleria>;
+  /** Orden manual por contexto ("__TODAS__" o id de álbum): lista ordenada de rutas */
+  ordenMedios?: Record<string, string[]>;
   actualizadoEn?: string | null;
 }
 
@@ -148,7 +150,7 @@ export function indexarUsosGaleria(
 }
 
 export function crearMetadatosGaleriaVacios(): MetadatosGaleria {
-  return { albumes: [], medios: {}, actualizadoEn: null };
+  return { albumes: [], medios: {}, ordenMedios: {}, actualizadoEn: null };
 }
 
 function textoCorto(valor: unknown, max: number): string {
@@ -212,9 +214,22 @@ export function normalizarMetadatosGaleria(raw: unknown): MetadatosGaleria {
       ...(etiquetas.length ? { etiquetas } : {}),
     };
   }
+  const ordenMedios: Record<string, string[]> = {};
+  const rawOrden =
+    r.ordenMedios && typeof r.ordenMedios === "object"
+      ? (r.ordenMedios as Record<string, unknown>)
+      : {};
+  for (const [ctx, arr] of Object.entries(rawOrden)) {
+    const clave = textoCorto(ctx, 64);
+    if (!clave || !Array.isArray(arr)) continue;
+    if (clave !== "__TODAS__" && !idsVistos.has(clave)) continue;
+    const rutasLimpias = [...new Set(arr.map((x) => String(x || "").trim()).filter(Boolean))];
+    if (rutasLimpias.length > 0) ordenMedios[clave] = rutasLimpias;
+  }
   return {
     albumes,
     medios,
+    ...(Object.keys(ordenMedios).length > 0 ? { ordenMedios } : {}),
     actualizadoEn: typeof r.actualizadoEn === "string" ? r.actualizadoEn : null,
   };
 }
@@ -227,6 +242,7 @@ export type CambioGaleria =
   | { tipo: "AGREGAR_A_ALBUM"; albumId: string; rutas: string[] }
   | { tipo: "QUITAR_DE_ALBUM"; albumId: string; rutas: string[] }
   | { tipo: "EDITAR_MEDIO"; ruta: string; titulo?: string; nota?: string; etiquetas?: string[] }
+  | { tipo: "REORDENAR_MEDIOS"; contexto: string; rutas: string[] }
   | { tipo: "OLVIDAR_MEDIOS"; rutas: string[] };
 
 export function aplicarCambiosGaleria(
@@ -238,6 +254,10 @@ export function aplicarCambiosGaleria(
   const medios: Record<string, DatosMedioGaleria> = {};
   for (const [ruta, d] of Object.entries(actual.medios)) {
     medios[ruta] = { ...d, albumIds: [...d.albumIds], ...(d.etiquetas ? { etiquetas: [...d.etiquetas] } : {}) };
+  }
+  const ordenMedios: Record<string, string[]> = {};
+  for (const [ctx, arr] of Object.entries(actual.ordenMedios ?? {})) {
+    ordenMedios[ctx] = [...arr];
   }
   const medioDe = (ruta: string) => (medios[ruta] ??= { albumIds: [] });
 
@@ -269,6 +289,7 @@ export function aplicarCambiosGaleria(
       case "ELIMINAR_ALBUM": {
         const idx = albumes.findIndex((a) => a.id === cambio.id);
         if (idx >= 0) albumes.splice(idx, 1);
+        delete ordenMedios[cambio.id];
         for (const d of Object.values(medios)) {
           d.albumIds = d.albumIds.filter((id) => id !== cambio.id);
         }
@@ -302,14 +323,27 @@ export function aplicarCambiosGaleria(
         }
         break;
       }
+      case "REORDENAR_MEDIOS": {
+        const ctx = textoCorto(cambio.contexto, 64);
+        if (!ctx) break;
+        const limpias = [...new Set(cambio.rutas.map((x) => String(x || "").trim()).filter(Boolean))];
+        if (limpias.length > 0) ordenMedios[ctx] = limpias;
+        else delete ordenMedios[ctx];
+        break;
+      }
       case "OLVIDAR_MEDIOS": {
+        const eliminarSet = new Set(cambio.rutas);
         for (const ruta of cambio.rutas) delete medios[ruta];
+        for (const ctx of Object.keys(ordenMedios)) {
+          ordenMedios[ctx] = ordenMedios[ctx]!.filter((r) => !eliminarSet.has(r));
+          if (ordenMedios[ctx]!.length === 0) delete ordenMedios[ctx];
+        }
         break;
       }
     }
   }
   albumes.sort((a, b) => a.orden - b.orden);
-  return normalizarMetadatosGaleria({ albumes, medios, actualizadoEn: ahoraIso });
+  return normalizarMetadatosGaleria({ albumes, medios, ordenMedios, actualizadoEn: ahoraIso });
 }
 
 export type CriterioAgrupacionGaleria = "NINGUNO" | "ALBUM" | "CARPETA" | "MES" | "USO";

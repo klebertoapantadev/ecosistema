@@ -53,7 +53,7 @@ interface Props {
 
 type FiltroUso = "TODAS" | "EN_USO" | "SIN_USO";
 type FiltroAlbum = "TODAS" | "SIN_ALBUM" | string;
-type Orden = "RECIENTES" | "ANTIGUAS" | "NOMBRE" | "PESO";
+type Orden = "MANUAL" | "RECIENTES" | "ANTIGUAS" | "NOMBRE" | "PESO";
 type Tamanio = "S" | "M" | "L";
 
 const LIMITE_POR_GRUPO = 60;
@@ -123,6 +123,17 @@ export function BibliotecaGaleriaMedios({
   const [confirmarEliminar, setConfirmarEliminar] = useState<{ rutas: string[]; incluirEnUso: boolean } | null>(null);
   const [eliminando, setEliminando] = useState(false);
   const [albumSobreArrastre, setAlbumSobreArrastre] = useState<string | null>(null);
+  const [tarjetaSobreArrastre, setTarjetaSobreArrastre] = useState<string | null>(null);
+
+  const contextoOrden =
+    filtroAlbum !== "TODAS" && filtroAlbum !== "SIN_ALBUM" ? filtroAlbum : "__TODAS__";
+  const ordenGuardadoContexto = meta.ordenMedios?.[contextoOrden];
+
+  useEffect(() => {
+    if (ordenGuardadoContexto && ordenGuardadoContexto.length > 0) {
+      setOrden("MANUAL");
+    }
+  }, [contextoOrden, ordenGuardadoContexto?.length]);
 
   const cargar = useCallback(async () => {
     setCargando(true);
@@ -205,7 +216,19 @@ export function BibliotecaGaleriaMedios({
       return medioCoincideBusquedaGaleria(m, meta, busqueda);
     });
     const fecha = (m: MedioBiblioteca) => new Date(m.creadoEn || 0).getTime();
+    const mapaOrdenManual = new Map<string, number>();
+    if (orden === "MANUAL" && ordenGuardadoContexto?.length) {
+      ordenGuardadoContexto.forEach((r, idx) => mapaOrdenManual.set(r, idx));
+    }
     lista.sort((a, b) => {
+      if (orden === "MANUAL") {
+        const ia = mapaOrdenManual.get(a.ruta);
+        const ib = mapaOrdenManual.get(b.ruta);
+        if (ia !== undefined && ib !== undefined) return ia - ib;
+        if (ia !== undefined) return -1;
+        if (ib !== undefined) return 1;
+        return fecha(b) - fecha(a);
+      }
       if (orden === "ANTIGUAS") return fecha(a) - fecha(b);
       if (orden === "NOMBRE") {
         const na = meta.medios[a.ruta]?.titulo || nombreLegibleArchivo(a.nombreArchivo);
@@ -216,7 +239,64 @@ export function BibliotecaGaleriaMedios({
       return fecha(b) - fecha(a);
     });
     return lista;
-  }, [medios, meta, filtroAlbum, filtroUso, filtroCarpeta, busqueda, orden]);
+  }, [medios, meta, filtroAlbum, filtroUso, filtroCarpeta, busqueda, orden, ordenGuardadoContexto]);
+
+  const aplicarNuevoOrden = useCallback(
+    async (rutasMovidas: string[], rutaDestino: string | "__INICIO__") => {
+      const movidasSet = new Set(rutasMovidas);
+      const baseVisibles = mediosFiltrados.map((m) => m.ruta);
+      const prevGuardado = meta.ordenMedios?.[contextoOrden] ?? [];
+      const baseCompleta = [
+        ...baseVisibles,
+        ...prevGuardado.filter((r) => !baseVisibles.includes(r)),
+      ];
+      const restantes = baseCompleta.filter((r) => !movidasSet.has(r));
+      const movidasEnOrden = baseCompleta.filter((r) => movidasSet.has(r));
+      if (movidasEnOrden.length === 0) return;
+
+      let nuevoOrden: string[];
+      if (rutaDestino === "__INICIO__") {
+        nuevoOrden = [...movidasEnOrden, ...restantes];
+      } else {
+        const idxDestino = restantes.indexOf(rutaDestino);
+        if (idxDestino < 0) return;
+        nuevoOrden = [
+          ...restantes.slice(0, idxDestino),
+          ...movidasEnOrden,
+          ...restantes.slice(idxDestino),
+        ];
+      }
+
+      setOrden("MANUAL");
+      await guardarCambios(
+        [{ tipo: "REORDENAR_MEDIOS", contexto: contextoOrden, rutas: nuevoOrden }],
+        "Orden actualizado."
+      );
+    },
+    [mediosFiltrados, meta.ordenMedios, contextoOrden, guardarCambios]
+  );
+
+  const moverTarjetaPaso = useCallback(
+    async (ruta: string, delta: -1 | 1) => {
+      const baseVisibles = mediosFiltrados.map((m) => m.ruta);
+      const idx = baseVisibles.indexOf(ruta);
+      const destinoIdx = idx + delta;
+      if (idx < 0 || destinoIdx < 0 || destinoIdx >= baseVisibles.length) return;
+      const reordenadas = [...baseVisibles];
+      const [item] = reordenadas.splice(idx, 1);
+      reordenadas.splice(destinoIdx, 0, item!);
+      const prevGuardado = meta.ordenMedios?.[contextoOrden] ?? [];
+      const nuevoOrden = [
+        ...reordenadas,
+        ...prevGuardado.filter((r) => !reordenadas.includes(r)),
+      ];
+      setOrden("MANUAL");
+      await guardarCambios(
+        [{ tipo: "REORDENAR_MEDIOS", contexto: contextoOrden, rutas: nuevoOrden }]
+      );
+    },
+    [mediosFiltrados, meta.ordenMedios, contextoOrden, guardarCambios]
+  );
 
   const grupos = useMemo(
     () => agruparMediosGaleria(mediosFiltrados, agrupar, meta),
@@ -479,17 +559,53 @@ export function BibliotecaGaleriaMedios({
     const seleccionada = seleccion.has(m.ruta);
     const albumes = meta.albumes.filter((a) => datos?.albumIds.includes(a.id));
     const claveCopia = `${claveGrupo}|${m.ruta}`;
+    const esDestinoArrastre = tarjetaSobreArrastre === m.ruta;
+    const idxEnLista = mediosFiltrados.findIndex((x) => x.ruta === m.ruta);
     return (
       <div
         key={claveCopia}
         className={`glm-tarjeta ${seleccionada ? "glm-tarjeta-sel" : ""}`}
-        style={{ width: ladoTarjeta }}
+        style={{
+          width: ladoTarjeta,
+          ...(esDestinoArrastre
+            ? {
+                borderColor: "#1F1C19",
+                boxShadow: "0 0 0 2px #1F1C19",
+              }
+            : {}),
+        }}
         draggable
         onDragStart={(e) => {
           const rutas = seleccionada ? [...seleccion] : [m.ruta];
           e.dataTransfer.setData("application/x-galeria-rutas", JSON.stringify(rutas));
           e.dataTransfer.setData("text/uri-list", linkPublicoLimpio(m.urlPublica));
-          e.dataTransfer.effectAllowed = "copy";
+          e.dataTransfer.effectAllowed = "copyMove";
+        }}
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes("application/x-galeria-rutas")) {
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = "move";
+            if (tarjetaSobreArrastre !== m.ruta) setTarjetaSobreArrastre(m.ruta);
+          }
+        }}
+        onDragLeave={() => {
+          if (tarjetaSobreArrastre === m.ruta) setTarjetaSobreArrastre(null);
+        }}
+        onDrop={(e) => {
+          const raw = e.dataTransfer.getData("application/x-galeria-rutas");
+          if (!raw) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setTarjetaSobreArrastre(null);
+          try {
+            const rutas = JSON.parse(raw) as string[];
+            if (Array.isArray(rutas) && rutas.length > 0 && !rutas.includes(m.ruta)) {
+              void aplicarNuevoOrden(rutas, m.ruta);
+            }
+          } catch {
+            // Ignorar
+          }
         }}
       >
         <div
@@ -543,6 +659,63 @@ export function BibliotecaGaleriaMedios({
               {tamanio !== "S" && <span>{copiadoClave === claveCopia ? "Copiado" : "Link"}</span>}
             </button>
           </div>
+          {orden === "MANUAL" && agrupar === "NINGUNO" && (
+            <div style={{ display: "flex", alignItems: "center", gap: "4px", marginTop: "2px" }}>
+              <button
+                type="button"
+                disabled={idxEnLista <= 0}
+                onClick={() => void moverTarjetaPaso(m.ruta, -1)}
+                title="Mover una posición atrás"
+                aria-label="Mover atrás"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  width: "22px",
+                  height: "20px",
+                  borderRadius: "5px",
+                  border: "1px solid #D5CFC4",
+                  background: "#FFFFFF",
+                  color: idxEnLista <= 0 ? "#C4BEB4" : "#2E2A26",
+                  cursor: idxEnLista <= 0 ? "default" : "pointer",
+                  padding: 0,
+                }}
+              >
+                <ChevronLeft size={12} />
+              </button>
+              <button
+                type="button"
+                disabled={idxEnLista < 0 || idxEnLista >= mediosFiltrados.length - 1}
+                onClick={() => void moverTarjetaPaso(m.ruta, 1)}
+                title="Mover una posición adelante"
+                aria-label="Mover adelante"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  width: "22px",
+                  height: "20px",
+                  borderRadius: "5px",
+                  border: "1px solid #D5CFC4",
+                  background: "#FFFFFF",
+                  color:
+                    idxEnLista < 0 || idxEnLista >= mediosFiltrados.length - 1
+                      ? "#C4BEB4"
+                      : "#2E2A26",
+                  cursor:
+                    idxEnLista < 0 || idxEnLista >= mediosFiltrados.length - 1
+                      ? "default"
+                      : "pointer",
+                  padding: 0,
+                }}
+              >
+                <ChevronRight size={12} />
+              </button>
+              <span style={{ fontSize: "0.66rem", color: "#847D74", marginLeft: "auto" }}>
+                #{idxEnLista + 1}
+              </span>
+            </div>
+          )}
           <span className="glm-resumen">
             {formatearTamanioArchivo(m.tamanioBytes)}
             {m.usos.length > 0 ? (
@@ -743,6 +916,7 @@ export function BibliotecaGaleriaMedios({
               <option value="MES">Agrupar por mes de carga</option>
             </select>
             <select value={orden} onChange={(e) => setOrden(e.target.value as Orden)} title="Ordenar">
+              <option value="MANUAL">Orden manual (arrastrar)</option>
               <option value="RECIENTES">Más recientes</option>
               <option value="ANTIGUAS">Más antiguas</option>
               <option value="NOMBRE">Por nombre</option>
@@ -778,7 +952,9 @@ export function BibliotecaGaleriaMedios({
                 Quitar filtros
               </button>
             )}
-            <span className="glm-pista">Clic: ver detalle · Shift/Ctrl+clic: seleccionar varias · arrastre a un álbum</span>
+            <span className="glm-pista">
+              Clic: ver detalle · Shift/Ctrl+clic: seleccionar varias · arrastre una foto sobre otra para reordenar o a un álbum
+            </span>
           </div>
 
           {cargando && medios.length === 0 ? (
@@ -884,6 +1060,18 @@ export function BibliotecaGaleriaMedios({
               </div>
             )}
           </div>
+          <button
+            type="button"
+            className="glm-btn"
+            title="Juntar las imágenes seleccionadas al inicio de la galería"
+            onClick={() => {
+              void aplicarNuevoOrden([...seleccion], "__INICIO__").then(() =>
+                setSeleccion(new Set())
+              );
+            }}
+          >
+            <span>↑ Juntar al inicio</span>
+          </button>
           {albumActivo && (
             <button
               type="button"
