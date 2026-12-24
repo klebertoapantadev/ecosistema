@@ -195,6 +195,8 @@ export async function obtenerColoresInventarioTiendaAction(negocio: string): Pro
   orquideasEnStock: string[];
   orquideasUnidadesPorColor: Record<string, number>;
   orquideasImagenesPorColor?: Record<string, string>;
+  /** Gerberas, lirios y tulipanes por color (se cuentan una por una): `{ gerbera: { rojo: 10 } }`. */
+  floresUnidadesPorTipo?: Record<string, Record<string, number>>;
   coloresCatalogo: string[];
   categoriasColores: Record<string, { etiqueta?: string; colorHex?: string }>;
   ofertaColoresActiva: boolean;
@@ -251,6 +253,21 @@ export async function obtenerColoresInventarioTiendaAction(negocio: string): Pro
         }
       }
 
+      const floresUnidadesPorTipo: Record<string, Record<string, number>> = {};
+      if (data.floresUnidadesPorTipo && typeof data.floresUnidadesPorTipo === "object") {
+        for (const [tipo, porColor] of Object.entries(
+          data.floresUnidadesPorTipo as Record<string, unknown>
+        )) {
+          if (!tipo || !porColor || typeof porColor !== "object") continue;
+          const mapa: Record<string, number> = {};
+          for (const [color, v] of Object.entries(porColor as Record<string, unknown>)) {
+            const num = Math.max(0, Math.round(Number(v) || 0));
+            if (color && num > 0) mapa[color.trim().toLowerCase()] = num;
+          }
+          if (Object.keys(mapa).length > 0) floresUnidadesPorTipo[tipo.trim().toLowerCase()] = mapa;
+        }
+      }
+
       const orquideasImagenesPorColor: Record<string, string> = {};
       try {
         const { data: varsOrq } = await (supabase.schema("comun_comercio") as any)
@@ -291,6 +308,7 @@ export async function obtenerColoresInventarioTiendaAction(negocio: string): Pro
           : [],
         orquideasUnidadesPorColor,
         orquideasImagenesPorColor,
+        floresUnidadesPorTipo,
         coloresCatalogo: Array.isArray(data.coloresCatalogo)
           ? data.coloresCatalogo.map((c: unknown) => String(c || "").trim()).filter(Boolean)
           : [],

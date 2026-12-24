@@ -45,10 +45,11 @@ import {
 } from "../utils/personalizacionFloral";
 import {
   CATALOGO_SEMILLA_VARIEDADES_ROSAS,
-  COLORES_GERBERA_ESTANDAR,
-  COLORES_LIRIO_ESTANDAR,
   COLORES_ORQUIDEA_CYMBIDIUM,
   calcularResumenColoresDesdeItems,
+  coloresEstandarFlorPorUnidad,
+  esTipoFlorPorUnidadConColor,
+  interpretarClaveResumenFlorPorUnidad,
   consolidarVariedadesDesdeFotos,
   convertirConteoColoresAItemsVariedad,
   normalizarColorOrquideaClave,
@@ -87,17 +88,22 @@ const VISTAS_INVENTARIO_ROSAS: readonly VistaInventarioRosas[] = ["conteo", "cat
 
 type ItemFlorInventario = ItemConteoVariedad & { tipoFlor: TipoFlorInventario };
 
+/**
+ * Las rosas se cuentan por paquete; todas las demás flores se cuentan una por una
+ * (10 gerberas, 5 orquídeas, 20 lirios, 20 tulipanes).
+ */
 const FLORES_INVENTARIO: Record<
   TipoFlorInventario,
-  { singular: string; plural: string; emoji: string; unidad: string; unidadLarga: string }
+  { singular: string; plural: string; emoji: string; unidad: string; unidadLarga: string; pregunta: string }
 > = {
-  rosa: { singular: "Rosa", plural: "Rosas", emoji: "🌹", unidad: "paq.", unidadLarga: "Paquetes" },
-  orquidea: { singular: "Orquídea", plural: "Orquídeas", emoji: "🌺", unidad: "", unidadLarga: "Orquídeas" },
-  girasol: { singular: "Girasol", plural: "Girasoles", emoji: "🌻", unidad: "unid.", unidadLarga: "Unidades" },
-  gerbera: { singular: "Gerbera", plural: "Gerberas", emoji: "🌼", unidad: "unid.", unidadLarga: "Unidades" },
-  lirio: { singular: "Lirio", plural: "Lirios", emoji: "🌸", unidad: "varas", unidadLarga: "Varas" },
+  rosa: { singular: "Rosa", plural: "Rosas", emoji: "🌹", unidad: "paq.", unidadLarga: "Paquetes", pregunta: "¿Cuántos paquetes?" },
+  orquidea: { singular: "Orquídea", plural: "Orquídeas", emoji: "🌺", unidad: "", unidadLarga: "Orquídeas", pregunta: "¿Cuántas orquídeas (flores)?" },
+  girasol: { singular: "Girasol", plural: "Girasoles", emoji: "🌻", unidad: "", unidadLarga: "Girasoles", pregunta: "¿Cuántos girasoles?" },
+  gerbera: { singular: "Gerbera", plural: "Gerberas", emoji: "🌼", unidad: "", unidadLarga: "Gerberas", pregunta: "¿Cuántas gerberas?" },
+  lirio: { singular: "Lirio", plural: "Lirios", emoji: "🌸", unidad: "", unidadLarga: "Lirios", pregunta: "¿Cuántos lirios?" },
+  tulipan: { singular: "Tulipán", plural: "Tulipanes", emoji: "🌷", unidad: "", unidadLarga: "Tulipanes", pregunta: "¿Cuántos tulipanes?" },
 };
-const ORDEN_FLORES_INVENTARIO: TipoFlorInventario[] = ["rosa", "orquidea", "girasol", "gerbera", "lirio"];
+const ORDEN_FLORES_INVENTARIO: TipoFlorInventario[] = ["rosa", "orquidea", "girasol", "gerbera", "lirio", "tulipan"];
 
 function tipoFlorDeItem(it: ItemConteoVariedad): TipoFlorInventario {
   if (it.tipoFlor === "girasol" || it.colorClave === "girasol") return "girasol";
@@ -152,9 +158,9 @@ function agruparItemsPorFlor(
   return Array.from(mapa.values());
 }
 
-/** Total por tipo de flor (orquídeas en flores; rosas en paquetes; el resto en unidades/varas). */
+/** Total por tipo de flor (rosas en paquetes; orquídeas en flores; el resto una por una). */
 function totalesPorFlor(items: ItemConteoVariedad[]): Record<TipoFlorInventario, number> {
-  const tot: Record<TipoFlorInventario, number> = { rosa: 0, orquidea: 0, girasol: 0, gerbera: 0, lirio: 0 };
+  const tot: Record<TipoFlorInventario, number> = { rosa: 0, orquidea: 0, girasol: 0, gerbera: 0, lirio: 0, tulipan: 0 };
   for (const it of items) {
     const tipo = tipoFlorDeItem(it);
     const valor =
@@ -166,11 +172,34 @@ function totalesPorFlor(items: ItemConteoVariedad[]): Record<TipoFlorInventario,
   return tot;
 }
 
+/** Totales por tipo a partir del consolidado de un corte. */
+function totalesDesdeConsolidado(
+  cons: ReturnType<typeof consolidarVariedadesDesdeFotos>
+): Record<TipoFlorInventario, number> {
+  return {
+    rosa: cons.totalPaquetes,
+    orquidea: cons.totalFloresOrquidea,
+    girasol: cons.totalGirasoles,
+    gerbera: cons.totalGerberas,
+    lirio: cons.totalLirios,
+    tulipan: cons.totalTulipanes,
+  };
+}
+
+/** Colores suaves para las etiquetas de cada flor. */
+const ESTILO_CHIP_FLOR: Record<TipoFlorInventario, { fondo: string; borde: string; texto: string }> = {
+  rosa: { fondo: "var(--cf-f2f6f3, #F2F6F3)", borde: "var(--cb-ceddd3, #CEDDD3)", texto: "var(--ct-2b4a36, #2B4A36)" },
+  orquidea: { fondo: "var(--cf-faf5ff, #FAF5FF)", borde: "var(--cb-e9d5ff, #E9D5FF)", texto: "var(--ct-6b21a8, #6B21A8)" },
+  girasol: { fondo: "var(--cf-fefce8, #FEFCE8)", borde: "#FDE047", texto: "var(--ct-854d0e, #854D0E)" },
+  gerbera: { fondo: "#FDF2F8", borde: "#FBCFE8", texto: "#9D174D" },
+  lirio: { fondo: "#F0FDFA", borde: "#99F6E4", texto: "#0F766E" },
+  tulipan: { fondo: "#FEF2F2", borde: "#FECACA", texto: "#991B1B" },
+};
+
 function textoCantidadFlor(tipo: TipoFlorInventario, cantidad: number): string {
   const def = FLORES_INVENTARIO[tipo];
-  if (tipo === "orquidea") return `${cantidad} ${cantidad === 1 ? "orquídea" : "orquídeas"}`;
   if (tipo === "rosa") return `${cantidad} paq. de rosas`;
-  return `${cantidad} ${def.unidad} ${def.plural.toLowerCase()}`.replace("  ", " ");
+  return `${cantidad} ${(cantidad === 1 ? def.singular : def.plural).toLowerCase()}`;
 }
 
 /** «hace 12 min», «hace 3 h», «hace 2 días» */
@@ -559,7 +588,7 @@ export function ConsolaInventarioRosas({
     [ultimoCorte, catalogoVariedades]
   );
 
-  /** Orquídeas, girasoles, gerberas y lirios del último inventario (se conservan si no se cuentan). */
+  /** Flores que se cuentan por unidad (orquídeas, girasoles, gerberas, lirios, tulipanes) del último inventario. */
   const floresPersistentesPrevias = useMemo(
     () => agruparItemsPorFlor(itemsUltimoCorte, (t) => t !== "rosa", "pers"),
     [itemsUltimoCorte]
@@ -613,7 +642,7 @@ export function ConsolaInventarioRosas({
         extra.push({
           id: `keep-persistentes-${Date.now()}`,
           imagenUrl: "",
-          nombreArchivo: "Inventario conservado (Orquídeas, Girasoles, Gerberas y Lirios)",
+          nombreArchivo: "Inventario conservado (orquídeas, girasoles, gerberas, lirios y tulipanes)",
           esManual: true,
           itemsVariedad: itemsPers,
           conteoColores: calcularResumenColoresDesdeItems(itemsPers),
@@ -639,7 +668,12 @@ export function ConsolaInventarioRosas({
     [fotosFinalesVista, catalogoVariedades]
   );
   const totalesFinales = useMemo(() => totalesPorFlor(itemsFinales), [itemsFinales]);
-  const totalesUltimoCorte = useMemo(() => totalesPorFlor(itemsUltimoCorte), [itemsUltimoCorte]);
+  const totalesUltimoCorte = useMemo(() => {
+    const tot = totalesPorFlor(itemsUltimoCorte);
+    // Cortes muy antiguos sin fotos: solo se conoce el total de paquetes de rosas.
+    if (ultimoCorte && (ultimoCorte.fotos ?? []).length === 0) tot.rosa = Number(ultimoCorte.totalPaquetes) || 0;
+    return tot;
+  }, [itemsUltimoCorte, ultimoCorte]);
   const totalFloresFinales = ORDEN_FLORES_INVENTARIO.reduce((acc, t) => acc + totalesFinales[t], 0);
 
   const cargarFloresPersistentesParaEditar = () => {
@@ -675,7 +709,7 @@ export function ConsolaInventarioRosas({
   const cargarUltimoInventarioCompleto = () => {
     if (!ultimoCorte) return;
     // Se parte de los ítems originales (no del consolidado) para conservar el tipo de cada flor
-    // (gerberas y lirios no deben convertirse en rosas al corregir).
+    // (gerberas, lirios y tulipanes no deben convertirse en rosas al corregir).
     const itemsTodos: ItemConteoVariedad[] = agruparItemsPorFlor(itemsUltimoCorte, () => true, "edit-ult");
     if (itemsTodos.length === 0) return;
     setFotosActuales([
@@ -729,6 +763,8 @@ export function ConsolaInventarioRosas({
       for (const [k, v] of Object.entries(raw)) {
         const kLow = k.trim().toLowerCase();
         if (kLow === "girasol" || kLow === "girasoles" || kLow.startsWith("orquidea_")) continue;
+        // Gerberas, lirios y tulipanes (`gerbera_rojo`…) no son paquetes de rosas.
+        if (interpretarClaveResumenFlorPorUnidad(kLow)) continue;
         const clave = normalizarClaveColorRosaPersonalizacion(k);
         const cant = Math.max(0, Math.round(Number(v) || 0));
         if (!clave || cant <= 0) continue;
@@ -769,7 +805,15 @@ export function ConsolaInventarioRosas({
   );
 
   const stockUltimoCorte = useMemo(
-    () => calcularStockVisual(ultimoCorte?.resumenColores, consolidadoUltimoCorte),
+    () =>
+      calcularStockVisual(
+        // Si el corte tiene fotos/lotes se recalcula desde ellos (corrige cortes viejos donde
+        // las gerberas o lirios quedaron sumados como paquetes de rosas).
+        consolidadoUltimoCorte && consolidadoUltimoCorte.resumenVariedades.length > 0
+          ? consolidadoUltimoCorte.resumenColores
+          : ultimoCorte?.resumenColores,
+        consolidadoUltimoCorte
+      ),
     [calcularStockVisual, ultimoCorte?.resumenColores, consolidadoUltimoCorte]
   );
 
@@ -1148,35 +1192,17 @@ export function ConsolaInventarioRosas({
       };
     }
 
-    if (tipo === "gerbera") {
-      const defGer =
-        COLORES_GERBERA_ESTANDAR.find((c) => c.clave === color) ??
-        COLORES_GERBERA_ESTANDAR[0]!;
-      const refGer = obtenerVariedadDefectoPorTipoFlor(catalogoVariedades, "gerbera", defGer.clave);
+    if (esTipoFlorPorUnidadConColor(tipo)) {
+      const coloresTipo = coloresEstandarFlorPorUnidad(tipo);
+      const defFlor = coloresTipo.find((c) => c.clave === color) ?? coloresTipo[0]!;
+      const refFlor = obtenerVariedadDefectoPorTipoFlor(catalogoVariedades, tipo, defFlor.clave);
       return {
-        id: `man-ger-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        tipoFlor: "gerbera",
-        colorClave: defGer.clave,
-        variedadId: refGer?.id,
-        variedadNombre: refGer?.nombre || defGer.etiqueta,
-        imagenUrl: refGer?.imagenUrl || undefined,
-        cantidad: Math.max(1, Math.round(cantidad || 1)),
-        origen: "manual",
-      };
-    }
-
-    if (tipo === "lirio") {
-      const defLir =
-        COLORES_LIRIO_ESTANDAR.find((c) => c.clave === color) ??
-        COLORES_LIRIO_ESTANDAR[0]!;
-      const refLir = obtenerVariedadDefectoPorTipoFlor(catalogoVariedades, "lirio", defLir.clave);
-      return {
-        id: `man-lir-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        tipoFlor: "lirio",
-        colorClave: defLir.clave,
-        variedadId: refLir?.id,
-        variedadNombre: refLir?.nombre || defLir.etiqueta,
-        imagenUrl: refLir?.imagenUrl || undefined,
+        id: `man-${tipo}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        tipoFlor: tipo,
+        colorClave: defFlor.clave,
+        variedadId: refFlor?.id,
+        variedadNombre: refFlor?.nombre || defFlor.etiqueta,
+        imagenUrl: refFlor?.imagenUrl || undefined,
         cantidad: Math.max(1, Math.round(cantidad || 1)),
         origen: "manual",
       };
@@ -1346,15 +1372,10 @@ export function ConsolaInventarioRosas({
       catalogoVariedades
     );
 
-    const resumenPublicacion = `${consolidadoFinalGuardar.totalPaquetes} paq. rosas${
-      consolidadoFinalGuardar.totalGirasoles > 0
-        ? `, ${consolidadoFinalGuardar.totalGirasoles} girasoles`
-        : ""
-    }${
-      consolidadoFinalGuardar.totalFloresOrquidea > 0
-        ? `, ${consolidadoFinalGuardar.totalFloresOrquidea} orquídeas`
-        : ""
-    }`;
+    const totalesGuardar = totalesDesdeConsolidado(consolidadoFinalGuardar);
+    const resumenPublicacion = ORDEN_FLORES_INVENTARIO.filter((t) => t === "rosa" || totalesGuardar[t] > 0)
+      .map((t) => textoCantidadFlor(t, totalesGuardar[t]))
+      .join(", ");
 
     const res = await guardarCorteInventarioRosasAction({
       negocio: negNorm,
@@ -1452,60 +1473,29 @@ export function ConsolaInventarioRosas({
         valor: (c) => Number(c.totalPaquetes) || 0,
         render: (c) => {
           const cons = consolidarVariedadesDesdeFotos(c.fotos || [], catalogoVariedades);
+          const tot = totalesDesdeConsolidado(cons);
+          if ((c.fotos || []).length === 0) tot.rosa = Number(c.totalPaquetes) || 0;
           return (
             <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
-              <span
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  padding: "2.5px 8px",
-                  borderRadius: "999px",
-                  background: "var(--cf-f2f6f3, #F2F6F3)",
-                  border: "1px solid var(--cb-ceddd3, #CEDDD3)",
-                  color: "var(--ct-2b4a36, #2B4A36)",
-                  fontWeight: 600,
-                  fontSize: "0.75rem",
-                  width: "fit-content",
-                }}
-              >
-                {cons.totalPaquetes > 0 ? cons.totalPaquetes : c.totalPaquetes} paq.
-              </span>
-              {cons.totalGirasoles > 0 && (
+              {ORDEN_FLORES_INVENTARIO.filter((t) => t === "rosa" || tot[t] > 0).map((t) => (
                 <span
+                  key={t}
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
-                    padding: "2px 8px",
+                    padding: "2.5px 8px",
                     borderRadius: "999px",
-                    background: "var(--cf-fefce8, #FEFCE8)",
-                    border: "1px solid #FDE047",
-                    color: "var(--ct-854d0e, #854D0E)",
+                    background: ESTILO_CHIP_FLOR[t].fondo,
+                    border: `1px solid ${ESTILO_CHIP_FLOR[t].borde}`,
+                    color: ESTILO_CHIP_FLOR[t].texto,
                     fontWeight: 600,
-                    fontSize: "0.71rem",
+                    fontSize: t === "rosa" ? "0.75rem" : "0.71rem",
                     width: "fit-content",
                   }}
                 >
-                  🌻 {cons.totalGirasoles} girasoles
+                  {t === "rosa" ? `${tot.rosa} paq.` : `${FLORES_INVENTARIO[t].emoji} ${textoCantidadFlor(t, tot[t])}`}
                 </span>
-              )}
-              {cons.totalFloresOrquidea > 0 && (
-                <span
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    padding: "2px 8px",
-                    borderRadius: "999px",
-                    background: "var(--cf-faf5ff, #FAF5FF)",
-                    border: "1px solid var(--cb-e9d5ff, #E9D5FF)",
-                    color: "var(--ct-6b21a8, #6B21A8)",
-                    fontWeight: 600,
-                    fontSize: "0.71rem",
-                    width: "fit-content",
-                  }}
-                >
-                  🌺 {cons.totalFloresOrquidea} orquídeas
-                </span>
-              )}
+              ))}
             </div>
           );
         },
@@ -2029,15 +2019,13 @@ export function ConsolaInventarioRosas({
   const coloresPorTipoFlor = (tipo: TipoFlorInventario): Array<{ clave: string; etiqueta: string }> =>
     tipo === "orquidea"
       ? COLORES_ORQUIDEA_CYMBIDIUM
-      : tipo === "gerbera"
-        ? COLORES_GERBERA_ESTANDAR
-        : tipo === "lirio"
-          ? COLORES_LIRIO_ESTANDAR
-          : categoriasColores;
+      : esTipoFlorPorUnidadConColor(tipo)
+        ? coloresEstandarFlorPorUnidad(tipo)
+        : categoriasColores;
 
   const valoresInicialesFlor = (tipo: TipoFlorInventario) => ({
     color: tipo === "orquidea" || tipo === "lirio" ? "blanco" : tipo === "girasol" ? "girasol" : "rojo",
-    cantidad: tipo === "girasol" || tipo === "gerbera" ? 10 : tipo === "lirio" ? 5 : 1,
+    cantidad: tipo === "rosa" || tipo === "orquidea" ? 1 : 10,
   });
 
   /** Campos para agregar una flor (los usa el ingreso a mano y «Agregar otra flor» de cada foto). */
@@ -2157,16 +2145,10 @@ export function ConsolaInventarioRosas({
           </>
         ) : (
           <div style={ESTILO_ETIQUETA_CAMPO}>
-            <span>
-              {f.tipo === "rosa"
-                ? "¿Cuántos paquetes?"
-                : f.tipo === "lirio"
-                  ? "¿Cuántas varas de lirios?"
-                  : `¿Cuántos ${f.tipo === "gerbera" ? "gerberas" : "girasoles"}? (unidades)`}
-            </span>
+            <span>{FLORES_INVENTARIO[f.tipo].pregunta}</span>
             <CampoCantidad
               valor={f.cantidad}
-              etiqueta={f.tipo === "rosa" ? "número de paquetes" : "cantidad"}
+              etiqueta={f.tipo === "rosa" ? "número de paquetes" : `número de ${FLORES_INVENTARIO[f.tipo].plural.toLowerCase()}`}
               min={1}
               max={500}
               onSumar={(d) => f.setCantidad(Math.max(1, f.cantidad + d))}
@@ -2694,8 +2676,8 @@ export function ConsolaInventarioRosas({
                       }}
                     >
                       <span style={{ fontSize: "0.82rem", color: "#581C87", lineHeight: 1.4 }}>
-                        🌺 <strong>Orquídeas, girasoles, gerberas y lirios</strong> no se cuentan con fotos: se
-                        mantienen como están, salvo que los cambies.
+                        🌺 <strong>Las demás flores</strong> (orquídeas, girasoles, gerberas, lirios, tulipanes) se
+                        cuentan una por una, sin fotos: se mantienen como están, salvo que las cambies.
                       </span>
                       <button
                         type="button"
@@ -3081,11 +3063,9 @@ export function ConsolaInventarioRosas({
                                   )
                                 : tipoItem === "girasol"
                                   ? { etiqueta: "Girasol", colorHex: "#EAB308" }
-                                  : tipoItem === "gerbera"
-                                    ? COLORES_GERBERA_ESTANDAR.find((c) => c.clave === item.colorClave)
-                                    : tipoItem === "lirio"
-                                      ? COLORES_LIRIO_ESTANDAR.find((c) => c.clave === item.colorClave)
-                                      : categoriasColores.find((c) => c.clave === item.colorClave);
+                                  : esTipoFlorPorUnidadConColor(tipoItem)
+                                    ? coloresEstandarFlorPorUnidad(tipoItem).find((c) => c.clave === item.colorClave)
+                                    : categoriasColores.find((c) => c.clave === item.colorClave);
                               const opcionesVariedad = esRosa
                                 ? obtenerVariedadesPorColor(catalogoVariedades, item.colorClave)
                                 : [];
@@ -3458,7 +3438,7 @@ export function ConsolaInventarioRosas({
                               style={{ width: "20px", height: "20px", marginTop: "1px", flexShrink: 0 }}
                             />
                             <span>
-                              Mantener <strong>orquídeas, girasoles, gerberas y lirios</strong> como están (
+                              Mantener <strong>las demás flores</strong> como están (
                               {floresPersistentesPrevias
                                 .map((v) => `${v.tipoFlor === "orquidea" ? v.numeroFlores ?? v.cantidad : v.cantidad} ${v.variedadNombre}`)
                                 .join(", ")}
@@ -3856,55 +3836,25 @@ export function ConsolaInventarioRosas({
               </div>
 
               <div style={{ display: "flex", alignItems: "center", gap: "7px", flexWrap: "wrap" }}>
-                {ultimoCorte && (
-                  <div
-                    style={{
-                      padding: "4px 10px",
-                      borderRadius: "999px",
-                      background: "var(--cf-f2f6f3, #F2F6F3)",
-                      border: "1px solid var(--cb-ceddd3, #CEDDD3)",
-                      color: "var(--ct-2b4a36, #2B4A36)",
-                      fontSize: "0.76rem",
-                      fontWeight: 600,
-                    }}
-                  >
-                    Rosas:{" "}
-                    {consolidadoUltimoCorte && consolidadoUltimoCorte.totalPaquetes > 0
-                      ? consolidadoUltimoCorte.totalPaquetes
-                      : ultimoCorte.totalPaquetes}{" "}
-                    paq.
-                  </div>
-                )}
-                {consolidadoUltimoCorte && consolidadoUltimoCorte.totalGirasoles > 0 && (
-                  <div
-                    style={{
-                      padding: "4px 10px",
-                      borderRadius: "999px",
-                      background: "var(--cf-fefce8, #FEFCE8)",
-                      border: "1px solid #FDE047",
-                      color: "var(--ct-854d0e, #854D0E)",
-                      fontSize: "0.76rem",
-                      fontWeight: 600,
-                    }}
-                  >
-                    🌻 Girasoles: {consolidadoUltimoCorte.totalGirasoles} unid.
-                  </div>
-                )}
-                {consolidadoUltimoCorte && consolidadoUltimoCorte.totalFloresOrquidea > 0 && (
-                  <div
-                    style={{
-                      padding: "4px 10px",
-                      borderRadius: "999px",
-                      background: "var(--cf-faf5ff, #FAF5FF)",
-                      border: "1px solid var(--cb-e9d5ff, #E9D5FF)",
-                      color: "var(--ct-6b21a8, #6B21A8)",
-                      fontSize: "0.76rem",
-                      fontWeight: 600,
-                    }}
-                  >
-                    🌺 Orquídeas: {consolidadoUltimoCorte.totalFloresOrquidea} unid.
-                  </div>
-                )}
+                {ultimoCorte &&
+                  ORDEN_FLORES_INVENTARIO.filter((t) => t === "rosa" || totalesUltimoCorte[t] > 0).map((t) => (
+                    <div
+                      key={t}
+                      style={{
+                        padding: "4px 10px",
+                        borderRadius: "999px",
+                        background: ESTILO_CHIP_FLOR[t].fondo,
+                        border: `1px solid ${ESTILO_CHIP_FLOR[t].borde}`,
+                        color: ESTILO_CHIP_FLOR[t].texto,
+                        fontSize: "0.76rem",
+                        fontWeight: 600,
+                      }}
+                    >
+                      {t === "rosa" ? "" : `${FLORES_INVENTARIO[t].emoji} `}
+                      {FLORES_INVENTARIO[t].plural}: {totalesUltimoCorte[t]}
+                      {t === "rosa" ? " paq." : ""}
+                    </div>
+                  ))}
                 <button
                   type="button"
                   className="btn-responsive-accion"

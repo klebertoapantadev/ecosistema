@@ -29,6 +29,7 @@ import {
   COLORES_GIRASOL_ESTANDAR,
   COLORES_LIRIO_ESTANDAR,
   COLORES_ORQUIDEA_CYMBIDIUM,
+  COLORES_TULIPAN_ESTANDAR,
   claveColorCatalogoPorTipoFlor,
   obtenerVariedadDefectoPorColor,
   obtenerVariedadesPorColor,
@@ -115,6 +116,13 @@ export function CatalogoVariedadesRosas({
         colorHex: c.colorHex,
       }));
     }
+    if (tipoFlorActivo === "tulipan") {
+      return COLORES_TULIPAN_ESTANDAR.map((c) => ({
+        clave: claveColorCatalogoPorTipoFlor("tulipan", c.clave),
+        etiqueta: c.etiqueta,
+        colorHex: c.colorHex,
+      }));
+    }
     if (tipoFlorActivo === "girasol") {
       return COLORES_GIRASOL_ESTANDAR.map((c) => ({
         clave: claveColorCatalogoPorTipoFlor("girasol", c.clave),
@@ -135,6 +143,7 @@ export function CatalogoVariedadesRosas({
       orquidea: 0,
       gerbera: 0,
       lirio: 0,
+      tulipan: 0,
       girasol: 0,
     };
     for (const v of catalogo) {
@@ -389,7 +398,7 @@ export function CatalogoVariedadesRosas({
           </button>
         </div>
 
-        {/* Selector de Tipo de Flor (Rosas, Orquídeas, Gerberas, Girasoles) */}
+        {/* Selector de Tipo de Flor (Rosas, Orquídeas, Gerberas, Lirios, Tulipanes, Girasoles) */}
         <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
           {(
             [
@@ -397,6 +406,7 @@ export function CatalogoVariedadesRosas({
               { tipo: "orquidea", etiqueta: "🌺 Orquídeas", color: "#6B21A8", primerColor: "orquidea:blanco" },
               { tipo: "gerbera", etiqueta: "🌼 Gerberas", color: "#BE185D", primerColor: "gerbera:rojo" },
               { tipo: "lirio", etiqueta: "🌸 Lirios", color: "#0F766E", primerColor: "lirio:blanco" },
+              { tipo: "tulipan", etiqueta: "🌷 Tulipanes", color: "#B91C1C", primerColor: "tulipan:rojo" },
               { tipo: "girasol", etiqueta: "🌻 Girasoles", color: "#854D0E", primerColor: "girasol:amarillo" },
             ] as const
           ).map((tf) => {

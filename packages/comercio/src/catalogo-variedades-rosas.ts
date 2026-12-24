@@ -12,7 +12,42 @@ export interface VariedadRosaCatalogo {
   esPersonalizada?: boolean;
 }
 
-export type TipoFlorInventario = "rosa" | "girasol" | "orquidea" | "gerbera" | "lirio";
+export type TipoFlorInventario = "rosa" | "girasol" | "orquidea" | "gerbera" | "lirio" | "tulipan";
+
+/**
+ * Flores que se cuentan una por una (no en paquetes) y llevan color propio.
+ * En el resumen del inventario se guardan como `<tipo>_<color>` (ej. `gerbera_rojo`, `lirio_blanco`),
+ * igual que las orquídeas (`orquidea_verde`), para que nunca se sumen como paquetes de rosas.
+ */
+export const TIPOS_FLOR_POR_UNIDAD_CON_COLOR = ["gerbera", "lirio", "tulipan"] as const;
+export type TipoFlorPorUnidadConColor = (typeof TIPOS_FLOR_POR_UNIDAD_CON_COLOR)[number];
+
+export function esTipoFlorPorUnidadConColor(tipo: unknown): tipo is TipoFlorPorUnidadConColor {
+  return (TIPOS_FLOR_POR_UNIDAD_CON_COLOR as readonly string[]).includes(String(tipo || ""));
+}
+
+/** Clave del resumen de inventario para gerberas, lirios y tulipanes: `gerbera_rojo`. */
+export function claveResumenFlorPorUnidad(tipo: TipoFlorPorUnidadConColor, colorClave: string): string {
+  const c = String(colorClave || "")
+    .trim()
+    .toLowerCase()
+    .replace(new RegExp(`^${tipo}[:_]`), "");
+  return `${tipo}_${c || "surtido"}`;
+}
+
+/** Interpreta `gerbera_rojo` → { tipo: "gerbera", color: "rojo" }; null si la clave no es de estas flores. */
+export function interpretarClaveResumenFlorPorUnidad(
+  clave: string
+): { tipo: TipoFlorPorUnidadConColor; color: string } | null {
+  const k = String(clave || "").trim().toLowerCase();
+  for (const tipo of TIPOS_FLOR_POR_UNIDAD_CON_COLOR) {
+    if (k.startsWith(`${tipo}_`)) {
+      const color = k.slice(tipo.length + 1).trim();
+      return { tipo, color: color || "surtido" };
+    }
+  }
+  return null;
+}
 
 export interface DefinicionColorOrquidea {
   clave: string;
@@ -34,6 +69,15 @@ export const COLORES_GERBERA_ESTANDAR: DefinicionColorOrquidea[] = [
 
 export const COLORES_GIRASOL_ESTANDAR: DefinicionColorOrquidea[] = [
   { clave: "amarillo", etiqueta: "Girasol Clásico", nombreCorto: "Clásico", colorHex: "#EAB308", fondoHex: "#FEFCE8", textoHex: "#854D0E" },
+];
+
+export const COLORES_TULIPAN_ESTANDAR: DefinicionColorOrquidea[] = [
+  { clave: "rojo", etiqueta: "Tulipán Rojo", nombreCorto: "Rojo", colorHex: "#DC2626", fondoHex: "#FEF2F2", textoHex: "#991B1B" },
+  { clave: "rosa", etiqueta: "Tulipán Rosado", nombreCorto: "Rosado", colorHex: "#EC4899", fondoHex: "#FDF2F8", textoHex: "#9D174D" },
+  { clave: "amarillo", etiqueta: "Tulipán Amarillo", nombreCorto: "Amarillo", colorHex: "#EAB308", fondoHex: "#FEFCE8", textoHex: "#854D0E" },
+  { clave: "blanco", etiqueta: "Tulipán Blanco", nombreCorto: "Blanco", colorHex: "#F8FAFC", fondoHex: "#F8FAFC", textoHex: "#334155" },
+  { clave: "morado", etiqueta: "Tulipán Morado", nombreCorto: "Morado", colorHex: "#7C3AED", fondoHex: "#F5F3FF", textoHex: "#5B21B6" },
+  { clave: "naranja", etiqueta: "Tulipán Naranja", nombreCorto: "Naranja", colorHex: "#EA580C", fondoHex: "#FFF7ED", textoHex: "#9A3412" },
 ];
 
 export const COLORES_LIRIO_ESTANDAR: DefinicionColorOrquidea[] = [
@@ -59,6 +103,7 @@ export function tipoFlorDeColorClaveCatalogo(colorClave: string): TipoFlorInvent
   if (c.startsWith("orquidea:")) return "orquidea";
   if (c.startsWith("gerbera:")) return "gerbera";
   if (c.startsWith("lirio:")) return "lirio";
+  if (c.startsWith("tulipan:")) return "tulipan";
   if (c.startsWith("girasol:")) return "girasol";
   return "rosa";
 }
@@ -115,6 +160,22 @@ export const COLORES_ORQUIDEA_CYMBIDIUM: DefinicionColorOrquidea[] = [
     textoHex: "#6B21A8",
   },
 ];
+
+/** Colores estándar de gerberas, lirios y tulipanes. */
+export function coloresEstandarFlorPorUnidad(tipo: TipoFlorPorUnidadConColor): DefinicionColorOrquidea[] {
+  if (tipo === "gerbera") return COLORES_GERBERA_ESTANDAR;
+  if (tipo === "lirio") return COLORES_LIRIO_ESTANDAR;
+  return COLORES_TULIPAN_ESTANDAR;
+}
+
+/** Nombre legible (ej. «Gerbera Roja») para una flor por unidad y su color. */
+export function etiquetaFlorPorUnidad(tipo: TipoFlorPorUnidadConColor, colorClave: string): string {
+  const c = String(colorClave || "").trim().toLowerCase();
+  const def = coloresEstandarFlorPorUnidad(tipo).find((d) => d.clave === c);
+  if (def) return def.etiqueta;
+  const base = tipo === "gerbera" ? "Gerbera" : tipo === "lirio" ? "Lirio" : "Tulipán";
+  return c && c !== "surtido" ? `${base} ${c.charAt(0).toUpperCase()}${c.slice(1)}` : base;
+}
 
 export function normalizarColorOrquideaClave(texto: string): string {
   const t = String(texto || "")
@@ -794,6 +855,21 @@ export function convertirConteoColoresAItemsVariedad(
       });
       continue;
     }
+    const florUnidad = interpretarClaveResumenFlorPorUnidad(colorLimpio);
+    if (florUnidad) {
+      const ref = obtenerVariedadDefectoPorTipoFlor(catalogo, florUnidad.tipo, florUnidad.color);
+      items.push({
+        id: `item-${florUnidad.tipo}-${florUnidad.color}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        tipoFlor: florUnidad.tipo,
+        colorClave: florUnidad.color,
+        variedadId: ref?.id,
+        variedadNombre: ref?.nombre || etiquetaFlorPorUnidad(florUnidad.tipo, florUnidad.color),
+        imagenUrl: ref?.imagenUrl,
+        cantidad,
+        origen,
+      });
+      continue;
+    }
     const def = obtenerVariedadDefectoPorColor(catalogo, colorLimpio);
     items.push({
       id: `item-${colorLimpio}-${def?.id ?? "def"}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -825,7 +901,12 @@ export function calcularResumenColoresDesdeItems(
     }
     const n = Math.max(0, Math.round(Number(item.cantidad) || 0));
     if (n <= 0) continue;
-    const clave = item.tipoFlor === "girasol" ? "girasol" : item.colorClave;
+    const clave =
+      item.tipoFlor === "girasol" || item.colorClave === "girasol"
+        ? "girasol"
+        : esTipoFlorPorUnidadConColor(item.tipoFlor)
+          ? claveResumenFlorPorUnidad(item.tipoFlor, item.colorClave)
+          : item.colorClave;
     resumen[clave] = (resumen[clave] ?? 0) + n;
   }
   return resumen;
@@ -844,6 +925,10 @@ export function consolidarVariedadesDesdeFotos(
   totalGirasoles: number;
   totalVarasOrquidea: number;
   totalFloresOrquidea: number;
+  /** Gerberas, lirios y tulipanes: se cuentan por unidad (nunca como paquetes de rosas). */
+  totalGerberas: number;
+  totalLirios: number;
+  totalTulipanes: number;
 } {
   const mapaVariedad = new Map<string, ResumenVariedadConsolidado>();
   const resumenColores: Record<string, number> = {};
@@ -851,6 +936,7 @@ export function consolidarVariedadesDesdeFotos(
   let totalGirasoles = 0;
   let totalVarasOrquidea = 0;
   let totalFloresOrquidea = 0;
+  const totalPorUnidad: Record<TipoFlorPorUnidadConColor, number> = { gerbera: 0, lirio: 0, tulipan: 0 };
 
   for (const foto of fotos) {
     const items =
@@ -864,7 +950,9 @@ export function consolidarVariedadesDesdeFotos(
           ? "orquidea"
           : item.tipoFlor === "girasol" || item.colorClave === "girasol"
             ? "girasol"
-            : "rosa";
+            : esTipoFlorPorUnidadConColor(item.tipoFlor)
+              ? item.tipoFlor
+              : "rosa";
       const cant = Math.max(0, Math.round(Number(item.cantidad) || 0));
       const flores = Math.max(0, Math.round(Number(item.numeroFlores) || 0));
       if (cant <= 0 && flores <= 0) continue;
@@ -885,7 +973,9 @@ export function consolidarVariedadesDesdeFotos(
           ? "Girasoles"
           : tipo === "orquidea"
             ? defOrq?.etiqueta || item.variedadNombre || `Orquídea ${colorNormalizado}`
-            : item.variedadNombre;
+            : esTipoFlorPorUnidadConColor(tipo)
+              ? item.variedadNombre || etiquetaFlorPorUnidad(tipo, colorNormalizado)
+              : item.variedadNombre;
 
       const key = `${tipo}::${colorNormalizado}::${normalizarNombreVariedadComparacion(nombreNormalizado)}`;
       const existente = mapaVariedad.get(key);
@@ -898,7 +988,9 @@ export function consolidarVariedadesDesdeFotos(
         const ref =
           tipo === "rosa"
             ? resolverVariedadDesdeCatalogo(catalogo, colorNormalizado, item.variedadNombre)
-            : null;
+            : esTipoFlorPorUnidadConColor(tipo)
+              ? obtenerVariedadDefectoPorTipoFlor(catalogo, tipo, colorNormalizado)
+              : null;
         mapaVariedad.set(key, {
           tipoFlor: tipo,
           colorClave: colorNormalizado,
@@ -918,6 +1010,10 @@ export function consolidarVariedadesDesdeFotos(
       } else if (tipo === "girasol") {
         resumenColores.girasol = (resumenColores.girasol ?? 0) + cant;
         totalGirasoles += cant;
+      } else if (esTipoFlorPorUnidadConColor(tipo)) {
+        const claveFlor = claveResumenFlorPorUnidad(tipo, colorNormalizado);
+        resumenColores[claveFlor] = (resumenColores[claveFlor] ?? 0) + cant;
+        totalPorUnidad[tipo] += cant;
       } else {
         resumenColores[colorNormalizado] = (resumenColores[colorNormalizado] ?? 0) + cant;
         totalPaquetes += cant;
@@ -931,6 +1027,7 @@ export function consolidarVariedadesDesdeFotos(
     orquidea: 2,
     gerbera: 3,
     lirio: 4,
+    tulipan: 5,
   };
 
   return {
@@ -945,5 +1042,8 @@ export function consolidarVariedadesDesdeFotos(
     totalGirasoles,
     totalVarasOrquidea,
     totalFloresOrquidea,
+    totalGerberas: totalPorUnidad.gerbera,
+    totalLirios: totalPorUnidad.lirio,
+    totalTulipanes: totalPorUnidad.tulipan,
   };
 }

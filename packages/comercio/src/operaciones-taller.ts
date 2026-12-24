@@ -5,6 +5,7 @@
 //   3. Órdenes de Trabajo (Exequiales IESS), Confirmación Universal de Entregas e Informes Quincenales
 
 import type { ItemConteoVariedad } from "./catalogo-variedades-rosas";
+import { interpretarClaveResumenFlorPorUnidad } from "./catalogo-variedades-rosas";
 
 export interface DefinicionColorRosa {
   clave: string;
@@ -267,6 +268,15 @@ export function formatearResumenInventarioTexto(resumenColores?: Record<string, 
       } else if (kLow.startsWith("orquidea_")) {
         const colOrq = kLow.slice(9);
         partes.push(`${cant} orquídeas ${colOrq}`);
+      } else if (interpretarClaveResumenFlorPorUnidad(kLow)) {
+        const flor = interpretarClaveResumenFlorPorUnidad(kLow)!;
+        const nombre =
+          flor.tipo === "gerbera"
+            ? cant === 1 ? "gerbera" : "gerberas"
+            : flor.tipo === "lirio"
+              ? cant === 1 ? "lirio" : "lirios"
+              : cant === 1 ? "tulipán" : "tulipanes";
+        partes.push(`${cant} ${nombre}${flor.color && flor.color !== "surtido" ? ` ${flor.color}` : ""}`);
       } else {
         partes.push(`${cant} ${k}`);
       }
