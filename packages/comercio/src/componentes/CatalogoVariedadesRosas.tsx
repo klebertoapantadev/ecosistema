@@ -25,8 +25,15 @@ import {
   guardarVariedadRosaAction,
 } from "../acciones-operaciones-taller";
 import {
+  COLORES_GERBERA_ESTANDAR,
+  COLORES_GIRASOL_ESTANDAR,
+  COLORES_LIRIO_ESTANDAR,
+  COLORES_ORQUIDEA_CYMBIDIUM,
+  claveColorCatalogoPorTipoFlor,
   obtenerVariedadDefectoPorColor,
   obtenerVariedadesPorColor,
+  tipoFlorDeColorClaveCatalogo,
+  type TipoFlorInventario,
   type VariedadRosaCatalogo,
 } from "../catalogo-variedades-rosas";
 import { COLORES_ROSAS_ESTANDAR, type DefinicionColorRosa } from "../operaciones-taller";
@@ -54,10 +61,12 @@ export function CatalogoVariedadesRosas({
   migracionPendiente = false,
 }: PropsCatalogoVariedadesRosas) {
   const negNorm = negocio.trim().toLowerCase();
+  const [tipoFlorActivo, setTipoFlorActivo] = useState<TipoFlorInventario>("rosa");
   const [colorActivo, setColorActivo] = useState<string>("rojo");
   const [busqueda, setBusqueda] = useState<string>("");
   const [mostrarFormulario, setMostrarFormulario] = useState<boolean>(false);
 
+  const [editandoVariedadId, setEditandoVariedadId] = useState<string | null>(null);
   const [nuevoColor, setNuevoColor] = useState<string>("rojo");
   const [variedadPendienteEliminar, setVariedadPendienteEliminar] = useState<VariedadRosaCatalogo | null>(null);
   const [confirmarEliminarLote, setConfirmarEliminarLote] = useState(false);
@@ -82,18 +91,73 @@ export function CatalogoVariedadesRosas({
   const [seleccionadosIds, setSeleccionadosIds] = useState<Set<string>>(new Set());
   const [eliminandoLote, setEliminandoLote] = useState<boolean>(false);
 
+  const categoriasTipoActivo = useMemo<
+    Array<{ clave: string; etiqueta: string; colorHex: string }>
+  >(() => {
+    if (tipoFlorActivo === "orquidea") {
+      return COLORES_ORQUIDEA_CYMBIDIUM.map((c) => ({
+        clave: claveColorCatalogoPorTipoFlor("orquidea", c.clave),
+        etiqueta: c.etiqueta,
+        colorHex: c.colorHex,
+      }));
+    }
+    if (tipoFlorActivo === "gerbera") {
+      return COLORES_GERBERA_ESTANDAR.map((c) => ({
+        clave: claveColorCatalogoPorTipoFlor("gerbera", c.clave),
+        etiqueta: c.etiqueta,
+        colorHex: c.colorHex,
+      }));
+    }
+    if (tipoFlorActivo === "lirio") {
+      return COLORES_LIRIO_ESTANDAR.map((c) => ({
+        clave: claveColorCatalogoPorTipoFlor("lirio", c.clave),
+        etiqueta: c.etiqueta,
+        colorHex: c.colorHex,
+      }));
+    }
+    if (tipoFlorActivo === "girasol") {
+      return COLORES_GIRASOL_ESTANDAR.map((c) => ({
+        clave: claveColorCatalogoPorTipoFlor("girasol", c.clave),
+        etiqueta: c.etiqueta,
+        colorHex: c.colorHex,
+      }));
+    }
+    return categoriasColores.map((c) => ({
+      clave: c.clave,
+      etiqueta: c.etiqueta,
+      colorHex: c.colorHex,
+    }));
+  }, [tipoFlorActivo, categoriasColores]);
+
+  const conteosPorTipoFlor = useMemo(() => {
+    const c: Record<TipoFlorInventario, number> = {
+      rosa: 0,
+      orquidea: 0,
+      gerbera: 0,
+      lirio: 0,
+      girasol: 0,
+    };
+    for (const v of catalogo) {
+      c[tipoFlorDeColorClaveCatalogo(v.colorClave)] += 1;
+    }
+    return c;
+  }, [catalogo]);
+
   const defColorActivo = useMemo(
-    () => categoriasColores.find((c) => c.clave === colorActivo) ?? categoriasColores[0]!,
-    [categoriasColores, colorActivo]
+    () => categoriasTipoActivo.find((c) => c.clave === colorActivo) ?? categoriasTipoActivo[0]!,
+    [categoriasTipoActivo, colorActivo]
   );
 
   const variedadesFiltradas = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
+    const delTipo = catalogo.filter(
+      (v) => tipoFlorDeColorClaveCatalogo(v.colorClave) === tipoFlorActivo
+    );
     const base = q
-      ? catalogo.filter((v) => v.nombre.toLowerCase().includes(q))
-      : obtenerVariedadesPorColor(catalogo, colorActivo);
+      ? delTipo.filter((v) => v.nombre.toLowerCase().includes(q))
+      : obtenerVariedadesPorColor(delTipo, defColorActivo.clave);
     return base;
-  }, [catalogo, colorActivo, busqueda]);
+  }, [catalogo, tipoFlorActivo, defColorActivo.clave, busqueda]);
 
   const handleSubirImagenNueva = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const archivo = e.target.files?.[0];
@@ -141,6 +205,7 @@ export function CatalogoVariedadesRosas({
       nombre: nuevoNombre.trim(),
       imagenUrl: nuevaImagenUrl.trim() || undefined,
       esDefecto: nuevoEsDefecto,
+      id: editandoVariedadId,
     });
 
     setGuardandoNueva(false);
@@ -151,6 +216,7 @@ export function CatalogoVariedadesRosas({
 
     onCatalogoActualizado(res.items);
     setColorActivo(nuevoColor);
+    setEditandoVariedadId(null);
     setNuevoNombre("");
     setNuevaImagenUrl("");
     setNuevoEsDefecto(false);
@@ -287,18 +353,22 @@ export function CatalogoVariedadesRosas({
         >
           <div>
             <h2 style={{ margin: 0, fontSize: "0.92rem", fontWeight: 600, color: "var(--ct-1f1c19, #1F1C19)" }}>
-              Catálogo Maestro de Variedades de Rosas ({catalogo.length})
+              Catálogo Maestro de Flores y Variedades ({catalogo.length})
             </h2>
           </div>
 
           <button
             type="button"
             onClick={() => {
-              setNuevoColor(colorActivo);
+              setEditandoVariedadId(null);
+              setNuevoColor(defColorActivo.clave);
+              setNuevoNombre("");
+              setNuevaImagenUrl("");
+              setNuevoEsDefecto(variedadesFiltradas.length === 0);
               setMostrarFormulario((prev) => !prev);
               setMensajeError(null);
             }}
-            title="Agregar nueva variedad de rosa"
+            title="Agregar nueva variedad o foto de flor"
             aria-label="Nueva variedad"
             style={{
               display: "inline-flex",
@@ -317,6 +387,54 @@ export function CatalogoVariedadesRosas({
             {mostrarFormulario ? <X size={14} /> : <Plus size={14} />}
             <span>{mostrarFormulario ? "Cerrar" : "Nueva Variedad"}</span>
           </button>
+        </div>
+
+        {/* Selector de Tipo de Flor (Rosas, Orquídeas, Gerberas, Girasoles) */}
+        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+          {(
+            [
+              { tipo: "rosa", etiqueta: "🌹 Rosas", color: "#221E1B", primerColor: categoriasColores[0]?.clave ?? "rojo" },
+              { tipo: "orquidea", etiqueta: "🌺 Orquídeas", color: "#6B21A8", primerColor: "orquidea:blanco" },
+              { tipo: "gerbera", etiqueta: "🌼 Gerberas", color: "#BE185D", primerColor: "gerbera:rojo" },
+              { tipo: "lirio", etiqueta: "🌸 Lirios", color: "#0F766E", primerColor: "lirio:blanco" },
+              { tipo: "girasol", etiqueta: "🌻 Girasoles", color: "#854D0E", primerColor: "girasol:amarillo" },
+            ] as const
+          ).map((tf) => {
+            const activo = tipoFlorActivo === tf.tipo;
+            return (
+              <button
+                key={tf.tipo}
+                type="button"
+                onClick={() => {
+                  setTipoFlorActivo(tf.tipo);
+                  setColorActivo(tf.primerColor);
+                  setNuevoColor(tf.primerColor);
+                  setBusqueda("");
+                  setEditandoCategoria(false);
+                  setEditandoVariedadId(null);
+                  setMostrarFormulario(false);
+                }}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "6px 12px",
+                  borderRadius: "999px",
+                  border: activo ? `1px solid ${tf.color}` : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                  background: activo ? tf.color : "var(--cf-f8f7f4, #F8F7F4)",
+                  color: activo ? "#FFFFFF" : "var(--ct-2e2a26, #2E2A26)",
+                  fontSize: "0.78rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                <span>{tf.etiqueta}</span>
+                <span style={{ fontSize: "0.7rem", opacity: 0.85 }}>
+                  ({conteosPorTipoFlor[tf.tipo]})
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         {migracionPendiente && (
@@ -398,7 +516,7 @@ export function CatalogoVariedadesRosas({
                   fontSize: "0.84rem",
                 }}
               >
-                {categoriasColores.map((c) => (
+                {categoriasTipoActivo.map((c) => (
                   <option key={c.clave} value={c.clave}>
                     {c.etiqueta}
                   </option>
@@ -516,10 +634,10 @@ export function CatalogoVariedadesRosas({
         {/* Selector de los 11 colores + buscador */}
         <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
           <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-            {categoriasColores.map((col) => {
+            {categoriasTipoActivo.map((col) => {
               const cant = catalogo.filter((v) => v.colorClave === col.clave).length;
               const def = obtenerVariedadDefectoPorColor(catalogo, col.clave);
-              const activo = !busqueda.trim() && colorActivo === col.clave;
+              const activo = !busqueda.trim() && defColorActivo.clave === col.clave;
               return (
                 <button
                   key={col.clave}
@@ -649,7 +767,7 @@ export function CatalogoVariedadesRosas({
                 ? `Resultados para "${busqueda.trim()}" (${variedadesFiltradas.length})`
                 : `${defColorActivo.etiqueta.toUpperCase()} (${variedadesFiltradas.length} variedades)`}
             </div>
-            {!busqueda.trim() && (
+            {!busqueda.trim() && tipoFlorActivo === "rosa" && (
               <button
                 type="button"
                 onClick={() => {
@@ -1007,6 +1125,34 @@ export function CatalogoVariedadesRosas({
                   </div>
 
                   <div style={{ display: "flex", gap: "5px", alignItems: "center" }}>
+                    <button
+                      type="button"
+                      disabled={ocupada}
+                      onClick={() => {
+                        setEditandoVariedadId(v.id);
+                        setNuevoColor(v.colorClave);
+                        setNuevoNombre(v.nombre);
+                        setNuevaImagenUrl(v.imagenUrl || "");
+                        setNuevoEsDefecto(v.esDefecto);
+                        setMostrarFormulario(true);
+                        setMensajeError(null);
+                      }}
+                      title={`Editar nombre o foto de ${v.nombre}`}
+                      aria-label={`Editar ${v.nombre}`}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        padding: "4.5px 6px",
+                        borderRadius: "7px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: "var(--cf-ffffff, #FFFFFF)",
+                        color: "var(--ct-57524c, #57524C)",
+                        cursor: ocupada ? "wait" : "pointer",
+                      }}
+                    >
+                      <Edit3 size={11} />
+                    </button>
                     {!v.esDefecto ? (
                       <button
                         type="button"

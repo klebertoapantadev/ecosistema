@@ -12,7 +12,7 @@ export interface VariedadRosaCatalogo {
   esPersonalizada?: boolean;
 }
 
-export type TipoFlorInventario = "rosa" | "girasol" | "orquidea";
+export type TipoFlorInventario = "rosa" | "girasol" | "orquidea" | "gerbera" | "lirio";
 
 export interface DefinicionColorOrquidea {
   clave: string;
@@ -21,6 +21,56 @@ export interface DefinicionColorOrquidea {
   colorHex: string;
   fondoHex: string;
   textoHex: string;
+}
+
+export const COLORES_GERBERA_ESTANDAR: DefinicionColorOrquidea[] = [
+  { clave: "rojo", etiqueta: "Gerbera Roja", nombreCorto: "Roja", colorHex: "#DC2626", fondoHex: "#FEF2F2", textoHex: "#991B1B" },
+  { clave: "rosa", etiqueta: "Gerbera Rosada", nombreCorto: "Rosada", colorHex: "#EC4899", fondoHex: "#FDF2F8", textoHex: "#9D174D" },
+  { clave: "fucsia", etiqueta: "Gerbera Fucsia", nombreCorto: "Fucsia", colorHex: "#DB2777", fondoHex: "#FDF2F8", textoHex: "#831843" },
+  { clave: "amarillo", etiqueta: "Gerbera Amarilla", nombreCorto: "Amarilla", colorHex: "#EAB308", fondoHex: "#FEFCE8", textoHex: "#854D0E" },
+  { clave: "naranja", etiqueta: "Gerbera Naranja", nombreCorto: "Naranja", colorHex: "#EA580C", fondoHex: "#FFF7ED", textoHex: "#9A3412" },
+  { clave: "blanco", etiqueta: "Gerbera Blanca", nombreCorto: "Blanca", colorHex: "#F8FAFC", fondoHex: "#F8FAFC", textoHex: "#334155" },
+];
+
+export const COLORES_GIRASOL_ESTANDAR: DefinicionColorOrquidea[] = [
+  { clave: "amarillo", etiqueta: "Girasol Clásico", nombreCorto: "Clásico", colorHex: "#EAB308", fondoHex: "#FEFCE8", textoHex: "#854D0E" },
+];
+
+export const COLORES_LIRIO_ESTANDAR: DefinicionColorOrquidea[] = [
+  { clave: "blanco", etiqueta: "Lirio Blanco", nombreCorto: "Blanco", colorHex: "#F8FAFC", fondoHex: "#F8FAFC", textoHex: "#334155" },
+  { clave: "rosa", etiqueta: "Lirio Rosado", nombreCorto: "Rosado", colorHex: "#EC4899", fondoHex: "#FDF2F8", textoHex: "#9D174D" },
+  { clave: "amarillo", etiqueta: "Lirio Amarillo", nombreCorto: "Amarillo", colorHex: "#EAB308", fondoHex: "#FEFCE8", textoHex: "#854D0E" },
+  { clave: "naranja", etiqueta: "Lirio Naranja", nombreCorto: "Naranja", colorHex: "#EA580C", fondoHex: "#FFF7ED", textoHex: "#9A3412" },
+  { clave: "fucsia", etiqueta: "Lirio Fucsia", nombreCorto: "Fucsia", colorHex: "#DB2777", fondoHex: "#FDF2F8", textoHex: "#831843" },
+];
+
+export function claveColorCatalogoPorTipoFlor(
+  tipoFlor: TipoFlorInventario,
+  colorClave: string
+): string {
+  const c = String(colorClave || "").trim().toLowerCase();
+  if (tipoFlor === "rosa") return c;
+  if (c.startsWith(`${tipoFlor}:`)) return c;
+  return `${tipoFlor}:${c}`;
+}
+
+export function tipoFlorDeColorClaveCatalogo(colorClave: string): TipoFlorInventario {
+  const c = String(colorClave || "").trim().toLowerCase();
+  if (c.startsWith("orquidea:")) return "orquidea";
+  if (c.startsWith("gerbera:")) return "gerbera";
+  if (c.startsWith("lirio:")) return "lirio";
+  if (c.startsWith("girasol:")) return "girasol";
+  return "rosa";
+}
+
+export function obtenerVariedadDefectoPorTipoFlor(
+  catalogo: VariedadRosaCatalogo[],
+  tipoFlor: TipoFlorInventario,
+  colorClave: string
+): VariedadRosaCatalogo | undefined {
+  const clave = claveColorCatalogoPorTipoFlor(tipoFlor, colorClave);
+  const lista = catalogo.filter((v) => v.colorClave.toLowerCase() === clave);
+  return lista.find((v) => v.esDefecto) ?? lista.find((v) => Boolean(v.imagenUrl)) ?? lista[0];
 }
 
 export const COLORES_ORQUIDEA_CYMBIDIUM: DefinicionColorOrquidea[] = [
@@ -879,6 +929,8 @@ export function consolidarVariedadesDesdeFotos(
     rosa: 0,
     girasol: 1,
     orquidea: 2,
+    gerbera: 3,
+    lirio: 4,
   };
 
   return {

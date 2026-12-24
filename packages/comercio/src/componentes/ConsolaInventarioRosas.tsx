@@ -45,12 +45,15 @@ import {
 } from "../utils/personalizacionFloral";
 import {
   CATALOGO_SEMILLA_VARIEDADES_ROSAS,
+  COLORES_GERBERA_ESTANDAR,
+  COLORES_LIRIO_ESTANDAR,
   COLORES_ORQUIDEA_CYMBIDIUM,
   calcularResumenColoresDesdeItems,
   consolidarVariedadesDesdeFotos,
   convertirConteoColoresAItemsVariedad,
   normalizarColorOrquideaClave,
   obtenerVariedadDefectoPorColor,
+  obtenerVariedadDefectoPorTipoFlor,
   obtenerVariedadesPorColor,
   type ItemConteoVariedad,
   type TipoFlorInventario,
@@ -146,6 +149,7 @@ export function ConsolaInventarioRosas({
   const [migracionPendiente, setMigracionPendiente] = useState<boolean>(migracionPendienteInicial);
 
   const [fotosActuales, setFotosActuales] = useState<FotoConteoBonches[]>([]);
+  const [mantenerFloresPersistentes, setMantenerFloresPersistentes] = useState<boolean>(true);
   const [observaciones, setObservaciones] = useState<string>("");
   const [subiendoFotos, setSubiendoFotos] = useState<boolean>(false);
   const [analizandoFotoIds, setAnalizandoFotoIds] = useState<Record<string, boolean>>({});
@@ -319,6 +323,54 @@ export function ConsolaInventarioRosas({
     () => consolidarVariedadesDesdeFotos(fotosActuales, catalogoVariedades),
     [fotosActuales, catalogoVariedades]
   );
+
+  const floresPersistentesPrevias = useMemo(() => {
+    const prev = consolidarVariedadesDesdeFotos(
+      ultimoCorte?.fotos ?? [],
+      catalogoVariedades
+    );
+    return prev.resumenVariedades.filter(
+      (v) => v.tipoFlor === "orquidea" || v.tipoFlor === "gerbera" || v.tipoFlor === "lirio"
+    );
+  }, [ultimoCorte, catalogoVariedades]);
+
+  const yaIncluyeFloresPersistentesEnBorrador = useMemo(
+    () =>
+      consolidadoEnCurso.resumenVariedades.some(
+        (v) => v.tipoFlor === "orquidea" || v.tipoFlor === "gerbera" || v.tipoFlor === "lirio"
+      ),
+    [consolidadoEnCurso.resumenVariedades]
+  );
+
+  const cargarFloresPersistentesParaEditar = () => {
+    if (floresPersistentesPrevias.length === 0) return;
+    const itemsClonados: ItemConteoVariedad[] = floresPersistentesPrevias.map((v, idx) => ({
+      id: `pers-${v.tipoFlor}-${Date.now()}-${idx}`,
+      tipoFlor: v.tipoFlor,
+      colorClave: v.colorClave,
+      variedadNombre: v.variedadNombre,
+      imagenUrl: v.imagenUrl,
+      cantidad: v.cantidad,
+      ...(v.tipoFlor === "orquidea" ? { numeroFlores: v.numeroFlores ?? v.cantidad } : {}),
+      origen: "manual",
+    }));
+    setFotosActuales((prev) => [
+      ...prev,
+      {
+        id: `persistentes-${Date.now()}`,
+        imagenUrl: "",
+        nombreArchivo: "Orquídeas, Gerberas y Lirios (del inventario anterior)",
+        esManual: true,
+        itemsVariedad: itemsClonados,
+        conteoColores: calcularResumenColoresDesdeItems(itemsClonados),
+        notaIa: "Cargado desde el inventario anterior para actualizar cantidades",
+        analizadoPorIa: false,
+      },
+    ]);
+    setMensajeExito(
+      "Se cargaron las orquídeas, gerberas y lirios actuales para que puedas actualizarlos."
+    );
+  };
 
   const consolidadoUltimoCorte = useMemo(
     () =>
@@ -759,11 +811,48 @@ export function ConsolaInventarioRosas({
     numeroFlores: number
   ): ItemConteoVariedad => {
     if (tipo === "girasol") {
+      const refGir = obtenerVariedadDefectoPorTipoFlor(catalogoVariedades, "girasol", "amarillo");
       return {
         id: `man-gir-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         tipoFlor: "girasol",
         colorClave: "girasol",
-        variedadNombre: "Girasoles",
+        variedadId: refGir?.id,
+        variedadNombre: refGir?.nombre || "Girasoles",
+        imagenUrl: refGir?.imagenUrl || undefined,
+        cantidad: Math.max(1, Math.round(cantidad || 1)),
+        origen: "manual",
+      };
+    }
+
+    if (tipo === "gerbera") {
+      const defGer =
+        COLORES_GERBERA_ESTANDAR.find((c) => c.clave === color) ??
+        COLORES_GERBERA_ESTANDAR[0]!;
+      const refGer = obtenerVariedadDefectoPorTipoFlor(catalogoVariedades, "gerbera", defGer.clave);
+      return {
+        id: `man-ger-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        tipoFlor: "gerbera",
+        colorClave: defGer.clave,
+        variedadId: refGer?.id,
+        variedadNombre: refGer?.nombre || defGer.etiqueta,
+        imagenUrl: refGer?.imagenUrl || undefined,
+        cantidad: Math.max(1, Math.round(cantidad || 1)),
+        origen: "manual",
+      };
+    }
+
+    if (tipo === "lirio") {
+      const defLir =
+        COLORES_LIRIO_ESTANDAR.find((c) => c.clave === color) ??
+        COLORES_LIRIO_ESTANDAR[0]!;
+      const refLir = obtenerVariedadDefectoPorTipoFlor(catalogoVariedades, "lirio", defLir.clave);
+      return {
+        id: `man-lir-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        tipoFlor: "lirio",
+        colorClave: defLir.clave,
+        variedadId: refLir?.id,
+        variedadNombre: refLir?.nombre || defLir.etiqueta,
+        imagenUrl: refLir?.imagenUrl || undefined,
         cantidad: Math.max(1, Math.round(cantidad || 1)),
         origen: "manual",
       };
@@ -774,11 +863,14 @@ export function ConsolaInventarioRosas({
       const defOrq =
         COLORES_ORQUIDEA_CYMBIDIUM.find((c) => c.clave === claveNorm) ??
         COLORES_ORQUIDEA_CYMBIDIUM[0]!;
+      const refOrq = obtenerVariedadDefectoPorTipoFlor(catalogoVariedades, "orquidea", defOrq.clave);
       return {
         id: `man-orq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         tipoFlor: "orquidea",
         colorClave: defOrq.clave,
-        variedadNombre: defOrq.etiqueta,
+        variedadId: refOrq?.id,
+        variedadNombre: refOrq?.nombre || defOrq.etiqueta,
+        imagenUrl: refOrq?.imagenUrl || undefined,
         cantidad: Math.max(1, Math.round(cantidad || 1)),
         numeroFlores: Math.max(1, Math.round(numeroFlores || 8)),
         origen: "manual",
@@ -910,7 +1002,7 @@ export function ConsolaInventarioRosas({
     setMensajeExito(null);
     setMensajeOfertaOk(null);
 
-    const fotosNormalizadas = fotosActuales.map((f) => {
+    const fotosNormalizadasBase = fotosActuales.map((f) => {
       const items =
         f.itemsVariedad && f.itemsVariedad.length > 0
           ? f.itemsVariedad
@@ -922,19 +1014,55 @@ export function ConsolaInventarioRosas({
       };
     });
 
-    const resumenPublicacion = `${consolidadoEnCurso.totalPaquetes} paq. rosas${
-      consolidadoEnCurso.totalGirasoles > 0
-        ? `, ${consolidadoEnCurso.totalGirasoles} girasoles`
+    const fotosNormalizadas =
+      mantenerFloresPersistentes &&
+      !yaIncluyeFloresPersistentesEnBorrador &&
+      floresPersistentesPrevias.length > 0
+        ? [
+            ...fotosNormalizadasBase,
+            (() => {
+              const itemsPers: ItemConteoVariedad[] = floresPersistentesPrevias.map((v, idx) => ({
+                id: `keep-${v.tipoFlor}-${Date.now()}-${idx}`,
+                tipoFlor: v.tipoFlor,
+                colorClave: v.colorClave,
+                variedadNombre: v.variedadNombre,
+                imagenUrl: v.imagenUrl,
+                cantidad: v.cantidad,
+                ...(v.tipoFlor === "orquidea" ? { numeroFlores: v.numeroFlores ?? v.cantidad } : {}),
+                origen: "manual",
+              }));
+              return {
+                id: `keep-persistentes-${Date.now()}`,
+                imagenUrl: "",
+                nombreArchivo: "Inventario conservado (Orquídeas, Gerberas y Lirios)",
+                esManual: true,
+                itemsVariedad: itemsPers,
+                conteoColores: calcularResumenColoresDesdeItems(itemsPers),
+                notaIa: "Conservado del inventario anterior sin cambios",
+                analizadoPorIa: false,
+              };
+            })(),
+          ]
+        : fotosNormalizadasBase;
+
+    const consolidadoFinalGuardar = consolidarVariedadesDesdeFotos(
+      fotosNormalizadas,
+      catalogoVariedades
+    );
+
+    const resumenPublicacion = `${consolidadoFinalGuardar.totalPaquetes} paq. rosas${
+      consolidadoFinalGuardar.totalGirasoles > 0
+        ? `, ${consolidadoFinalGuardar.totalGirasoles} girasoles`
         : ""
     }${
-      consolidadoEnCurso.totalFloresOrquidea > 0
-        ? `, ${consolidadoEnCurso.totalFloresOrquidea} orquídeas`
+      consolidadoFinalGuardar.totalFloresOrquidea > 0
+        ? `, ${consolidadoFinalGuardar.totalFloresOrquidea} orquídeas`
         : ""
     }`;
 
     const res = await guardarCorteInventarioRosasAction({
       negocio: negNorm,
-      resumenColores: consolidadoEnCurso.resumenColores,
+      resumenColores: consolidadoFinalGuardar.resumenColores,
       fotos: fotosNormalizadas,
       observaciones,
     });
@@ -1943,6 +2071,106 @@ export function ConsolaInventarioRosas({
             </div>
           )}
 
+            {/* AVISO DE CONSERVACIÓN: ORQUÍDEAS, GERBERAS Y LIRIOS DEL INVENTARIO ACTUAL */}
+            {pasoNuevoInventario === "conteo" &&
+              floresPersistentesPrevias.length > 0 &&
+              !yaIncluyeFloresPersistentesEnBorrador && (
+                <div
+                  style={{
+                    padding: "11px 14px",
+                    borderRadius: "10px",
+                    background: "#FAF5FF",
+                    border: "1px solid #E9D5FF",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "8px",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "8px",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <strong style={{ fontSize: "0.8rem", color: "#581C87" }}>
+                      🌺 Orquídeas, Gerberas y Lirios actuales ({floresPersistentesPrevias.length}) — ¿deseas actualizarlos?
+                    </strong>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                      <label
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          fontSize: "0.75rem",
+                          fontWeight: 600,
+                          color: "#581C87",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={mantenerFloresPersistentes}
+                          onChange={(e) => setMantenerFloresPersistentes(e.target.checked)}
+                        />
+                        <span>Mantener sin cambios</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={cargarFloresPersistentesParaEditar}
+                        style={{
+                          padding: "5px 10px",
+                          borderRadius: "7px",
+                          border: "1px solid #C084FC",
+                          background: "#FFFFFF",
+                          color: "#6B21A8",
+                          fontSize: "0.74rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Actualizar ahora
+                      </button>
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                    {floresPersistentesPrevias.map((v, idx) => (
+                      <span
+                        key={`${v.tipoFlor}-${v.colorClave}-${idx}`}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          padding: "3px 8px",
+                          borderRadius: "999px",
+                          background: "#FFFFFF",
+                          border: "1px solid #E9D5FF",
+                          fontSize: "0.72rem",
+                          fontWeight: 600,
+                          color: "#4C1D95",
+                        }}
+                      >
+                        {v.imagenUrl && (
+                          <img
+                            src={v.imagenUrl}
+                            alt={v.variedadNombre}
+                            style={{ width: "16px", height: "16px", borderRadius: "50%", objectFit: "cover" }}
+                          />
+                        )}
+                        <span>{v.variedadNombre}:</span>
+                        <strong>
+                          {v.tipoFlor === "orquidea"
+                            ? `${v.numeroFlores ?? v.cantidad} fl.`
+                            : `${v.cantidad}`}
+                        </strong>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
             {/* SELECTOR INICIAL: CREAR NUEVO INVENTARIO (CON FOTOS + EDICIÓN MANUAL O CONTEO MANUAL) */}
             {pasoNuevoInventario === "conteo" && fotosActuales.length === 0 && (
               <div
@@ -2196,7 +2424,7 @@ export function ConsolaInventarioRosas({
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                     <strong style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--ct-1f1c19, #1F1C19)" }}>
-                      Agregar Rosas, Girasoles u Orquídeas Manualmente
+                      Agregar Rosas, Girasoles, Orquídeas, Gerberas o Lirios Manualmente
                     </strong>
                     <button
                       type="button"
@@ -2277,6 +2505,46 @@ export function ConsolaInventarioRosas({
                     >
                       🌺 Orquídeas
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManualTipoFlor("gerbera");
+                        setManualColor("rojo");
+                        setManualCantidad(10);
+                      }}
+                      style={{
+                        padding: "5px 10px",
+                        borderRadius: "7px",
+                        border: manualTipoFlor === "gerbera" ? "1px solid #BE185D" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: manualTipoFlor === "gerbera" ? "#BE185D" : "var(--cf-ffffff, #FFFFFF)",
+                        color: manualTipoFlor === "gerbera" ? "#FDF2F8" : "var(--ct-57524c, #57524C)",
+                        fontSize: "0.75rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      🌼 Gerberas
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManualTipoFlor("lirio");
+                        setManualColor("blanco");
+                        setManualCantidad(5);
+                      }}
+                      style={{
+                        padding: "5px 10px",
+                        borderRadius: "7px",
+                        border: manualTipoFlor === "lirio" ? "1px solid #0F766E" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: manualTipoFlor === "lirio" ? "#0F766E" : "var(--cf-ffffff, #FFFFFF)",
+                        color: manualTipoFlor === "lirio" ? "#F0FDFA" : "var(--ct-57524c, #57524C)",
+                        fontSize: "0.75rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      🌸 Lirios
+                    </button>
                   </div>
                 </div>
 
@@ -2305,7 +2573,11 @@ export function ConsolaInventarioRosas({
                       >
                         {(manualTipoFlor === "orquidea"
                           ? COLORES_ORQUIDEA_CYMBIDIUM
-                          : categoriasColores
+                          : manualTipoFlor === "gerbera"
+                            ? COLORES_GERBERA_ESTANDAR
+                            : manualTipoFlor === "lirio"
+                              ? COLORES_LIRIO_ESTANDAR
+                              : categoriasColores
                         ).map((c) => (
                           <option key={c.clave} value={c.clave}>
                             {c.etiqueta}
@@ -2383,7 +2655,13 @@ export function ConsolaInventarioRosas({
                     </>
                   ) : (
                     <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "0.74rem", fontWeight: 600, color: "var(--ct-57524c, #57524C)" }}>
-                      {manualTipoFlor === "girasol" ? "Nº de Girasoles (unidades)" : "Paquetes (Bonches)"}
+                      {manualTipoFlor === "girasol"
+                        ? "Nº de Girasoles (unidades)"
+                        : manualTipoFlor === "gerbera"
+                          ? "Nº de Gerberas (unidades)"
+                          : manualTipoFlor === "lirio"
+                            ? "Nº de Lirios (varas)"
+                            : "Paquetes (Bonches)"}
                       <input
                         type="number"
                         min={1}
