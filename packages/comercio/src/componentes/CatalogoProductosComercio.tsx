@@ -1014,9 +1014,15 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
         tokens.every((tok) => tokenCoincideConTexto(tok, corpus));
     }
 
-    const cumpleCategoria =
-      categoriaSeleccionada === "todas" ||
-      (p.categoria && p.categoria.ctg_slug === categoriaSeleccionada);
+    const cumpleCategoria = (() => {
+      if (categoriaSeleccionada === "todas") return true;
+      if (!p.categoria) return false;
+      if (p.categoria.ctg_slug === categoriaSeleccionada) return true;
+      const catSelObj = categoriasLista.find((c) => c.ctg_slug === categoriaSeleccionada);
+      if (!catSelObj) return false;
+      const catProdObj = categoriasLista.find((c) => c.ctg_id === p.categoria?.ctg_id);
+      return Boolean(catProdObj?.ctg_padre_id && catProdObj.ctg_padre_id === catSelObj.ctg_id);
+    })();
 
     const canales = p.canales_visibilidad || p.pro_detalle_producto?.canales_visibilidad || CANALES_POR_DEFECTO;
     const cumpleCanal =
@@ -2067,28 +2073,37 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
               >
                 Todas ({modoVista === "cliente" ? totalTarjetasVistaCliente : productos.length})
               </button>
-              {categoriasLista.map((c) => (
-                <button
-                  key={c.ctg_id}
-                  type="button"
-                  onClick={() => setCategoriaSeleccionada(c.ctg_slug)}
-                  style={{
-                    padding: esModoMovil ? "7px 12px" : "6px 13px",
-                    borderRadius: "8px",
-                    fontSize: "0.78rem",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                    border: "none",
-                    flexShrink: 0,
-                    whiteSpace: "nowrap",
-                    scrollSnapAlign: "start",
-                    background: categoriaSeleccionada === c.ctg_slug ? "#221E1B" : "var(--cf-f4f2ee, #F4F2EE)",
-                    color: categoriaSeleccionada === c.ctg_slug ? "#FFFFFF" : "var(--ct-57524c, #57524C)",
-                  }}
-                >
-                  {c.ctg_nombre}
-                </button>
-              ))}
+              {(() => {
+                const catsRaiz = categoriasLista.filter((c) => !c.ctg_padre_id);
+                const catSelObj = categoriasLista.find((c) => c.ctg_slug === categoriaSeleccionada);
+                const padreActivoId = catSelObj?.ctg_padre_id || catSelObj?.ctg_id || null;
+                return catsRaiz.map((c) => {
+                  const activa =
+                    categoriaSeleccionada === c.ctg_slug || padreActivoId === c.ctg_id;
+                  return (
+                    <button
+                      key={c.ctg_id}
+                      type="button"
+                      onClick={() => setCategoriaSeleccionada(c.ctg_slug)}
+                      style={{
+                        padding: esModoMovil ? "7px 12px" : "6px 13px",
+                        borderRadius: "8px",
+                        fontSize: "0.78rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        border: "none",
+                        flexShrink: 0,
+                        whiteSpace: "nowrap",
+                        scrollSnapAlign: "start",
+                        background: activa ? "#221E1B" : "var(--cf-f4f2ee, #F4F2EE)",
+                        color: activa ? "#FFFFFF" : "var(--ct-57524c, #57524C)",
+                      }}
+                    >
+                      {c.ctg_nombre}
+                    </button>
+                  );
+                });
+              })()}
 
               {modoVista === "admin" && !esModoMovil && (
                 <button
@@ -2126,6 +2141,94 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                 </button>
               )}
             </div>
+
+            {/* Fila 2: Subcategorías de la categoría seleccionada (ej. Eventos -> Decoración / Renta mobiliario; Arreglos Florales -> Para florero / Coreano / Box / Orquídeas / Frutales) */}
+            {categoriaSeleccionada !== "todas" && (() => {
+              const catSelObj = categoriasLista.find((c) => c.ctg_slug === categoriaSeleccionada);
+              if (!catSelObj) return null;
+              const padreId = catSelObj.ctg_padre_id || catSelObj.ctg_id;
+              const padreObj = categoriasLista.find((c) => c.ctg_id === padreId);
+              const subcats = categoriasLista.filter((c) => c.ctg_padre_id === padreId);
+              if (!padreObj || subcats.length === 0) return null;
+              return (
+                <div
+                  className="catalogo-riel-deslizable"
+                  style={{
+                    gap: "6px",
+                    width: "100%",
+                    paddingBottom: "2px",
+                    alignItems: "center",
+                    paddingLeft: "4px",
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: "0.7rem",
+                      fontWeight: 700,
+                      color: "var(--ct-847d74, #847D74)",
+                      textTransform: "uppercase",
+                      letterSpacing: "0.04em",
+                      flexShrink: 0,
+                    }}
+                  >
+                    ↳ {padreObj.ctg_nombre}:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCategoriaSeleccionada(padreObj.ctg_slug)}
+                    style={{
+                      padding: "4px 10px",
+                      borderRadius: "999px",
+                      fontSize: "0.74rem",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      border:
+                        categoriaSeleccionada === padreObj.ctg_slug
+                          ? "1px solid #221E1B"
+                          : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      background:
+                        categoriaSeleccionada === padreObj.ctg_slug
+                          ? "#221E1B"
+                          : "var(--cf-ffffff, #FFFFFF)",
+                      color:
+                        categoriaSeleccionada === padreObj.ctg_slug
+                          ? "#FFFFFF"
+                          : "var(--ct-57524c, #57524C)",
+                      flexShrink: 0,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    Todas
+                  </button>
+                  {subcats.map((sub) => {
+                    const activa = categoriaSeleccionada === sub.ctg_slug;
+                    return (
+                      <button
+                        key={sub.ctg_id}
+                        type="button"
+                        onClick={() => setCategoriaSeleccionada(sub.ctg_slug)}
+                        style={{
+                          padding: "4px 10px",
+                          borderRadius: "999px",
+                          fontSize: "0.74rem",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          border: activa
+                            ? "1px solid #221E1B"
+                            : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          background: activa ? "#221E1B" : "var(--cf-ffffff, #FFFFFF)",
+                          color: activa ? "#FFFFFF" : "var(--ct-57524c, #57524C)",
+                          flexShrink: 0,
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {sub.ctg_nombre}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
 
             {/* Riel deslizable de etiquetas semánticas de búsqueda (Keywords IA) */}
             {etiquetasDisponiblesCatalogo.length > 0 && (

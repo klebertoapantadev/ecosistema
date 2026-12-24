@@ -423,7 +423,9 @@ export function obtenerClasificacionPrincipalDeCategoria(
 ): IdClasificacionPrincipalTinkay | IdFiltroEspecialTinkay | 'cat-todos' {
   if (!catId || catId === 'cat-todos' || catId === 'todos') return 'cat-todos';
   if (catId === 'grupo-ofertas') return 'grupo-ofertas';
-  if (catId === 'grupo-entrega-inmediata') return 'grupo-entrega-inmediata';
+  if (catId === 'grupo-entrega-inmediata' || catId.startsWith('sub-inmediata')) {
+    return 'grupo-entrega-inmediata';
+  }
   if (catId === 'grupo-favoritos') return 'grupo-favoritos';
   if (catId === 'grupo-arreglos-florales' || catId === 'col-arreglos-florales') {
     return 'grupo-arreglos-florales';
@@ -474,10 +476,43 @@ export function obtenerSubcategoriasDeClasificacion(
 ): SubcategoriaVisualTinkay[] {
   if (
     clasificacion === 'grupo-ofertas' ||
-    clasificacion === 'grupo-entrega-inmediata' ||
     clasificacion === 'grupo-favoritos'
   ) {
     return [];
+  }
+
+  if (clasificacion === 'grupo-entrega-inmediata') {
+    const prodsInm = productosBaseDesplegados.filter(
+      (p) => !esProductoExtraOComplemento(p) && esProductoEntregaInmediata(p)
+    );
+    if (prodsInm.length === 0) return [];
+    const subs: SubcategoriaVisualTinkay[] = [];
+    if (prodsInm.some((p) => esProductoCondolencias(p) || Boolean(p.esCondolencias))) {
+      subs.push({
+        id: 'sub-inmediata-condolencias',
+        slug: 'inmediata-condolencias',
+        nombre: 'Condolencias',
+        modoVisualSobrio: true,
+      });
+    }
+    const subFloralesInm = categoriasVisibles.filter((cat) => {
+      if (cat.id === 'cat-todos' || cat.slug === 'todos') return false;
+      if (normalizarTextoEcommerce(cat.slug) === 'arreglos florales') return false;
+      return (
+        obtenerClasificacionPrincipalDeCategoria(cat.id, categoriasVisibles) ===
+        'grupo-arreglos-florales'
+      );
+    });
+    for (const cat of subFloralesInm) {
+      if (prodsInm.some((p) => productoCoincideConCategoria(p, cat.id, categoriasVisibles))) {
+        subs.push({
+          id: `sub-inmediata:${cat.slug}`,
+          slug: `inmediata-${cat.slug}`,
+          nombre: cat.nombre,
+        });
+      }
+    }
+    return subs;
   }
 
   if (clasificacion === 'grupo-eventos') {
@@ -492,12 +527,12 @@ export function obtenerSubcategoriasDeClasificacion(
       {
         id: 'sub-eventos-decoracion',
         slug: 'eventos-decoracion',
-        nombre: 'Decoración y Ceremonias',
+        nombre: 'Decoración',
       },
       {
         id: 'sub-eventos-mobiliario',
         slug: 'eventos-mobiliario',
-        nombre: 'Mobiliario en Renta',
+        nombre: 'Renta mobiliario',
       },
     ];
   }
@@ -506,24 +541,22 @@ export function obtenerSubcategoriasDeClasificacion(
     return [];
   }
 
-  // Para 'grupo-arreglos-florales' (o 'cat-todos'), exponer las colecciones florales de toda ocasión
+  // Para 'grupo-arreglos-florales' (o 'cat-todos'), exponer sus subcategorías reales (sin repetir el padre "Arreglos Florales")
   const subFlorales = categoriasVisibles.filter((cat) => {
     if (cat.id === 'cat-todos' || cat.slug === 'todos') return false;
+    if (normalizarTextoEcommerce(cat.slug) === 'arreglos florales') return false;
     return (
       obtenerClasificacionPrincipalDeCategoria(cat.id, categoriasVisibles) ===
       'grupo-arreglos-florales'
     );
   });
 
-  return subFlorales.map((cat) => {
-    const esSlugArreglos = normalizarTextoEcommerce(cat.slug) === 'arreglos florales';
-    return {
-      id: esSlugArreglos ? 'col-arreglos-florales' : cat.id,
-      slug: esSlugArreglos ? 'col-arreglos-florales' : cat.slug,
-      nombre: cat.nombre,
-      modoVisualSobrio: cat.modoVisualSobrio,
-    };
-  });
+  return subFlorales.map((cat) => ({
+    id: cat.id,
+    slug: cat.slug,
+    nombre: cat.nombre,
+    modoVisualSobrio: cat.modoVisualSobrio,
+  }));
 }
 
 /**
@@ -545,6 +578,19 @@ export function productoCoincideConCategoria(
   }
   if (catId === 'grupo-entrega-inmediata') {
     return esProductoEntregaInmediata(p);
+  }
+  if (catId === 'sub-inmediata-condolencias') {
+    return (
+      esProductoEntregaInmediata(p) &&
+      (esProductoCondolencias(p) || Boolean(p.esCondolencias))
+    );
+  }
+  if (catId.startsWith('sub-inmediata:')) {
+    const subSlug = catId.slice('sub-inmediata:'.length);
+    return (
+      esProductoEntregaInmediata(p) &&
+      productoCoincideConCategoria(p, subSlug, categorias)
+    );
   }
   if (catId === 'grupo-favoritos') {
     return true;

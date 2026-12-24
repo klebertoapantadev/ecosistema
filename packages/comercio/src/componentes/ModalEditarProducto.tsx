@@ -4317,46 +4317,109 @@ export function ModalEditarProducto({
                     <div
                       style={{
                         display: "grid",
-                        gridTemplateColumns: "repeat(auto-fill, minmax(195px, 1fr))",
-                        gap: "8px",
+                        gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
+                        gap: "10px",
                       }}
                     >
-                      {categoriasDestino.map((cat) => {
-                        const keyNorm = (cat.ctg_slug || cat.ctg_id).toLowerCase();
-                        const marcada =
-                          categoriasExtraVisibles.includes(keyNorm) ||
-                          categoriasExtraVisibles.includes(cat.ctg_id.toLowerCase());
-                        return (
-                          <label
-                            key={cat.ctg_id}
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              gap: "8px",
-                              padding: "9px 11px",
-                              borderRadius: "9px",
-                              border: marcada
-                                ? "1.5px solid #221E1B"
-                                : "1px solid var(--cb-e6e2da, #E6E2DA)",
-                              background: marcada
-                                ? "var(--cf-f4f2ee, #F4F2EE)"
-                                : "var(--cf-ffffff, #FFFFFF)",
-                              cursor: "pointer",
-                              fontSize: "0.8rem",
-                              fontWeight: marcada ? 700 : 500,
-                              color: "var(--ct-221e1b, #221E1B)",
-                            }}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={marcada}
-                              onChange={() => toggleCategoriaExtra(keyNorm)}
-                              style={{ accentColor: "#221E1B", cursor: "pointer" }}
-                            />
-                            <span>{cat.ctg_nombre}</span>
-                          </label>
+                      {(() => {
+                        const padres = categoriasDestino.filter((c) => !c.ctg_padre_id);
+                        const huerfanas = categoriasDestino.filter(
+                          (c) =>
+                            Boolean(c.ctg_padre_id) &&
+                            !padres.some((p) => p.ctg_id === c.ctg_padre_id)
                         );
-                      })}
+                        const raices = [...padres, ...huerfanas];
+                        return raices.map((cat) => {
+                          const keyNorm = (cat.ctg_slug || cat.ctg_id).toLowerCase();
+                          const marcada =
+                            categoriasExtraVisibles.includes(keyNorm) ||
+                            categoriasExtraVisibles.includes(cat.ctg_id.toLowerCase());
+                          const hijas = categoriasDestino.filter(
+                            (h) => h.ctg_padre_id === cat.ctg_id
+                          );
+                          return (
+                            <div
+                              key={cat.ctg_id}
+                              style={{
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: "6px",
+                                padding: "9px 11px",
+                                borderRadius: "9px",
+                                border: marcada
+                                  ? "1.5px solid #221E1B"
+                                  : "1px solid var(--cb-e6e2da, #E6E2DA)",
+                                background: marcada
+                                  ? "var(--cf-f4f2ee, #F4F2EE)"
+                                  : "var(--cf-ffffff, #FFFFFF)",
+                              }}
+                            >
+                              <label
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: "8px",
+                                  cursor: "pointer",
+                                  fontSize: "0.8rem",
+                                  fontWeight: 700,
+                                  color: "var(--ct-221e1b, #221E1B)",
+                                }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={marcada}
+                                  onChange={() => toggleCategoriaExtra(keyNorm)}
+                                  style={{ accentColor: "#221E1B", cursor: "pointer" }}
+                                />
+                                <span>{cat.ctg_nombre}</span>
+                              </label>
+                              {hijas.length > 0 && (
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    flexDirection: "column",
+                                    gap: "4px",
+                                    paddingLeft: "18px",
+                                    borderLeft: "2px solid var(--cb-e6e2da, #E6E2DA)",
+                                    marginLeft: "6px",
+                                  }}
+                                >
+                                  {hijas.map((sub) => {
+                                    const subKey = (sub.ctg_slug || sub.ctg_id).toLowerCase();
+                                    const subMarcada =
+                                      categoriasExtraVisibles.includes(subKey) ||
+                                      categoriasExtraVisibles.includes(sub.ctg_id.toLowerCase());
+                                    return (
+                                      <label
+                                        key={sub.ctg_id}
+                                        style={{
+                                          display: "flex",
+                                          alignItems: "center",
+                                          gap: "7px",
+                                          cursor: "pointer",
+                                          fontSize: "0.76rem",
+                                          fontWeight: subMarcada ? 700 : 500,
+                                          color: subMarcada
+                                            ? "var(--ct-221e1b, #221E1B)"
+                                            : "var(--ct-57524c, #57524C)",
+                                        }}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={subMarcada}
+                                          onChange={() => toggleCategoriaExtra(subKey)}
+                                          style={{ accentColor: "#221E1B", cursor: "pointer" }}
+                                        />
+                                        <span>{sub.ctg_nombre}</span>
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        });
+                      })()}
                     </div>
                   </div>
                 );

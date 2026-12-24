@@ -41,6 +41,7 @@ export interface CategoriaCatalogo {
   ctg_nombre: string;
   ctg_slug: string;
   ctg_descripcion: string | null;
+  ctg_padre_id?: string | null;
   ctg_tipo: string;
   ctg_orden: number;
   ctg_activo: boolean;
@@ -67,6 +68,7 @@ export interface ProductoCatalogo {
     ctg_id: string;
     ctg_nombre: string;
     ctg_slug: string;
+    ctg_padre_id?: string | null;
   } | null;
   variantes: VarianteCatalogo[];
 }
