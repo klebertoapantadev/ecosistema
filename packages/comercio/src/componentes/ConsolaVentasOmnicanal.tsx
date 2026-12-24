@@ -1340,6 +1340,57 @@ export function ConsolaVentasOmnicanal({
 
   // Retorno desde Chat Grupal del Equipo hacia una conversación/mensaje compartido
   const [mensajeResaltadoId, setMensajeResaltadoId] = useState<string | null>(null);
+  // Alerta de mensajes no leídos en el Chat del Equipo (destellos + badge en el botón Chat equipo)
+  const [noLeidosChatEquipo, setNoLeidosChatEquipo] = useState<number>(0);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const w = window as unknown as {
+      __ecoChatEquipoNoLeidos?: Record<string, number>;
+    };
+    const inicial = Number(w.__ecoChatEquipoNoLeidos?.[negNorm] ?? 0);
+    if (inicial > 0) setNoLeidosChatEquipo(inicial);
+
+    const alNoLeidos = (ev: Event) => {
+      const det = (ev as CustomEvent<{ negocio?: string; cantidad?: number }>).detail;
+      if (det?.negocio && det.negocio !== negNorm) return;
+      setNoLeidosChatEquipo(Math.max(0, Number(det?.cantidad ?? 0)));
+    };
+    const alLeido = (ev: Event) => {
+      const det = (ev as CustomEvent<{ negocio?: string }>).detail;
+      if (det?.negocio && det.negocio !== negNorm) return;
+      setNoLeidosChatEquipo(0);
+    };
+
+    window.addEventListener("eco:chat-equipo-no-leidos", alNoLeidos);
+    window.addEventListener("eco:chat-equipo-leido", alLeido);
+    return () => {
+      window.removeEventListener("eco:chat-equipo-no-leidos", alNoLeidos);
+      window.removeEventListener("eco:chat-equipo-leido", alLeido);
+    };
+  }, [negNorm]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const activa = pestana === "chat_equipo";
+    window.dispatchEvent(
+      new CustomEvent("eco:pestana-chat-equipo-activa", {
+        detail: { negocio: negNorm, activa },
+      })
+    );
+    if (activa) {
+      setNoLeidosChatEquipo(0);
+    }
+    return () => {
+      if (activa) {
+        window.dispatchEvent(
+          new CustomEvent("eco:pestana-chat-equipo-activa", {
+            detail: { negocio: negNorm, activa: false },
+          })
+        );
+      }
+    };
+  }, [negNorm, pestana]);
   // Buscar texto dentro del chat abierto
   const [buscadorChatAbierto, setBuscadorChatAbierto] = useState<boolean>(false);
   const [textoBuscadorChat, setTextoBuscadorChat] = useState<string>("");
@@ -6977,6 +7028,7 @@ export function ConsolaVentasOmnicanal({
                 etiqueta: "Chat Equipo",
                 cortoMovil: "Equipo",
                 icono: MessageCircle,
+                contador: noLeidosChatEquipo > 0 ? noLeidosChatEquipo : undefined,
               },
               {
                 id: "simulador_ia" as const,
@@ -7996,20 +8048,36 @@ export function ConsolaVentasOmnicanal({
                         );
                       })}
 
+                      <style>{`@keyframes destelloBtnChatEquipo{0%,100%{background:#059669;color:#FFFFFF;border-color:#047857;box-shadow:0 0 0 0 rgba(16,185,129,0.75)}50%{background:#D97706;color:#FFFFFF;border-color:#B45309;box-shadow:0 0 0 7px rgba(245,158,11,0)}}.btn-chat-equipo-destello{animation:destelloBtnChatEquipo 1.15s ease-in-out infinite}@media (prefers-reduced-motion: reduce){.btn-chat-equipo-destello{animation:none}}`}</style>
                       <button
                         type="button"
-                        onClick={() => setPestana("chat_equipo")}
-                        title="Abrir Chat Grupal del Equipo (menciones @kleber, @taller y mensajes compartidos)"
-                        aria-label="Chat equipo"
+                        className={noLeidosChatEquipo > 0 ? "btn-chat-equipo-destello" : undefined}
+                        onClick={() => {
+                          setNoLeidosChatEquipo(0);
+                          setPestana("chat_equipo");
+                        }}
+                        title={
+                          noLeidosChatEquipo > 0
+                            ? `Tienes ${noLeidosChatEquipo} mensaje(s) nuevo(s) en el Chat Grupal del Equipo`
+                            : "Abrir Chat Grupal del Equipo (menciones @kleber, @taller y mensajes compartidos)"
+                        }
+                        aria-label={
+                          noLeidosChatEquipo > 0
+                            ? `Chat equipo (${noLeidosChatEquipo} sin leer)`
+                            : "Chat equipo"
+                        }
                         style={{
                           display: "inline-flex",
                           alignItems: "center",
                           gap: "5px",
                           padding: "5px 10px",
                           borderRadius: "999px",
-                          border: "1px solid #C6DFD2",
-                          background: "#ECFDF3",
-                          color: "#1B5E42",
+                          border:
+                            noLeidosChatEquipo > 0
+                              ? "1.5px solid #047857"
+                              : "1px solid #C6DFD2",
+                          background: noLeidosChatEquipo > 0 ? "#059669" : "#ECFDF3",
+                          color: noLeidosChatEquipo > 0 ? "#FFFFFF" : "#1B5E42",
                           fontSize: "0.73rem",
                           fontWeight: 700,
                           cursor: "pointer",
@@ -8020,6 +8088,26 @@ export function ConsolaVentasOmnicanal({
                       >
                         <Users size={12} />
                         <span>Chat equipo</span>
+                        {noLeidosChatEquipo > 0 && (
+                          <span
+                            style={{
+                              minWidth: "18px",
+                              height: "18px",
+                              padding: "0 5px",
+                              borderRadius: "999px",
+                              background: "#EF4444",
+                              color: "#FFFFFF",
+                              fontSize: "0.68rem",
+                              fontWeight: 900,
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              border: "1.5px solid #FFFFFF",
+                            }}
+                          >
+                            {noLeidosChatEquipo > 99 ? "99+" : noLeidosChatEquipo}
+                          </span>
+                        )}
                       </button>
 
                       <button

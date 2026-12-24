@@ -344,6 +344,25 @@ export function ChatEquipoInterno({
     void recargarSala(Boolean(datosIniciales));
   }, [recargarSala, datosIniciales]);
 
+  // Marcar mensajes del Chat del Equipo como leídos al abrir o al recibir mensajes visibles
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const marcarLeido = () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        window.localStorage.setItem(`eco_chat_equipo_visto_en_${negNorm}`, new Date().toISOString());
+      } catch {}
+      window.dispatchEvent(
+        new CustomEvent("eco:chat-equipo-leido", { detail: { negocio: negNorm } })
+      );
+    };
+    marcarLeido();
+    document.addEventListener("visibilitychange", marcarLeido);
+    return () => {
+      document.removeEventListener("visibilitychange", marcarLeido);
+    };
+  }, [negNorm, sala?.mensajes.length]);
+
   // Suscripción en tiempo real (<50ms Broadcast + Postgres INSERT de respaldo)
   useEffect(() => {
     const supabase = crearClienteNavegador();

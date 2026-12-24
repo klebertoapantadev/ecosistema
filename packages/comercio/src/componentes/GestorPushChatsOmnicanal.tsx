@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, MessageSquare, Package, Users, X } from "lucide-react";
 import { crearClienteNavegador } from "@eco/supabase/cliente";
+import { obtenerSalaChatEquipoAction } from "../acciones-omnicanal";
 import {
   limpiarVistaPreviaMensajeOmnicanal,
   nombreCanalRealtimeChatEquipo,
@@ -42,21 +43,39 @@ function base64UrlAUint8Array(base64String: string): Uint8Array {
   return outputArray;
 }
 
-function reproducirTonoSuaveMensaje(): void {
+let audioCtxCompartido: AudioContext | null = null;
+
+function obtenerAudioContextDesbloqueado(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!audioCtxCompartido || audioCtxCompartido.state === "closed") {
+    audioCtxCompartido = new AudioCtx();
+  }
+  if (audioCtxCompartido.state === "suspended") {
+    void audioCtxCompartido.resume().catch(() => {});
+  }
+  return audioCtxCompartido;
+}
+
+function reproducirTonoSuaveMensaje(esEquipo = false): void {
   try {
-    const AudioCtx =
-      window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    if (esEquipo && typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate([140, 70, 140]);
+    }
+    const ctx = obtenerAudioContextDesbloqueado();
+    if (!ctx) return;
     const ahora = ctx.currentTime;
 
-    const tocarNota = (frecuencia: number, inicio: number, duracion: number) => {
+    const tocarNota = (frecuencia: number, inicio: number, duracion: number, volumen: number) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = "sine";
+      osc.type = esEquipo ? "triangle" : "sine";
       osc.frequency.setValueAtTime(frecuencia, inicio);
       gain.gain.setValueAtTime(0.0001, inicio);
-      gain.gain.exponentialRampToValueAtTime(0.07, inicio + 0.015);
+      gain.gain.exponentialRampToValueAtTime(volumen, inicio + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.0001, inicio + duracion);
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -64,11 +83,15 @@ function reproducirTonoSuaveMensaje(): void {
       osc.stop(inicio + duracion + 0.02);
     };
 
-    tocarNota(587.33, ahora, 0.11);
-    tocarNota(880, ahora + 0.09, 0.15);
-    setTimeout(() => {
-      void ctx.close().catch(() => {});
-    }, 500);
+    if (esEquipo) {
+      // Timbre distintivo de 3 notas para mensajes del Chat del Equipo (audible en PC y móvil)
+      tocarNota(659.25, ahora, 0.12, 0.14);
+      tocarNota(880, ahora + 0.11, 0.12, 0.14);
+      tocarNota(1046.5, ahora + 0.22, 0.22, 0.16);
+    } else {
+      tocarNota(587.33, ahora, 0.11, 0.07);
+      tocarNota(880, ahora + 0.09, 0.15, 0.07);
+    }
   } catch {
     // Silencioso si el navegador aún no tuvo gesto del usuario
   }
@@ -86,10 +109,179 @@ export function GestorPushChatsOmnicanal({
   const [ocultarBannerPermiso, setOcultarBannerPermiso] = useState<boolean>(false);
   const [activandoPush, setActivandoPush] = useState<boolean>(false);
   const [toastActivo, setToastActivo] = useState<ToastChatEnVivo | null>(null);
+  const [noLeidosEquipo, setNoLeidosEquipo] = useState<number>(0);
+  const [ultimoResumenEquipo, setUltimoResumenEquipo] = useState<{
+    autor: string;
+    extracto: string;
+    urlDestino: string;
+  } | null>(null);
+  const [pestanaChatEquipoActiva, setPestanaChatEquipoActiva] = useState<boolean>(false);
 
   const swRegRef = useRef<ServiceWorkerRegistration | null>(null);
   const vistosRef = useRef<Set<string>>(new Set());
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pestanaChatEquipoActivaRef = useRef<boolean>(false);
+
+  const claveVistoEquipo = `eco_chat_equipo_visto_en_${negNorm}`;
+
+  const emitirConteoChatEquipo = useCallback(
+    (cantidad: number) => {
+      if (typeof window === "undefined") return;
+      const w = window as unknown as {
+        __ecoChatEquipoNoLeidos?: Record<string, number>;
+      };
+      w.__ecoChatEquipoNoLeidos = {
+        ...(w.__ecoChatEquipoNoLeidos || {}),
+        [negNorm]: cantidad,
+      };
+      window.dispatchEvent(
+        new CustomEvent("eco:chat-equipo-no-leidos", {
+          detail: { negocio: negNorm, cantidad },
+        })
+      );
+    },
+    [negNorm]
+  );
+
+  const marcarChatEquipoLeido = useCallback(() => {
+    setNoLeidosEquipo(0);
+    setUltimoResumenEquipo(null);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(claveVistoEquipo, new Date().toISOString());
+      } catch {}
+    }
+    emitirConteoChatEquipo(0);
+  }, [claveVistoEquipo, emitirConteoChatEquipo]);
+
+  // Desbloquear AudioContext en el primer toque/clic (imprescindible en iOS/Android móvil)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const desbloquear = () => {
+      obtenerAudioContextDesbloqueado();
+    };
+    window.addEventListener("pointerdown", desbloquear, { passive: true, once: true });
+    window.addEventListener("keydown", desbloquear, { passive: true, once: true });
+    window.addEventListener("touchstart", desbloquear, { passive: true, once: true });
+    return () => {
+      window.removeEventListener("pointerdown", desbloquear);
+      window.removeEventListener("keydown", desbloquear);
+      window.removeEventListener("touchstart", desbloquear);
+    };
+  }, []);
+
+  // Sincronizar estado leído/activo del Chat del Equipo entre pestañas y componentes
+  useEffect(() => {
+    if (typeof window === "undefined" || modoClientePedidos) return;
+
+    const alLeido = (ev: Event) => {
+      const det = (ev as CustomEvent<{ negocio?: string }>).detail;
+      if (det?.negocio && det.negocio !== negNorm) return;
+      setNoLeidosEquipo(0);
+      setUltimoResumenEquipo(null);
+      try {
+        window.localStorage.setItem(claveVistoEquipo, new Date().toISOString());
+      } catch {}
+      emitirConteoChatEquipo(0);
+    };
+
+    const alPestanaActiva = (ev: Event) => {
+      const det = (ev as CustomEvent<{ negocio?: string; activa?: boolean }>).detail;
+      if (det?.negocio && det.negocio !== negNorm) return;
+      const activa = Boolean(det?.activa);
+      pestanaChatEquipoActivaRef.current = activa;
+      setPestanaChatEquipoActiva(activa);
+      if (activa) {
+        marcarChatEquipoLeido();
+      }
+    };
+
+    window.addEventListener("eco:chat-equipo-leido", alLeido);
+    window.addEventListener("eco:pestana-chat-equipo-activa", alPestanaActiva);
+    return () => {
+      window.removeEventListener("eco:chat-equipo-leido", alLeido);
+      window.removeEventListener("eco:pestana-chat-equipo-activa", alPestanaActiva);
+    };
+  }, [negNorm, modoClientePedidos, claveVistoEquipo, emitirConteoChatEquipo, marcarChatEquipoLeido]);
+
+  // Revisión inicial y al volver a primer plano en móvil para detectar mensajes del equipo que llegaron mientras la app estaba cerrada
+  const sincronizarNoLeidosEquipoDesdeServidor = useCallback(
+    async (reproducirSiHayNuevos: boolean) => {
+      if (modoClientePedidos || typeof window === "undefined") return;
+      const rutaActual = window.location.pathname;
+      if (rutaActual.startsWith("/panel/chat-equipo") || pestanaChatEquipoActivaRef.current) {
+        marcarChatEquipoLeido();
+        return;
+      }
+      try {
+        const res = await obtenerSalaChatEquipoAction(negNorm, "equipo-general");
+        if (!res.ok) return;
+        const mensajes = res.datos.mensajes || [];
+        let vistoIso = "";
+        try {
+          vistoIso = window.localStorage.getItem(claveVistoEquipo) || "";
+        } catch {}
+        if (!vistoIso) {
+          // Primera vez en este navegador: marcar el último mensaje actual como punto base para no disparar histórico
+          const ultimo = mensajes[mensajes.length - 1];
+          const baseIso = ultimo?.creadoEn || new Date().toISOString();
+          try {
+            window.localStorage.setItem(claveVistoEquipo, baseIso);
+          } catch {}
+          return;
+        }
+        const vistoMs = Date.parse(vistoIso) || 0;
+        const pendientes = mensajes.filter((m) => {
+          if (m.autorUsuarioId && m.autorUsuarioId === usuarioId) return false;
+          const t = Date.parse(m.creadoEn) || 0;
+          return t > vistoMs;
+        });
+        if (pendientes.length > 0) {
+          const ultimo = pendientes[pendientes.length - 1]!;
+          const rolUpper = rolPrincipal.toUpperCase();
+          const urlDestino = ["TALLER", "DELIVERY", "DELIVERY_EXTERNO"].includes(rolUpper)
+            ? `/panel/chat-equipo?msg=${encodeURIComponent(ultimo.id)}`
+            : `/panel/conversaciones?pestana=chat_equipo&msg=${encodeURIComponent(ultimo.id)}`;
+          setNoLeidosEquipo((prev) => {
+            const nuevo = Math.max(prev, pendientes.length);
+            if (reproducirSiHayNuevos && nuevo > prev) {
+              reproducirTonoSuaveMensaje(true);
+            }
+            emitirConteoChatEquipo(nuevo);
+            return nuevo;
+          });
+          setUltimoResumenEquipo({
+            autor: ultimo.autorNombre || "Equipo",
+            extracto: limpiarVistaPreviaMensajeOmnicanal(ultimo.contenido).slice(0, 120),
+            urlDestino,
+          });
+        }
+      } catch {
+        // Silencioso si no hay conexión
+      }
+    },
+    [modoClientePedidos, negNorm, claveVistoEquipo, usuarioId, rolPrincipal, marcarChatEquipoLeido, emitirConteoChatEquipo]
+  );
+
+  useEffect(() => {
+    if (modoClientePedidos || typeof window === "undefined") return;
+    let ultimoChequeoMs = Date.now();
+    const tInit = setTimeout(() => {
+      void sincronizarNoLeidosEquipoDesdeServidor(false);
+    }, 1800);
+
+    const alVisibilidad = () => {
+      if (document.visibilityState === "visible" && Date.now() - ultimoChequeoMs >= 20000) {
+        ultimoChequeoMs = Date.now();
+        void sincronizarNoLeidosEquipoDesdeServidor(true);
+      }
+    };
+    document.addEventListener("visibilitychange", alVisibilidad);
+    return () => {
+      clearTimeout(tInit);
+      document.removeEventListener("visibilitychange", alVisibilidad);
+    };
+  }, [modoClientePedidos, sincronizarNoLeidosEquipoDesdeServidor]);
 
   const marcarNotificacionLeidaClick = useCallback(
     (notId?: string | null, urlDestino?: string) => {
@@ -265,7 +457,7 @@ export function GestorPushChatsOmnicanal({
         if (primero) vistosRef.current.delete(primero);
       }
 
-      reproducirTonoSuaveMensaje();
+      reproducirTonoSuaveMensaje(entrada.esEquipo);
       window.dispatchEvent(new Event("eco:refrescar-notificaciones"));
 
       const pestanaOculta = document.visibilityState !== "visible" || !document.hasFocus();
@@ -315,10 +507,11 @@ export function GestorPushChatsOmnicanal({
       }
 
       // Banner emergente limpio dentro del panel con acceso directo al pedido o chat
+      const yaEnChatEquipoActivo = yaEnChatEquipoRuta || pestanaChatEquipoActivaRef.current;
       const mostrarToastInterno =
         Boolean(entrada.esPedido) ||
         (!entrada.esEquipo && !yaEnConversaciones) ||
-        (entrada.esEquipo && !yaEnChatEquipoRuta);
+        (entrada.esEquipo && !yaEnChatEquipoActivo);
 
       if (mostrarToastInterno) {
         if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -333,7 +526,7 @@ export function GestorPushChatsOmnicanal({
         });
         toastTimerRef.current = setTimeout(() => {
           setToastActivo(null);
-        }, 8500);
+        }, entrada.esEquipo ? 11000 : 8500);
       }
     },
     [navegarADestinoChat, negNorm]
@@ -426,8 +619,9 @@ export function GestorPushChatsOmnicanal({
     canalesActivos.push(canalOmnicanalGlobal);
 
     if (!modoClientePedidos) {
+      // Suscripción al canal exacto del Chat del Equipo (debe coincidir con nombreCanalRealtimeChatEquipo)
       const canalEquipo = supabase
-        .channel(`${nombreCanalRealtimeChatEquipo(negNorm)}:push-global`, {
+        .channel(nombreCanalRealtimeChatEquipo(negNorm), {
           config: { broadcast: { self: false } },
         })
         .on(
@@ -443,6 +637,24 @@ export function GestorPushChatsOmnicanal({
             const urlDestino = ["TALLER", "DELIVERY", "DELIVERY_EXTERNO"].includes(rolUpper)
               ? `/panel/chat-equipo?msg=${encodeURIComponent(msg.id)}`
               : `/panel/conversaciones?pestana=chat_equipo&msg=${encodeURIComponent(msg.id)}`;
+
+            const enChatEquipoAhora =
+              typeof window !== "undefined" &&
+              (window.location.pathname.startsWith("/panel/chat-equipo") ||
+                pestanaChatEquipoActivaRef.current);
+
+            if (!enChatEquipoAhora) {
+              setNoLeidosEquipo((prev) => {
+                const next = prev + 1;
+                emitirConteoChatEquipo(next);
+                return next;
+              });
+              setUltimoResumenEquipo({
+                autor: msg.autorNombre || "Equipo",
+                extracto: limpio,
+                urlDestino,
+              });
+            }
 
             dispararNotificacionEstiloWhatsapp({
               huella: `eq:${msg.id}`,
@@ -472,10 +684,26 @@ export function GestorPushChatsOmnicanal({
     puedeVerConversacionesClientes,
     modoClientePedidos,
     dispararNotificacionEstiloWhatsapp,
+    emitirConteoChatEquipo,
   ]);
+
+  const enRutaChatEquipo =
+    typeof window !== "undefined" && window.location.pathname.startsWith("/panel/chat-equipo");
+  const mostrarBotonFlotanteEquipo =
+    !modoClientePedidos &&
+    noLeidosEquipo > 0 &&
+    !enRutaChatEquipo &&
+    !pestanaChatEquipoActiva;
+
+  const urlChatEquipoDefecto = ["TALLER", "DELIVERY", "DELIVERY_EXTERNO"].includes(
+    rolPrincipal.toUpperCase()
+  )
+    ? "/panel/chat-equipo"
+    : "/panel/conversaciones?pestana=chat_equipo";
 
   return (
     <>
+      <style>{`@keyframes destelloAlertaEquipo{0%,100%{box-shadow:0 0 0 0 rgba(16,185,129,0.75),0 10px 24px rgba(6,95,70,0.35);transform:scale(1)}50%{box-shadow:0 0 0 10px rgba(16,185,129,0),0 14px 30px rgba(245,158,11,0.45);transform:scale(1.03)}}.btn-alerta-chat-equipo-destello{animation:destelloAlertaEquipo 1.25s ease-in-out infinite}@media (prefers-reduced-motion: reduce){.btn-alerta-chat-equipo-destello{animation:none}}`}</style>
       {/* Aviso discreto de 1 clic para activar notificaciones Push estilo WhatsApp cuando aún no se concedió permiso */}
       {permisoPush === "default" && !ocultarBannerPermiso && (
         <div
@@ -554,7 +782,11 @@ export function GestorPushChatsOmnicanal({
       {toastActivo && (
         <div
           role="status"
-          onClick={() => navegarADestinoChat(toastActivo.urlDestino, toastActivo.notId ?? null)}
+          className={toastActivo.esEquipo ? "btn-alerta-chat-equipo-destello" : undefined}
+          onClick={() => {
+            if (toastActivo.esEquipo) marcarChatEquipoLeido();
+            navegarADestinoChat(toastActivo.urlDestino, toastActivo.notId ?? null);
+          }}
           style={{
             position: "fixed",
             top: "14px",
@@ -562,10 +794,12 @@ export function GestorPushChatsOmnicanal({
             zIndex: 100020,
             width: "calc(100vw - 28px)",
             maxWidth: "360px",
-            background: "#18181B",
+            background: toastActivo.esEquipo ? "#064E3B" : "#18181B",
             color: "#FAFAFA",
             borderRadius: "14px",
-            border: "1px solid var(--cb-27272a, #27272A)",
+            border: toastActivo.esEquipo
+              ? "2px solid #34D399"
+              : "1px solid var(--cb-27272a, #27272A)",
             boxShadow: "0 16px 36px rgba(0, 0, 0, 0.28)",
             padding: "12px 14px",
             display: "flex",
@@ -579,8 +813,8 @@ export function GestorPushChatsOmnicanal({
               width: "36px",
               height: "36px",
               borderRadius: "10px",
-              background: "#27272A",
-              color: "#E4E4E7",
+              background: toastActivo.esEquipo ? "#10B981" : "#27272A",
+              color: toastActivo.esEquipo ? "#FFFFFF" : "#E4E4E7",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -612,7 +846,7 @@ export function GestorPushChatsOmnicanal({
             <div
               style={{
                 fontSize: "0.76rem",
-                color: "var(--ct-a1a1aa, #A1A1AA)",
+                color: toastActivo.esEquipo ? "#D1FAE5" : "var(--ct-a1a1aa, #A1A1AA)",
                 marginTop: "2px",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
@@ -625,13 +859,17 @@ export function GestorPushChatsOmnicanal({
               style={{
                 display: "inline-block",
                 marginTop: "6px",
-                fontSize: "0.72rem",
-                fontWeight: 700,
-                color: "#E4E4E7",
+                fontSize: "0.74rem",
+                fontWeight: 800,
+                color: toastActivo.esEquipo ? "#FDE68A" : "#E4E4E7",
                 textDecoration: "underline",
               }}
             >
-              {toastActivo.esPedido ? "Abrir pedido →" : "Abrir chat →"}
+              {toastActivo.esPedido
+                ? "Abrir pedido →"
+                : toastActivo.esEquipo
+                  ? "Responder al equipo →"
+                  : "Abrir chat →"}
             </span>
           </div>
 
@@ -649,7 +887,7 @@ export function GestorPushChatsOmnicanal({
               borderRadius: "7px",
               border: "none",
               background: "transparent",
-              color: "var(--ct-a1a1aa, #A1A1AA)",
+              color: toastActivo.esEquipo ? "#A7F3D0" : "var(--ct-a1a1aa, #A1A1AA)",
               display: "inline-flex",
               alignItems: "center",
               justifyContent: "center",
@@ -660,6 +898,73 @@ export function GestorPushChatsOmnicanal({
             <X size={14} />
           </button>
         </div>
+      )}
+
+      {/* Botón flotante con destellos para responder al Chat del Equipo (visible en PC y móvil desde cualquier vista) */}
+      {mostrarBotonFlotanteEquipo && !toastActivo && (
+        <button
+          type="button"
+          className="btn-alerta-chat-equipo-destello"
+          onClick={() => {
+            const destino = ultimoResumenEquipo?.urlDestino || urlChatEquipoDefecto;
+            marcarChatEquipoLeido();
+            navegarADestinoChat(destino, null);
+          }}
+          title={
+            ultimoResumenEquipo
+              ? `${ultimoResumenEquipo.autor}: ${ultimoResumenEquipo.extracto}`
+              : "Tienes mensajes nuevos en el Chat del Equipo"
+          }
+          aria-label={`Chat equipo: ${noLeidosEquipo} mensajes sin leer. Toca para responder.`}
+          style={{
+            position: "fixed",
+            bottom: "18px",
+            right: "16px",
+            zIndex: 100015,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "8px",
+            padding: "10px 14px",
+            borderRadius: "999px",
+            border: "2px solid #FDE68A",
+            background: "linear-gradient(135deg, #059669 0%, #047857 100%)",
+            color: "#FFFFFF",
+            fontSize: "0.82rem",
+            fontWeight: 800,
+            cursor: "pointer",
+            fontFamily: "inherit",
+            maxWidth: "calc(100vw - 32px)",
+          }}
+        >
+          <Users size={16} />
+          <span
+            style={{
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+          >
+            Chat equipo · Responder
+          </span>
+          <span
+            style={{
+              minWidth: "22px",
+              height: "22px",
+              padding: "0 6px",
+              borderRadius: "999px",
+              background: "#EF4444",
+              color: "#FFFFFF",
+              fontSize: "0.73rem",
+              fontWeight: 900,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              border: "1.5px solid #FFFFFF",
+            }}
+          >
+            {noLeidosEquipo > 99 ? "99+" : noLeidosEquipo}
+          </span>
+        </button>
       )}
     </>
   );
