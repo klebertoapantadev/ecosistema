@@ -592,9 +592,9 @@ export default async function PaginaPanel() {
                 : " · Todo al día")}
           </p>
         </div>
-        {clavesAutorizadas.has("envio_pedidos_taller") && (
+        {clavesAutorizadas.has("pedidos_tienda") && (
           <Link
-            href="/panel/envio-pedidos?vista=cargar_manual"
+            href="/panel/pedidos?nuevo=1"
             prefetch={false}
             style={{
               display: "inline-flex",

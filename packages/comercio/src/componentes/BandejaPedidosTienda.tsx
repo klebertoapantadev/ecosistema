@@ -667,6 +667,16 @@ export function BandejaPedidosTienda({
           setPedidoEnfocado(cod);
           setFiltroClasificacion("TODOS");
         }
+        if (params.get("nuevo") === "1") {
+          setMostrarWizardAria(true);
+          params.delete("nuevo");
+          const qs = params.toString();
+          window.history.replaceState(
+            null,
+            "",
+            `${window.location.pathname}${qs ? `?${qs}` : ""}`
+          );
+        }
       } catch {
         // Ignorar
       }
