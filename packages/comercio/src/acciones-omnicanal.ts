@@ -1354,6 +1354,26 @@ async function obtenerTableroOmnicanalCompleto(
             );
             const ultimoConResp = respondidos[0] ?? null;
             const hayError = ordenados.some((x) => x.estado === "ERROR");
+            const detReciente =
+              reciente.detalle && typeof reciente.detalle === "object"
+                ? (reciente.detalle as Record<string, any>)
+                : null;
+            const estadoGuardadoRaw = String(detReciente?.estado_atencion || "").toUpperCase();
+            const estadoAtencionCmm: EstadoAtencionOmnicanal =
+              estadoGuardadoRaw === "CERRADO" ||
+              estadoGuardadoRaw === "EN_ATENCION_ASESORA" ||
+              estadoGuardadoRaw === "ESCALADO_HUMANO" ||
+              estadoGuardadoRaw === "BOT_ACTIVO"
+                ? (estadoGuardadoRaw as EstadoAtencionOmnicanal)
+                : hayError
+                  ? "ESCALADO_HUMANO"
+                  : "BOT_ACTIVO";
+            const cierreCmm =
+              estadoAtencionCmm === "CERRADO" &&
+              detReciente?.cierre &&
+              typeof detReciente.cierre === "object"
+                ? (detReciente.cierre as DatosCierreConversacion)
+                : null;
             const previa =
               reciente.respuestaPublica && reciente.respuestaPublica.trim()
                 ? `💬 ${reciente.textoComentario} → ${reciente.respuestaPublica}`
@@ -1370,14 +1390,15 @@ async function obtenerTableroOmnicanalCompleto(
               remitenteNombre:
                 reciente.autorNombre?.trim() ||
                 (canalCmm === "instagram" ? "Usuario Instagram" : "Usuario Facebook"),
-              estadoAtencion: hayError ? "ESCALADO_HUMANO" : "BOT_ACTIVO",
+              estadoAtencion: estadoAtencionCmm,
+              cierre: cierreCmm,
               ultimoMensajeTexto: previa.slice(0, 220),
               ultimoMensajeOrigen:
                 reciente.respuestaPublica && reciente.respuestaPublica.trim()
                   ? "BOT_ARIA"
                   : "CLIENTE",
               ultimoMensajeEn: reciente.creadoEn,
-              noLeidosAsesora: hayError ? 1 : 0,
+              noLeidosAsesora: estadoAtencionCmm === "CERRADO" ? 0 : hayError ? 1 : 0,
               mensajesClienteConteo: ordenados.length,
               mensajesIaConteo: respondidos.length,
               mensajesHumanoConteo: 0,
@@ -2381,6 +2402,38 @@ export async function enviarMensajeAsesorOmnicanalAction(entrada: {
   }
 }
 
+async function buscarFilasComentarioMetaPorHilo(
+  adminDb: any,
+  negocio: string,
+  conversacionId: string
+): Promise<Array<{ cmm_id: string; cmm_detalle_comentario: Record<string, any> | null }>> {
+  const claveGrupo = decodeURIComponent(conversacionId.slice(4));
+  const { data: filas } = await adminDb
+    .schema("comun_agentes")
+    .from("agc_comentario_meta")
+    .select("cmm_id, cmm_canal, cmm_autor_nombre, cmm_comentario_externo_id, cmm_detalle_comentario")
+    .eq("cmm_negocio", negocio)
+    .is("cmm_eliminado_en", null);
+
+  const lista = Array.isArray(filas) ? filas : [];
+  return lista
+    .filter((it: any) => {
+      const canalCmm = it.cmm_canal === "instagram" ? "instagram" : "facebook";
+      const autorClave = String(it.cmm_autor_nombre || it.cmm_comentario_externo_id || it.cmm_id || "")
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, "-");
+      return `${canalCmm}:${autorClave}` === claveGrupo;
+    })
+    .map((it: any) => ({
+      cmm_id: String(it.cmm_id),
+      cmm_detalle_comentario:
+        it.cmm_detalle_comentario && typeof it.cmm_detalle_comentario === "object"
+          ? (it.cmm_detalle_comentario as Record<string, any>)
+          : {},
+    }));
+}
+
 export async function actualizarConversacionOmnicanalAction(entrada: {
   negocio: string;
   conversacionId: string;
@@ -2404,9 +2457,60 @@ export async function actualizarConversacionOmnicanalAction(entrada: {
 > {
   try {
     const neg = normalizarNegocioComercio(entrada.negocio);
-    const { crearClienteServidor } = await import("@eco/supabase/servidor");
+    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
     const supabase = await crearClienteServidor();
     const esquemaComercio = supabase.schema("comun_comercio") as any;
+
+    // Hilos proyectados de comentarios públicos de Facebook / Instagram (`cmm-...`)
+    if (entrada.conversacionId.startsWith("cmm-")) {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) {
+        return { ok: false, error: "Sesión expirada. Vuelve a iniciar sesión." };
+      }
+      const adminDb: any = crearClienteAdmin() ?? supabase;
+      const filasCmm = await buscarFilasComentarioMetaPorHilo(adminDb, neg, entrada.conversacionId);
+      const estadoFinal: EstadoAtencionOmnicanal = entrada.nuevoEstado ?? "BOT_ACTIVO";
+      const defMotivo = entrada.motivoCierre
+        ? obtenerDefinicionMotivoCierre(entrada.motivoCierre)
+        : null;
+      const ahoraIso = new Date().toISOString();
+      const cierreResuelto: DatosCierreConversacion | null =
+        estadoFinal === "CERRADO"
+          ? {
+              motivoCodigo: defMotivo?.codigo || entrada.motivoCierre || "OTRO",
+              motivoEtiqueta: defMotivo
+                ? `${defMotivo.icono} ${defMotivo.etiqueta}`
+                : "Cerrado",
+              nota: entrada.notaCierre?.trim() || null,
+              cerradoEn: ahoraIso,
+            }
+          : null;
+
+      for (const f of filasCmm) {
+        const detNuevo: Record<string, any> = {
+          ...(f.cmm_detalle_comentario ?? {}),
+          estado_atencion: estadoFinal,
+          cierre: cierreResuelto,
+        };
+        await adminDb
+          .schema("comun_agentes")
+          .from("agc_comentario_meta")
+          .update({
+            cmm_detalle_comentario: detNuevo,
+            cmm_actualizado_en: ahoraIso,
+          })
+          .eq("cmm_id", f.cmm_id);
+      }
+
+      return {
+        ok: true,
+        estadoAtencion: estadoFinal,
+        noLeidosAsesora: estadoFinal === "CERRADO" ? 0 : undefined,
+        cierre: cierreResuelto,
+      };
+    }
 
     if (/^[0-9a-f-]{36}$/i.test(entrada.conversacionId)) {
       const argsBase9 = {
@@ -2836,6 +2940,24 @@ export async function eliminarConversacionOmnicanalAction(entrada: {
           error:
             "Permiso denegado: solo un Administrador de la aplicación puede eliminar conversaciones.",
         };
+      }
+      if (convId.startsWith("cmm-")) {
+        const filasCmm = await buscarFilasComentarioMetaPorHilo(adminDb, neg, convId);
+        if (filasCmm.length > 0) {
+          const ahoraIso = new Date().toISOString();
+          const idsCmm = filasCmm.map((f) => f.cmm_id);
+          const { error: errDelCmm } = await adminDb
+            .schema("comun_agentes")
+            .from("agc_comentario_meta")
+            .update({
+              cmm_eliminado_en: ahoraIso,
+              cmm_actualizado_en: ahoraIso,
+            })
+            .in("cmm_id", idsCmm);
+          if (errDelCmm) {
+            return { ok: false, error: errDelCmm.message };
+          }
+        }
       }
     }
 
