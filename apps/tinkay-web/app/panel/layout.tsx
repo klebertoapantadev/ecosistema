@@ -16,6 +16,7 @@ import {
 import { CampanaNotificaciones } from "@eco/notificaciones";
 import {
   AlertaInventarioRosasBanner,
+  AvisoFallaIa,
   GestorPushChatsOmnicanal,
   obtenerMisProformasEventoAction,
 } from "@eco/comercio";
@@ -666,6 +667,8 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
         rolPrincipal={rolPrincipal}
         puedeVerConversacionesClientes={clavesAutorizadas.has("consola_chat")}
       />
+      {/* La IA dejó de funcionar (sin créditos, clave inválida, servicio caído…): aviso claro para todo el equipo. */}
+      <AvisoFallaIa negocio={NEGOCIO} esAdmin={esAdminReal || esSuperAdminReal || rolPrincipal === "ADMINISTRADOR"} />
       {clavesAutorizadas.has("inventario_rosas") && (
         <AlertaInventarioRosasBanner negocio={NEGOCIO} horasLimite={15} />
       )}

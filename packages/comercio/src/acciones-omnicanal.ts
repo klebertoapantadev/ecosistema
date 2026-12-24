@@ -8161,12 +8161,38 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       }
     }
 
-    // Si la RPC de ARIA falló (tiempo de espera u otro error), no dejar el chat en silencio:
-    // nota interna + alerta para que el equipo revise qué recibió el cliente.
-    if (errResAria && !esFuncionRpcPendienteMigracion(errResAria.message) && !resAria) {
-      const motivoFalloIa = /timeout|statement|cancel/i.test(String(errResAria.message || ""))
-        ? "Carolina no alcanzó a completar su respuesta (tiempo de espera). Revisa qué recibió el cliente y responde lo que falte."
-        : `Carolina no pudo responder (${String(errResAria.message || "error").slice(0, 120)}). Revisa el chat y responde manualmente.`;
+    // Si ARIA falló, no dejar el chat en silencio: nota interna + alerta para que el equipo
+    // revise qué recibió el cliente. Cubre dos casos: la RPC no terminó (tiempo de espera) y la
+    // RPC respondió ok:false porque el proveedor de IA dio error (ej. sin créditos en OpenRouter).
+    // Si la falla es general (créditos, clave, servicio caído), se registra la alerta del panel
+    // y se avisa a los administradores una sola vez.
+    const errorRpcAriaWa =
+      errResAria && !esFuncionRpcPendienteMigracion(errResAria.message) && !resAria
+        ? String(errResAria.message || "error")
+        : null;
+    const errorRespuestaAriaWa =
+      !errorRpcAriaWa &&
+      resAria &&
+      resAria.ok === false &&
+      !/token de webhook inv[aá]lido|conversaci[oó]n no encontrada/i.test(String(resAria.error || ""))
+        ? String(resAria.error || "ARIA no respondió")
+        : null;
+    const errorIaWa = errorRpcAriaWa ?? errorRespuestaAriaWa;
+    if (errorIaWa) {
+      const { registrarFallaIaServidor } = await import("./estado-ia");
+      const regFallaIaWa = await registrarFallaIaServidor({
+        supabase,
+        negocio,
+        error: errorIaWa,
+        origen: "whatsapp",
+        tokenWebhook: entrada.token,
+      });
+      const motivoFalloIa =
+        regFallaIaWa.falla.tipo === "TIEMPO_AGOTADO"
+          ? "Carolina no alcanzó a completar su respuesta (tiempo de espera). Revisa qué recibió el cliente y responde lo que falte."
+          : regFallaIaWa.falla.afectaATodos
+            ? `Carolina no pudo responder: ${regFallaIaWa.falla.titulo}. Responde este chat a mano. Para el administrador: ${regFallaIaWa.falla.queHacer}`
+            : `Carolina no pudo responder (${errorIaWa.slice(0, 120)}). Revisa el chat y responde manualmente.`;
       await ejecutarRpcSeguro(
         esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
           p_token: entrada.token,

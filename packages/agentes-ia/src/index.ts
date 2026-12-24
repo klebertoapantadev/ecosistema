@@ -325,6 +325,7 @@ export async function invocarAgentePorNegocio(
 }
 
 export { firmarJwtHs256, verificarJwtHs256 } from "./jwt";
+export { clasificarFallaIa, type FallaIa, type TipoFallaIa } from "./errores-ia";
 export {
   firmarCapsula,
   verificarCapsula,

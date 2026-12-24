@@ -74,6 +74,8 @@ import {
   subirArchivoOperativoStorage,
 } from "../utils/evidenciaImagenGps";
 import { CatalogoVariedadesRosas } from "./CatalogoVariedadesRosas";
+import { EVENTO_ESTADO_IA, EVENTO_IA_FUNCIONA } from "./AvisoFallaIa";
+import type { FallaIaResumen } from "../estado-ia";
 
 export interface PropsConsolaInventarioRosas {
   negocio: string;
@@ -412,6 +414,29 @@ export function ConsolaInventarioRosas({
   const [observaciones, setObservaciones] = useState<string>("");
   const [subiendoFotos, setSubiendoFotos] = useState<boolean>(false);
   const [analizandoFotoIds, setAnalizandoFotoIds] = useState<Record<string, boolean>>({});
+  /** Falla de la IA al contar cada foto (sin créditos, servicio caído…), para mostrarla clara. */
+  const [fallaIaPorFoto, setFallaIaPorFoto] = useState<Record<string, FallaIaResumen>>({});
+
+  const fallaIaPorFotoRef = useRef(fallaIaPorFoto);
+  fallaIaPorFotoRef.current = fallaIaPorFoto;
+
+  // Cuando alguien confirma con «Probar de nuevo» que la IA volvió, se quitan los avisos de las fotos.
+  useEffect(() => {
+    const alVolverIa = () => {
+      const ids = Object.keys(fallaIaPorFotoRef.current);
+      if (ids.length === 0) return;
+      setFotosActuales((fotos) =>
+        fotos.map((f) =>
+          ids.includes(f.id)
+            ? { ...f, notaIa: "La IA volvió a funcionar: toca «Volver a contar» para contar esta foto." }
+            : f
+        )
+      );
+      setFallaIaPorFoto({});
+    };
+    window.addEventListener(EVENTO_IA_FUNCIONA, alVolverIa);
+    return () => window.removeEventListener(EVENTO_IA_FUNCIONA, alVolverIa);
+  }, []);
   const [guardando, setGuardando] = useState<boolean>(false);
   const [modoGuardadoFinal, setModoGuardadoFinal] = useState<"con_ofertas" | "sin_ofertas" | null>(
     null
@@ -961,6 +986,14 @@ export function ConsolaInventarioRosas({
     setAnalizandoFotoIds((prev) => ({ ...prev, [fotoId]: true }));
     const resIa = await analizarFotoBonchesConAriaAction(negNorm, urlPublica);
     setAnalizandoFotoIds((prev) => ({ ...prev, [fotoId]: false }));
+    setFallaIaPorFoto((prev) => {
+      const sig = { ...prev };
+      if (!resIa.ok && resIa.fallaIa) sig[fotoId] = resIa.fallaIa;
+      else delete sig[fotoId];
+      return sig;
+    });
+    // El aviso general del panel («La IA no está funcionando») se actualiza al instante.
+    if (typeof window !== "undefined") window.dispatchEvent(new Event(EVENTO_ESTADO_IA));
 
     if (resIa.ok) {
       const itemsFinales =
@@ -2976,7 +3009,9 @@ export function ConsolaInventarioRosas({
                               <Bot size={12} />
                               {analizando
                                 ? "Contando las flores de la foto…"
-                                : foto.notaIa || "Revisa y corrige con − y +"}
+                                : fallaIaPorFoto[foto.id]
+                                  ? "Sin conteo automático: mira el aviso de abajo"
+                                  : foto.notaIa || "Revisa y corrige con − y +"}
                             </span>
                           </div>
 
@@ -3042,6 +3077,70 @@ export function ConsolaInventarioRosas({
                             </button>
                           </div>
                         </div>
+
+                        {/* Falla de la IA al contar esta foto: qué pasó y qué hacer */}
+                        {!analizando && fallaIaPorFoto[foto.id] && (() => {
+                          const falla = fallaIaPorFoto[foto.id]!;
+                          const externo = Boolean(falla.enlace && /^https?:\/\//.test(falla.enlace));
+                          return (
+                            <div
+                              role="alert"
+                              style={{
+                                padding: "11px 13px",
+                                borderRadius: "10px",
+                                background: "#FEF2F2",
+                                border: "1.5px solid #F87171",
+                                color: "#7F1D1D",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: "5px",
+                                fontSize: "0.85rem",
+                                lineHeight: 1.45,
+                              }}
+                            >
+                              <strong style={{ fontSize: "0.92rem" }}>
+                                ⚠️ La IA no pudo contar esta foto: {falla.titulo}
+                              </strong>
+                              <span>
+                                <strong>Ahora:</strong> escribe las flores que ves con{" "}
+                                <strong>+ Agregar otra flor</strong>. Cuando la IA vuelva, puedes tocar{" "}
+                                <strong>Volver a contar</strong>.
+                              </span>
+                              <span>
+                                <strong>Para el administrador:</strong> {falla.queHacer}
+                              </span>
+                              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+                                {falla.enlace && (
+                                  <a
+                                    href={falla.enlace}
+                                    target={externo ? "_blank" : undefined}
+                                    rel={externo ? "noopener noreferrer" : undefined}
+                                    style={{
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      minHeight: "36px",
+                                      padding: "6px 12px",
+                                      borderRadius: "9px",
+                                      background: "#DC2626",
+                                      color: "#FFFFFF",
+                                      fontWeight: 700,
+                                      fontSize: "0.82rem",
+                                      textDecoration: "none",
+                                    }}
+                                  >
+                                    {falla.enlaceTexto || "Resolver"}
+                                  </a>
+                                )}
+                                <details style={{ fontSize: "0.74rem", color: "#991B1B" }}>
+                                  <summary style={{ cursor: "pointer" }}>Detalle técnico</summary>
+                                  <code style={{ display: "block", whiteSpace: "pre-wrap", wordBreak: "break-word", marginTop: "4px" }}>
+                                    {falla.detalle}
+                                  </code>
+                                </details>
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                         {/* Lista de variedades detectadas / agregadas con selector de variedad */}
                         {items.length > 0 ? (
@@ -3242,7 +3341,8 @@ export function ConsolaInventarioRosas({
 
                           </div>
                         ) : (
-                          !analizando && (
+                          !analizando &&
+                          !fallaIaPorFoto[foto.id] && (
                             <div style={{ fontSize: "0.8rem", color: "var(--ct-847d74, #847D74)" }}>
                               Todavía no hay flores aquí. Usa <strong>+ Agregar otra flor</strong>.
                             </div>

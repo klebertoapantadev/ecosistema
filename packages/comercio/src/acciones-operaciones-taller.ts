@@ -1057,8 +1057,10 @@ export async function analizarFotoBonchesConAriaAction(
       itemsVariedad: ItemConteoVariedad[];
       notaIa?: string;
     }
-  | { ok: false; error: string }
+  | { ok: false; error: string; fallaIa?: import("./estado-ia").FallaIaResumen }
 > {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let supabaseFalla: any = null;
   try {
     const neg = normalizarNegocio(negocio);
     const urlLimpia = String(imagenUrl || "").trim();
@@ -1071,6 +1073,7 @@ export async function analizarFotoBonchesConAriaAction(
 
     const { crearClienteServidor } = await import("@eco/supabase/servidor");
     const supabase = await crearClienteServidor();
+    supabaseFalla = supabase;
     const {
       data: { session },
     } = await supabase.auth.getSession();
@@ -1191,6 +1194,9 @@ export async function analizarFotoBonchesConAriaAction(
     }
 
     const itemsVariedad = Array.from(mapaItems.values());
+    // La IA respondió: si había una alerta de falla abierta, se cierra.
+    const { marcarIaFuncionandoServidor } = await import("./estado-ia");
+    await marcarIaFuncionandoServidor({ supabase, negocio: neg, motivo: "Conteo por foto correcto" });
     return {
       ok: true,
       conteoColores: extraido.conteoColores,
@@ -1198,12 +1204,19 @@ export async function analizarFotoBonchesConAriaAction(
       notaIa: extraido.notaIa,
     };
   } catch (err) {
+    // Traducir el error técnico (ej. «litellm.APIError … available credits») a una alerta clara.
+    const { registrarFallaIaServidor, resumirFallaIa } = await import("./estado-ia");
+    const reg = await registrarFallaIaServidor({
+      supabase: supabaseFalla,
+      negocio: normalizarNegocio(negocio),
+      error: err,
+      origen: "inventario_fotos",
+    });
+    const falla = resumirFallaIa(reg.falla);
     return {
       ok: false,
-      error:
-        err instanceof Error
-          ? `ARIA no pudo contar automáticamente (${err.message}). Puedes ajustar las cantidades con +/- manualmente.`
-          : "No se pudo invocar a ARIA para esta imagen.",
+      error: `No se pudo contar con IA: ${falla.titulo}. Escribe las flores de esta foto con «Agregar otra flor».`,
+      fallaIa: falla,
     };
   }
 }
