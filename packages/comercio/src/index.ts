@@ -86,6 +86,7 @@ export * from "./componentes/SimuladorChatAriaPanel";
 export * from "./configuracion-tienda-checkout";
 export * from "./acciones-tienda-checkout";
 export * from "./operaciones-taller";
+export * from "./exequiales-whatsapp";
 export * from "./pdf-informe-iess";
 export * from "./acciones-operaciones-taller";
 export * from "./utils/evidenciaImagenGps";

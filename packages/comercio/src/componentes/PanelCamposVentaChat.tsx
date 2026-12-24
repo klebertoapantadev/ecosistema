@@ -49,6 +49,7 @@ import {
   volverAPedidoNuevoChatAction,
 } from "../acciones-omnicanal";
 import { PedidosClienteChat } from "./PedidosClienteChat";
+import { TarjetaCoordinadorExequialesChat } from "./TarjetaCoordinadorExequialesChat";
 import {
   buscarPedidosSimilaresAction,
   crearOActualizarPedidoOperadorAction,
@@ -1393,6 +1394,17 @@ export function PanelCamposVentaChat({
         gap: "10px",
       }}
     >
+      {/* Coordinador de Exequiales (convenio IESS): sus mensajes crean los pedidos directo a Taller */}
+      {conversacion.canal === "whatsapp" && (
+        <TarjetaCoordinadorExequialesChat
+          negocio={negocio}
+          conversacionId={conversacion.id}
+          remitenteNombre={conversacion.remitenteNombre || ""}
+          mostrarOpcionMarcar={form.clasificacionPedido === "CONDOLENCIAS" || form.clasificacionPedido === "EXEQUIALES"}
+          onNotificar={onNotificar}
+        />
+      )}
+
       {/* Pedidos pendientes arriba + iniciar un pedido nuevo */}
       <PedidosClienteChat
         negocio={negocio}

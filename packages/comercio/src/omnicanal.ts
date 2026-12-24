@@ -209,6 +209,7 @@ export interface DatosVentaConversacion {
     | "MULTIPLES_LINEAS_WHATSAPP"
     | "CAMBIO_ENTREGA_CLIENTE"
     | "MENSAJE_CORTESIA"
+    | "EXEQUIALES_REVISAR"
     | null;
   alertaAtencionHumanaMotivo?: string | null;
   alertaAtencionHumanaRevisada?: boolean;
@@ -2245,7 +2246,9 @@ export function evaluarRequiereAtencionHumanaConversacion(
                                 ? "✏️ Cambio cliente"
                                 : tipo === "MENSAJE_CORTESIA"
                                   ? "🙏 Agradece"
-                                  : "⚠️ Humano";
+                                  : tipo === "EXEQUIALES_REVISAR"
+                                    ? "🕯️ Exequiales"
+                                    : "⚠️ Humano";
     return {
       requiere: true,
       etiquetaCorta,

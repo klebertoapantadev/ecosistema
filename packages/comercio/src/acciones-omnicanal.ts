@@ -166,6 +166,16 @@ import {
   type VisibilidadConversacion,
 } from "./contactos-omnicanal";
 import { normalizarIdentificadorNegocio } from "./utils/negocio";
+import {
+  ahoraEcuadorExequiales,
+  describirPedidoExequial,
+  interpretarLoteExequialesWhatsapp,
+  ultimos9TelefonoExequiales,
+  type OrdenExequialAbierta,
+  type PedidoExequialInterpretado,
+} from "./exequiales-whatsapp";
+import { inferirFranjaDesdeHoraExacta } from "./operaciones-taller";
+import { resolverUrlDirectaPedidoPorRol } from "./omnicanal";
 
 /**
  * Obtiene (o crea) el enlace web de pago `/pagar/<token>` del pedido pendiente del chat.
@@ -5099,6 +5109,32 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       // Audio claro: continuar automáticamente hacia ARIA usando `transcripcionNotaVoz`
     }
 
+    // Coordinadores de Exequiales (convenio IESS): sus mensajes crean los pedidos directo a Taller y
+    // Carolina nunca les responde, esté el chat con la IA activa, en pausa o cerrado.
+    if (
+      negocio === "tinkay" &&
+      rec.conversacionId &&
+      ["INVOCAR_ARIA", "SILENCIADO_HUMANO", "FUERA_LISTA_BLANCA", "CORTE_BUCLE_DESPEDIDA"].includes(accion) &&
+      (await esCoordinadorExequialesWa(esquemaComercio, entrada.token, String(rec.remitenteTelefono || "")))
+    ) {
+      const accionExequiales = await atenderRafagaCoordinadorExequialesWa({
+        supabase,
+        esquemaComercio,
+        negocio,
+        token: entrada.token,
+        conversacionId: String(rec.conversacionId),
+        claveHilo: String(rec.claveHilo || ""),
+        mensajeId: rec.mensajeId ? String(rec.mensajeId) : null,
+        textoActual: textoBrutoEntrante,
+        remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
+        remitenteTelefono: String(rec.remitenteTelefono || ""),
+        estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "EN_ATENCION_ASESORA",
+        esChatPrivado,
+        inboundMessageId: String(inboundWa?.id || inboundWa?.wamid || "").trim() || null,
+      });
+      return { ok: true, status: 200, accion: accionExequiales };
+    }
+
     // Chat atendido por una persona (IA en pausa): igual se guardan en el pedido los datos que
     // llegan claros, sin responder nada al cliente: el producto elegido en la web y la ubicación
     // (pin de WhatsApp o link de mapa, guardado como link simple con el pin).
@@ -8443,6 +8479,452 @@ export async function verificarWebhookMetaOmnicanalAction(entrada: {
       error: err instanceof Error ? err.message : "Error verificando webhook Meta",
     };
   }
+}
+
+// =============================================================================================
+// Coordinadores de Exequiales (convenio IESS): sus mensajes de WhatsApp crean los pedidos
+// directo a Taller. Carolina nunca les responde; el equipo recibe notas y alertas en el chat.
+// =============================================================================================
+
+/** Espera tras el último mensaje del coordinador (escriben en ráfagas de varios mensajes). */
+const ESPERA_RAFAGA_EXEQUIALES_MS = 20_000;
+const ESPERA_LOTE_OCUPADO_EXEQUIALES_MS = 3_000;
+const MAX_ESPERAS_LOTE_EXEQUIALES = 5;
+
+let cacheCoordinadoresExequialesWa: {
+  token: string;
+  hasta: number;
+  activo: boolean;
+  telefonos: string[];
+} | null = null;
+
+/** ¿El remitente es coordinador de Exequiales? (lista en caché 2 min por instancia) */
+async function esCoordinadorExequialesWa(
+  esquemaComercio: any,
+  token: string,
+  telefono: string
+): Promise<boolean> {
+  const tel9 = ultimos9TelefonoExequiales(telefono);
+  if (tel9.length < 9 || !token) return false;
+  const ahora = Date.now();
+  if (
+    !cacheCoordinadoresExequialesWa ||
+    cacheCoordinadoresExequialesWa.token !== token ||
+    cacheCoordinadoresExequialesWa.hasta < ahora
+  ) {
+    const { data, error } = await ejecutarRpcSeguro<any>(
+      esquemaComercio.rpc("com_fn_omnicanal_exequiales_config_webhook", { p_token: token }),
+      { data: null, error: { message: "sin respuesta" } }
+    );
+    cacheCoordinadoresExequialesWa =
+      error || !data?.ok
+        ? // Migración pendiente o error: nadie es coordinador; se vuelve a consultar en 1 minuto
+          { token, hasta: ahora + 60_000, activo: false, telefonos: [] }
+        : {
+            token,
+            hasta: ahora + 120_000,
+            activo: Boolean(data.activo),
+            telefonos: Array.isArray(data.telefonos) ? data.telefonos.map((t: unknown) => String(t)) : [],
+          };
+  }
+  return cacheCoordinadoresExequialesWa.activo && cacheCoordinadoresExequialesWa.telefonos.includes(tel9);
+}
+
+export interface EstadoCoordinadorExequialesChat {
+  esCoordinador: boolean;
+  nombre: string | null;
+  saludo: string | null;
+  confirmacionAutomatica: boolean;
+  esWhatsapp: boolean;
+  puedeEditar: boolean;
+}
+
+/** ¿El chat es de un coordinador de Exequiales? (panel del chat) */
+export async function obtenerEstadoCoordinadorExequialesAction(
+  negocio: string,
+  conversacionId: string
+): Promise<{ ok: true; estado: EstadoCoordinadorExequialesChat } | { ok: false; error: string }> {
+  try {
+    if (!/^[0-9a-f-]{36}$/i.test(String(conversacionId || ""))) return { ok: false, error: "Chat inválido." };
+    const { crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const { data, error } = await (supabase.schema("comun_comercio") as any).rpc(
+      "com_fn_omnicanal_exequiales_estado_coordinador",
+      { p_negocio: normalizarNegocioComercio(negocio), p_conversacion_id: conversacionId }
+    );
+    if (error) {
+      return {
+        ok: false,
+        error: esFuncionRpcPendienteMigracion(error.message)
+          ? "Falta aplicar la migración 20261224000001 (Exequiales por WhatsApp)."
+          : error.message,
+      };
+    }
+    if (!data?.ok) return { ok: false, error: String(data?.error || "No disponible") };
+    return {
+      ok: true,
+      estado: {
+        esCoordinador: Boolean(data.esCoordinador),
+        nombre: data.nombre ? String(data.nombre) : null,
+        saludo: data.saludo ? String(data.saludo) : null,
+        confirmacionAutomatica: data.confirmacionAutomatica !== false,
+        esWhatsapp: Boolean(data.esWhatsapp),
+        puedeEditar: Boolean(data.puedeEditar),
+      },
+    };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Error inesperado" };
+  }
+}
+
+/** Marca o quita el chat como coordinador de Exequiales (solo administradores). */
+export async function marcarCoordinadorExequialesAction(entrada: {
+  negocio: string;
+  conversacionId: string;
+  activo: boolean;
+  nombre?: string | null;
+  saludo?: string | null;
+}): Promise<{ ok: true; esCoordinador: boolean } | { ok: false; error: string }> {
+  try {
+    if (!/^[0-9a-f-]{36}$/i.test(String(entrada.conversacionId || ""))) return { ok: false, error: "Chat inválido." };
+    const { crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabase = await crearClienteServidor();
+    const { data, error } = await (supabase.schema("comun_comercio") as any).rpc(
+      "com_fn_omnicanal_exequiales_marcar_coordinador",
+      {
+        p_negocio: normalizarNegocioComercio(entrada.negocio),
+        p_conversacion_id: entrada.conversacionId,
+        p_activo: Boolean(entrada.activo),
+        p_nombre: String(entrada.nombre || "").trim().slice(0, 80) || null,
+        p_saludo: String(entrada.saludo || "").trim().slice(0, 30) || null,
+      }
+    );
+    if (error) return { ok: false, error: error.message };
+    if (!data?.ok) return { ok: false, error: String(data?.error || "No se pudo guardar") };
+    cacheCoordinadoresExequialesWa = null;
+    return { ok: true, esCoordinador: Boolean(data.esCoordinador) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Error inesperado" };
+  }
+}
+
+/** «Cris Geo😅» → «Cris»; nombres raros o siglas («IESS») → sin saludo */
+function saludoDesdeNombreWhatsapp(nombre: string): string | null {
+  const primera = String(nombre || "").trim().split(/\s+/)[0] || "";
+  if (!/^[A-Za-zÁÉÍÓÚÑáéíóúñ]{2,15}$/.test(primera)) return null;
+  if (primera === primera.toUpperCase()) return null;
+  return primera.charAt(0).toUpperCase() + primera.slice(1).toLowerCase();
+}
+
+async function atenderRafagaCoordinadorExequialesWa(p: {
+  supabase: any;
+  esquemaComercio: any;
+  negocio: string;
+  token: string;
+  conversacionId: string;
+  claveHilo: string;
+  mensajeId: string | null;
+  textoActual: string;
+  remitenteNombre: string;
+  remitenteTelefono: string;
+  estadoAtencion: EstadoAtencionOmnicanal;
+  esChatPrivado: boolean;
+  inboundMessageId: string | null;
+}): Promise<string> {
+  const esperar = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  await esperar(ESPERA_RAFAGA_EXEQUIALES_MS);
+
+  // Gana el último mensaje de la ráfaga; si otro lote está creando pedidos, esperar a que termine
+  let lote: any = null;
+  for (let intento = 0; intento <= MAX_ESPERAS_LOTE_EXEQUIALES; intento += 1) {
+    const { data, error } = await ejecutarRpcSeguro<any>(
+      p.esquemaComercio.rpc("com_fn_omnicanal_exequiales_tomar_lote_webhook", {
+        p_token: p.token,
+        p_conversacion_id: p.conversacionId,
+        p_mensaje_id: p.mensajeId,
+        p_texto_actual: p.textoActual || null,
+      }),
+      { data: null, error: { message: "sin respuesta" } }
+    );
+    if (error || !data?.ok) return "EXEQUIALES_ERROR_LOTE";
+    if (data.esCoordinador === false) return "EXEQUIALES_NO_COORDINADOR";
+    if (data.debeProcesar) {
+      lote = data;
+      break;
+    }
+    if (data.motivo !== "OCUPADO") return `EXEQUIALES_${String(data.motivo || "SIN_LOTE")}`;
+    await esperar(ESPERA_LOTE_OCUPADO_EXEQUIALES_MS);
+  }
+  if (!lote) return "EXEQUIALES_OCUPADO";
+
+  const notas: string[] = [];
+  const codigosCreados: string[] = [];
+  const codigosActualizados: string[] = [];
+  let hayAlerta = false;
+  let motivoAlerta = "";
+
+  try {
+    const coordinador = (lote.coordinador || {}) as {
+      nombre?: string | null;
+      saludo?: string | null;
+      confirmacionAutomatica?: boolean;
+    };
+    const ordenesAbiertas: OrdenExequialAbierta[] = Array.isArray(lote.ordenesAbiertas)
+      ? (lote.ordenesAbiertas as OrdenExequialAbierta[])
+      : [];
+    const ahora = ahoraEcuadorExequiales();
+    const resultado = interpretarLoteExequialesWhatsapp({
+      mensajes: (Array.isArray(lote.mensajes) ? lote.mensajes : []).map((m: any) => ({
+        id: String(m?.id || ""),
+        texto: String(m?.texto || ""),
+        creadoEn: m?.creadoEn ? String(m.creadoEn) : null,
+      })),
+      ordenesAbiertas,
+      ahora,
+      saludo:
+        String(coordinador.saludo || "").trim() ||
+        saludoDesdeNombreWhatsapp(String(lote.remitenteNombre || p.remitenteNombre || "")),
+    });
+
+    const guardar = async (orden: Record<string, unknown>) => {
+      const { data, error } = await ejecutarRpcSeguro<any>(
+        p.esquemaComercio.rpc("com_fn_omnicanal_exequiales_guardar_orden_webhook", {
+          p_token: p.token,
+          p_conversacion_id: p.conversacionId,
+          p_orden: orden,
+        }),
+        { data: null, error: { message: "sin respuesta" } }
+      );
+      if (error || !data?.ok) {
+        return { ok: false as const, error: String(data?.error || error?.message || "No se pudo guardar") };
+      }
+      return { ok: true as const, data };
+    };
+    const descripcion = (x: PedidoExequialInterpretado) => describirPedidoExequial(x, ahora.fecha);
+
+    // 1) Pedidos nuevos: directo a Taller
+    const creadosOk: Array<{ codigo: string; ordenId: string; pedido: PedidoExequialInterpretado }> = [];
+    for (const c of resultado.crear) {
+      const res = await guardar({
+        fechaEntrega: c.fechaEntrega,
+        ...(c.hora ? { horaEspecifica: c.hora, franjaHoraria: inferirFranjaDesdeHoraExacta(c.hora) } : {}),
+        ...(c.sala ? { salaServicio: c.sala } : {}),
+        // Sin nombre ni sala: «Por confirmar» (si no, el pedido diría «Capilla / Oficina» sin serlo)
+        ...(c.fallecido ? { destinatarioFallecido: c.fallecido } : c.sala ? {} : { destinatarioFallecido: "Por confirmar" }),
+        ...(c.observaciones ? { observaciones: c.observaciones } : {}),
+        productoResumen: c.producto,
+        mensajeIds: c.mensajeIds,
+      });
+      if (!res.ok) {
+        hayAlerta = true;
+        motivoAlerta = motivoAlerta || `No se pudo crear un pedido de Exequiales: ${res.error}`;
+        notas.push(`❌ No se pudo crear el pedido (${descripcion(c)}): ${res.error}. Créelo a mano desde Pedidos.`);
+        continue;
+      }
+      const codigo = String(res.data.codigo || "");
+      codigosCreados.push(codigo);
+      creadosOk.push({ codigo, ordenId: String(res.data.ordenId || ""), pedido: c });
+      notas.push(`🕯️ Pedido ${codigo} creado y enviado a Taller: ${descripcion(c)}.`);
+    }
+
+    // 2) Datos nuevos para pedidos existentes (solo lo que cambió)
+    const etiquetasCambio: Record<string, string> = {
+      fecha: "fecha",
+      hora: "hora",
+      sala: "sala",
+      fallecido: "fallecido",
+      genero: "hombre/mujer",
+    };
+    for (const a of resultado.actualizar) {
+      const original = ordenesAbiertas.find((o) => o.ordenId === a.ordenId);
+      const cambioObs = String(original?.observaciones || "") !== String(a.observaciones || "");
+      const res = await guardar({
+        ordenId: a.ordenId,
+        ...(a.cambios.includes("fecha") ? { fechaEntrega: a.fechaEntrega } : {}),
+        ...(a.cambios.includes("hora") && a.hora
+          ? { horaEspecifica: a.hora, franjaHoraria: inferirFranjaDesdeHoraExacta(a.hora) }
+          : {}),
+        ...(a.cambios.includes("sala") && a.sala ? { salaServicio: a.sala } : {}),
+        ...(a.cambios.includes("fallecido") && a.fallecido ? { destinatarioFallecido: a.fallecido } : {}),
+        ...(cambioObs ? { observaciones: a.observaciones || "" } : {}),
+        mensajeIds: a.mensajeIds,
+      });
+      if (!res.ok) {
+        hayAlerta = true;
+        motivoAlerta = motivoAlerta || `No se pudo actualizar ${a.codigo}: ${res.error}`;
+        notas.push(`❌ No se pudo actualizar ${a.codigo || "el pedido"} (${descripcion(a)}): ${res.error}.`);
+        continue;
+      }
+      codigosActualizados.push(String(a.codigo || res.data.codigo || ""));
+      notas.push(
+        `✏️ ${a.codigo} actualizado (${a.cambios.map((c) => etiquetasCambio[c] || c).join(", ")}): ${descripcion(a)}.`
+      );
+    }
+
+    for (const al of resultado.alertas) {
+      hayAlerta = true;
+      motivoAlerta = motivoAlerta || al.mensaje;
+      notas.push(`⚠️ ${al.mensaje}`);
+    }
+    for (const av of resultado.avisos) notas.push(`ℹ️ ${av}`);
+
+    // 3) Nota interna en el chat (solo equipo)
+    if (notas.length) {
+      const contenidoNota = notas.join("\n");
+      const { data: resNota } = await ejecutarRpcSeguro<any>(
+        p.esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+          p_token: p.token,
+          p_conversacion_id: p.conversacionId,
+          p_autor: "Exequiales por WhatsApp",
+          p_contenido: contenidoNota,
+          p_detalle: {
+            tipo_nota: "EXEQUIALES_WHATSAPP",
+            creados: codigosCreados,
+            actualizados: codigosActualizados,
+            alertas: resultado.alertas.map((x) => x.tipo),
+          },
+        }),
+        { data: null }
+      );
+      await emitirBroadcastServidorOmnicanal(
+        p.supabase,
+        p.negocio,
+        "actividad_chat_web",
+        {
+          eventoId: String(resNota?.mensajeId || `exeq-nota-${Date.now()}`),
+          claveHilo: p.claveHilo,
+          conversacionId: p.conversacionId,
+          canal: "whatsapp",
+          fase: "NOTA_INTERNA",
+          contenido: contenidoNota,
+          autorNombre: "Exequiales por WhatsApp",
+          remitenteNombre: p.remitenteNombre,
+          remitenteTelefono: p.remitenteTelefono || null,
+          estadoAtencion: p.estadoAtencion,
+          creadoEn: new Date().toISOString(),
+        },
+        p.esChatPrivado
+      );
+    }
+
+    // 4) Alerta en la lista de chats (cancelación, consulta por las flores, facturas…)
+    if (hayAlerta) {
+      const parcialAlerta: Partial<DatosVentaConversacion> = {
+        alertaAtencionHumana: true,
+        alertaAtencionHumanaTipo: "EXEQUIALES_REVISAR",
+        alertaAtencionHumanaMotivo: motivoAlerta.slice(0, 400),
+        alertaAtencionHumanaRevisada: false,
+      };
+      await ejecutarRpcSeguro(
+        p.esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+          p_token: p.token,
+          p_conversacion_id: p.conversacionId,
+          p_parcial: parcialAlerta,
+        })
+      );
+      await emitirBroadcastServidorOmnicanal(
+        p.supabase,
+        p.negocio,
+        "actividad_chat_web",
+        {
+          eventoId: `exeq-alerta-${Date.now()}`,
+          claveHilo: p.claveHilo,
+          conversacionId: p.conversacionId,
+          canal: "whatsapp",
+          fase: "NOTA_INTERNA",
+          contenido: "",
+          autorNombre: "Exequiales por WhatsApp",
+          remitenteNombre: p.remitenteNombre,
+          remitenteTelefono: p.remitenteTelefono || null,
+          estadoAtencion: p.estadoAtencion,
+          datosVentaParcial: parcialAlerta,
+          creadoEn: new Date().toISOString(),
+        },
+        p.esChatPrivado
+      );
+    }
+
+    // 5) Taller: aviso urgente en pantalla y push a todo el equipo por cada pedido nuevo
+    for (const c of creadosOk) {
+      const resumen = `${c.pedido.producto} · ${describirPedidoExequial(c.pedido, ahora.fecha, { conGenero: false })}`;
+      try {
+        const canalTaller = p.supabase.channel(`eco-taller-${p.negocio}`);
+        await Promise.race([
+          canalTaller.send({
+            type: "broadcast",
+            event: "nuevo_pedido_taller",
+            payload: { codigo: c.codigo, resumen, esExequiales: true, emitidoEn: new Date().toISOString() },
+          }),
+          new Promise((resolve) => setTimeout(resolve, 1500)),
+        ]);
+        void p.supabase.removeChannel?.(canalTaller);
+      } catch {
+        // La pantalla del taller también se actualiza sola cada pocos minutos
+      }
+      await despacharPushYCampanaStaffOmnicanal({
+        supabase: p.supabase,
+        negocio: p.negocio,
+        tokenWebhook: p.token,
+        soloVentas: false,
+        titulo: `🕯️ URGENTE Exequiales (${c.pedido.lugar || c.pedido.sala || "sala por confirmar"}): ${c.codigo}`,
+        cuerpoPlano: `${c.codigo} · ${resumen}`,
+        contenidoHtml: `<p><strong>Orden Exequiales por WhatsApp:</strong> ${c.codigo}</p><p>${resumen}</p>`,
+        tag: `exeq-${c.codigo}`,
+        claveRefBase: `exeq-${c.codigo}`,
+        resolverUrlPorRol: (rol: string) => resolverUrlDirectaPedidoPorRol(rol, c.codigo),
+      });
+    }
+
+    // 6) Confirmación automática al coordinador (desde la línea del chat)
+    const respuestaFinal =
+      creadosOk.length === resultado.crear.length && !notas.some((n) => n.startsWith("❌"))
+        ? resultado.respuesta
+        : null;
+    if (respuestaFinal && coordinador.confirmacionAutomatica !== false) {
+      const { data: resResp } = await ejecutarRpcSeguro<any>(
+        p.esquemaComercio.rpc("com_fn_omnicanal_exequiales_responder_webhook", {
+          p_token: p.token,
+          p_conversacion_id: p.conversacionId,
+          p_texto: respuestaFinal,
+          p_inbound_message_id: p.inboundMessageId,
+        }),
+        { data: null }
+      );
+      if (resResp?.ok && resResp.mensajeId) {
+        await emitirBroadcastServidorOmnicanal(
+          p.supabase,
+          p.negocio,
+          "actividad_chat_web",
+          {
+            eventoId: String(resResp.mensajeId),
+            claveHilo: String(resResp.claveHilo || p.claveHilo),
+            conversacionId: p.conversacionId,
+            canal: "whatsapp",
+            fase: "RESPUESTA_ARIA",
+            contenido: respuestaFinal,
+            autorNombre: String(resResp.autorNombre || "Confirmación automática · Exequiales"),
+            remitenteNombre: p.remitenteNombre,
+            remitenteTelefono: p.remitenteTelefono || null,
+            estadoAtencion: (resResp.estadoAtencion as EstadoAtencionOmnicanal) || p.estadoAtencion,
+            creadoEn: new Date().toISOString(),
+          },
+          p.esChatPrivado
+        );
+      }
+    }
+  } finally {
+    await ejecutarRpcSeguro(
+      p.esquemaComercio.rpc("com_fn_omnicanal_exequiales_cerrar_lote_webhook", {
+        p_token: p.token,
+        p_conversacion_id: p.conversacionId,
+        p_resumen: { creados: codigosCreados, actualizados: codigosActualizados, alerta: hayAlerta },
+      })
+    );
+  }
+
+  if (codigosCreados.length) return "EXEQUIALES_PEDIDO_CREADO";
+  if (codigosActualizados.length) return "EXEQUIALES_PEDIDO_ACTUALIZADO";
+  return hayAlerta ? "EXEQUIALES_ALERTA_EQUIPO" : "EXEQUIALES_SIN_ACCION";
 }
 
 /**
