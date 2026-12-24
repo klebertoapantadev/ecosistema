@@ -1266,6 +1266,13 @@ export function ConsolaVentasOmnicanal({
   const [conversacionActivaId, setConversacionActivaId] = useState<string | null>(
     datosIniciales?.conversaciones[0]?.id ?? null
   );
+  // Evita que recargarTablero vuelva a abrir el primer chat después de cerrar o salir a la lista
+  const salioIntencionalmenteChatRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (conversacionActivaId) {
+      salioIntencionalmenteChatRef.current = false;
+    }
+  }, [conversacionActivaId]);
   const [mensajesActivos, setMensajesActivos] = useState<MensajeOmnicanal[]>([]);
   const [mensajesConversacionId, setMensajesConversacionId] = useState<string | null>(null);
   // Ventana de mensajes dibujados (los últimos N; el resto al pedirlo o al saltar a uno anterior)
@@ -1765,6 +1772,9 @@ export function ConsolaVentasOmnicanal({
           const encontrada = res.datos.conversaciones.find((c) => c.claveHilo === hilo);
           if (encontrada) return encontrada.id;
           return prev;
+        }
+        if (prev === null && salioIntencionalmenteChatRef.current) {
+          return null;
         }
         return prev ?? res.datos.conversaciones[0]?.id ?? null;
       });
@@ -5217,6 +5227,7 @@ export function ConsolaVentasOmnicanal({
 
     setMenuCabeceraAbierto(null);
     setNotaCierreInput("");
+    salioIntencionalmenteChatRef.current = true;
     setConversacionActivaId(null);
     setVistaMovilInbox("lista");
     setMensajeInfo(`✅ Conversación cerrada (${etiquetaCierre}).`);
@@ -19426,6 +19437,7 @@ export function ConsolaVentasOmnicanal({
                   : c
               ),
             }));
+            salioIntencionalmenteChatRef.current = true;
             setConversacionActivaId(null);
             setVistaMovilInbox("lista");
           }

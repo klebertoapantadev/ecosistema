@@ -240,6 +240,7 @@ export type CodigoMotivoCierreOmnicanal =
   | "SIN_DISPONIBILIDAD_COBERTURA"
   | "NO_RESPONDE"
   | "NO_DESEA_CONTINUAR"
+  | "PROVEEDORES"
   | "SPAM_EQUIVOCADO";
 
 export interface DefinicionMotivoCierreOmnicanal {
@@ -301,10 +302,18 @@ export const MOTIVOS_CIERRE_OMNICANAL: DefinicionMotivoCierreOmnicanal[] = [
     fondo: "#FFEDD5",
   },
   {
+    codigo: "PROVEEDORES",
+    etiqueta: "Proveedores",
+    icono: "🚚",
+    descripcion: "Contacto o gestión con proveedor, florícola o insumos",
+    color: "#5B21B6",
+    fondo: "#F5F3FF",
+  },
+  {
     codigo: "SPAM_EQUIVOCADO",
     etiqueta: "Spam / Número equivocado",
     icono: "🗑️",
-    descripcion: "Mensaje automático, proveedor externo o prueba",
+    descripcion: "Mensaje automático, número equivocado o prueba",
     color: "#475569",
     fondo: "#F1F5F9",
   },
