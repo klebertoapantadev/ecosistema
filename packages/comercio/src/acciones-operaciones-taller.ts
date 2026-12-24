@@ -195,6 +195,7 @@ export async function obtenerColoresInventarioTiendaAction(negocio: string): Pro
   orquideasEnStock: string[];
   orquideasUnidadesPorColor: Record<string, number>;
   orquideasImagenesPorColor?: Record<string, string>;
+  rosasImagenesPorColor?: Record<string, string>;
   /** Gerberas, lirios y tulipanes por color (se cuentan una por una): `{ gerbera: { rojo: 10 } }`. */
   floresUnidadesPorTipo?: Record<string, Record<string, number>>;
   coloresCatalogo: string[];
@@ -269,30 +270,18 @@ export async function obtenerColoresInventarioTiendaAction(negocio: string): Pro
       }
 
       const orquideasImagenesPorColor: Record<string, string> = {};
-      try {
-        const { data: varsOrq } = await (supabase.schema("comun_comercio") as any)
-          .from("com_variedad_rosa")
-          .select("vro_color_clave, vro_imagen_url, vro_es_defecto, vro_orden")
-          .eq("vro_negocio", neg)
-          .eq("vro_activo", true)
-          .is("vro_eliminado_en", null)
-          .like("vro_color_clave", "orquidea:%")
-          .order("vro_es_defecto", { ascending: false })
-          .order("vro_orden", { ascending: true });
-        if (Array.isArray(varsOrq)) {
-          for (const row of varsOrq) {
-            const clave = String(row?.vro_color_clave || "")
-              .replace(/^orquidea:/i, "")
-              .trim()
-              .toLowerCase();
-            const img = String(row?.vro_imagen_url || "").trim();
-            if (clave && img && !orquideasImagenesPorColor[clave]) {
-              orquideasImagenesPorColor[clave] = img;
-            }
-          }
+      if (data.orquideasImagenesPorColor && typeof data.orquideasImagenesPorColor === "object") {
+        for (const [k, v] of Object.entries(data.orquideasImagenesPorColor as Record<string, unknown>)) {
+          const url = typeof v === "string" ? v.trim() : "";
+          if (k && url) orquideasImagenesPorColor[k.trim().toLowerCase()] = url;
         }
-      } catch {
-        // Opcional: continuar sin fotos de orquídeas
+      }
+      const rosasImagenesPorColor: Record<string, string> = {};
+      if (data.rosasImagenesPorColor && typeof data.rosasImagenesPorColor === "object") {
+        for (const [k, v] of Object.entries(data.rosasImagenesPorColor as Record<string, unknown>)) {
+          const url = typeof v === "string" ? v.trim() : "";
+          if (k && url) rosasImagenesPorColor[k.trim().toLowerCase()] = url;
+        }
       }
 
       return {
@@ -308,6 +297,7 @@ export async function obtenerColoresInventarioTiendaAction(negocio: string): Pro
           : [],
         orquideasUnidadesPorColor,
         orquideasImagenesPorColor,
+        rosasImagenesPorColor,
         floresUnidadesPorTipo,
         coloresCatalogo: Array.isArray(data.coloresCatalogo)
           ? data.coloresCatalogo.map((c: unknown) => String(c || "").trim()).filter(Boolean)

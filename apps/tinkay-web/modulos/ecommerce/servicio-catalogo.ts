@@ -982,6 +982,28 @@ export const cargarColoresInventarioTinkay = cache(
           }
         }
       }
+      const orquideasImagenesPorColor: Record<string, string> = {};
+      if (data.orquideasImagenesPorColor && typeof data.orquideasImagenesPorColor === 'object') {
+        for (const [k, v] of Object.entries(
+          data.orquideasImagenesPorColor as Record<string, unknown>
+        )) {
+          const url = typeof v === 'string' ? v.trim() : '';
+          if (k && url) {
+            orquideasImagenesPorColor[k.trim().toLowerCase()] = url;
+          }
+        }
+      }
+      const rosasImagenesPorColor: Record<string, string> = {};
+      if (data.rosasImagenesPorColor && typeof data.rosasImagenesPorColor === 'object') {
+        for (const [k, v] of Object.entries(
+          data.rosasImagenesPorColor as Record<string, unknown>
+        )) {
+          const url = typeof v === 'string' ? v.trim() : '';
+          if (k && url) {
+            rosasImagenesPorColor[k.trim().toLowerCase()] = url;
+          }
+        }
+      }
       return {
         tieneInventarioRegistrado: Boolean(data.tieneInventarioRegistrado),
         fechaUltimoCorte:
@@ -994,6 +1016,8 @@ export const cargarColoresInventarioTinkay = cache(
           ? data.orquideasEnStock.map((c: unknown) => String(c || '').trim()).filter(Boolean)
           : [],
         orquideasUnidadesPorColor,
+        orquideasImagenesPorColor,
+        rosasImagenesPorColor,
         coloresCatalogo: Array.isArray(data.coloresCatalogo)
           ? data.coloresCatalogo.map((c: unknown) => String(c || '').trim()).filter(Boolean)
           : [],

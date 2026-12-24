@@ -372,6 +372,8 @@ export interface InventarioColoresTienda {
   orquideasUnidadesPorColor?: Record<string, number>;
   /** Foto de referencia por color de orquídea configurada en el Catálogo de Variedades */
   orquideasImagenesPorColor?: Record<string, string>;
+  /** URL de foto de muestra por color de rosa desde el catálogo maestro (com_variedad_rosa). */
+  rosasImagenesPorColor?: Record<string, string>;
   /** Categorías de color activas registradas en el catálogo de variedades del inventario */
   coloresCatalogo?: string[];
   /** Overrides opcionales de etiqueta/color configurados en el inventario del negocio */
@@ -450,6 +452,8 @@ export interface OpcionColorRosaConDisponibilidad extends OpcionColorRosaPersona
   enOferta: boolean;
   /** Porcentaje de descuento que aplica al elegir este color en oferta (0 si no está en oferta) */
   porcentajeDescuentoOferta: number;
+  /** URL de foto de muestra del inventario para este color de rosa */
+  imagenUrl?: string;
 }
 
 const CLAVES_COLORES_EXCLUIDAS = new Set(["multicolor", "surtido", "surtido / mix", "mix"]);
@@ -1294,6 +1298,16 @@ export function obtenerColoresRosasConInventario(
       .filter(Boolean)
   );
   const mapaDesc = construirMapaDescuentosOferta(inventario);
+  const mapaImagenesRosas = new Map<string, string>();
+  if (inventario?.rosasImagenesPorColor && typeof inventario.rosasImagenesPorColor === "object") {
+    for (const [k, rawUrl] of Object.entries(inventario.rosasImagenesPorColor)) {
+      const clave = normalizarClaveColorRosaPersonalizacion(k);
+      const url = typeof rawUrl === "string" ? rawUrl.trim() : "";
+      if (clave && url && !mapaImagenesRosas.has(clave)) {
+        mapaImagenesRosas.set(clave, url);
+      }
+    }
+  }
 
   const enriquecidos: OpcionColorRosaConDisponibilidad[] = listaBase.map((col) => {
     const disponible = !inventarioActivo || stockSet.has(col.clave);
@@ -1305,6 +1319,7 @@ export function obtenerColoresRosasConInventario(
       bajoConfirmacion: !disponible,
       enOferta: esOferta,
       porcentajeDescuentoOferta: esOferta ? pctColor : 0,
+      imagenUrl: mapaImagenesRosas.get(col.clave),
     };
   });
 

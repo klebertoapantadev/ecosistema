@@ -301,6 +301,12 @@ export function ModalDetalleProducto() {
   const [coloresRosasSel, setColoresRosasSel] = useState<string[]>([]);
   const [cantidadOrquideasSel, setCantidadOrquideasSel] = useState<number>(0);
   const [colorOrquideaSel, setColorOrquideaSel] = useState<string | null>(null);
+  const [muestraColorModal, setMuestraColorModal] = useState<{
+    tipo: 'rosa' | 'orquidea';
+    clave: string;
+    etiqueta: string;
+    imagenUrl: string;
+  } | null>(null);
   const [colorBasePapelSel, setColorBasePapelSel] = useState<ColorBasePapelId | null>(null);
   const [modoMensajeCinta, setModoMensajeCinta] = useState<'catalogo' | 'personalizada'>('catalogo');
   const [mensajeCintaCatalogo, setMensajeCintaCatalogo] = useState<string>('Feliz Cumpleaños');
@@ -3685,75 +3691,136 @@ export function ModalDetalleProducto() {
                               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '7px' }}>
                                 {coloresEnStockUI.map((col) => {
                                   const activo = coloresRosasSel.includes(col.etiqueta);
+                                  const tieneMuestra = Boolean(col.imagenUrl);
                                   return (
-                                    <button
+                                    <div
                                       key={col.clave}
-                                      type="button"
-                                      onClick={() => toggleColorRosaCliente(col.etiqueta)}
-                                      aria-pressed={activo}
-                                      title={
-                                        col.enOferta
-                                          ? `Seleccionar color ${col.etiqueta} en oferta (-${col.porcentajeDescuentoOferta}% de descuento)`
-                                          : inventarioActivo
-                                          ? `Seleccionar color ${col.etiqueta} (disponible en inventario)`
-                                          : `Seleccionar color ${col.etiqueta}`
-                                      }
                                       style={{
                                         display: 'inline-flex',
                                         alignItems: 'center',
-                                        gap: '6px',
-                                        padding: '6px 11px',
                                         borderRadius: '999px',
                                         border: activo
                                           ? '2px solid #9D174D'
                                           : '1px solid #DFD7CD',
                                         background: activo ? '#BE185D' : '#FFFFFF',
-                                        color: activo ? '#FFFFFF' : '#27272A',
-                                        fontSize: '0.76rem',
-                                        fontWeight: activo ? 700 : 600,
-                                        cursor: 'pointer',
                                         boxShadow: activo
                                           ? '0 3px 10px rgba(190, 24, 93, 0.28)'
                                           : 'none',
+                                        overflow: 'hidden',
                                         transition: 'background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease',
                                       }}
                                     >
-                                      <span
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleColorRosaCliente(col.etiqueta)}
+                                        aria-pressed={activo}
+                                        title={
+                                          col.enOferta
+                                            ? `Seleccionar color ${col.etiqueta} en oferta (-${col.porcentajeDescuentoOferta}% de descuento)`
+                                            : inventarioActivo
+                                            ? `Seleccionar color ${col.etiqueta} (disponible en inventario)`
+                                            : `Seleccionar color ${col.etiqueta}`
+                                        }
                                         style={{
-                                          width: '13px',
-                                          height: '13px',
-                                          borderRadius: '999px',
-                                          background: col.colorHex,
-                                          border: activo
-                                            ? '2px solid #FFFFFF'
-                                            : `1px solid ${col.bordeHex || 'rgba(0,0,0,0.2)'}`,
-                                          boxShadow: activo ? '0 0 0 1px rgba(0,0,0,0.15)' : 'none',
-                                          flexShrink: 0,
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '6px',
+                                          padding: tieneMuestra
+                                            ? '4px 9px 4px 5px'
+                                            : '6px 11px',
+                                          border: 'none',
+                                          background: 'transparent',
+                                          color: activo ? '#FFFFFF' : '#27272A',
+                                          fontSize: '0.76rem',
+                                          fontWeight: activo ? 700 : 600,
+                                          cursor: 'pointer',
                                         }}
-                                      />
-                                      <span>{col.etiqueta}</span>
-                                      {col.enOferta && (
-                                        <span
+                                      >
+                                        {col.imagenUrl ? (
+                                          <img
+                                            src={col.imagenUrl}
+                                            alt={`Rosa ${col.etiqueta}`}
+                                            style={{
+                                              width: '22px',
+                                              height: '22px',
+                                              borderRadius: '50%',
+                                              objectFit: 'cover',
+                                              border: activo
+                                                ? '1.5px solid #FFFFFF'
+                                                : '1px solid rgba(0,0,0,0.16)',
+                                              flexShrink: 0,
+                                            }}
+                                          />
+                                        ) : (
+                                          <span
+                                            style={{
+                                              width: '13px',
+                                              height: '13px',
+                                              borderRadius: '999px',
+                                              background: col.colorHex,
+                                              border: activo
+                                                ? '2px solid #FFFFFF'
+                                                : `1px solid ${col.bordeHex || 'rgba(0,0,0,0.2)'}`,
+                                              boxShadow: activo ? '0 0 0 1px rgba(0,0,0,0.15)' : 'none',
+                                              flexShrink: 0,
+                                            }}
+                                          />
+                                        )}
+                                        <span>{col.etiqueta}</span>
+                                        {col.enOferta && (
+                                          <span
+                                            style={{
+                                              fontSize: '0.65rem',
+                                              fontWeight: 800,
+                                              color: activo ? '#047857' : '#15803D',
+                                              background: activo ? '#FFFFFF' : '#DCFCE7',
+                                              border: activo
+                                                ? '1px solid rgba(255,255,255,0.6)'
+                                                : '1px solid #86EFAC',
+                                              padding: '1px 6px',
+                                              borderRadius: '999px',
+                                              lineHeight: 1.25,
+                                            }}
+                                          >
+                                            -{col.porcentajeDescuentoOferta}%
+                                          </span>
+                                        )}
+                                        {activo && (
+                                          <Check size={13} strokeWidth={3} color="#FFFFFF" />
+                                        )}
+                                      </button>
+                                      {col.imagenUrl && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setMuestraColorModal({
+                                              tipo: 'rosa',
+                                              clave: col.clave,
+                                              etiqueta: col.etiqueta,
+                                              imagenUrl: col.imagenUrl!,
+                                            });
+                                          }}
+                                          title={`Ver foto de muestra de Rosa ${col.etiqueta}`}
+                                          aria-label={`Ver muestra de Rosa ${col.etiqueta}`}
                                           style={{
-                                            fontSize: '0.65rem',
-                                            fontWeight: 800,
-                                            color: activo ? '#047857' : '#15803D',
-                                            background: activo ? '#FFFFFF' : '#DCFCE7',
-                                            border: activo
-                                              ? '1px solid rgba(255,255,255,0.6)'
-                                              : '1px solid #86EFAC',
-                                            padding: '1px 6px',
-                                            borderRadius: '999px',
-                                            lineHeight: 1.25,
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            padding: '6px 8px 6px 6px',
+                                            border: 'none',
+                                            borderLeft: activo
+                                              ? '1px solid rgba(255,255,255,0.32)'
+                                              : '1px solid #EAE3DA',
+                                            background: 'transparent',
+                                            color: activo ? '#FFFFFF' : '#57524C',
+                                            cursor: 'pointer',
                                           }}
                                         >
-                                          -{col.porcentajeDescuentoOferta}%
-                                        </span>
+                                          <Eye size={13} />
+                                        </button>
                                       )}
-                                      {activo && (
-                                        <Check size={13} strokeWidth={3} color="#FFFFFF" />
-                                      )}
-                                    </button>
+                                    </div>
                                   );
                                 })}
                               </div>
@@ -3822,53 +3889,114 @@ export function ModalDetalleProducto() {
                               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '7px' }}>
                                 {coloresBajoConfUI.map((col) => {
                                   const activo = coloresRosasSel.includes(col.etiqueta);
+                                  const tieneMuestra = Boolean(col.imagenUrl);
                                   return (
-                                    <button
+                                    <div
                                       key={col.clave}
-                                      type="button"
-                                      onClick={() => toggleColorRosaCliente(col.etiqueta)}
-                                      aria-pressed={activo}
-                                      title={`Color ${col.etiqueta} — bajo confirmación o para reservas (1 día de anticipación)`}
                                       style={{
                                         display: 'inline-flex',
                                         alignItems: 'center',
-                                        gap: '6px',
-                                        padding: '6px 11px',
                                         borderRadius: '999px',
                                         border: activo
                                           ? '2px solid #92400E'
                                           : '1px dashed #D6C2A3',
                                         background: activo ? '#B45309' : '#FAF8F5',
-                                        color: activo ? '#FFFFFF' : '#57524C',
-                                        fontSize: '0.76rem',
-                                        fontWeight: activo ? 700 : 600,
-                                        cursor: 'pointer',
                                         boxShadow: activo
                                           ? '0 3px 10px rgba(180, 83, 9, 0.28)'
                                           : 'none',
+                                        overflow: 'hidden',
                                         transition: 'background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease',
                                       }}
                                     >
-                                      <span
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleColorRosaCliente(col.etiqueta)}
+                                        aria-pressed={activo}
+                                        title={`Color ${col.etiqueta} — bajo confirmación o para reservas (1 día de anticipación)`}
                                         style={{
-                                          width: '13px',
-                                          height: '13px',
-                                          borderRadius: '999px',
-                                          background: col.colorHex,
-                                          border: activo
-                                            ? '2px solid #FFFFFF'
-                                            : `1px solid ${col.bordeHex || 'rgba(0,0,0,0.2)'}`,
-                                          boxShadow: activo ? '0 0 0 1px rgba(0,0,0,0.15)' : 'none',
-                                          flexShrink: 0,
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '6px',
+                                          padding: tieneMuestra
+                                            ? '4px 9px 4px 5px'
+                                            : '6px 11px',
+                                          border: 'none',
+                                          background: 'transparent',
+                                          color: activo ? '#FFFFFF' : '#57524C',
+                                          fontSize: '0.76rem',
+                                          fontWeight: activo ? 700 : 600,
+                                          cursor: 'pointer',
                                         }}
-                                      />
-                                      <span>{col.etiqueta}</span>
-                                      {activo ? (
-                                        <Check size={13} strokeWidth={3} color="#FFFFFF" />
-                                      ) : (
-                                        <Clock size={11} color="#B45309" style={{ opacity: 0.85 }} />
+                                      >
+                                        {col.imagenUrl ? (
+                                          <img
+                                            src={col.imagenUrl}
+                                            alt={`Rosa ${col.etiqueta}`}
+                                            style={{
+                                              width: '22px',
+                                              height: '22px',
+                                              borderRadius: '50%',
+                                              objectFit: 'cover',
+                                              border: activo
+                                                ? '1.5px solid #FFFFFF'
+                                                : '1px solid rgba(0,0,0,0.16)',
+                                              flexShrink: 0,
+                                            }}
+                                          />
+                                        ) : (
+                                          <span
+                                            style={{
+                                              width: '13px',
+                                              height: '13px',
+                                              borderRadius: '999px',
+                                              background: col.colorHex,
+                                              border: activo
+                                                ? '2px solid #FFFFFF'
+                                                : `1px solid ${col.bordeHex || 'rgba(0,0,0,0.2)'}`,
+                                              boxShadow: activo ? '0 0 0 1px rgba(0,0,0,0.15)' : 'none',
+                                              flexShrink: 0,
+                                            }}
+                                          />
+                                        )}
+                                        <span>{col.etiqueta}</span>
+                                        {activo ? (
+                                          <Check size={13} strokeWidth={3} color="#FFFFFF" />
+                                        ) : (
+                                          <Clock size={11} color="#B45309" style={{ opacity: 0.85 }} />
+                                        )}
+                                      </button>
+                                      {col.imagenUrl && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setMuestraColorModal({
+                                              tipo: 'rosa',
+                                              clave: col.clave,
+                                              etiqueta: col.etiqueta,
+                                              imagenUrl: col.imagenUrl!,
+                                            });
+                                          }}
+                                          title={`Ver foto de muestra de Rosa ${col.etiqueta}`}
+                                          aria-label={`Ver muestra de Rosa ${col.etiqueta}`}
+                                          style={{
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            padding: '6px 8px 6px 6px',
+                                            border: 'none',
+                                            borderLeft: activo
+                                              ? '1px solid rgba(255,255,255,0.32)'
+                                              : '1px solid #E5D7C3',
+                                            background: 'transparent',
+                                            color: activo ? '#FFFFFF' : '#78716C',
+                                            cursor: 'pointer',
+                                          }}
+                                        >
+                                          <Eye size={13} />
+                                        </button>
                                       )}
-                                    </button>
+                                    </div>
                                   );
                                 })}
                               </div>
@@ -4224,80 +4352,121 @@ export function ModalDetalleProducto() {
                                 {orqStock.map((orq) => {
                                   const activo = colorOrquideaSel === orq.clave;
                                   return (
-                                    <button
+                                    <div
                                       key={`orq-col-${orq.clave}`}
-                                      type="button"
-                                      onClick={() => {
-                                        setColorOrquideaSel(orq.clave);
-                                        setErrorPersonalizacion(null);
-                                      }}
-                                      aria-pressed={activo}
                                       style={{
                                         display: 'inline-flex',
                                         alignItems: 'center',
-                                        gap: '6px',
-                                        padding: orq.imagenUrl ? '4px 10px 4px 5px' : '5px 10px',
                                         borderRadius: '999px',
                                         border: activo
                                           ? '2px solid #9D174D'
                                           : '1px solid #D8B4FE',
                                         background: activo ? '#BE185D' : '#FFFFFF',
-                                        color: activo ? '#FFFFFF' : '#27272A',
-                                        fontSize: '0.74rem',
-                                        fontWeight: activo ? 700 : 600,
-                                        cursor: 'pointer',
                                         boxShadow: activo
                                           ? '0 2px 8px rgba(190, 24, 93, 0.25)'
                                           : 'none',
+                                        overflow: 'hidden',
                                       }}
                                     >
-                                      {orq.imagenUrl ? (
-                                        <img
-                                          src={orq.imagenUrl}
-                                          alt={orq.etiqueta}
-                                          style={{
-                                            width: '24px',
-                                            height: '24px',
-                                            borderRadius: '50%',
-                                            objectFit: 'cover',
-                                            border: activo
-                                              ? '1.5px solid #FFFFFF'
-                                              : '1px solid rgba(0,0,0,0.15)',
-                                            flexShrink: 0,
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setColorOrquideaSel(orq.clave);
+                                          setErrorPersonalizacion(null);
+                                        }}
+                                        aria-pressed={activo}
+                                        style={{
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '6px',
+                                          padding: orq.imagenUrl ? '4px 9px 4px 5px' : '5px 10px',
+                                          border: 'none',
+                                          background: 'transparent',
+                                          color: activo ? '#FFFFFF' : '#27272A',
+                                          fontSize: '0.74rem',
+                                          fontWeight: activo ? 700 : 600,
+                                          cursor: 'pointer',
+                                        }}
+                                      >
+                                        {orq.imagenUrl ? (
+                                          <img
+                                            src={orq.imagenUrl}
+                                            alt={`Orquídea ${orq.etiqueta}`}
+                                            style={{
+                                              width: '24px',
+                                              height: '24px',
+                                              borderRadius: '50%',
+                                              objectFit: 'cover',
+                                              border: activo
+                                                ? '1.5px solid #FFFFFF'
+                                                : '1px solid rgba(0,0,0,0.15)',
+                                              flexShrink: 0,
+                                            }}
+                                          />
+                                        ) : (
+                                          <span
+                                            style={{
+                                              width: '12px',
+                                              height: '12px',
+                                              borderRadius: '999px',
+                                              background: orq.colorHex,
+                                              border: activo
+                                                ? '2px solid #FFFFFF'
+                                                : `1px solid ${orq.bordeHex || 'rgba(0,0,0,0.2)'}`,
+                                              flexShrink: 0,
+                                            }}
+                                          />
+                                        )}
+                                        <span>{orq.etiqueta}</span>
+                                        {orq.enOferta && (
+                                          <span
+                                            style={{
+                                              fontSize: '0.64rem',
+                                              fontWeight: 800,
+                                              padding: '1px 5px',
+                                              borderRadius: '999px',
+                                              background: activo ? '#FFFFFF' : '#DCFCE7',
+                                              color: activo ? '#047857' : '#15803D',
+                                              border: activo ? 'none' : '1px solid #86EFAC',
+                                            }}
+                                          >
+                                            -{orq.porcentajeDescuentoOferta}%
+                                          </span>
+                                        )}
+                                        {activo && <Check size={12} strokeWidth={3} color="#FFFFFF" />}
+                                      </button>
+                                      {orq.imagenUrl && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setMuestraColorModal({
+                                              tipo: 'orquidea',
+                                              clave: orq.clave,
+                                              etiqueta: orq.etiqueta,
+                                              imagenUrl: orq.imagenUrl!,
+                                            });
                                           }}
-                                        />
-                                      ) : (
-                                        <span
+                                          title={`Ver foto de muestra de Orquídea ${orq.etiqueta}`}
+                                          aria-label={`Ver muestra de Orquídea ${orq.etiqueta}`}
                                           style={{
-                                            width: '12px',
-                                            height: '12px',
-                                            borderRadius: '999px',
-                                            background: orq.colorHex,
-                                            border: activo
-                                              ? '2px solid #FFFFFF'
-                                              : `1px solid ${orq.bordeHex || 'rgba(0,0,0,0.2)'}`,
-                                            flexShrink: 0,
-                                          }}
-                                        />
-                                      )}
-                                      <span>{orq.etiqueta}</span>
-                                      {orq.enOferta && (
-                                        <span
-                                          style={{
-                                            fontSize: '0.64rem',
-                                            fontWeight: 800,
-                                            padding: '1px 5px',
-                                            borderRadius: '999px',
-                                            background: activo ? '#FFFFFF' : '#DCFCE7',
-                                            color: activo ? '#047857' : '#15803D',
-                                            border: activo ? 'none' : '1px solid #86EFAC',
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            padding: '6px 8px 6px 6px',
+                                            border: 'none',
+                                            borderLeft: activo
+                                              ? '1px solid rgba(255,255,255,0.32)'
+                                              : '1px solid #E9D5FF',
+                                            background: 'transparent',
+                                            color: activo ? '#FFFFFF' : '#6B21A8',
+                                            cursor: 'pointer',
                                           }}
                                         >
-                                          -{orq.porcentajeDescuentoOferta}%
-                                        </span>
+                                          <Eye size={13} />
+                                        </button>
                                       )}
-                                      {activo && <Check size={12} strokeWidth={3} color="#FFFFFF" />}
-                                    </button>
+                                    </div>
                                   );
                                 })}
                               </div>
@@ -6480,6 +6649,144 @@ export function ModalDetalleProducto() {
         </div>
         );
       })()}
+
+      {/* Visor de foto de muestra del inventario (Rosas y Orquídeas) */}
+      {muestraColorModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Muestra de ${muestraColorModal.tipo === 'orquidea' ? 'Orquídea' : 'Rosa'} ${muestraColorModal.etiqueta}`}
+          onClick={() => setMuestraColorModal(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 10050,
+            background: 'rgba(15, 23, 42, 0.72)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '420px',
+              background: '#FFFFFF',
+              borderRadius: '18px',
+              border: '1px solid #E6E2DA',
+              boxShadow: '0 24px 60px rgba(0,0,0,0.34)',
+              padding: '16px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+              <strong style={{ fontSize: '0.94rem', color: '#1F1C19' }}>
+                {muestraColorModal.tipo === 'orquidea'
+                  ? `🌺 Orquídea ${muestraColorModal.etiqueta}`
+                  : `🌹 Rosa ${muestraColorModal.etiqueta}`}
+              </strong>
+              <button
+                type="button"
+                onClick={() => setMuestraColorModal(null)}
+                aria-label="Cerrar muestra"
+                style={{
+                  border: 'none',
+                  background: '#F4F2EE',
+                  color: '#3A3530',
+                  width: '30px',
+                  height: '30px',
+                  borderRadius: '999px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                borderRadius: '14px',
+                overflow: 'hidden',
+                background: '#FAF8F5',
+                border: '1px solid #EDE9E0',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <img
+                src={muestraColorModal.imagenUrl}
+                alt={`Muestra ${muestraColorModal.etiqueta}`}
+                style={{
+                  width: '100%',
+                  maxHeight: '55vh',
+                  objectFit: 'contain',
+                  display: 'block',
+                }}
+              />
+            </div>
+
+            <span style={{ fontSize: '0.73rem', color: '#57524C', textAlign: 'center' }}>
+              Foto real de muestra registrada en nuestro inventario de flores.
+            </span>
+
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (muestraColorModal.tipo === 'orquidea') {
+                    setColorOrquideaSel(muestraColorModal.clave);
+                  } else if (!coloresRosasSel.includes(muestraColorModal.etiqueta)) {
+                    toggleColorRosaCliente(muestraColorModal.etiqueta);
+                  }
+                  setErrorPersonalizacion(null);
+                  setMuestraColorModal(null);
+                }}
+                style={{
+                  flex: 1,
+                  minHeight: '40px',
+                  padding: '8px 14px',
+                  borderRadius: '999px',
+                  border: 'none',
+                  background: '#BE185D',
+                  color: '#FFFFFF',
+                  fontSize: '0.82rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  fontFamily: 'inherit',
+                }}
+              >
+                Elegir este color
+              </button>
+              <button
+                type="button"
+                onClick={() => setMuestraColorModal(null)}
+                style={{
+                  minHeight: '40px',
+                  padding: '8px 14px',
+                  borderRadius: '999px',
+                  border: '1px solid #D5CFC4',
+                  background: '#FFFFFF',
+                  color: '#3A3530',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  fontFamily: 'inherit',
+                }}
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
