@@ -359,6 +359,38 @@ export function ProveedorCarrito({
     inventarioColoresInicial ?? null
   );
 
+  // Si hay inventario registrado y no existen orquídeas disponibles en ningún color,
+  // ocultar automáticamente la categoría/subcategoría "Orquídeas" en toda la tienda.
+  const hayOrquideasDisponibles = useMemo(() => {
+    if (!inventarioColores?.tieneInventarioRegistrado) return true;
+    const enStock = inventarioColores.orquideasEnStock ?? [];
+    if (enStock.length > 0) return true;
+    const unidades = inventarioColores.orquideasUnidadesPorColor ?? {};
+    return Object.values(unidades).some((u) => Number(u) > 0);
+  }, [inventarioColores]);
+
+  const categoriasEfectivas = useMemo(() => {
+    if (hayOrquideasDisponibles) return categorias;
+    return categorias.filter((c) => {
+      const texto = `${c.id || ''} ${c.slug || ''} ${c.nombre || ''}`
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+      return !texto.includes('orquidea');
+    });
+  }, [categorias, hayOrquideasDisponibles]);
+
+  useEffect(() => {
+    if (hayOrquideasDisponibles) return;
+    const normActiva = String(categoriaActiva || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+    if (normActiva.includes('orquidea')) {
+      setCategoriaActivaInterna('cat-todos');
+    }
+  }, [hayOrquideasDisponibles, categoriaActiva]);
+
   const sincronizarRutaNavegador = React.useCallback((rutaCompletaONuevaUrl: string) => {
     if (typeof window === 'undefined') return;
     try {
@@ -1497,7 +1529,7 @@ export function ProveedorCarrito({
         checkoutAbierto,
         ordenConfirmadaId,
         productos: productosVisibles,
-        categorias,
+        categorias: categoriasEfectivas,
         categoriaActiva,
         terminoBusqueda,
         filtroPresupuesto,

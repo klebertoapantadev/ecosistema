@@ -1214,6 +1214,33 @@ export function ModalDetalleProducto() {
 
     let personalizacionFinal: SeleccionPersonalizacionFloral | undefined;
     if (personalizacionFloralActiva && configPersonalizacionFloral) {
+      const tieneOrquideasConfig =
+        cantidadOrquideasSel > 0 ||
+        configPersonalizacionFloral.orquideasMax > 0 ||
+        configPersonalizacionFloral.orquideasMin > 0 ||
+        modoFloresSel === 'solo_orquideas';
+      if (tieneOrquideasConfig && Boolean(inventarioColores?.tieneInventarioRegistrado)) {
+        const orqDisponibles = orquideasConInventario.filter((o) => o.disponibleEnInventario);
+        if (orqDisponibles.length === 0) {
+          setErrorPersonalizacion(
+            'Actualmente no tenemos orquídeas disponibles en inventario.'
+          );
+          if (personalizacionRef.current) {
+            personalizacionRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+          return;
+        }
+        if (!colorOrquideaSel || !orqDisponibles.some((o) => o.clave === colorOrquideaSel)) {
+          setErrorPersonalizacion(
+            'Selecciona el color de orquídea disponible para continuar.'
+          );
+          if (personalizacionRef.current) {
+            personalizacionRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+          return;
+        }
+      }
+
       const validacion = validarSeleccionPersonalizacionFloral(configPersonalizacionFloral, {
         mismosColoresFoto,
         fotoReferenciaUrl: fotoActivaUrl,
@@ -4033,6 +4060,7 @@ export function ModalDetalleProducto() {
                     const esSubcatOrquideas = textoProdOrq.includes('orquidea');
                     const mostrarBloqueOrq =
                       configPersonalizacionFloral.orquideasMax > 0 ||
+                      configPersonalizacionFloral.orquideasMin > 0 ||
                       modoFloresSel === 'solo_orquideas' ||
                       esSubcatOrquideas;
                     if (!mostrarBloqueOrq) return null;
@@ -4163,22 +4191,35 @@ export function ModalDetalleProducto() {
                       </div>
                       )}
 
-                      {/* Selector de color de orquídea (Blanco, Beige, Verde, Amarilla, Lila) */}
+                      {/* Selector obligatorio de color de orquídea entre los disponibles en inventario */}
                       {(cantidadOrquideasSel > 0 ||
+                        configPersonalizacionFloral.orquideasMin > 0 ||
+                        configPersonalizacionFloral.orquideasMax > 0 ||
                         modoFloresSel === 'solo_orquideas' ||
                         esSubcatOrquideas) && (() => {
                         const orqStock = inventarioActivo
                           ? orquideasConInventario.filter((o) => o.disponibleEnInventario)
                           : orquideasConInventario;
-                        const orqBajoConf = inventarioActivo
-                          ? orquideasConInventario.filter((o) => o.bajoConfirmacion)
-                          : [];
                         return (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
-                            <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#581C87' }}>
-                              🌺 Colores de orquídeas disponibles:
+                            <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#581C87' }}>
+                              🌺 Elige el color de orquídea disponible *
                             </span>
-                            {orqStock.length > 0 && (
+                            {orqStock.length === 0 ? (
+                              <span
+                                style={{
+                                  fontSize: '0.73rem',
+                                  fontWeight: 600,
+                                  color: '#991B1B',
+                                  background: '#FEF2F2',
+                                  border: '1px solid #FECACA',
+                                  borderRadius: '8px',
+                                  padding: '6px 10px',
+                                }}
+                              >
+                                Sin orquídeas disponibles en inventario en este momento.
+                              </span>
+                            ) : (
                               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                                 {orqStock.map((orq) => {
                                   const activo = colorOrquideaSel === orq.clave;
@@ -4186,11 +4227,10 @@ export function ModalDetalleProducto() {
                                     <button
                                       key={`orq-col-${orq.clave}`}
                                       type="button"
-                                      onClick={() =>
-                                        setColorOrquideaSel((prev) =>
-                                          prev === orq.clave ? null : orq.clave
-                                        )
-                                      }
+                                      onClick={() => {
+                                        setColorOrquideaSel(orq.clave);
+                                        setErrorPersonalizacion(null);
+                                      }}
                                       aria-pressed={activo}
                                       style={{
                                         display: 'inline-flex',
@@ -4260,76 +4300,6 @@ export function ModalDetalleProducto() {
                                     </button>
                                   );
                                 })}
-                              </div>
-                            )}
-
-                            {orqBajoConf.length > 0 && (
-                              <div>
-                                <span
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    fontSize: '0.67rem',
-                                    fontWeight: 700,
-                                    color: '#92400E',
-                                    marginBottom: '5px',
-                                  }}
-                                >
-                                  <Clock size={10} color="#D97706" />
-                                  <span>Bajo confirmación o para reservas (1 día)</span>
-                                </span>
-                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                                  {orqBajoConf.map((orq) => {
-                                    const activo = colorOrquideaSel === orq.clave;
-                                    return (
-                                      <button
-                                        key={`orq-bc-${orq.clave}`}
-                                        type="button"
-                                        onClick={() =>
-                                          setColorOrquideaSel((prev) =>
-                                            prev === orq.clave ? null : orq.clave
-                                          )
-                                        }
-                                        aria-pressed={activo}
-                                        style={{
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          gap: '5px',
-                                          padding: '5px 10px',
-                                          borderRadius: '999px',
-                                          border: activo
-                                            ? '2px solid #92400E'
-                                            : '1px dashed #D6C2A3',
-                                          background: activo ? '#B45309' : '#FAF8F5',
-                                          color: activo ? '#FFFFFF' : '#57524C',
-                                          fontSize: '0.74rem',
-                                          fontWeight: activo ? 700 : 600,
-                                          cursor: 'pointer',
-                                        }}
-                                      >
-                                        <span
-                                          style={{
-                                            width: '12px',
-                                            height: '12px',
-                                            borderRadius: '999px',
-                                            background: orq.colorHex,
-                                            border: activo
-                                              ? '2px solid #FFFFFF'
-                                              : `1px solid ${orq.bordeHex || 'rgba(0,0,0,0.2)'}`,
-                                            flexShrink: 0,
-                                          }}
-                                        />
-                                        <span>{orq.etiqueta}</span>
-                                        {activo ? (
-                                          <Check size={12} strokeWidth={3} color="#FFFFFF" />
-                                        ) : (
-                                          <Clock size={10} color="#B45309" />
-                                        )}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
                               </div>
                             )}
 

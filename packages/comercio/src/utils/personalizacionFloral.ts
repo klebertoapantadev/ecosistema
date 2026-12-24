@@ -1688,15 +1688,27 @@ export function validarSeleccionPersonalizacionFloral(
       ? Math.round(seleccion.fotoReferenciaIndice)
       : undefined;
 
-  const colorOrqClave =
-    cantidadOrquideas > 0 || modoValido === "solo_orquideas"
-      ? normalizarClaveColorOrquideaPersonalizacion(seleccion.colorOrquidea)
-      : "";
+  const resumenRecetaVal = obtenerResumenFloresReceta(config.composicionReceta);
+  const requiereColorOrquidea =
+    cantidadOrquideas > 0 ||
+    modoValido === "solo_orquideas" ||
+    resumenRecetaVal.orquideas > 0;
+
+  const colorOrqClave = requiereColorOrquidea
+    ? normalizarClaveColorOrquideaPersonalizacion(seleccion.colorOrquidea)
+    : "";
   const colorOrqDef = colorOrqClave
     ? COLORES_ORQUIDEAS_PERSONALIZACION.find((c) => c.clave === colorOrqClave)
     : undefined;
   const colorOrquideaEtiqueta =
     colorOrqDef?.etiqueta || seleccion.colorOrquideaEtiqueta?.trim() || undefined;
+
+  if (requiereColorOrquidea && !colorOrqClave) {
+    return {
+      ok: false,
+      error: "Selecciona el color de orquídea disponible para continuar.",
+    };
+  }
 
   if (seleccion.mismosColoresFoto) {
     const pctFotoRaw = Number(seleccion.descuentoColorOfertaPct || 0);
