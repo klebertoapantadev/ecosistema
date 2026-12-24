@@ -194,6 +194,17 @@ export function ModalCierreVentaComision({
     const pEnv = Number(dv?.costoEnvio ?? compraReciente?.costoEnvio ?? 0);
     const pEnvExtra = Number(compraReciente?.recargoHorarioExacto ?? 0);
     const totalOrden = Number(compraReciente?.total ?? 0);
+    const costoDeliveryRealConfirmado =
+      compraReciente?.costoDeliveryRealUsd != null &&
+      Number.isFinite(Number(compraReciente.costoDeliveryRealUsd)) &&
+      Number(compraReciente.costoDeliveryRealUsd) >= 0
+        ? Number(compraReciente.costoDeliveryRealUsd)
+        : null;
+
+    const ventaBrutaInicial =
+      totalOrden > 0
+        ? totalOrden
+        : Math.round((pProd + pExt + pEnv + pEnvExtra) * 100) / 100;
 
     setValorProducto(
       pProd > 0
@@ -204,11 +215,16 @@ export function ModalCierreVentaComision({
     );
     setValorExtras(String(pExt > 0 ? pExt : 0));
     setExtrasComisionan(true);
-    setDeliveryFijo(String(pEnv > 0 ? pEnv : 0));
-    setDeliveryExtra(String(pEnvExtra > 0 ? pEnvExtra : 0));
+    // Regla de comisiones: a la venta se resta el valor real pagado en delivery + $3.00 (valor fijo establecido)
+    setDeliveryFijo("3");
+    setDeliveryExtra(
+      costoDeliveryRealConfirmado !== null
+        ? String(costoDeliveryRealConfirmado)
+        : String(pEnv > 0 ? pEnv : 0)
+    );
     setDescuentos("0");
     setComisionPasarela("0");
-    setVentaTotalManual("");
+    setVentaTotalManual(ventaBrutaInicial > 0 ? String(ventaBrutaInicial) : "");
     setNotaAdmin("");
 
     // Por defecto: Ganador único preseleccionando al líder humano de mayor % en el chat
@@ -230,7 +246,7 @@ export function ModalCierreVentaComision({
     const delE = Number(deliveryExtra) || 0;
     const desc = Number(descuentos) || 0;
     const pas = Number(comisionPasarela) || 0;
-    const sumaAuto = Math.max(0, Math.round((prod + ext + delF + delE - desc) * 100) / 100);
+    const sumaAuto = Math.max(0, Math.round((prod + ext - desc) * 100) / 100);
     const totalEfectivo =
       ventaTotalManual.trim() !== "" && Number(ventaTotalManual) >= 0
         ? Number(ventaTotalManual)
@@ -688,7 +704,7 @@ export function ModalCierreVentaComision({
 
               <div>
                 <label style={{ fontSize: "0.7rem", fontWeight: 700, color: "#57524C" }}>
-                  Delivery fijo ($)
+                  Valor fijo establecido ($)
                 </label>
                 <input
                   type="number"
@@ -697,7 +713,6 @@ export function ModalCierreVentaComision({
                   value={deliveryFijo}
                   onChange={(e) => {
                     setDeliveryFijo(e.target.value);
-                    setVentaTotalManual("");
                   }}
                   style={estiloInput}
                 />
@@ -705,7 +720,10 @@ export function ModalCierreVentaComision({
 
               <div>
                 <label style={{ fontSize: "0.7rem", fontWeight: 700, color: "#57524C" }}>
-                  Cargo extra delivery ($)
+                  Delivery real pagado ($){" "}
+                  {comprasVinculadas[0]?.costoDeliveryRealUsd != null && (
+                    <span style={{ color: "#15803D", fontWeight: 800 }}>✓</span>
+                  )}
                 </label>
                 <input
                   type="number"
@@ -714,7 +732,6 @@ export function ModalCierreVentaComision({
                   value={deliveryExtra}
                   onChange={(e) => {
                     setDeliveryExtra(e.target.value);
-                    setVentaTotalManual("");
                   }}
                   style={estiloInput}
                 />

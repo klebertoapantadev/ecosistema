@@ -2183,6 +2183,7 @@ export async function registrarOSincronizarEntregaAction(entrada: {
   facturaReferencia?: string | null;
   documentosAdjuntos?: string | null;
   observaciones?: string | null;
+  costoDeliveryRealUsd?: number | null;
 }): Promise<
   | { ok: true; entregaId: string; codigoOt: string; estado: string }
   | { ok: false; error: string }
@@ -2199,6 +2200,26 @@ export async function registrarOSincronizarEntregaAction(entrada: {
     if (entrada.fotoOriginalUrl) detalleExtraPayload.foto_original_url = entrada.fotoOriginalUrl;
     if (Array.isArray(entrada.imagenesEvidencia) && entrada.imagenesEvidencia.length > 0) {
       detalleExtraPayload.imagenes_evidencia = entrada.imagenesEvidencia;
+    }
+    const costoDeliveryRealNorm =
+      entrada.costoDeliveryRealUsd != null &&
+      Number.isFinite(Number(entrada.costoDeliveryRealUsd)) &&
+      Number(entrada.costoDeliveryRealUsd) >= 0
+        ? Math.round(Number(entrada.costoDeliveryRealUsd) * 100) / 100
+        : null;
+    if (
+      entrada.tipoOrigen === "PEDIDO_TIENDA" &&
+      !entrada.soloProgramarOt &&
+      costoDeliveryRealNorm === null
+    ) {
+      return {
+        ok: false,
+        error: "Debes ingresar el valor real pagado al delivery (puede ser 0).",
+      };
+    }
+    if (costoDeliveryRealNorm !== null) {
+      detalleExtraPayload.costo_delivery_real_usd = costoDeliveryRealNorm;
+      detalleExtraPayload.costo_delivery_real_actualizado_en = new Date().toISOString();
     }
 
     const { data, error } = await esquema.rpc("com_fn_registrar_o_sincronizar_entrega", {
@@ -2311,6 +2332,61 @@ export async function registrarOSincronizarEntregaAction(entrada: {
           .eq("ent_negocio", neg);
       } catch {
         // No bloquear si el RPC ya persistió todo
+      }
+    }
+
+    // Propagar valor real pagado al delivery a la proforma y orden de taller vinculada (para comisiones)
+    if (costoDeliveryRealNorm !== null && entrada.proformaId && /^[0-9a-f-]{36}$/i.test(entrada.proformaId)) {
+      try {
+        const ahoraCostoIso = new Date().toISOString();
+        const { data: prfRow } = await esquema
+          .from("com_proforma")
+          .select("prf_detalle_proforma")
+          .eq("prf_id", entrada.proformaId)
+          .eq("prf_negocio", neg)
+          .maybeSingle();
+        if (prfRow) {
+          const detPrf = ((prfRow as any).prf_detalle_proforma ?? {}) as Record<string, any>;
+          const logPrf = (detPrf.logistica_entrega ?? {}) as Record<string, any>;
+          await esquema
+            .from("com_proforma")
+            .update({
+              prf_detalle_proforma: {
+                ...detPrf,
+                costo_delivery_real_usd: costoDeliveryRealNorm,
+                costo_delivery_real_actualizado_en: ahoraCostoIso,
+                logistica_entrega: {
+                  ...logPrf,
+                  costo_delivery_real_usd: costoDeliveryRealNorm,
+                },
+              },
+              prf_actualizado_en: ahoraCostoIso,
+            })
+            .eq("prf_id", entrada.proformaId)
+            .eq("prf_negocio", neg);
+        }
+        const { data: otaRows } = await esquema
+          .from("com_orden_taller")
+          .select("ota_id, ota_detalle_orden")
+          .eq("ota_proforma_id", entrada.proformaId)
+          .eq("ota_negocio", neg)
+          .is("ota_eliminado_en", null);
+        for (const otaRow of (otaRows ?? []) as any[]) {
+          const detOta = (otaRow.ota_detalle_orden ?? {}) as Record<string, any>;
+          await esquema
+            .from("com_orden_taller")
+            .update({
+              ota_detalle_orden: {
+                ...detOta,
+                costo_delivery_real_usd: costoDeliveryRealNorm,
+                costo_delivery_real_actualizado_en: ahoraCostoIso,
+              },
+              ota_actualizado_en: ahoraCostoIso,
+            })
+            .eq("ota_id", otaRow.ota_id);
+        }
+      } catch {
+        // No bloquear si el RPC ya persistió la entrega
       }
     }
 
@@ -10850,6 +10926,8 @@ export async function obtenerContextoConfirmacionEntregaAction(entrada: {
   nombreCliente: string;
   nombreConfirmado: boolean;
   nombreSaludo: string | null;
+  costoDeliveryEstimadoUsd: number | null;
+  costoDeliveryRealActualUsd: number | null;
 }> {
   try {
     const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
@@ -10861,6 +10939,8 @@ export async function obtenerContextoConfirmacionEntregaAction(entrada: {
         nombreCliente: "",
         nombreConfirmado: false,
         nombreSaludo: null,
+        costoDeliveryEstimadoUsd: null,
+        costoDeliveryRealActualUsd: null,
       };
     }
 
@@ -10869,7 +10949,7 @@ export async function obtenerContextoConfirmacionEntregaAction(entrada: {
       const { data } = await db
         .schema("comun_comercio")
         .from("com_orden_taller")
-        .select("ota_conversacion_id, ota_cliente_solicita, ota_detalle_orden")
+        .select("ota_conversacion_id, ota_proforma_id, ota_cliente_solicita, ota_detalle_orden")
         .eq("ota_id", entrada.ordenTallerId)
         .maybeSingle();
       ota = data;
@@ -10877,7 +10957,7 @@ export async function obtenerContextoConfirmacionEntregaAction(entrada: {
       const { data } = await db
         .schema("comun_comercio")
         .from("com_orden_taller")
-        .select("ota_conversacion_id, ota_cliente_solicita, ota_detalle_orden")
+        .select("ota_conversacion_id, ota_proforma_id, ota_cliente_solicita, ota_detalle_orden")
         .eq("ota_codigo", entrada.codigoOrden)
         .is("ota_eliminado_en", null)
         .limit(1)
@@ -10896,6 +10976,42 @@ export async function obtenerContextoConfirmacionEntregaAction(entrada: {
     let nombreConfirmado = false;
     let nombreSaludo: string | null = null;
 
+    const detOta = (ota?.ota_detalle_orden ?? {}) as Record<string, any>;
+    let costoDeliveryRealActualUsd: number | null =
+      detOta.costo_delivery_real_usd != null && Number.isFinite(Number(detOta.costo_delivery_real_usd))
+        ? Math.round(Number(detOta.costo_delivery_real_usd) * 100) / 100
+        : null;
+    let costoDeliveryEstimadoUsd: number | null =
+      detOta.costo_envio_usd != null && Number.isFinite(Number(detOta.costo_envio_usd))
+        ? Math.round(Number(detOta.costo_envio_usd) * 100) / 100
+        : null;
+
+    if (ota?.ota_proforma_id) {
+      const { data: prf } = await db
+        .schema("comun_comercio")
+        .from("com_proforma")
+        .select("prf_detalle_proforma")
+        .eq("prf_id", ota.ota_proforma_id)
+        .maybeSingle();
+      const detPrf = (prf?.prf_detalle_proforma ?? {}) as Record<string, any>;
+      const logPrf = (detPrf.logistica_entrega ?? {}) as Record<string, any>;
+      if (
+        costoDeliveryRealActualUsd === null &&
+        (detPrf.costo_delivery_real_usd != null || logPrf.costo_delivery_real_usd != null)
+      ) {
+        const val = Number(detPrf.costo_delivery_real_usd ?? logPrf.costo_delivery_real_usd);
+        if (Number.isFinite(val) && val >= 0) {
+          costoDeliveryRealActualUsd = Math.round(val * 100) / 100;
+        }
+      }
+      if (costoDeliveryEstimadoUsd === null) {
+        const est = Number(detPrf.total_flete ?? logPrf.costo_envio_usd ?? NaN);
+        if (Number.isFinite(est) && est >= 0) {
+          costoDeliveryEstimadoUsd = Math.round(est * 100) / 100;
+        }
+      }
+    }
+
     if (convId && /^[0-9a-f-]{36}$/i.test(convId)) {
       const { data: cnv } = await db
         .schema("comun_agentes")
@@ -10903,7 +11019,8 @@ export async function obtenerContextoConfirmacionEntregaAction(entrada: {
         .select("cnv_remitente_nombre, cnv_detalle_conversacion")
         .eq("cnv_id", convId)
         .maybeSingle();
-      const ficha = cnv?.cnv_detalle_conversacion?.ficha_cliente;
+      const detCnv = (cnv?.cnv_detalle_conversacion ?? {}) as Record<string, any>;
+      const ficha = detCnv.ficha_cliente;
       if (ficha) {
         nombreCliente = String(
           ficha.nombrePersonalizado || nombreCliente || cnv?.cnv_remitente_nombre || ""
@@ -10913,9 +11030,23 @@ export async function obtenerContextoConfirmacionEntregaAction(entrada: {
       } else if (!nombreCliente) {
         nombreCliente = String(cnv?.cnv_remitente_nombre || "").trim();
       }
+      if (costoDeliveryEstimadoUsd === null && detCnv.datos_venta?.costoEnvio != null) {
+        const est = Number(detCnv.datos_venta.costoEnvio);
+        if (Number.isFinite(est) && est >= 0) {
+          costoDeliveryEstimadoUsd = Math.round(est * 100) / 100;
+        }
+      }
     }
 
-    return { ok: true, conversacionId: convId, nombreCliente, nombreConfirmado, nombreSaludo };
+    return {
+      ok: true,
+      conversacionId: convId,
+      nombreCliente,
+      nombreConfirmado,
+      nombreSaludo,
+      costoDeliveryEstimadoUsd,
+      costoDeliveryRealActualUsd,
+    };
   } catch {
     return {
       ok: true,
@@ -10923,6 +11054,8 @@ export async function obtenerContextoConfirmacionEntregaAction(entrada: {
       nombreCliente: "",
       nombreConfirmado: false,
       nombreSaludo: null,
+      costoDeliveryEstimadoUsd: null,
+      costoDeliveryRealActualUsd: null,
     };
   }
 }
@@ -10937,6 +11070,7 @@ export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
   codigoOrden?: string | null;
   conversacionId?: string | null;
   fotoUrl: string;
+  costoDeliveryRealUsd: number;
   enviarConfirmacionWhatsapp: boolean;
   mensajeConfirmacion: string;
 }): Promise<
@@ -10953,6 +11087,19 @@ export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
     const neg = normalizarNegocio(entrada.negocio);
     const fotoUrl = String(entrada.fotoUrl || "").trim();
     if (!fotoUrl) return { ok: false, error: "Falta la URL de la fotografía de entrega." };
+
+    const costoDeliveryRaw = Number(entrada.costoDeliveryRealUsd);
+    if (
+      entrada.costoDeliveryRealUsd == null ||
+      !Number.isFinite(costoDeliveryRaw) ||
+      costoDeliveryRaw < 0
+    ) {
+      return {
+        ok: false,
+        error: "Debes ingresar el valor real pagado al delivery (puede ser 0).",
+      };
+    }
+    const costoDeliveryReal = Math.round(costoDeliveryRaw * 100) / 100;
 
     const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
     const db: any = crearClienteAdmin() ?? (await crearClienteServidor());
@@ -11014,6 +11161,7 @@ export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
     }
 
     if (ota?.ota_id) {
+      const detOtaActual = (ota.ota_detalle_orden ?? {}) as Record<string, any>;
       const { error: errUpd } = await db
         .schema("comun_comercio")
         .from("com_orden_taller")
@@ -11021,6 +11169,11 @@ export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
           ota_evidencia_foto_url: fotoUrl,
           ota_estado_taller: "ENTREGADO",
           ota_entregado_en: ahoraIso,
+          ota_detalle_orden: {
+            ...detOtaActual,
+            costo_delivery_real_usd: costoDeliveryReal,
+            costo_delivery_real_actualizado_en: ahoraIso,
+          },
           ota_actualizado_en: ahoraIso,
         })
         .eq("ota_id", ota.ota_id);
@@ -11029,11 +11182,29 @@ export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
 
       if (ota.ota_proforma_id) {
         try {
+          const { data: prfActual } = await db
+            .schema("comun_comercio")
+            .from("com_proforma")
+            .select("prf_detalle_proforma")
+            .eq("prf_id", ota.ota_proforma_id)
+            .eq("prf_negocio", neg)
+            .maybeSingle();
+          const detPrfActual = (prfActual?.prf_detalle_proforma ?? {}) as Record<string, any>;
+          const logPrfActual = (detPrfActual.logistica_entrega ?? {}) as Record<string, any>;
           await db
             .schema("comun_comercio")
             .from("com_proforma")
             .update({
               prf_estado: "ENTREGADO",
+              prf_detalle_proforma: {
+                ...detPrfActual,
+                costo_delivery_real_usd: costoDeliveryReal,
+                costo_delivery_real_actualizado_en: ahoraIso,
+                logistica_entrega: {
+                  ...logPrfActual,
+                  costo_delivery_real_usd: costoDeliveryReal,
+                },
+              },
               prf_actualizado_en: ahoraIso,
             })
             .eq("prf_id", ota.ota_proforma_id)

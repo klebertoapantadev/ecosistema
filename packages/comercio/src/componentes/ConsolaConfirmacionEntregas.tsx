@@ -189,6 +189,7 @@ export function ConsolaConfirmacionEntregas({
   const [modoCapturaExequial, setModoCapturaExequial] = useState<"SALA" | "SOLO_FOTO">("SALA");
   const [otSeleccionadaId, setOtSeleccionadaId] = useState<string>("");
   const [pedidoSeleccionadoId, setPedidoSeleccionadoId] = useState<string>("");
+  const [costoDeliveryRealTiendaInput, setCostoDeliveryRealTiendaInput] = useState<string>("");
 
   const [salaServicio, setSalaServicio] = useState<string>("");
   const [opcionServicio, setOpcionServicio] = useState<
@@ -1234,6 +1235,7 @@ export function ConsolaConfirmacionEntregas({
   const limpiarFormularioCaptura = () => {
     setOtSeleccionadaId("");
     setPedidoSeleccionadoId("");
+    setCostoDeliveryRealTiendaInput("");
     setSalaServicio("");
     setFallecidoDestinatario("");
     setResponsableEntrega("");
@@ -1248,6 +1250,19 @@ export function ConsolaConfirmacionEntregas({
   };
 
   const ejecutarRegistroEntregaCampo = async (confirmadoDuplicado = false) => {
+    let costoDeliveryRealTiendaUsd: number | null = null;
+    if (tipoOrigenCaptura === "PEDIDO_TIENDA") {
+      const txt = costoDeliveryRealTiendaInput.trim();
+      const parsed = txt === "" ? NaN : Number(txt.replace(",", "."));
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        setErrorMsg(
+          "Ingresa el valor real pagado al delivery (puede ser 0). Es obligatorio para las comisiones."
+        );
+        return;
+      }
+      costoDeliveryRealTiendaUsd = Math.round(parsed * 100) / 100;
+    }
+
     setGuardandoEntrega(true);
     setErrorMsg(null);
     setMensajeExito(null);
@@ -1427,6 +1442,7 @@ export function ConsolaConfirmacionEntregas({
         imagenesEvidencia: imgsSubidas,
         mapaUrl: mapaUrlSubida,
         observaciones: paqueteOffline.observaciones,
+        costoDeliveryRealUsd: costoDeliveryRealTiendaUsd,
       });
 
       if (!res.ok) {
@@ -3583,6 +3599,80 @@ export function ConsolaConfirmacionEntregas({
                   </a>
                 </div>
               )}
+
+              <div
+                style={{
+                  marginTop: "10px",
+                  padding: "10px 12px",
+                  borderRadius: "10px",
+                  border:
+                    costoDeliveryRealTiendaInput.trim() !== "" &&
+                    Number.isFinite(Number(costoDeliveryRealTiendaInput.replace(",", "."))) &&
+                    Number(costoDeliveryRealTiendaInput.replace(",", ".")) >= 0
+                      ? "1px solid #86EFAC"
+                      : "1.5px solid #F59E0B",
+                  background:
+                    costoDeliveryRealTiendaInput.trim() !== "" &&
+                    Number.isFinite(Number(costoDeliveryRealTiendaInput.replace(",", "."))) &&
+                    Number(costoDeliveryRealTiendaInput.replace(",", ".")) >= 0
+                      ? "#F0FDF4"
+                      : "#FFFBEB",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "6px",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <label
+                    htmlFor="costo-delivery-real-consola"
+                    style={{ fontSize: "0.78rem", fontWeight: 800, color: "#1F1C19" }}
+                  >
+                    Valor real pagado al delivery (USD) *
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setCostoDeliveryRealTiendaInput("0")}
+                    style={{
+                      padding: "2px 8px",
+                      borderRadius: "999px",
+                      border: "1px solid #D5CFC4",
+                      background: "#FFFFFF",
+                      color: "#3A3530",
+                      fontSize: "0.7rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Usar $0
+                  </button>
+                </div>
+                <input
+                  id="costo-delivery-real-consola"
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0"
+                  required
+                  placeholder="Ej: 4.50 o 0 si no tuvo costo"
+                  value={costoDeliveryRealTiendaInput}
+                  onChange={(e) => setCostoDeliveryRealTiendaInput(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: "8px 10px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    background: "#FFFFFF",
+                    color: "#1F1C19",
+                    fontSize: "0.86rem",
+                    fontWeight: 700,
+                    fontFamily: "inherit",
+                    boxSizing: "border-box",
+                  }}
+                />
+                <span style={{ fontSize: "0.7rem", color: "#57524C" }}>
+                  Obligatorio (puede ser $0). Para comisiones se resta este valor + $3.00 fijos.
+                </span>
+              </div>
             </div>
           )}
 

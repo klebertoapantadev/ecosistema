@@ -1207,6 +1207,7 @@ export interface PedidoTiendaRegistrado {
   subtotal: number;
   iva: number;
   costoEnvio: number;
+  costoDeliveryRealUsd?: number | null;
   recargoHorarioExacto: number;
   total: number;
   creadoEn: string;
@@ -2782,6 +2783,13 @@ export async function obtenerPedidosTiendaAction(
       subtotal: Number(f.prf_subtotal ?? det.subtotal_base_imponible ?? 0),
       iva: Number(f.prf_iva ?? det.total_iva ?? 0),
       costoEnvio: Number(det.total_flete ?? log.costo_envio_usd ?? 0),
+      costoDeliveryRealUsd:
+        det.costo_delivery_real_usd != null && Number.isFinite(Number(det.costo_delivery_real_usd))
+          ? Math.round(Number(det.costo_delivery_real_usd) * 100) / 100
+          : log.costo_delivery_real_usd != null &&
+              Number.isFinite(Number(log.costo_delivery_real_usd))
+            ? Math.round(Number(log.costo_delivery_real_usd) * 100) / 100
+            : null,
       recargoHorarioExacto: Number(
         det.total_recargo_horario_exacto ?? log.recargo_horario_exacto_usd ?? 0
       ),
@@ -6666,6 +6674,7 @@ export interface ExpedientePedidoClienteCompleto {
   iva: number;
   descuento: number;
   costoEnvio: number;
+  costoDeliveryRealUsd?: number | null;
   recargoHorarioExacto: number;
   total: number;
   montoReserva70Usd: number;

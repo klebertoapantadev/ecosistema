@@ -51,6 +51,8 @@ export function ModalFotoEntregaPedido({
   const [enviarWa, setEnviarWa] = useState<boolean>(true);
   const [mensajeWa, setMensajeWa] = useState<string>("");
   const [avisoSaludo, setAvisoSaludo] = useState<string>("");
+  const [costoDeliveryRealInput, setCostoDeliveryRealInput] = useState<string>("");
+  const [costoDeliveryEstimado, setCostoDeliveryEstimado] = useState<number | null>(null);
   const [guardando, setGuardando] = useState<boolean>(false);
   const [errorLocal, setErrorLocal] = useState<string | null>(null);
 
@@ -68,6 +70,8 @@ export function ModalFotoEntregaPedido({
     setEnviarWa(true);
     setMensajeWa(construirMensajeConfirmaEntrega(nombreBase, false));
     setAvisoSaludo("Consultando confirmación de nombre…");
+    setCostoDeliveryRealInput("");
+    setCostoDeliveryEstimado(null);
     setErrorLocal(null);
     setGuardando(false);
 
@@ -91,6 +95,10 @@ export function ModalFotoEntregaPedido({
             ? `✅ Nombre confirmado: se saludará como "${saludoFinal}".`
             : "Nombre sin confirmar en ficha: se usa «Estimada/o Cliente»."
         );
+        setCostoDeliveryEstimado(ctx.costoDeliveryEstimadoUsd ?? null);
+        if (ctx.costoDeliveryRealActualUsd != null) {
+          setCostoDeliveryRealInput(String(ctx.costoDeliveryRealActualUsd));
+        }
       } else {
         setAvisoSaludo("");
       }
@@ -121,10 +129,23 @@ export function ModalFotoEntregaPedido({
     reader.readAsDataURL(f);
   };
 
+  const costoDeliveryParsed =
+    costoDeliveryRealInput.trim() === ""
+      ? null
+      : Number(costoDeliveryRealInput.replace(",", "."));
+  const costoDeliveryValido =
+    costoDeliveryParsed !== null && Number.isFinite(costoDeliveryParsed) && costoDeliveryParsed >= 0;
+
   const handleConfirmar = async () => {
     if (guardando) return;
     if (!archivo && !preview) {
       setErrorLocal("Selecciona o toma una foto de la entrega primero.");
+      return;
+    }
+    if (!costoDeliveryValido || costoDeliveryParsed === null) {
+      setErrorLocal(
+        "Ingresa el valor real pagado al delivery (puede ser 0). Es obligatorio para el cálculo de comisiones."
+      );
       return;
     }
 
@@ -170,6 +191,7 @@ export function ModalFotoEntregaPedido({
         codigoOrden: objetivo.codigoOrden ?? null,
         conversacionId: objetivo.conversacionId ?? null,
         fotoUrl: urlFinal,
+        costoDeliveryRealUsd: Math.round(costoDeliveryParsed * 100) / 100,
         enviarConfirmacionWhatsapp: enviarWa,
         mensajeConfirmacion: mensajeWa,
       });
@@ -391,6 +413,102 @@ export function ModalFotoEntregaPedido({
           </button>
         </div>
 
+        <div
+          style={{
+            padding: "10px 12px",
+            borderRadius: "10px",
+            border: costoDeliveryValido ? "1px solid #86EFAC" : "1.5px solid #F59E0B",
+            background: costoDeliveryValido ? "#F0FDF4" : "#FFFBEB",
+            display: "flex",
+            flexDirection: "column",
+            gap: "6px",
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <label
+              htmlFor="costo-delivery-real-modal"
+              style={{ fontSize: "0.78rem", fontWeight: 800, color: "#1F1C19" }}
+            >
+              Valor real pagado al delivery (USD) *
+            </label>
+            <div style={{ display: "inline-flex", gap: "5px" }}>
+              <button
+                type="button"
+                disabled={guardando}
+                onClick={() => {
+                  setCostoDeliveryRealInput("0");
+                  setErrorLocal(null);
+                }}
+                style={{
+                  padding: "2px 8px",
+                  borderRadius: "999px",
+                  border: "1px solid #D5CFC4",
+                  background: "#FFFFFF",
+                  color: "#3A3530",
+                  fontSize: "0.7rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                Usar $0
+              </button>
+              {costoDeliveryEstimado != null && costoDeliveryEstimado > 0 && (
+                <button
+                  type="button"
+                  disabled={guardando}
+                  onClick={() => {
+                    setCostoDeliveryRealInput(costoDeliveryEstimado.toFixed(2));
+                    setErrorLocal(null);
+                  }}
+                  style={{
+                    padding: "2px 8px",
+                    borderRadius: "999px",
+                    border: "1px solid #86EFAC",
+                    background: "#FFFFFF",
+                    color: "#166534",
+                    fontSize: "0.7rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  Usar ${costoDeliveryEstimado.toFixed(2)}
+                </button>
+              )}
+            </div>
+          </div>
+          <input
+            id="costo-delivery-real-modal"
+            type="number"
+            inputMode="decimal"
+            step="0.01"
+            min="0"
+            required
+            placeholder="Ej: 4.50 o 0 si no tuvo costo"
+            value={costoDeliveryRealInput}
+            onChange={(e) => {
+              setCostoDeliveryRealInput(e.target.value);
+              setErrorLocal(null);
+            }}
+            disabled={guardando}
+            style={{
+              width: "100%",
+              padding: "8px 10px",
+              borderRadius: "8px",
+              border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+              background: "#FFFFFF",
+              color: "#1F1C19",
+              fontSize: "0.86rem",
+              fontWeight: 700,
+              fontFamily: "inherit",
+              boxSizing: "border-box",
+            }}
+          />
+          <span style={{ fontSize: "0.7rem", color: "#57524C", lineHeight: 1.35 }}>
+            Obligatorio (puede ser $0). Para comisiones se descuenta este valor + $3.00 fijos.
+            {costoDeliveryEstimado != null ? ` Envío estimado en pedido: $${costoDeliveryEstimado.toFixed(2)}.` : ""}
+          </span>
+        </div>
+
         <label
           style={{
             display: "inline-flex",
@@ -455,7 +573,7 @@ export function ModalFotoEntregaPedido({
           <button
             type="button"
             onClick={() => void handleConfirmar()}
-            disabled={guardando || (!archivo && !preview)}
+            disabled={guardando || (!archivo && !preview) || !costoDeliveryValido}
             style={{
               padding: "8px 16px",
               borderRadius: "9px",
@@ -464,11 +582,18 @@ export function ModalFotoEntregaPedido({
               color: "#FFFFFF",
               fontSize: "0.8rem",
               fontWeight: 700,
-              cursor: guardando ? "wait" : !archivo && !preview ? "not-allowed" : "pointer",
+              cursor:
+                guardando
+                  ? "wait"
+                  : !archivo && !preview
+                    ? "not-allowed"
+                    : !costoDeliveryValido
+                      ? "not-allowed"
+                      : "pointer",
               display: "inline-flex",
               alignItems: "center",
               gap: "6px",
-              opacity: guardando || (!archivo && !preview) ? 0.6 : 1,
+              opacity: guardando || (!archivo && !preview) || !costoDeliveryValido ? 0.6 : 1,
             }}
           >
             {guardando && <Loader2 size={14} />}
