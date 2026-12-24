@@ -1293,6 +1293,7 @@ export function ModalEditarProducto({
   if (!abierto || !producto) return null;
 
   const esModoMaster = modoEdicion === "master";
+  const soloVarianteEnfocada = Boolean(varianteInicialId);
   const varianteActual = variantesLocales[varianteActivaIndex] || variantesLocales[0];
   const colVariante = PALETA_COLORES_VARIANTES[varianteActivaIndex % PALETA_COLORES_VARIANTES.length] || PALETA_COLORES_VARIANTES[0]!;
   const colActiva = esModoMaster ? COLOR_PRODUCTO_MASTER : colVariante;
@@ -2646,6 +2647,9 @@ export function ModalEditarProducto({
           </button>
 
           {variantesLocales.map((v, idx) => {
+            if (soloVarianteEnfocada && idx !== varianteActivaIndex) {
+              return null;
+            }
             const activa = !esModoMaster && idx === varianteActivaIndex;
             const varActivaTab = v.var_activo !== false;
             const varDestacadaTab =
@@ -2716,31 +2720,33 @@ export function ModalEditarProducto({
             );
           })}
 
-          <button
-            type="button"
-            onClick={agregarNuevaVariante}
-            title="Agregar nueva variante"
-            aria-label="Agregar variante"
-            style={{
-              background: "#1F1C19",
-              color: "#FFFFFF",
-              border: "none",
-              borderRadius: "8px",
-              padding: "6px 10px",
-              fontSize: "0.75rem",
-              fontWeight: 700,
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "4px",
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-              flexShrink: 0,
-              scrollSnapAlign: "start",
-            }}
-          >
-            <Plus size={13} />
-            <span>Variante</span>
-          </button>
+          {!soloVarianteEnfocada && (
+            <button
+              type="button"
+              onClick={agregarNuevaVariante}
+              title="Agregar nueva variante"
+              aria-label="Agregar variante"
+              style={{
+                background: "#1F1C19",
+                color: "#FFFFFF",
+                border: "none",
+                borderRadius: "8px",
+                padding: "6px 10px",
+                fontSize: "0.75rem",
+                fontWeight: 700,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+                scrollSnapAlign: "start",
+              }}
+            >
+              <Plus size={13} />
+              <span>Variante</span>
+            </button>
+          )}
 
           {!esModoMaster && varianteActual && (
             <button
