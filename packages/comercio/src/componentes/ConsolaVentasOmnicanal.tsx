@@ -1337,6 +1337,10 @@ export function ConsolaVentasOmnicanal({
   const [buscadorChatAbierto, setBuscadorChatAbierto] = useState<boolean>(false);
   const [textoBuscadorChat, setTextoBuscadorChat] = useState<string>("");
   const [indiceBuscadorChat, setIndiceBuscadorChat] = useState<number>(0);
+  // Navegación y franjas de color por fecha (Hoy / Ayer / Anteayer y ciclo de 3 tonos)
+  const [diaActivoScroll, setDiaActivoScroll] = useState<string | null>(null);
+  const [diaPendienteSalto, setDiaPendienteSalto] = useState<string | null>(null);
+  const [diaResaltado, setDiaResaltado] = useState<string | null>(null);
   const [citaResaltadaTexto, setCitaResaltadaTexto] = useState<string | null>(null);
   const [origenSaltoMensajeId, setOrigenSaltoMensajeId] = useState<string | null>(null);
   const [selectorReaccionMsgId, setSelectorReaccionMsgId] = useState<string | null>(null);
@@ -5328,6 +5332,9 @@ export function ConsolaVentasOmnicanal({
   // ---- Ventana de mensajes: en chats largos se dibujan los últimos y el resto al pedirlo ----
   useEffect(() => {
     setLimiteMensajesVisibles(MENSAJES_VENTANA_INICIAL);
+    setDiaActivoScroll(null);
+    setDiaPendienteSalto(null);
+    setDiaResaltado(null);
   }, [conversacionActivaId]);
   // Si hay que ir a un mensaje anterior (cita, búsqueda, chat grupal), se amplía la ventana.
   useEffect(() => {
@@ -5357,6 +5364,231 @@ export function ConsolaVentasOmnicanal({
       if (c) c.scrollTop = c.scrollHeight - distanciaAlFinal;
     });
   };
+
+  // ---- Agrupación por día (Ecuador) con 3 tonos sobrios (Hoy / Ayer / Anteayer y ciclo) ----
+  const PALETA_DIAS_CHAT = useMemo(
+    () => [
+      {
+        fondo: "#F3F8F5",
+        borde: "#CDE3D6",
+        acento: "#2E6F56",
+        pillBg: "#E6F2EC",
+        pillTexto: "#1F513F",
+        pillBorde: "#B7DAC7",
+      },
+      {
+        fondo: "#FBF7EE",
+        borde: "#EADAC0",
+        acento: "#B47B2B",
+        pillBg: "#FEF3C7",
+        pillTexto: "#92400E",
+        pillBorde: "#F6D58E",
+      },
+      {
+        fondo: "#F2F5FA",
+        borde: "#CFDCEE",
+        acento: "#4B6B9B",
+        pillBg: "#E4ECFA",
+        pillTexto: "#2B4670",
+        pillBorde: "#BDD0EE",
+      },
+    ],
+    []
+  );
+
+  const obtenerYmdEcuadorDeIso = useCallback((iso?: string | null): string => {
+    if (!iso) return "sin-fecha";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "sin-fecha";
+    try {
+      return new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Guayaquil" }).format(d);
+    } catch {
+      return d.toISOString().slice(0, 10);
+    }
+  }, []);
+
+  const diasEnChat = useMemo(() => {
+    const ahora = new Date();
+    const ymdOffset = (diasAtras: number) => {
+      const d = new Date(ahora.getTime() - diasAtras * 24 * 60 * 60 * 1000);
+      try {
+        return new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Guayaquil" }).format(d);
+      } catch {
+        return d.toISOString().slice(0, 10);
+      }
+    };
+    const hoyYmd = ymdOffset(0);
+    const ayerYmd = ymdOffset(1);
+    const anteayerYmd = ymdOffset(2);
+    const anioActual = hoyYmd.slice(0, 4);
+
+    const formatearEtiquetas = (ymd: string) => {
+      if (ymd === "sin-fecha") return { corta: "Sin fecha", completa: "Sin fecha" };
+      const d = new Date(`${ymd}T12:00:00-05:00`);
+      const diaSem = d
+        .toLocaleDateString("es-EC", { weekday: "short", timeZone: "America/Guayaquil" })
+        .replace(/\.$/, "");
+      const diaMes = d.toLocaleDateString("es-EC", {
+        day: "numeric",
+        month: "short",
+        timeZone: "America/Guayaquil",
+      });
+      const conAnio = ymd.slice(0, 4) !== anioActual ? ` ${ymd.slice(0, 4)}` : "";
+      const diaSemCap = diaSem.charAt(0).toUpperCase() + diaSem.slice(1);
+      if (ymd === hoyYmd) return { corta: "Hoy", completa: `Hoy · ${diaSem} ${diaMes}` };
+      if (ymd === ayerYmd) return { corta: "Ayer", completa: `Ayer · ${diaSem} ${diaMes}` };
+      if (ymd === anteayerYmd) return { corta: "Anteayer", completa: `Anteayer · ${diaSem} ${diaMes}` };
+      return { corta: `${diaMes}${conAnio}`, completa: `${diaSemCap} ${diaMes}${conAnio}` };
+    };
+
+    const mapa = new Map<
+      string,
+      {
+        ymd: string;
+        corta: string;
+        completa: string;
+        totalMensajes: number;
+        primerMensajeId: string;
+        primerIndiceGlobal: number;
+      }
+    >();
+
+    mensajesActivos.forEach((m, idx) => {
+      const ymd = obtenerYmdEcuadorDeIso(m.creadoEn);
+      const ex = mapa.get(ymd);
+      if (ex) {
+        ex.totalMensajes += 1;
+      } else {
+        const etq = formatearEtiquetas(ymd);
+        mapa.set(ymd, {
+          ymd,
+          corta: etq.corta,
+          completa: etq.completa,
+          totalMensajes: 1,
+          primerMensajeId: m.id,
+          primerIndiceGlobal: idx,
+        });
+      }
+    });
+
+    const ordenados = Array.from(mapa.values());
+    // Asignar colores de atrás hacia adelante (más reciente -> más antiguo) para que
+    // Hoy=0, Ayer=1, Anteayer=2 y nunca haya dos días seguidos con el mismo color.
+    const paletaPorYmd = new Map<string, number>();
+    let previoIdx = -1;
+    for (let i = ordenados.length - 1; i >= 0; i -= 1) {
+      const ymd = ordenados[i]!.ymd;
+      let idxColor: number;
+      if (ymd === hoyYmd) idxColor = 0;
+      else if (ymd === ayerYmd) idxColor = 1;
+      else if (ymd === anteayerYmd) idxColor = 2;
+      else {
+        idxColor = previoIdx >= 0 ? (previoIdx + 1) % 3 : (ordenados.length - 1 - i) % 3;
+      }
+      if (idxColor === previoIdx) {
+        idxColor = (idxColor + 1) % 3;
+      }
+      paletaPorYmd.set(ymd, idxColor);
+      previoIdx = idxColor;
+    }
+
+    return ordenados.map((d) => ({
+      ...d,
+      paleta: PALETA_DIAS_CHAT[paletaPorYmd.get(d.ymd) ?? 0]!,
+    }));
+  }, [mensajesActivos, obtenerYmdEcuadorDeIso, PALETA_DIAS_CHAT]);
+
+  const gruposPorDiaEnVentana = useMemo(() => {
+    const mapaInfo = new Map(diasEnChat.map((d) => [d.ymd, d]));
+    const grupos: Array<{
+      ymd: string;
+      corta: string;
+      completa: string;
+      totalMensajesDia: number;
+      paleta: (typeof PALETA_DIAS_CHAT)[number];
+      mensajes: MensajeOmnicanal[];
+    }> = [];
+
+    for (const m of mensajesEnVentana) {
+      const ymd = obtenerYmdEcuadorDeIso(m.creadoEn);
+      const ultimo = grupos[grupos.length - 1];
+      if (ultimo && ultimo.ymd === ymd) {
+        ultimo.mensajes.push(m);
+      } else {
+        const info = mapaInfo.get(ymd);
+        grupos.push({
+          ymd,
+          corta: info?.corta ?? ymd,
+          completa: info?.completa ?? ymd,
+          totalMensajesDia: info?.totalMensajes ?? 1,
+          paleta: info?.paleta ?? PALETA_DIAS_CHAT[0]!,
+          mensajes: [m],
+        });
+      }
+    }
+    return grupos;
+  }, [mensajesEnVentana, diasEnChat, obtenerYmdEcuadorDeIso, PALETA_DIAS_CHAT]);
+
+  const irAlPrimerMensajeDelDia = useCallback(
+    (ymd: string) => {
+      const info = diasEnChat.find((d) => d.ymd === ymd);
+      if (!info) return;
+      const inicioVentana = Math.max(0, mensajesActivos.length - limiteMensajesVisibles);
+      if (info.primerIndiceGlobal < inicioVentana) {
+        setLimiteMensajesVisibles(mensajesActivos.length - info.primerIndiceGlobal + 12);
+      }
+      setDiaActivoScroll(ymd);
+      setDiaPendienteSalto(ymd);
+      setDiaResaltado(ymd);
+    },
+    [diasEnChat, mensajesActivos.length, limiteMensajesVisibles]
+  );
+
+  useEffect(() => {
+    if (!diaPendienteSalto) return;
+    const ymdObjetivo = diaPendienteSalto;
+    let cancelado = false;
+    const intentarScroll = (intentos: number) => {
+      if (cancelado) return;
+      const contenedor = scrollMensajesRef.current;
+      const nodo = contenedor?.querySelector(`[data-dia-chat="${ymdObjetivo}"]`) as HTMLElement | null;
+      if (nodo && contenedor) {
+        usuarioCercaDelFondoRef.current = false;
+        const offsetTop = Math.max(0, nodo.offsetTop - 8);
+        contenedor.scrollTo({ top: offsetTop, behavior: "smooth" });
+        setDiaPendienteSalto(null);
+        return;
+      }
+      if (intentos > 0) {
+        requestAnimationFrame(() => intentarScroll(intentos - 1));
+      } else {
+        setDiaPendienteSalto(null);
+      }
+    };
+    requestAnimationFrame(() => intentarScroll(6));
+    return () => {
+      cancelado = true;
+    };
+  }, [diaPendienteSalto, gruposPorDiaEnVentana]);
+
+  useEffect(() => {
+    if (!diaResaltado) return;
+    const t = window.setTimeout(() => setDiaResaltado(null), 1800);
+    return () => window.clearTimeout(t);
+  }, [diaResaltado]);
+
+  const navegarDiaRelativo = useCallback(
+    (delta: -1 | 1) => {
+      if (diasEnChat.length === 0) return;
+      const ymdRef = diaActivoScroll || diasEnChat[diasEnChat.length - 1]!.ymd;
+      const idxActual = diasEnChat.findIndex((d) => d.ymd === ymdRef);
+      const base = idxActual >= 0 ? idxActual : diasEnChat.length - 1;
+      const siguiente = Math.min(diasEnChat.length - 1, Math.max(0, base + delta));
+      const dest = diasEnChat[siguiente];
+      if (dest) irAlPrimerMensajeDelDia(dest.ymd);
+    },
+    [diasEnChat, diaActivoScroll, irAlPrimerMensajeDelDia]
+  );
 
   // ---- Buscar texto en el chat abierto ----
   const normalizarBusquedaChat = (t: string) =>
@@ -11754,25 +11986,171 @@ export function ConsolaVentasOmnicanal({
                   </div>
                 )}
 
-                {/* Línea de Tiempo de Mensajes — Paleta Limpia y Sobria */}
+                {/* Barra horizontal de navegación por fechas (visible en chats de varios días) */}
+                {!cargandoMensajes && diasEnChat.length > 1 && (() => {
+                  const ymdActivoActual =
+                    diaActivoScroll || diasEnChat[diasEnChat.length - 1]!.ymd;
+                  const idxActivoActual = diasEnChat.findIndex((d) => d.ymd === ymdActivoActual);
+                  const puedeIrAnterior = idxActivoActual > 0;
+                  const puedeIrSiguiente =
+                    idxActivoActual >= 0 && idxActivoActual < diasEnChat.length - 1;
+                  return (
+                    <div
+                      aria-label="Navegar por días del chat"
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "5px 10px",
+                        background: "#FAF9F6",
+                        borderBottom: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        disabled={!puedeIrAnterior}
+                        onClick={() => navegarDiaRelativo(-1)}
+                        title="Ir al primer mensaje del día anterior"
+                        aria-label="Día anterior"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          width: "26px",
+                          height: "24px",
+                          padding: 0,
+                          borderRadius: "7px",
+                          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          background: "var(--cf-ffffff, #FFFFFF)",
+                          color: puedeIrAnterior ? "#221E1B" : "#C5BEB5",
+                          cursor: puedeIrAnterior ? "pointer" : "not-allowed",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <ArrowUp size={13} />
+                      </button>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          overflowX: "auto",
+                          scrollbarWidth: "none",
+                          flex: 1,
+                          minWidth: 0,
+                        }}
+                      >
+                        {diasEnChat.map((dia) => {
+                          const activo = dia.ymd === ymdActivoActual;
+                          return (
+                            <button
+                              key={dia.ymd}
+                              type="button"
+                              onClick={() => irAlPrimerMensajeDelDia(dia.ymd)}
+                              title={`Ir al primer mensaje de ${dia.completa} (${dia.totalMensajes} mensajes)`}
+                              aria-label={`Ir a ${dia.completa}`}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "5px",
+                                padding: "3px 9px",
+                                borderRadius: "999px",
+                                border: activo
+                                  ? `1.5px solid ${dia.paleta.acento}`
+                                  : `1px solid ${dia.paleta.pillBorde}`,
+                                background: activo ? dia.paleta.pillBg : "#FFFFFF",
+                                color: activo ? dia.paleta.pillTexto : "#57524C",
+                                fontSize: "0.7rem",
+                                fontWeight: activo ? 800 : 600,
+                                whiteSpace: "nowrap",
+                                cursor: "pointer",
+                                flexShrink: 0,
+                              }}
+                            >
+                              <span
+                                style={{
+                                  width: "7px",
+                                  height: "7px",
+                                  borderRadius: "999px",
+                                  background: dia.paleta.acento,
+                                  flexShrink: 0,
+                                }}
+                              />
+                              <span>{dia.corta}</span>
+                              <span style={{ opacity: 0.72, fontSize: "0.66rem" }}>
+                                {dia.totalMensajes}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!puedeIrSiguiente}
+                        onClick={() => navegarDiaRelativo(1)}
+                        title="Ir al primer mensaje del día siguiente"
+                        aria-label="Día siguiente"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          width: "26px",
+                          height: "24px",
+                          padding: 0,
+                          borderRadius: "7px",
+                          border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                          background: "var(--cf-ffffff, #FFFFFF)",
+                          color: puedeIrSiguiente ? "#221E1B" : "#C5BEB5",
+                          cursor: puedeIrSiguiente ? "pointer" : "not-allowed",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <ArrowDown size={13} />
+                      </button>
+                    </div>
+                  );
+                })()}
+
+                {/* Línea de Tiempo de Mensajes — Paleta Limpia y Sobria por Día */}
                 <div
                   ref={scrollMensajesRef}
                   onScroll={(e) => {
                     const el = e.currentTarget;
                     const distanciaAlFondo = el.scrollHeight - el.scrollTop - el.clientHeight;
                     usuarioCercaDelFondoRef.current = distanciaAlFondo < 140;
+                    if (diasEnChat.length > 1) {
+                      const bloques = el.querySelectorAll<HTMLElement>("[data-dia-chat]");
+                      let visibleYmd: string | null = null;
+                      const refTop = el.scrollTop + 42;
+                      for (let i = 0; i < bloques.length; i += 1) {
+                        const b = bloques[i]!;
+                        if (b.offsetTop <= refTop) {
+                          visibleYmd = b.getAttribute("data-dia-chat");
+                        } else {
+                          break;
+                        }
+                      }
+                      if (!visibleYmd && bloques.length > 0) {
+                        visibleYmd = bloques[0]!.getAttribute("data-dia-chat");
+                      }
+                      if (visibleYmd && visibleYmd !== diaActivoScroll) {
+                        setDiaActivoScroll(visibleYmd);
+                      }
+                    }
                   }}
                   onTouchStart={iniciarPullMovil}
                   onTouchMove={moverPullMovil}
                   onTouchEnd={() => void finalizarPullMovil()}
                   style={{
                     flex: 1,
-                    padding: modoLayoutInbox === "movil" ? "12px 10px" : "16px",
+                    padding: modoLayoutInbox === "movil" ? "10px 8px" : "12px 14px",
                     overflowY: "auto",
                     overscrollBehaviorY: "contain",
                     display: "flex",
                     flexDirection: "column",
-                    gap: "10px",
+                    gap: "12px",
                   }}
                 >
                   {cargandoMensajes ? (
@@ -11805,7 +12183,71 @@ export function ConsolaVentasOmnicanal({
                         {mensajesOcultosVentana > 100 ? ` (quedan ${mensajesOcultosVentana})` : ""}
                       </button>
                     )}
-                    {mensajesEnVentana.map((m) => {
+                    {gruposPorDiaEnVentana.map((grupoDia) => {
+                      const esDiaResaltado = diaResaltado === grupoDia.ymd;
+                      return (
+                        <div
+                          key={grupoDia.ymd}
+                          data-dia-chat={grupoDia.ymd}
+                          style={{
+                            position: "relative",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "10px",
+                            padding: modoLayoutInbox === "movil" ? "8px 8px 12px" : "10px 12px 14px",
+                            borderRadius: "12px",
+                            background: grupoDia.paleta.fondo,
+                            border: esDiaResaltado
+                              ? `1.5px solid ${grupoDia.paleta.acento}`
+                              : `1px solid ${grupoDia.paleta.borde}`,
+                            borderLeft: `4px solid ${grupoDia.paleta.acento}`,
+                            boxShadow: esDiaResaltado
+                              ? `0 0 0 3px ${grupoDia.paleta.pillBg}`
+                              : "none",
+                            transition: "box-shadow 0.25s ease, border-color 0.25s ease",
+                          }}
+                        >
+                          <div
+                            style={{
+                              position: "sticky",
+                              top: "4px",
+                              zIndex: 5,
+                              display: "flex",
+                              justifyContent: "center",
+                              pointerEvents: "none",
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => irAlPrimerMensajeDelDia(grupoDia.ymd)}
+                              title={`Ir al inicio de ${grupoDia.completa}`}
+                              aria-label={`Inicio de ${grupoDia.completa}`}
+                              style={{
+                                pointerEvents: "auto",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "6px",
+                                padding: "3px 11px",
+                                borderRadius: "999px",
+                                border: `1px solid ${grupoDia.paleta.pillBorde}`,
+                                background: grupoDia.paleta.pillBg,
+                                color: grupoDia.paleta.pillTexto,
+                                fontSize: "0.71rem",
+                                fontWeight: 800,
+                                boxShadow: "0 2px 6px rgba(0,0,0,0.06)",
+                                cursor: "pointer",
+                              }}
+                            >
+                              <Calendar size={11} />
+                              <span>{grupoDia.completa}</span>
+                              <span style={{ opacity: 0.72, fontWeight: 600 }}>
+                                · {grupoDia.totalMensajesDia}{" "}
+                                {grupoDia.totalMensajesDia === 1 ? "msg" : "msgs"}
+                              </span>
+                            </button>
+                          </div>
+
+                          {grupoDia.mensajes.map((m) => {
                       if (m.origen === "SISTEMA") {
                         return (
                           <div
@@ -12723,6 +13165,9 @@ export function ConsolaVentasOmnicanal({
                           </div>
                             );
                           })()}
+                        </div>
+                      );
+                    })}
                         </div>
                       );
                     })}
