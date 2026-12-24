@@ -1,0 +1,54 @@
+plugins {
+    id "com.android.application"
+}
+
+// Firma: en GitHub Actions llega por variables de entorno (secretos). Sin ellas se firma con la
+// llave de depuración (sirve para instalar, pero cada compilación tendría otra firma).
+def llaveFirma = System.getenv("TINKAY_TV_KEYSTORE")
+def numeroVersion = (System.getenv("TINKAY_TV_VERSION_CODE") ?: "1") as Integer
+
+android {
+    namespace "net.tinkay.tv"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "net.tinkay.tv"
+        minSdk 21
+        targetSdk 34
+        versionCode numeroVersion
+        versionName "1.0." + numeroVersion
+        buildConfigField "String", "URL_BASE", "\"https://www.tinkay.net\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        tinkay {
+            if (llaveFirma) {
+                storeFile file(llaveFirma)
+                storePassword System.getenv("TINKAY_TV_KEYSTORE_PASS")
+                keyAlias System.getenv("TINKAY_TV_KEY_ALIAS") ?: "tinkaytv"
+                keyPassword System.getenv("TINKAY_TV_KEY_PASS") ?: System.getenv("TINKAY_TV_KEYSTORE_PASS")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig llaveFirma ? signingConfigs.tinkay : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}

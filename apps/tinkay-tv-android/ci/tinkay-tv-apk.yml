@@ -1,0 +1,62 @@
+name: App Tinkay TV (APK)
+
+# Compila la app de Android TV que abre la pantalla del taller (apps/tinkay-tv-android).
+# El APK queda como artefacto «tinkay-tv-apk»; para instalarlo en la TV se publica en
+# apps/tinkay-web/public/tv.apk (https://www.tinkay.net/tv.apk). Ver apps/tinkay-tv-android/README.md
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - "apps/tinkay-tv-android/**"
+      - ".github/workflows/tinkay-tv-apk.yml"
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/tinkay-tv-android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Llave de firma (secretos del repositorio)
+        env:
+          LLAVE_B64: ${{ secrets.TINKAY_TV_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$LLAVE_B64" ]; then
+            echo "$LLAVE_B64" | base64 -d > "$RUNNER_TEMP/tinkay-tv.jks"
+            echo "TINKAY_TV_KEYSTORE=$RUNNER_TEMP/tinkay-tv.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Sin el secreto TINKAY_TV_KEYSTORE_B64 el APK se firma con una llave temporal: para actualizarlo en la TV habrá que desinstalar la versión anterior."
+          fi
+
+      - name: Compilar APK
+        env:
+          TINKAY_TV_KEYSTORE_PASS: ${{ secrets.TINKAY_TV_KEYSTORE_PASS }}
+          TINKAY_TV_KEY_ALIAS: ${{ secrets.TINKAY_TV_KEY_ALIAS }}
+          TINKAY_TV_KEY_PASS: ${{ secrets.TINKAY_TV_KEY_PASS }}
+          TINKAY_TV_VERSION_CODE: ${{ github.run_number }}
+        run: gradle --no-daemon assembleRelease
+
+      - name: Preparar archivo
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk tinkay-tv.apk
+          ls -la tinkay-tv.apk
+          sha256sum tinkay-tv.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tinkay-tv-apk
+          path: apps/tinkay-tv-android/tinkay-tv.apk
+          retention-days: 30
