@@ -1648,6 +1648,13 @@ export function ConsolaVentasOmnicanal({
     setVistaMovilInbox("lista");
   }, [modoLayoutInbox]);
   const [mostrarFiltrosInbox, setMostrarFiltrosInbox] = useState<boolean>(false);
+  const [modalNotaMensaje, setModalNotaMensaje] = useState<{
+    mensaje: MensajeOmnicanal;
+    esSistema: boolean;
+    tituloCorto: string;
+    autor: string;
+    copiado: boolean;
+  } | null>(null);
   const [mostrarFichaTablet, setMostrarFichaTablet] = useState<boolean>(false);
   const [fichaDerechaDesktop, setFichaDerechaDesktop] = useState<boolean>(true);
 
@@ -12348,130 +12355,136 @@ export function ConsolaVentasOmnicanal({
                           </div>
 
                           {grupoDia.mensajes.map((m) => {
-                      if (m.origen === "SISTEMA") {
-                        return (
-                          <div
-                            key={m.id}
-                            style={{
-                              alignSelf: "center",
-                              padding: "4px 12px",
-                              borderRadius: "999px",
-                              background: "var(--cf-efece6, #EFECE6)",
-                              border: "1px solid var(--cb-e4e0d8, #E4E0D8)",
-                              color: "var(--ct-6e6861, #6E6861)",
-                              fontSize: "0.72rem",
-                              fontWeight: 500,
-                              maxWidth: "90%",
-                              textAlign: "center",
-                            }}
-                          >
-                            {m.contenido}
-                          </div>
-                        );
-                      }
+                      const esResaltado = Boolean(mensajeResaltadoId && m.id === mensajeResaltadoId);
 
-                      if (
-                        m.origen === "NOTA_INTERNA" &&
-                        ((m.detalle as Record<string, unknown> | undefined)?.tipo_nota ===
-                          "CLIC_ENLACE" ||
-                          m.autorNombre === "Enlace")
-                      ) {
-                        const urlDestClic = (m.detalle as Record<string, unknown> | undefined)
-                          ?.url_destino as string | undefined;
+                      if (m.origen === "SISTEMA" || m.origen === "NOTA_INTERNA") {
+                        const detNota = (m.detalle ?? {}) as Record<string, unknown>;
+                        const tipoNota = String(detNota.tipo_nota || "").trim().toUpperCase();
+                        const autorRaw = String(m.autorNombre || "").trim();
+                        const txtRaw = String(m.contenido || "").trim();
+                        const esSistema =
+                          m.origen === "SISTEMA" ||
+                          Boolean(tipoNota) ||
+                          /^(Traspaso a IA|Alerta Multi-WhatsApp|Nuevo pedido|Pedido entregado|Confirmación de Pago|Enlace|Log Pedido|Sistema|ARIA)/i.test(
+                            autorRaw
+                          ) ||
+                          /^(?:▶\s*IA reanudada|📝\s*Datos del pedido actualizados|Datos del pedido actualizados|🆕\s*Se inició un pedido nuevo|📦\s*Pedido |⚠️\s*Este contacto escribió)/i.test(
+                            txtRaw
+                          );
+
+                        const tituloCortoSistema = (() => {
+                          if (tipoNota === "CLIC_ENLACE" || autorRaw === "Enlace") return "Enlace abierto";
+                          if (tipoNota === "LOG_DATO_PEDIDO" || autorRaw === "Log Pedido") return "Dato detectado";
+                          if (tipoNota === "REANUDACION_IA_RESUMEN" || /Traspaso a IA/i.test(autorRaw)) return "Traspaso a IA";
+                          if (tipoNota === "ALERTA_MULTIPLES_LINEAS_WHATSAPP" || /Multi-WhatsApp/i.test(autorRaw)) return "Multi-WhatsApp";
+                          if (tipoNota === "NUEVO_PEDIDO_CHAT" || /Nuevo pedido/i.test(autorRaw)) return "Nuevo pedido";
+                          if (tipoNota === "PEDIDO_ENTREGADO" || /Pedido entregado/i.test(autorRaw)) return "Pedido entregado";
+                          if (/Confirmación de Pago/i.test(autorRaw)) return "Pago validado";
+                          if (/Datos del pedido actualizados/i.test(txtRaw)) return "Datos actualizados";
+                          if (m.origen === "SISTEMA") {
+                            if (/cerró la conversación/i.test(txtRaw)) return "Chat cerrado";
+                            if (/reabrió el hilo/i.test(txtRaw)) return "Chat reabierto";
+                            if (/pausó|tomó el control|atención humana/i.test(txtRaw)) return "Control humano";
+                            if (/reanud|activó/i.test(txtRaw)) return "IA activada";
+                            return "Sistema";
+                          }
+                          return autorRaw ? autorRaw.slice(0, 26) : "Sistema";
+                        })();
+
+                        const autorMostrar = esSistema
+                          ? autorRaw || "Sistema"
+                          : autorRaw || "Equipo";
+                        const horaCorta = new Date(m.creadoEn).toLocaleTimeString("es-EC", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        });
+                        const vistaPreviaHover = txtRaw.replace(/\s+/g, " ").slice(0, 140);
+
                         return (
                           <div
                             key={m.id}
+                            data-msg-id={m.id}
                             style={{
                               alignSelf: "center",
-                              padding: "4px 11px",
-                              borderRadius: "999px",
-                              background: "#EFF6FF",
-                              border: "1px solid #BFDBFE",
-                              color: "#1D4ED8",
-                              fontSize: "0.71rem",
-                              fontWeight: 700,
-                              maxWidth: "92%",
-                              textAlign: "center",
                               display: "inline-flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              gap: "6px",
-                              flexWrap: "wrap",
+                              maxWidth: "94%",
                             }}
-                            title={
-                              urlDestClic
-                                ? `Cliente abrió el enlace (${urlDestClic})`
-                                : "Cliente abrió enlace rastreable"
-                            }
                           >
-                            <span>{m.contenido}</span>
-                            <span
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setModalNotaMensaje({
+                                  mensaje: m,
+                                  esSistema,
+                                  tituloCorto: esSistema ? tituloCortoSistema : "Nota interna",
+                                  autor: autorMostrar,
+                                  copiado: false,
+                                })
+                              }
+                              title={`${esSistema ? "Nota del sistema" : `Nota de ${autorMostrar}`}: ${vistaPreviaHover}`}
+                              aria-label={
+                                esSistema
+                                  ? `Ver nota del sistema: ${tituloCortoSistema}`
+                                  : `Ver nota interna de ${autorMostrar}`
+                              }
                               style={{
-                                fontSize: "0.65rem",
-                                fontWeight: 500,
-                                color: "#3B82F6",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "6px",
+                                padding: "3px 10px",
+                                borderRadius: "999px",
+                                border: esResaltado
+                                  ? "1.5px solid #B45309"
+                                  : esSistema
+                                    ? "1px solid #CBD5E1"
+                                    : "1px solid #F2C97D",
+                                background: esSistema
+                                  ? "rgba(241, 245, 249, 0.92)"
+                                  : "#FFFBEB",
+                                color: esSistema ? "#475569" : "#92400E",
+                                fontSize: "0.7rem",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                                boxShadow: esResaltado
+                                  ? "0 0 0 3px rgba(245, 158, 11, 0.25)"
+                                  : "0 1px 2px rgba(0,0,0,0.04)",
+                                maxWidth: "100%",
                               }}
                             >
-                              ·{" "}
-                              {new Date(m.creadoEn).toLocaleTimeString("es-EC", {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
-                            </span>
-                          </div>
-                        );
-                      }
-
-                      if (
-                        m.origen === "NOTA_INTERNA" &&
-                        ((m.detalle as Record<string, unknown> | undefined)?.tipo_nota ===
-                          "LOG_DATO_PEDIDO" ||
-                          m.autorNombre === "Log Pedido")
-                      ) {
-                        return (
-                          <div
-                            key={m.id}
-                            style={{
-                              alignSelf: "center",
-                              padding: "4px 11px",
-                              borderRadius: "999px",
-                              background: "#F0FDF4",
-                              border: "1px solid #BBF7D0",
-                              color: "#166534",
-                              fontSize: "0.71rem",
-                              fontWeight: 700,
-                              maxWidth: "92%",
-                              textAlign: "center",
-                              display: "inline-flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              gap: "6px",
-                              flexWrap: "wrap",
-                            }}
-                            title="Log interno de datos detectados del pedido (no visible para el cliente)"
-                          >
-                            <span>{m.contenido}</span>
-                            <span
-                              style={{
-                                fontSize: "0.65rem",
-                                fontWeight: 500,
-                                color: "#4D7C5F",
-                              }}
-                            >
-                              ·{" "}
-                              {new Date(m.creadoEn).toLocaleTimeString("es-EC", {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
-                            </span>
+                              {esSistema ? (
+                                <Settings2 size={11} style={{ flexShrink: 0, color: "#64748B" }} />
+                              ) : (
+                                <StickyNote size={11} style={{ flexShrink: 0, color: "#B45309" }} />
+                              )}
+                              <span
+                                style={{
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {esSistema
+                                  ? `Sistema · ${tituloCortoSistema}`
+                                  : `Nota · ${autorMostrar}`}
+                              </span>
+                              <span
+                                style={{
+                                  fontSize: "0.64rem",
+                                  fontWeight: 500,
+                                  opacity: 0.78,
+                                  flexShrink: 0,
+                                }}
+                              >
+                                · {horaCorta}
+                              </span>
+                            </button>
                           </div>
                         );
                       }
 
                       const esCliente = m.origen === "CLIENTE";
                       const esAria = m.origen === "BOT_ARIA";
-                      const esNota = m.origen === "NOTA_INTERNA";
-                      const esResaltado = Boolean(mensajeResaltadoId && m.id === mensajeResaltadoId);
+                      const esNota = false;
 
                       return (
                         <div
@@ -13120,7 +13133,7 @@ export function ConsolaVentasOmnicanal({
                                       </div>
                                     )}
 
-                                    {m.origen !== "NOTA_INTERNA" && (
+                                    {!esNota && (
                                       <button
                                         type="button"
                                         className="btn-responsive-accion"
@@ -19489,6 +19502,247 @@ export function ConsolaVentasOmnicanal({
           </div>
         </div>
       )}
+
+      {modalNotaMensaje && (() => {
+        const { mensaje: msgNota, esSistema, tituloCorto, autor, copiado } = modalNotaMensaje;
+        const detNota = (msgNota.detalle ?? {}) as Record<string, unknown>;
+        const urlDest = typeof detNota.url_destino === "string" ? detNota.url_destino : null;
+        const fechaLarga = new Date(msgNota.creadoEn).toLocaleString("es-EC", {
+          timeZone: "America/Guayaquil",
+          dateStyle: "medium",
+          timeStyle: "short",
+        });
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={esSistema ? "Detalle de nota del sistema" : `Nota interna de ${autor}`}
+            onClick={() => setModalNotaMensaje(null)}
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 1320,
+              background: "rgba(24, 24, 27, 0.52)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "16px",
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: "100%",
+                maxWidth: "480px",
+                maxHeight: "86vh",
+                overflowY: "auto",
+                borderRadius: "16px",
+                background: "var(--cf-ffffff, #FFFFFF)",
+                border: esSistema ? "1px solid #CBD5E1" : "1px solid #F2C97D",
+                boxShadow: "0 20px 44px rgba(0,0,0,0.22)",
+                padding: "16px 18px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "12px",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  justifyContent: "space-between",
+                  gap: "10px",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "9px", minWidth: 0 }}>
+                  <span
+                    style={{
+                      width: "34px",
+                      height: "34px",
+                      borderRadius: "10px",
+                      background: esSistema ? "#F1F5F9" : "#FFFBEB",
+                      color: esSistema ? "#475569" : "#B45309",
+                      border: esSistema ? "1px solid #CBD5E1" : "1px solid #F2C97D",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    {esSistema ? <Settings2 size={17} /> : <StickyNote size={17} />}
+                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontWeight: 800,
+                        fontSize: "0.9rem",
+                        color: "var(--ct-221e1b, #221E1B)",
+                      }}
+                    >
+                      {esSistema ? `Nota del sistema · ${tituloCorto}` : `Nota de ${autor}`}
+                    </div>
+                    <div style={{ fontSize: "0.73rem", color: "var(--ct-716c66, #716C66)" }}>
+                      {esSistema && autor !== tituloCorto ? `${autor} · ` : ""}
+                      {fechaLarga}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModalNotaMensaje(null)}
+                  title="Cerrar"
+                  aria-label="Cerrar"
+                  style={{
+                    border: "none",
+                    background: "transparent",
+                    color: "var(--ct-716c66, #716C66)",
+                    cursor: "pointer",
+                    padding: "4px",
+                  }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div
+                style={{
+                  padding: "12px 13px",
+                  borderRadius: "11px",
+                  background: esSistema ? "#F8FAFC" : "#FFFDF5",
+                  border: esSistema ? "1px solid #E2E8F0" : "1px solid #F5E0B3",
+                  fontSize: "0.82rem",
+                  lineHeight: 1.55,
+                  color: "var(--ct-221e1b, #221E1B)",
+                  whiteSpace: "pre-wrap",
+                  wordBreak: "break-word",
+                }}
+              >
+                {msgNota.contenido}
+              </div>
+
+              {urlDest && /^https?:\/\//i.test(urlDest) && (
+                <a
+                  href={urlDest}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    fontSize: "0.75rem",
+                    fontWeight: 700,
+                    color: "#1D4ED8",
+                    wordBreak: "break-all",
+                  }}
+                >
+                  <ExternalLink size={12} />
+                  <span>{urlDest}</span>
+                </a>
+              )}
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(msgNota.contenido);
+                      setModalNotaMensaje((prev) => (prev ? { ...prev, copiado: true } : prev));
+                      setTimeout(() => {
+                        setModalNotaMensaje((prev) => (prev ? { ...prev, copiado: false } : prev));
+                      }, 1800);
+                    } catch {
+                      // Ignorar error de portapapeles
+                    }
+                  }}
+                  title="Copiar texto de la nota"
+                  aria-label="Copiar"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    minHeight: "34px",
+                    padding: "6px 11px",
+                    borderRadius: "9px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    background: copiado ? "#F0FDF4" : "var(--cf-ffffff, #FFFFFF)",
+                    color: copiado ? "#15803D" : "var(--ct-57524c, #57524C)",
+                    fontSize: "0.78rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  {copiado ? <Check size={13} /> : <Copy size={13} />}
+                  <span>{copiado ? "Copiado" : "Copiar"}</span>
+                </button>
+
+                {conversacionActiva && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalNotaMensaje(null);
+                      setReenvioModalDatos({
+                        destino: "equipo",
+                        payload: {
+                          textoOriginal: msgNota.contenido,
+                          contextoCliente: {
+                            conversacionId: conversacionActiva.id,
+                            mensajeId: msgNota.id,
+                            clienteNombre: conversacionActiva.remitenteNombre,
+                            clienteTelefono: conversacionActiva.remitenteTelefono ?? null,
+                            canal: conversacionActiva.canal,
+                            autorOriginal: autor,
+                            textoOriginal: msgNota.contenido,
+                          },
+                        },
+                      });
+                    }}
+                    title="Compartir esta nota en el Chat Grupal del Equipo"
+                    aria-label="Compartir a Equipo"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      minHeight: "34px",
+                      padding: "6px 11px",
+                      borderRadius: "9px",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      background: "var(--cf-ffffff, #FFFFFF)",
+                      color: "var(--ct-57524c, #57524C)",
+                      fontSize: "0.78rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Share2 size={13} />
+                    <span>Equipo</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setModalNotaMensaje(null)}
+                  title="Cerrar"
+                  aria-label="Cerrar"
+                  style={{
+                    minHeight: "34px",
+                    padding: "6px 13px",
+                    borderRadius: "9px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    background: "#221E1B",
+                    color: "#FFFFFF",
+                    fontSize: "0.78rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <ModalFotoEntregaPedido
         negocio={negNorm}
