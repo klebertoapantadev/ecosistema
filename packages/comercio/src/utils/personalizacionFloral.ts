@@ -370,6 +370,8 @@ export interface InventarioColoresTienda {
   orquideasEnStock?: string[];
   /** Número de unidades/flores de orquídeas disponibles por color (ej. { blanco: 9, verde: 6 }) */
   orquideasUnidadesPorColor?: Record<string, number>;
+  /** Foto de referencia por color de orquídea configurada en el Catálogo de Variedades */
+  orquideasImagenesPorColor?: Record<string, string>;
   /** Categorías de color activas registradas en el catálogo de variedades del inventario */
   coloresCatalogo?: string[];
   /** Overrides opcionales de etiqueta/color configurados en el inventario del negocio */
@@ -1162,6 +1164,7 @@ export interface OpcionColorOrquideaConDisponibilidad extends OpcionColorRosaPer
   bajoConfirmacion: boolean;
   enOferta: boolean;
   porcentajeDescuentoOferta: number;
+  imagenUrl?: string;
 }
 
 export function obtenerEstadoGirasolesInventario(
@@ -1203,6 +1206,16 @@ export function obtenerColoresOrquideasConInventario(
     }
   }
   const mapaDesc = construirMapaDescuentosOferta(inventario);
+  const mapaImagenesOrq = new Map<string, string>();
+  if (inventario?.orquideasImagenesPorColor && typeof inventario.orquideasImagenesPorColor === "object") {
+    for (const [k, v] of Object.entries(inventario.orquideasImagenesPorColor)) {
+      const cl = normalizarClaveColorOrquideaPersonalizacion(k);
+      const url = String(v || "").trim();
+      if (cl && url && !mapaImagenesOrq.has(cl)) {
+        mapaImagenesOrq.set(cl, url);
+      }
+    }
+  }
 
   const enriquecidos: OpcionColorOrquideaConDisponibilidad[] = COLORES_ORQUIDEAS_PERSONALIZACION.map(
     (col) => {
@@ -1217,6 +1230,7 @@ export function obtenerColoresOrquideasConInventario(
         bajoConfirmacion: !disponible,
         enOferta,
         porcentajeDescuentoOferta: enOferta ? pct : 0,
+        imagenUrl: mapaImagenesOrq.get(col.clave),
       };
     }
   );

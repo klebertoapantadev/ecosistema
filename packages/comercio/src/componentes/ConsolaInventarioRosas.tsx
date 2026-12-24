@@ -329,16 +329,11 @@ export function ConsolaInventarioRosas({
       ultimoCorte?.fotos ?? [],
       catalogoVariedades
     );
-    return prev.resumenVariedades.filter(
-      (v) => v.tipoFlor === "orquidea" || v.tipoFlor === "gerbera" || v.tipoFlor === "lirio"
-    );
+    return prev.resumenVariedades.filter((v) => v.tipoFlor !== "rosa");
   }, [ultimoCorte, catalogoVariedades]);
 
   const yaIncluyeFloresPersistentesEnBorrador = useMemo(
-    () =>
-      consolidadoEnCurso.resumenVariedades.some(
-        (v) => v.tipoFlor === "orquidea" || v.tipoFlor === "gerbera" || v.tipoFlor === "lirio"
-      ),
+    () => consolidadoEnCurso.resumenVariedades.some((v) => v.tipoFlor !== "rosa"),
     [consolidadoEnCurso.resumenVariedades]
   );
 
@@ -359,7 +354,7 @@ export function ConsolaInventarioRosas({
       {
         id: `persistentes-${Date.now()}`,
         imagenUrl: "",
-        nombreArchivo: "Orquídeas, Gerberas y Lirios (del inventario anterior)",
+        nombreArchivo: "Orquídeas, Girasoles, Gerberas y Lirios (del inventario anterior)",
         esManual: true,
         itemsVariedad: itemsClonados,
         conteoColores: calcularResumenColoresDesdeItems(itemsClonados),
@@ -368,7 +363,39 @@ export function ConsolaInventarioRosas({
       },
     ]);
     setMensajeExito(
-      "Se cargaron las orquídeas, gerberas y lirios actuales para que puedas actualizarlos."
+      "Se cargaron las orquídeas, girasoles, gerberas y lirios actuales para que puedas actualizarlos."
+    );
+  };
+
+  const cargarUltimoInventarioCompleto = () => {
+    if (!ultimoCorte) return;
+    const prev = consolidarVariedadesDesdeFotos(ultimoCorte.fotos ?? [], catalogoVariedades);
+    const itemsTodos: ItemConteoVariedad[] = prev.resumenVariedades.map((v, idx) => ({
+      id: `edit-ult-${v.tipoFlor}-${Date.now()}-${idx}`,
+      tipoFlor: v.tipoFlor,
+      colorClave: v.colorClave,
+      variedadNombre: v.variedadNombre,
+      imagenUrl: v.imagenUrl,
+      cantidad: v.cantidad,
+      ...(v.tipoFlor === "orquidea" ? { numeroFlores: v.numeroFlores ?? v.cantidad } : {}),
+      origen: "manual",
+    }));
+    if (itemsTodos.length === 0) return;
+    setFotosActuales([
+      {
+        id: `editar-ultimo-${Date.now()}`,
+        imagenUrl: "",
+        nombreArchivo: `Edición del último inventario (${formatearFechaCorteInventario(ultimoCorte.fechaCorte)})`,
+        esManual: true,
+        itemsVariedad: itemsTodos,
+        conteoColores: calcularResumenColoresDesdeItems(itemsTodos),
+        notaIa: "Cargado desde el último inventario guardado (rosas y demás flores)",
+        analizadoPorIa: false,
+      },
+    ]);
+    setMostrarPanelManual(true);
+    setMensajeExito(
+      "Último inventario cargado (incluyendo rosas y demás flores). Ajusta las cantidades y guarda."
     );
   };
 
@@ -2071,7 +2098,7 @@ export function ConsolaInventarioRosas({
             </div>
           )}
 
-            {/* AVISO DE CONSERVACIÓN: ORQUÍDEAS, GERBERAS Y LIRIOS DEL INVENTARIO ACTUAL */}
+            {/* AVISO DE CONSERVACIÓN: ORQUÍDEAS, GIRASOLES, GERBERAS Y LIRIOS DEL INVENTARIO ACTUAL */}
             {pasoNuevoInventario === "conteo" &&
               floresPersistentesPrevias.length > 0 &&
               !yaIncluyeFloresPersistentesEnBorrador && (
@@ -2096,7 +2123,7 @@ export function ConsolaInventarioRosas({
                     }}
                   >
                     <strong style={{ fontSize: "0.8rem", color: "#581C87" }}>
-                      🌺 Orquídeas, Gerberas y Lirios actuales ({floresPersistentesPrevias.length}) — ¿deseas actualizarlos?
+                      🌺 Otras flores actuales: Orquídeas, Girasoles, Gerberas y Lirios ({floresPersistentesPrevias.length}) — ¿mantener o cambiar?
                     </strong>
                     <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                       <label
@@ -2115,7 +2142,7 @@ export function ConsolaInventarioRosas({
                           checked={mantenerFloresPersistentes}
                           onChange={(e) => setMantenerFloresPersistentes(e.target.checked)}
                         />
-                        <span>Mantener sin cambios</span>
+                        <span>Mantener</span>
                       </label>
                       <button
                         type="button"
@@ -2131,7 +2158,7 @@ export function ConsolaInventarioRosas({
                           cursor: "pointer",
                         }}
                       >
-                        Actualizar ahora
+                        Cambiar
                       </button>
                     </div>
                   </div>
@@ -2171,144 +2198,128 @@ export function ConsolaInventarioRosas({
                 </div>
               )}
 
-            {/* SELECTOR INICIAL: CREAR NUEVO INVENTARIO (CON FOTOS + EDICIÓN MANUAL O CONTEO MANUAL) */}
+            {/* BARRA UNIFICADA DE INVENTARIO: TOMAR FOTOS · SUBIR FOTOS · MANUAL · EDITAR ÚLTIMO */}
             {pasoNuevoInventario === "conteo" && fotosActuales.length === 0 && (
               <div
                 style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(min(240px, 100%), 1fr))",
+                  padding: "13px 14px",
+                  borderRadius: "10px",
+                  background: "var(--cf-f8f7f4, #F8F7F4)",
+                  border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                  display: "flex",
+                  flexDirection: "column",
                   gap: "10px",
                 }}
               >
-                {/* Opción 1: Subir o tomar fotos con conteo IA + edición manual */}
-                <div
-                  style={{
-                    padding: "13px 14px",
-                    borderRadius: "10px",
-                    background: "var(--cf-f8f7f4, #F8F7F4)",
-                    border: "1px solid var(--cb-e6e2da, #E6E2DA)",
-                    display: "flex",
-                    flexDirection: "column",
-                    justifyContent: "space-between",
-                    gap: "10px",
-                  }}
-                >
-                  <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
-                    <strong style={{ fontSize: "0.84rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
-                      Con Fotos + Edición Manual
-                    </strong>
-                    <span style={{ fontSize: "0.74rem", color: "var(--ct-6e6861, #6E6861)", lineHeight: 1.35 }}>
-                      ARIA cuenta tus fotos automáticamente y puedes ajustar cantidades o variedades manualmente.
-                    </span>
-                  </div>
-                  <div style={{ display: "flex", gap: "7px", flexWrap: "wrap" }}>
-                    <label
-                      title="Tomar foto directa de los bonches, girasoles u orquídeas"
-                      aria-label="Tomar Foto"
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "6px",
-                        padding: "8px 13px",
-                        borderRadius: "8px",
-                        border: "1px solid var(--cb-221e1b, #221E1B)",
-                        background: "#221E1B",
-                        color: "#FAF8F5",
-                        fontSize: "0.78rem",
-                        fontWeight: 600,
-                        cursor: subiendoFotos ? "wait" : "pointer",
-                      }}
-                    >
-                      {subiendoFotos ? <Loader2 size={14} /> : <Camera size={14} />}
-                      <span>Tomar Foto</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        capture="environment"
-                        onChange={(e) => void handleSeleccionarFotos(e)}
-                        disabled={subiendoFotos}
-                        style={{ display: "none" }}
-                      />
-                    </label>
+                <span style={{ fontSize: "0.75rem", color: "var(--ct-6e6861, #6E6861)" }}>
+                  Las fotos cuentan las <strong>rosas</strong> con IA. Las demás flores (orquídeas, girasoles, gerberas y lirios) se conservan del último inventario salvo que elijas cambiarlas o uses <strong>Editar Último</strong>.
+                </span>
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+                  <label
+                    title="Tomar fotos de los bonches de rosas"
+                    aria-label="Tomar Fotos"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      padding: "8px 13px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--cb-221e1b, #221E1B)",
+                      background: "#221E1B",
+                      color: "#FAF8F5",
+                      fontSize: "0.78rem",
+                      fontWeight: 600,
+                      cursor: subiendoFotos ? "wait" : "pointer",
+                    }}
+                  >
+                    {subiendoFotos ? <Loader2 size={14} /> : <Camera size={14} />}
+                    <span>Tomar Fotos</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={(e) => void handleSeleccionarFotos(e)}
+                      disabled={subiendoFotos}
+                      style={{ display: "none" }}
+                    />
+                  </label>
 
-                    <label
-                      title="Subir una o varias fotos desde galería o WhatsApp"
-                      aria-label="Subir Fotos"
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "6px",
-                        padding: "8px 13px",
-                        borderRadius: "8px",
-                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                        background: "var(--cf-ffffff, #FFFFFF)",
-                        color: "var(--ct-221e1b, #221E1B)",
-                        fontSize: "0.78rem",
-                        fontWeight: 600,
-                        cursor: subiendoFotos ? "wait" : "pointer",
-                      }}
-                    >
-                      {subiendoFotos ? <Loader2 size={14} /> : <Upload size={14} />}
-                      <span>Subir Fotos</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        onChange={(e) => void handleSeleccionarFotos(e)}
-                        disabled={subiendoFotos}
-                        style={{ display: "none" }}
-                      />
-                    </label>
-                  </div>
-                </div>
+                  <label
+                    title="Subir fotos de rosas desde galería o WhatsApp"
+                    aria-label="Subir Fotos"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      padding: "8px 13px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      background: "var(--cf-ffffff, #FFFFFF)",
+                      color: "var(--ct-221e1b, #221E1B)",
+                      fontSize: "0.78rem",
+                      fontWeight: 600,
+                      cursor: subiendoFotos ? "wait" : "pointer",
+                    }}
+                  >
+                    {subiendoFotos ? <Loader2 size={14} /> : <Upload size={14} />}
+                    <span>Subir Fotos</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={(e) => void handleSeleccionarFotos(e)}
+                      disabled={subiendoFotos}
+                      style={{ display: "none" }}
+                    />
+                  </label>
 
-                {/* Opción 2: Conteo Manual sin fotos */}
-                <div
-                  style={{
-                    padding: "13px 14px",
-                    borderRadius: "10px",
-                    background: mostrarPanelManual ? "var(--cf-f2f6f3, #F2F6F3)" : "var(--cf-f8f7f4, #F8F7F4)",
-                    border: mostrarPanelManual
-                      ? "1.5px solid #2F4737"
-                      : "1px solid var(--cb-e6e2da, #E6E2DA)",
-                    display: "flex",
-                    flexDirection: "column",
-                    justifyContent: "space-between",
-                    gap: "10px",
-                  }}
-                >
-                  <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
-                    <strong style={{ fontSize: "0.84rem", fontWeight: 700, color: "var(--ct-1f1c19, #1F1C19)" }}>
-                      Inventario Manual
-                    </strong>
-                    <span style={{ fontSize: "0.74rem", color: "var(--ct-6e6861, #6E6861)", lineHeight: 1.35 }}>
-                      Ingresa directamente rosas (paquetes), girasoles y orquídeas sin necesidad de subir fotos.
-                    </span>
-                  </div>
-                  <div>
+                  <button
+                    type="button"
+                    onClick={() => setMostrarPanelManual((prev) => !prev)}
+                    title="Ingresar inventario manualmente sin fotos"
+                    aria-label="Manual"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      padding: "8px 13px",
+                      borderRadius: "8px",
+                      border: mostrarPanelManual ? "1px solid #2F4737" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                      background: mostrarPanelManual ? "#2F4737" : "var(--cf-ffffff, #FFFFFF)",
+                      color: mostrarPanelManual ? "#FFFFFF" : "var(--ct-221e1b, #221E1B)",
+                      fontSize: "0.78rem",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <ClipboardList size={14} />
+                    <span>{mostrarPanelManual ? "Ocultar Manual" : "Manual"}</span>
+                  </button>
+
+                  {ultimoCorte && (
                     <button
                       type="button"
-                      onClick={() => setMostrarPanelManual((prev) => !prev)}
-                      title="Abrir formulario de conteo manual sin fotos"
-                      aria-label="Conteo Manual"
+                      onClick={cargarUltimoInventarioCompleto}
+                      title="Cargar el último inventario completo (incluyendo rosas) para editarlo"
+                      aria-label="Editar Último"
                       style={{
                         display: "inline-flex",
                         alignItems: "center",
                         gap: "6px",
-                        padding: "8px 14px",
+                        padding: "8px 13px",
                         borderRadius: "8px",
-                        border: "none",
-                        background: "#2F4737",
-                        color: "#FFFFFF",
+                        border: "1px solid #C8A25A",
+                        background: "#FAF6EE",
+                        color: "#745622",
                         fontSize: "0.78rem",
-                        fontWeight: 600,
+                        fontWeight: 700,
                         cursor: "pointer",
                       }}
                     >
-                      <ClipboardList size={14} />
-                      <span>{mostrarPanelManual ? "Ocultar Manual" : "Conteo Manual"}</span>
+                      <RefreshCw size={14} />
+                      <span>Editar Último</span>
                     </button>
-                  </div>
+                  )}
                 </div>
               </div>
             )}

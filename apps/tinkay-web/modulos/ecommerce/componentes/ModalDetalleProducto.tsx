@@ -4024,9 +4024,19 @@ export function ModalDetalleProducto() {
                     </>
                   )}
 
-                  {/* Orquídeas (cantidad + selector de los 5 colores desde inventario con oferta) */}
-                  {(configPersonalizacionFloral.orquideasMax > 0 ||
-                    modoFloresSel === 'solo_orquideas') && (
+                  {/* Orquídeas (cantidad + selector de los 5 colores desde inventario con oferta y foto) */}
+                  {(() => {
+                    const textoProdOrq = `${producto.categoriaPrincipal || ''} ${producto.categoriaNombre || ''} ${(producto.categoriasSecundarias || []).join(' ')} ${producto.nombre || ''}`
+                      .normalize('NFD')
+                      .replace(/[\u0300-\u036f]/g, '')
+                      .toLowerCase();
+                    const esSubcatOrquideas = textoProdOrq.includes('orquidea');
+                    const mostrarBloqueOrq =
+                      configPersonalizacionFloral.orquideasMax > 0 ||
+                      modoFloresSel === 'solo_orquideas' ||
+                      esSubcatOrquideas;
+                    if (!mostrarBloqueOrq) return null;
+                    return (
                     <div
                       style={{
                         display: 'flex',
@@ -4038,6 +4048,7 @@ export function ModalDetalleProducto() {
                         border: '1px solid #E9D5FF',
                       }}
                     >
+                      {configPersonalizacionFloral.orquideasMax > 0 && (
                       <div
                         style={{
                           display: 'flex',
@@ -4150,9 +4161,12 @@ export function ModalDetalleProducto() {
                         </div>
                         )}
                       </div>
+                      )}
 
                       {/* Selector de color de orquídea (Blanco, Beige, Verde, Amarilla, Lila) */}
-                      {(cantidadOrquideasSel > 0 || modoFloresSel === 'solo_orquideas') && (() => {
+                      {(cantidadOrquideasSel > 0 ||
+                        modoFloresSel === 'solo_orquideas' ||
+                        esSubcatOrquideas) && (() => {
                         const orqStock = inventarioActivo
                           ? orquideasConInventario.filter((o) => o.disponibleEnInventario)
                           : orquideasConInventario;
@@ -4162,7 +4176,7 @@ export function ModalDetalleProducto() {
                         return (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
                             <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#581C87' }}>
-                              Color de orquídea:
+                              🌺 Colores de orquídeas disponibles:
                             </span>
                             {orqStock.length > 0 && (
                               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
@@ -4181,8 +4195,8 @@ export function ModalDetalleProducto() {
                                       style={{
                                         display: 'inline-flex',
                                         alignItems: 'center',
-                                        gap: '5px',
-                                        padding: '5px 10px',
+                                        gap: '6px',
+                                        padding: orq.imagenUrl ? '4px 10px 4px 5px' : '5px 10px',
                                         borderRadius: '999px',
                                         border: activo
                                           ? '2px solid #9D174D'
@@ -4197,18 +4211,35 @@ export function ModalDetalleProducto() {
                                           : 'none',
                                       }}
                                     >
-                                      <span
-                                        style={{
-                                          width: '12px',
-                                          height: '12px',
-                                          borderRadius: '999px',
-                                          background: orq.colorHex,
-                                          border: activo
-                                            ? '2px solid #FFFFFF'
-                                            : `1px solid ${orq.bordeHex || 'rgba(0,0,0,0.2)'}`,
-                                          flexShrink: 0,
-                                        }}
-                                      />
+                                      {orq.imagenUrl ? (
+                                        <img
+                                          src={orq.imagenUrl}
+                                          alt={orq.etiqueta}
+                                          style={{
+                                            width: '24px',
+                                            height: '24px',
+                                            borderRadius: '50%',
+                                            objectFit: 'cover',
+                                            border: activo
+                                              ? '1.5px solid #FFFFFF'
+                                              : '1px solid rgba(0,0,0,0.15)',
+                                            flexShrink: 0,
+                                          }}
+                                        />
+                                      ) : (
+                                        <span
+                                          style={{
+                                            width: '12px',
+                                            height: '12px',
+                                            borderRadius: '999px',
+                                            background: orq.colorHex,
+                                            border: activo
+                                              ? '2px solid #FFFFFF'
+                                              : `1px solid ${orq.bordeHex || 'rgba(0,0,0,0.2)'}`,
+                                            flexShrink: 0,
+                                          }}
+                                        />
+                                      )}
                                       <span>{orq.etiqueta}</span>
                                       {orq.enOferta && (
                                         <span
@@ -4404,7 +4435,8 @@ export function ModalDetalleProducto() {
                         );
                       })()}
                     </div>
-                  )}
+                    );
+                  })()}
 
                   {/* Mensaje en la Cinta Dedicatoria o Condolencias (cuando el producto/variante incluye cinta) */}
                   {incluyeCintaProducto && (() => {

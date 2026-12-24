@@ -194,6 +194,7 @@ export async function obtenerColoresInventarioTiendaAction(negocio: string): Pro
   girasolesEnStock: number;
   orquideasEnStock: string[];
   orquideasUnidadesPorColor: Record<string, number>;
+  orquideasImagenesPorColor?: Record<string, string>;
   coloresCatalogo: string[];
   categoriasColores: Record<string, { etiqueta?: string; colorHex?: string }>;
   ofertaColoresActiva: boolean;
@@ -250,6 +251,33 @@ export async function obtenerColoresInventarioTiendaAction(negocio: string): Pro
         }
       }
 
+      const orquideasImagenesPorColor: Record<string, string> = {};
+      try {
+        const { data: varsOrq } = await (supabase.schema("comun_comercio") as any)
+          .from("com_variedad_rosa")
+          .select("vro_color_clave, vro_imagen_url, vro_es_defecto, vro_orden")
+          .eq("vro_negocio", neg)
+          .eq("vro_activo", true)
+          .is("vro_eliminado_en", null)
+          .like("vro_color_clave", "orquidea:%")
+          .order("vro_es_defecto", { ascending: false })
+          .order("vro_orden", { ascending: true });
+        if (Array.isArray(varsOrq)) {
+          for (const row of varsOrq) {
+            const clave = String(row?.vro_color_clave || "")
+              .replace(/^orquidea:/i, "")
+              .trim()
+              .toLowerCase();
+            const img = String(row?.vro_imagen_url || "").trim();
+            if (clave && img && !orquideasImagenesPorColor[clave]) {
+              orquideasImagenesPorColor[clave] = img;
+            }
+          }
+        }
+      } catch {
+        // Opcional: continuar sin fotos de orquídeas
+      }
+
       return {
         ok: true,
         tieneInventarioRegistrado: Boolean(data.tieneInventarioRegistrado),
@@ -262,6 +290,7 @@ export async function obtenerColoresInventarioTiendaAction(negocio: string): Pro
           ? data.orquideasEnStock.map((c: unknown) => String(c || "").trim()).filter(Boolean)
           : [],
         orquideasUnidadesPorColor,
+        orquideasImagenesPorColor,
         coloresCatalogo: Array.isArray(data.coloresCatalogo)
           ? data.coloresCatalogo.map((c: unknown) => String(c || "").trim()).filter(Boolean)
           : [],
