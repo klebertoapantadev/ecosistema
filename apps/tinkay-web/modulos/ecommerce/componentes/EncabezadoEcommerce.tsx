@@ -1335,43 +1335,96 @@ export function EncabezadoEcommerce() {
               )}
               {CLASIFICACIONES_PRINCIPALES_TINKAY.map((clasif) => {
                 const estaActiva = clasificacionActiva === clasif.id;
+                const subcatsClasif = obtenerSubcategoriasDeClasificacion(
+                  clasif.id,
+                  categoriasVisibles,
+                  productosBaseDesplegados
+                );
                 return (
-                  <a
+                  <div
                     key={clasif.id}
-                    href={`/categoria/${clasif.slug}`}
-                    onClick={(e) => {
-                      handleSeleccionMenu(e, clasif.id);
-                      setMenuMovilAbierto(false);
-                    }}
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '2px',
-                      padding: '10px 12px',
-                      borderRadius: '10px',
-                      textDecoration: 'none',
-                      fontSize: '0.92rem',
-                      fontWeight: estaActiva ? 700 : 600,
-                      background: estaActiva
-                        ? clasif.modoVisualSobrio
-                          ? 'rgba(61, 90, 69, 0.14)'
-                          : 'rgba(236, 127, 167, 0.14)'
-                        : 'transparent',
-                      color: estaActiva
-                        ? clasif.modoVisualSobrio
-                          ? 'var(--verde)'
-                          : 'var(--rosa-oscuro)'
-                        : 'var(--tinta)',
-                    }}
+                    style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}
                   >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                      {clasif.modoVisualSobrio && <Feather size={15} />}
-                      <span>{clasif.nombre}</span>
-                    </span>
-                    <span style={{ fontSize: '0.74rem', fontWeight: 500, color: 'var(--gris)' }}>
-                      {clasif.subtitulo}
-                    </span>
-                  </a>
+                    <a
+                      href={`/categoria/${clasif.slug}`}
+                      onClick={(e) => {
+                        handleSeleccionMenu(e, clasif.id);
+                        setMenuMovilAbierto(false);
+                      }}
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '2px',
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        textDecoration: 'none',
+                        fontSize: '0.92rem',
+                        fontWeight: estaActiva ? 700 : 600,
+                        background: estaActiva
+                          ? clasif.modoVisualSobrio
+                            ? 'rgba(61, 90, 69, 0.14)'
+                            : 'rgba(236, 127, 167, 0.14)'
+                          : 'transparent',
+                        color: estaActiva
+                          ? clasif.modoVisualSobrio
+                            ? 'var(--verde)'
+                            : 'var(--rosa-oscuro)'
+                          : 'var(--tinta)',
+                      }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                        {clasif.modoVisualSobrio && <Feather size={15} />}
+                        <span>{clasif.nombre}</span>
+                      </span>
+                      <span style={{ fontSize: '0.74rem', fontWeight: 500, color: 'var(--gris)' }}>
+                        {clasif.subtitulo}
+                      </span>
+                    </a>
+
+                    {subcatsClasif.length > 0 && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '2px',
+                          marginLeft: '14px',
+                          paddingLeft: '10px',
+                          borderLeft: '2px solid rgba(31, 28, 25, 0.1)',
+                          marginBottom: '4px',
+                        }}
+                      >
+                        {subcatsClasif.map((sub) => {
+                          const subActiva = categoriaActiva === sub.id;
+                          return (
+                            <a
+                              key={sub.id}
+                              href={`/categoria/${sub.slug}`}
+                              onClick={(e) => {
+                                handleSeleccionMenu(e, sub.id);
+                                setMenuMovilAbierto(false);
+                              }}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                padding: '6px 10px',
+                                borderRadius: '8px',
+                                textDecoration: 'none',
+                                fontSize: '0.82rem',
+                                fontWeight: subActiva ? 700 : 500,
+                                background: subActiva
+                                  ? 'rgba(236, 127, 167, 0.14)'
+                                  : 'transparent',
+                                color: subActiva ? 'var(--rosa-oscuro)' : 'var(--tinta)',
+                              }}
+                            >
+                              <span>{sub.nombre}</span>
+                            </a>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
 
@@ -1407,36 +1460,88 @@ export function EncabezadoEcommerce() {
                 </a>
               )}
 
-              {totalEntregaInmediata > 0 && (
-                <a
-                  href="/categoria/entrega-inmediata"
-                  onClick={(e) => {
-                    handleSeleccionMenu(e, 'grupo-entrega-inmediata');
-                    setMenuMovilAbierto(false);
-                  }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '8px',
-                    padding: '9px 12px',
-                    borderRadius: '10px',
-                    textDecoration: 'none',
-                    fontSize: '0.88rem',
-                    fontWeight: clasificacionActiva === 'grupo-entrega-inmediata' ? 700 : 600,
-                    background:
-                      clasificacionActiva === 'grupo-entrega-inmediata'
-                        ? 'rgba(217, 119, 6, 0.14)'
-                        : 'transparent',
-                    color: '#92400E',
-                  }}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                    <Zap size={15} />
-                    <span>Entrega Inmediata</span>
-                  </span>
-                </a>
-              )}
+              {totalEntregaInmediata > 0 && (() => {
+                const subcatsInm = obtenerSubcategoriasDeClasificacion(
+                  'grupo-entrega-inmediata',
+                  categoriasVisibles,
+                  productosBaseDesplegados
+                );
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                    <a
+                      href="/categoria/entrega-inmediata"
+                      onClick={(e) => {
+                        handleSeleccionMenu(e, 'grupo-entrega-inmediata');
+                        setMenuMovilAbierto(false);
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        padding: '9px 12px',
+                        borderRadius: '10px',
+                        textDecoration: 'none',
+                        fontSize: '0.88rem',
+                        fontWeight: clasificacionActiva === 'grupo-entrega-inmediata' ? 700 : 600,
+                        background:
+                          clasificacionActiva === 'grupo-entrega-inmediata'
+                            ? 'rgba(217, 119, 6, 0.14)'
+                            : 'transparent',
+                        color: '#92400E',
+                      }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                        <Zap size={15} />
+                        <span>Entrega Inmediata</span>
+                      </span>
+                    </a>
+                    {subcatsInm.length > 0 && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '2px',
+                          marginLeft: '14px',
+                          paddingLeft: '10px',
+                          borderLeft: '2px solid rgba(217, 119, 6, 0.25)',
+                          marginBottom: '4px',
+                        }}
+                      >
+                        {subcatsInm.map((sub) => {
+                          const subActiva = categoriaActiva === sub.id;
+                          return (
+                            <a
+                              key={sub.id}
+                              href={`/categoria/${sub.slug}`}
+                              onClick={(e) => {
+                                handleSeleccionMenu(e, sub.id);
+                                setMenuMovilAbierto(false);
+                              }}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                padding: '6px 10px',
+                                borderRadius: '8px',
+                                textDecoration: 'none',
+                                fontSize: '0.82rem',
+                                fontWeight: subActiva ? 700 : 500,
+                                background: subActiva
+                                  ? 'rgba(217, 119, 6, 0.14)'
+                                  : 'transparent',
+                                color: subActiva ? '#92400E' : 'var(--tinta)',
+                              }}
+                            >
+                              <span>{sub.nombre}</span>
+                            </a>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               <a
                 href="#catalogo"
@@ -1460,51 +1565,6 @@ export function EncabezadoEcommerce() {
               >
                 <span>Todo el Catálogo</span>
               </a>
-
-              {subcategoriasFlorales.length > 0 && (
-                <>
-                  <span
-                    style={{
-                      fontSize: '0.68rem',
-                      fontWeight: 800,
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.08em',
-                      color: 'var(--gris)',
-                      marginTop: '10px',
-                      marginBottom: '2px',
-                    }}
-                  >
-                    Colecciones en Arreglos Florales
-                  </span>
-                  {subcategoriasFlorales.map((sub) => {
-                    const estaActiva = categoriaActiva === sub.id;
-                    return (
-                      <a
-                        key={sub.id}
-                        href={`/categoria/${sub.slug}`}
-                        onClick={(e) => {
-                          handleSeleccionMenu(e, sub.id);
-                          setMenuMovilAbierto(false);
-                        }}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          padding: '8px 12px',
-                          borderRadius: '9px',
-                          textDecoration: 'none',
-                          fontSize: '0.84rem',
-                          fontWeight: estaActiva ? 700 : 500,
-                          background: estaActiva ? 'rgba(236, 127, 167, 0.14)' : 'transparent',
-                          color: estaActiva ? 'var(--rosa-oscuro)' : 'var(--tinta)',
-                        }}
-                      >
-                        <span>{sub.nombre}</span>
-                      </a>
-                    );
-                  })}
-                </>
-              )}
             </div>
 
             <div

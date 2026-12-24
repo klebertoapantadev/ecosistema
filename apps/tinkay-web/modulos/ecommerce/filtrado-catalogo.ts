@@ -447,6 +447,12 @@ export function obtenerClasificacionPrincipalDeCategoria(
   );
 
   if (
+    textoRef.includes('entrega inmediata') ||
+    textoRef.includes('inmediata')
+  ) {
+    return 'grupo-entrega-inmediata';
+  }
+  if (
     catObj?.modoVisualSobrio ||
     textoRef.includes('condol') ||
     textoRef.includes('funer')
