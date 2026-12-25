@@ -2200,7 +2200,11 @@ export function ConsolaVentasOmnicanal({
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    const aplicarRutaDesdeSearch = (searchStr: string, desdeEventoPush: boolean): boolean => {
+    const aplicarRutaDesdeSearch = (
+      searchStr: string,
+      desdeEventoPush: boolean,
+      recargarSiNoEsta = true
+    ): boolean => {
       const params = new URLSearchParams(searchStr);
       const vistaParam = normalizarVistaConsolaOmnicanal(
         params.get("vista") || params.get("pestana")
@@ -2226,10 +2230,12 @@ export function ConsolaVentasOmnicanal({
 
       if (encontrada) {
         setPestana("inbox");
-        setEstadoAperturaFiltro("todos");
+        // El chat abierto desde la notificación queda en «Abiertos» (si estaba cerrado, se ve en «Todos»)
+        setEstadoAperturaFiltro(encontrada.estadoAtencion === "CERRADO" ? "todos" : "abiertos");
         setFiltroIzquierdo("todos");
         setCanalFiltro("todos");
         setSoloNoLeidos(false);
+        salioIntencionalmenteChatRef.current = false;
         setConversacionActivaId(encontrada.id);
         setVistaMovilInbox("chat");
         if (msgParam) setMensajeResaltadoId(msgParam);
@@ -2238,15 +2244,17 @@ export function ConsolaVentasOmnicanal({
       }
 
       if (desdeEventoPush && chatParam) {
+        // El chat aún no está en la lista (nuevo o fuera de la página cargada): abrirlo igual por su id
         setPestana("inbox");
-        setEstadoAperturaFiltro("todos");
+        setEstadoAperturaFiltro("abiertos");
         setFiltroIzquierdo("todos");
         setCanalFiltro("todos");
         setSoloNoLeidos(false);
+        salioIntencionalmenteChatRef.current = false;
         setConversacionActivaId(chatParam);
         setVistaMovilInbox("chat");
         if (msgParam) setMensajeResaltadoId(msgParam);
-        void recargarTablero(true);
+        if (recargarSiNoEsta) void recargarTablero(true);
         return true;
       }
 
@@ -2261,6 +2269,10 @@ export function ConsolaVentasOmnicanal({
       } else if (tablero.conversaciones.length > 0) {
         if (aplicarRutaDesdeSearch(window.location.search, false)) {
           deepLinkProcesadoRef.current = true;
+        } else if (paramsIniciales.get("chat")) {
+          // Entró tocando una notificación de un chat que no está en la lista guardada:
+          // abrirlo directo por su id (la carga del tablero en curso lo trae).
+          deepLinkProcesadoRef.current = aplicarRutaDesdeSearch(window.location.search, true, false);
         }
       }
     }
@@ -2281,6 +2293,24 @@ export function ConsolaVentasOmnicanal({
     window.addEventListener("eco:abrir-ruta-push", alAbrirRutaPush);
     return () => window.removeEventListener("eco:abrir-ruta-push", alAbrirRutaPush);
   }, [tablero.conversaciones, recargarTablero]);
+
+  // Chat abierto y visible en pantalla: la campana quita sus avisos de mensajes (y marca sus alertas)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const id = conversacionActivaId;
+    if (!id || id.startsWith("rt-") || pestana !== "inbox") return;
+    if (modoLayoutInbox === "movil" && vistaMovilInbox !== "chat") return;
+    const avisar = () => {
+      if (document.visibilityState !== "visible") return;
+      window.dispatchEvent(new CustomEvent("eco:chat-abierto", { detail: { conversacionId: id } }));
+    };
+    const t = window.setTimeout(avisar, 1500);
+    document.addEventListener("visibilitychange", avisar);
+    return () => {
+      window.clearTimeout(t);
+      document.removeEventListener("visibilitychange", avisar);
+    };
+  }, [conversacionActivaId, pestana, modoLayoutInbox, vistaMovilInbox]);
 
   // Auto-scroll al último mensaje o al mensaje compartido resaltado al volver del Chat Grupal
   useEffect(() => {
@@ -12399,6 +12429,82 @@ export function ConsolaVentasOmnicanal({
                           minute: "2-digit",
                         });
                         const vistaPreviaHover = txtRaw.replace(/\s+/g, " ").slice(0, 140);
+
+                        // La captura de datos del pedido (fecha, dirección, tarjeta…) se ve completa
+                        // en el chat; no se colapsa en una etiqueta.
+                        const esCapturaDatos =
+                          esSistema &&
+                          (tituloCortoSistema === "Dato detectado" || tituloCortoSistema === "Datos actualizados");
+                        if (esCapturaDatos) {
+                          return (
+                            <div
+                              key={m.id}
+                              data-msg-id={m.id}
+                              style={{ alignSelf: "center", width: "100%", maxWidth: "min(520px, 94%)" }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setModalNotaMensaje({
+                                    mensaje: m,
+                                    esSistema,
+                                    tituloCorto: tituloCortoSistema,
+                                    autor: autorMostrar,
+                                    copiado: false,
+                                  })
+                                }
+                                title="Ver opciones (copiar, enviar al equipo)"
+                                aria-label={`${tituloCortoSistema}: ${vistaPreviaHover}`}
+                                style={{
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  gap: "4px",
+                                  width: "100%",
+                                  textAlign: "left",
+                                  padding: "8px 12px",
+                                  borderRadius: "12px",
+                                  border: esResaltado ? "1.5px solid #B45309" : "1px solid #BBF7D0",
+                                  background: "#F0FDF4",
+                                  color: "#14532D",
+                                  cursor: "pointer",
+                                  boxShadow: esResaltado
+                                    ? "0 0 0 3px rgba(245, 158, 11, 0.25)"
+                                    : "0 1px 2px rgba(0,0,0,0.04)",
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "6px",
+                                    fontSize: "0.68rem",
+                                    fontWeight: 800,
+                                    color: "#166534",
+                                    textTransform: "uppercase",
+                                    letterSpacing: "0.03em",
+                                  }}
+                                >
+                                  <ClipboardList size={12} style={{ flexShrink: 0 }} />
+                                  {tituloCortoSistema}
+                                  <span style={{ fontWeight: 500, textTransform: "none", letterSpacing: 0, opacity: 0.8 }}>
+                                    · {horaCorta}
+                                  </span>
+                                </span>
+                                <span
+                                  style={{
+                                    fontSize: "0.84rem",
+                                    fontWeight: 600,
+                                    lineHeight: 1.45,
+                                    whiteSpace: "pre-wrap",
+                                    wordBreak: "break-word",
+                                  }}
+                                >
+                                  {txtRaw}
+                                </span>
+                              </button>
+                            </div>
+                          );
+                        }
 
                         return (
                           <div

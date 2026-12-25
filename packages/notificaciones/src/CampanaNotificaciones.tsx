@@ -7,6 +7,23 @@ import type { NotificacionItem } from "./WidgetNotificacionesCliente";
 
 export type { NotificacionItem };
 
+/** Id de la conversación si la notificación lleva a un chat (`/panel/conversaciones?chat=…`). */
+function conversacionDeUrl(url?: string | null): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url, typeof window !== "undefined" ? window.location.origin : "https://x.local");
+    if (!u.pathname.startsWith("/panel/conversaciones")) return null;
+    const chat = u.searchParams.get("chat")?.trim();
+    return chat || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Aviso de mensaje (no es una alerta): se borra por completo al abrirlo. */
+const esAvisoDeMensaje = (notId: string) => /^(inapp-|push-)?msg-/.test(notId);
+const baseNotId = (notId: string) => notId.replace(/^(inapp-|push-)/, "");
+
 interface Props {
   negocio: string;
   usuarioId?: string;
@@ -33,6 +50,10 @@ export function CampanaNotificaciones({ negocio, variante = "oscura", alAlertaEn
   const [idCopiado, setIdCopiado] = useState<string | null>(null);
   const [alertaEmergente, setAlertaEmergente] = useState<NotificacionItem | null>(null);
   const overridesLocalRef = React.useRef<Record<string, { expiraEn: number; parche: Partial<NotificacionItem> }>>({});
+  const notificacionesRef = React.useRef<NotificacionItem[]>([]);
+  React.useEffect(() => {
+    notificacionesRef.current = notificaciones;
+  }, [notificaciones]);
   const idsConocidosRef = React.useRef<Set<string> | null>(null);
 
   const registrarOverride = (notId: string, parche: Partial<NotificacionItem>) => {
@@ -41,6 +62,49 @@ export function CampanaNotificaciones({ negocio, variante = "oscura", alAlertaEn
       parche: { ...(overridesLocalRef.current[notId]?.parche || {}), ...parche },
     };
   };
+
+  /**
+   * Quita de la campana lo que corresponde a una notificación abierta o a un chat abierto:
+   * los avisos de mensajes desaparecen; las alertas quedan como «Eliminadas».
+   */
+  const quitarLocalmente = React.useCallback((objetivo: { notId?: string | null; conversacionId?: string | null }) => {
+    const notId = objetivo.notId?.trim() || "";
+    const conv = objetivo.conversacionId?.trim() || "";
+    if (!notId && !conv) return 0;
+    const ahoraIso = new Date().toISOString();
+    const coincide = (n: NotificacionItem) =>
+      (notId && (n.not_id === notId || baseNotId(n.not_id) === baseNotId(notId))) ||
+      (conv && conversacionDeUrl(n.not_url_accion) === conv);
+    let afectadas = 0;
+    for (const n of notificacionesRef.current) {
+      if (coincide(n) && !n.not_eliminada) {
+        afectadas += 1;
+        registrarOverride(n.not_id, { not_eliminada: true, not_eliminada_en: ahoraIso, not_leido_en: n.not_leido_en || ahoraIso });
+      }
+    }
+    setNotificaciones(prev =>
+      prev
+        .filter(n => !(coincide(n) && esAvisoDeMensaje(n.not_id)))
+        .map(n =>
+          coincide(n)
+            ? { ...n, not_eliminada: true, not_eliminada_en: n.not_eliminada_en || ahoraIso, not_leido_en: n.not_leido_en || ahoraIso }
+            : n
+        )
+    );
+    return afectadas;
+  }, []);
+
+  const enviarAbrir = React.useCallback(
+    (notId: string | null, conversacionId: string | null) => {
+      fetch(`/api/notificaciones/usuario?negocio=${encodeURIComponent(negocio)}`, {
+        method: "POST",
+        keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ negocio, not_id: notId || undefined, conversacion_id: conversacionId || undefined, accion: "abrir" }),
+      }).catch(() => {});
+    },
+    [negocio]
+  );
 
   const dispararAlertaEmergenteSiNueva = React.useCallback(
     (lista: NotificacionItem[]) => {
@@ -101,21 +165,28 @@ export function CampanaNotificaciones({ negocio, variante = "oscura", alAlertaEn
             const itemCapturado = candidataToast;
             notifNativa.onclick = () => {
               const ahoraIso = new Date().toISOString();
-              registrarOverride(itemCapturado.not_id, { not_leido_en: ahoraIso });
-              setNotificaciones(prev =>
-                prev.map(n => (n.not_id === itemCapturado.not_id ? { ...n, not_leido_en: ahoraIso } : n))
-              );
               setAlertaEmergente(null);
-              fetch(`/api/notificaciones/usuario?negocio=${encodeURIComponent(negocio)}`, {
-                method: "POST",
-                keepalive: true,
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  negocio,
-                  not_id: itemCapturado.not_id,
-                  accion: "aceptar",
-                }),
-              }).catch(() => {});
+              const convNativa = conversacionDeUrl(itemCapturado.not_url_accion);
+              if (convNativa) {
+                // Notificación de un chat: al abrirla se quita de la campana
+                quitarLocalmente({ notId: itemCapturado.not_id, conversacionId: convNativa });
+                enviarAbrir(itemCapturado.not_id, convNativa);
+              } else {
+                registrarOverride(itemCapturado.not_id, { not_leido_en: ahoraIso });
+                setNotificaciones(prev =>
+                  prev.map(n => (n.not_id === itemCapturado.not_id ? { ...n, not_leido_en: ahoraIso } : n))
+                );
+                fetch(`/api/notificaciones/usuario?negocio=${encodeURIComponent(negocio)}`, {
+                  method: "POST",
+                  keepalive: true,
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    negocio,
+                    not_id: itemCapturado.not_id,
+                    accion: "aceptar",
+                  }),
+                }).catch(() => {});
+              }
               window.focus();
               if (itemCapturado.not_url_accion) {
                 window.location.assign(itemCapturado.not_url_accion);
@@ -126,7 +197,7 @@ export function CampanaNotificaciones({ negocio, variante = "oscura", alAlertaEn
         }
       }
     },
-    [negocio]
+    [negocio, quitarLocalmente, enviarAbrir]
   );
 
   // Cargar notificaciones in-app reales desde el servidor y consultar periódicamente
@@ -194,23 +265,50 @@ export function CampanaNotificaciones({ negocio, variante = "oscura", alAlertaEn
       }).catch(() => {});
     };
 
+    // Se abrió la notificación de un chat (push, aviso del panel): quitarla de la campana.
+    const alNotificacionAbierta = (ev: Event) => {
+      const det = (ev as CustomEvent<{ notId?: string | null; conversacionId?: string | null; yaEnviado?: boolean }>).detail;
+      if (!det) return;
+      quitarLocalmente({ notId: det.notId, conversacionId: det.conversacionId });
+      if (!det.yaEnviado) enviarAbrir(det.notId?.trim() || null, det.conversacionId?.trim() || null);
+    };
+    // Se abrió un chat en la consola: sus avisos de mensajes ya no hacen falta en la campana.
+    const alChatAbierto = (ev: Event) => {
+      const conv = (ev as CustomEvent<{ conversacionId?: string | null }>).detail?.conversacionId?.trim();
+      if (!conv) return;
+      const afectadas = quitarLocalmente({ conversacionId: conv });
+      if (afectadas > 0) enviarAbrir(null, conv);
+    };
+
     if (typeof window !== "undefined") {
       window.addEventListener("eco:refrescar-notificaciones", alRefrescar);
       window.addEventListener("eco:marcar-notificacion-leida", alMarcarLeidaExterna);
+      window.addEventListener("eco:notificacion-abierta", alNotificacionAbierta);
+      window.addEventListener("eco:chat-abierto", alChatAbierto);
       document.addEventListener("visibilitychange", alCambiarVisibilidad);
 
-      // Si el usuario ingresó haciendo clic en una notificación Push con ?not_id=..., marcarla como leída de inmediato
+      // Si el usuario ingresó tocando una notificación Push con ?not_id=...:
+      // si es de un chat se quita de la campana; si no, se marca como leída.
       try {
         const params = new URLSearchParams(window.location.search);
         const notIdUrl = params.get("not_id")?.trim();
         if (notIdUrl) {
           const ahoraIso = new Date().toISOString();
-          registrarOverride(notIdUrl, { not_leido_en: ahoraIso });
+          const convUrl = conversacionDeUrl(window.location.href);
+          if (convUrl) {
+            registrarOverride(notIdUrl, { not_eliminada: true, not_eliminada_en: ahoraIso, not_leido_en: ahoraIso });
+          } else {
+            registrarOverride(notIdUrl, { not_leido_en: ahoraIso });
+          }
           fetch(`/api/notificaciones/usuario?negocio=${encodeURIComponent(negocio)}`, {
             method: "POST",
             keepalive: true,
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ negocio, not_id: notIdUrl, accion: "aceptar" }),
+            body: JSON.stringify(
+              convUrl
+                ? { negocio, not_id: notIdUrl, conversacion_id: convUrl, accion: "abrir" }
+                : { negocio, not_id: notIdUrl, accion: "aceptar" }
+            ),
           })
             .then(() => cargarNotificaciones())
             .catch(() => {});
@@ -226,10 +324,12 @@ export function CampanaNotificaciones({ negocio, variante = "oscura", alAlertaEn
       if (typeof window !== "undefined") {
         window.removeEventListener("eco:refrescar-notificaciones", alRefrescar);
         window.removeEventListener("eco:marcar-notificacion-leida", alMarcarLeidaExterna);
+        window.removeEventListener("eco:notificacion-abierta", alNotificacionAbierta);
+        window.removeEventListener("eco:chat-abierto", alChatAbierto);
         document.removeEventListener("visibilitychange", alCambiarVisibilidad);
       }
     };
-  }, [cargarNotificaciones, negocio]);
+  }, [cargarNotificaciones, negocio, quitarLocalmente, enviarAbrir]);
 
   const ahora = Date.now();
 
@@ -271,6 +371,17 @@ export function CampanaNotificaciones({ negocio, variante = "oscura", alAlertaEn
       prev.map(n => (n.not_id === item.not_id ? { ...n, not_leido_en: ahoraIso } : n))
     );
     enviarAccion(item, "aceptar");
+  };
+
+  /** Abrir una notificación: si es de un chat se quita de la campana; si no, se marca como leída. */
+  const abrirNotificacion = (item: NotificacionItem) => {
+    const conv = conversacionDeUrl(item.not_url_accion);
+    if (conv) {
+      quitarLocalmente({ notId: item.not_id, conversacionId: conv });
+      enviarAbrir(item.not_id, conv);
+      return;
+    }
+    if (!item.not_leido_en) marcarComoLeida(item);
   };
 
   const marcarTodasComoLeidas = () => {
@@ -522,7 +633,7 @@ export function CampanaNotificaciones({ negocio, variante = "oscura", alAlertaEn
               <a
                 href={alertaEmergente.not_url_accion}
                 onClick={() => {
-                  marcarComoLeida(alertaEmergente);
+                  abrirNotificacion(alertaEmergente);
                   setAlertaEmergente(null);
                 }}
                 title="Abrir directamente el chat o sección correspondiente"
@@ -840,8 +951,8 @@ export function CampanaNotificaciones({ negocio, variante = "oscura", alAlertaEn
                   <div
                     key={n.not_id}
                     onClick={() => {
-                      if (!n.not_eliminada && !n.not_leido_en) {
-                        marcarComoLeida(n);
+                      if (!n.not_eliminada) {
+                        abrirNotificacion(n);
                       }
                       if (!n.not_eliminada && n.not_url_accion) {
                         setAbierto(false);
@@ -896,8 +1007,8 @@ export function CampanaNotificaciones({ negocio, variante = "oscura", alAlertaEn
                         href={n.not_url_accion}
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (!n.not_leido_en) {
-                            marcarComoLeida(n);
+                          if (!n.not_eliminada) {
+                            abrirNotificacion(n);
                           }
                           setAbierto(false);
                         }}

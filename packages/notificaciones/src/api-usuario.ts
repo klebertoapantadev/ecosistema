@@ -451,9 +451,15 @@ export async function ejecutarAccionBandejaNotificacionUsuario(
   negocioParam: string,
   cuerpo: {
     not_id?: string;
-    accion?: "aceptar" | "eliminar" | "posponer" | "restaurar" | "eliminar_todas";
+    /**
+     * `abrir`: la persona abrió la notificación de un chat (push, campana o aviso) o abrió el chat.
+     * Los avisos de mensajes (`msg-…`) se borran por completo; las alertas se marcan como eliminadas.
+     */
+    accion?: "aceptar" | "eliminar" | "posponer" | "restaurar" | "eliminar_todas" | "abrir";
     horas?: number;
     items?: Array<{ not_id: string }>;
+    /** Con `abrir`: id de la conversación abierta (borra también sus otras notificaciones). */
+    conversacion_id?: string;
   }
 ): Promise<{ success: boolean; error?: string }> {
   try {
@@ -483,7 +489,69 @@ export async function ejecutarAccionBandejaNotificacionUsuario(
     };
     const ahoraIso = new Date().toISOString();
 
-    if (cuerpo.accion === "eliminar_todas" && Array.isArray(cuerpo.items)) {
+    if (cuerpo.accion === "abrir") {
+      const notIdAbrir = String(cuerpo.not_id || "").trim();
+      const convAbrir = String(cuerpo.conversacion_id || "").trim();
+      if (!notIdAbrir && !convAbrir) return { success: true };
+      let borradoEnServidor = false;
+      try {
+        // Con la sesión del usuario: la función borra solo lo suyo (auth.uid()).
+        const { data, error } = await (supabase as any)
+          .schema("comun_seguridad")
+          .rpc("seg_fn_borrar_notificaciones_al_abrir", {
+            p_negocio: metaNeg.canon,
+            p_identificador: notIdAbrir || null,
+            p_conversacion_id: convAbrir || null,
+          });
+        borradoEnServidor = !error && Boolean(data?.ok);
+      } catch {
+        borradoEnServidor = false;
+      }
+      if (!borradoEnServidor && notIdAbrir) {
+        // Migración aún no aplicada: al menos marcarla como eliminada (oculta de la campana).
+        try {
+          await db.schema("comun_seguridad").rpc("seg_fn_marcar_notificacion_accion_texto", {
+            p_negocio: metaNeg.canon,
+            p_identificador: notIdAbrir,
+            p_accion: "eliminar",
+            p_horas: 3,
+          });
+        } catch {
+          // El estado local de abajo la oculta igualmente
+        }
+      }
+      if (notIdAbrir) {
+        estadosNegocio[notIdAbrir] = {
+          ...(estadosNegocio[notIdAbrir] || {}),
+          leido_en: estadosNegocio[notIdAbrir]?.leido_en || ahoraIso,
+          eliminada: true,
+          eliminada_en: ahoraIso,
+        };
+      }
+      // Copia espejo de la campana (usu_detalle_usuario.notificaciones_bandeja): quitar los
+      // mensajes de ese chat y marcar sus alertas como eliminadas.
+      if (Array.isArray(detUsu.notificaciones_bandeja)) {
+        const baseId = notIdAbrir.replace(/^(inapp-|push-)/, "");
+        const esDelChat = (it: any): boolean => {
+          const id = String(it?.not_id || "");
+          if (notIdAbrir && (id === notIdAbrir || id.replace(/^(inapp-|push-)/, "") === baseId)) return true;
+          if (!convAbrir) return false;
+          try {
+            const u = new URL(String(it?.not_url_accion || ""), "https://x.local");
+            return u.searchParams.get("chat") === convAbrir;
+          } catch {
+            return false;
+          }
+        };
+        detUsu.notificaciones_bandeja = (detUsu.notificaciones_bandeja as any[])
+          .filter((it) => !(esDelChat(it) && /^(inapp-|push-)?msg-/.test(String(it?.not_id || ""))))
+          .map((it) =>
+            esDelChat(it)
+              ? { ...it, not_eliminada: true, not_eliminada_en: ahoraIso, not_leido_en: it?.not_leido_en || ahoraIso }
+              : it
+          );
+      }
+    } else if (cuerpo.accion === "eliminar_todas" && Array.isArray(cuerpo.items)) {
       for (const it of cuerpo.items) {
         if (!it?.not_id) continue;
         estadosNegocio[it.not_id] = {

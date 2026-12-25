@@ -1,5 +1,5 @@
 // Service Worker PWA + Web Push Estilo WhatsApp para Tinkay (/panel, /panel/conversaciones, /panel/chat-equipo, /panel/entregas, /panel/taller)
-const CACHE_NAME = "eco-portal-operaciones-v10";
+const CACHE_NAME = "eco-portal-operaciones-v11";
 const SHARE_CACHE_NAME = "eco-share-target-v1";
 const SHARE_FILE_KEY = "/__share-target/archivo";
 const SHARE_META_KEY = "/__share-target/meta";
@@ -86,18 +86,22 @@ self.addEventListener("push", (event) => {
   );
 });
 
-// Al tocar la notificación en Android / iOS / Escritorio: marcar como leída y abrir directamente el pedido o chat exacto
+// Al tocar la notificación en Android / iOS / Escritorio: abrir directamente el chat o pedido exacto.
+// Si es de un chat de cliente, la notificación se quita de la campana (avisos de mensajes se borran,
+// alertas quedan como eliminadas); si no, se marca como leída.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const dataNotif = (event.notification && event.notification.data) || {};
   const rutaRelativa = dataNotif.url || "/panel";
   const notId = dataNotif.notId || null;
   const negocio = dataNotif.negocio || "tinkay";
-  const urlDestino = new URL(rutaRelativa, self.location.origin).href;
+  const urlDestino = new URL(rutaRelativa, self.location.origin);
+  const esConsolaChats = urlDestino.pathname.startsWith("/panel/conversaciones");
+  const conversacionId = esConsolaChats ? urlDestino.searchParams.get("chat") : null;
 
   const promesas = [];
 
-  if (notId) {
+  if (notId || conversacionId) {
     promesas.push(
       fetch(
         `/api/notificaciones/usuario?negocio=${encodeURIComponent(negocio)}`,
@@ -106,11 +110,11 @@ self.addEventListener("notificationclick", (event) => {
           credentials: "include",
           keepalive: true,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            negocio,
-            not_id: notId,
-            accion: "aceptar",
-          }),
+          body: JSON.stringify(
+            conversacionId
+              ? { negocio, not_id: notId || undefined, conversacion_id: conversacionId, accion: "abrir" }
+              : { negocio, not_id: notId, accion: "aceptar" }
+          ),
         }
       ).catch(() => undefined)
     );
@@ -120,29 +124,46 @@ self.addEventListener("notificationclick", (event) => {
     self.clients
       .matchAll({ type: "window", includeUncontrolled: true })
       .then((clientes) => {
-        for (const cliente of clientes) {
+        const propios = clientes.filter((c) => {
           try {
-            const urlCliente = new URL(cliente.url);
-            if (urlCliente.origin === self.location.origin) {
-              cliente.postMessage({
-                tipo: "ECO_ABRIR_RUTA_PUSH",
-                url: rutaRelativa,
-                notId,
-              });
-              if ("navigate" in cliente && urlCliente.href !== urlDestino) {
-                return cliente
-                  .navigate(urlDestino)
-                  .then((c) => (c ? c.focus() : cliente.focus()))
-                  .catch(() => cliente.focus());
-              }
-              return cliente.focus();
-            }
+            return new URL(c.url).origin === self.location.origin;
           } catch {
-            // Continuar con siguiente ventana
+            return false;
           }
+        });
+        // Preferir la ventana que ya tiene la consola de chats, luego cualquier ventana del panel
+        const rutaDe = (c) => {
+          try {
+            return new URL(c.url).pathname;
+          } catch {
+            return "";
+          }
+        };
+        const cliente =
+          propios.find((c) => rutaDe(c).startsWith("/panel/conversaciones")) ||
+          propios.find((c) => rutaDe(c).startsWith("/panel")) ||
+          propios[0];
+
+        if (cliente) {
+          cliente.postMessage({
+            tipo: "ECO_ABRIR_RUTA_PUSH",
+            url: rutaRelativa,
+            notId,
+          });
+          // En la consola de chats el chat se abre con el mensaje de arriba, sin recargar.
+          if (esConsolaChats && rutaDe(cliente).startsWith("/panel/conversaciones")) {
+            return cliente.focus();
+          }
+          if ("navigate" in cliente && cliente.url !== urlDestino.href) {
+            return cliente
+              .navigate(urlDestino.href)
+              .then((c) => (c ? c.focus() : cliente.focus()))
+              .catch(() => cliente.focus());
+          }
+          return cliente.focus();
         }
         if (self.clients.openWindow) {
-          return self.clients.openWindow(urlDestino);
+          return self.clients.openWindow(urlDestino.href);
         }
         return undefined;
       })

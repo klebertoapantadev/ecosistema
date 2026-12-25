@@ -287,14 +287,41 @@ export function GestorPushChatsOmnicanal({
     (notId?: string | null, urlDestino?: string) => {
       if (typeof window === "undefined") return;
       let idCandidato = notId?.trim() || "";
-      if (!idCandidato && urlDestino) {
+      let conversacionId = "";
+      if (urlDestino) {
         try {
           const u = new URL(urlDestino, window.location.origin);
-          idCandidato = u.searchParams.get("not_id")?.trim() || "";
+          if (!idCandidato) idCandidato = u.searchParams.get("not_id")?.trim() || "";
+          if (u.pathname.startsWith("/panel/conversaciones")) {
+            conversacionId = u.searchParams.get("chat")?.trim() || "";
+          }
         } catch {
           // Ignorar URL inválida
         }
       }
+
+      // Notificación de un chat de cliente: al abrirla se quita de la campana
+      // (los avisos de mensajes se borran; las alertas quedan como eliminadas).
+      if (conversacionId) {
+        window.dispatchEvent(
+          new CustomEvent("eco:notificacion-abierta", {
+            detail: { notId: idCandidato || null, conversacionId, yaEnviado: true },
+          })
+        );
+        fetch(`/api/notificaciones/usuario?negocio=${encodeURIComponent(negNorm)}`, {
+          method: "POST",
+          keepalive: true,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            negocio: negNorm,
+            not_id: idCandidato || undefined,
+            conversacion_id: conversacionId,
+            accion: "abrir",
+          }),
+        }).catch(() => {});
+        return;
+      }
+
       if (!idCandidato) return;
 
       window.dispatchEvent(
@@ -323,9 +350,24 @@ export function GestorPushChatsOmnicanal({
         new CustomEvent("eco:abrir-ruta-push", { detail: { url: urlDestino } })
       );
       const actual = `${window.location.pathname}${window.location.search}`;
-      if (actual !== urlDestino) {
-        window.location.assign(urlDestino);
+      if (actual === urlDestino) return;
+      // Ya en la consola de chats: la consola abre el chat con el evento de arriba,
+      // sin recargar la página (más rápido). Solo se actualiza la dirección.
+      try {
+        const destino = new URL(urlDestino, window.location.origin);
+        if (
+          window.location.pathname.startsWith("/panel/conversaciones") &&
+          destino.pathname.startsWith("/panel/conversaciones") &&
+          destino.origin === window.location.origin
+        ) {
+          destino.searchParams.delete("not_id");
+          window.history.replaceState(null, "", `${destino.pathname}${destino.search}${destino.hash}`);
+          return;
+        }
+      } catch {
+        // URL inválida: navegar normal
       }
+      window.location.assign(urlDestino);
     },
     [marcarNotificacionLeidaClick]
   );
