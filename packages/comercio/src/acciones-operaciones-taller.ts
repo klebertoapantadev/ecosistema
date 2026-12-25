@@ -715,7 +715,7 @@ async function leerCategoriasColoresRosasConfig(
 
     const overrides = (data?.cfg_detalle_configuracion?.categorias_colores_rosas ?? {}) as Record<
       string,
-      { etiqueta?: string; colorHex?: string }
+      { etiqueta?: string; colorHex?: string; esTinturado?: boolean }
     >;
 
     return COLORES_ROSAS_ESTANDAR.map((c) => {
@@ -725,6 +725,7 @@ async function leerCategoriasColoresRosasConfig(
         ...c,
         etiqueta: ov.etiqueta?.trim() || c.etiqueta,
         colorHex: ov.colorHex?.trim() || c.colorHex,
+        esTinturado: typeof ov.esTinturado === "boolean" ? ov.esTinturado : c.esTinturado,
       };
     });
   } catch {
@@ -769,6 +770,7 @@ export async function actualizarCategoriaColorRosaAction(entrada: {
   clave: string;
   etiqueta: string;
   colorHex?: string;
+  esTinturado?: boolean;
 }): Promise<{ ok: true; categoriasColores: DefinicionColorRosa[] } | { ok: false; error: string }> {
   try {
     const neg = normalizarNegocio(entrada.negocio);
@@ -805,6 +807,7 @@ export async function actualizarCategoriaColorRosaAction(entrada: {
         ...(catPrevias[claveLimpia] ?? {}),
         etiqueta: etiquetaLimpia,
         ...(entrada.colorHex?.trim() ? { colorHex: entrada.colorHex.trim() } : {}),
+        ...(typeof entrada.esTinturado === "boolean" ? { esTinturado: entrada.esTinturado } : {}),
       },
     };
 

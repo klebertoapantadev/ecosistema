@@ -13,6 +13,7 @@ export interface DefinicionColorRosa {
   colorHex: string;
   fondoHex: string;
   textoHex: string;
+  esTinturado?: boolean;
 }
 
 export const COLORES_ROSAS_ESTANDAR: DefinicionColorRosa[] = [
@@ -74,11 +75,36 @@ export const COLORES_ROSAS_ESTANDAR: DefinicionColorRosa[] = [
     textoHex: "#5B21B6",
   },
   {
+    clave: "azul",
+    etiqueta: "Azul",
+    colorHex: "#2563EB",
+    fondoHex: "#EFF6FF",
+    textoHex: "#1E40AF",
+    esTinturado: true,
+  },
+  {
+    clave: "negro",
+    etiqueta: "Negro",
+    colorHex: "#18181B",
+    fondoHex: "#F4F4F5",
+    textoHex: "#18181B",
+    esTinturado: true,
+  },
+  {
+    clave: "dorado",
+    etiqueta: "Dorado",
+    colorHex: "#D4AF37",
+    fondoHex: "#FEFCE8",
+    textoHex: "#854D0E",
+    esTinturado: true,
+  },
+  {
     clave: "tinturado",
     etiqueta: "Tinturado",
     colorHex: "#2563EB",
     fondoHex: "#EFF6FF",
     textoHex: "#1E40AF",
+    esTinturado: true,
   },
   {
     clave: "verde",

@@ -93,7 +93,7 @@ export function CatalogoVariedadesRosas({
   const [eliminandoLote, setEliminandoLote] = useState<boolean>(false);
 
   const categoriasTipoActivo = useMemo<
-    Array<{ clave: string; etiqueta: string; colorHex: string }>
+    Array<{ clave: string; etiqueta: string; colorHex: string; esTinturado?: boolean }>
   >(() => {
     if (tipoFlorActivo === "orquidea") {
       return COLORES_ORQUIDEA_CYMBIDIUM.map((c) => ({
@@ -134,6 +134,7 @@ export function CatalogoVariedadesRosas({
       clave: c.clave,
       etiqueta: c.etiqueta,
       colorHex: c.colorHex,
+      esTinturado: Boolean(c.esTinturado),
     }));
   }, [tipoFlorActivo, categoriasColores]);
 
@@ -681,6 +682,21 @@ export function CatalogoVariedadesRosas({
                     }}
                   />
                   <span>{col.etiqueta}</span>
+                  {tipoFlorActivo === "rosa" && col.esTinturado && (
+                    <span
+                      title="Color tinturado"
+                      style={{
+                        fontSize: "0.64rem",
+                        fontWeight: 700,
+                        padding: "1px 5px",
+                        borderRadius: "999px",
+                        background: activo ? "rgba(255,255,255,0.22)" : "#EEF2FF",
+                        color: activo ? "#FFFFFF" : "#3730A3",
+                      }}
+                    >
+                      Tinturado
+                    </span>
+                  )}
                   <span
                     style={{
                       fontSize: "0.7rem",
@@ -778,32 +794,85 @@ export function CatalogoVariedadesRosas({
                 : `${defColorActivo.etiqueta.toUpperCase()} (${variedadesFiltradas.length} variedades)`}
             </div>
             {!busqueda.trim() && tipoFlorActivo === "rosa" && (
-              <button
-                type="button"
-                onClick={() => {
-                  setNombreCategoriaEdit(defColorActivo.etiqueta);
-                  setColorHexCategoriaEdit(defColorActivo.colorHex);
-                  setEditandoCategoria((prev) => !prev);
-                }}
-                title="Renombrar esta categoría de flor"
-                aria-label="Renombrar categoría"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "4px",
-                  padding: "4px 8px",
-                  borderRadius: "7px",
-                  border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                  background: "var(--cf-f8f7f4, #F8F7F4)",
-                  color: "var(--ct-57524c, #57524C)",
-                  fontSize: "0.72rem",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                <Edit3 size={11} />
-                <span>Renombrar</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNombreCategoriaEdit(defColorActivo.etiqueta);
+                    setColorHexCategoriaEdit(defColorActivo.colorHex);
+                    setEditandoCategoria((prev) => !prev);
+                  }}
+                  title="Renombrar esta categoría de flor"
+                  aria-label="Renombrar categoría"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    padding: "4px 8px",
+                    borderRadius: "7px",
+                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    background: "var(--cf-f8f7f4, #F8F7F4)",
+                    color: "var(--ct-57524c, #57524C)",
+                    fontSize: "0.72rem",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  <Edit3 size={11} />
+                  <span>Renombrar</span>
+                </button>
+                <label
+                  title="Marcar este color como rosa tinturada"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    padding: "4px 9px",
+                    borderRadius: "7px",
+                    border: defColorActivo.esTinturado
+                      ? "1px solid #818CF8"
+                      : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    background: defColorActivo.esTinturado ? "#EEF2FF" : "var(--cf-f8f7f4, #F8F7F4)",
+                    color: defColorActivo.esTinturado ? "#3730A3" : "var(--ct-57524c, #57524C)",
+                    fontSize: "0.72rem",
+                    fontWeight: 700,
+                    cursor: guardandoCategoria ? "wait" : "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(defColorActivo.esTinturado)}
+                    disabled={guardandoCategoria}
+                    onChange={(e) => {
+                      const nuevoValor = e.target.checked;
+                      void (async () => {
+                        setGuardandoCategoria(true);
+                        setMensajeError(null);
+                        setMensajeOk(null);
+                        const res = await actualizarCategoriaColorRosaAction({
+                          negocio,
+                          clave: defColorActivo.clave,
+                          etiqueta: defColorActivo.etiqueta,
+                          colorHex: defColorActivo.colorHex,
+                          esTinturado: nuevoValor,
+                        });
+                        setGuardandoCategoria(false);
+                        if (!res.ok) {
+                          setMensajeError(res.error);
+                          return;
+                        }
+                        onCategoriasActualizadas?.(res.categoriasColores);
+                        setMensajeOk(
+                          nuevoValor
+                            ? `"${defColorActivo.etiqueta}" marcado como color tinturado.`
+                            : `"${defColorActivo.etiqueta}" desmarcado como tinturado.`
+                        );
+                      })();
+                    }}
+                  />
+                  <span>🎨 Color tinturado</span>
+                </label>
+              </>
             )}
           </div>
 

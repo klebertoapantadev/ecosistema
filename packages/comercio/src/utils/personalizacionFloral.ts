@@ -300,7 +300,10 @@ export const COLORES_ROSAS_PERSONALIZACION: readonly OpcionColorRosaPersonalizac
   { clave: "naranja", etiqueta: "Naranja", colorHex: "#EA580C" },
   { clave: "lavanda", etiqueta: "Lila / Lavanda", colorHex: "#A855F7" },
   { clave: "novedad", etiqueta: "Bicolor / Novedad", colorHex: "#8B5CF6" },
-  { clave: "tinturado", etiqueta: "Azul / Tinturado", colorHex: "#2563EB" },
+  { clave: "azul", etiqueta: "Azul", colorHex: "#2563EB" },
+  { clave: "negro", etiqueta: "Negro", colorHex: "#18181B" },
+  { clave: "dorado", etiqueta: "Dorado", colorHex: "#D4AF37" },
+  { clave: "tinturado", etiqueta: "Tinturado", colorHex: "#2563EB" },
   { clave: "verde", etiqueta: "Verde", colorHex: "#16A34A" },
 ] as const;
 
@@ -473,8 +476,17 @@ export function normalizarClaveColorRosaPersonalizacion(valor: unknown): string 
   ) {
     return "";
   }
-  if (limpio === "azul" || limpio === "azul / tinturado" || limpio === "tinturado") {
+  if (limpio === "azul") {
+    return "azul";
+  }
+  if (limpio === "azul / tinturado" || limpio === "tinturado") {
     return "tinturado";
+  }
+  if (limpio === "negro" || limpio === "black") {
+    return "negro";
+  }
+  if (limpio === "dorado" || limpio === "gold") {
+    return "dorado";
   }
   if (limpio === "rosa" || limpio === "rosado") {
     return "rosado";
