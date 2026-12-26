@@ -363,10 +363,55 @@ interface LineaExequial {
   entregaConfirmada: boolean;
   administrativo: boolean;
   recordatorio: boolean;
+  /** Producto nombrado en la línea aunque no se pida con cantidad («solo cubre cofre», «L cubre cofre») */
+  productoMencion: "SET" | "CUBRE" | null;
+  /** El producto va con artículo («el set», «L cubre cofre»): se refiere a un pedido ya hecho */
+  productoConArticulo: boolean;
+  /** «otro set», «otra», «otros dos»: siempre es un pedido adicional */
+  crearConOtro: boolean;
+  /** «es un set completo»: aclara un pedido ya hecho, no pide otro */
+  aclaracion: boolean;
 }
 
 const RE_SUSTANTIVO =
-  "(?:sets?|ser|arreglos?\\s+(?:de\\s+)?condolencias?|cubre\\s*cofres?|cubrecofres?)";
+  "(?:sets?|ser|arreglos?\\s+(?:de\\s+)?condolencias?|cubre\\s*-?\\s*cofres?|cubrecofres?|cubres?)";
+
+const RE_MENCION_CUBRE = /\b(?:cubre\s*-?\s*cofres?|cubrecofres?|cubres?)\b/;
+const RE_MENCION_SET = /\b(?:sets?|arreglos?\s+(?:de\s+)?condolencias?)\b/;
+
+/** Familia del producto: el set de condolencias (3 arreglos) o el cubre cofre (1 arreglo). */
+function familiaProductoExequial(producto: string | null | undefined): "SET" | "CUBRE" {
+  return /cubre/i.test(String(producto || "")) ? "CUBRE" : "SET";
+}
+
+/**
+ * Una línea con dos pedidos para salas distintas se trata por partes:
+ * «Para la sala#2 es un set completo a las 9:00 y para la sala#1 solo cubre cofre».
+ * Solo se divide si cada parte trae su sala y además un producto o una hora.
+ */
+const RE_CORTE_SEGMENTO =
+  /\s*(?:,|\by\b)\s*(?=(?:para\s+(?:la\s+)?|(?:el|l)\s+de\s+la\s+|la\s+)?s+[a-z]?l+a\s*(?:n[o°º.]*\s*)?#?\s*\d)/g;
+
+export function dividirSegmentosLineaExequial(linea: string): string[] {
+  const nl = normalizarMismaLongitud(linea);
+  const partes: string[] = [];
+  let desde = 0;
+  for (const m of nl.matchAll(RE_CORTE_SEGMENTO)) {
+    const ini = m.index ?? 0;
+    if (ini === 0) continue;
+    partes.push(linea.slice(desde, ini));
+    desde = ini + m[0].length;
+  }
+  if (!partes.length) return [linea];
+  partes.push(linea.slice(desde));
+  const validas = partes.every((parte) => {
+    const n = normalizar(parte);
+    const conSala = detectarSalas(parte, normalizarMismaLongitud(parte)).salas.length > 0;
+    const conAlgo = RE_MENCION_CUBRE.test(n) || RE_MENCION_SET.test(n) || extraerHora(n) != null;
+    return conSala && conAlgo;
+  });
+  return validas ? partes.map((p) => p.trim()).filter(Boolean) : [linea];
+}
 
 function analizarLinea(original: string, mensajeId: string): LineaExequial {
   const n = normalizar(original);
@@ -391,6 +436,10 @@ function analizarLinea(original: string, mensajeId: string): LineaExequial {
     entregaConfirmada: false,
     administrativo: false,
     recordatorio: false,
+    productoMencion: null,
+    productoConArticulo: false,
+    crearConOtro: false,
+    aclaracion: false,
   };
   if (esTrivial(n)) return { ...base, trivial: true };
 
@@ -442,9 +491,22 @@ function analizarLinea(original: string, mensajeId: string): LineaExequial {
           ? aNumero(cantidadTxt.split(" ")[1] ?? "")
           : aNumero(cantidadTxt);
       if (cant) base.crear += cant;
+      if (/^otr/.test(cantidadTxt)) base.crearConOtro = true;
       if (/cubre/.test(sustantivo)) base.producto = PRODUCTO_CUBRE_COFRE_EXEQUIALES;
     }
   }
+
+  // Producto nombrado sin cantidad («solo cubre cofre», «L cubre cofre a las 10», «el set»)
+  const mCubre = RE_MENCION_CUBRE.exec(n);
+  const mSet = RE_MENCION_SET.exec(n);
+  const mencion = mCubre ?? mSet;
+  if (mencion) {
+    base.productoMencion = mCubre ? "CUBRE" : "SET";
+    if (mCubre && !base.crear) base.producto = PRODUCTO_CUBRE_COFRE_EXEQUIALES;
+    const antes = n.slice(0, mencion.index ?? 0).trim().split(" ").pop() || "";
+    base.productoConArticulo = /^(?:el|l|del|al|los|las|ese|este|esos|estos)$/.test(antes);
+  }
+  base.aclaracion = /\bes\s+(?:un|una|el|la)\b|\bcompleto\b/.test(n);
 
   // «los dos sets» / «los sets»
   const mRef = n.match(/\b(?:los|las|esos|estos)\s+(dos|tres|cuatro|2|3|4)\s+(?:sets?|arreglos?)\b/);
@@ -538,6 +600,8 @@ export function componerObservacionesExequial(p: {
 
 interface PedidoTrabajo extends PedidoExequialInterpretado {
   creadoEnMs: number;
+  /** Pedido hecho en este chat (o en esta misma ráfaga) */
+  deEsteChat: boolean;
   fechaExplicita: boolean;
   otrasObs: string[];
   horaAntes: string | null;
@@ -578,6 +642,7 @@ function desdeOrdenAbierta(o: OrdenExequialAbierta, ahora: AhoraExequiales, ahor
     observaciones: o.observaciones ?? null,
     mensajeIds: [],
     creadoEnMs: creado,
+    deEsteChat: Boolean(o.deEsteChat),
     // Pedido de hoy recién creado sin hora: su fecha se puso por defecto y puede pasar a mañana
     fechaExplicita: !(hora == null && o.fechaEntrega === ahora.fecha && ahoraMs - creado < 60 * 60 * 1000),
     otrasObs: obs.otras,
@@ -626,11 +691,17 @@ export function etiquetaLugarExequial(p: { sala: string | null; lugar: string | 
 
 /** Línea corta del pedido para notas y confirmaciones: «Sala 3, hoy a las 14:00, (+) NOMBRE» */
 export function describirPedidoExequial(
-  p: Pick<PedidoExequialInterpretado, "sala" | "lugar" | "fechaEntrega" | "hora" | "fallecido" | "genero">,
+  p: Pick<PedidoExequialInterpretado, "sala" | "lugar" | "fechaEntrega" | "hora" | "fallecido" | "genero"> & {
+    producto?: string | null;
+  },
   hoy: string,
-  opciones?: { conFallecido?: boolean; conGenero?: boolean }
+  opciones?: { conFallecido?: boolean; conGenero?: boolean; conProducto?: boolean }
 ): string {
   const partes: string[] = [];
+  // El cubre cofre se nombra siempre (el set es lo normal); con conProducto se nombra también el set
+  if (p.producto && (opciones?.conProducto || familiaProductoExequial(p.producto) === "CUBRE")) {
+    partes.push(nombreProducto(p.producto, 1));
+  }
   partes.push(etiquetaLugarExequial(p) || "sala por confirmar");
   partes.push(`${diaLegibleExequial(p.fechaEntrega, hoy)}${p.hora ? ` a las ${horaLegible(p.hora)}` : ""}`);
   if (opciones?.conFallecido !== false && p.fallecido) partes.push(`(+) ${p.fallecido}`);
@@ -673,7 +744,8 @@ export function interpretarLoteExequialesWhatsapp(params: {
       continue;
     }
     for (const linea of texto.split(/\n+/)) {
-      if (linea.trim()) lineas.push(analizarLinea(linea, msg.id));
+      if (!linea.trim()) continue;
+      for (const segmento of dividirSegmentosLineaExequial(linea)) lineas.push(analizarLinea(segmento, msg.id));
     }
   }
 
@@ -706,6 +778,30 @@ export function interpretarLoteExequialesWhatsapp(params: {
     }
     return null;
   };
+
+  /**
+   * «un set para la sala#2» cuando ya hay un pedido de esa sala, ese producto y esa fecha hecho en
+   * este chat: es el mismo pedido (aclaración), salvo que diga «otro» o pida otra hora sin aclarar.
+   */
+  const mismoPedidoYaHecho = (l: LineaExequial, s: SalaDetectada, fechaL: string | null): PedidoTrabajo | null => {
+    if (l.crear !== 1 || l.crearConOtro) return null;
+    const clave = claveSala(s);
+    const candidatos = abiertas.filter(
+      (o) =>
+        claveSala({ sala: o.sala, lugar: o.lugar }) === clave &&
+        familiaProductoExequial(o.producto) === familiaProductoExequial(l.producto) &&
+        (fechaL ? o.fechaEntrega === fechaL : o.fechaEntrega >= ahora.fecha) &&
+        (o.deEsteChat || ahoraMs - o.creadoEnMs < 3 * 60 * 60 * 1000)
+    );
+    const o = candidatos[candidatos.length - 1];
+    if (!o) return null;
+    if (!l.hora || !o.hora || o.hora === l.hora || l.aclaracion) return o;
+    return null;
+  };
+
+  /** Pedidos abiertos del producto nombrado («L cubre cofre a las 10»), del más antiguo al más reciente. */
+  const pedidosDelProducto = (familia: "SET" | "CUBRE"): PedidoTrabajo[] =>
+    todos().filter((p) => familiaProductoExequial(p.producto) === familia && p.fechaEntrega >= ahora.fecha);
 
   const asignarSala = (p: PedidoTrabajo, s: SalaDetectada, mensajeId: string) => {
     if (p.sala === s.sala && normalizar(p.lugar || "") === normalizar(s.lugar || "")) return;
@@ -772,6 +868,28 @@ export function interpretarLoteExequialesWhatsapp(params: {
     if (l.crear > 0) {
       const fecha = fechaL ?? fechaPorDefecto(l.hora, ahora);
       const creadosLinea: PedidoTrabajo[] = [];
+      const salaUnica = l.crear === 1 ? l.salas[0] : undefined;
+      const yaHecho = salaUnica ? mismoPedidoYaHecho(l, salaUnica, fechaL) : null;
+      if (yaHecho) {
+        avisos.push(
+          `Ya existía ${yaHecho.codigo || "un pedido"} para ${describirPedidoExequial(yaHecho, ahora.fecha)}; no se duplicó.`
+        );
+        if (fechaL && yaHecho.fechaEntrega !== fechaL) {
+          yaHecho.fechaEntrega = fechaL;
+          marcarCambio(yaHecho, "fecha", l.mensajeId);
+        }
+        if (l.hora) asignarHora(yaHecho, l.hora, l.mensajeId);
+        if (l.fallecido && yaHecho.fallecido !== l.fallecido) {
+          yaHecho.fallecido = l.fallecido;
+          marcarCambio(yaHecho, "fallecido", l.mensajeId);
+        }
+        if (l.genero && yaHecho.genero !== l.genero) {
+          yaHecho.genero = l.genero;
+          marcarCambio(yaHecho, "genero", l.mensajeId);
+        }
+        ultimoReferido = yaHecho;
+        continue;
+      }
       for (let i = 0; i < l.crear; i += 1) {
         const sala = l.salas[i] ?? null;
         // Mismo pedido ya registrado hace poco (p. ej. creado a mano desde el panel): no duplicar
@@ -813,6 +931,7 @@ export function interpretarLoteExequialesWhatsapp(params: {
           observaciones: null,
           mensajeIds: [l.mensajeId],
           creadoEnMs: ahoraMs + contadorNuevo,
+          deEsteChat: true,
           fechaExplicita: Boolean(fechaL),
           otrasObs: [],
           horaAntes: null,
@@ -853,6 +972,48 @@ export function interpretarLoteExequialesWhatsapp(params: {
       continue;
     }
 
+    // 2b) Producto y sala sin cantidad para una sala que no tiene pedido: es un pedido nuevo
+    //     («para la sala#1 solo cubre cofre»). No aplica a recordatorios, consultas ni «el set».
+    if (
+      l.productoMencion &&
+      !l.productoConArticulo &&
+      l.salas.length === 1 &&
+      !l.recordatorio &&
+      !l.consultaEstado &&
+      !l.referenciaPlural
+    ) {
+      const s = l.salas[0] as SalaDetectada;
+      if (!buscarPorSala(s) && !grupoQueNecesita((p) => !p.sala).length) {
+        const fecha = fechaL ?? fechaPorDefecto(l.hora, ahora);
+        contadorNuevo += 1;
+        const nuevo: PedidoTrabajo = {
+          ref: `nuevo-${contadorNuevo}`,
+          ordenId: null,
+          codigo: null,
+          nuevo: true,
+          fechaEntrega: fecha,
+          hora: l.hora,
+          sala: s.sala,
+          lugar: s.lugar,
+          fallecido: l.fallecido,
+          genero: l.genero,
+          producto: l.productoMencion === "CUBRE" ? PRODUCTO_CUBRE_COFRE_EXEQUIALES : PRODUCTO_SET_EXEQUIALES,
+          cambios: [],
+          observaciones: null,
+          mensajeIds: [l.mensajeId],
+          creadoEnMs: ahoraMs + contadorNuevo,
+          deEsteChat: true,
+          fechaExplicita: Boolean(fechaL),
+          otrasObs: [],
+          horaAntes: null,
+          original: { fecha, hora: null, sala: null, lugar: null, fallecido: null, genero: null },
+        };
+        nuevos.push(nuevo);
+        ultimoReferido = nuevo;
+        continue;
+      }
+    }
+
     // 3) Datos de pedidos ya pedidos: salas, hora, fallecido, hombre/mujer
     const objetivosLinea: PedidoTrabajo[] = [];
     for (const s of l.salas) {
@@ -880,16 +1041,30 @@ export function interpretarLoteExequialesWhatsapp(params: {
 
     if (l.hora) {
       let destinos: PedidoTrabajo[] = [];
+      /** La hora ya está en un pedido abierto: el coordinador solo la repite */
+      let horaYaAnotada = false;
+      const delProducto =
+        l.productoMencion && !l.referenciaPlural ? pedidosDelProducto(l.productoMencion) : [];
       if (objetivosLinea.length) destinos = objetivosLinea;
       else if (l.referenciaPlural && l.referenciaPlural > 0) destinos = todos().slice(-l.referenciaPlural);
-      else {
+      else if (l.productoMencion === "CUBRE" && delProducto.length) {
+        // «Y L cubre cofre a las 10»: el cubre cofre, no el último pedido
+        destinos = [delProducto[delProducto.length - 1] as PedidoTrabajo];
+      } else {
         const sinHora = grupoQueNecesita((p) => !p.hora);
         if (sinHora.length) destinos = sinHora;
+        else if (delProducto.length === 1) destinos = [delProducto[0] as PedidoTrabajo];
         else if (ultimoReferido) destinos = [ultimoReferido];
         else {
-          const recientes = abiertas.filter((p) => ahoraMs - p.creadoEnMs < 12 * 60 * 60 * 1000);
-          const ultimoReciente = recientes[recientes.length - 1];
-          if (ultimoReciente) destinos = [ultimoReciente];
+          // Hora suelta sin pedido claro: solo si hay un único pedido reciente de este chat.
+          // Con varios no se adivina (antes se movía el último pedido a otra hora).
+          const recientes = abiertas.filter(
+            (p) => ahoraMs - p.creadoEnMs < 12 * 60 * 60 * 1000 && p.fechaEntrega >= ahora.fecha
+          );
+          const propios = recientes.filter((p) => p.deEsteChat);
+          const base = propios.length ? propios : recientes;
+          if (base.some((p) => p.hora === l.hora)) horaYaAnotada = true;
+          else if (base.length === 1) destinos = [base[0] as PedidoTrabajo];
         }
       }
       if (fechaL) {
@@ -902,7 +1077,7 @@ export function interpretarLoteExequialesWhatsapp(params: {
         }
       }
       for (const p of destinos) asignarHora(p, l.hora, l.mensajeId);
-      if (!destinos.length) lineasSinPedido.push(l.original);
+      if (!destinos.length && !horaYaAnotada) lineasSinPedido.push(l.original);
 
       if (l.horaLosDemas && destinos.length) {
         const fecha = destinos[0]?.fechaEntrega;
@@ -1129,7 +1304,7 @@ export function construirConfirmacionExequiales(p: {
     lineas.push(
       `Con gusto${conSaludo}, ya los preparamos: ${crear.length} ${mismoProducto ? nombreProducto(primero.producto, 2) : "arreglos"}:`
     );
-    for (const c of crear) lineas.push(`- ${describirPedidoExequial(c, hoy)}`);
+    for (const c of crear) lineas.push(`- ${describirPedidoExequial(c, hoy, { conProducto: !mismoProducto })}`);
   }
 
   if (actualizar.length) {

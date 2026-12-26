@@ -351,3 +351,142 @@ describe("Exequiales por WhatsApp: utilidades", () => {
     expect(ultimos9TelefonoExequiales("0969524175")).toBe("969524175");
   });
 });
+
+describe("Exequiales por WhatsApp: set y cubre cofre en la misma mañana (chat del 26/12)", () => {
+  type Estado = OrdenExequialAbierta[];
+  let siguiente = 296;
+  /** Aplica el resultado como lo hace el webhook (crear y actualizar) */
+  function aplicar(estado: Estado, r: ReturnType<typeof interpretarLoteExequialesWhatsapp>, creadoEn: string): Estado {
+    const nuevo = estado.map((o) => ({ ...o }));
+    for (const c of r.crear) {
+      const codigo = `OT-0${siguiente++}`;
+      nuevo.push(
+        orden({
+          codigo,
+          fechaEntrega: c.fechaEntrega,
+          horaEspecifica: c.hora,
+          salaServicio: c.sala,
+          fallecido: c.fallecido,
+          observaciones: c.observaciones,
+          productoResumen: c.producto,
+          creadoEn,
+          deEsteChat: true,
+        })
+      );
+    }
+    for (const a of r.actualizar) {
+      const o = nuevo.find((x) => x.ordenId === a.ordenId)!;
+      o.fechaEntrega = a.fechaEntrega;
+      o.horaEspecifica = a.hora;
+      o.salaServicio = a.sala;
+      o.fallecido = a.fallecido;
+      o.observaciones = a.observaciones;
+    }
+    return nuevo;
+  }
+  const lote = (estado: Estado, hora: string, ...textos: string[]) =>
+    interpretarLoteExequialesWhatsapp({
+      mensajes: msgs(...textos),
+      ordenesAbiertas: estado,
+      ahora: enEcuador("2026-12-26", hora),
+      saludo: "Cris",
+    });
+
+  it("un set para la Sala 2 a las 9:00 y un cubre cofre para la Sala 1 a las 10:00", () => {
+    siguiente = 296;
+    let estado: Estado = [];
+    const noche = interpretarLoteExequialesWhatsapp({
+      mensajes: msgs("Hola Nancy buenas noches m ayudas con un set de condolencias para la sala #2", "A las 9:00", "Es hombre"),
+      ordenesAbiertas: [],
+      ahora: enEcuador("2026-12-25", "20:47"),
+      saludo: "Cris",
+    });
+    estado = aplicar(estado, noche, "2026-12-26T01:48:16.000Z");
+    expect(estado[0]).toMatchObject({ codigo: "OT-0296", fechaEntrega: "2026-12-26", horaEspecifica: "09:00", salaServicio: "Sala 2" });
+
+    // 06:27 «M ayudas con un cubre para la sala#1» / «A las 10:00»
+    const r1 = lote(estado, "06:27", "Hola Nancy buenos días", "M ayudas con un cubre para la sala#1", "A las 10:00");
+    expect(r1.crear).toHaveLength(1);
+    expect(r1.crear[0]).toMatchObject({ sala: "Sala 1", hora: "10:00", fechaEntrega: "2026-12-26", producto: "Cubre cofre (1 arreglo)" });
+    expect(r1.actualizar).toHaveLength(0); // el set de la Sala 2 no se toca
+    expect(r1.alertas).toHaveLength(0);
+    expect(r1.respuesta).toBe("Hola Cris, buenos días.\nCon gusto, ya lo preparamos: cubre cofre para la Sala 1, hoy a las 10:00.");
+    estado = aplicar(estado, r1, "2026-12-26T11:27:56.000Z");
+
+    // 06:29 aclara las dos cosas en una línea: no se crea nada nuevo ni se cambia nada
+    const r2 = lote(
+      estado,
+      "06:29",
+      "Para la sala#2 es un set completo a las 9:00 y para la sala#1 solo cubre cofre",
+      "A las 10"
+    );
+    expect(r2.crear).toHaveLength(0);
+    expect(r2.actualizar).toHaveLength(0);
+    expect(r2.alertas).toHaveLength(0);
+    estado = aplicar(estado, r2, "2026-12-26T11:29:34.000Z");
+
+    // 06:30 «A las 9:00» suelto: ya es la hora del set → no mueve nada
+    const r3 = lote(estado, "06:30", "A las 9:00");
+    expect(r3.actualizar).toHaveLength(0);
+    expect(r3.alertas).toHaveLength(0);
+
+    // 06:31 «Y L cubre cofre a las 10» → es el cubre cofre (ya estaba a las 10)
+    const r4 = lote(estado, "06:31", "Y L cubre cofre a las 10");
+    expect(r4.crear).toHaveLength(0);
+    expect(r4.actualizar).toHaveLength(0);
+    expect(r4.alertas).toHaveLength(0);
+
+    expect(estado.map((o) => [o.codigo, o.salaServicio, o.horaEspecifica, o.productoResumen])).toEqual([
+      ["OT-0296", "Sala 2", "09:00", "Set condolencias (3 arreglos)"],
+      ["OT-0297", "Sala 1", "10:00", "Cubre cofre (1 arreglo)"],
+    ]);
+  });
+
+  it("si el set quedó mal a las 10:00, la aclaración lo devuelve a las 9:00 y crea el cubre cofre", () => {
+    siguiente = 297;
+    const estado: Estado = [
+      orden({
+        codigo: "OT-0296",
+        fechaEntrega: "2026-12-26",
+        horaEspecifica: "10:00",
+        salaServicio: "Sala 2",
+        observaciones: "Para hombre",
+        creadoEn: "2026-12-26T01:48:16.000Z",
+        deEsteChat: true,
+      }),
+    ];
+    const r = lote(estado, "06:29", "Para la sala#2 es un set completo a las 9:00 y para la sala#1 solo cubre cofre", "A las 10");
+    expect(r.actualizar).toHaveLength(1);
+    expect(r.actualizar[0]).toMatchObject({ codigo: "OT-0296", hora: "09:00", cambios: ["hora"] });
+    expect(r.crear).toHaveLength(1);
+    expect(r.crear[0]).toMatchObject({ sala: "Sala 1", hora: "10:00", producto: "Cubre cofre (1 arreglo)" });
+    expect(r.respuesta).toBe(
+      "Hola Cris, buenos días.\nCon gusto, ya lo preparamos: cubre cofre para la Sala 1, hoy a las 10:00.\nTambién anotamos: Sala 2, hoy a las 9:00, para hombre."
+    );
+  });
+
+  it("una hora suelta con varios pedidos abiertos no se adivina: se avisa al equipo", () => {
+    const estado: Estado = [
+      orden({ codigo: "OT-1", fechaEntrega: "2026-12-26", horaEspecifica: "09:00", salaServicio: "Sala 2", creadoEn: "2026-12-26T01:00:00.000Z", deEsteChat: true }),
+      orden({ codigo: "OT-2", fechaEntrega: "2026-12-26", horaEspecifica: "10:00", salaServicio: "Sala 1", productoResumen: "Cubre cofre (1 arreglo)", creadoEn: "2026-12-26T11:00:00.000Z", deEsteChat: true }),
+    ];
+    const r = lote(estado, "06:40", "A las 11:00");
+    expect(r.actualizar).toHaveLength(0);
+    expect(r.alertas.map((a) => a.tipo)).toEqual(["SIN_PEDIDO"]);
+  });
+
+  it("un recordatorio con producto y sala no crea un pedido", () => {
+    const r = lote([], "13:29", "Holaa Nancy no te olvides del set de condolencias N la sala#3");
+    expect(r.crear).toHaveLength(0);
+    expect(r.avisos.join(" ")).toContain("Recordatorio");
+  });
+
+  it("«otro set» para una sala con pedido sí crea otro", () => {
+    const estado: Estado = [
+      orden({ codigo: "OT-1", fechaEntrega: "2026-12-26", horaEspecifica: "09:00", salaServicio: "Sala 3", creadoEn: "2026-12-26T11:00:00.000Z", deEsteChat: true }),
+    ];
+    const r = lote(estado, "08:00", "Irán haciendo otro set para la sala#3 a las 14:00");
+    expect(r.crear).toHaveLength(1);
+    expect(r.crear[0]).toMatchObject({ sala: "Sala 3", hora: "14:00" });
+  });
+});
