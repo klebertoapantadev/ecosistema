@@ -210,6 +210,7 @@ export interface DatosVentaConversacion {
     | "CAMBIO_ENTREGA_CLIENTE"
     | "MENSAJE_CORTESIA"
     | "EXEQUIALES_REVISAR"
+    | "PROFORMA_EVENTO"
     | null;
   alertaAtencionHumanaMotivo?: string | null;
   alertaAtencionHumanaRevisada?: boolean;
@@ -2257,7 +2258,9 @@ export function evaluarRequiereAtencionHumanaConversacion(
                                   ? "🙏 Agradece"
                                   : tipo === "EXEQUIALES_REVISAR"
                                     ? "🕯️ Exequiales"
-                                    : "⚠️ Humano";
+                                    : tipo === "PROFORMA_EVENTO"
+                                      ? "📋 Proforma evento"
+                                      : "⚠️ Humano";
     return {
       requiere: true,
       etiquetaCorta,
@@ -4300,11 +4303,109 @@ export interface MetricasOmnicanal {
   totalUsuariosRegistradosWeb: number;
 }
 
+/**
+ * Referencia a una proforma de evento dentro de un mensaje (el cliente la envía desde la web):
+ * enlace `/proforma/<token>` y/o código `TNK-PRF-0012`.
+ */
+export function extraerReferenciaProformaEventoDeTexto(
+  texto: string | null | undefined
+): { token: string | null; codigo: string | null } | null {
+  const t = String(texto || "");
+  const token =
+    t.match(/\/proforma\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i)?.[1]?.toLowerCase() ?? null;
+  const codigo = t.match(/\b([A-Z]{2,5}-PRF-\d{3,6})\b/i)?.[1]?.toUpperCase() ?? null;
+  if (!token && !codigo) return null;
+  return { token, codigo };
+}
+
+/** Datos que devuelve la base al recibir una proforma por WhatsApp. */
+export interface ProformaEventoRecibidaWhatsapp {
+  codigo: string;
+  token?: string | null;
+  clienteNombre?: string | null;
+  tipoEvento?: string | null;
+  fechaEvento?: string | null;
+  horaEvento?: string | null;
+  lugar?: string | null;
+  distanciaKm?: number | string | null;
+  logisticaPorCotizar?: boolean | null;
+  flete?: number | string | null;
+  total?: number | string | null;
+  cantidadItems?: number | null;
+  resumenItems?: string | null;
+}
+
+/**
+ * Textos para el chat cuando llega una proforma por WhatsApp: motivo de la alerta,
+ * nota interna para el equipo e instrucciones para Carolina.
+ */
+export function describirProformaEventoWhatsapp(
+  prf: ProformaEventoRecibidaWhatsapp,
+  negocio: string
+): { motivoAlerta: string; nota: string; bloqueAria: string; fechaEvento: string | null } {
+  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(String(prf.fechaEvento || "")) ? String(prf.fechaEvento) : null;
+  const fechaLegible = fecha ? fecha.split("-").reverse().join("/") : "fecha por confirmar";
+  const hora = String(prf.horaEvento || "").trim();
+  const lugar = String(prf.lugar || "").trim();
+  const km = Number(prf.distanciaKm);
+  const total = Number(prf.total) || 0;
+  const flete = Number(prf.flete) || 0;
+  const porCotizar = Boolean(prf.logisticaPorCotizar) || flete <= 0;
+  const n = Number(prf.cantidadItems) || 0;
+  const dominio = negocio === "tinkay" ? "https://www.tinkay.net" : "";
+  const url = prf.token ? `${dominio}/proforma/${prf.token}` : "";
+  const tipo = String(prf.tipoEvento || "Evento").trim();
+
+  const motivoAlerta =
+    `Proforma ${prf.codigo} recibida por WhatsApp: ${tipo}, ${fechaLegible}${hora ? ` ${hora}` : ""}` +
+    `${lugar ? ` en ${lugar}` : ""} · ${n} elemento(s) · $${total.toFixed(2)}. ` +
+    `Confirmar disponibilidad${porCotizar ? " y cotizar la logística (transporte y montaje)" : ""}.`;
+
+  const lineas = [
+    `📋 Proforma de evento ${prf.codigo} recibida por WhatsApp`,
+    `• Evento: ${tipo} · ${fechaLegible}${hora ? ` ${hora}` : ""}`,
+    `• Lugar: ${lugar || "por confirmar"}${Number.isFinite(km) && km > 0 ? ` (${km.toFixed(1)} km)` : ""}`,
+    `• Elementos (${n}): ${String(prf.resumenItems || "—").trim()}`,
+    `• Total: $${total.toFixed(2)}${porCotizar ? " + logística por cotizar" : ` (incluye logística $${flete.toFixed(2)})`}`,
+  ];
+  if (prf.clienteNombre) lineas.push(`• Cliente: ${String(prf.clienteNombre).trim()}`);
+  if (url) lineas.push(`• Ver proforma: ${url}`);
+
+  const bloqueAria =
+    `\n[PROFORMA DE EVENTO RECIBIDA: el cliente envió su proforma ${prf.codigo} (${tipo}, ${fechaLegible}${
+      lugar ? `, en ${lugar}` : ""
+    }, ${n} elemento(s), $${total.toFixed(2)}${porCotizar ? " sin logística" : ""}). ` +
+    `Agradece y confirma que la recibimos; di que un asesor de eventos le escribirá para confirmar disponibilidad para esa fecha` +
+    `${porCotizar ? " y el costo de transporte y montaje" : ""}. No cambies precios ni cotices el transporte. ` +
+    `Si pide cambios, puede editarla en su enlace de la proforma.]`;
+
+  return { motivoAlerta, nota: lineas.join("\n"), bloqueAria, fechaEvento: fecha };
+}
+
+/** Mensaje que el cliente envía a nuestro WhatsApp desde su proforma (lleva el código y el enlace). */
+export function construirMensajeWhatsappProformaEvento(p: {
+  codigoProforma: string;
+  tipoEvento?: string | null;
+  fechaEvento?: string | null;
+  urlProforma: string;
+}): string {
+  const fecha = String(p.fechaEvento || "").trim();
+  const fechaLegible = /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? fecha.split("-").reverse().join("/") : fecha;
+  const detalle = [String(p.tipoEvento || "").trim(), fechaLegible ? `para el ${fechaLegible}` : ""]
+    .filter(Boolean)
+    .join(" ");
+  return (
+    `Hola Tinkay, quiero confirmar mi proforma de evento ${p.codigoProforma}${detalle ? ` (${detalle})` : ""}. ` +
+    `Aquí está: ${p.urlProforma}`
+  );
+}
+
 export const ETIQUETAS_OMNICANAL_POR_DEFECTO: EtiquetaOmnicanal[] = [
   { id: "etq-seguimiento", slug: "seguimiento", nombre: "Seguimiento", color: "#DB2777", icono: "📢", orden: 1 },
   { id: "etq-pagado", slug: "pagado", nombre: "Pagado", color: "#16A34A", icono: "💸", orden: 2 },
   { id: "etq-hoy", slug: "hoy", nombre: "Hoy", color: "#EA580C", icono: "🟧", orden: 3 },
   { id: "etq-evento", slug: "evento", nombre: "Evento", color: "#2563EB", icono: "🔵", orden: 4 },
+  { id: "etq-proforma-evento", slug: "proforma-evento", nombre: "Proforma Evento", color: "#0891B2", icono: "📋", orden: 8 },
   { id: "etq-sur", slug: "sur", nombre: "SUR", color: "#D97706", icono: "🚚", orden: 5 },
   { id: "etq-condolencias", slug: "condolencias", nombre: "Condolencias", color: "#64748B", icono: "🕊️", orden: 6 },
   { id: "etq-vip", slug: "vip", nombre: "Cliente VIP", color: "#7C3AED", icono: "⭐", orden: 7 },

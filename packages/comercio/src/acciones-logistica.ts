@@ -4396,7 +4396,11 @@ export interface ProformaEventoPublica {
     zonaDetectada?: string;
     distanciaVialKm?: number;
     enlaceMapa?: string;
+    /** El transporte y montaje los cotiza un asesor (no se cobran en la proforma web) */
+    logisticaPorCotizar?: boolean;
   };
+  /** Cuándo el cliente nos envió la proforma por WhatsApp (si ya lo hizo) */
+  enviadaPorWhatsappEn?: string | null;
   subtotal: number;
   descuento: number;
   baseIva0: number;
@@ -4441,6 +4445,9 @@ export interface ProformaEventoPublica {
     imagen?: string;
     personalizacionResumen?: string;
     dedicatoriaResumen?: string;
+    /** Para conservar el producto al editar la proforma */
+    sku?: string;
+    productoId?: string;
   }>;
 }
 
@@ -4511,24 +4518,29 @@ const esquemaProformaEvento = z.object({
     .object({
       nombreCompleto: z.string().trim().min(2, "Indica tu nombre completo o empresa"),
       identificacion: z.string().trim().optional(),
-      correo: z.string().trim().email("Ingresa un correo electrónico válido para recibir tu proforma"),
-      whatsapp: z
+      // El correo es opcional (si lo deja, recibe el PDF); el WhatsApp es obligatorio para contactarle.
+      correo: z
         .string()
         .trim()
         .optional()
         .default("")
-        .refine((v) => v.length === 0 || v.length >= 7, {
-          message: "Ingresa un número de WhatsApp válido o déjalo vacío para recibir solo por correo",
+        .refine((v) => v.length === 0 || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), {
+          message: "Revisa tu correo electrónico o déjalo vacío",
+        }),
+      whatsapp: z
+        .string()
+        .trim()
+        .refine((v) => v.replace(/\D/g, "").length >= 9, {
+          message: "Ingresa tu número de WhatsApp para que un asesor te contacte",
         }),
       autorizaWhatsapp: z.boolean().optional().default(false),
     })
     .superRefine((c, ctx) => {
-      if (c.whatsapp.trim().length > 0 && !c.autorizaWhatsapp) {
+      if (!c.autorizaWhatsapp) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["autorizaWhatsapp"],
-          message:
-            "Autoriza el contacto por WhatsApp o deja el número vacío para recibir la proforma en tu correo",
+          message: "Autoriza que te contactemos por WhatsApp para enviarte y confirmar tu proforma",
         });
       }
     }),
@@ -4571,6 +4583,23 @@ export async function generarProformaEventoAction(
       ok: false,
       error: validacion.error.issues[0]?.message ?? "Completa los datos requeridos de la proforma",
     };
+  }
+
+  // Lugar del evento obligatorio (la logística la cotiza un asesor y se ingresa a mano después)
+  const lugarEvento = String(entrada.ubicacionEvento?.direccion || "").trim();
+  if (!entrada.ubicacionEvento?.retiroEnLocal && (lugarEvento.length < 4 || /por confirmar/i.test(lugarEvento))) {
+    return { ok: false, error: "Indica el lugar o la dirección del evento." };
+  }
+  // Transporte y montaje no se cobran en la proforma web: los cotiza el asesor según la locación.
+  if (Number(entrada.totalFlete) > 0) {
+    entrada = {
+      ...entrada,
+      totalPagar: Math.max(0.01, Math.round((Number(entrada.totalPagar) - Number(entrada.totalFlete)) * 100) / 100),
+      totalFlete: 0,
+    };
+  }
+  if (entrada.ubicacionEvento) {
+    entrada = { ...entrada, ubicacionEvento: { ...entrada.ubicacionEvento, costoEnvioCalculado: 0 } };
   }
 
   const negNorm = entrada.negocio.trim().toLowerCase();
@@ -4630,12 +4659,18 @@ export async function generarProformaEventoAction(
     : false;
 
   const logisticaEvento = ubicacionConGeo
-    ? enriquecerDestinoConAuditoriaInterna(
-        ubicacionConGeo,
-        config,
-        algunConDeliveryIncluido,
-        recargoProductosTotal
-      )
+    ? {
+        ...enriquecerDestinoConAuditoriaInterna(
+          ubicacionConGeo,
+          config,
+          algunConDeliveryIncluido,
+          recargoProductosTotal
+        ),
+        costo_envio_usd: 0,
+        logistica_por_cotizar: true,
+        formula_calculo_interno:
+          "Logística por cotizar: un asesor ingresa el transporte y montaje según la locación del evento.",
+      }
     : {
         retiro_en_local: false,
         destinatario_nombre: entrada.comprador.nombreCompleto,
@@ -4644,7 +4679,8 @@ export async function generarProformaEventoAction(
         referencia: "",
         fecha_entrega: entrada.evento.fechaEvento,
         franja_horaria: entrada.evento.horaEvento || "evento",
-        costo_envio_usd: entrada.totalFlete,
+        costo_envio_usd: 0,
+        logistica_por_cotizar: true,
         formula_calculo_interno: "Cotización preliminar de evento (locación por confirmar).",
       };
 
@@ -4828,7 +4864,7 @@ export async function generarProformaEventoAction(
             contentIds: skusLead,
             contentName: `Proforma ${consultaNueva.proforma.evento.tipoEvento}`,
             comprador: {
-              email: consultaNueva.proforma.comprador.correo,
+              email: consultaNueva.proforma.comprador.correo || undefined,
               telefono: consultaNueva.proforma.comprador.whatsapp || undefined,
               nombreCompleto: consultaNueva.proforma.comprador.nombreCompleto,
               usuarioId: user?.id ?? null,
@@ -5269,7 +5305,9 @@ function mapearProformaPublicaDesdeFila(f: any, itemsTabla: any[] = []): Proform
       distanciaVialKm:
         typeof log.distancia_vial_km === "number" ? log.distancia_vial_km : undefined,
       enlaceMapa: log.enlace_mapa ? String(log.enlace_mapa) : undefined,
+      logisticaPorCotizar: Boolean(log.logistica_por_cotizar),
     },
+    enviadaPorWhatsappEn: det.enviada_por_whatsapp_en ? String(det.enviada_por_whatsapp_en) : null,
     subtotal,
     descuento,
     baseIva0: base0,
@@ -5333,6 +5371,8 @@ function mapearProformaPublicaDesdeFila(f: any, itemsTabla: any[] = []): Proform
         ),
         impuesto: String(it.impuesto ?? it.pfi_impuesto ?? detIt.impuesto ?? "IVA_0"),
         totalLinea: Number(it.total_linea ?? it.pfi_total_linea ?? detIt.total_linea ?? 0),
+        sku: detIt.variante_sku || detIt.sku ? String(detIt.variante_sku || detIt.sku) : undefined,
+        productoId: detIt.producto_id ? String(detIt.producto_id) : undefined,
         imagen:
           persObj?.fotoReferenciaUrl || detIt.foto_referencia_url || detIt.imagen
             ? String(persObj?.fotoReferenciaUrl || detIt.foto_referencia_url || detIt.imagen)
@@ -7531,9 +7571,13 @@ export async function actualizarProformaEventoClienteAction(
   });
 
   const descuentoExistente = Math.max(0, Number(filaActual.prf_descuento ?? 0));
+  // Logística por cotizar: el transporte lo pone el asesor; el cliente no lo cambia al editar.
+  const logisticaPorCotizar = Boolean(detPrev.logistica_entrega?.logistica_por_cotizar);
   const flete = entrada.ubicacion.retiroEnLocal
     ? 0
-    : Math.max(0, Math.round((Number(entrada.ubicacion.costoEnvio) || 0) * 100) / 100);
+    : logisticaPorCotizar
+      ? Math.max(0, Math.round((Number(detPrev.total_flete ?? detPrev.logistica_entrega?.costo_envio_usd) || 0) * 100) / 100)
+      : Math.max(0, Math.round((Number(entrada.ubicacion.costoEnvio) || 0) * 100) / 100);
   base0Centavos = Math.max(
     0,
     base0Centavos + Math.round(flete * 100) - Math.round(descuentoExistente * 100)

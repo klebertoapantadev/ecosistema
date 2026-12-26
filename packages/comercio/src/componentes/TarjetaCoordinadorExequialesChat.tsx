@@ -89,12 +89,14 @@ export function TarjetaCoordinadorExequialesChat({
     setFormAbierto(false);
     onNotificar?.(
       activo
-        ? "🕯️ Contacto marcado como coordinador de Exequiales: sus mensajes crearán los pedidos directo a Taller."
+        ? estado.esCoordinador
+          ? "🕯️ Datos del coordinador de Exequiales actualizados."
+          : "🕯️ Contacto marcado como coordinador de Exequiales: sus mensajes crearán los pedidos directo a Taller."
         : "Contacto quitado de coordinadores de Exequiales."
     );
   };
 
-  if (estado.esCoordinador) {
+  if (estado.esCoordinador && !formAbierto) {
     return (
       <div
         style={{
@@ -114,6 +116,28 @@ export function TarjetaCoordinadorExequialesChat({
             🕯️ Coordinador de Exequiales{estado.nombre ? ` · ${estado.nombre}` : ""}
           </strong>
           {estado.puedeEditar && (
+            <span style={{ display: "inline-flex", gap: "4px" }}>
+            <button
+              type="button"
+              disabled={guardando}
+              onClick={() => {
+                setNombre(estado.nombre || remitenteNombre.replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñÜü\s.'-]/g, "").trim());
+                setSaludo(estado.saludo || primerNombre(remitenteNombre));
+                setFormAbierto(true);
+              }}
+              style={{
+                border: "1px solid #C4B5FD",
+                background: "#FFFFFF",
+                color: "#5B21B6",
+                borderRadius: "999px",
+                padding: "2px 9px",
+                fontSize: "11px",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Editar
+            </button>
             <button
               type="button"
               disabled={guardando}
@@ -135,8 +159,14 @@ export function TarjetaCoordinadorExequialesChat({
             >
               Quitar
             </button>
+            </span>
           )}
         </div>
+        {estado.saludo && (
+          <span style={{ lineHeight: 1.35 }}>
+            Se le saluda como <strong>«Hola {estado.saludo}»</strong> en la confirmación automática.
+          </span>
+        )}
         <span style={{ lineHeight: 1.35 }}>
           Sus mensajes crean los pedidos directo a Taller
           {estado.confirmacionAutomatica ? " y reciben una confirmación automática" : ""}. Carolina no le responde.
@@ -147,9 +177,9 @@ export function TarjetaCoordinadorExequialesChat({
     );
   }
 
-  if (!estado.puedeEditar || !estado.esWhatsapp || !mostrarOpcionMarcar) return null;
+  if (!estado.esCoordinador && (!estado.puedeEditar || !estado.esWhatsapp || !mostrarOpcionMarcar)) return null;
 
-  if (!formAbierto) {
+  if (!formAbierto && !estado.esCoordinador) {
     return (
       <button
         type="button"
@@ -201,15 +231,16 @@ export function TarjetaCoordinadorExequialesChat({
     >
       <strong>🕯️ Coordinador de Exequiales</strong>
       <span style={{ lineHeight: 1.35 }}>
-        Sus mensajes crearán los pedidos directo a Taller con confirmación automática, y Carolina dejará de
-        responderle.
+        {estado.esCoordinador
+          ? "Cambia cómo se registra y cómo se le saluda en la confirmación automática."
+          : "Sus mensajes crearán los pedidos directo a Taller con confirmación automática, y Carolina dejará de responderle."}
       </span>
       <label style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
         Quién solicita (en el pedido y el informe IESS)
         <input value={nombre} onChange={(e) => setNombre(e.target.value)} style={estiloInput} placeholder="Ej. Cristian Montaluisa" />
       </label>
       <label style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-        Nombre para saludar en la confirmación
+        Nombre para saludar («Hola Cris, buenas noches.»)
         <input value={saludo} onChange={(e) => setSaludo(e.target.value)} style={estiloInput} placeholder="Ej. Cris" />
       </label>
       {error && <span style={{ color: "#B91C1C" }}>{error}</span>}
@@ -245,7 +276,7 @@ export function TarjetaCoordinadorExequialesChat({
             cursor: guardando ? "wait" : "pointer",
           }}
         >
-          {guardando ? "Guardando…" : "Activar"}
+          {guardando ? "Guardando…" : estado.esCoordinador ? "Guardar" : "Activar"}
         </button>
       </div>
     </div>

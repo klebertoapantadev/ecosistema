@@ -35,6 +35,7 @@ import {
   type PedidoWebConTipoCliente,
   type RespuestaGuardarFichaClienteOmnicanal,
 } from "../acciones-omnicanal";
+import { TarjetaCoordinadorExequialesChat } from "./TarjetaCoordinadorExequialesChat";
 import {
   AvatarConCanalOmnicanal,
   IconoVectorCanal,
@@ -1031,6 +1032,16 @@ export function ModalFichaClienteOmnicanal({
                   </div>
                 )}
               </div>
+            )}
+
+            {/* Coordinador de Exequiales (convenio IESS): sus mensajes crean los pedidos directo a Taller */}
+            {conversacion?.canal === "whatsapp" && conversacion.id && !conversacion.id.startsWith("rt-") && (
+              <TarjetaCoordinadorExequialesChat
+                negocio={negocio}
+                conversacionId={conversacion.id}
+                remitenteNombre={conversacion.remitenteNombre || nombre || ""}
+                mostrarOpcionMarcar={true}
+              />
             )}
           </div>
 

@@ -58,6 +58,8 @@ export interface PropsSelectorUbicacionEntrega {
   mostrarDetalleRutaStaff?: boolean;
   /** Por defecto false: en el mapa del selector de entrega solo se dibuja la zona gratuita; el resto de zonas siguen configuradas para cotización. */
   mostrarTodasLasZonasEnMapa?: boolean;
+  /** Eventos: no mostrar precio de envío al cliente; el transporte lo cotiza un asesor. */
+  costoEnvioPorCotizar?: boolean;
   onCambioCotizacion: (evento: EventoCotizacionUbicacion) => void;
 }
 
@@ -75,6 +77,7 @@ export function SelectorUbicacionEntrega({
   clienteRegistrado,
   mostrarDetalleRutaStaff,
   mostrarTodasLasZonasEnMapa = false,
+  costoEnvioPorCotizar = false,
   onCambioCotizacion,
 }: PropsSelectorUbicacionEntrega) {
   const [config, setConfig] = useState<ConfiguracionLogisticaNegocio>(
@@ -951,7 +954,9 @@ export function SelectorUbicacionEntrega({
                     />
                   )}
                   <span>
-                    {!cotizacion.dentroCobertura
+                    {costoEnvioPorCotizar
+                      ? "Ubicación del evento registrada"
+                      : !cotizacion.dentroCobertura
                       ? "Ubicación fuera de cobertura automática"
                       : cotizacion.costoTotalEnvio === 0
                       ? "Entrega gratuita en zona de cobertura"
@@ -968,7 +973,9 @@ export function SelectorUbicacionEntrega({
                         : "var(--ct-0f172a, #0F172A)",
                   }}
                 >
-                  {cotizacion.dentroCobertura
+                  {costoEnvioPorCotizar
+                    ? "Transporte por cotizar"
+                    : cotizacion.dentroCobertura
                     ? cotizacion.costoTotalEnvio === 0
                       ? "GRATIS"
                       : `+$${cotizacion.costoTotalEnvio.toFixed(2)}`
@@ -1423,6 +1430,8 @@ export function SelectorUbicacionEntrega({
                 >
                   {calculando
                     ? "Calculando costo de entrega..."
+                    : costoEnvioPorCotizar
+                    ? "📍 Transporte y montaje: lo cotiza un asesor"
                     : cotizacion
                     ? cotizacion.costoTotalEnvio === 0 && cotizacion.dentroCobertura
                       ? "✅ Entrega Gratuita ($0.00)"

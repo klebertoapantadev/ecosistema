@@ -7,6 +7,7 @@ import { ModalConfirmarEliminacion } from '@eco/primitivas';
 import {
   BotonPagoPlux,
   confirmarOrdenTransferenciaProformaAction,
+  construirMensajeWhatsappProformaEvento,
   construirUrlWhatsappTienda,
   crearConfiguracionTiendaCheckoutPorDefecto,
   descargarArchivoFacturaRideSri,
@@ -44,7 +45,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { ModalEditarProformaCliente } from './ModalEditarProformaCliente';
+import { ModalEditarProformaCliente, datosEdicionDesdeProforma } from './ModalEditarProformaCliente';
 import { BotonCompartirEnlace } from './BotonCompartirEnlace';
 
 interface PropsVistaProformaEventoCliente {
@@ -142,6 +143,22 @@ export function VistaProformaEventoCliente({
   } | null>(null);
   const [proformasEliminadasTodas, setProformasEliminadasTodas] = useState(false);
   const [editandoProforma, setEditandoProforma] = useState(false);
+  // Origen real del sitio (para el enlace que viaja por WhatsApp) y aviso de proforma recién creada/actualizada
+  const [origenSitio, setOrigenSitio] = useState('https://www.tinkay.net');
+  const [avisoLlegada, setAvisoLlegada] = useState<'nueva' | 'actualizada' | null>(null);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setOrigenSitio(window.location.origin);
+    const params = new URLSearchParams(window.location.search);
+    const llegada = params.get('nueva') === '1' ? 'nueva' : params.get('actualizada') === '1' ? 'actualizada' : null;
+    if (llegada) {
+      setAvisoLlegada(llegada);
+      params.delete('nueva');
+      params.delete('actualizada');
+      const q = params.toString();
+      window.history.replaceState(null, '', `${window.location.pathname}${q ? `?${q}` : ''}${window.location.hash}`);
+    }
+  }, []);
   const [modoEliminarPendiente, setModoEliminarPendiente] = useState<'UNA' | 'OTRAS' | 'TODAS' | null>(
     null
   );
@@ -384,12 +401,23 @@ export function VistaProformaEventoCliente({
       ? proformaActiva.saldoPendienteUsd
       : proformaActiva.total;
 
+  // El mensaje lleva el código y el enlace: así el chat de WhatsApp se etiqueta y alerta solo.
   const urlWhatsappAsesor = construirUrlWhatsappTienda(
     configCheckout.whatsappTienda,
-    `Hola Tinkay, generé la proforma de evento ${proformaActiva.codigoProforma} (${proformaActiva.evento.tipoEvento} — $${proformaActiva.total.toFixed(2)}) y deseo conversar con un asesor: ${
-      typeof window !== 'undefined' ? window.location.origin : 'https://tinkay-web.vercel.app'
-    }/proforma/${proformaActiva.tokenAprobacion}`
+    construirMensajeWhatsappProformaEvento({
+      codigoProforma: proformaActiva.codigoProforma,
+      tipoEvento: proformaActiva.evento.tipoEvento,
+      fechaEvento: proformaActiva.evento.fechaEvento,
+      urlProforma: `${origenSitio}/proforma/${proformaActiva.tokenAprobacion}`,
+    })
   );
+  const urlAgregarMasArreglos = `/categoria/eventos-y-ceremonias?${new URLSearchParams({
+    editar_proforma: proformaActiva.tokenAprobacion,
+    codigo: proformaActiva.codigoProforma,
+    n: String(proformaActiva.items.length),
+  }).toString()}`;
+  const yaEnviadaPorWhatsapp = Boolean(proformaActiva.enviadaPorWhatsappEn);
+  const logisticaPorCotizar = Boolean(proformaActiva.ubicacion.logisticaPorCotizar);
   const urlDescargaPdf = `/api/proforma/${proformaActiva.tokenAprobacion}/pdf`;
   const urlCrearCuentaDesdeProforma = `/registro?destino=${encodeURIComponent(
     `/proforma/${proformaActiva.tokenAprobacion}`
@@ -542,6 +570,139 @@ export function VistaProformaEventoCliente({
           </div>
         </div>
 
+        {/* Paso final: enviar la proforma a nuestro WhatsApp, y agregar o quitar arreglos */}
+        {!bloqueadaPorPagoGrupo && !esNoAceptada && (
+          <div
+            className="ocultar-en-impresion"
+            style={{
+              padding: '18px 20px',
+              borderRadius: '18px',
+              background: yaEnviadaPorWhatsapp ? '#FFFFFF' : 'linear-gradient(135deg, #ECFDF5 0%, #D1FAE5 100%)',
+              border: yaEnviadaPorWhatsapp ? '1px solid #E2E8F0' : '2px solid #10B981',
+              marginBottom: '16px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px',
+            }}
+          >
+            <div>
+              {avisoLlegada && (
+                <span
+                  style={{
+                    display: 'inline-block',
+                    marginBottom: '6px',
+                    padding: '3px 10px',
+                    borderRadius: '999px',
+                    background: '#2D4734',
+                    color: '#FFFFFF',
+                    fontSize: '0.74rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  {avisoLlegada === 'nueva'
+                    ? `Tu proforma ${proformaActiva.codigoProforma} está lista`
+                    : 'Agregamos tus arreglos a la proforma'}
+                </span>
+              )}
+              {yaEnviadaPorWhatsapp ? (
+                <>
+                  <strong style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.98rem', color: '#14532D' }}>
+                    <CheckCircle2 size={18} /> Ya recibimos tu proforma por WhatsApp
+                  </strong>
+                  <span style={{ display: 'block', fontSize: '0.84rem', color: '#166534', lineHeight: 1.5, marginTop: '4px' }}>
+                    Un asesor de eventos te escribirá para confirmar la fecha y el costo de transporte y
+                    montaje. Si cambias algo, avísanos por el mismo chat.
+                  </span>
+                </>
+              ) : (
+                <>
+                  <strong style={{ display: 'block', fontSize: '1.06rem', color: '#14532D' }}>
+                    Último paso: envíanos tu proforma por WhatsApp
+                  </strong>
+                  <span style={{ display: 'block', fontSize: '0.86rem', color: '#166534', lineHeight: 1.5, marginTop: '4px' }}>
+                    Así un asesor de eventos confirma que tenemos disponible tu fecha
+                    {proformaActiva.evento.fechaEvento
+                      ? ` (${proformaActiva.evento.fechaEvento.split('-').reverse().join('/')})`
+                      : ''}{' '}
+                    y te cotiza el transporte y montaje según el lugar.
+                  </span>
+                </>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <a
+                href={urlWhatsappAsesor}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`Enviar la proforma ${proformaActiva.codigoProforma} a nuestro WhatsApp`}
+                aria-label="Enviar mi proforma por WhatsApp"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  padding: yaEnviadaPorWhatsapp ? '9px 15px' : '13px 22px',
+                  borderRadius: '999px',
+                  background: '#059669',
+                  color: '#FFFFFF',
+                  textDecoration: 'none',
+                  fontSize: yaEnviadaPorWhatsapp ? '0.84rem' : '0.98rem',
+                  fontWeight: 800,
+                  flex: yaEnviadaPorWhatsapp ? '0 0 auto' : '1 1 260px',
+                  boxShadow: yaEnviadaPorWhatsapp ? 'none' : '0 6px 16px rgba(5, 150, 105, 0.28)',
+                }}
+              >
+                <MessageCircle size={yaEnviadaPorWhatsapp ? 16 : 20} />
+                <span>{yaEnviadaPorWhatsapp ? 'Escribir por WhatsApp' : 'Enviar mi proforma por WhatsApp'}</span>
+              </a>
+              <Link
+                href={urlAgregarMasArreglos}
+                title="Volver a la tienda y agregar más arreglos a esta proforma"
+                aria-label="Agregar más arreglos"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '10px 16px',
+                  borderRadius: '999px',
+                  border: '1px solid #2D4734',
+                  background: '#FFFFFF',
+                  color: '#2D4734',
+                  textDecoration: 'none',
+                  fontSize: '0.84rem',
+                  fontWeight: 700,
+                }}
+              >
+                <Store size={15} />
+                <span>Agregar más arreglos</span>
+              </Link>
+              <button
+                type="button"
+                onClick={() => setEditandoProforma(true)}
+                title="Quitar arreglos, cambiar cantidades, fecha o lugar"
+                aria-label="Quitar o cambiar arreglos"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '10px 16px',
+                  borderRadius: '999px',
+                  border: '1px solid #D6D3D1',
+                  background: '#FFFFFF',
+                  color: '#1C1917',
+                  fontSize: '0.84rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                <Pencil size={15} />
+                <span>Quitar o cambiar</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Bloque Destacado para Visitantes No Registrados: Descarga Directa + WhatsApp Tienda +593 99 292 2343 */}
         {!usuarioRegistrado && (
           <div
@@ -561,7 +722,8 @@ export function VistaProformaEventoCliente({
           >
             <div style={{ flex: '1 1 320px' }}>
               <strong style={{ display: 'block', fontSize: '0.94rem', color: '#14532D', marginBottom: '4px' }}>
-                Tu proforma está lista (enviada a {proformaActiva.comprador.correo})
+                Tu proforma está lista
+                {proformaActiva.comprador.correo ? ` (también te la enviamos a ${proformaActiva.comprador.correo})` : ''}
               </strong>
               <span style={{ display: 'block', fontSize: '0.81rem', color: '#166534', lineHeight: 1.45 }}>
                 Como aún no tienes cuenta registrada en Tinkay, puedes descargar tu proforma en PDF
@@ -1278,7 +1440,9 @@ export function VistaProformaEventoCliente({
                   <span>Logística / Transporte:</span>
                   <span>
                     {proformaActiva.flete === 0
-                      ? 'Incluido ($0.00)'
+                      ? logisticaPorCotizar
+                        ? 'Por cotizar (te lo confirma un asesor)'
+                        : 'Incluido ($0.00)'
                       : `$${proformaActiva.flete.toFixed(2)}`}
                   </span>
                 </div>
@@ -1825,29 +1989,7 @@ export function VistaProformaEventoCliente({
 
       {editandoProforma && !bloqueadaPorPagoGrupo && (
         <ModalEditarProformaCliente
-          proforma={{
-            id: proformaActiva.id,
-            codigo: proformaActiva.codigoProforma,
-            tokenAprobacion: proformaActiva.tokenAprobacion,
-            evento: proformaActiva.evento,
-            ubicacion: {
-              retiroEnLocal: proformaActiva.ubicacion.retiroEnLocal,
-              direccion: proformaActiva.ubicacion.direccion,
-              referencia: proformaActiva.ubicacion.referencia,
-              enlaceMapa: proformaActiva.ubicacion.enlaceMapa,
-              zonaDetectada: proformaActiva.ubicacion.zonaDetectada,
-              distanciaVialKm: proformaActiva.ubicacion.distanciaVialKm,
-              costoEnvio: proformaActiva.flete,
-            },
-            items: proformaActiva.items.map((it) => ({
-              descripcion: it.descripcion,
-              varianteNombre: it.varianteNombre,
-              cantidad: it.cantidad,
-              precioUnitario: it.precioUnitario,
-              tarifaIva: String(it.impuesto || '').includes('15') ? 15 : 0,
-              imagen: it.imagen,
-            })),
-          }}
+          proforma={datosEdicionDesdeProforma(proformaActiva)}
           clienteRegistrado={usuarioRegistrado}
           onCerrar={() => setEditandoProforma(false)}
           onGuardadoExitoso={() => {

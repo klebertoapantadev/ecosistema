@@ -6,6 +6,7 @@ import {
   SelectorUbicacionEntrega,
   actualizarProformaEventoClienteAction,
   type ConfiguracionLogisticaNegocio,
+  type ProformaEventoPublica,
 } from '@eco/comercio';
 import type { ProductoEcommerce } from '../tipos';
 import { PRODUCTOS_TINKAY } from '../datos-catalogo';
@@ -51,6 +52,8 @@ export interface DatosInicialesEdicionProforma {
     zonaDetectada?: string;
     distanciaVialKm?: number;
     costoEnvio: number;
+    /** El transporte lo cotiza un asesor: el cliente no lo cambia */
+    logisticaPorCotizar?: boolean;
   };
   items: Array<{
     productoId?: string;
@@ -62,6 +65,36 @@ export interface DatosInicialesEdicionProforma {
     tarifaIva: number;
     imagen?: string;
   }>;
+}
+
+/** Convierte la proforma pública en los datos que usa la edición (modal o web). */
+export function datosEdicionDesdeProforma(p: ProformaEventoPublica): DatosInicialesEdicionProforma {
+  return {
+    id: p.id,
+    codigo: p.codigoProforma,
+    tokenAprobacion: p.tokenAprobacion,
+    evento: p.evento,
+    ubicacion: {
+      retiroEnLocal: p.ubicacion.retiroEnLocal,
+      direccion: p.ubicacion.direccion,
+      referencia: p.ubicacion.referencia,
+      enlaceMapa: p.ubicacion.enlaceMapa,
+      zonaDetectada: p.ubicacion.zonaDetectada,
+      distanciaVialKm: p.ubicacion.distanciaVialKm,
+      costoEnvio: p.flete,
+      logisticaPorCotizar: Boolean(p.ubicacion.logisticaPorCotizar),
+    },
+    items: p.items.map((it) => ({
+      productoId: it.productoId,
+      sku: it.sku,
+      descripcion: it.descripcion,
+      varianteNombre: it.varianteNombre,
+      cantidad: it.cantidad,
+      precioUnitario: it.precioUnitario,
+      tarifaIva: String(it.impuesto || '').includes('15') ? 15 : 0,
+      imagen: it.imagen,
+    })),
+  };
 }
 
 interface PropsModalEditarProformaCliente {
@@ -102,6 +135,7 @@ export function ModalEditarProformaCliente({
     Number(proforma.ubicacion.costoEnvio || 0)
   );
   const [mostrarMapa, setMostrarMapa] = useState(false);
+  const logisticaPorCotizar = Boolean(proforma.ubicacion.logisticaPorCotizar);
 
   const [items, setItems] = useState(() =>
     proforma.items.map((it, idx) => ({
@@ -651,7 +685,7 @@ export function ModalEditarProformaCliente({
             </div>
           </div>
 
-          {/* 3. Locación y Transporte */}
+          {/* 3. Locación y Transporte (el transporte lo cotiza un asesor cuando así se indica) */}
           <div
             style={{
               background: '#FFFFFF',
@@ -706,12 +740,13 @@ export function ModalEditarProformaCliente({
                 permitirModoRetiro={true}
                 retiroEnLocal={retiroEnLocal}
                 enlaceMapaInicial={enlaceMapa}
+                costoEnvioPorCotizar={logisticaPorCotizar}
                 onCambioCotizacion={(ev) => {
                   setRetiroEnLocal(ev.retiroEnLocal);
                   setEnlaceMapa(ev.enlaceMapa);
                   setZonaDetectada(ev.cotizacion.zonaDetectada?.nombre || '');
                   setDistanciaVialKm(ev.cotizacion.distanciaVialKm);
-                  setCostoEnvio(ev.cotizacion.costoTotalEnvio);
+                  if (!logisticaPorCotizar) setCostoEnvio(ev.cotizacion.costoTotalEnvio);
                   if (ev.direccionSugerida) {
                     setDireccion(ev.direccionSugerida);
                   }
@@ -767,8 +802,10 @@ export function ModalEditarProformaCliente({
           >
             <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
               <span style={{ fontSize: '0.76rem', color: 'rgba(255,255,255,0.78)' }}>
-                Subtotal ${totales.subtotal.toFixed(2)} · IVA ${totales.iva.toFixed(2)} · Envío $
-                {totales.flete.toFixed(2)}
+                Subtotal ${totales.subtotal.toFixed(2)} · IVA ${totales.iva.toFixed(2)} ·{' '}
+                {logisticaPorCotizar && totales.flete <= 0
+                  ? 'Transporte: lo cotiza un asesor'
+                  : `Transporte $${totales.flete.toFixed(2)}`}
               </span>
               <strong style={{ fontSize: '1.15rem' }}>
                 Total Proforma: ${totales.total.toFixed(2)} USD

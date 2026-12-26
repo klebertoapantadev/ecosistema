@@ -1037,7 +1037,21 @@ export function interpretarLoteExequialesWhatsapp(params: {
     actualizar,
     alertas,
     avisos,
-    respuesta: hayPedidos ? construirConfirmacionExequiales({ crear, actualizar, hoy: ahora.fecha, saludo: params.saludo }) : null,
+    respuesta: hayPedidos
+      ? construirConfirmacionExequiales({
+          crear,
+          actualizar,
+          hoy: ahora.fecha,
+          saludo: params.saludo,
+          saludoInicial: debeSaludarExequiales({
+            mensajes: params.mensajes,
+            ordenesAbiertas: params.ordenesAbiertas,
+            ahoraMs,
+          })
+            ? construirSaludoInicialExequiales(params.saludo, ahora.minutos)
+            : null,
+        })
+      : null,
   };
 }
 
@@ -1046,20 +1060,62 @@ function nombreProducto(producto: string, cantidad: number): string {
   return cantidad === 1 ? "set de condolencias" : "sets de condolencias";
 }
 
+/** «buenos días» (5:00–11:59), «buenas tardes» (12:00–18:59), «buenas noches» (resto), hora de Ecuador. */
+export function saludoSegunHoraExequiales(minutosDelDia: number): string {
+  const h = Math.floor((((minutosDelDia % 1440) + 1440) % 1440) / 60);
+  if (h >= 5 && h < 12) return "buenos días";
+  if (h >= 12 && h < 19) return "buenas tardes";
+  return "buenas noches";
+}
+
+/** «Hola Cris, buenas noches.» (sin nombre: «Hola, buenas noches.») */
+export function construirSaludoInicialExequiales(saludo: string | null | undefined, minutosDelDia: number): string {
+  const nombre = String(saludo || "").trim();
+  return `Hola${nombre ? ` ${nombre}` : ""}, ${saludoSegunHoraExequiales(minutosDelDia)}.`;
+}
+
+const PATRON_SALUDO_COORDINADOR =
+  /\b(hol+a+|holi+|buen[oa]s?\s+(d[ií]as|tardes|noches)|buen\s+d[ií]a|saludos)\b/i;
+
+/**
+ * Se saluda («Hola Cris, buenas noches.») cuando el coordinador saluda en su mensaje,
+ * o cuando es la primera solicitud del chat en las últimas 3 horas (conversación nueva).
+ * En una ráfaga seguida («otro set», «para las 14:00») no se repite el saludo.
+ */
+export function debeSaludarExequiales(p: {
+  mensajes: MensajeCoordinadorExequiales[];
+  ordenesAbiertas: OrdenExequialAbierta[];
+  ahoraMs: number;
+}): boolean {
+  if (p.mensajes.some((m) => PATRON_SALUDO_COORDINADOR.test(String(m.texto || "")))) return true;
+  const TRES_HORAS = 3 * 60 * 60 * 1000;
+  const conversacionReciente = p.ordenesAbiertas.some((o) => {
+    if (!o?.deEsteChat || !o.creadoEn) return false;
+    const t = Date.parse(o.creadoEn);
+    return Number.isFinite(t) && p.ahoraMs - t >= 0 && p.ahoraMs - t < TRES_HORAS;
+  });
+  return !conversacionReciente;
+}
+
 /** Confirmación para el coordinador (sin emojis, trato de usted). */
 export function construirConfirmacionExequiales(p: {
   crear: PedidoExequialInterpretado[];
   actualizar: PedidoExequialInterpretado[];
   hoy: string;
   saludo?: string | null;
+  /** «Hola Cris, buenas noches.»: va primero y solo cuando hay pedidos nuevos */
+  saludoInicial?: string | null;
 }): string | null {
   const { crear, hoy } = p;
   // Nombre del fallecido u hombre/mujer no necesitan respuesta (el equipo tampoco responde a eso)
   const actualizar = p.actualizar.filter((a) => a.cambios.some((c) => c === "hora" || c === "sala" || c === "fecha"));
   if (!crear.length && !actualizar.length) return null;
   const saludo = String(p.saludo || "").trim();
-  const conSaludo = saludo ? ` ${saludo}` : "";
   const lineas: string[] = [];
+  const saludoInicial = crear.length ? String(p.saludoInicial || "").trim() : "";
+  if (saludoInicial) lineas.push(saludoInicial);
+  // Si ya se saludó con el nombre, «Con gusto, ya lo preparamos…» (sin repetirlo)
+  const conSaludo = saludo && !saludoInicial ? ` ${saludo}` : "";
 
   const primero = crear[0];
   if (crear.length === 1 && primero) {

@@ -476,7 +476,11 @@ export async function generarPdfProformaBytes(
   }
   dibujarFilaTotal(
     "Logistica / Transporte Evento:",
-    proforma.flete === 0 ? "Incluido ($0.00)" : `$${proforma.flete.toFixed(2)}`
+    proforma.flete === 0
+      ? proforma.ubicacion?.logisticaPorCotizar
+        ? "Por cotizar (asesor)"
+        : "Incluido ($0.00)"
+      : `$${proforma.flete.toFixed(2)}`
   );
   dibujarFilaTotal("IVA (15%):", `$${proforma.iva.toFixed(2)}`);
 

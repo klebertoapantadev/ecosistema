@@ -6,11 +6,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   SelectorUbicacionEntrega,
+  actualizarProformaEventoClienteAction,
   construirUrlWhatsappTienda,
   dispararEventoPixelNavegador,
   generarProformaEventoAction,
   leerAtribucionNavegador,
+  obtenerProformaPorTokenAction,
 } from '@eco/comercio';
+import { datosEdicionDesdeProforma } from './ModalEditarProformaCliente';
 import { ModalTerminosWhatsapp } from '@eco/identidad/componentes/ModalTerminosWhatsapp';
 import {
   PAISES_TELEFONO,
@@ -72,6 +75,8 @@ export function DrawerProformaEvento() {
     reserva70Proforma,
     configLogistica,
     productos,
+    proformaEnEdicion,
+    terminarEdicionProformaWeb,
   } = useCarrito();
 
   const [usuarioAutenticado, setUsuarioAutenticado] = useState<{
@@ -225,28 +230,26 @@ export function DrawerProformaEvento() {
       setErrorForm('Por favor ingresa tu nombre completo o empresa.');
       return;
     }
-    if (!correo.trim().includes('@')) {
-      setErrorForm('Por favor ingresa un correo electrónico válido para recibir tu PDF.');
+    if (!datosEventoProforma.fechaEvento) {
+      setErrorForm('Selecciona la fecha de tu evento.');
       return;
     }
-    const tieneWhatsapp = whatsappDigitos.replace(/\D+/g, '').length > 0;
-    const waE164 = tieneWhatsapp ? construirWhatsappE164() : '';
-    if (tieneWhatsapp) {
-      if (waE164.length < 10) {
-        setErrorForm(
-          'Ingresa un número de WhatsApp válido o deja el campo vacío para recibir tu proforma por correo.'
-        );
-        return;
-      }
-      if (!autorizaWhatsapp) {
-        setErrorForm(
-          'Al ingresar tu número de WhatsApp debes mantener marcado el consentimiento para contactarte.'
-        );
-        return;
-      }
+    const lugarEvento = (ubicacionEventoProforma.direccion || '').trim();
+    if (!ubicacionEventoProforma.retiroEnLocal && lugarEvento.length < 4) {
+      setErrorForm('Indica el lugar o la dirección de tu evento (ej. Hacienda La María, Cumbayá).');
+      return;
     }
-    if (!datosEventoProforma.fechaEvento) {
-      setErrorForm('Selecciona la fecha estimada de tu evento.');
+    const waE164 = construirWhatsappE164();
+    if (waE164.replace(/\D+/g, '').length < 9) {
+      setErrorForm('Ingresa tu número de WhatsApp para que un asesor de eventos te contacte.');
+      return;
+    }
+    if (!autorizaWhatsapp) {
+      setErrorForm('Autoriza que te contactemos por WhatsApp para enviarte y confirmar tu proforma.');
+      return;
+    }
+    if (correo.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo.trim())) {
+      setErrorForm('Revisa tu correo electrónico o déjalo vacío.');
       return;
     }
 
@@ -258,7 +261,7 @@ export function DrawerProformaEvento() {
         identificacion: identificacion.trim() || undefined,
         correo: correo.trim(),
         whatsapp: waE164,
-        autorizaWhatsapp: tieneWhatsapp ? Boolean(autorizaWhatsapp) : false,
+        autorizaWhatsapp: Boolean(autorizaWhatsapp),
       },
       evento: {
         tipoEvento: datosEventoProforma.tipoEvento || 'Evento Especial',
@@ -274,8 +277,9 @@ export function DrawerProformaEvento() {
         retiroEnLocal: Boolean(ubicacionEventoProforma.retiroEnLocal),
         destinatarioNombre: nombreCompleto.trim(),
         destinatarioTelefono: waE164,
-        direccion:
-          ubicacionEventoProforma.direccion || 'Locación del evento en Quito / Valles (por confirmar)',
+        direccion: ubicacionEventoProforma.retiroEnLocal
+          ? 'Retiro en Tienda Física Tinkay'
+          : lugarEvento,
         referencia: ubicacionEventoProforma.referencia || '',
         ciudad: ubicacionEventoProforma.ciudad || 'Quito',
         fechaEntrega: datosEventoProforma.fechaEvento,
@@ -346,7 +350,82 @@ export function DrawerProformaEvento() {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('eco:refrescar-notificaciones'));
     }
-    router.push(`/proforma/${res.tokenAprobacion}`);
+    router.push(`/proforma/${res.tokenAprobacion}?nueva=1`);
+  };
+
+  /** Agrega los arreglos elegidos a una proforma ya emitida (vino de «Agregar más arreglos»). */
+  const handleAgregarAProformaExistente = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorForm(null);
+    if (!proformaEnEdicion) return;
+    if (itemsProforma.length === 0) {
+      setErrorForm('Elige al menos un arreglo para agregar a tu proforma.');
+      return;
+    }
+    setGenerando(true);
+    try {
+      const actual = await obtenerProformaPorTokenAction(proformaEnEdicion.token);
+      if (!actual.ok) {
+        setErrorForm('No encontramos tu proforma. Ábrela de nuevo desde tu enlace.');
+        return;
+      }
+      if (actual.bloqueadaPorPagoGrupo) {
+        setErrorForm('Tu proforma ya tiene una reserva o pago, por eso no se puede cambiar. Escríbenos por WhatsApp.');
+        return;
+      }
+      const base = datosEdicionDesdeProforma(actual.proforma);
+      const itemsFinales = [...base.items];
+      for (const it of itemsProforma) {
+        const idx = itemsFinales.findIndex(
+          (x) =>
+            (x.sku && x.sku === it.variante.sku) ||
+            (!x.sku && x.descripcion === it.producto.nombre && x.precioUnitario === it.variante.pvp)
+        );
+        if (idx >= 0) {
+          const previo = itemsFinales[idx]!;
+          itemsFinales[idx] = { ...previo, cantidad: previo.cantidad + it.cantidad };
+        } else {
+          itemsFinales.push({
+            productoId: it.producto.proIdUuid || it.producto.id,
+            sku: it.variante.sku,
+            descripcion: it.producto.nombre,
+            varianteNombre: it.variante.nombre !== it.producto.nombre ? it.variante.nombre : undefined,
+            cantidad: it.cantidad,
+            precioUnitario: it.variante.pvp,
+            tarifaIva: it.variante.tarifaIva,
+            imagen: it.producto.fotos[0],
+          });
+        }
+      }
+      const res = await actualizarProformaEventoClienteAction({
+        negocio: 'tinkay',
+        proformaId: base.id,
+        tokenAprobacion: base.tokenAprobacion,
+        evento: base.evento,
+        ubicacion: {
+          retiroEnLocal: base.ubicacion.retiroEnLocal,
+          direccion: base.ubicacion.direccion,
+          referencia: base.ubicacion.referencia,
+          enlaceMapa: base.ubicacion.enlaceMapa,
+          zonaDetectada: base.ubicacion.zonaDetectada,
+          distanciaVialKm: base.ubicacion.distanciaVialKm,
+          costoEnvio: base.ubicacion.costoEnvio,
+        },
+        items: itemsFinales,
+      });
+      if (!res.ok) {
+        setErrorForm(res.error);
+        return;
+      }
+      vaciarProforma();
+      terminarEdicionProformaWeb();
+      setDrawerProformaAbierto(false);
+      router.push(`/proforma/${base.tokenAprobacion}?actualizada=1`);
+    } catch {
+      setErrorForm('No se pudo actualizar tu proforma. Intenta nuevamente.');
+    } finally {
+      setGenerando(false);
+    }
   };
 
   const rutaBaseRetorno =
@@ -421,10 +500,14 @@ export function DrawerProformaEvento() {
               <FileText size={20} />
               <div>
                 <h2 style={{ color: '#FFFFFF', margin: 0, fontSize: '1.08rem' }}>
-                  Mi Proforma de Evento ({cantidadTotalProforma})
+                  {proformaEnEdicion
+                    ? `Agregar a mi proforma ${proformaEnEdicion.codigo}`.trim()
+                    : `Mi Proforma de Evento (${cantidadTotalProforma})`}
                 </h2>
                 <small style={{ color: '#FDE68A', fontSize: '0.75rem' }}>
-                  Autoservicio en PDF + asesoría personalizada y pago online
+                  {proformaEnEdicion
+                    ? 'Elige más arreglos y agrégalos a tu proforma'
+                    : 'Arma tu proforma y envíanosla por WhatsApp'}
                 </small>
               </div>
             </div>
@@ -465,6 +548,68 @@ export function DrawerProformaEvento() {
               gap: '16px',
             }}
           >
+            {proformaEnEdicion && (
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '12px',
+                  background: '#ECFEFF',
+                  border: '1px solid #67E8F9',
+                  color: '#155E75',
+                  fontSize: '0.8rem',
+                  lineHeight: 1.45,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                }}
+              >
+                <span>
+                  Estás agregando arreglos a tu proforma{' '}
+                  <strong>{proformaEnEdicion.codigo || 'de evento'}</strong>
+                  {proformaEnEdicion.cantidadItems
+                    ? ` (ya tiene ${proformaEnEdicion.cantidadItems} elemento${proformaEnEdicion.cantidadItems === 1 ? '' : 's'})`
+                    : ''}
+                  . Los arreglos que elijas se suman a los que ya tienes.
+                </span>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <Link
+                    href={`/proforma/${proformaEnEdicion.token}`}
+                    onClick={() => setDrawerProformaAbierto(false)}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: '999px',
+                      background: '#0E7490',
+                      color: '#FFFFFF',
+                      fontWeight: 700,
+                      fontSize: '0.76rem',
+                      textDecoration: 'none',
+                    }}
+                  >
+                    Ver mi proforma
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      terminarEdicionProformaWeb();
+                      setErrorForm(null);
+                    }}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: '999px',
+                      border: '1px solid #0E7490',
+                      background: '#FFFFFF',
+                      color: '#0E7490',
+                      fontWeight: 700,
+                      fontSize: '0.76rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Mejor crear una proforma nueva
+                  </button>
+                </div>
+              </div>
+            )}
+
             {itemsProforma.length === 0 ? (
               <div
                 className="cuerpo-carrito-vacio"
@@ -489,11 +634,11 @@ export function DrawerProformaEvento() {
             ) : (
             <form
               id="form-emitir-proforma-evento"
-              onSubmit={handleEmitirProforma}
+              onSubmit={proformaEnEdicion ? handleAgregarAProformaExistente : handleEmitirProforma}
               style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
             >
               {/* Banner Sugerencia de Registro (No bloqueante) */}
-              {!usuarioAutenticado ? (
+              {proformaEnEdicion ? null : !usuarioAutenticado ? (
                 <div
                   style={{
                     padding: '12px 14px',
@@ -610,7 +755,9 @@ export function DrawerProformaEvento() {
               {/* Lista de ítems de Evento */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <strong style={{ fontSize: '0.85rem', color: '#1C1917' }}>
-                  1. Elementos seleccionados para tu evento
+                  {proformaEnEdicion
+                    ? 'Arreglos nuevos para agregar'
+                    : '1. Elementos seleccionados para tu evento'}
                 </strong>
                 {itemsProforma.map((item) => {
                   const nominal = item.variante.pvpNominalSinVolumen ?? item.variante.pvp;
@@ -831,6 +978,8 @@ export function DrawerProformaEvento() {
                 </div>
               )}
 
+              {!proformaEnEdicion && (
+              <>
               {/* Datos del Evento */}
               <div
                 style={{
@@ -864,7 +1013,7 @@ export function DrawerProformaEvento() {
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.73rem', color: '#57534E', marginBottom: '3px' }}>
-                      Fecha estimada *
+                      Fecha del evento *
                     </label>
                     <input
                       type="date"
@@ -918,13 +1067,35 @@ export function DrawerProformaEvento() {
                   style={inputEstilo}
                 />
 
-                {/* Ubicación / Locación opcional con cálculo GPS */}
-                <div style={{ borderTop: '1px solid #F5F5F4', paddingTop: '8px' }}>
+                {/* Lugar del evento (obligatorio) + mapa opcional. El transporte lo cotiza un asesor. */}
+                <div style={{ borderTop: '1px solid #F5F5F4', paddingTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {ubicacionEventoProforma.retiroEnLocal ? (
+                    <div style={{ fontSize: '0.8rem', color: '#2D4734', fontWeight: 600 }}>
+                      Retirarás en nuestra tienda (sin transporte).
+                    </div>
+                  ) : (
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.73rem', color: '#57534E', marginBottom: '3px' }}>
+                        Lugar del evento *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Ej. Hacienda La María, Cumbayá"
+                        value={ubicacionEventoProforma.direccion || ''}
+                        onChange={(e) => actualizarUbicacionEventoProforma({ direccion: e.target.value })}
+                        style={inputEstilo}
+                      />
+                    </div>
+                  )}
+                  <small style={{ fontSize: '0.71rem', color: '#57534E', lineHeight: 1.4 }}>
+                    El transporte y montaje los cotiza un asesor según el lugar y te los confirma por WhatsApp.
+                  </small>
                   <button
                     type="button"
                     onClick={() => setMostrarMapaEvento(!mostrarMapaEvento)}
-                    title="Indicar locación del evento en el mapa"
-                    aria-label="Locación del Evento"
+                    title="Marcar el lugar del evento en el mapa"
+                    aria-label="Marcar en el mapa"
                     style={{
                       width: '100%',
                       display: 'flex',
@@ -943,9 +1114,9 @@ export function DrawerProformaEvento() {
                     <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <MapPin size={14} />
                       <span>
-                        {ubicacionEventoProforma.direccion
-                          ? `Locación: ${ubicacionEventoProforma.direccion.slice(0, 34)}...`
-                          : 'Cotizar transporte según locación GPS (opcional)'}
+                        {ubicacionEventoProforma.enlaceMapa
+                          ? 'Ubicación marcada en el mapa ✓'
+                          : 'Marcar en el mapa (opcional)'}
                       </span>
                     </span>
                     {mostrarMapaEvento ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
@@ -960,6 +1131,7 @@ export function DrawerProformaEvento() {
                         permitirModoRetiro={true}
                         retiroEnLocal={Boolean(ubicacionEventoProforma.retiroEnLocal)}
                         enlaceMapaInicial={ubicacionEventoProforma.enlaceMapa}
+                        costoEnvioPorCotizar
                         onCambioCotizacion={(ev) => {
                           actualizarUbicacionEventoProforma({
                             retiroEnLocal: ev.retiroEnLocal,
@@ -997,7 +1169,7 @@ export function DrawerProformaEvento() {
                 }}
               >
                 <strong style={{ fontSize: '0.85rem', color: '#1C1917' }}>
-                  3. Tus datos para recibir la Proforma en PDF
+                  3. Tus datos de contacto
                 </strong>
 
                 <div className="grid-form-responsive-2col">
@@ -1011,8 +1183,7 @@ export function DrawerProformaEvento() {
                   />
                   <input
                     type="email"
-                    required
-                    placeholder="Correo electrónico (recibirás PDF) *"
+                    placeholder="Correo (opcional, te enviamos el PDF)"
                     value={correo}
                     onChange={(e) => setCorreo(e.target.value)}
                     style={inputEstilo}
@@ -1026,10 +1197,10 @@ export function DrawerProformaEvento() {
                   />
                 </div>
 
-                {/* WhatsApp opcional con selector compacto de país */}
+                {/* WhatsApp obligatorio con selector compacto de país */}
                 <div>
                   <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: '#44403C', marginBottom: '4px' }}>
-                    Número de WhatsApp (opcional)
+                    Número de WhatsApp *
                   </label>
                   <div style={{ display: 'flex', gap: '6px' }}>
                     <SelectConBuscador
@@ -1051,7 +1222,8 @@ export function DrawerProformaEvento() {
                     </SelectConBuscador>
                     <input
                       type="tel"
-                      placeholder="99 123 4567 (si lo dejas vacío se envía a tu correo)"
+                      required
+                      placeholder="99 123 4567"
                       value={whatsappDigitos}
                       onChange={(e) => {
                         const nuevoValor = e.target.value;
@@ -1067,7 +1239,7 @@ export function DrawerProformaEvento() {
                     />
                   </div>
                   <small style={{ display: 'block', marginTop: '4px', fontSize: '0.71rem', color: '#57534E' }}>
-                    Si no ingresas WhatsApp, enviaremos tu proforma en PDF directamente a tu correo electrónico.
+                    Por aquí te contacta un asesor de eventos para confirmar fecha, lugar y transporte.
                   </small>
                 </div>
 
@@ -1119,6 +1291,9 @@ export function DrawerProformaEvento() {
                 </label>
               </div>
 
+              </>
+              )}
+
               {errorForm && (
                 <div
                   style={{
@@ -1160,10 +1335,18 @@ export function DrawerProformaEvento() {
                   <span>-${descuentoProforma.toFixed(2)}</span>
                 </div>
               )}
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>Transporte / logística:</span>
-                <span>{fleteProforma === 0 ? 'Incluido ($0.00)' : `$${fleteProforma.toFixed(2)}`}</span>
-              </div>
+              {!proformaEnEdicion && (
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Transporte / montaje:</span>
+                  <span style={{ color: '#57534E' }}>
+                    {ubicacionEventoProforma.retiroEnLocal
+                      ? 'Retiro en tienda'
+                      : fleteProforma > 0
+                        ? `$${fleteProforma.toFixed(2)}`
+                        : 'Lo cotiza un asesor'}
+                  </span>
+                </div>
+              )}
               <div
                 style={{
                   display: 'flex',
@@ -1175,21 +1358,27 @@ export function DrawerProformaEvento() {
                   color: '#2D4734',
                 }}
               >
-                <span>Total Proforma:</span>
+                <span>{proformaEnEdicion ? 'Total a agregar:' : 'Total arreglos:'}</span>
                 <span>${totalProforma.toFixed(2)} USD</span>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', color: '#57534E' }}>
-                <span>Reserva de fecha sugerida (70%):</span>
-                <strong>${reserva70Proforma.toFixed(2)} USD</strong>
-              </div>
+              {!proformaEnEdicion && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', color: '#57534E' }}>
+                  <span>Reserva de fecha sugerida (70%):</span>
+                  <strong>${reserva70Proforma.toFixed(2)} USD</strong>
+                </div>
+              )}
             </div>
 
             <button
               type="submit"
               form="form-emitir-proforma-evento"
               disabled={generando}
-              title="Emitir proforma numerada en PDF y abrir opciones de pago"
-              aria-label="Generar Proforma"
+              title={
+                proformaEnEdicion
+                  ? 'Agregar estos arreglos a tu proforma'
+                  : 'Generar tu proforma y enviárnosla por WhatsApp'
+              }
+              aria-label={proformaEnEdicion ? 'Agregar a mi proforma' : 'Generar Proforma'}
               style={{
                 width: '100%',
                 display: 'flex',
@@ -1208,7 +1397,15 @@ export function DrawerProformaEvento() {
               }}
             >
               {generando ? <Loader2 size={18} /> : <FileText size={18} />}
-              <span>{generando ? 'Generando...' : 'Generar Proforma'}</span>
+              <span>
+                {generando
+                  ? proformaEnEdicion
+                    ? 'Agregando...'
+                    : 'Generando...'
+                  : proformaEnEdicion
+                    ? 'Agregar a mi proforma'
+                    : 'Generar Proforma'}
+              </span>
             </button>
           </div>
         )}

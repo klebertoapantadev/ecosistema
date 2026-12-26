@@ -149,12 +149,22 @@ interface ContextoCarritoValor {
   actualizarDatosEventoProforma: (datos: Partial<DatosEventoProforma>) => void;
   actualizarUbicacionEventoProforma: (datos: Partial<DatosEntrega>) => void;
   vaciarProforma: () => void;
+  /** Proforma ya emitida a la que el cliente vuelve a agregar arreglos desde la tienda */
+  proformaEnEdicion: ProformaEnEdicionWeb | null;
+  iniciarEdicionProformaWeb: (datos: ProformaEnEdicionWeb) => void;
+  terminarEdicionProformaWeb: () => void;
   subtotalProforma: number;
   descuentoProforma: number;
   ivaProforma: number;
   fleteProforma: number;
   totalProforma: number;
   reserva70Proforma: number;
+}
+
+export interface ProformaEnEdicionWeb {
+  token: string;
+  codigo: string;
+  cantidadItems?: number;
 }
 
 const FECHA_HOY_ECUADOR = (): string => {
@@ -271,6 +281,7 @@ export function ProveedorCarrito({
   // Estado independiente de Proforma de Evento
   const [itemsProforma, setItemsProforma] = useState<ItemCarrito[]>([]);
   const [drawerProformaAbierto, setDrawerProformaAbiertoInterno] = useState(false);
+  const [proformaEnEdicion, setProformaEnEdicion] = useState<ProformaEnEdicionWeb | null>(null);
 
   const setDrawerAbierto = React.useCallback((abierto: boolean) => {
     setDrawerAbiertoInterno(abierto);
@@ -794,6 +805,9 @@ export function ProveedorCarrito({
         if (parsedPrf.ubicacionEventoProforma) {
           setUbicacionEventoProforma((prev) => ({ ...prev, ...parsedPrf.ubicacionEventoProforma }));
         }
+        if (parsedPrf.proformaEnEdicion?.token) {
+          setProformaEnEdicion(parsedPrf.proformaEnEdicion as ProformaEnEdicionWeb);
+        }
       }
       if (typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
@@ -801,6 +815,21 @@ export function ProveedorCarrito({
         if (params.get('proforma') === 'abierta') {
           setDrawerProformaAbierto(true);
           params.delete('proforma');
+          cambioUrl = true;
+        }
+        // «Agregar más arreglos» desde la proforma: /categoria/eventos…?editar_proforma=<token>&codigo=TNK-PRF-0012
+        const tokenEdicionPrf = (params.get('editar_proforma') || '').trim();
+        if (tokenEdicionPrf) {
+          if (/^[0-9a-f-]{20,64}$/i.test(tokenEdicionPrf)) {
+            setProformaEnEdicion({
+              token: tokenEdicionPrf.toLowerCase(),
+              codigo: (params.get('codigo') || '').trim().toUpperCase().slice(0, 24),
+              cantidadItems: Number(params.get('n')) || undefined,
+            });
+          }
+          params.delete('editar_proforma');
+          params.delete('codigo');
+          params.delete('n');
           cambioUrl = true;
         }
         if (params.get('obsequio') === '1') {
@@ -856,12 +885,13 @@ export function ProveedorCarrito({
           itemsProforma,
           datosEventoProforma,
           ubicacionEventoProforma,
+          proformaEnEdicion,
         })
       );
     } catch {
       // Fallback silencioso si excede cuota
     }
-  }, [itemsProforma, datosEventoProforma, ubicacionEventoProforma, cargado]);
+  }, [itemsProforma, datosEventoProforma, ubicacionEventoProforma, proformaEnEdicion, cargado]);
 
   const recalcularVarianteConVolumen = (
     variante: VarianteEcommerce,
@@ -1129,6 +1159,14 @@ export function ProveedorCarrito({
     setItemsProforma([]);
   };
 
+  const iniciarEdicionProformaWeb = (datos: ProformaEnEdicionWeb) => {
+    setProformaEnEdicion(datos);
+  };
+
+  const terminarEdicionProformaWeb = () => {
+    setProformaEnEdicion(null);
+  };
+
   const cantidadTotalProforma = useMemo(() => {
     return itemsProforma.reduce((acc, curr) => acc + curr.cantidad, 0);
   }, [itemsProforma]);
@@ -1155,27 +1193,9 @@ export function ProveedorCarrito({
       ahorroVolumen += ahorroItem;
     });
 
-    let flete = 0;
-    if (itemsProforma.length > 0) {
-      const algunoNoIncluye = itemsProforma.some(
-        (it) =>
-          it.producto.deliveryIncluido === false &&
-          it.producto.modalidadTransporte !== 'SOLO_RETIRO'
-      );
-      const recargoEspecialTotal = itemsProforma.reduce(
-        (acc, it) => acc + (it.producto.recargoLogisticoUsd || 0) * it.cantidad,
-        0
-      );
-
-      if (ubicacionEventoProforma.retiroEnLocal) {
-        flete = 0;
-      } else if (typeof ubicacionEventoProforma.costoEnvioCalculado === 'number') {
-        flete = ubicacionEventoProforma.costoEnvioCalculado;
-      } else {
-        flete =
-          (algunoNoIncluye ? configLogistica.tarifaBaseNoIncluido : 0) + recargoEspecialTotal;
-      }
-    }
+    // Transporte y montaje del evento: los cotiza un asesor según la locación y se ingresan
+    // a mano en la proforma (no se calculan en la tienda).
+    const flete = 0;
 
     const total = Math.round((subtotalBase + iva + flete) * 100) / 100;
     return {
@@ -1186,7 +1206,7 @@ export function ProveedorCarrito({
       totalProforma: total,
       reserva70Proforma: Math.round(total * 0.7 * 100) / 100,
     };
-  }, [itemsProforma, ubicacionEventoProforma, configLogistica]);
+  }, [itemsProforma]);
 
   const cantidadTotal = useMemo(() => {
     return items.reduce((acc, curr) => acc + curr.cantidad, 0);
@@ -1591,6 +1611,9 @@ export function ProveedorCarrito({
         actualizarDatosEventoProforma,
         actualizarUbicacionEventoProforma,
         vaciarProforma,
+        proformaEnEdicion,
+        iniciarEdicionProformaWeb,
+        terminarEdicionProformaWeb,
         subtotalProforma,
         descuentoProforma,
         ivaProforma,

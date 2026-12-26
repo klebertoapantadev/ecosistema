@@ -110,6 +110,8 @@ import {
   esPedidoUsuarioRegistrado,
   evaluarAlertaDistanciaEntregaKm,
   extraerCodigoRefWebDeTexto,
+  extraerReferenciaProformaEventoDeTexto,
+  describirProformaEventoWhatsapp,
   extraerProductoYPrecioDeTexto,
   UMBRAL_ALERTA_DISTANCIA_HUMANA_KM,
   formatearTelefonoEstandarOmnicanal,
@@ -5028,6 +5030,92 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         }
       } catch {
         // Nunca bloquear webhook por enlace auxiliar
+      }
+    }
+
+    // 5.6. Proforma de evento enviada desde la web («Hola Tinkay, quiero confirmar mi proforma TNK-PRF-0012 …
+    //      /proforma/<token>»): etiquetas Evento / Proforma Evento / Seguimiento, alerta y nota en el chat.
+    const refProformaEventoWa = extraerReferenciaProformaEventoDeTexto(textoBrutoEntrante);
+    if (refProformaEventoWa && rec.conversacionId && accion !== "ECO_MOVIL_REGISTRADO") {
+      try {
+        const { data: prfWa } = await ejecutarRpcSeguro<any>(
+          esquemaComercio.rpc("com_fn_omnicanal_proforma_evento_whatsapp_webhook", {
+            p_token: entrada.token,
+            p_conversacion_id: rec.conversacionId,
+            p_token_proforma: refProformaEventoWa.token,
+            p_codigo_proforma: refProformaEventoWa.codigo,
+          }),
+          { data: null, error: { message: "sin respuesta" } }
+        );
+        if (prfWa?.ok && prfWa.encontrada) {
+          const resumenPrf = describirProformaEventoWhatsapp(prfWa, negocio);
+          bloquePuenteWeb += resumenPrf.bloqueAria;
+          if (!prfWa.yaVinculada) {
+            await ejecutarRpcSeguro(
+              esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+                p_token: entrada.token,
+                p_conversacion_id: rec.conversacionId,
+                p_parcial: {
+                  clasificacionPedido: "EVENTOS",
+                  ...(resumenPrf.fechaEvento ? { fechaEntrega: resumenPrf.fechaEvento } : {}),
+                  alertaAtencionHumana: true,
+                  alertaAtencionHumanaTipo: "PROFORMA_EVENTO",
+                  alertaAtencionHumanaMotivo: resumenPrf.motivoAlerta,
+                  alertaAtencionHumanaRevisada: false,
+                } satisfies Partial<DatosVentaConversacion>,
+              })
+            );
+            const { data: notaPrf } = await ejecutarRpcSeguro<any>(
+              esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+                p_token: entrada.token,
+                p_conversacion_id: rec.conversacionId,
+                p_autor: "Proforma de Evento",
+                p_contenido: resumenPrf.nota,
+                p_detalle: {
+                  tipo_nota: "PROFORMA_EVENTO_WHATSAPP",
+                  proforma_id: prfWa.proformaId,
+                  codigo: prfWa.codigo,
+                  token: prfWa.token,
+                },
+              }),
+              { data: null }
+            );
+            await emitirBroadcastServidorOmnicanal(
+              supabase,
+              negocio,
+              "actividad_chat_web",
+              {
+                eventoId: String(notaPrf?.mensajeId || notaPrf?.id || `prf-${prfWa.proformaId}`),
+                claveHilo: String(rec.claveHilo || ""),
+                conversacionId: String(rec.conversacionId),
+                canal: "whatsapp",
+                fase: "NOTA_INTERNA",
+                contenido: resumenPrf.nota,
+                autorNombre: "Proforma de Evento",
+                remitenteNombre: rec.remitenteNombre ? String(rec.remitenteNombre) : null,
+                remitenteTelefono: rec.remitenteTelefono ? String(rec.remitenteTelefono) : null,
+                estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+                creadoEn: new Date().toISOString(),
+              },
+              esChatPrivado
+            );
+            await despacharPushYCampanaStaffOmnicanal({
+              supabase,
+              negocio,
+              tokenWebhook: entrada.token,
+              soloVentas: true,
+              titulo: `📋 Proforma de evento por WhatsApp: ${prfWa.codigo}`,
+              cuerpoPlano: resumenPrf.motivoAlerta,
+              contenidoHtml: `<p><strong>Proforma ${String(prfWa.codigo)}</strong> recibida por WhatsApp.</p><p>${resumenPrf.motivoAlerta}</p>`,
+              tag: `prf-wa-${String(prfWa.proformaId)}`,
+              claveRefBase: `alerta-prf-${String(prfWa.proformaId).slice(0, 8)}-${String(rec.conversacionId).slice(0, 8)}`,
+              resolverUrlPorRol: () =>
+                `/panel/conversaciones?chat=${encodeURIComponent(String(rec.conversacionId))}`,
+            });
+          }
+        }
+      } catch {
+        // Nunca bloquear el webhook por la proforma
       }
     }
 

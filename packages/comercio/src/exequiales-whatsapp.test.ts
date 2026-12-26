@@ -42,8 +42,52 @@ describe("Exequiales por WhatsApp: pedidos nuevos", () => {
     expect(r.crear).toHaveLength(1);
     expect(r.crear[0]!).toMatchObject({ sala: "Sala 3", hora: "14:00", fechaEntrega: "2026-12-23", nuevo: true });
     expect(r.crear[0]!.producto).toBe("Set condolencias (3 arreglos)");
-    expect(r.respuesta).toBe("Con gusto Cris, ya lo preparamos: set de condolencias para la Sala 3, hoy a las 14:00.");
+    expect(r.respuesta).toBe(
+      "Hola Cris, buenos días.\nCon gusto, ya lo preparamos: set de condolencias para la Sala 3, hoy a las 14:00."
+    );
     expect(r.alertas).toHaveLength(0);
+  });
+
+  it("saluda según la hora; en una ráfaga seguida no repite el saludo", () => {
+    const noche = interpretarLoteExequialesWhatsapp({
+      mensajes: msgs("Hola Nancy buenas noches m ayudas con un set de condolencias para la sala #2", "A las 9:00", "Es hombre"),
+      ordenesAbiertas: [],
+      ahora: enEcuador("2026-12-25", "20:47"),
+      saludo: "Cris",
+    });
+    expect(noche.respuesta).toBe(
+      "Hola Cris, buenas noches.\nCon gusto, ya lo preparamos: set de condolencias para la Sala 2, mañana a las 9:00, para hombre."
+    );
+
+    // 20 minutos después, «otro set» sin saludo: no se vuelve a saludar
+    const seguido = interpretarLoteExequialesWhatsapp({
+      mensajes: msgs("Nancy m ayudas con otro set de condolencias para la sala#4 a las 10:00"),
+      ordenesAbiertas: [
+        orden({ codigo: "OT-0296", fechaEntrega: "2026-12-26", horaEspecifica: "09:00", salaServicio: "Sala 2", creadoEn: "2026-12-26T01:48:16.000Z", deEsteChat: true }),
+      ],
+      ahora: enEcuador("2026-12-25", "21:08"),
+      saludo: "Cris",
+    });
+    expect(seguido.respuesta?.startsWith("Con gusto Cris, ya lo preparamos")).toBe(true);
+
+    // Primera solicitud del día sin saludo del coordinador: sí se saluda
+    const primera = interpretarLoteExequialesWhatsapp({
+      mensajes: msgs("Nancy m ayudas con un set para la sala#4 a las 13:00"),
+      ordenesAbiertas: [],
+      ahora: enEcuador("2026-12-26", "14:05"),
+      saludo: "Cris",
+    });
+    expect(primera.respuesta?.startsWith("Hola Cris, buenas tardes.\nCon gusto, ya lo preparamos")).toBe(true);
+  });
+
+  it("los cambios a un pedido ya confirmado no llevan saludo", () => {
+    const r = interpretarLoteExequialesWhatsapp({
+      mensajes: msgs("Hola, para las 13:00"),
+      ordenesAbiertas: [orden({ codigo: "OT-0295", fechaEntrega: "2026-12-25", salaServicio: "Sala 4", creadoEn: "2026-12-25T14:10:05.000Z", deEsteChat: true })],
+      ahora: enEcuador("2026-12-25", "09:17"),
+      saludo: "Cris",
+    });
+    expect(r.respuesta?.startsWith("Anotado Cris:")).toBe(true);
   });
 
   it("de noche, una hora de la mañana es para mañana", () => {
