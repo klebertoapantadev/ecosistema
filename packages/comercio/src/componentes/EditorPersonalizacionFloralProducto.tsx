@@ -1229,7 +1229,7 @@ export function EditorPersonalizacionFloralProducto({
                   {
                     clave: "permiteSoloRosas" as const,
                     label: "🌹 Solo Rosas",
-                    activo: valor.permiteSoloRosas,
+                    activo: valor.permiteSoloRosas && valor.sinRosas !== true,
                   },
                   {
                     clave: "permiteSoloGirasoles" as const,
@@ -1239,7 +1239,12 @@ export function EditorPersonalizacionFloralProducto({
                   {
                     clave: "permiteGirasolesYRosas" as const,
                     label: "🌻🌹 Girasoles y Rosas",
-                    activo: valor.permiteGirasolesYRosas,
+                    activo: valor.permiteGirasolesYRosas && valor.sinRosas !== true,
+                  },
+                  {
+                    clave: "sinRosas" as const,
+                    label: "🚫 Sin rosas",
+                    activo: valor.sinRosas === true,
                   },
                   {
                     clave: "composicionSegunEvento" as const,
@@ -1250,11 +1255,43 @@ export function EditorPersonalizacionFloralProducto({
                   <button
                     key={op.clave}
                     type="button"
-                    onClick={() => actualizar({ [op.clave]: !op.activo })}
+                    onClick={() => {
+                      if (op.clave === "sinRosas") {
+                        const activarSinRosas = valor.sinRosas !== true;
+                        actualizar(
+                          activarSinRosas
+                            ? {
+                                sinRosas: true,
+                                permiteSoloRosas: false,
+                                permiteGirasolesYRosas: false,
+                                maxColoresRosas: 0,
+                              }
+                            : {
+                                sinRosas: false,
+                                maxColoresRosas: Math.max(1, valor.maxColoresRosas || 1),
+                              }
+                        );
+                        return;
+                      }
+                      if (
+                        (op.clave === "permiteSoloRosas" || op.clave === "permiteGirasolesYRosas") &&
+                        !op.activo
+                      ) {
+                        actualizar({
+                          [op.clave]: true,
+                          sinRosas: false,
+                          maxColoresRosas: Math.max(1, valor.maxColoresRosas || 1),
+                        });
+                        return;
+                      }
+                      actualizar({ [op.clave]: !op.activo });
+                    }}
                     title={
                       op.clave === "composicionSegunEvento"
                         ? `${DESCRIPCION_COMPOSICION_SEGUN_EVENTO} (opción para eventos)`
-                        : undefined
+                        : op.clave === "sinRosas"
+                          ? "Este producto no lleva rosas: oculta la selección de colores de rosas al comprar"
+                          : undefined
                     }
                     style={{
                       display: "inline-flex",
@@ -1292,7 +1329,23 @@ export function EditorPersonalizacionFloralProducto({
                   {DESCRIPCION_COMPOSICION_SEGUN_EVENTO}
                 </div>
               )}
-              {!resumenReceta.tieneReceta && (valor.permiteSoloRosas || valor.permiteGirasolesYRosas) && (
+              {valor.sinRosas === true && (
+                <div
+                  style={{
+                    marginTop: "8px",
+                    fontSize: "0.72rem",
+                    color: "#3F3F46",
+                    background: "#F4F4F5",
+                    border: "1px solid #D4D4D8",
+                    borderRadius: "8px",
+                    padding: "7px 10px",
+                    lineHeight: 1.4,
+                  }}
+                >
+                  <strong>🚫 Sin rosas:</strong> en la compra no aparecerá la selección de colores de rosas.
+                </div>
+              )}
+              {!resumenReceta.tieneReceta && valor.sinRosas !== true && (valor.permiteSoloRosas || valor.permiteGirasolesYRosas) && (
                 <div
                   style={{
                     marginTop: "8px",
@@ -1358,125 +1411,7 @@ export function EditorPersonalizacionFloralProducto({
             </div>
           )}
 
-          {/* 2. Orquídeas (desde 0 hasta N) */}
-          <div
-            style={{
-              background: "var(--cf-ffffff, #FFFFFF)",
-              border: "1px solid var(--cb-ece7df, #ECE7DF)",
-              borderRadius: "10px",
-              padding: "10px 12px",
-              display: "flex",
-              flexDirection: "column",
-              gap: "8px",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "8px",
-                flexWrap: "wrap",
-              }}
-            >
-              <div>
-                <span style={{ display: "block", fontSize: "0.75rem", fontWeight: 800, color: "var(--ct-221e1b, #221E1B)" }}>
-                  2. Orquídeas (desde 0 hasta N)
-                </span>
-                <span style={{ fontSize: "0.7rem", color: "var(--ct-57524c, #57524C)" }}>
-                  {valor.orquideasMax === 0
-                    ? "Desactivado (0 orquídeas). Sube el máximo para permitir combinarlas."
-                    : `El cliente podrá elegir entre ${valor.orquideasMin} y ${valor.orquideasMax} orquídeas.`}
-                </span>
-              </div>
-
-              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                {[0, 3, 5, 10].map((maxPreset) => {
-                  const sel = valor.orquideasMax === maxPreset;
-                  return (
-                    <button
-                      key={maxPreset}
-                      type="button"
-                      onClick={() => actualizarOrqMax(maxPreset)}
-                      style={{
-                        padding: "4px 9px",
-                        borderRadius: "999px",
-                        border: sel ? "1.5px solid #6D28D9" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                        background: sel ? "var(--cf-f5f3ff, #F5F3FF)" : "var(--cf-ffffff, #FFFFFF)",
-                        color: sel ? "var(--ct-5b21b6, #5B21B6)" : "var(--ct-57524c, #57524C)",
-                        fontSize: "0.72rem",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                      }}
-                    >
-                      {maxPreset === 0 ? "Sin orquídeas (0)" : `Hasta ${maxPreset}`}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
-              <label
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "6px",
-                  fontSize: "0.73rem",
-                  fontWeight: 700,
-                  color: "var(--ct-57524c, #57524C)",
-                }}
-              >
-                <span>Mínimo:</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={50}
-                  value={valor.orquideasMin}
-                  onChange={(e) => actualizarOrqMin(Number(e.target.value))}
-                  style={{
-                    width: "58px",
-                    padding: "4px 6px",
-                    borderRadius: "7px",
-                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                    fontSize: "0.76rem",
-                    fontWeight: 700,
-                    textAlign: "center",
-                  }}
-                />
-              </label>
-              <label
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "6px",
-                  fontSize: "0.73rem",
-                  fontWeight: 700,
-                  color: "var(--ct-57524c, #57524C)",
-                }}
-              >
-                <span>Máximo (N):</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={50}
-                  value={valor.orquideasMax}
-                  onChange={(e) => actualizarOrqMax(Number(e.target.value))}
-                  style={{
-                    width: "58px",
-                    padding: "4px 6px",
-                    borderRadius: "7px",
-                    border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
-                    fontSize: "0.76rem",
-                    fontWeight: 700,
-                    textAlign: "center",
-                  }}
-                />
-              </label>
-            </div>
-          </div>
-
-          {/* 4. Tipo de Envoltorio (Base / Papel / No aplica) y Color (únicamente Claros, Oscuros, Rosa) */}
+          {/* 2. Tipo de Envoltorio (Base / Papel / No aplica) y Color (únicamente Claros, Oscuros, Rosa) */}
           <div
             style={{
               background: "var(--cf-ffffff, #FFFFFF)",
@@ -1498,7 +1433,7 @@ export function EditorPersonalizacionFloralProducto({
                   marginBottom: "6px",
                 }}
               >
-                3. Tipo de Envoltorio / Base (Base / Base de cristal / Base cerámica / Canasta Artesanal / Estructura-mobiliario / Papel / Trípode-Pedestal / No aplica)
+                2. Tipo de Envoltorio / Base (Base / Base de cristal / Base cerámica / Canasta Artesanal / Estructura-mobiliario / Papel / Trípode-Pedestal / No aplica)
               </span>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "7px" }}>
                 {OPCIONES_TIPO_ENVOLTORIO_FLORAL.map((opEnv) => {
@@ -1723,7 +1658,7 @@ export function EditorPersonalizacionFloralProducto({
                   color: "var(--ct-221e1b, #221E1B)",
                 }}
               >
-                4. Extras / Complementos Disponibles
+                3. Extras / Complementos Disponibles
               </span>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "7px" }}>
                 {(

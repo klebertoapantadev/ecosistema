@@ -569,6 +569,8 @@ export interface ConfiguracionPersonalizacionFloral {
   incluyeCintaCondolencias?: boolean;
   /** Opción para eventos: colores y composición floral abierta según la temática del evento (rosas, hortensias, alhelí, eucalipto, gerberas, girasoles, claveles, etc.). */
   composicionSegunEvento?: boolean;
+  /** Cuando es true, el producto no lleva rosas y oculta la selección de colores de rosas en la tienda. */
+  sinRosas?: boolean;
 }
 
 export interface SeleccionPersonalizacionFloral {
@@ -642,6 +644,7 @@ export function crearConfiguracionPersonalizacionFloralPorDefecto(
     incluyeCintaDedicatoria: false,
     incluyeCintaCondolencias: false,
     composicionSegunEvento: false,
+    sinRosas: false,
   };
 }
 
@@ -754,6 +757,8 @@ export function normalizarConfiguracionPersonalizacionFloral(
     r.composicionSegunEvento ?? r.composicion_segun_evento;
   const composicionSegunEvento =
     typeof composicionSegunEventoRaw === "boolean" ? composicionSegunEventoRaw : false;
+  const sinRosasRaw = r.sinRosas ?? r.sin_rosas;
+  const sinRosas = typeof sinRosasRaw === "boolean" ? sinRosasRaw : false;
 
   const orquideasMin = normalizarEnteroRango(r.orquideasMin ?? r.orquideas_min, 0, 0, 50);
   const orquideasMaxRaw = normalizarEnteroRango(r.orquideasMax ?? r.orquideas_max, 0, 0, 50);
@@ -895,7 +900,11 @@ export function normalizarConfiguracionPersonalizacionFloral(
   let orqMinFinal = orquideasMin;
   let orqMaxFinal = orquideasMax;
 
-  if (resumenReceta.tieneReceta) {
+  if (sinRosas) {
+    soloRosasFinal = false;
+    girasolesYRosasFinal = false;
+    maxColoresFinal = 0;
+  } else if (resumenReceta.tieneReceta) {
     if (!resumenReceta.incluyeRosas) {
       soloRosasFinal = false;
       girasolesYRosasFinal = false;
@@ -931,6 +940,12 @@ export function normalizarConfiguracionPersonalizacionFloral(
     }
   }
 
+  if (sinRosas && resumenReceta.tieneReceta && resumenReceta.incluyeOrquideas) {
+    const cantOrqReceta = Math.max(1, Math.min(50, Math.round(resumenReceta.orquideas)));
+    orqMinFinal = orqMinFinal > 0 ? Math.min(orqMinFinal, cantOrqReceta) : cantOrqReceta;
+    orqMaxFinal = Math.max(orqMaxFinal, cantOrqReceta);
+  }
+
   return {
     habilitada,
     maxColoresRosas: maxColoresFinal,
@@ -954,6 +969,7 @@ export function normalizarConfiguracionPersonalizacionFloral(
     incluyeCintaDedicatoria,
     incluyeCintaCondolencias,
     composicionSegunEvento,
+    sinRosas,
   };
 }
 
@@ -968,6 +984,41 @@ export function obtenerModosFlorDisponibles(
 ): ModoFlorOpcion[] {
   const resumenReceta = obtenerResumenFloresReceta(config.composicionReceta);
   const modos: ModoFlorOpcion[] = [];
+
+  if (config.sinRosas === true) {
+    if (config.composicionSegunEvento === true) {
+      modos.push({
+        id: "segun_evento",
+        etiqueta: ETIQUETA_COMPOSICION_SEGUN_EVENTO,
+        descripcion: DESCRIPCION_COMPOSICION_SEGUN_EVENTO,
+      });
+    }
+    if (config.permiteSoloGirasoles || resumenReceta.incluyeGirasoles) {
+      modos.push({
+        id: "solo_girasoles",
+        etiqueta: "Solo Girasoles",
+        descripcion: "Elaborado con girasoles frescos",
+      });
+    }
+    if (config.orquideasMax > 0 || resumenReceta.incluyeOrquideas) {
+      modos.push({
+        id: "solo_orquideas",
+        etiqueta: "Orquídeas",
+        descripcion:
+          config.orquideasMax > 0
+            ? `De ${config.orquideasMin} a ${config.orquideasMax} orquídeas`
+            : "Elaborado con orquídeas frescas",
+      });
+    }
+    if (modos.length === 0) {
+      modos.push({
+        id: "flores_receta",
+        etiqueta: "Sin rosas",
+        descripcion: "Arreglo elaborado sin rosas",
+      });
+    }
+    return modos;
+  }
 
   if (resumenReceta.tieneReceta && !resumenReceta.incluyeRosas) {
     if (resumenReceta.incluyeGirasoles) {
@@ -1089,6 +1140,7 @@ export function modoRequiereColoresRosas(
   modo: ModoFlorPersonalizacion,
   config: ConfiguracionPersonalizacionFloral
 ): boolean {
+  if (config.sinRosas === true) return false;
   const resumenReceta = obtenerResumenFloresReceta(config.composicionReceta);
   if (resumenReceta.tieneReceta && !resumenReceta.incluyeRosas) {
     return false;
