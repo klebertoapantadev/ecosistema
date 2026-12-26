@@ -60,7 +60,7 @@ export type TipoEnvoltorioFloral =
 export type TipoEnvoltorioSeleccionado = "base" | "base_cristal" | "papel_envoltorio";
 
 export type TipoTarjetaDisponible = "impresa" | "digital" | "condolencias";
-export type ModoExtrasProducto = "automatico" | "seleccionados" | "ninguno";
+export type ModoExtrasProducto = "heredar" | "automatico" | "seleccionados" | "ninguno";
 
 export interface OpcionTipoEnvoltorioFloral {
   id: TipoEnvoltorioFloral;
@@ -865,7 +865,9 @@ export function normalizarConfiguracionPersonalizacionFloral(
     .trim()
     .toLowerCase();
   const extrasModo: ModoExtrasProducto =
-    extrasModoRaw === "seleccionados" || extrasModoRaw === "ninguno"
+    extrasModoRaw === "heredar" ||
+    extrasModoRaw === "seleccionados" ||
+    extrasModoRaw === "ninguno"
       ? extrasModoRaw
       : "automatico";
 
@@ -2025,14 +2027,28 @@ export function resolverPersonalizacionFloralEfectiva(params: {
   const tieneObjVariante = Boolean(params.configVariante && typeof params.configVariante === "object");
 
   if (modoRaw === "personalizado" && tieneObjVariante) {
-    return normalizarConfiguracionPersonalizacionFloral(params.configVariante, {
+    const varNorm = normalizarConfiguracionPersonalizacionFloral(params.configVariante, {
       habilitadaPorDefecto: masterNorm.habilitada,
       tipoEnvoltorioPorDefecto: masterNorm.tipoEnvoltorio,
       esCondolenciasPorDefecto: masterNorm.incluyeTarjetaCondolencias,
     });
+    if (varNorm.extrasModo === "heredar") {
+      const modoMasterEfectivo: ModoExtrasProducto =
+        masterNorm.extrasModo && masterNorm.extrasModo !== "heredar"
+          ? masterNorm.extrasModo
+          : "automatico";
+      return {
+        ...varNorm,
+        extrasModo: modoMasterEfectivo,
+        extrasDisponiblesIds: masterNorm.extrasDisponiblesIds,
+      };
+    }
+    return varNorm;
   }
 
-  return masterNorm;
+  return masterNorm.extrasModo === "heredar"
+    ? { ...masterNorm, extrasModo: "automatico" }
+    : masterNorm;
 }
 
 export function resumirConfiguracionPersonalizacionAdmin(

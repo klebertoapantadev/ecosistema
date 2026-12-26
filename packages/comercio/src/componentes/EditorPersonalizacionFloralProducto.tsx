@@ -91,6 +91,11 @@ interface Props {
   onChange: (nuevo: ConfiguracionPersonalizacionFloral) => void;
   extrasCatalogo?: ExtraCatalogoOpcion[];
   negocio?: string;
+  esVariante?: boolean;
+  extrasMaster?: {
+    extrasModo?: ModoExtrasProducto;
+    extrasDisponiblesIds?: string[];
+  };
 }
 
 export function EditorPersonalizacionFloralProducto({
@@ -98,6 +103,8 @@ export function EditorPersonalizacionFloralProducto({
   onChange,
   extrasCatalogo = [],
   negocio = "tinkay",
+  esVariante = false,
+  extrasMaster,
 }: Props) {
   const [mostrarAgregarOtro, setMostrarAgregarOtro] = useState(false);
   const [otroNombre, setOtroNombre] = useState("");
@@ -1665,18 +1672,27 @@ export function EditorPersonalizacionFloralProducto({
               <div style={{ display: "flex", flexWrap: "wrap", gap: "7px" }}>
                 {(
                   [
+                    ...(esVariante
+                      ? [
+                          {
+                            id: "heredar" as const,
+                            etiqueta: "Usar del Master",
+                            titulo: "Hereda los mismos extras configurados en el producto Master",
+                          },
+                        ]
+                      : []),
                     {
-                      id: "automatico",
+                      id: "automatico" as const,
                       etiqueta: "Automático (según ocasión)",
                       titulo: "Muestra los extras de catálogo según si el arreglo es regular o condolencias",
                     },
                     {
-                      id: "seleccionados",
+                      id: "seleccionados" as const,
                       etiqueta: "Seleccionar extras",
                       titulo: "Elige exactamente qué extras pueden acompañar este producto o variante",
                     },
                     {
-                      id: "ninguno",
+                      id: "ninguno" as const,
                       etiqueta: "Sin extras",
                       titulo: "No muestra extras pagos en tienda para este producto o variante",
                     },
@@ -1700,12 +1716,16 @@ export function EditorPersonalizacionFloralProducto({
                         border: activoModo
                           ? modo.id === "ninguno"
                             ? "1.5px solid #57524C"
-                            : "1.5px solid #2F4737"
+                            : modo.id === "heredar"
+                              ? "1.5px solid #1D4ED8"
+                              : "1.5px solid #2F4737"
                           : "1px solid var(--cb-d5cfc4, #D5CFC4)",
                         background: activoModo
                           ? modo.id === "ninguno"
                             ? "#57524C"
-                            : "#2F4737"
+                            : modo.id === "heredar"
+                              ? "#1D4ED8"
+                              : "#2F4737"
                           : "var(--cf-faf8f5, #FAF8F5)",
                         color: activoModo ? "#FFFFFF" : "var(--ct-3f3f46, #3F3F46)",
                         fontSize: "0.73rem",
@@ -1719,6 +1739,27 @@ export function EditorPersonalizacionFloralProducto({
                   );
                 })}
               </div>
+
+              {esVariante && (valor.extrasModo || "automatico") === "heredar" && (
+                <div
+                  style={{
+                    fontSize: "0.72rem",
+                    color: "#1E3A8A",
+                    background: "#EFF6FF",
+                    border: "1px solid #BFDBFE",
+                    borderRadius: "8px",
+                    padding: "7px 10px",
+                    lineHeight: 1.4,
+                  }}
+                >
+                  <strong>Heredando extras del Master:</strong>{" "}
+                  {extrasMaster?.extrasModo === "ninguno"
+                    ? "Sin extras."
+                    : extrasMaster?.extrasModo === "seleccionados"
+                      ? `Seleccionados (${(extrasMaster.extrasDisponiblesIds || []).length} extras).`
+                      : "Automático (según ocasión)."}
+                </div>
+              )}
 
               {(valor.extrasModo || "automatico") === "seleccionados" && (
                 <div>

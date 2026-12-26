@@ -6003,7 +6003,10 @@ export function ModalEditarProducto({
                               const det = {
                                 ...(varianteActual.var_detalle_variante || {}),
                                 personalizacion_floral_modo: "personalizado",
-                                personalizacion_floral: { ...personalizacionFloral },
+                                personalizacion_floral: {
+                                  ...personalizacionFloral,
+                                  extrasModo: "heredar",
+                                },
                                 composicion_receta: personalizacionFloral.composicionReceta ?? [],
                               };
                               actualizarVarianteActual("var_detalle_variante", det);
@@ -6107,8 +6110,26 @@ export function ModalEditarProducto({
                         </div>
 
                         <EditorPersonalizacionFloralProducto
-                          valor={configEfectivaVar}
+                          valor={
+                            coloresHeredados ||
+                            (persVarRaw &&
+                              typeof persVarRaw === "object" &&
+                              String(
+                                (persVarRaw as Record<string, unknown>).extrasModo ??
+                                  (persVarRaw as Record<string, unknown>).extras_modo ??
+                                  ""
+                              )
+                                .trim()
+                                .toLowerCase() === "heredar")
+                              ? { ...configEfectivaVar, extrasModo: "heredar" }
+                              : configEfectivaVar
+                          }
                           negocio={negocio}
+                          esVariante
+                          extrasMaster={{
+                            extrasModo: personalizacionFloral.extrasModo,
+                            extrasDisponiblesIds: personalizacionFloral.extrasDisponiblesIds,
+                          }}
                           extrasCatalogo={extraerExtrasCatalogoParaEditor(productos)}
                           onChange={(nuevaCfg) => {
                             const det = {
