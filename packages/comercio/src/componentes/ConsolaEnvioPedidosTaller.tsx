@@ -57,6 +57,7 @@ import {
   formatearHorarioEntregaOrden,
   inferirClasificacionPedido,
   obtenerFechaHoyEcuadorYmd,
+  parsearRangoPersonalizadoHorario,
   resolverEstadoInicialHorario,
   sumarDiasYmd,
   type ClasificacionOperativaPedido,
@@ -450,7 +451,9 @@ export function ConsolaEnvioPedidosTaller({
       });
       setErrorModalOrden(null);
       setEditModoHorario(horarioIni.modo);
-      setEditHoraExacta(horarioIni.horaExacta || "10:30");
+      // El campo de hora es uno solo: en Exequiales es la hora límite (fin de la franja)
+      const rangoIni = horarioIni.horaExacta ? parsearRangoPersonalizadoHorario(horarioIni.horaExacta) : null;
+      setEditHoraExacta(rangoIni ? (esExeq ? rangoIni.fin : rangoIni.inicio) : "10:30");
       setOrdenEditando({
         ...o,
         clasificacionPedido: clasif,
@@ -805,8 +808,10 @@ export function ConsolaEnvioPedidosTaller({
       return;
     }
 
-    const horarioManual = construirValoresHorarioGuardar(manModoHorario, manHoraPuntual);
     const esManExeq = manClasificacion === "EXEQUIALES";
+    const horarioManual = construirValoresHorarioGuardar(manModoHorario, manHoraPuntual, {
+      esExequiales: esManExeq,
+    });
 
     setGuardandoManual(true);
     setErrorMsg(null);
@@ -968,7 +973,9 @@ export function ConsolaEnvioPedidosTaller({
       return;
     }
 
-    const horarioFinal = construirValoresHorarioGuardar(editModoHorario, editHoraExacta);
+    const horarioFinal = construirValoresHorarioGuardar(editModoHorario, editHoraExacta, {
+      esExequiales: esExeq,
+    });
 
     setGuardandoEdicion(true);
     setErrorModalOrden(null);
@@ -3642,7 +3649,9 @@ export function ConsolaEnvioPedidosTaller({
                 </div>
                 {editModoHorario === "HORA_EXACTA" && (
                   <div>
-                    <label style={{ ...labelStyle, color: "var(--ct-2f4737, #2F4737)" }}>Hora Exacta *</label>
+                    <label style={{ ...labelStyle, color: "var(--ct-2f4737, #2F4737)" }}>
+                      Hora límite * (se entrega 30 min antes)
+                    </label>
                     <input
                       type="time"
                       required

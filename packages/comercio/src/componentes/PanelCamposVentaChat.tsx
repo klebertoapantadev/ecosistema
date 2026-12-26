@@ -61,6 +61,7 @@ import {
   RANGOS_HORARIO_ENTREGA_TIENDA,
   construirFichaTextoPedidoWhatsApp,
   construirValoresHorarioGuardar,
+  normalizarRangoHorarioExequial,
   esNombreFallecidoPendiente,
   inferirClasificacionPedido,
   normalizarEtapaKanbanTaller,
@@ -938,7 +939,9 @@ export function PanelCamposVentaChat({
         );
         return;
       }
-      const valRango = validarRangoPersonalizadoHorario(form.horaExacta);
+      const valRango = validarRangoPersonalizadoHorario(
+        normalizarRangoHorarioExequial(form.horaExacta, esExeq)
+      );
       if (!valRango.ok) {
         setSeccion("entrega");
         setErrorLocal(valRango.error);
@@ -953,7 +956,9 @@ export function PanelCamposVentaChat({
           ? "LO_ANTES_POSIBLE"
           : "A) 09:00 - 13:00";
 
-    const horarioChat = construirValoresHorarioGuardar(modoChat, form.horaExacta || "");
+    const horarioChat = construirValoresHorarioGuardar(modoChat, form.horaExacta || "", {
+      esExequiales: esExeq,
+    });
     const fechaFinal = form.fechaEntrega || fechaIsoOffsetDias(0);
     setEnviandoTaller(true);
     enviandoTallerRef.current = true;

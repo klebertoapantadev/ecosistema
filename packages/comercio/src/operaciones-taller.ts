@@ -854,6 +854,30 @@ export function sumarMinutosHhMm(hhmm: string, minutos: number): string {
   return `${String(nh).padStart(2, "0")}:${String(nm).padStart(2, "0")}`;
 }
 
+/** Minutos antes de la hora límite en que empieza la ventana de entrega de Exequiales. */
+export const MINUTOS_VENTANA_EXEQUIALES = 30;
+
+/**
+ * Exequiales: la hora que se registra es la hora LÍMITE de entrega, así que la franja
+ * que se muestra es «(límite − 30 min) - límite». Ej.: "10:00" → "09:30 - 10:00".
+ * Devuelve "" si no hay una hora válida.
+ */
+export function formatearVentanaExequialDesdeLimite(horaLimite?: string | null): string {
+  const limite = extraerHoraHhMm(horaLimite);
+  if (!limite) return "";
+  return `${sumarMinutosHhMm(limite, -MINUTOS_VENTANA_EXEQUIALES)} - ${limite}`;
+}
+
+/**
+ * Para Exequiales, una hora suelta ("10:00") se interpreta como límite y se lleva a su franja
+ * («09:30 - 10:00»). Cualquier otro valor se devuelve igual.
+ */
+export function normalizarRangoHorarioExequial(valor: string | null | undefined, esExequiales?: boolean): string {
+  const txt = String(valor || "").trim();
+  if (!esExequiales || !txt || validarRangoPersonalizadoHorario(txt).ok) return txt;
+  return formatearVentanaExequialDesdeLimite(txt) || txt;
+}
+
 export function parsearRangoPersonalizadoHorario(valor?: string | null): {
   inicio: string;
   fin: string;
@@ -946,6 +970,10 @@ export function resolverEstadoInicialHorario(entrada: {
     }
     const hhmm = extraerHoraHhMm(hEsp);
     if (hhmm) {
+      // Exequiales: una sola hora es el límite → se edita como «límite − 30 min - límite»
+      if (entrada.esExequiales && !validarRangoPersonalizadoHorario(hEsp).ok) {
+        return { modo: "HORA_EXACTA", horaExacta: formatearVentanaExequialDesdeLimite(hhmm) };
+      }
       const { inicio, fin } = parsearRangoPersonalizadoHorario(hEsp);
       return { modo: "HORA_EXACTA", horaExacta: `${inicio} - ${fin}` };
     }
@@ -992,13 +1020,22 @@ export function resolverEstadoInicialHorario(entrada: {
 
 export function construirValoresHorarioGuardar(
   modo: ModoSelectorHorarioEntrega,
-  horaExacta: string
+  horaExacta: string,
+  opciones?: { esExequiales?: boolean }
 ): { franjaHoraria: string | null; horaEspecifica: string | null } {
   if (modo === "LO_ANTES_POSIBLE") {
     return {
       franjaHoraria: null,
       horaEspecifica: "Lo antes posible",
     };
+  }
+  if (modo === "HORA_EXACTA" && opciones?.esExequiales) {
+    // Exequiales: se guarda solo la hora LÍMITE (fin de la franja), como en el resto del flujo
+    const val = validarRangoPersonalizadoHorario(horaExacta);
+    const limite = val.ok ? val.fin : extraerHoraHhMm(horaExacta);
+    if (limite) {
+      return { franjaHoraria: inferirFranjaDesdeHoraExacta(limite), horaEspecifica: limite };
+    }
   }
   if (modo === "HORA_EXACTA") {
     const val = validarRangoPersonalizadoHorario(horaExacta);
@@ -1037,6 +1074,8 @@ export function formatearHorarioEntregaOrden(entrada: {
     }
     const hhmm = extraerHoraHhMm(hEsp);
     if (hhmm) {
+      // Exequiales: la hora es el límite → ventana de 30 min que termina en esa hora
+      if (entrada.esExequiales) return formatearVentanaExequialDesdeLimite(hhmm);
       return `${hhmm} - ${sumarMinutosHhMm(hhmm, 60)}`;
     }
     return hEsp;
@@ -2043,7 +2082,13 @@ export function formatearFechaHoraCabeceraPedido(entrada: {
 
   const horarioCorto = (() => {
     const hr = String(entrada.horaEspecifica || "").trim();
-    if (hr) return hr;
+    if (hr) {
+      // Exequiales con una sola hora (límite): «09:30 - 10:00»
+      if (entrada.esExequiales && !validarRangoPersonalizadoHorario(hr).ok) {
+        return formatearVentanaExequialDesdeLimite(hr) || hr;
+      }
+      return hr;
+    }
     const fr = String(entrada.franjaHoraria || "").trim().toUpperCase();
     if (fr.startsWith("A") || /09:00|9:00/.test(fr)) return "9:00-13:00";
     if (fr.startsWith("B") || /13:00/.test(fr)) return "13:00-17:00";

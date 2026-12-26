@@ -613,7 +613,8 @@ export function BandejaPedidosTienda({
 
     const horarioFinal = construirValoresHorarioGuardar(
       formEdicionPedido.modoHorario,
-      formEdicionPedido.horaExacta
+      formEdicionPedido.horaExacta,
+      { esExequiales: esExeq }
     );
 
     setGuardandoEdicionPedido(true);

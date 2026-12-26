@@ -9,6 +9,8 @@ import {
   type ConfiguracionLogisticaNegocio,
 } from "../logistica";
 import {
+  formatearVentanaExequialDesdeLimite,
+  normalizarRangoHorarioExequial,
   parsearRangoPersonalizadoHorario,
   sumarMinutosHhMm,
   validarRangoPersonalizadoHorario,
@@ -74,8 +76,8 @@ export function SelectorHorarioEntregaPedido({
   const permitePersonalizado = !resolucion.esFechaEspecial || resolucion.permitirHoraExacta;
 
   const { inicio, fin } = useMemo(
-    () => parsearRangoPersonalizadoHorario(rangoPersonalizado),
-    [rangoPersonalizado]
+    () => parsearRangoPersonalizadoHorario(normalizarRangoHorarioExequial(rangoPersonalizado, esExequiales)),
+    [rangoPersonalizado, esExequiales]
   );
 
   const validacionRango = useMemo(() => {
@@ -99,7 +101,60 @@ export function SelectorHorarioEntregaPedido({
     onCambiarRango(`${inicio} - ${nuevoFin}`);
   };
 
-  const bloqueRangoPersonalizado = modoHorario === "HORA_EXACTA" && permitePersonalizado && (
+  // Exequiales: se pide solo la HORA LÍMITE; la franja es de 30 min antes hasta esa hora.
+  const rangoInicialPersonalizado = esExequiales ? "09:30 - 10:00" : "10:00 - 11:00";
+  const bloqueHoraLimiteExequial = (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: "4px",
+        padding: "8px 10px",
+        borderRadius: "9px",
+        background: "var(--cf-f8f7f4, #F8F7F4)",
+        border: "1px solid #B7D3C5",
+      }}
+    >
+      <span
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "4px",
+          fontSize: "0.72rem",
+          fontWeight: 700,
+          color: "#1B5E42",
+        }}
+      >
+        <Clock size={12} />
+        <span>Hora límite de entrega *</span>
+      </span>
+      <input
+        type="time"
+        required
+        value={fin}
+        onChange={(e) => {
+          const ventana = formatearVentanaExequialDesdeLimite(e.target.value);
+          if (ventana) onCambiarRango(ventana);
+        }}
+        aria-label="Hora límite de entrega"
+        style={{
+          width: "100%",
+          padding: "6px 8px",
+          borderRadius: "7px",
+          border: "1px solid #2F4737",
+          background: "#FFFFFF",
+          fontSize: "0.82rem",
+          fontWeight: 700,
+          boxSizing: "border-box",
+        }}
+      />
+      <span style={{ fontSize: "0.69rem", color: "#166534", fontWeight: 600 }}>
+        Se entrega entre {formatearVentanaExequialDesdeLimite(fin).replace(" - ", " y ")}
+      </span>
+    </div>
+  );
+
+  const bloqueRangoPersonalizado = modoHorario === "HORA_EXACTA" && permitePersonalizado && (esExequiales ? bloqueHoraLimiteExequial : (
     <div
       style={{
         display: "flex",
@@ -242,7 +297,7 @@ export function SelectorHorarioEntregaPedido({
         </div>
       ) : null}
     </div>
-  );
+  ));
 
   const avisoFechaEspecial = resolucion.esFechaEspecial && (
     <div
@@ -306,7 +361,7 @@ export function SelectorHorarioEntregaPedido({
               onClick={() => {
                 onCambiarModo("HORA_EXACTA");
                 if (!rangoPersonalizado) {
-                  onCambiarRango("10:00 - 11:00");
+                  onCambiarRango(rangoInicialPersonalizado);
                 }
               }}
               aria-pressed={modoHorario === "HORA_EXACTA"}
@@ -331,7 +386,7 @@ export function SelectorHorarioEntregaPedido({
                 textAlign: "center",
               }}
             >
-              🕒 Rango personalizado
+              {esExequiales ? "🕒 Hora límite" : "🕒 Rango personalizado"}
             </button>
           )}
         </div>
@@ -351,7 +406,7 @@ export function SelectorHorarioEntregaPedido({
           const val = e.target.value as ModoSelectorHorarioEntrega;
           onCambiarModo(val);
           if (val === "HORA_EXACTA" && !rangoPersonalizado) {
-            onCambiarRango("10:00 - 11:00");
+            onCambiarRango(rangoInicialPersonalizado);
           }
         }}
         style={estiloInput}
@@ -363,7 +418,9 @@ export function SelectorHorarioEntregaPedido({
           </option>
         ))}
         {permitePersonalizado && (
-          <option value="HORA_EXACTA">🕒 Rango personalizado (mín. 30 min · rec. 1 h)</option>
+          <option value="HORA_EXACTA">
+            {esExequiales ? "🕒 Hora límite (entrega 30 min antes)" : "🕒 Rango personalizado (mín. 30 min · rec. 1 h)"}
+          </option>
         )}
       </SelectConBuscador>
       {avisoFechaEspecial}

@@ -459,7 +459,7 @@ export function ModalDetallePedidoCompleto({
       }
     }
 
-    const horarioFinal = construirValoresHorarioGuardar(modoHorario, horaExacta);
+    const horarioFinal = construirValoresHorarioGuardar(modoHorario, horaExacta, { esExequiales: esExeq });
     setGuardando(true);
     try {
       const res = await guardarEdicionPedidoYTarjetaAction({
@@ -529,7 +529,7 @@ export function ModalDetallePedidoCompleto({
     }
   };
 
-  const horarioGuardadoPreview = construirValoresHorarioGuardar(modoHorario, horaExacta);
+  const horarioGuardadoPreview = construirValoresHorarioGuardar(modoHorario, horaExacta, { esExequiales: esExeq });
   const horarioLegible = formatearHorarioEntregaOrden({
     franjaHoraria: horarioGuardadoPreview.franjaHoraria,
     horaEspecifica: horarioGuardadoPreview.horaEspecifica,
@@ -622,7 +622,7 @@ export function ModalDetallePedidoCompleto({
   };
 
   const handleCopiarFichaPedido = async () => {
-    const horarioAct = construirValoresHorarioGuardar(modoHorario, horaExacta);
+    const horarioAct = construirValoresHorarioGuardar(modoHorario, horaExacta, { esExequiales: esExeq });
     const textoFicha = construirFichaTextoPedidoWhatsApp({
       codigoPedido: pedido.codigoOrden,
       fechaEntrega,

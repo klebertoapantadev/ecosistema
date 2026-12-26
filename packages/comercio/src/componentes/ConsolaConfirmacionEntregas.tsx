@@ -70,6 +70,7 @@ import {
   obtenerMesesConEntregasEcuador,
   obtenerRangoMesActualEcuador,
   obtenerResumenCalendarioMesEcuador,
+  formatearVentanaExequialDesdeLimite,
   ordenarEntregasPorFechaHoraAsc,
   resolverEstadoOperativoEntregaExequial,
   resolverSalaExequialEfectiva,
@@ -3448,7 +3449,9 @@ export function ConsolaConfirmacionEntregas({
                                 >
                                   <span>
                                     {ot.codigoOt}
-                                    {ot.horaSolicitada ? ` · ⏰ ${ot.horaSolicitada}` : ""}
+                                    {ot.horaSolicitada
+                                      ? ` · ⏰ ${formatearVentanaExequialDesdeLimite(ot.horaSolicitada) || ot.horaSolicitada}`
+                                      : ""}
                                   </span>
                                   <span style={{ fontSize: "0.68rem", fontWeight: 700 }}>
                                     {listo ? "🟢 Listo" : enPrep ? "🔨 Prep." : "📨 Taller"}
