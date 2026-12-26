@@ -15,10 +15,9 @@
 // solo entre esta funcion y nuestros Server Actions. Sin el, esta funcion
 // seria un relay de spam abierto contra el SMTP del negocio.
 import { createClient } from "jsr:@supabase/supabase-js@2";
-// denomailer y no nodemailer: esto es Deno, no Node. Version fijada, igual
-// que el resto de dependencias del ecosistema.
-import { SMTPClient } from "https://deno.land/x/denomailer@1.6.0/mod.ts";
-import { codificarAsunto } from "./codificar-asunto.ts";
+// SMTP compartido con facturacion-sri: nodemailer con tiempos de espera (ver
+// _compartido/correo/smtp.ts por qué ya no se usa denomailer).
+import { type AdjuntoSmtp, enviarSmtp, ErrorSmtp } from "../_compartido/correo/smtp.ts";
 
 const CLAVE = Deno.env.get("CORREO_FUNCION_CLAVE");
 
@@ -101,50 +100,28 @@ Deno.serve(async (req: Request) => {
     return respuesta({ error: "El negocio no tiene un servidor SMTP activo" }, 409);
   }
 
-  const cliente = new SMTPClient({
-    connection: {
-      hostname: configuracion.host,
-      port: configuracion.puerto,
-      tls: configuracion.seguro,
-      auth: { username: configuracion.usuario, password: configuracion.contrasena },
-    },
-  });
+  const attachments: AdjuntoSmtp[] = Array.isArray(adjuntos)
+    ? adjuntos
+      .filter((a) => a && typeof a.filename === "string" && typeof a.content === "string")
+      .map((a) => {
+        const usarBase64 = a.encoding === "base64" ||
+          (a.contentType || "").toLowerCase().includes("application/pdf");
+        return {
+          nombre: a.filename!,
+          contenido: a.content!,
+          tipo: a.contentType || "text/calendar; charset=utf-8; method=REQUEST",
+          base64: usarBase64,
+        };
+      })
+    : [];
 
   try {
-    const attachments = Array.isArray(adjuntos)
-      ? adjuntos
-          .filter((a) => a && typeof a.filename === "string" && typeof a.content === "string")
-          .map((a) => {
-            const usarBase64 =
-              a.encoding === "base64" ||
-              (a.contentType || "").toLowerCase().includes("application/pdf");
-            return {
-              encoding: usarBase64 ? ("base64" as const) : ("text" as const),
-              filename: a.filename!,
-              content: a.content!,
-              contentType: a.contentType || "text/calendar; charset=utf-8; method=REQUEST",
-            };
-          })
-      : undefined;
-
-    await cliente.send({
-      from: configuracion.remitente_nombre
-        ? `${configuracion.remitente_nombre} <${configuracion.usuario}>`
-        : configuracion.usuario,
-      to: para,
-      subject: codificarAsunto(asunto),
-      html,
-      ...(attachments && attachments.length > 0 ? { attachments } : {}),
-    });
+    await enviarSmtp(configuracion, { para, asunto, html, adjuntos: attachments });
   } catch (e) {
-    // El mensaje del proveedor SMTP puede traer el usuario, nunca la
-    // contrasena, pero igual se queda en el log y no viaja al cliente.
-    console.error("enviar-correo: fallo el envio", e);
+    // La respuesta del servidor SMTP puede traer el usuario, nunca la
+    // contrasena; se queda en el log y no viaja al cliente.
+    console.error("enviar-correo: fallo el envio", e instanceof ErrorSmtp ? e.message : e);
     return respuesta({ error: "No se pudo enviar el correo" }, 502);
-  } finally {
-    // Cerrar puede fallar si la conexion nunca llego a abrirse; ese error no
-    // debe tapar el del envio, que es el que importa.
-    await cliente.close().catch(() => {});
   }
 
   return respuesta({ ok: true }, 200);
