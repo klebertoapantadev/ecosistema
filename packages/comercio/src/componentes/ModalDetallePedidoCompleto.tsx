@@ -23,6 +23,7 @@ import {
   MapPin,
   MessageSquare,
   Navigation,
+  Plus,
   Printer,
   Save,
   Trash2,
@@ -30,6 +31,7 @@ import {
   User,
   X,
 } from "lucide-react";
+import { obtenerCatalogoProductosAction, type ProductoCatalogo } from "../acciones";
 import { ModalGaleriaMedios } from "./ModalGaleriaMedios";
 import { ModalZoomImagen } from "./ModalZoomImagen";
 import { subirImagenClienteOAccion } from "../utils/clienteStorage";
@@ -219,6 +221,47 @@ export function ModalDetallePedidoCompleto({
   // Valores iniciales de campos
   const [clasificacionPedido, setClasificacionPedido] =
     useState<ClasificacionOperativaPedido>(clasifInicial);
+  type ItemEditablePedido = {
+    descripcion: string;
+    varianteNombre?: string;
+    cantidad: number;
+    precioUnitario: number;
+    totalLinea: number;
+    imagen?: string;
+    sku?: string;
+    productoId?: string;
+    varianteId?: string;
+  };
+  const [itemsEditables, setItemsEditables] = useState<ItemEditablePedido[]>(() => {
+    if (Array.isArray(pedido.items) && pedido.items.length > 0) {
+      return pedido.items.map((it) => {
+        const cant = Math.max(1, Math.round(Number(it.cantidad || 1)));
+        const pUnit = Number.isFinite(Number(it.precioUnitario)) ? Number(it.precioUnitario) : 0;
+        const tot = Number.isFinite(Number(it.totalLinea))
+          ? Number(it.totalLinea)
+          : Number((pUnit * cant).toFixed(2));
+        return {
+          descripcion: String(it.descripcion || "").trim() || "Arreglo floral",
+          varianteNombre: it.varianteNombre || undefined,
+          cantidad: cant,
+          precioUnitario: pUnit,
+          totalLinea: tot,
+          imagen: it.imagen || undefined,
+        };
+      });
+    }
+    return [
+      {
+        descripcion: "Arreglo floral",
+        cantidad: 1,
+        precioUnitario: Number(pedido.subtotal || pedido.total || 0),
+        totalLinea: Number(pedido.subtotal || pedido.total || 0),
+      },
+    ];
+  });
+  const [catalogoProductos, setCatalogoProductos] = useState<ProductoCatalogo[]>([]);
+  const [cargandoCatalogo, setCargandoCatalogo] = useState<boolean>(false);
+  const [selectorCatalogoValor, setSelectorCatalogoValor] = useState<string>("");
   const [productoResumen, setProductoResumen] = useState<string>(
     pedido.items.map((it) => it.descripcion).join(" + ") || "Arreglo floral"
   );
@@ -356,6 +399,192 @@ export function ModalDetallePedidoCompleto({
 
   const esExeq = clasificacionPedido === "EXEQUIALES";
 
+  // Cargar catálogo completo (incluidos productos internos de Exequiales con canales=[]) al editar
+  useEffect(() => {
+    if (modo !== "editar" || catalogoProductos.length > 0) return;
+    let cancelado = false;
+    setCargandoCatalogo(true);
+    obtenerCatalogoProductosAction(negocio)
+      .then((productos) => {
+        if (cancelado || !Array.isArray(productos)) return;
+        setCatalogoProductos(productos);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelado) setCargandoCatalogo(false);
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, [modo, negocio, catalogoProductos.length]);
+
+  const opcionesCatalogoPlanas = useMemo(() => {
+    const lista: Array<{
+      valor: string;
+      etiqueta: string;
+      descripcion: string;
+      varianteNombre?: string;
+      precio: number;
+      imagen?: string;
+      sku?: string;
+      productoId: string;
+      varianteId: string;
+      esExequialesInterno: boolean;
+      tipoExequiales?: string;
+    }> = [];
+    for (const prod of catalogoProductos) {
+      if (prod.pro_activo === false) continue;
+      const det = (prod.pro_detalle_producto ?? {}) as Record<string, any>;
+      const esExeqInt =
+        Boolean(det.clasificacion_exequiales) ||
+        String(prod.pro_slug || "").startsWith("exequiales-");
+      const tipoExeq = typeof det.tipo_exequiales === "string" ? det.tipo_exequiales : undefined;
+      const imgProd =
+        (typeof det.imagen_url === "string" && det.imagen_url.trim()) ||
+        (typeof det.foto_portada === "string" && det.foto_portada.trim()) ||
+        (Array.isArray(det.galeria_imagenes) && typeof det.galeria_imagenes[0] === "string"
+          ? det.galeria_imagenes[0]
+          : undefined);
+      const vars = Array.isArray(prod.variantes) ? prod.variantes.filter((v) => v.var_activo !== false) : [];
+      if (vars.length === 0) {
+        lista.push({
+          valor: `pro:${prod.pro_id}`,
+          etiqueta: `${prod.pro_nombre}${esExeqInt ? " · Exequiales" : ""}`,
+          descripcion: prod.pro_nombre,
+          precio: 0,
+          imagen: imgProd || undefined,
+          productoId: prod.pro_id,
+          varianteId: prod.pro_id,
+          esExequialesInterno: esExeqInt,
+          tipoExequiales: tipoExeq,
+        });
+        continue;
+      }
+      for (const v of vars) {
+        const vDet = (v.var_detalle_variante ?? {}) as Record<string, any>;
+        const imgVar =
+          (typeof vDet.imagen_url === "string" && vDet.imagen_url.trim()) ||
+          (Array.isArray(vDet.galeria_imagenes) && typeof vDet.galeria_imagenes[0] === "string"
+            ? vDet.galeria_imagenes[0]
+            : undefined) ||
+          imgProd;
+        const pvp = Number(v.precio_total ?? v.var_precio ?? 0);
+        const nombreVar = String(v.var_nombre || "").trim();
+        const descripcion =
+          nombreVar && nombreVar.toLowerCase() !== prod.pro_nombre.trim().toLowerCase()
+            ? `${prod.pro_nombre} — ${nombreVar}`
+            : prod.pro_nombre;
+        lista.push({
+          valor: `var:${v.var_id}`,
+          etiqueta: `${descripcion}${esExeqInt ? " (Exequiales)" : ` · $${pvp.toFixed(2)}`}`,
+          descripcion,
+          varianteNombre:
+            nombreVar && nombreVar.toLowerCase() !== prod.pro_nombre.trim().toLowerCase()
+              ? nombreVar
+              : v.var_sku || undefined,
+          precio: Number.isFinite(pvp) ? Number(pvp.toFixed(2)) : 0,
+          imagen: imgVar || undefined,
+          sku: v.var_sku || undefined,
+          productoId: prod.pro_id,
+          varianteId: v.var_id,
+          esExequialesInterno: esExeqInt,
+          tipoExequiales:
+            tipoExeq || (typeof vDet.tipo_exequiales === "string" ? vDet.tipo_exequiales : undefined),
+        });
+      }
+    }
+    return lista;
+  }, [catalogoProductos]);
+
+  const resumirItemsEditables = (lista: ItemEditablePedido[]): string =>
+    lista
+      .map((it) => {
+        const desc = it.descripcion.trim() || "Arreglo floral";
+        return it.cantidad > 1 ? `${it.cantidad}× ${desc}` : desc;
+      })
+      .join(" + ");
+
+  const actualizarItemsEditables = (
+    nuevos: ItemEditablePedido[],
+    opciones?: { recalcularPrecios?: boolean; imagenSugerida?: string }
+  ) => {
+    setItemsEditables(nuevos);
+    const resumen = resumirItemsEditables(nuevos);
+    if (resumen) setProductoResumen(resumen);
+    if (opciones?.imagenSugerida && !fotoReferenciaUrl.trim()) {
+      setFotoReferenciaUrl(opciones.imagenSugerida);
+    }
+    if (opciones?.recalcularPrecios && !esExeq) {
+      const sumaProd = Number(
+        nuevos.reduce((acc, it) => acc + Number(it.totalLinea || 0), 0).toFixed(2)
+      );
+      setPrecioProductoTxt(numeroATextoInput(sumaProd));
+      const extrasN = textoANumeroOpt(precioExtrasTxt) ?? 0;
+      const envioN = retiroEnLocal ? 0 : textoANumeroOpt(costoEnvioTxt) ?? 0;
+      const recN = textoANumeroOpt(recargoHoraTxt) ?? 0;
+      const descN = textoANumeroOpt(descuentoTxt) ?? 0;
+      const ivaN = textoANumeroOpt(ivaTxt) ?? 0;
+      const totNuevo = Math.max(0, Number((sumaProd + extrasN + envioN + recN + ivaN - descN).toFixed(2)));
+      setTotalTxt(numeroATextoInput(totNuevo));
+    }
+  };
+
+  const seleccionarProductoExequialesRapido = (tipo: "SET_CONDOLENCIAS" | "CUBRE_COFRE") => {
+    const porCatalogo = opcionesCatalogoPlanas.find(
+      (op) =>
+        op.tipoExequiales === tipo ||
+        (tipo === "SET_CONDOLENCIAS"
+          ? op.sku === "TNK-EXQ-SET" || /set\s+condolencias/i.test(op.descripcion)
+          : op.sku === "TNK-EXQ-COFRE" || /cubre\s+cofre/i.test(op.descripcion))
+    );
+    const descripcion =
+      porCatalogo?.descripcion ||
+      (tipo === "SET_CONDOLENCIAS" ? "Set condolencias (3 arreglos)" : "Cubre cofre");
+    const cantidadActual = Math.max(1, itemsEditables[0]?.cantidad ?? 1);
+    const precioU = porCatalogo?.precio ?? 0;
+    const itemNuevo: ItemEditablePedido = {
+      descripcion,
+      varianteNombre: porCatalogo?.varianteNombre,
+      cantidad: cantidadActual,
+      precioUnitario: precioU,
+      totalLinea: Number((precioU * cantidadActual).toFixed(2)),
+      imagen: porCatalogo?.imagen,
+      sku: porCatalogo?.sku || (tipo === "SET_CONDOLENCIAS" ? "TNK-EXQ-SET" : "TNK-EXQ-COFRE"),
+      productoId: porCatalogo?.productoId,
+      varianteId: porCatalogo?.varianteId,
+    };
+    const resto = itemsEditables.length > 1 ? itemsEditables.slice(1) : [];
+    actualizarItemsEditables([itemNuevo, ...resto]);
+  };
+
+  const agregarProductoDesdeCatalogo = (valorSeleccionado: string) => {
+    if (!valorSeleccionado) return;
+    const op = opcionesCatalogoPlanas.find((x) => x.valor === valorSeleccionado);
+    setSelectorCatalogoValor("");
+    if (!op) return;
+    const nuevoItem: ItemEditablePedido = {
+      descripcion: op.descripcion,
+      varianteNombre: op.varianteNombre,
+      cantidad: 1,
+      precioUnitario: op.precio,
+      totalLinea: op.precio,
+      imagen: op.imagen,
+      sku: op.sku,
+      productoId: op.productoId,
+      varianteId: op.varianteId,
+    };
+    // Si solo había un ítem genérico sin nombre real o se está cambiando en Exequiales con 1 ítem, reemplazar o añadir
+    const esPlaceholderUnico =
+      itemsEditables.length === 1 &&
+      (!itemsEditables[0]?.descripcion.trim() ||
+        itemsEditables[0]?.descripcion.trim().toLowerCase() === "arreglo floral");
+    const siguientes = esPlaceholderUnico ? [nuevoItem] : [...itemsEditables, nuevoItem];
+    actualizarItemsEditables(siguientes, {
+      recalcularPrecios: !esExeq,
+      imagenSugerida: op.imagen,
+    });
+  };
+
   // Sector de reparto efectivo (guardado o detectado por ubicación)
   const sectorEfectivo = useMemo(() => {
     if (retiroEnLocal || esExeq) return null;
@@ -481,7 +710,20 @@ export function ModalDetallePedidoCompleto({
         fechaEntrega,
         franjaHoraria: horarioFinal.franjaHoraria,
         horaEspecifica: horarioFinal.horaEspecifica,
-        productoResumen: productoResumen.trim(),
+        productoResumen: productoResumen.trim() || resumirItemsEditables(itemsEditables),
+        items: itemsEditables.map((it) => ({
+          descripcion: it.descripcion.trim() || "Arreglo floral",
+          varianteNombre: it.varianteNombre ?? null,
+          cantidad: Math.max(1, Math.round(Number(it.cantidad || 1))),
+          precioUnitario: Number.isFinite(Number(it.precioUnitario)) ? Number(it.precioUnitario) : 0,
+          totalLinea: Number.isFinite(Number(it.totalLinea))
+            ? Number(it.totalLinea)
+            : Number((Number(it.precioUnitario || 0) * Math.max(1, Number(it.cantidad || 1))).toFixed(2)),
+          imagenUrl: it.imagen ?? null,
+          sku: it.sku ?? null,
+          productoId: it.productoId ?? null,
+          varianteId: it.varianteId ?? null,
+        })),
         fotoReferenciaUrl: fotoReferenciaUrl.trim(),
         colores: colores.trim(),
         extras: extras.trim(),
@@ -1002,9 +1244,9 @@ export function ModalDetallePedidoCompleto({
               </div>
             </div>
 
-            {pedido.items.length > 0 && (
+            {modo === "ver" && itemsEditables.length > 0 && (
               <div style={{ display: "flex", flexDirection: "column", gap: "7px" }}>
-                {pedido.items.map((it, idx) => (
+                {itemsEditables.map((it, idx) => (
                   <div
                     key={idx}
                     style={{
@@ -1291,6 +1533,254 @@ export function ModalDetallePedidoCompleto({
                   gap: "10px",
                 }}
               >
+                {esExeq && (
+                  <div
+                    style={{
+                      gridColumn: "1 / -1",
+                      padding: "10px 12px",
+                      borderRadius: "10px",
+                      background: "#F5F3FF",
+                      border: "1px solid #DDD6FE",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "7px",
+                    }}
+                  >
+                    <span style={{ fontSize: "0.73rem", fontWeight: 800, color: "#4C1D95" }}>
+                      Tipo de arreglo Exequiales (Convenio)
+                    </span>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+                      {(() => {
+                        const actualDesc = (itemsEditables[0]?.descripcion || productoResumen || "").toLowerCase();
+                        const esSet =
+                          actualDesc.includes("set") ||
+                          itemsEditables[0]?.sku === "TNK-EXQ-SET" ||
+                          !actualDesc.includes("cofre");
+                        const esCofre =
+                          actualDesc.includes("cofre") || itemsEditables[0]?.sku === "TNK-EXQ-COFRE";
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => seleccionarProductoExequialesRapido("SET_CONDOLENCIAS")}
+                              aria-pressed={esSet && !esCofre}
+                              style={{
+                                padding: "8px 10px",
+                                borderRadius: "9px",
+                                border:
+                                  esSet && !esCofre ? "2px solid #5B21B6" : "1px solid #D5CFC4",
+                                background: esSet && !esCofre ? "#EDE9FE" : "#FFFFFF",
+                                color: esSet && !esCofre ? "#4C1D95" : "#3A3530",
+                                fontSize: "0.78rem",
+                                fontWeight: 800,
+                                cursor: "pointer",
+                                textAlign: "center",
+                              }}
+                            >
+                              Set condolencias (3 arreglos)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => seleccionarProductoExequialesRapido("CUBRE_COFRE")}
+                              aria-pressed={esCofre}
+                              style={{
+                                padding: "8px 10px",
+                                borderRadius: "9px",
+                                border: esCofre ? "2px solid #5B21B6" : "1px solid #D5CFC4",
+                                background: esCofre ? "#EDE9FE" : "#FFFFFF",
+                                color: esCofre ? "#4C1D95" : "#3A3530",
+                                fontSize: "0.78rem",
+                                fontWeight: 800,
+                                cursor: "pointer",
+                                textAlign: "center",
+                              }}
+                            >
+                              Cubre cofre
+                            </button>
+                          </>
+                        );
+                      })()}
+                    </div>
+                  </div>
+                )}
+
+                <div
+                  style={{
+                    gridColumn: "1 / -1",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "7px",
+                    padding: "10px 12px",
+                    borderRadius: "10px",
+                    background: "var(--cf-ffffff, #FFFFFF)",
+                    border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "8px",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <span style={{ fontSize: "0.75rem", fontWeight: 800, color: "var(--ct-1f1c19, #1F1C19)" }}>
+                      Productos del pedido ({itemsEditables.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        actualizarItemsEditables([
+                          ...itemsEditables,
+                          {
+                            descripcion: "",
+                            cantidad: 1,
+                            precioUnitario: 0,
+                            totalLinea: 0,
+                          },
+                        ])
+                      }
+                      title="Agregar un producto escrito a mano"
+                      aria-label="Agregar ítem manual"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        padding: "4px 9px",
+                        borderRadius: "7px",
+                        border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                        background: "var(--cf-f8f7f4, #F8F7F4)",
+                        color: "var(--ct-3a3530, #3A3530)",
+                        fontSize: "0.71rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Plus size={12} />
+                      <span>Ítem manual</span>
+                    </button>
+                  </div>
+
+                  {itemsEditables.map((it, idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "62px minmax(140px, 1fr) 88px auto",
+                        gap: "6px",
+                        alignItems: "center",
+                      }}
+                    >
+                      <input
+                        type="number"
+                        min={1}
+                        step={1}
+                        value={it.cantidad}
+                        aria-label={`Cantidad ítem ${idx + 1}`}
+                        onChange={(e) => {
+                          const cant = Math.max(1, Math.round(Number(e.target.value || 1)));
+                          const siguientes = itemsEditables.map((x, i) =>
+                            i === idx
+                              ? {
+                                  ...x,
+                                  cantidad: cant,
+                                  totalLinea: Number((x.precioUnitario * cant).toFixed(2)),
+                                }
+                              : x
+                          );
+                          actualizarItemsEditables(siguientes, { recalcularPrecios: !esExeq });
+                        }}
+                        style={{ ...estiloInput, textAlign: "center", padding: "6px 6px" }}
+                      />
+                      <input
+                        type="text"
+                        value={it.descripcion}
+                        placeholder="Nombre del producto..."
+                        aria-label={`Producto ítem ${idx + 1}`}
+                        onChange={(e) => {
+                          const desc = e.target.value;
+                          const siguientes = itemsEditables.map((x, i) =>
+                            i === idx ? { ...x, descripcion: desc } : x
+                          );
+                          actualizarItemsEditables(siguientes);
+                        }}
+                        style={{ ...estiloInput, padding: "6px 9px" }}
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={it.precioUnitario}
+                        aria-label={`Precio unitario ítem ${idx + 1}`}
+                        title="Precio unitario USD"
+                        onChange={(e) => {
+                          const pU = Math.max(0, Number(e.target.value || 0));
+                          const siguientes = itemsEditables.map((x, i) =>
+                            i === idx
+                              ? {
+                                  ...x,
+                                  precioUnitario: pU,
+                                  totalLinea: Number((pU * x.cantidad).toFixed(2)),
+                                }
+                              : x
+                          );
+                          actualizarItemsEditables(siguientes, { recalcularPrecios: !esExeq });
+                        }}
+                        style={{ ...estiloInput, textAlign: "right", padding: "6px 8px" }}
+                      />
+                      <button
+                        type="button"
+                        disabled={itemsEditables.length <= 1}
+                        onClick={() => {
+                          if (itemsEditables.length <= 1) return;
+                          const siguientes = itemsEditables.filter((_, i) => i !== idx);
+                          actualizarItemsEditables(siguientes, { recalcularPrecios: !esExeq });
+                        }}
+                        title="Quitar producto"
+                        aria-label={`Quitar ítem ${idx + 1}`}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          width: "30px",
+                          height: "30px",
+                          borderRadius: "7px",
+                          border: "1px solid var(--cb-e5caca, #E5CACA)",
+                          background: itemsEditables.length <= 1 ? "#F5F5F4" : "#FAF2F2",
+                          color: itemsEditables.length <= 1 ? "#A8A29E" : "#8A2E2E",
+                          cursor: itemsEditables.length <= 1 ? "not-allowed" : "pointer",
+                        }}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  ))}
+
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", paddingTop: "2px" }}>
+                    <div style={{ flex: "1 1 240px" }}>
+                      <SelectConBuscador
+                        value={selectorCatalogoValor}
+                        disabled={cargandoCatalogo}
+                        onChange={(e) => agregarProductoDesdeCatalogo(e.target.value)}
+                        aria-label="Agregar producto del catálogo"
+                        style={estiloInput}
+                      >
+                        <option value="">
+                          {cargandoCatalogo
+                            ? "Cargando catálogo de productos…"
+                            : "+ Agregar producto del catálogo…"}
+                        </option>
+                        {opcionesCatalogoPlanas.map((op) => (
+                          <option key={op.valor} value={op.valor}>
+                            {op.etiqueta}
+                          </option>
+                        ))}
+                      </SelectConBuscador>
+                    </div>
+                  </div>
+                </div>
+
                 <div style={{ gridColumn: "1 / -1" }}>
                   <label style={estiloLabel}>Producto / Resumen *</label>
                   <input

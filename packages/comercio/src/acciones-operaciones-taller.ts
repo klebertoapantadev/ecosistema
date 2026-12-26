@@ -5660,6 +5660,17 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
   franjaHoraria?: string | null;
   horaEspecifica?: string | null;
   productoResumen?: string;
+  items?: Array<{
+    descripcion: string;
+    varianteNombre?: string | null;
+    cantidad: number;
+    precioUnitario: number;
+    totalLinea: number;
+    imagenUrl?: string | null;
+    sku?: string | null;
+    productoId?: string | null;
+    varianteId?: string | null;
+  }>;
   fotoReferenciaUrl?: string;
   colores?: string;
   extras?: string;
@@ -5762,6 +5773,7 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
       entrada.franjaHoraria === undefined &&
       entrada.horaEspecifica === undefined &&
       entrada.productoResumen === undefined &&
+      entrada.items === undefined &&
       entrada.fotoReferenciaUrl === undefined &&
       entrada.colores === undefined &&
       entrada.extras === undefined &&
@@ -5947,7 +5959,38 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
           if (a !== d) cambiosOta.push({ campo, antes: a, despues: d });
         };
 
-        const prodNuevoOta = entrada.productoResumen?.trim() || filaOta.ota_producto_resumen;
+        const itemsEditadosEntrada =
+          Array.isArray(entrada.items) && entrada.items.length > 0
+            ? entrada.items
+                .map((it) => {
+                  const cant = Math.max(1, Math.round(Number(it.cantidad || 1)));
+                  const precioU = Number.isFinite(Number(it.precioUnitario))
+                    ? Number(Number(it.precioUnitario).toFixed(2))
+                    : 0;
+                  const totalL = Number.isFinite(Number(it.totalLinea))
+                    ? Number(Number(it.totalLinea).toFixed(2))
+                    : Number((precioU * cant).toFixed(2));
+                  return {
+                    descripcion: String(it.descripcion || "").trim() || "Arreglo floral",
+                    ...(it.varianteNombre ? { varianteNombre: String(it.varianteNombre).trim() } : {}),
+                    cantidad: cant,
+                    precioUnitario: precioU,
+                    totalLinea: totalL,
+                    ...(it.imagenUrl ? { imagenUrl: String(it.imagenUrl).trim() } : {}),
+                    ...(it.sku ? { sku: String(it.sku).trim() } : {}),
+                    ...(it.productoId ? { productoId: String(it.productoId).trim() } : {}),
+                    ...(it.varianteId ? { varianteId: String(it.varianteId).trim() } : {}),
+                  };
+                })
+                .filter((it) => Boolean(it.descripcion))
+            : null;
+        const resumenDesdeItems = itemsEditadosEntrada
+          ? itemsEditadosEntrada
+              .map((it) => (it.cantidad > 1 ? `${it.cantidad}× ${it.descripcion}` : it.descripcion))
+              .join(" + ")
+          : null;
+        const prodNuevoOta =
+          entrada.productoResumen?.trim() || resumenDesdeItems || filaOta.ota_producto_resumen;
         const itemsPrevOta = Array.isArray(filaOta.ota_items) ? [...filaOta.ota_items] : [];
         const fotoPrevOta =
           String(
@@ -5960,8 +6003,17 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
           entrada.fotoReferenciaUrl !== undefined
             ? entrada.fotoReferenciaUrl.trim() || null
             : fotoPrevOta;
-        const itemsNuevoOta =
-          entrada.fotoReferenciaUrl !== undefined
+        const itemsNuevoOta = itemsEditadosEntrada
+          ? itemsEditadosEntrada.map((it, idx) =>
+              idx === 0 && fotoNuevaOta
+                ? {
+                    ...it,
+                    imagenUrl: it.imagenUrl || fotoNuevaOta,
+                    fotoReferenciaUrl: fotoNuevaOta,
+                  }
+                : it
+            )
+          : entrada.fotoReferenciaUrl !== undefined
             ? itemsPrevOta.length > 0
               ? itemsPrevOta.map((it: any, idx: number) =>
                   idx === 0
@@ -6046,6 +6098,18 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
         }
         if (entrada.productoResumen !== undefined) {
           diffCampo("Producto", filaOta.ota_producto_resumen, prodNuevoOta);
+        }
+        if (itemsEditadosEntrada) {
+          const fmtListaItems = (arr: any[]) =>
+            arr
+              .map(
+                (x) =>
+                  `${Math.max(1, Number(x?.cantidad ?? 1))}× ${String(
+                    x?.descripcion || x?.producto_nombre || "Producto"
+                  ).trim()}`
+              )
+              .join(" + ");
+          diffCampo("Productos del pedido", fmtListaItems(itemsPrevOta), fmtListaItems(itemsEditadosEntrada));
         }
         if (entrada.fotoReferenciaUrl !== undefined) {
           diffCampo("Foto referencia", fotoPrevOta, fotoNuevaOta);
@@ -6406,7 +6470,39 @@ export async function guardarEdicionPedidoYTarjetaAction(entrada: {
         );
 
         const itemsActualizados =
-          itemsPrevios.length > 0
+          Array.isArray(entrada.items) && entrada.items.length > 0
+            ? entrada.items.map((it, idx) => {
+                const cant = Math.max(1, Math.round(Number(it.cantidad || 1)));
+                const precioU = Number.isFinite(Number(it.precioUnitario))
+                  ? Number(Number(it.precioUnitario).toFixed(2))
+                  : 0;
+                const totalL = Number.isFinite(Number(it.totalLinea))
+                  ? Number(Number(it.totalLinea).toFixed(2))
+                  : Number((precioU * cant).toFixed(2));
+                return {
+                  descripcion: String(it.descripcion || "").trim() || "Arreglo floral",
+                  producto_nombre: String(it.descripcion || "").trim() || "Arreglo floral",
+                  ...(it.varianteNombre ? { variante_nombre: String(it.varianteNombre).trim() } : {}),
+                  ...(it.sku ? { sku: String(it.sku).trim() } : {}),
+                  ...(it.productoId ? { producto_id: String(it.productoId).trim() } : {}),
+                  ...(it.varianteId ? { variante_id: String(it.varianteId).trim() } : {}),
+                  ...(it.imagenUrl ? { imagen: String(it.imagenUrl).trim(), imagenUrl: String(it.imagenUrl).trim() } : {}),
+                  cantidad: cant,
+                  pvp_unitario: precioU,
+                  precio_unitario: precioU,
+                  total_linea: totalL,
+                  ...(idx === 0 && dedNueva
+                    ? {
+                        dedicatoria: {
+                          para: destNuevo,
+                          de: nombreCompradorNuevo,
+                          mensaje: dedNueva,
+                        },
+                      }
+                    : {}),
+                };
+              })
+            : itemsPrevios.length > 0
             ? itemsPrevios.map((it: any, idx: number) =>
                 idx === 0
                   ? {
