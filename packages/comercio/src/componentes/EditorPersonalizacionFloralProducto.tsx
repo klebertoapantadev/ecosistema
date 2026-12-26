@@ -184,9 +184,11 @@ export function EditorPersonalizacionFloralProducto({
       etiquetaPlural: existente?.etiquetaPlural || def?.etiquetaPlural || clave,
       cantidad: cant,
       aproximado:
-        opciones?.aproximado !== undefined
-          ? opciones.aproximado
-          : existente?.aproximado ?? def?.aproximadoPorDefecto ?? true,
+        clave === "orquideas"
+          ? false
+          : opciones?.aproximado !== undefined
+            ? opciones.aproximado
+            : existente?.aproximado ?? def?.aproximadoPorDefecto ?? true,
       ...(clave === "rosas"
         ? {
             maxColores: Math.max(
@@ -521,7 +523,7 @@ export function EditorPersonalizacionFloralProducto({
                             textAlign: "center",
                           }}
                         />
-                        {activo && (
+                        {activo && comp.clave !== "orquideas" && (
                           <label
                             title="Mostrar como cantidad aproximada (ej. aprox. 50 rosas)"
                             style={{

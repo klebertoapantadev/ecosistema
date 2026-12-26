@@ -98,7 +98,7 @@ describe("recetaProducto (composición / receta multinegocio)", () => {
       recetaVariante: varPersonalizada,
       modoVariante: "personalizado",
     });
-    expect(formatearDescripcionComposicion(propia)).toBe("1 girasol, 3 orquídeas, 1 chocolate");
+    expect(formatearDescripcionComposicion(propia)).toBe("1 girasol, 3 flores de orquídea, 1 chocolate");
     expect(obtenerResumenFloresReceta(propia).incluyeRosas).toBe(false);
     expect(obtenerResumenFloresReceta(propia).chocolates).toBe(1);
   });

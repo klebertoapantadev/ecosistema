@@ -87,13 +87,13 @@ export const COMPONENTES_RECETA_FLORISTERIA: readonly DefinicionComponenteReceta
   {
     clave: "orquideas",
     codigoInsumo: "REC_ORQUIDEA",
-    etiquetaSingular: "orquídea",
-    etiquetaPlural: "orquídeas",
+    etiquetaSingular: "flor de orquídea",
+    etiquetaPlural: "flores de orquídea",
     etiquetaAdmin: "Orquídeas",
     unidadMedida: "UNIDAD",
     emoji: "🌺",
     permiteColores: true,
-    aproximadoPorDefecto: true,
+    aproximadoPorDefecto: false,
   },
   {
     clave: "gerberas",
@@ -187,9 +187,11 @@ export function normalizarComposicionReceta(raw: unknown): ItemComposicionReceta
         : etiquetaPlural);
 
     const aproximado =
-      typeof r.aproximado === "boolean"
-        ? r.aproximado
-        : defBase?.aproximadoPorDefecto ?? true;
+      clave === "orquideas"
+        ? false
+        : typeof r.aproximado === "boolean"
+          ? r.aproximado
+          : defBase?.aproximadoPorDefecto ?? true;
     const visibleCliente =
       typeof r.visibleCliente === "boolean"
         ? r.visibleCliente
@@ -328,9 +330,16 @@ export function formatearDescripcionComposicion(
 
   const partes = activos.map((it) => {
     const cant = Number(it.cantidad);
-    const etiqueta = cant === 1 ? it.etiquetaSingular : it.etiquetaPlural;
+    const esOrquidea = it.clave === "orquideas";
+    const etiqueta = esOrquidea
+      ? cant === 1
+        ? "flor de orquídea"
+        : "flores de orquídea"
+      : cant === 1
+        ? it.etiquetaSingular
+        : it.etiquetaPlural;
     const cantTxt = Number.isInteger(cant) ? String(cant) : String(cant);
-    return it.aproximado ? `aprox. ${cantTxt} ${etiqueta}` : `${cantTxt} ${etiqueta}`;
+    return !esOrquidea && it.aproximado ? `aprox. ${cantTxt} ${etiqueta}` : `${cantTxt} ${etiqueta}`;
   });
 
   const texto = partes.join(", ");
