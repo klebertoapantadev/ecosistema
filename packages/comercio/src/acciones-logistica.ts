@@ -11,6 +11,11 @@ import {
 import { obtenerConfiguracionTiendaCheckoutAction } from "./acciones-tienda-checkout";
 import type { ComprobanteTransferenciaSubido } from "./configuracion-tienda-checkout";
 import type { SeleccionPersonalizacionFloral } from "./utils/personalizacionFloral";
+import { calcularTemporadaLineaPedido } from "./utils/preciosTemporada";
+import {
+  obtenerContextoColoresProductosServidor,
+  obtenerPreciosTemporadaTiendaAction,
+} from "./acciones-precios-temporada";
 import {
   buscarDireccionesPichincha,
   buscarMejorDireccionPichinchaConRespaldo,
@@ -1502,6 +1507,67 @@ function detectarItemsCondolencias(
 }
 
 /**
+ * Recalcula en el servidor el precio de temporada de cada arreglo (color + fecha de entrega) y
+ * rechaza el pedido si el precio enviado por el navegador no coincide. Si no se pueden leer las
+ * reglas o el producto, no bloquea la venta.
+ */
+async function validarPreciosTemporadaPedidoTienda(
+  negocio: string,
+  entrada: EntradaPedidoTienda
+): Promise<string | null> {
+  try {
+    const reglas = await obtenerPreciosTemporadaTiendaAction(negocio);
+    if (!reglas.length) return null;
+    const items = Array.isArray(entrada.items) ? entrada.items : [];
+    const conSeleccion = items.filter((it: any) => it?.personalizacionFloral);
+    if (!conSeleccion.length) return null;
+    // En la vitrina, un producto desglosado por tamaño lleva id «slug__SKU»
+    const idBase = (it: any) => String(it?.productoId || "").split("__")[0] || "";
+    const ctx = await obtenerContextoColoresProductosServidor(negocio, conSeleccion.map(idBase));
+    for (const it of conSeleccion as any[]) {
+      const prod = ctx[idBase(it)];
+      if (!prod) continue;
+      const fecha =
+        entrada.modalidadEntrega === "individual"
+          ? it.entregaIndividual?.fechaEntrega
+          : entrada.entregaUnificada?.fechaEntrega;
+      const sel = it.personalizacionFloral || {};
+      const pvpSinTemporada = Number(sel.precioTemporada?.pvpSinTemporada ?? it.pvpUnitario);
+      const res = calcularTemporadaLineaPedido({
+        pvpSinTemporada,
+        tarifaIva: Number(it.tarifaIva) || 0,
+        fechaEntrega: fecha,
+        reglas,
+        categorias: prod.categorias,
+        seleccion: sel,
+        urlFoto: sel.fotoReferenciaUrl || it.imagen || null,
+        coloresFotos: prod.coloresFotos,
+        nombreProducto: prod.nombre,
+        nombreVariante: prod.variantes[it.varianteSku] ?? it.varianteNombre ?? null,
+        descripcion: prod.descripcion,
+      });
+      const pvpEnviado = Number(it.pvpUnitario);
+      const esperado = res.aplica ? res.pvpFinal : sel.precioTemporada ? pvpSinTemporada : pvpEnviado;
+      if (Math.abs(esperado - pvpEnviado) > 0.011) {
+        console.warn("[precios-temporada] precio no coincide", {
+          producto: it.productoNombre,
+          enviado: pvpEnviado,
+          esperado,
+          temporada: res.etiqueta,
+        });
+        return res.aplica
+          ? `El precio de «${it.productoNombre}» cambió por temporada (${res.etiqueta}) para esa fecha de entrega: ahora es $${res.pvpFinal.toFixed(2)}. Revisa tu carrito y confirma de nuevo.`
+          : `Los precios de temporada se actualizaron. Revisa el total de tu carrito y confirma de nuevo.`;
+      }
+    }
+    return null;
+  } catch (err) {
+    console.warn("[precios-temporada] no se pudo validar", err);
+    return null;
+  }
+}
+
+/**
  * Registra de forma persistente el pedido de la tienda en `comun_comercio`
  * incluyendo el desglose interno completo de logística (kilómetros, fórmula aplicada,
  * tarifa $/km, subsidio base absorbido y enlace GPS) exclusivo para el taller/tienda.
@@ -1532,6 +1598,10 @@ export async function registrarPedidoTiendaAction(
     obtenerConfiguracionLogisticaAction(negNorm),
     resolverEsUsuarioRegistradoNegocioServidor(negNorm),
   ]);
+
+  // Precios de temporada: el servidor recalcula el ajuste por color y fecha de entrega
+  const errorTemporada = await validarPreciosTemporadaPedidoTienda(negNorm, entrada);
+  if (errorTemporada) return { ok: false, error: errorTemporada };
 
   const algunConDeliveryIncluido = entrada.items.some(
     (it) => it.deliveryIncluidoProducto !== false

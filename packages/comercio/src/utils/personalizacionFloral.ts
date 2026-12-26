@@ -592,6 +592,13 @@ export interface SeleccionPersonalizacionFloral {
   coloresEnOferta?: string[];
   /** Porcentaje de descuento aplicado en el producto por elegir colores/flores en oferta (ej. 10) */
   descuentoColorOfertaPct?: number;
+  /** Precio de temporada aplicado por fecha de entrega y color (ej. San Valentín +30%) */
+  precioTemporada?: {
+    etiqueta: string;
+    porcentaje: number;
+    pvpSinTemporada: number;
+    colores: string[];
+  };
   cantidadOrquideas: number;
   /** Clave del color de orquídea elegido cuando el arreglo incluye orquídeas (blanco, beige, verde, amarilla, lila) */
   colorOrquidea?: string | null;

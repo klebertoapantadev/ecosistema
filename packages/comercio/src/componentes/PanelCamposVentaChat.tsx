@@ -71,6 +71,12 @@ import {
   type PedidoSimilarEncontrado,
 } from "../operaciones-taller";
 import { SelectorHorarioEntregaPedido } from "./SelectorHorarioEntregaPedido";
+import { obtenerPreciosTemporadaTiendaAction } from "../acciones-precios-temporada";
+import {
+  etiquetaColorTemporada,
+  reglaVigenteEnFecha,
+  type ReglaPrecioTemporada,
+} from "../utils/preciosTemporada";
 import {
   aplicarTarifaMinimaAdicionalEnvio,
   autoCompletarDatosVentaDesdeMensajes,
@@ -221,6 +227,19 @@ export function PanelCamposVentaChat({
     autoCompletarDatosVentaDesdeMensajes(conversacion.datosVenta, mensajesPropios, conversacion)
   );
   const [guardando, setGuardando] = useState<boolean>(false);
+  // Temporadas de precio por color (aviso al elegir la fecha de entrega)
+  const [reglasTemporada, setReglasTemporada] = useState<ReglaPrecioTemporada[]>([]);
+  useEffect(() => {
+    let vivo = true;
+    obtenerPreciosTemporadaTiendaAction(negocio, { cacheSegundos: 300 })
+      .then((r) => {
+        if (vivo) setReglasTemporada(r);
+      })
+      .catch(() => undefined);
+    return () => {
+      vivo = false;
+    };
+  }, [negocio]);
   const [cotizandoGps, setCotizandoGps] = useState<boolean>(false);
   const [enviandoTaller, setEnviandoTaller] = useState<boolean>(false);
   const enviandoTallerRef = useRef<boolean>(false);
@@ -2285,6 +2304,34 @@ export function PanelCamposVentaChat({
               onChange={(e) => actualizarCampo("fechaEntrega", e.target.value)}
               style={estiloInput}
             />
+            {(() => {
+              const vigentes = reglasTemporada.filter((r) => reglaVigenteEnFecha(r, form.fechaEntrega || ""));
+              if (!vigentes.length) return null;
+              return (
+                <span
+                  style={{
+                    fontSize: "0.7rem",
+                    fontWeight: 600,
+                    color: "#9F1239",
+                    background: "#FFF1F2",
+                    border: "1px solid #FECDD3",
+                    borderRadius: "7px",
+                    padding: "4px 7px",
+                    lineHeight: 1.35,
+                  }}
+                >
+                  🌹 Precio de temporada para esta fecha:{" "}
+                  {vigentes
+                    .map(
+                      (r) =>
+                        `${r.nombre} (${r.colores
+                          .map((c) => etiquetaColorTemporada(c).split(" /")[0]?.toLowerCase())
+                          .join(", ")} ${r.porcentaje > 0 ? "+" : ""}${r.porcentaje}%)`
+                    )
+                    .join(" · ")}
+                </span>
+              );
+            })()}
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>

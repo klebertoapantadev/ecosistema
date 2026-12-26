@@ -37,6 +37,11 @@ import {
   type ModoFlorPersonalizacion,
   type SeleccionPersonalizacionFloral,
   type TipoEnvoltorioSeleccionado,
+  avisoTemporadaParaColores,
+  calcularTemporadaLineaPedido,
+  coloresDeFoto,
+  coloresDeSeleccionFloral,
+  fechaCortaTemporada,
 } from '@eco/comercio';
 import { useCarrito } from '../contexto-carrito';
 import { PRODUCTOS_TINKAY, FRASES_DEDICATORIAS } from '../datos-catalogo';
@@ -98,6 +103,8 @@ export function ModalDetalleProducto() {
     obtenerEnlaceProducto,
     configTiendaCheckout,
     inventarioColores,
+    reglasTemporada,
+    entregaUnificada,
     esFavorito,
     obtenerMeGustaProducto,
     toggleFavorito,
@@ -1517,6 +1524,49 @@ export function ModalDetalleProducto() {
 
   const indiceFotoSeguro = fotoActivaIndex < fotos.length ? fotoActivaIndex : 0;
 
+  // Precio de temporada (color + fecha de entrega elegida en el carrito o la de por defecto)
+  const seleccionTemporada =
+    personalizacionFloralActiva && !esComboActivo
+      ? {
+          mismosColoresFoto,
+          coloresRosas: coloresRosasSel,
+          modoFlores: modoFloresSel,
+          colorOrquidea: colorOrquideaSel,
+          cantidadOrquideas: cantidadOrquideasSel,
+        }
+      : null;
+  const datosColoresProducto = {
+    coloresFotos: producto.coloresFotos,
+    nombre: producto.nombreColores || producto.nombreBase || producto.nombre,
+    variante: varianteSeleccionada.nombre,
+    descripcion: producto.descripcionColores ?? '',
+  };
+  const temporadaModal = calcularTemporadaLineaPedido({
+    pvpSinTemporada: calculoVolumenIndividual.pvpUnitarioFinal,
+    tarifaIva: varianteSeleccionada.tarifaIva,
+    fechaEntrega: entregaUnificada.fechaEntrega,
+    reglas: reglasTemporada,
+    categorias: [producto.categoriaPrincipal, ...(producto.categoriasSecundarias || [])],
+    seleccion: seleccionTemporada,
+    urlFoto: fotos[indiceFotoSeguro],
+    coloresFotos: datosColoresProducto.coloresFotos,
+    nombreProducto: datosColoresProducto.nombre,
+    nombreVariante: datosColoresProducto.variante,
+    descripcion: datosColoresProducto.descripcion,
+  });
+  const avisoTemporadaModal =
+    !temporadaModal.aplica && seleccionTemporada && reglasTemporada.length
+      ? avisoTemporadaParaColores({
+          colores: coloresDeSeleccionFloral({
+            ...seleccionTemporada,
+            coloresFoto: coloresDeFoto({ url: fotos[indiceFotoSeguro], ...datosColoresProducto }).colores,
+          }),
+          reglas: reglasTemporada,
+          desde: entregaUnificada.fechaEntrega,
+          categorias: [producto.categoriaPrincipal, ...(producto.categoriasSecundarias || [])],
+        })
+      : null;
+
   const seleccionarVarianteModal = (v: VarianteEcommerce) => {
     setVarianteSeleccionada(v);
     setFotoActivaIndex(0);
@@ -1900,11 +1950,17 @@ export function ModalDetalleProducto() {
                   ? usarPrecioSet
                     ? Number((resumenFinancieroCombo.pvpSet * factorOfertaColor).toFixed(2))
                     : resumenFinancieroCombo.sumaPersonalizadaFinal
+                  : temporadaModal.aplica
+                  ? temporadaModal.pvpFinal
                   : descuentoColorOferta.aplicaDescuento
                   ? descuentoColorOferta.pvpUnitarioFinal
                   : calculoVolumenIndividual.pvpUnitarioFinal;
 
-                const precioTachadoCabecera = esComboActivo
+                const precioTachadoCabecera = temporadaModal.aplica && !esComboActivo
+                  ? temporadaModal.porcentaje < 0
+                    ? temporadaModal.pvpOriginal
+                    : undefined
+                  : esComboActivo
                   ? usarPrecioSet
                     ? descuentoColorOferta.aplicaDescuento
                       ? Math.max(
@@ -1934,7 +1990,9 @@ export function ModalDetalleProducto() {
                       )
                     : 0;
 
-                const subtotalMultiCabecera = descuentoColorOferta.aplicaDescuento
+                const subtotalMultiCabecera = temporadaModal.aplica
+                  ? Number((temporadaModal.pvpFinal * cantidadModal).toFixed(2))
+                  : descuentoColorOferta.aplicaDescuento
                   ? descuentoColorOferta.subtotalLineaFinal
                   : calculoVolumenIndividual.subtotalLineaFinal;
 
@@ -2021,6 +2079,30 @@ export function ModalDetalleProducto() {
                   </div>
                 );
               })()}
+              {!esComboActivo && temporadaModal.aplica && (
+                <div
+                  style={{
+                    marginTop: '6px',
+                    fontSize: '0.78rem',
+                    fontWeight: 600,
+                    color: '#9F1239',
+                    background: '#FFF1F2',
+                    border: '1px solid #FECDD3',
+                    borderRadius: '10px',
+                    padding: '6px 10px',
+                    lineHeight: 1.4,
+                  }}
+                >
+                  🌹 Precio de temporada {temporadaModal.etiqueta} ({temporadaModal.porcentaje > 0 ? '+' : ''}
+                  {temporadaModal.porcentaje}%) para entregas el {fechaCortaTemporada(entregaUnificada.fechaEntrega)}. Precio
+                  normal: ${temporadaModal.pvpOriginal.toFixed(2)}.
+                </div>
+              )}
+              {!esComboActivo && avisoTemporadaModal && (
+                <div style={{ marginTop: '6px', fontSize: '0.76rem', color: '#9F1239', lineHeight: 1.4 }}>
+                  🌹 {avisoTemporadaModal.texto}
+                </div>
+              )}
             </div>
 
             {/* Aviso Informativo de Modalidad de Renta de Mobiliario */}

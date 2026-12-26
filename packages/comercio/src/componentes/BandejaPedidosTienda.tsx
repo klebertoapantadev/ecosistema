@@ -3845,6 +3845,25 @@ export function BandejaPedidosTienda({
                                   : "🎨 Personalización floral:"}
                               </strong>{" "}
                               {it.personalizacionFloral.resumenTexto}
+                              {it.personalizacionFloral.precioTemporada && (
+                                <div
+                                  style={{
+                                    marginTop: "4px",
+                                    padding: "3px 6px",
+                                    borderRadius: "5px",
+                                    background: "#FFF1F2",
+                                    border: "1px solid #FECDD3",
+                                    color: "#9F1239",
+                                    fontWeight: 700,
+                                    fontSize: "0.7rem",
+                                  }}
+                                >
+                                  🌹 Precio de temporada {it.personalizacionFloral.precioTemporada.etiqueta} (
+                                  {it.personalizacionFloral.precioTemporada.porcentaje > 0 ? "+" : ""}
+                                  {it.personalizacionFloral.precioTemporada.porcentaje}%) · normal $
+                                  {Number(it.personalizacionFloral.precioTemporada.pvpSinTemporada || 0).toFixed(2)}
+                                </div>
+                              )}
                               {(it.personalizacionFloral.descuentoColorOfertaPct ?? 0) > 0 && (
                                 <div
                                   style={{

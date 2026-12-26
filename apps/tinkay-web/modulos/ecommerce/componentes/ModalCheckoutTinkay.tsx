@@ -2673,6 +2673,26 @@ export function ModalCheckoutTinkay() {
                                     🎨 {it.personalizacionFloral.resumenTexto}
                                   </small>
                                 )}
+                                {it.temporada && (
+                                  <small
+                                    style={{
+                                      display: 'inline-block',
+                                      marginTop: '3px',
+                                      fontSize: '0.69rem',
+                                      fontWeight: 700,
+                                      lineHeight: 1.35,
+                                      color: '#9F1239',
+                                      background: '#FFF1F2',
+                                      border: '1px solid #FECDD3',
+                                      borderRadius: '6px',
+                                      padding: '3px 7px',
+                                    }}
+                                  >
+                                    🌹 Precio de temporada {it.temporada.etiqueta} (
+                                    {it.temporada.porcentaje > 0 ? '+' : ''}
+                                    {it.temporada.porcentaje}%) · normal ${it.temporada.pvpSinTemporada.toFixed(2)}
+                                  </small>
+                                )}
                                 {(it.personalizacionFloral?.descuentoColorOfertaPct ?? 0) > 0 && (
                                   <small
                                     style={{

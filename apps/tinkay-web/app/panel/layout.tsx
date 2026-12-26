@@ -146,6 +146,11 @@ const CATALOGO_NAV_TINKAY: Array<ItemNavegacionPanel> = [
     icono: "catalogo",
     grupo: "operacion",
     seccion: "Catálogo",
+    subitems: [
+      { clave: "cat_productos", nombre: "Productos", ruta: "/panel/catalogo-productos" },
+      { clave: "cat_temporada", nombre: "Precios de temporada", ruta: "/panel/precios-temporada" },
+      { clave: "cat_colores_fotos", nombre: "Colores de las fotos", ruta: "/panel/precios-temporada?vista=fotos" },
+    ],
   },
   {
     clave: "galeria_medios",

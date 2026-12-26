@@ -15,6 +15,7 @@ import { PRODUCTOS_TINKAY, CATEGORIAS_TINKAY } from './datos-catalogo';
 import {
   cargarCatalogoDinamicoTinkay,
   cargarColoresInventarioTinkay,
+  cargarPreciosTemporadaTinkay,
 } from './servicio-catalogo';
 import {
   expandirProductosVitrina,
@@ -31,6 +32,7 @@ import {
 } from './puente-omnicanal-cliente';
 import {
   calcularPrecioPorVolumen,
+  calcularTemporadaLineaPedido,
   capturarYPersistirAtribucionNavegador,
   construirEnlaceCategoriaTienda,
   construirEnlaceProductoTienda,
@@ -47,6 +49,7 @@ import {
   type ConfiguracionTiendaCheckout,
   type EstadoRegaloPrimeraCompra,
   type InventarioColoresTienda,
+  type ReglaPrecioTemporada,
   type SeleccionPersonalizacionFloral,
 } from '@eco/comercio';
 
@@ -78,6 +81,8 @@ interface ContextoCarritoValor {
   configLogistica: ConfiguracionLogisticaNegocio;
   configTiendaCheckout: ConfiguracionTiendaCheckout;
   inventarioColores: InventarioColoresTienda | null;
+  /** Reglas de precio de temporada activas (color + fecha de entrega) */
+  reglasTemporada: ReglaPrecioTemporada[];
   usuarioRegistrado: boolean;
   estadoRegalo: EstadoRegaloPrimeraCompra | null;
   favoritosIds: string[];
@@ -261,7 +266,9 @@ export function ProveedorCarrito({
   categoriasIniciales,
   inventarioColoresInicial,
 }: ProveedorCarritoProps) {
-  const [items, setItems] = useState<ItemCarrito[]>([]);
+  // Líneas tal como las agrega el cliente; `items` (más abajo) les suma el precio de temporada
+  const [itemsBase, setItems] = useState<ItemCarrito[]>([]);
+  const [reglasTemporada, setReglasTemporada] = useState<ReglaPrecioTemporada[]>([]);
   const [modalidadEntrega, setModalidadEntrega] = useState<ModalidadEntrega>('unificada');
   const [entregaUnificada, setEntregaUnificada] = useState<DatosEntrega>(ENTREGA_INICIAL);
   const [drawerAbierto, setDrawerAbiertoInterno] = useState(false);
@@ -642,6 +649,7 @@ export function ProveedorCarrito({
           setInventarioColores(invLive);
         }
       });
+      cargarPreciosTemporadaTinkay().then((reglas) => setReglasTemporada(reglas));
     };
 
     refrescarCatalogoEnVivo(true);
@@ -711,8 +719,8 @@ export function ProveedorCarrito({
       return;
     }
 
-    const itemsPrincipales = items.filter((it) => !it.producto.esComplemento && !it.producto.esExtra);
-    const listaBase = itemsPrincipales.length > 0 ? itemsPrincipales : items;
+    const itemsPrincipales = itemsBase.filter((it) => !it.producto.esComplemento && !it.producto.esExtra);
+    const listaBase = itemsPrincipales.length > 0 ? itemsPrincipales : itemsBase;
     const algunoNoIncluye = listaBase.some(
       (it) =>
         it.producto.deliveryIncluido === false &&
@@ -865,7 +873,8 @@ export function ProveedorCarrito({
       localStorage.setItem(
         CLAVE_LOCALSTORAGE,
         JSON.stringify({
-          items,
+          // Se guarda la línea sin precio de temporada (se recalcula con la fecha de entrega)
+          items: itemsBase,
           modalidadEntrega,
           entregaUnificada,
         })
@@ -873,7 +882,7 @@ export function ProveedorCarrito({
     } catch {
       // Fallback silencioso si excede cuota
     }
-  }, [items, modalidadEntrega, entregaUnificada, cargado]);
+  }, [itemsBase, modalidadEntrega, entregaUnificada, cargado]);
 
   // Persistir borrador de Proforma de Evento en LocalStorage
   useEffect(() => {
@@ -938,6 +947,69 @@ export function ProveedorCarrito({
       baseImponible: baseTrasVolumen,
     };
   };
+
+  /**
+   * Precio de temporada por línea: color del arreglo + fecha de entrega (unificada o individual).
+   * Si aplica, reemplaza la oferta de inventario del color (no se suman las dos).
+   */
+  const items = useMemo<ItemCarrito[]>(() => {
+    if (!reglasTemporada.length) return itemsBase;
+    return itemsBase.map((item) => {
+      const sel = item.personalizacionFloral;
+      if (!sel) return item;
+      const fecha =
+        modalidadEntrega === 'individual'
+          ? item.entregaIndividual?.fechaEntrega || entregaUnificada.fechaEntrega
+          : entregaUnificada.fechaEntrega;
+      const idBase = String(item.producto.id || '').split('__')[0];
+      const prodVivo =
+        productos.find((p) => p.id === item.producto.id) ||
+        productos.find((p) => p.id === idBase) ||
+        item.producto;
+      const sinOferta =
+        Number(sel.descuentoColorOfertaPct || 0) > 0
+          ? recalcularVarianteConVolumen(item.variante, item.cantidad, { ...sel, descuentoColorOfertaPct: 0 })
+          : item.variante;
+      const res = calcularTemporadaLineaPedido({
+        pvpSinTemporada: sinOferta.pvp,
+        tarifaIva: sinOferta.tarifaIva,
+        fechaEntrega: fecha,
+        reglas: reglasTemporada,
+        categorias: [prodVivo.categoriaPrincipal, ...(prodVivo.categoriasSecundarias || [])],
+        seleccion: sel,
+        // Misma foto que viaja al servidor en el pedido (ModalCheckoutTinkay → imagen)
+        urlFoto: sel.fotoReferenciaUrl || item.producto.fotos?.[0] || item.variante.foto || null,
+        coloresFotos: prodVivo.coloresFotos,
+        nombreProducto: prodVivo.nombreColores || prodVivo.nombreBase || prodVivo.nombre,
+        nombreVariante: item.variante.nombre,
+        descripcion: prodVivo.descripcionColores ?? '',
+      });
+      if (!res.aplica) return item;
+      return {
+        ...item,
+        variante: { ...sinOferta, pvp: res.pvpFinal, baseImponible: res.baseImponibleFinal },
+        temporada: { etiqueta: res.etiqueta, porcentaje: res.porcentaje, pvpSinTemporada: sinOferta.pvp },
+        personalizacionFloral: {
+          ...sel,
+          descuentoColorOfertaPct: 0,
+          coloresEnOferta: [],
+          precioTemporada: {
+            etiqueta: res.etiqueta,
+            porcentaje: res.porcentaje,
+            pvpSinTemporada: sinOferta.pvp,
+            colores: res.coloresConTemporada,
+          },
+        },
+      };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itemsBase, reglasTemporada, modalidadEntrega, entregaUnificada.fechaEntrega, productos]);
+
+  // Al abrir el pago se vuelven a leer las temporadas (el servidor valida con las mismas reglas)
+  useEffect(() => {
+    if (!checkoutAbierto) return;
+    cargarPreciosTemporadaTinkay().then((reglas) => setReglasTemporada(reglas));
+  }, [checkoutAbierto]);
 
   const agregarItem = (
     producto: ProductoEcommerce,
@@ -1559,6 +1631,7 @@ export function ProveedorCarrito({
         configLogistica,
         configTiendaCheckout,
         inventarioColores,
+        reglasTemporada,
         usuarioRegistrado,
         estadoRegalo,
         favoritosIds,

@@ -178,6 +178,21 @@ import {
 } from "./exequiales-whatsapp";
 import { inferirFranjaDesdeHoraExacta } from "./operaciones-taller";
 import { resolverUrlDirectaPedidoPorRol } from "./omnicanal";
+import { obtenerPreciosTemporadaTiendaAction } from "./acciones-precios-temporada";
+import { describirPreciosTemporadaParaAria } from "./utils/preciosTemporada";
+
+/** Temporadas vigentes y próximas para Carolina (vacío si no hay o si falla la lectura). */
+async function construirBloquePreciosTemporadaParaAria(negocio: string): Promise<string> {
+  try {
+    const reglas = await obtenerPreciosTemporadaTiendaAction(negocio, { cacheSegundos: 60 });
+    if (!reglas.length) return "";
+    const hoy = new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const bloque = describirPreciosTemporadaParaAria(reglas, hoy);
+    return bloque ? `\n${bloque}\n` : "";
+  } catch {
+    return "";
+  }
+}
 
 /**
  * Obtiene (o crea) el enlace web de pago `/pagar/<token>` del pedido pendiente del chat.
@@ -8178,9 +8193,10 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     const bloquePreguntasFrecuentesWa = construirBloquePreguntasFrecuentesParaAria(
       await obtenerPreguntasFrecuentesWa()
     );
+    const bloquePreciosTemporadaWa = await construirBloquePreciosTemporadaParaAria(negocio);
     const promptCompleto =
       `${encabezadoUsuario}${bloqueFiltroRelevanciaWa}${bloqueSaludoInicial}${bloqueTipoVentaWa}${bloqueReanudacionIaWa}${bloqueCitaActualWa}${bloqueDatosConfirmadosWa}${bloqueDatosFaltantesWa}${bloqueMemoriaVisualWa}${bloqueHorarioEspecificoWa}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
-      `${bloqueComprobanteEnValidacionWa}${bloqueRescateTempranoWa}${bloquePedidosClienteWa}${bloquePreguntasFrecuentesWa}${reglasHorarioBotonesWa}\n` +
+      `${bloqueComprobanteEnValidacionWa}${bloqueRescateTempranoWa}${bloquePedidosClienteWa}${bloquePreguntasFrecuentesWa}${bloquePreciosTemporadaWa}${reglasHorarioBotonesWa}\n` +
       bloqueProductosCatalogoWa +
       bloqueCotizacionGps;
 
@@ -10202,6 +10218,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
       const promptCompleto =
         `${encabezadoUsuario}${bloqueFiltroRelevanciaMeta}${bloqueSaludoMeta}${bloqueReferralMeta}\n${textoCliente}\n\n` +
         `${reglaLinksMeta}` +
+        (await construirBloquePreciosTemporadaParaAria(negocio)) +
         bloqueInmediata +
         bloqueCotizacionGps;
 
@@ -10505,6 +10522,7 @@ export async function simularTurnoChatAriaAction(entrada: {
     const promptCompleto =
       `${encabezadoUsuario}${bloqueAnuncio}\n${texto}\n\n` +
       `[REGLA DE ENLACES: NO incluyas URL individual por producto. Comparte EXACTAMENTE este enlace (${urlCatalogoExactaSim}) SOLO UNA VEZ en la conversación tras mostrar opciones, sin inventar ni agregar otros parámetros de filtro.]` +
+      (await construirBloquePreciosTemporadaParaAria(neg)) +
       bloqueInmediata +
       bloqueCotizacionGps;
 

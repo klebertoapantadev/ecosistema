@@ -5,6 +5,8 @@ import {
   clasificarTipoVentaOmnicanal,
   construirBloqueAtribucionParaAria,
   construirReglasHorariosYBotonesParaAria,
+  describirPreciosTemporadaParaAria,
+  obtenerPreciosTemporadaTiendaAction,
   construirRespuestaEnvioClienteSinKm,
   construirRespuestaServicioDomicilioChat,
   construirUrlGuiaLinkUnicoPago,
@@ -345,10 +347,21 @@ export async function POST(req: NextRequest) {
     ? `\n[PAGO CON TARJETA — LINK ÚNICO PAGOPLUX ACTIVO: Si el cliente elige o pregunta cómo pagar con tarjeta de crédito/débito, presenta el siguiente enlace único de producción (monto editable): ${cfgCheckoutWeb!.linkUnicoPagoTarjeta!.url.trim()} junto con la guía visual ![Guía pago con tarjeta](${construirUrlGuiaLinkUnicoPago("https://www.tinkay.net")}). Indícale claramente el valor a pagar, que debe ingresar ese monto en el campo "Valor con impuestos" (dejando "Valor sin impuestos" en $0.00), pulsar Aceptar y adjuntar/enviar su comprobante de pago para validar y proceder con su orden.]`
     : "";
 
+  // Precios de temporada (San Valentín, flores amarillas…) para cotizar según la fecha de entrega
+  let bloqueTemporadaWeb = "";
+  try {
+    const reglasTemporada = await obtenerPreciosTemporadaTiendaAction(NEGOCIO, { cacheSegundos: 60 });
+    const hoyEc = new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const bloque = describirPreciosTemporadaParaAria(reglasTemporada, hoyEc);
+    bloqueTemporadaWeb = bloque ? `\n${bloque}` : "";
+  } catch {
+    bloqueTemporadaWeb = "";
+  }
+
   const promptParaAria = construirPromptAcotadoParaAria({
     textoCliente: textoLimpio,
     bloqueEnvio: bloqueEnvioAria,
-    bloqueHorarios: `${construirReglasHorariosYBotonesParaAria(new Date(), "web")}${bloqueLinkUnicoWeb}`,
+    bloqueHorarios: `${construirReglasHorariosYBotonesParaAria(new Date(), "web")}${bloqueLinkUnicoWeb}${bloqueTemporadaWeb}`,
     bloqueEntregaInmediata,
     guiaEnlaces: guiaEnlacesTienda,
     bloqueAtribucion,

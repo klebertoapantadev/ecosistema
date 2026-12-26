@@ -13,7 +13,11 @@ import {
   normalizarEscalasVolumen,
   obtenerEtiquetaCortaTipoOferta,
   resolverComposicionRecetaEfectiva,
+  normalizarColoresFotos,
+  normalizarListaColoresTemporada,
+  textoInferenciaColores,
   type InventarioColoresTienda,
+  type ReglaPrecioTemporada,
 } from '@eco/comercio';
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://oaybbpdxhlxjbpwnoymy.supabase.co';
@@ -787,6 +791,9 @@ export const cargarCatalogoDinamicoTinkay = cache(async function cargarCatalogoD
               : 'cat-coreanos'),
           categoriaNombre: catNombre || undefined,
           categoriasSecundarias: catsSecundarias,
+          coloresFotos: normalizarColoresFotos((detalle as Record<string, unknown>).colores_fotos),
+          nombreColores: p.pro_nombre,
+          descripcionColores: textoInferenciaColores(p.pro_descripcion, detalle.descripcion_corta),
           fotos,
           fotosMaster,
           albumFotosUrl: albumMasterUrl,
@@ -910,6 +917,53 @@ export const cargarCatalogoDinamicoTinkay = cache(async function cargarCatalogoD
     return { productos: PRODUCTOS_TINKAY, categorias: CATEGORIAS_TINKAY };
   }
 });
+
+/**
+ * Reglas de precio de temporada activas (RPC pública `com_fn_obtener_precios_temporada_tienda`).
+ * Si la migración aún no está aplicada o falla la red, devuelve una lista vacía (precio normal).
+ */
+export async function cargarPreciosTemporadaTinkay(): Promise<ReglaPrecioTemporada[]> {
+  const invocar = (conPerfil: boolean) =>
+    fetch(`${SUPABASE_URL}/rest/v1/rpc/com_fn_obtener_precios_temporada_tienda`, {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${SUPABASE_KEY}`,
+        'Content-Type': 'application/json',
+        ...(conPerfil ? { 'Content-Profile': 'comun_comercio', 'Accept-Profile': 'comun_comercio' } : {}),
+      },
+      body: JSON.stringify({ p_negocio: 'tinkay' }),
+      cache: 'no-store',
+    });
+  try {
+    let res = await invocar(true);
+    if (!res.ok) res = await invocar(false);
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (Array.isArray(data) ? data : [])
+      .map((x: Record<string, unknown>): ReglaPrecioTemporada | null => {
+        const colores = normalizarListaColoresTemporada(x.colores);
+        const porcentaje = Number(x.porcentaje);
+        const fechaInicio = String(x.fechaInicio || '').slice(0, 10);
+        const fechaFin = String(x.fechaFin || '').slice(0, 10);
+        if (!colores.length || !Number.isFinite(porcentaje) || !porcentaje || !fechaInicio || !fechaFin) return null;
+        return {
+          id: String(x.id || ''),
+          nombre: String(x.nombre || 'Temporada'),
+          colores,
+          porcentaje,
+          fechaInicio,
+          fechaFin,
+          repetirAnual: x.repetirAnual === true,
+          categorias: Array.isArray(x.categorias) ? x.categorias.map((c) => String(c || '').trim()).filter(Boolean) : [],
+          activa: x.activa !== false,
+        };
+      })
+      .filter((r): r is ReglaPrecioTemporada => Boolean(r));
+  } catch {
+    return [];
+  }
+}
 
 /**
  * Carga en tiempo real los colores de rosas actualmente disponibles en el inventario

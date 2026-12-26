@@ -277,6 +277,28 @@ export function DrawerCarritoFloristeria() {
                               🎨 {item.personalizacionFloral.resumenTexto}
                             </span>
                           )}
+                          {item.temporada && (
+                            <span
+                              title={`Precio normal $${item.temporada.pvpSinTemporada.toFixed(2)}`}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                fontSize: '0.69rem',
+                                fontWeight: 700,
+                                lineHeight: 1.3,
+                                color: '#9F1239',
+                                background: '#FFF1F2',
+                                border: '1px solid #FECDD3',
+                                borderRadius: '8px',
+                                padding: '3px 7px',
+                                marginTop: '3px',
+                              }}
+                            >
+                              🌹 Precio de temporada {item.temporada.etiqueta} ({item.temporada.porcentaje > 0 ? '+' : ''}
+                              {item.temporada.porcentaje}%) por la fecha de entrega
+                            </span>
+                          )}
                           {(item.personalizacionFloral?.descuentoColorOfertaPct ?? 0) > 0 && (
                             <span
                               style={{

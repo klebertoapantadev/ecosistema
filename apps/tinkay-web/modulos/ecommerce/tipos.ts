@@ -101,6 +101,11 @@ export interface ProductoEcommerce {
   personalizacionFloral?: ConfiguracionPersonalizacionFloral;
   composicionReceta?: ItemComposicionReceta[];
   composicionDescripcion?: string;
+  /** Colores asignados a mano por foto ({ url: ["rojo"] }) para precios de temporada */
+  coloresFotos?: Record<string, string[]>;
+  /** Nombre y descripción originales del producto (para deducir colores igual que el servidor) */
+  nombreColores?: string;
+  descripcionColores?: string;
 }
 
 export type TipoTarjetaPedido = 'IMPRESA' | 'DIGITAL' | 'IMPRESA_Y_DIGITAL' | 'CONDOLENCIAS';
@@ -163,6 +168,12 @@ export interface ItemCarrito {
   producto: ProductoEcommerce;
   variante: VarianteEcommerce;
   cantidad: number;
+  /** Precio de temporada aplicado (calculado por fecha de entrega y color; no se guarda) */
+  temporada?: {
+    etiqueta: string;
+    porcentaje: number;
+    pvpSinTemporada: number;
+  };
   dedicatoria?: DedicatoriaArreglo;
   personalizacionFloral?: SeleccionPersonalizacionFloral;
   entregaIndividual?: DatosEntrega;
