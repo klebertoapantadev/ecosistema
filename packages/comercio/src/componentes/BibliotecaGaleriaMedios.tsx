@@ -117,7 +117,12 @@ export function BibliotecaGaleriaMedios({
   const inputArchivosRef = useRef<HTMLInputElement>(null);
   const [arrastrandoArchivos, setArrastrandoArchivos] = useState(false);
 
-  const [editorAlbum, setEditorAlbum] = useState<{ id: string | null; nombre: string; color: string } | null>(null);
+  const [editorAlbum, setEditorAlbum] = useState<{
+    id: string | null;
+    nombre: string;
+    color: string;
+    rutasPendientes?: string[];
+  } | null>(null);
   const [albumAEliminar, setAlbumAEliminar] = useState<string | null>(null);
   const [menuAgregarAbierto, setMenuAgregarAbierto] = useState(false);
   const [confirmarEliminar, setConfirmarEliminar] = useState<{ rutas: string[]; incluirEnUso: boolean } | null>(null);
@@ -436,12 +441,21 @@ export function BibliotecaGaleriaMedios({
       await guardarCambios([{ tipo: "EDITAR_ALBUM", id: editorAlbum.id, nombre, color: editorAlbum.color }]);
     } else {
       const id = idNuevoAlbum();
+      const rutasAgregar =
+        editorAlbum.rutasPendientes && editorAlbum.rutasPendientes.length > 0
+          ? editorAlbum.rutasPendientes
+          : [...seleccion];
       const cambios: CambioGaleria[] = [{ tipo: "CREAR_ALBUM", id, nombre, color: editorAlbum.color }];
-      if (seleccion.size > 0) cambios.push({ tipo: "AGREGAR_A_ALBUM", albumId: id, rutas: [...seleccion] });
+      if (rutasAgregar.length > 0) cambios.push({ tipo: "AGREGAR_A_ALBUM", albumId: id, rutas: rutasAgregar });
       await guardarCambios(
         cambios,
-        seleccion.size > 0 ? `Álbum "${nombre}" creado con ${seleccion.size} imágenes.` : `Álbum "${nombre}" creado.`
+        rutasAgregar.length > 0
+          ? `Álbum "${nombre}" creado con ${rutasAgregar.length} ${rutasAgregar.length === 1 ? "imagen" : "imágenes"}.`
+          : `Álbum "${nombre}" creado.`
       );
+      if (rutasAgregar.length > 0) {
+        setFiltroAlbum(id);
+      }
     }
     setEditorAlbum(null);
   };
@@ -453,6 +467,34 @@ export function BibliotecaGaleriaMedios({
       [{ tipo: "AGREGAR_A_ALBUM", albumId, rutas }],
       `${rutas.length} ${rutas.length === 1 ? "imagen agregada" : "imágenes agregadas"} a ${album?.nombre ?? "el álbum"}.`
     );
+  };
+
+  const quitarDeAlbum = async (albumId: string, ruta: string) => {
+    const album = meta.albumes.find((a) => a.id === albumId);
+    await guardarCambios(
+      [{ tipo: "QUITAR_DE_ALBUM", albumId, rutas: [ruta] }],
+      `Imagen quitada de ${album?.nombre ?? "el álbum"}.`
+    );
+  };
+
+  const abrirNuevoAlbumConArrastre = (e: React.DragEvent) => {
+    setAlbumSobreArrastre(null);
+    const datos = e.dataTransfer.getData("application/x-galeria-rutas");
+    if (!datos) return;
+    e.preventDefault();
+    try {
+      const rutas = JSON.parse(datos) as string[];
+      if (rutas.length > 0) {
+        setEditorAlbum({
+          id: null,
+          nombre: "",
+          color: COLORES_ALBUM_GALERIA[meta.albumes.length % COLORES_ALBUM_GALERIA.length]!,
+          rutasPendientes: rutas,
+        });
+      }
+    } catch {
+      // Ignorar arrastres ajenos
+    }
   };
 
   // ---------- Eliminar ----------
@@ -733,9 +775,41 @@ export function BibliotecaGaleriaMedios({
           {albumes.length > 0 && tamanio !== "S" && (
             <span className="glm-chips-album">
               {albumes.map((a) => (
-                <span key={a.id} style={{ borderColor: a.color }} title={`Álbum ${a.nombre}`}>
+                <span
+                  key={a.id}
+                  style={{
+                    borderColor: a.color,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                  }}
+                  title={`Álbum ${a.nombre}`}
+                >
                   <i style={{ background: a.color }} />
-                  {a.nombre}
+                  <span>{a.nombre}</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void quitarDeAlbum(a.id, m.ruta);
+                    }}
+                    title={`Quitar de ${a.nombre}`}
+                    aria-label={`Quitar imagen de ${a.nombre}`}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      border: "none",
+                      background: "transparent",
+                      color: "#78716C",
+                      padding: "0 1px",
+                      marginLeft: "1px",
+                      cursor: "pointer",
+                      lineHeight: 1,
+                    }}
+                  >
+                    <X size={10} />
+                  </button>
                 </span>
               ))}
             </span>
@@ -834,7 +908,15 @@ export function BibliotecaGaleriaMedios({
             <span>Álbumes</span>
             <button
               type="button"
-              title="Nuevo álbum"
+              title="Nuevo álbum (también puedes arrastrar imágenes aquí)"
+              className={albumSobreArrastre === "__NUEVO__" ? "glm-album-drop" : undefined}
+              onDragOver={(e) => {
+                if (!e.dataTransfer.types.includes("application/x-galeria-rutas")) return;
+                e.preventDefault();
+                setAlbumSobreArrastre("__NUEVO__");
+              }}
+              onDragLeave={() => setAlbumSobreArrastre((c) => (c === "__NUEVO__" ? null : c))}
+              onDrop={abrirNuevoAlbumConArrastre}
               onClick={() =>
                 setEditorAlbum({
                   id: null,
@@ -853,6 +935,52 @@ export function BibliotecaGaleriaMedios({
             {meta.albumes.map((a) =>
               elementoAlbumLateral(a.id, a.nombre, conteoPorAlbum.mapa.get(a.id) ?? 0, a.color, true)
             )}
+            <div
+              role="button"
+              tabIndex={0}
+              title="Arrastra una o varias imágenes aquí para crear un nuevo álbum con ellas"
+              onClick={() =>
+                setEditorAlbum({
+                  id: null,
+                  nombre: "",
+                  color: COLORES_ALBUM_GALERIA[meta.albumes.length % COLORES_ALBUM_GALERIA.length]!,
+                })
+              }
+              onDragOver={(e) => {
+                if (!e.dataTransfer.types.includes("application/x-galeria-rutas")) return;
+                e.preventDefault();
+                setAlbumSobreArrastre("__NUEVO_ZONA__");
+              }}
+              onDragLeave={() => setAlbumSobreArrastre((c) => (c === "__NUEVO_ZONA__" ? null : c))}
+              onDrop={abrirNuevoAlbumConArrastre}
+              style={{
+                marginTop: "6px",
+                padding: "8px 10px",
+                borderRadius: "9px",
+                border:
+                  albumSobreArrastre === "__NUEVO_ZONA__"
+                    ? "1.5px dashed #16A34A"
+                    : "1px dashed #D6D3D1",
+                background:
+                  albumSobreArrastre === "__NUEVO_ZONA__" ? "#F0FDF4" : "#FAF8F5",
+                color:
+                  albumSobreArrastre === "__NUEVO_ZONA__" ? "#15803D" : "#57534E",
+                fontSize: "0.74rem",
+                fontWeight: 700,
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                cursor: "pointer",
+                transition: "background 0.14s ease, border-color 0.14s ease",
+              }}
+            >
+              <FolderPlus size={13} />
+              <span>
+                {albumSobreArrastre === "__NUEVO_ZONA__"
+                  ? "Soltar para crear álbum"
+                  : "Arrastra aquí → Nuevo álbum"}
+              </span>
+            </div>
           </div>
           {meta.albumes.length === 0 && (
             <p className="glm-ayuda">
@@ -1142,9 +1270,20 @@ export function BibliotecaGaleriaMedios({
         <div className="glm-fondo" onClick={() => setEditorAlbum(null)}>
           <div className="glm-dialogo" onClick={(e) => e.stopPropagation()}>
             <h3>{editorAlbum.id ? "Editar álbum" : "Nuevo álbum"}</h3>
-            {!editorAlbum.id && seleccion.size > 0 && (
-              <p className="glm-ayuda">Se agregarán las {seleccion.size} imágenes seleccionadas.</p>
-            )}
+            {!editorAlbum.id &&
+              ((editorAlbum.rutasPendientes?.length ?? 0) > 0 || seleccion.size > 0) && (
+                <p className="glm-ayuda">
+                  Se agregarán{" "}
+                  {(editorAlbum.rutasPendientes?.length ?? 0) > 0
+                    ? `${editorAlbum.rutasPendientes!.length} ${
+                        editorAlbum.rutasPendientes!.length === 1
+                          ? "imagen arrastrada"
+                          : "imágenes arrastradas"
+                      }`
+                    : `las ${seleccion.size} imágenes seleccionadas`}
+                  .
+                </p>
+              )}
             <input
               autoFocus
               value={editorAlbum.nombre}
