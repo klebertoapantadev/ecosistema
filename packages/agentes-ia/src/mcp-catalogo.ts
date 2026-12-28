@@ -910,7 +910,8 @@ export function crearServidorMcpCatalogo(opciones: OpcionesServidorMcpCatalogo) 
       descripcion:
         "Crea el pedido en estado PENDIENTE_PAGO y genera: (1) el link para que el cliente vea los detalles completos de su pedido y pague con Tarjeta (Plux) o suba comprobante, " +
         "(2) el link interactivo para mirar y editar su tarjeta impresa, y (3) si eligió transferencia, los datos bancarios / DeUna oficiales. " +
-        "Llámala al cierre cuando el cliente haya confirmado arreglo, entrega y método de pago (transferencia o tarjeta).",
+        "Llámala al cierre cuando el cliente haya confirmado arreglo, entrega y método de pago (transferencia o tarjeta). " +
+        "En tu respuesta NUNCA copies números de cuenta, titular ni RUC: escribe la etiqueta [DATOS_PAGO] y el sistema pone los datos oficiales.",
       esquema: {
         type: "object",
         properties: {

@@ -87,6 +87,7 @@ import {
   detectarPreguntaSiEsBotOIA,
   RESPUESTA_CONSULTA_BOT_O_IA,
   detectarSeleccionMetodoPagoBoton,
+  construirMensajeDatosPagoDesdeRespuestaRapida,
   detectarSolicitudHorarioEspecifico,
   DEBOUNCE_RAFAGA_CLIENTE_MS,
   consolidarRafagaMensajesCliente,
@@ -7411,14 +7412,38 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               (await obtenerConfiguracionTiendaCheckoutAction(negocio).catch(() => null)) ??
               crearConfiguracionTiendaCheckoutPorDefecto(negocio);
             const totalAct = calcularTotalDatosVenta(datosVentaActualesWa);
-            const msgTransfer = construirMensajeDatosPagoChat(cfgCheckout, {
-              montoTotal: totalAct > 0 ? totalAct : null,
-              concepto:
-                limpiarNombreProductoConversacional(
-                  datosVentaActualesWa.producto || productoYaIdentificadoWa
-                ) || null,
-              incluirOpcionTarjeta: false,
-            });
+            const conceptoTransfer =
+              limpiarNombreProductoConversacional(
+                datosVentaActualesWa.producto || productoYaIdentificadoWa
+              ) || null;
+            // Los datos de pago salen siempre de la respuesta rápida oficial /datospago (la misma
+            // que usan las asesoras). Solo si todavía no existe se arman desde la configuración.
+            let rrDatosPago: { contenido: string; imagenUrl: string | null } | null = null;
+            try {
+              const { data: resRrPago } = await esquemaComercio.rpc(
+                "com_fn_omnicanal_datos_pago_webhook",
+                { p_token: entrada.token }
+              );
+              if (resRrPago?.ok && String(resRrPago.contenido || "").trim()) {
+                rrDatosPago = {
+                  contenido: String(resRrPago.contenido),
+                  imagenUrl: resRrPago.imagenUrl ? String(resRrPago.imagenUrl) : null,
+                };
+              }
+            } catch {
+              // Sin la migración 20261228000001: se usan los datos de la configuración.
+            }
+            const msgTransfer = rrDatosPago
+              ? construirMensajeDatosPagoDesdeRespuestaRapida(rrDatosPago.contenido, {
+                  montoTotal: totalAct > 0 ? totalAct : null,
+                  concepto: conceptoTransfer,
+                  nombre: datosVentaActualesWa.nombreCliente || nombreCorto,
+                })
+              : construirMensajeDatosPagoChat(cfgCheckout, {
+                  montoTotal: totalAct > 0 ? totalAct : null,
+                  concepto: conceptoTransfer,
+                  incluirOpcionTarjeta: false,
+                });
             // Enlace web del pedido: transferencia primero (subir comprobante) y Plux al final, listo para pagar.
             let urlWebTransferencia: string | null = null;
             if (totalAct > 0) {
@@ -7453,7 +7478,9 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               : msgTransfer;
             const dominioQr =
               negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda;
-            const qrRaw = (cfgCheckout.transferencia.qrDeunaUrl || "").trim();
+            const qrRaw = (
+              rrDatosPago ? rrDatosPago.imagenUrl || "" : cfgCheckout.transferencia.qrDeunaUrl || ""
+            ).trim();
             const qrUrl = qrRaw
               ? /^https?:\/\//i.test(qrRaw)
                 ? qrRaw

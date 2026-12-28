@@ -55,6 +55,8 @@ import {
   filtrarRespuestasRapidasOmnicanal,
   formatearEtiquetaEnlaceVisible,
   interpolarRespuestaRapida,
+  buscarRespuestaRapidaDatosPago,
+  construirMensajeDatosPagoDesdeRespuestaRapida,
   obtenerUsoSistemaRespuestaRapida,
   type CategoriaRespuestaRapidaConfig,
   type MiembroEquipoOmnicanal,
@@ -675,6 +677,22 @@ export function SimuladorAsesorPanel({
     setModoNotaInterna(false);
     setCargandoDatosPago(true);
     try {
+      // Igual que en el chat real: los datos de pago salen de la respuesta rápida /datospago.
+      const rrPago = buscarRespuestaRapidaDatosPago(respuestasRapidas);
+      if (rrPago) {
+        setTextoCompositor(
+          construirMensajeDatosPagoDesdeRespuestaRapida(rrPago.contenido, {
+            montoTotal: totalDemoNum > 0 ? totalDemoNum : null,
+            concepto: productoDemo.trim() || null,
+          })
+        );
+        setDocumentoAdjunto(null);
+        setImagenAdjuntaUrl(rrPago.imagenUrl || null);
+        setBotonUrlAdjunto(null);
+        notificar(`Respuesta rápida ${rrPago.atajo} cargada en el compositor.`);
+        setTimeout(() => textareaRef.current?.focus(), 50);
+        return;
+      }
       let cfg = configCheckout;
       if (!cfg) {
         try {

@@ -2716,6 +2716,16 @@ export function esSeleccionProductoPorCitaCorta(texto?: string | null): boolean 
  * (2h elaboración/coordinación, 1–2h entrega inmediata), excepción condolencias (hasta 20:00)
  * y formato ultra-simple de rangos con botones sin duplicar texto.
  */
+/**
+ * Datos de pago: el modelo nunca los escribe. Pone la etiqueta [DATOS_PAGO] y el servidor
+ * (com_fn_interno_blindar_datos_pago_respuesta) la reemplaza por la respuesta rápida oficial
+ * /datospago; si el modelo escribe cuentas, titular, RUC o correos de pago, también se reemplazan.
+ */
+export const REGLA_DATOS_PAGO_ARIA =
+  "[DATOS DE PAGO: NUNCA escribas números de cuenta, bancos, titular, cédula/RUC ni correos para pagos. " +
+  "Si el cliente elige transferencia o pide los datos para pagar, escribe solo [DATOS_PAGO] en un párrafo aparte " +
+  "(el sistema pone los datos oficiales). No digas que el pedido quedó registrado: se confirma al recibir el comprobante.]";
+
 export function construirReglasHorariosYBotonesParaAria(
   ahora: Date = new Date(),
   modo: "whatsapp" | "web" = "whatsapp",
@@ -2837,7 +2847,8 @@ export function construirReglasHorariosYBotonesParaAria(
       : `[HORARIO Y CORTES TINKAY (Hora Ecuador ${horaTexto}): Tienda 09:00-18:00. Cortes para HOY: Rango A (9:00am a 1:00pm) hasta las 12:00; Rango B (1:00pm a 5:00pm) hasta las 16:00; Rango C (5:00pm a 8:00pm) solo hasta las 17:30. Después de las 17:30 NO recibimos pedidos regulares para HOY (excepción: arreglos de condolencias disponibles para entrega inmediata hasta las 20:00). Requerimos mínimo 2 horas para elaboración y coordinación de entrega (arreglos de entrega inmediata: 1 a 2 horas). ${estadoHoy}${avisoSinFecha}]\n`) +
     `[MENSAJE SIMPLE DE HORARIOS Y BOTONES: Cuando debas pedir el rango horario, NO des explicaciones largas ni repitas la lista en texto. Responde EXACTAMENTE así de simple:\n${encabezadoHor}\nseguido únicamente de los botones vigentes (ej. ${botonesEjemplo}). Si el cliente pregunta si es posible entregar hoy antes de cierta hora o rango vigente (ej. "hasta el mediodía") y ese rango está abierto para hoy, confirma brevemente con naturalidad que sí llegamos hoy en ese rango (ej. "Sí, podemos entregarle hoy de 9:00am a 1:00pm 😊") sin mezclar una pregunta de Sí/No con los 3 rangos ni repetir después "¿Para cuándo desea su pedido?". Si el cliente insiste en un horario específico/fijo, NO confirmes hora fija; indícale brevemente que necesitamos un rango de 1 hora (por ejemplo 9:30 a 10:30 am), con costo adicional, y que lo revisas con el taller. NUNCA repitas una pregunta ni envíes el menú de horarios dos veces en el mismo chat.]\n` +
     `[ENVÍO SIN KILÓMETROS: NUNCA menciones kilómetros ni distancias al cliente (dato interno). Si el cliente consulta sobre servicio a domicilio, indícale que sí contamos con servicio a domicilio y que el envío es gratuito en el Centro-Norte de Quito, y pídele la ubicación de entrega (dirección, sector o enlace de Google Maps) para confirmar cobertura o tarifa exacta. NO afirmes que su dirección específica es gratuita ni indiques un valor exacto hasta recibir la ubicación real. Solo cuando ya exista ubicación real confirmada responde: 'A la dirección indicada "<Parroquia/calles/sector>", el servicio de entrega es *gratuito*.' o 'A la dirección indicada "<Parroquia/calles/sector>", el costo de envío es de *$<valor>*.' (tarifa mínima adicional $1).]\n` +
-    `[FLUJO DE CIERRE Y PAGO: 1) Para concretar la venta y pedir el pago SOLO necesitas 4 datos: producto elegido, fecha (cuándo), hora/rango y dirección de entrega. En cuanto tengas esos 4 datos, SOLICITA EL PAGO DE INMEDIATO (transferencia o tarjeta) sin pedir nada más antes de cobrar. PROHIBIDO pedir nombre de la persona fallecida, número de sala, quién recibe ni texto de tarjeta ANTES de confirmar el pago. 2) HASTA tener seleccionado el producto y coordinado el lugar, fecha y hora de entrega, NO ofrezcas ningún extra (ni cinta membretada, globos ni chocolates). 3) Si el cliente pregunta si puede incluir una tarjeta o un mensaje, responde EXACTAMENTE así: "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo: https://www.tinkay.net/tarjeta-ejemplo/dedicatoria" (o https://www.tinkay.net/tarjeta-ejemplo/condolencias si es condolencias), SIN pedir todavía datos de entrega ni texto de tarjeta. 4) Si el cliente envía espontáneamente datos de entrega o mensaje de tarjeta sin haberlos pedido, agradécelo brevemente (ya quedan guardados) y continúa hacia el pago. 5) Si el cliente pregunta si somos un chatbot, bot o IA, responde EXACTAMENTE: "${RESPUESTA_CONSULTA_BOT_O_IA}"]`
+    `[FLUJO DE CIERRE Y PAGO: 1) Para concretar la venta y pedir el pago SOLO necesitas 4 datos: producto elegido, fecha (cuándo), hora/rango y dirección de entrega. En cuanto tengas esos 4 datos, SOLICITA EL PAGO DE INMEDIATO (transferencia o tarjeta) sin pedir nada más antes de cobrar. PROHIBIDO pedir nombre de la persona fallecida, número de sala, quién recibe ni texto de tarjeta ANTES de confirmar el pago. 2) HASTA tener seleccionado el producto y coordinado el lugar, fecha y hora de entrega, NO ofrezcas ningún extra (ni cinta membretada, globos ni chocolates). 3) Si el cliente pregunta si puede incluir una tarjeta o un mensaje, responde EXACTAMENTE así: "Claro que sí, todos nuestros arreglos incluyen una tarjeta impresa. Le comparto un ejemplo: https://www.tinkay.net/tarjeta-ejemplo/dedicatoria" (o https://www.tinkay.net/tarjeta-ejemplo/condolencias si es condolencias), SIN pedir todavía datos de entrega ni texto de tarjeta. 4) Si el cliente envía espontáneamente datos de entrega o mensaje de tarjeta sin haberlos pedido, agradécelo brevemente (ya quedan guardados) y continúa hacia el pago. 5) Si el cliente pregunta si somos un chatbot, bot o IA, responde EXACTAMENTE: "${RESPUESTA_CONSULTA_BOT_O_IA}"]\n` +
+    REGLA_DATOS_PAGO_ARIA
   );
 }
 
@@ -3971,11 +3982,15 @@ export function extraerDatosEntregaYTarjetaEspontaneos(
   }
 
   // 4) Firma / Familia explícita
+  // El punto solo corta al terminar la frase: "Cityfast S.A" o "Ing. Pérez" se conservan completos.
   const matchFirma = raw.match(
-    /\b(?:firma(?:\s+de\s+la\s+tarjeta)?|atte\.?|atentamente|de\s+parte\s+de)\s*[:\-]?\s*([^\n.;]{2,90})/i
+    /\b(?:firma(?:\s+de\s+la\s+tarjeta)?|atte\.?|atentamente|de\s+parte\s+de)\s*[:\-]?\s*([^\n;]{2,90})/i
   );
   if (matchFirma?.[1]) {
-    const firma = limpiarValor(matchFirma[1], 90);
+    const firmaFrase = (
+      matchFirma[1].split(/(?<!\b(?:ing|dr|dra|sr|sra|srta|lic|arq|fam|c[ií]a|hnos?|abg?|econ|mgs|msc))\.\s+/i)[0] ?? ""
+    ).replace(/\.+\s*$/, "");
+    const firma = limpiarValor(firmaFrase, 90);
     if (firma.length >= 2 && !/\?\s*$/.test(firma)) {
       salida.firmaTarjeta = firma;
     }
@@ -4845,6 +4860,7 @@ export const USO_SISTEMA_RESPUESTAS_RAPIDAS: Record<string, string> = {
   domicilio: 'Auto-respuesta "Servicio a domicilio" (General)',
   domiciliocondolencias: 'Auto-respuesta "Servicio a domicilio" (Condolencias)',
   eventos: 'Auto-respuesta inicial "Decoración de Eventos"',
+  datospago: 'Datos de pago oficiales (Carolina, botón "Vía Transferencia" y /DatosPago)',
 };
 
 export function obtenerUsoSistemaRespuestaRapida(
@@ -8137,6 +8153,10 @@ export function extraerProductoConfirmadoPorAria(
     /(?:le\s+ayudo\s+con|ha\s+elegido|eligi[oó]|seleccion[oó]|le\s+confirmo|registr[eé]|anot[eé])\s+(?:el|la|los|las)?\s*\*?([^.\n*$]{3,70}?)\*?\s*[.,:]?\s*(?:su|con\s+un|que\s+tiene\s+un|tiene\s+un|el)?\s*(?:valor|precio|costo)\s+(?:es\s+)?(?:de\s+)?\*?\$\s?(\d{1,4}(?:[.,]\d{1,2})?)/i,
     // "el total de la Corona XL (Solo Rosas) ... ($120.00 del arreglo y $3.00 de envío)"
     /(?:total\s+de|pedido\s+de)\s+(?:el|la)\s+\*?([^.\n*$]{3,60}?)\*?\s+(?:entregad[oa]|para|es\s+de|hoy)[^\n]{0,160}?\(\s*\$\s?(\d{1,4}(?:[.,]\d{1,2})?)\s+del\s+arreglo/i,
+    // Resumen "• Arreglo: Abanico/Canasta L ($38.00)" (chat 3b173a1f)
+    /\barreglo\s*:\s*\*{0,2}([^*\n($]{3,60}?)\*{0,2}\s*\(\s*\$\s?(\d{1,4}(?:[.,]\d{1,2})?)\s*\)/i,
+    // "su pedido del **Abanico/Canasta L** ($38.00)", "la entrega de su Abanico/Canasta L ($38.00)"
+    /\b(?:pedido\s+(?:del?|de\s+la)|de\s+su|su)\s+\*{0,2}([^*\n($]{3,60}?)\*{0,2}\s*\(\s*\$\s?(\d{1,4}(?:[.,]\d{1,2})?)\s*\)/i,
   ];
   for (const patron of patrones) {
     const m = t.match(patron);
@@ -8144,6 +8164,7 @@ export function extraerProductoConfirmadoPorAria(
     const producto = limpiarNombreProductoConversacional(m[1].trim()) || m[1].trim();
     const precio = Number(String(m[2]).replace(",", "."));
     if (!producto || !PATRON_NOMBRE_PRODUCTO_FLORAL.test(producto)) continue;
+    if (/^(?:(?:el|la|su)\s+)?(?:arreglo|ramo|base|mix|pedido)s?$/i.test(producto)) continue;
     if (!Number.isFinite(precio) || precio <= 0) continue;
     return { producto, precioProducto: precio };
   }
@@ -8839,4 +8860,68 @@ export function componerObservacionesTallerDatosVenta(
   if (colores && notas) return `Colores y tallos: ${colores}\nNotas del pedido: ${notas}`;
   if (notas) return `Notas del pedido: ${notas}`;
   return colores;
+}
+
+// =====================================================================================
+// Datos de pago: siempre desde la respuesta rápida oficial /datospago
+// (IA, automatización y asesoras usan el mismo texto; nadie escribe las cuentas a mano)
+// =====================================================================================
+
+export const ATAJO_RESPUESTA_DATOS_PAGO = "/datospago";
+
+export function esAtajoRespuestaDatosPago(atajo: string | null | undefined): boolean {
+  return String(atajo || "").trim().toLowerCase() === ATAJO_RESPUESTA_DATOS_PAGO;
+}
+
+/** La respuesta rápida oficial con los datos de pago (atajo /datospago), si existe y tiene texto. */
+export function buscarRespuestaRapidaDatosPago<T extends { atajo: string; contenido: string }>(
+  lista: T[] | null | undefined
+): T | null {
+  return (lista ?? []).find((r) => esAtajoRespuestaDatosPago(r.atajo) && r.contenido.trim()) ?? null;
+}
+
+/**
+ * Mensaje de datos de pago a partir de la respuesta rápida /datospago. Si la respuesta no usa
+ * {{total}} y hay un valor a cobrar, se antepone "Valor a pagar".
+ */
+export function construirMensajeDatosPagoDesdeRespuestaRapida(
+  contenido: string,
+  opciones: { montoTotal?: number | null; concepto?: string | null; nombre?: string | null } = {}
+): string {
+  const monto = Number(opciones.montoTotal);
+  const tieneMonto = Number.isFinite(monto) && monto > 0;
+  const usaTotal = /\{\{\s*total\s*\}\}/i.test(contenido);
+  const cuerpo = interpolarRespuestaRapida(contenido, {
+    total: tieneMonto ? monto : null,
+    producto: opciones.concepto ?? null,
+    nombre: opciones.nombre ?? null,
+  }).trim();
+  if (!tieneMonto || usaTotal) return cuerpo;
+  const concepto = String(opciones.concepto || "").trim();
+  return `Valor a pagar: *$${monto.toFixed(2)}*${concepto ? ` (${concepto})` : ""}\n\n${cuerpo}`;
+}
+
+const RE_CONTEXTO_DATOS_BANCARIOS =
+  /(banco|produbanco|pichincha|cuenta\s+(?:corriente|de\s+ahorros?|ahorros?|bancaria)|\bahorros\b|\bcorriente\b|a\s+nombre\s+de|\btitular\b|transferencia|dep[oó]sito|deuna|\bruc\b)/i;
+
+/**
+ * Números de cuenta / identificación (8+ dígitos) escritos en un mensaje de pago que NO están en
+ * la respuesta rápida /datospago ni los escribió el cliente. Vacío = el mensaje no tiene datos
+ * bancarios escritos a mano.
+ */
+export function detectarDatosPagoNoOficiales(
+  texto: string | null | undefined,
+  opciones: { contenidoOficial?: string | null; textosCliente?: Array<string | null | undefined> } = {}
+): string[] {
+  const sinUrls = String(texto || "").replace(/https?:\/\/\S+/gi, " ");
+  if (!RE_CONTEXTO_DATOS_BANCARIOS.test(sinUrls)) return [];
+  const numeros = Array.from(new Set(sinUrls.match(/\d{8,}/g) ?? []));
+  if (numeros.length === 0) return [];
+  const permitidos = new Set<string>();
+  for (const fuente of [opciones.contenidoOficial, ...(opciones.textosCliente ?? [])]) {
+    for (const n of String(fuente || "").replace(/https?:\/\/\S+/gi, " ").match(/\d{6,}/g) ?? []) {
+      permitidos.add(n);
+    }
+  }
+  return numeros.filter((n) => !permitidos.has(n));
 }

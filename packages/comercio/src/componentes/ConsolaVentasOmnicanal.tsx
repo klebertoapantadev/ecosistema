@@ -158,6 +158,10 @@ import {
   generarCodigoRefWhatsapp,
   construirUrlCatalogoFiltradaPorConsulta,
   interpolarRespuestaRapida,
+  ATAJO_RESPUESTA_DATOS_PAGO,
+  buscarRespuestaRapidaDatosPago,
+  construirMensajeDatosPagoDesdeRespuestaRapida,
+  detectarDatosPagoNoOficiales,
   limpiarVistaPreviaMensajeOmnicanal,
   MOTIVOS_CIERRE_OMNICANAL,
   nombreCanalRealtimeOmnicanal,
@@ -3707,6 +3711,31 @@ export function ConsolaVentasOmnicanal({
     setCargandoDatosPago(true);
     setErrorMsg(null);
     try {
+      // Los datos de pago salen siempre de la respuesta rápida oficial /datospago (la misma que
+      // usan Carolina y la automatización). Solo si aún no existe se arman desde la configuración.
+      const rrPago = buscarRespuestaRapidaDatosPago(tablero.respuestasRapidas);
+      if (rrPago) {
+        const datosRr = autoCompletarDatosVentaDesdeMensajes(
+          conversacionActiva.datosVenta,
+          mensajesActivos,
+          conversacionActiva
+        );
+        const totalRr = calcularTotalDatosVenta(datosRr);
+        setTextoRespuesta(
+          construirMensajeDatosPagoDesdeRespuestaRapida(rrPago.contenido, {
+            montoTotal: totalRr > 0 ? totalRr : null,
+            concepto: datosRr.producto?.trim() || null,
+            nombre: conversacionActiva.remitenteNombre,
+          })
+        );
+        setBotonUrlAdjunto(null);
+        setDocumentoAdjuntoAsesor(null);
+        setImagenAdjuntaAsesorUrl(rrPago.imagenUrl || null);
+        setQrDeunaSugeridoUrl(null);
+        setRespuestaSeleccionadaId(rrPago.id.startsWith("rrp-") ? null : rrPago.id);
+        setTimeout(() => textareaCompositorRef.current?.focus(), 60);
+        return;
+      }
       let cfg = configCheckoutTienda;
       try {
         const fresca = await obtenerConfiguracionTiendaCheckoutAction(negNorm);
@@ -4264,6 +4293,32 @@ export function ConsolaVentasOmnicanal({
       : imagenAdjuntaAsesorUrl
         ? `${textoLimpio ? `${textoLimpio}\n\n` : ""}![Fotografía adjunta](${imagenAdjuntaAsesorUrl})`
         : textoLimpio;
+
+    // Datos de pago: siempre con la respuesta rápida /datospago, nunca escritos a mano.
+    if (!modoNotaInterna) {
+      const rrPagoEnvio = buscarRespuestaRapidaDatosPago(tablero.respuestasRapidas);
+      const numerosNoOficiales = detectarDatosPagoNoOficiales(textoLimpio, {
+        contenidoOficial: rrPagoEnvio?.contenido ?? null,
+        textosCliente: mensajesActivos
+          .filter((m) => m.origen === "CLIENTE")
+          .map((m) => m.contenido),
+      });
+      if (numerosNoOficiales.length > 0) {
+        if (rrPagoEnvio) {
+          const usarRespuestaPago = window.confirm(
+            `Este mensaje tiene datos bancarios que no son los de la respuesta rápida ${ATAJO_RESPUESTA_DATOS_PAGO} (${numerosNoOficiales.join(", ")}).\n\n` +
+              "Los datos de pago se envían siempre con esa respuesta rápida.\n\n" +
+              `Aceptar: poner la respuesta rápida ${ATAJO_RESPUESTA_DATOS_PAGO} en el mensaje.\nCancelar: volver a editar.`
+          );
+          if (usarRespuestaPago) void aplicarComandoDatosPago();
+        } else {
+          setErrorMsg(
+            `Este mensaje tiene datos bancarios escritos a mano (${numerosNoOficiales.join(", ")}). Los datos de pago se envían con la respuesta rápida ${ATAJO_RESPUESTA_DATOS_PAGO}: créela en Respuestas con las cuentas oficiales.`
+          );
+        }
+        return;
+      }
+    }
 
     setEnviandoMensaje(true);
     const res = await enviarMensajeAsesorOmnicanalAction({
