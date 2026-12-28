@@ -15783,9 +15783,21 @@ export function ConsolaVentasOmnicanal({
                           }}
                         >
                           <div style={{ display: "flex", justifyContent: "space-between" }}>
-                            <strong style={{ fontSize: "0.76rem", color: "var(--ct-1f1c19, #1F1C19)" }}>
-                              {ord.codigoOrden}
-                            </strong>
+                            <a
+                              href={`/panel/pedidos?pedido=${encodeURIComponent(ord.codigoOrden)}&abrir=1`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="Abrir este pedido en Pedidos tienda"
+                              style={{
+                                fontSize: "0.76rem",
+                                fontWeight: 700,
+                                color: "var(--ct-1f1c19, #1F1C19)",
+                                textDecoration: "underline",
+                                textUnderlineOffset: "2px",
+                              }}
+                            >
+                              {ord.codigoOrden} ↗
+                            </a>
                             <strong style={{ fontSize: "0.76rem", color: "var(--ct-2f4737, #2F4737)" }}>
                               ${Number(ord.total).toFixed(2)}
                             </strong>

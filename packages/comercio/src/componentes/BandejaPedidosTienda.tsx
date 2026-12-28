@@ -582,6 +582,20 @@ export function BandejaPedidosTienda({
     setModalDetallePedido({ pedido: p, modo: "ver" });
   }, []);
 
+  // Pedido que se pidió abrir por enlace (?pedido=CODIGO&abrir=1): se abre cuando ya está cargado.
+  const [pedidoPorAbrir, setPedidoPorAbrir] = useState<string | null>(null);
+  useEffect(() => {
+    if (!pedidoPorAbrir) return;
+    const buscado = pedidoPorAbrir.trim().toUpperCase();
+    const encontrado =
+      pedidos.find((p) => p.codigoOrden.trim().toUpperCase() === buscado || p.id === pedidoPorAbrir) ??
+      null;
+    if (encontrado) {
+      setPedidoPorAbrir(null);
+      abrirDetallePedido(encontrado);
+    }
+  }, [pedidoPorAbrir, pedidos, abrirDetallePedido]);
+
   const handleGuardarEdicionPedido = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formEdicionPedido) return;
@@ -667,6 +681,17 @@ export function BandejaPedidosTienda({
         if (cod) {
           setPedidoEnfocado(cod);
           setFiltroClasificacion("TODOS");
+          // "Ver pedido" desde el chat: abrir directamente su detalle.
+          if (params.get("abrir") === "1") {
+            setPedidoPorAbrir(cod);
+            params.delete("abrir");
+            const qsAbrir = params.toString();
+            window.history.replaceState(
+              null,
+              "",
+              `${window.location.pathname}${qsAbrir ? `?${qsAbrir}` : ""}`
+            );
+          }
         }
         if (params.get("nuevo") === "1") {
           setMostrarWizardAria(true);

@@ -48,7 +48,7 @@ import {
   guardarDatosVentaOmnicanalAction,
   volverAPedidoNuevoChatAction,
 } from "../acciones-omnicanal";
-import { PedidosClienteChat } from "./PedidosClienteChat";
+import { PedidosClienteChat, urlPanelPedido } from "./PedidosClienteChat";
 import { TarjetaCoordinadorExequialesChat } from "./TarjetaCoordinadorExequialesChat";
 import {
   buscarPedidosSimilaresAction,
@@ -1481,6 +1481,29 @@ export function PanelCamposVentaChat({
             >
               Editando {form.codigoPedido}
             </span>
+          ) : null}
+          {form.codigoPedido ? (
+            <a
+              href={urlPanelPedido(form.codigoPedido)}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={`Abrir el pedido ${form.codigoPedido} en Pedidos tienda`}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "3px",
+                padding: "1px 8px",
+                borderRadius: "999px",
+                border: "1px solid #2D4734",
+                background: "#FFFFFF",
+                color: "#2D4734",
+                fontSize: "0.68rem",
+                fontWeight: 700,
+                textDecoration: "none",
+              }}
+            >
+              Ver pedido <ExternalLink size={10} aria-hidden="true" />
+            </a>
           ) : (
             <span
               title="Pedido nuevo: recibe su número al enviarlo a Taller o al confirmar el pago"

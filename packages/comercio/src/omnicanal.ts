@@ -4010,8 +4010,9 @@ export function extraerDatosEntregaYTarjetaEspontaneos(
     if (!parecePreguntaOConsulta) {
       const pidioFallecido = /nombre\s+de\s+la\s+persona\s+fallecida/.test(botPrev);
       const pidioSala = /numero\s+(?:o\s+nombre\s+)?de\s+la\s+sala|numero\s+de\s+sala/.test(botPrev);
+      // "persona que recibe" o "persona que recibirá el arreglo" (chat 27c509f0)
       const pidioReceptor =
-        /persona\s+que\s+recibe|quien\s+recibe|persona\s+encargada/.test(botPrev);
+        /persona\s+que\s+recib(?:e|ira)|quien\s+recib(?:e|ira)|persona\s+encargada|contacto\s+de\s+la\s+persona/.test(botPrev);
 
       if (pidioFallecido && !salida.quienRecibe && !existentes.quienRecibe) {
         const limpio = limpiarValor(
@@ -4029,7 +4030,7 @@ export function extraerDatosEntregaYTarjetaEspontaneos(
             : `Sala ${limpio}`;
         }
       } else if (pidioReceptor && !salida.quienRecibe && !existentes.quienRecibe) {
-        const limpio = limpiarValor(raw, 110);
+        const limpio = limpiarValor(raw.replace(/\s*\n+\s*/g, " "), 110);
         if (limpio.length >= 3 && limpio.length <= 110) {
           salida.quienRecibe = limpio;
         }

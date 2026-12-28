@@ -57,6 +57,11 @@ function colorEstado(p: PedidoClienteChat) {
   return { fondo: "#F2EFEA", texto: "#57524C" };
 }
 
+/** Enlace al pedido en Pedidos tienda, con su detalle abierto. */
+export function urlPanelPedido(codigo: string): string {
+  return `/panel/pedidos?pedido=${encodeURIComponent(codigo)}&abrir=1`;
+}
+
 /**
  * Pedidos del cliente (por chat o por teléfono) con su estado, y botón para empezar un
  * pedido nuevo sin perder la relación con los pedidos pendientes de entrega.
@@ -358,7 +363,7 @@ export function PedidosClienteChat({
                     )}
                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", paddingTop: "4px" }}>
                       <a
-                        href={`/panel/pedidos?pedido=${encodeURIComponent(p.codigo)}`}
+                        href={urlPanelPedido(p.codigo)}
                         target="_blank"
                         rel="noopener noreferrer"
                         style={{
@@ -521,7 +526,25 @@ export function PedidosClienteChat({
                 }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                  <strong style={{ fontSize: "0.76rem", color: "var(--ct-221e1b, #221E1B)" }}>{p.codigo}</strong>
+                  <a
+                    href={urlPanelPedido(p.codigo)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Abrir este pedido en Pedidos tienda"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "3px",
+                      fontSize: "0.76rem",
+                      fontWeight: 700,
+                      color: "var(--ct-221e1b, #221E1B)",
+                      textDecoration: "underline",
+                      textUnderlineOffset: "2px",
+                    }}
+                  >
+                    {p.codigo}
+                    <ExternalLink size={10} aria-hidden="true" />
+                  </a>
                   <span
                     style={{
                       padding: "1px 7px",
