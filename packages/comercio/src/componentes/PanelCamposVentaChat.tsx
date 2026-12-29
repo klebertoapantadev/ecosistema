@@ -1848,6 +1848,11 @@ export function PanelCamposVentaChat({
             {form.datosFacturacion.correo} · {form.datosFacturacion.telefono}
           </div>
           <div style={{ color: "var(--ct-57524c, #57524C)" }}>{form.datosFacturacion.direccion}</div>
+          {form.facturaEmitida ? (
+            <div style={{ marginTop: "3px", color: "#166534", fontWeight: 700 }}>
+              ✅ Factura{form.facturaEmitida.numero ? ` N° ${form.facturaEmitida.numero}` : ""} emitida
+            </div>
+          ) : null}
         </div>
       ) : form.facturaSolicitada ? (
         <div

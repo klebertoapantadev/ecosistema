@@ -342,6 +342,16 @@ export async function facturarPedidoBajoDemandaAction(entrada: {
     if (error) return { ok: false, error: errorLegible(error, "No se pudo emitir la factura.") };
     if (!data?.ok) return { ok: false, error: String(data?.error || "No se pudo emitir la factura.") };
     revalidatePath("/panel/facturacion");
+    // El chat del cliente queda con la factura registrada y sin la alerta "Factura".
+    const { marcarFacturaEmitidaEnChatServidor } = await import("./facturacion-chat-servidor");
+    await marcarFacturaEmitidaEnChatServidor({
+      negocio: neg,
+      pedidoId: entrada.pedidoId,
+      numero: data.numero ?? null,
+      estado: String(data.estado || "PENDIENTE"),
+      razonSocial: v.data.razon_social,
+      correo: v.data.correo ?? null,
+    });
     return { ok: true, numero: data.numero ?? null, estado: String(data.estado || "PENDIENTE") };
   } catch (e: any) {
     return { ok: false, error: e?.message || "No se pudo emitir la factura." };

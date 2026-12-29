@@ -1,5 +1,6 @@
 import type { PedidoTiendaRegistrado } from "./acciones-logistica";
 import type { DatosFacturacionCliente } from "./facturacion-cliente";
+import type { FotosTallerPedido } from "./fotos-taller";
 import {
   buscarUbicacionFrecuenteEnTexto,
   type UbicacionFrecuenteLogistica,
@@ -192,6 +193,8 @@ export interface DatosVentaConversacion {
   facturaSolicitada?: boolean | null;
   /** Datos de facturación que el cliente llenó en su enlace (/factura/[token]). */
   datosFacturacion?: DatosFacturacionCliente | null;
+  /** Factura ya emitida desde el pedido (número del SRI y fecha). */
+  facturaEmitida?: { numero: string | null; estado: string | null; emitidaEn: string; pedido: string | null } | null;
   distanciaVialKm?: number | null; // Última distancia vial cotizada (km, solo uso interno)
   alertaRevisionHumanaKm?: boolean; // true cuando la dirección supera 10 km o está fuera de cobertura
   alertaRevisionHumanaMotivo?: string | null; // Detalle legible de la alerta >10 km
@@ -217,6 +220,8 @@ export interface DatosVentaConversacion {
     | "EXEQUIALES_REVISAR"
     | "PROFORMA_EVENTO"
     | "FACTURA_PENDIENTE"
+    | "VENTA_SIN_PEDIDO"
+    | "FOTO_PEDIDO_CLIENTE"
     | null;
   alertaAtencionHumanaMotivo?: string | null;
   alertaAtencionHumanaRevisada?: boolean;
@@ -2268,7 +2273,11 @@ export function evaluarRequiereAtencionHumanaConversacion(
                                       ? "📋 Proforma evento"
                                       : tipo === "FACTURA_PENDIENTE"
                                         ? "🧾 Factura"
-                                        : "⚠️ Humano";
+                                        : tipo === "VENTA_SIN_PEDIDO"
+                                          ? "⚠️ Sin pedido"
+                                          : tipo === "FOTO_PEDIDO_CLIENTE"
+                                            ? "📷 Foto"
+                                            : "⚠️ Humano";
     return {
       requiere: true,
       etiquetaCorta,
@@ -7375,6 +7384,8 @@ export interface PedidoClienteChat {
   tokenSeguimiento?: string | null;
   deEsteChat?: boolean;
   pendiente?: boolean;
+  /** Fotos del arreglo y de la tarjeta tomadas en el taller. */
+  fotosTaller?: FotosTallerPedido | null;
 }
 
 /**

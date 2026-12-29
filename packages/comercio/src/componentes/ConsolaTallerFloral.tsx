@@ -63,6 +63,7 @@ import { ControlRemotoTvTaller } from "./ControlRemotoTvTaller";
 import { KanbanTallerFloral } from "./KanbanTallerFloral";
 import { ModalDetallePedidoCompleto } from "./ModalDetallePedidoCompleto";
 import { ModalImprimirTarjetaTaller } from "./ModalImprimirTarjetaTaller";
+import { ModalFotosTallerPedido } from "./ModalFotosTallerPedido";
 
 function ordenTallerAPedidoResumen(
   o: OrdenTrabajoTaller,
@@ -271,6 +272,8 @@ export function ConsolaTallerFloral({
   const [pedidoEnfocado, setPedidoEnfocado] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [ordenParaImprimir, setOrdenParaImprimir] = useState<OrdenTrabajoTaller | null>(null);
+  // Fotos del arreglo y la tarjeta (al tocar «Listo en Taller» o el botón «Fotos»).
+  const [fotosOrden, setFotosOrden] = useState<{ orden: OrdenTrabajoTaller; marcarListo: boolean } | null>(null);
   const [ordenDetalleId, setOrdenDetalleId] = useState<string | null>(null);
   const [mostrarControlTv, setMostrarControlTv] = useState<boolean>(false);
 
@@ -1048,6 +1051,35 @@ export function ConsolaTallerFloral({
                 </button>
               )}
 
+              {!esExeq && (
+                <button
+                  type="button"
+                  onClick={() => setFotosOrden({ orden: o, marcarListo: false })}
+                  title={
+                    o.fotosTaller
+                      ? "Ver o cambiar las fotos del arreglo y la tarjeta"
+                      : "Tomar foto del arreglo terminado y de su tarjeta"
+                  }
+                  aria-label="Fotos del arreglo y la tarjeta"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    padding: "6px 9px",
+                    borderRadius: "8px",
+                    border: o.fotosTaller ? "1px solid #1E7E45" : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                    background: o.fotosTaller ? "#ECFDF3" : "var(--cf-ffffff, #FFFFFF)",
+                    color: o.fotosTaller ? "#14532D" : "var(--ct-3a3530, #3A3530)",
+                    fontSize: "0.75rem",
+                    fontWeight: 800,
+                    cursor: "pointer",
+                  }}
+                >
+                  <Camera size={13} />
+                  <span>{o.fotosTaller ? "Fotos ✓" : "Fotos"}</span>
+                </button>
+              )}
+
               <SelectConBuscador
                 value={etapaActual}
                 disabled={proc}
@@ -1077,7 +1109,14 @@ export function ConsolaTallerFloral({
                 <button
                   type="button"
                   disabled={proc}
-                  onClick={() => void handleCambiarEstado(o, "LISTO_ENTREGA")}
+                  onClick={() => {
+                    // Antes de marcarlo listo se ofrece tomar las fotos (el cliente suele pedirlas).
+                    if (!esExeq && !o.fotosTaller?.arregloUrl) {
+                      setFotosOrden({ orden: o, marcarListo: true });
+                      return;
+                    }
+                    void handleCambiarEstado(o, "LISTO_ENTREGA");
+                  }}
                   title="Marcar arreglo terminado como 2. Listo en Taller (no sale a ruta todavía)"
                   aria-label="Listo en Taller"
                   style={{
@@ -1726,7 +1765,18 @@ export function ConsolaTallerFloral({
             hoyYmd={hoyYmd}
             esSoloTaller={esSoloTaller}
             idProcesando={idProcesando}
-            onCambiarEstado={(o, est) => void handleCambiarEstado(o, est)}
+            onCambiarEstado={(o, est) => {
+              // Al pasar a «Listo en Taller» se ofrece tomar las fotos del arreglo y la tarjeta.
+              if (
+                est === "LISTO_ENTREGA" &&
+                resolverClasifTaller(o) !== "EXEQUIALES" &&
+                !o.fotosTaller?.arregloUrl
+              ) {
+                setFotosOrden({ orden: o, marcarListo: true });
+                return;
+              }
+              void handleCambiarEstado(o, est);
+            }}
             onAbrirDetalle={(o) => setOrdenDetalleId(o.id)}
             onImprimirTarjeta={(o) => setOrdenParaImprimir(o)}
           />
@@ -2003,6 +2053,34 @@ export function ConsolaTallerFloral({
           }}
         />
       )}
+
+      <ModalFotosTallerPedido
+        negocio={negNorm}
+        orden={
+          fotosOrden
+            ? {
+                id: fotosOrden.orden.id,
+                codigo: fotosOrden.orden.codigo,
+                fotosTaller: fotosOrden.orden.fotosTaller ?? null,
+                conTarjeta: fotosOrden.orden.tarjetaTipo !== "SOLO_DIGITAL",
+              }
+            : null
+        }
+        alMarcarListo={
+          fotosOrden?.marcarListo
+            ? async () => {
+                await handleCambiarEstado(fotosOrden.orden, "LISTO_ENTREGA");
+              }
+            : null
+        }
+        onCerrar={() => setFotosOrden(null)}
+        onGuardado={(ordenId, fotos) => {
+          setDatos((prev) => ({
+            ...prev,
+            ordenes: prev.ordenes.map((ord) => (ord.id === ordenId ? { ...ord, fotosTaller: fotos } : ord)),
+          }));
+        }}
+      />
 
       {ordenParaImprimir && (
         <ModalImprimirTarjetaTaller

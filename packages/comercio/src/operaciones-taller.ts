@@ -6,6 +6,7 @@
 
 import type { ItemConteoVariedad } from "./catalogo-variedades-rosas";
 import { interpretarClaveResumenFlorPorUnidad } from "./catalogo-variedades-rosas";
+import type { FotosTallerPedido } from "./fotos-taller";
 
 export interface DefinicionColorRosa {
   clave: string;
@@ -1697,6 +1698,8 @@ export interface OrdenTrabajoTaller {
   entregaId?: string | null;
   conversacionId?: string | null;
   fotoReferenciaUrl?: string | null;
+  /** Fotos del arreglo terminado y de la tarjeta, tomadas en el taller. */
+  fotosTaller?: FotosTallerPedido | null;
   /** Cuando es true, el rol TALLER puede ver el valor/pago del pedido (por defecto false). */
   mostrarValorEnTaller?: boolean;
   estadoTaller: EstadoOrdenTaller;

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, CopyPlus, ExternalLink, Eye, History, Loader2, Package, Pencil, Plus } from "lucide-react";
 import {
   obtenerPedidosClienteChatAction,
+  reenviarMensajeAClienteWhatsappAction,
   volverAPedidoNuevoChatAction,
 } from "../acciones-omnicanal";
 import {
@@ -55,6 +56,82 @@ function colorEstado(p: PedidoClienteChat) {
   if (nivel === 2) return { fondo: "#E0ECF7", texto: "#1E4E79" };
   if (nivel === 1) return { fondo: "#F4EAD3", texto: "#7A5A12" };
   return { fondo: "#F2EFEA", texto: "#57524C" };
+}
+
+/** Fotos del arreglo y la tarjeta que tomó el taller, con botón para enviarlas al cliente. */
+function FotosTallerDelPedido({
+  negocio,
+  conversacionId,
+  pedido,
+  onNotificar,
+}: {
+  negocio: string;
+  conversacionId: string;
+  pedido: PedidoClienteChat;
+  onNotificar?: (mensaje: string) => void;
+}) {
+  const [enviando, setEnviando] = useState<"arreglo" | "tarjeta" | null>(null);
+  const [enviadas, setEnviadas] = useState<Record<string, boolean>>({});
+  const f = pedido.fotosTaller;
+  if (!f || (!f.arregloUrl && !f.tarjetaUrl)) return null;
+  const enviar = async (cual: "arreglo" | "tarjeta", urlFoto: string) => {
+    setEnviando(cual);
+    const res = await reenviarMensajeAClienteWhatsappAction({
+      negocio,
+      conversacionDestinoId: conversacionId,
+      texto: cual === "tarjeta" ? "Le comparto la foto de su tarjeta 💌" : "Le comparto la foto de su arreglo 💐",
+      imagenUrl: urlFoto,
+      tituloImagen: cual === "tarjeta" ? `Tarjeta ${pedido.codigo}` : `Arreglo ${pedido.codigo}`,
+    });
+    setEnviando(null);
+    if (res.ok) {
+      setEnviadas((prev) => ({ ...prev, [cual]: true }));
+      onNotificar?.(res.avisoWhatsApp ? `Aviso: ${res.avisoWhatsApp}` : "✅ Foto enviada al cliente.");
+    } else {
+      onNotificar?.(res.error);
+    }
+  };
+  const fila = (cual: "arreglo" | "tarjeta", urlFoto: string | null, etiqueta: string) =>
+    urlFoto ? (
+      <div key={cual} style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+        <a href={urlFoto} target="_blank" rel="noopener noreferrer" title={`Ver foto: ${etiqueta}`}>
+          <img
+            src={urlFoto}
+            alt={etiqueta}
+            style={{ width: "34px", height: "34px", objectFit: "cover", borderRadius: "6px", border: "1px solid #E6E2DA", display: "block" }}
+          />
+        </a>
+        <button
+          type="button"
+          disabled={enviando !== null}
+          onClick={() => void enviar(cual, urlFoto)}
+          title={`Enviar la foto ${cual === "tarjeta" ? "de la tarjeta" : "del arreglo"} al cliente por WhatsApp`}
+          style={{
+            padding: "2px 7px",
+            borderRadius: "7px",
+            border: "1px solid #C6DEC9",
+            background: enviadas[cual] ? "#EAF3ED" : "#FFFFFF",
+            color: "#1F352C",
+            fontSize: "0.66rem",
+            fontWeight: 700,
+            cursor: enviando ? "wait" : "pointer",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "3px",
+          }}
+        >
+          {enviando === cual ? <Loader2 size={10} className="eco-icono-girando" /> : null}
+          {enviadas[cual] ? `${etiqueta} ✓` : `Enviar ${etiqueta.toLowerCase()}`}
+        </button>
+      </div>
+    ) : null;
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", paddingTop: "3px" }}>
+      <span style={{ fontSize: "0.66rem", color: "#57524C", fontWeight: 700 }}>📷 Taller:</span>
+      {fila("arreglo", f.arregloUrl, "Arreglo")}
+      {fila("tarjeta", f.tarjetaUrl, "Tarjeta")}
+    </div>
+  );
 }
 
 /** Enlace al pedido en Pedidos tienda, con su detalle abierto. */
@@ -315,6 +392,12 @@ export function PedidosClienteChat({
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
+                <FotosTallerDelPedido
+                  negocio={negocio}
+                  conversacionId={conversacionId}
+                  pedido={p}
+                  onNotificar={onNotificar}
+                />
 
                 {abierto && (
                   <div
@@ -636,6 +719,12 @@ export function PedidosClienteChat({
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
+                <FotosTallerDelPedido
+                  negocio={negocio}
+                  conversacionId={conversacionId}
+                  pedido={p}
+                  onNotificar={onNotificar}
+                />
               </li>
             );
           })}

@@ -20010,11 +20010,8 @@ export function ConsolaVentasOmnicanal({
             setVistaMovilInbox("lista");
           }
           setMensajeInfo(
-            whatsappEnviado
-              ? `✅ Foto de entrega enviada y chat cerrado${cod}.`
-              : aviso
-                ? `✅ Foto de entrega guardada${chatCerrado ? " y chat cerrado" : ""}${cod}. Aviso: ${aviso}`
-                : `✅ Foto de entrega guardada${chatCerrado ? " y chat cerrado" : ""}${cod}.`
+            `✅ Foto de entrega ${whatsappEnviado ? "enviada" : "guardada"}${chatCerrado ? " y chat cerrado" : ""}${cod}.` +
+              (aviso ? ` Aviso: ${aviso}` : "")
           );
           setRecargaPedidosChatClave((n) => n + 1);
           void recargarTablero(true);

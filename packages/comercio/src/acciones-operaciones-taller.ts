@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { combinarFotosTaller, normalizarFotosTallerPedido } from "./fotos-taller";
 import {
   COLORES_ROSAS_ESTANDAR,
   COORDINADORES_IESS_DEFECTO,
@@ -3476,6 +3477,9 @@ export async function obtenerConsolaTallerYDespachoAction(
           totalUsd: totalResuelto,
           conversacionId: extraOta?.conversacionId ?? o.conversacionId ?? null,
           fotoReferenciaUrl: fotoRefFinal,
+          fotosTaller: normalizarFotosTallerPedido(
+            detOrd && typeof detOrd === "object" ? detOrd.fotos_taller : null
+          ),
           mostrarValorEnTaller: mostrarValTaller,
           sectorReparto: resolverSectorOrden({
             sectorReparto: sectorExplicito ? String(sectorExplicito) : null,
@@ -4335,22 +4339,40 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
               entrada.conversacionId && /^[0-9a-f-]{36}$/i.test(entrada.conversacionId.trim())
                 ? entrada.conversacionId.trim()
                 : null;
-            // Datos de facturación que el cliente llenó desde el chat antes de existir el pedido.
+            // Datos de facturación que el cliente llenó desde el chat antes de existir el pedido, y
+            // alerta "Sin pedido" (entrega confirmada sin registrar) que se resuelve al registrarlo.
             let facturacionChat: Record<string, string | null> | null = null;
-            if (convIdValido && !detPrev.facturacion) {
+            if (convIdValido) {
               const { data: cnvFac } = await dbMeta
                 .schema("comun_agentes")
                 .from("agc_conversacion")
                 .select("cnv_detalle_conversacion")
                 .eq("cnv_id", convIdValido)
                 .maybeSingle();
-              const { normalizarDatosFacturacionCliente, facturacionParaPedido } = await import(
-                "./facturacion-cliente"
-              );
-              const datosFac = normalizarDatosFacturacionCliente(
-                cnvFac?.cnv_detalle_conversacion?.datos_venta?.datosFacturacion
-              );
-              if (datosFac?.identificacion) facturacionChat = facturacionParaPedido(datosFac, "FORMULARIO_CLIENTE");
+              const detCnvFac = (cnvFac?.cnv_detalle_conversacion ?? {}) as Record<string, any>;
+              const dvFac = (detCnvFac.datos_venta ?? {}) as Record<string, any>;
+              if (!detPrev.facturacion && dvFac.facturaSolicitada) {
+                const { normalizarDatosFacturacionCliente, facturacionParaPedido } = await import(
+                  "./facturacion-cliente"
+                );
+                const datosFac = normalizarDatosFacturacionCliente(dvFac.datosFacturacion);
+                if (datosFac?.identificacion) {
+                  facturacionChat = facturacionParaPedido(datosFac, "FORMULARIO_CLIENTE");
+                }
+              }
+              if (dvFac.alertaAtencionHumanaTipo === "VENTA_SIN_PEDIDO" && !dvFac.alertaAtencionHumanaRevisada) {
+                await dbMeta
+                  .schema("comun_agentes")
+                  .from("agc_conversacion")
+                  .update({
+                    cnv_detalle_conversacion: {
+                      ...detCnvFac,
+                      datos_venta: { ...dvFac, alertaAtencionHumanaRevisada: true },
+                    },
+                    cnv_actualizado_en: new Date().toISOString(),
+                  })
+                  .eq("cnv_id", convIdValido);
+              }
             }
             const tieneDesgloseEntrada =
               entrada.precioProductoUsd !== undefined ||
@@ -11048,6 +11070,10 @@ export async function obtenerContextoConfirmacionEntregaAction(entrada: {
   nombreSaludo: string | null;
   costoDeliveryEstimadoUsd: number | null;
   costoDeliveryRealActualUsd: number | null;
+  /** Código del pedido que se marcará como entregado (null si el chat no tiene pedido). */
+  pedidoCodigo?: string | null;
+  /** Se abrió desde un chat que no tiene ningún pedido registrado. */
+  sinPedido?: boolean;
 }> {
   try {
     const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
@@ -11069,7 +11095,7 @@ export async function obtenerContextoConfirmacionEntregaAction(entrada: {
       const { data } = await db
         .schema("comun_comercio")
         .from("com_orden_taller")
-        .select("ota_conversacion_id, ota_proforma_id, ota_cliente_solicita, ota_detalle_orden")
+        .select("ota_codigo, ota_conversacion_id, ota_proforma_id, ota_cliente_solicita, ota_detalle_orden")
         .eq("ota_id", entrada.ordenTallerId)
         .maybeSingle();
       ota = data;
@@ -11077,13 +11103,28 @@ export async function obtenerContextoConfirmacionEntregaAction(entrada: {
       const { data } = await db
         .schema("comun_comercio")
         .from("com_orden_taller")
-        .select("ota_conversacion_id, ota_proforma_id, ota_cliente_solicita, ota_detalle_orden")
+        .select("ota_codigo, ota_conversacion_id, ota_proforma_id, ota_cliente_solicita, ota_detalle_orden")
         .eq("ota_codigo", entrada.codigoOrden)
         .is("ota_eliminado_en", null)
         .limit(1)
         .maybeSingle();
       ota = data;
+    } else if (entrada.conversacionId && /^[0-9a-f-]{36}$/i.test(entrada.conversacionId.trim())) {
+      // Desde el chat sin pedido elegido: el mismo que marcará la confirmación (último activo del chat).
+      const { data } = await db
+        .schema("comun_comercio")
+        .from("com_orden_taller")
+        .select("ota_codigo, ota_conversacion_id, ota_proforma_id, ota_cliente_solicita, ota_detalle_orden")
+        .eq("ota_conversacion_id", entrada.conversacionId.trim())
+        .is("ota_eliminado_en", null)
+        .neq("ota_estado_taller", "ANULADO")
+        .order("ota_creado_en", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      ota = data;
     }
+    const pedidoCodigo = ota ? String(ota.ota_codigo || entrada.codigoOrden || "").trim() || null : null;
+    const sinPedido = !ota && !entrada.ordenTallerId && Boolean(entrada.conversacionId);
 
     const convId =
       String(
@@ -11166,6 +11207,8 @@ export async function obtenerContextoConfirmacionEntregaAction(entrada: {
       nombreSaludo,
       costoDeliveryEstimadoUsd,
       costoDeliveryRealActualUsd,
+      pedidoCodigo,
+      sinPedido,
     };
   } catch {
     return {
@@ -11446,6 +11489,63 @@ export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
       }
     }
 
+    // Entrega confirmada en un chat sin pedido: la venta no quedó registrada (no cuenta en Pedidos,
+    // Caja ni reportes). No se borran los datos del chat ni se cierra: queda la alerta "Sin pedido".
+    if (!ota?.ota_id && convId && /^[0-9a-f-]{36}$/i.test(convId)) {
+      try {
+        const { data: cnvSin } = await db
+          .schema("comun_agentes")
+          .from("agc_conversacion")
+          .select("cnv_detalle_conversacion")
+          .eq("cnv_id", convId)
+          .maybeSingle();
+        const detSin = (cnvSin?.cnv_detalle_conversacion ?? {}) as Record<string, any>;
+        const dvSin = (detSin.datos_venta ?? {}) as Record<string, any>;
+        const motivoSin =
+          "Entrega confirmada sin pedido registrado: registre la venta (Enviar a taller) para que cuente en Pedidos y Caja.";
+        await db
+          .schema("comun_agentes")
+          .from("agc_conversacion")
+          .update({
+            cnv_detalle_conversacion: {
+              ...detSin,
+              datos_venta: {
+                ...dvSin,
+                entregaConfirmadaSinPedidoEn: ahoraIso,
+                alertaAtencionHumana: true,
+                alertaAtencionHumanaTipo: "VENTA_SIN_PEDIDO",
+                alertaAtencionHumanaMotivo: motivoSin,
+                alertaAtencionHumanaRevisada: false,
+              },
+            },
+            cnv_actualizado_en: ahoraIso,
+          })
+          .eq("cnv_id", convId);
+        await db.schema("comun_agentes").from("agc_mensaje").insert({
+          msg_negocio: neg,
+          msg_conversacion_id: convId,
+          msg_origen: "NOTA_INTERNA",
+          msg_autor_nombre: "Alerta Venta sin Pedido",
+          msg_contenido: `⚠️ ${motivoSin}`,
+          msg_tipo_contenido: "TEXTO",
+          msg_estado_entrega: "ENTREGADO",
+          msg_detalle_mensaje: { tipo_nota: "VENTA_SIN_PEDIDO", foto_entrega_url: fotoUrl },
+        });
+      } catch {
+        // La confirmación ya se envió; la alerta es un respaldo
+      }
+      revalidarRutasTienda(neg);
+      return {
+        ok: true,
+        whatsappEnviado,
+        aviso: [aviso, "El chat no tiene pedido: quedó con la alerta «Sin pedido» para registrar la venta."]
+          .filter(Boolean)
+          .join(" "),
+        chatCerrado: false,
+        datosVentaLimpios: null,
+      };
+    }
+
     // Limpiar datos del pedido en el chat y cerrar la conversación automáticamente tras la entrega
     let chatCerrado = false;
     let datosVentaLimpios: Record<string, unknown> | null = null;
@@ -11478,6 +11578,9 @@ export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
             : {};
 
         const codigoEntregado = String(ota?.ota_codigo || entrada.codigoOrden || "").trim() || null;
+        // Factura pedida y aún no emitida: se conserva con su alerta y el chat sigue abierto.
+        const { facturaPendienteAlCerrarPedido } = await import("./facturacion-cliente");
+        const facturaPend = facturaPendienteAlCerrarPedido(dvPrev);
         const dvLimpio: Record<string, unknown> = {
           ...(dvPrev.nombreCliente ? { nombreCliente: dvPrev.nombreCliente } : {}),
           ...(dvPrev.alertaMultiplesLineasNotificada
@@ -11488,6 +11591,7 @@ export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
           entregadoCerradoEn: ahoraIso,
           alertaAtencionHumanaRevisada: true,
           alertaRevisionHumanaRevisada: true,
+          ...facturaPend.conservar,
         };
 
         const detNuevo: Record<string, unknown> = {
@@ -11508,18 +11612,27 @@ export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
           .schema("comun_agentes")
           .from("agc_conversacion")
           .update({
-            cnv_estado_atencion: "CERRADO",
-            cnv_no_leidos_asesora: 0,
+            // Con factura pendiente el chat no se cierra: queda a la vista con la alerta "Factura".
+            ...(facturaPend.pendiente
+              ? { cnv_no_leidos_asesora: 1 }
+              : { cnv_estado_atencion: "CERRADO", cnv_no_leidos_asesora: 0 }),
             cnv_recordatorio_en: null,
             cnv_recordatorio_nota: null,
-            cnv_detalle_conversacion: detNuevo,
+            cnv_detalle_conversacion: facturaPend.pendiente
+              ? { ...detPrev, datos_venta: dvLimpio }
+              : detNuevo,
             cnv_actualizado_en: ahoraIso,
           })
           .eq("cnv_id", convId);
 
         if (!errCierre) {
-          chatCerrado = true;
+          chatCerrado = !facturaPend.pendiente;
           datosVentaLimpios = dvLimpio;
+          if (facturaPend.pendiente) {
+            aviso = [aviso, "El cliente pidió factura: el chat sigue abierto con la alerta «Factura»."]
+              .filter(Boolean)
+              .join(" ");
+          }
         }
       } catch {
         // No fallar la operación si el cierre del chat no se pudo aplicar
@@ -11539,5 +11652,86 @@ export async function registrarFotoEntregaPedidoYConfirmarAction(entrada: {
       ok: false,
       error: err instanceof Error ? err.message : "Error al registrar la foto de entrega.",
     };
+  }
+}
+
+/**
+ * Fotos del arreglo terminado y de su tarjeta, tomadas en el taller. Quedan en la orden y, si
+ * tiene chat, la asesora recibe una nota para enviárselas al cliente.
+ */
+export async function registrarFotosTallerOrdenAction(entrada: {
+  negocio: string;
+  ordenId: string;
+  arregloUrl?: string | null;
+  tarjetaUrl?: string | null;
+}): Promise<{ ok: true; fotos: ReturnType<typeof normalizarFotosTallerPedido> } | { ok: false; error: string }> {
+  try {
+    const neg = normalizarNegocio(entrada.negocio);
+    if (!/^[0-9a-f-]{36}$/i.test(String(entrada.ordenId || ""))) {
+      return { ok: false, error: "Pedido no válido." };
+    }
+    if (!entrada.arregloUrl && !entrada.tarjetaUrl) {
+      return { ok: false, error: "Tome o elija al menos una foto." };
+    }
+    const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
+    const supabaseUsr = await crearClienteServidor();
+    const { data: userData } = await supabaseUsr.auth.getUser();
+    if (!userData?.user?.id) return { ok: false, error: "Debes iniciar sesión." };
+    const nombre =
+      String(
+        userData.user.user_metadata?.nombre ||
+          userData.user.user_metadata?.full_name ||
+          userData.user.email ||
+          "Taller"
+      ).trim() || "Taller";
+    const db: any = crearClienteAdmin() ?? supabaseUsr;
+
+    const { data: ota } = await db
+      .schema("comun_comercio")
+      .from("com_orden_taller")
+      .select("ota_id, ota_codigo, ota_conversacion_id, ota_detalle_orden")
+      .eq("ota_id", entrada.ordenId)
+      .eq("ota_negocio", neg)
+      .is("ota_eliminado_en", null)
+      .maybeSingle();
+    if (!ota?.ota_id) {
+      return { ok: false, error: "Este pedido aún no está en el taller: las fotos se toman cuando ya se elabora." };
+    }
+    const ahora = new Date().toISOString();
+    const det = (ota.ota_detalle_orden ?? {}) as Record<string, any>;
+    const fotos = combinarFotosTaller(det.fotos_taller, entrada, { tomadasEn: ahora, tomadasPor: nombre });
+    const { error } = await db
+      .schema("comun_comercio")
+      .from("com_orden_taller")
+      .update({ ota_detalle_orden: { ...det, fotos_taller: fotos }, ota_actualizado_en: ahora })
+      .eq("ota_id", ota.ota_id);
+    if (error) return { ok: false, error: error.message };
+
+    const convId = String(ota.ota_conversacion_id || det.conversacion_id || "").trim();
+    if (/^[0-9a-f-]{36}$/i.test(convId)) {
+      try {
+        const cuales = [entrada.arregloUrl ? "del arreglo" : null, entrada.tarjetaUrl ? "de la tarjeta" : null]
+          .filter(Boolean)
+          .join(" y ");
+        await db.schema("comun_agentes").from("agc_mensaje").insert({
+          msg_negocio: neg,
+          msg_conversacion_id: convId,
+          msg_origen: "NOTA_INTERNA",
+          msg_autor_nombre: "Fotos del Taller",
+          msg_contenido:
+            `📷 ${nombre} subió la foto ${cuales} del pedido ${ota.ota_codigo}. ` +
+            "Puede enviarlas al cliente desde «Pedidos del cliente» en este chat.",
+          msg_tipo_contenido: "TEXTO",
+          msg_estado_entrega: "ENTREGADO",
+          msg_detalle_mensaje: { tipo_nota: "FOTOS_TALLER", pedido: ota.ota_codigo, fotos },
+        });
+      } catch {
+        // Las fotos ya quedaron en el pedido
+      }
+    }
+    revalidarRutasTienda(neg);
+    return { ok: true, fotos: normalizarFotosTallerPedido(fotos) };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "No se pudieron guardar las fotos." };
   }
 }

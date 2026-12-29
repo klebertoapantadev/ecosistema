@@ -182,9 +182,12 @@ import { inferirFranjaDesdeHoraExacta } from "./operaciones-taller";
 import { resolverUrlDirectaPedidoPorRol } from "./omnicanal";
 import { obtenerPreciosTemporadaTiendaAction } from "./acciones-precios-temporada";
 import { describirPreciosTemporadaParaAria } from "./utils/preciosTemporada";
+import { detectarPedidoFotoCliente, textoEnvioFotoTaller } from "./fotos-taller";
 import {
   detectarSolicitudFacturaCliente,
   esMensajeSoloFactura,
+  facturaEmitidaVigente,
+  textoFacturaYaEmitida,
   MENSAJE_FACTURA_DATOS_YA_RECIBIDOS,
   normalizarDatosFacturacionCliente,
   textoMensajeEnlaceFacturacion,
@@ -5841,6 +5844,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     let bloqueMemoriaVisualWa = "";
     let bloqueReanudacionIaWa = "";
     let bloqueFacturaWa = "";
+    let bloqueFotoTallerWa = "";
     let yaCompartioLinkTiendaWa = false;
     let conteoLinksTiendaPreviosWa = 0;
     let yaMostroCatalogoOpcionesWa = false;
@@ -7338,6 +7342,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           // Factura: el cliente la pide → enlace del formulario de datos (nunca se piden en el chat).
           if (!btnReplyIdEntrante && rec.conversacionId && detectarSolicitudFacturaCliente(textoCliente)) {
             const datosFacturaYaWa = normalizarDatosFacturacionCliente(datosVentaActualesWa.datosFacturacion);
+            const facturaEmitidaWa = facturaEmitidaVigente(datosVentaActualesWa.facturaEmitida);
             const { generarTokenFacturacionServidor } = await import("./token-orden-firmada");
             const tokenFacturaWa = generarTokenFacturacionServidor("CNV", String(rec.conversacionId));
             const urlFacturaWa = tokenFacturaWa
@@ -7346,7 +7351,16 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                   tokenFacturaWa
                 )
               : null;
-            const parcialFacturaWa: Partial<DatosVentaConversacion> = datosFacturaYaWa
+            const parcialFacturaWa: Partial<DatosVentaConversacion> = facturaEmitidaWa
+              ? {
+                  alertaAtencionHumana: true,
+                  alertaAtencionHumanaTipo: "FACTURA_PENDIENTE",
+                  alertaAtencionHumanaMotivo: `El cliente volvió a preguntar por su factura${
+                    facturaEmitidaWa.numero ? ` N° ${facturaEmitidaWa.numero}` : ""
+                  } (ya emitida): confirme que le llegó.`,
+                  alertaAtencionHumanaRevisada: false,
+                }
+              : datosFacturaYaWa
               ? {
                   facturaSolicitada: true,
                   alertaAtencionHumana: true,
@@ -7363,7 +7377,9 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
               })
             );
             datosVentaActualesWa = { ...datosVentaActualesWa, ...parcialFacturaWa };
-            const msgFacturaWa = datosFacturaYaWa
+            const msgFacturaWa = facturaEmitidaWa
+              ? textoFacturaYaEmitida(facturaEmitidaWa.numero)
+              : datosFacturaYaWa
               ? MENSAJE_FACTURA_DATOS_YA_RECIBIDOS
               : urlFacturaWa
                 ? textoMensajeEnlaceFacturacion(urlFacturaWa, {
@@ -7379,11 +7395,66 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                 return { ok: true, status: 200, accion: "FACTURA_ENLACE_FORMULARIO" };
               }
             }
-            bloqueFacturaWa = datosFacturaYaWa
+            bloqueFacturaWa = facturaEmitidaWa
+              ? `\n[FACTURA: su factura${facturaEmitidaWa.numero ? ` N° ${facturaEmitidaWa.numero}` : ""} ya fue emitida y le llega a su correo. Si no la encuentra, dile que avise y se la reenviamos por este medio. NO pidas datos.]`
+              : datosFacturaYaWa
               ? `\n[FACTURA: el cliente ya envió sus datos de facturación. Dile que la factura se está emitiendo y se la enviamos por este medio y a su correo. NO pidas datos.]`
               : urlFacturaWa
                 ? `\n[FACTURA: el cliente pidió factura. NO le pidas los datos en el chat: comparte EXACTAMENTE este enlace para que los llene (nombre o razón social, cédula o RUC, teléfono, correo y dirección): ${urlFacturaWa}]`
                 : "";
+          }
+
+          // Foto de su arreglo o de su tarjeta: si el taller ya la subió se envía; si no, alerta.
+          const pideFotoWa =
+            !btnReplyIdEntrante && rec.conversacionId ? detectarPedidoFotoCliente(textoCliente) : null;
+          if (pideFotoWa) {
+            const { buscarFotosTallerDeChatServidor } = await import("./fotos-taller-servidor");
+            const infoFotoWa = await buscarFotosTallerDeChatServidor(String(rec.conversacionId));
+            if (infoFotoWa) {
+              const quiereWa: Array<"arreglo" | "tarjeta"> =
+                pideFotoWa === "ambas" ? ["arreglo", "tarjeta"] : [pideFotoWa];
+              const urlDeWa = (c: "arreglo" | "tarjeta") =>
+                c === "tarjeta" ? infoFotoWa.fotos?.tarjetaUrl ?? null : infoFotoWa.fotos?.arregloUrl ?? null;
+              const faltanWa = quiereWa.filter((c) => !urlDeWa(c));
+              let enviadasWa = 0;
+              for (const c of quiereWa) {
+                const u = urlDeWa(c);
+                if (u && (await despacharRespuestaRapidaSistemaWa(textoEnvioFotoTaller(c), u))) enviadasWa += 1;
+              }
+              const nombresFaltanWa = faltanWa.map((c) => (c === "tarjeta" ? "la tarjeta" : "el arreglo")).join(" y ");
+              if (faltanWa.length > 0) {
+                const alertaOtraWa =
+                  Boolean(datosVentaActualesWa.alertaAtencionHumana) &&
+                  !datosVentaActualesWa.alertaAtencionHumanaRevisada &&
+                  !["PREGUNTA_REPETIDA", "CATALOGO_REPETIDO", "MENSAJE_CORTESIA", "FOTO_PEDIDO_CLIENTE"].includes(
+                    String(datosVentaActualesWa.alertaAtencionHumanaTipo || "")
+                  );
+                if (!alertaOtraWa) {
+                  await ejecutarRpcSeguro(
+                    esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+                      p_token: entrada.token,
+                      p_conversacion_id: rec.conversacionId,
+                      p_parcial: {
+                        alertaAtencionHumana: true,
+                        alertaAtencionHumanaTipo: "FOTO_PEDIDO_CLIENTE",
+                        alertaAtencionHumanaMotivo: `El cliente pide foto de ${nombresFaltanWa} (pedido ${infoFotoWa.codigo}) y el taller aún no la sube.`,
+                        alertaAtencionHumanaRevisada: false,
+                      },
+                    })
+                  );
+                }
+              }
+              if (faltanWa.length === 0 && enviadasWa === quiereWa.length && textoCliente.trim().length <= 90) {
+                return { ok: true, status: 200, accion: "FOTO_TALLER_ENVIADA" };
+              }
+              bloqueFotoTallerWa =
+                (enviadasWa > 0
+                  ? `\n[FOTO: ya le enviamos la foto que pidió. No la vuelvas a mencionar; responde solo lo demás.]`
+                  : "") +
+                (faltanWa.length > 0
+                  ? `\n[FOTO: el cliente pide foto de ${nombresFaltanWa} de su pedido. El taller aún no la sube: dile que se la compartimos en cuanto esté lista. NO digas que no se toman fotos.]`
+                  : "");
+            }
           }
 
           // Preguntas frecuentes del equipo: si el mensaje es solo esa pregunta, se responde con la
@@ -8287,7 +8358,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     const bloquePreciosTemporadaWa = await construirBloquePreciosTemporadaParaAria(negocio);
     const promptCompleto =
       `${encabezadoUsuario}${bloqueFiltroRelevanciaWa}${bloqueSaludoInicial}${bloqueTipoVentaWa}${bloqueReanudacionIaWa}${bloqueCitaActualWa}${bloqueDatosConfirmadosWa}${bloqueDatosFaltantesWa}${bloqueMemoriaVisualWa}${bloqueHorarioEspecificoWa}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
-      `${bloqueComprobanteEnValidacionWa}${bloqueRescateTempranoWa}${bloqueFacturaWa}${bloquePedidosClienteWa}${bloquePreguntasFrecuentesWa}${bloquePreciosTemporadaWa}${reglasHorarioBotonesWa}\n` +
+      `${bloqueComprobanteEnValidacionWa}${bloqueRescateTempranoWa}${bloqueFacturaWa}${bloqueFotoTallerWa}${bloquePedidosClienteWa}${bloquePreguntasFrecuentesWa}${bloquePreciosTemporadaWa}${reglasHorarioBotonesWa}\n` +
       bloqueProductosCatalogoWa +
       bloqueCotizacionGps;
 
@@ -9170,6 +9241,7 @@ async function capturarDatosChatManualWhatsapp(p: {
 }): Promise<void> {
   const texto = String(p.texto || "");
   const pideFactura = detectarSolicitudFacturaCliente(texto);
+  const pideFoto = detectarPedidoFotoCliente(texto);
   const prodWeb = productoDesdeMensajesWebCliente([texto]);
   const { extraerPrimeraUrlDeTexto } = await import("./logistica");
   const urlMapa = extraerPrimeraUrlDeTexto(texto);
@@ -9183,7 +9255,7 @@ async function capturarDatosChatManualWhatsapp(p: {
     Number.isFinite(p.latitud) &&
     Number.isFinite(p.longitud) &&
     !(p.latitud === 0 && p.longitud === 0);
-  if (!prodWeb && !esLinkMapa && !tienePin && !pideFactura) return;
+  if (!prodWeb && !esLinkMapa && !tienePin && !pideFactura && !pideFoto) return;
 
   const { data: ctx } = await p.esquemaComercio.rpc("com_fn_omnicanal_obtener_contexto_webhook_whatsapp", {
     p_token: p.token,
@@ -9211,6 +9283,30 @@ async function capturarDatosChatManualWhatsapp(p: {
         alertaAtencionHumanaMotivo: yaTieneDatos
           ? "El cliente pide su factura y ya envió sus datos: falta emitirla."
           : "El cliente pidió factura: envíele el enlace de datos con /Factura.",
+        alertaAtencionHumanaRevisada: false,
+      } satisfies Partial<DatosVentaConversacion>);
+    }
+  }
+  // Pide foto de su arreglo o tarjeta: la asesora la envía desde «Pedidos del cliente».
+  if (pideFoto && !parcial.alertaAtencionHumanaTipo) {
+    const { buscarFotosTallerDeChatServidor } = await import("./fotos-taller-servidor");
+    const info = await buscarFotosTallerDeChatServidor(p.conversacionId);
+    const alertaOtra =
+      Boolean(datosActuales.alertaAtencionHumana) &&
+      !datosActuales.alertaAtencionHumanaRevisada &&
+      !["PREGUNTA_REPETIDA", "CATALOGO_REPETIDO", "MENSAJE_CORTESIA", "FOTO_PEDIDO_CLIENTE"].includes(
+        String(datosActuales.alertaAtencionHumanaTipo || "")
+      );
+    if (info && !alertaOtra) {
+      const quiere = pideFoto === "ambas" ? ["arreglo", "tarjeta"] : [pideFoto];
+      const tiene = quiere.every((c) => (c === "tarjeta" ? info.fotos?.tarjetaUrl : info.fotos?.arregloUrl));
+      const nombre = pideFoto === "ambas" ? "el arreglo y la tarjeta" : pideFoto === "tarjeta" ? "la tarjeta" : "el arreglo";
+      Object.assign(parcial, {
+        alertaAtencionHumana: true,
+        alertaAtencionHumanaTipo: "FOTO_PEDIDO_CLIENTE",
+        alertaAtencionHumanaMotivo: tiene
+          ? `El cliente pide foto de ${nombre} (pedido ${info.codigo}): ya está en «Pedidos del cliente», envíela.`
+          : `El cliente pide foto de ${nombre} (pedido ${info.codigo}) y el taller aún no la sube.`,
         alertaAtencionHumanaRevisada: false,
       } satisfies Partial<DatosVentaConversacion>);
     }
@@ -15099,11 +15195,36 @@ export async function obtenerPedidosClienteChatAction(entrada: {
     if (error || !data?.ok) {
       return { ok: false, error: error?.message || data?.error || "No se pudieron cargar los pedidos." };
     }
+    const pedidosChat = normalizarPedidosClienteChat(
+      Array.isArray(data.pedidos) ? (data.pedidos as PedidoClienteChat[]) : []
+    );
+    // Fotos del arreglo y de la tarjeta que tomó el taller (para enviarlas al cliente).
+    const idsOrdenes = pedidosChat
+      .map((p) => String(p.ordenId || ""))
+      .filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+    if (idsOrdenes.length > 0) {
+      try {
+        const { data: filasFotos } = await esquemaComercio
+          .from("com_orden_taller")
+          .select("ota_id, fotos:ota_detalle_orden->fotos_taller")
+          .in("ota_id", idsOrdenes);
+        const { normalizarFotosTallerPedido } = await import("./fotos-taller");
+        const fotosPorOrden = new Map<string, ReturnType<typeof normalizarFotosTallerPedido>>();
+        for (const f of (filasFotos ?? []) as any[]) {
+          const fotos = normalizarFotosTallerPedido(f.fotos);
+          if (fotos) fotosPorOrden.set(String(f.ota_id), fotos);
+        }
+        for (const p of pedidosChat) {
+          const fotos = p.ordenId ? fotosPorOrden.get(String(p.ordenId)) : null;
+          if (fotos) p.fotosTaller = fotos;
+        }
+      } catch {
+        // Sin fotos: los pedidos se muestran igual
+      }
+    }
     return {
       ok: true,
-      pedidos: normalizarPedidosClienteChat(
-        Array.isArray(data.pedidos) ? (data.pedidos as PedidoClienteChat[]) : []
-      ),
+      pedidos: pedidosChat,
       codigoPedidoActual: data.codigoPedidoActual ? String(data.codigoPedidoActual) : null,
     };
   } catch (e) {

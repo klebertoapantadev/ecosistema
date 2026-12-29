@@ -173,6 +173,33 @@ export function esMensajeSoloFactura(texto: string | null | undefined): boolean 
   );
 }
 
+/**
+ * Al confirmar la entrega se limpian los datos del pedido en el chat. Si el cliente pidió factura
+ * y aún no se emite, esto es lo que se conserva para que no se olvide (alerta "Factura").
+ */
+export function facturaPendienteAlCerrarPedido(dv: Record<string, unknown> | null | undefined): {
+  pendiente: boolean;
+  conservar: Record<string, unknown>;
+} {
+  const d = (dv ?? {}) as Record<string, unknown>;
+  const pendiente = Boolean(d.facturaSolicitada) && !d.facturaEmitida;
+  if (!pendiente) return { pendiente: false, conservar: {} };
+  const datos = normalizarDatosFacturacionCliente(d.datosFacturacion);
+  return {
+    pendiente: true,
+    conservar: {
+      facturaSolicitada: true,
+      ...(datos ? { datosFacturacion: datos } : {}),
+      alertaAtencionHumana: true,
+      alertaAtencionHumanaTipo: "FACTURA_PENDIENTE",
+      alertaAtencionHumanaMotivo: datos?.identificacion
+        ? "Pedido entregado: falta emitir la factura (el cliente ya envió sus datos)."
+        : "Pedido entregado: el cliente pidió factura y aún no envía sus datos (envíele el enlace con /Factura).",
+      alertaAtencionHumanaRevisada: false,
+    },
+  };
+}
+
 /** Mensaje para el cliente con el enlace del formulario. */
 export function textoMensajeEnlaceFacturacion(
   url: string,
@@ -187,6 +214,26 @@ export function textoMensajeEnlaceFacturacion(
 /** Mensaje cuando el cliente vuelve a pedir la factura y ya envió sus datos. */
 export const MENSAJE_FACTURA_DATOS_YA_RECIBIDOS =
   "Ya tenemos sus datos de facturación 🙏 En cuanto emitamos su factura se la enviamos por este medio y a su correo.";
+
+/** Factura emitida hace poco (15 días) para este chat; null si no hay o es de una compra anterior. */
+export function facturaEmitidaVigente(
+  raw: unknown,
+  ahora: Date = new Date()
+): { numero: string | null } | null {
+  if (!raw || typeof raw !== "object") return null;
+  const f = raw as Record<string, unknown>;
+  const en = Date.parse(String(f.emitidaEn || ""));
+  if (!Number.isFinite(en) || ahora.getTime() - en > 15 * 24 * 3600 * 1000) return null;
+  return { numero: typeof f.numero === "string" && f.numero.trim() ? f.numero.trim() : null };
+}
+
+/** Mensaje cuando el cliente pregunta por una factura que ya se emitió. */
+export function textoFacturaYaEmitida(numero: string | null): string {
+  return (
+    `Su factura${numero ? ` N° ${numero}` : ""} ya fue emitida 🙏 Se envía al correo que nos dejó. ` +
+    "Si no la encuentra (revise también correo no deseado), avísenos y se la reenviamos por este medio."
+  );
+}
 
 /** Enlace público del formulario. */
 export function urlFormularioFacturacion(origen: string, token: string): string {

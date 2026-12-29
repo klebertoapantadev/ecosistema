@@ -55,6 +55,10 @@ export function ModalFotoEntregaPedido({
   const [costoDeliveryEstimado, setCostoDeliveryEstimado] = useState<number | null>(null);
   const [guardando, setGuardando] = useState<boolean>(false);
   const [errorLocal, setErrorLocal] = useState<string | null>(null);
+  // Chat sin pedido registrado: la venta no cuenta en Pedidos ni Caja si se confirma así.
+  const [sinPedido, setSinPedido] = useState<boolean>(false);
+  const [pedidoDetectado, setPedidoDetectado] = useState<string | null>(null);
+  const [aceptaSinPedido, setAceptaSinPedido] = useState<boolean>(false);
 
   const inputGaleriaRef = useRef<HTMLInputElement | null>(null);
   const inputCamaraRef = useRef<HTMLInputElement | null>(null);
@@ -74,6 +78,9 @@ export function ModalFotoEntregaPedido({
     setCostoDeliveryEstimado(null);
     setErrorLocal(null);
     setGuardando(false);
+    setSinPedido(false);
+    setPedidoDetectado(null);
+    setAceptaSinPedido(false);
 
     void obtenerContextoConfirmacionEntregaAction({
       negocio: negNorm,
@@ -96,6 +103,8 @@ export function ModalFotoEntregaPedido({
             : "Nombre sin confirmar en ficha: se usa «Estimada/o Cliente»."
         );
         setCostoDeliveryEstimado(ctx.costoDeliveryEstimadoUsd ?? null);
+        setSinPedido(Boolean(ctx.sinPedido));
+        setPedidoDetectado(ctx.pedidoCodigo ?? null);
         if (ctx.costoDeliveryRealActualUsd != null) {
           setCostoDeliveryRealInput(String(ctx.costoDeliveryRealActualUsd));
         }
@@ -140,6 +149,12 @@ export function ModalFotoEntregaPedido({
     if (guardando) return;
     if (!archivo && !preview) {
       setErrorLocal("Selecciona o toma una foto de la entrega primero.");
+      return;
+    }
+    if (sinPedido && !aceptaSinPedido) {
+      setErrorLocal(
+        "Este chat no tiene pedido. Regístrelo primero (Enviar a taller) o marque que confirma la entrega sin pedido."
+      );
       return;
     }
     if (!costoDeliveryValido || costoDeliveryParsed === null) {
@@ -219,8 +234,8 @@ export function ModalFotoEntregaPedido({
     }
   };
 
-  const etiquetaTitulo = objetivo.codigoOrden
-    ? `📸 Foto de entrega · ${objetivo.codigoOrden}`
+  const etiquetaTitulo = objetivo.codigoOrden || pedidoDetectado
+    ? `📸 Foto de entrega · ${objetivo.codigoOrden || pedidoDetectado}`
     : objetivo.nombreCliente
       ? `📸 Foto de entrega · ${objetivo.nombreCliente}`
       : "📸 Foto de entrega";
@@ -278,6 +293,44 @@ export function ModalFotoEntregaPedido({
             <X size={18} />
           </button>
         </div>
+
+        {sinPedido && (
+          <div
+            role="alert"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "8px",
+              padding: "11px 12px",
+              borderRadius: "10px",
+              background: "#FFF7ED",
+              border: "1.5px solid #F59E0B",
+              color: "#7C2D12",
+              fontSize: "0.8rem",
+              lineHeight: 1.45,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "flex-start", gap: "8px" }}>
+              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: "1px", color: "#C2410C" }} />
+              <span>
+                <strong>Este chat no tiene un pedido registrado.</strong> Si confirma la entrega así, la venta no
+                queda en Pedidos, Caja ni reportes. Lo recomendable es cerrar esto y registrar el pedido con
+                «Enviar a taller».
+              </span>
+            </div>
+            <label style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 700, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={aceptaSinPedido}
+                onChange={(e) => {
+                  setAceptaSinPedido(e.target.checked);
+                  setErrorLocal(null);
+                }}
+              />
+              <span>Confirmar la entrega sin pedido (el chat queda con la alerta «Sin pedido»)</span>
+            </label>
+          </div>
+        )}
 
         {errorLocal && (
           <div
@@ -573,7 +626,7 @@ export function ModalFotoEntregaPedido({
           <button
             type="button"
             onClick={() => void handleConfirmar()}
-            disabled={guardando || (!archivo && !preview) || !costoDeliveryValido}
+            disabled={guardando || (!archivo && !preview) || !costoDeliveryValido || (sinPedido && !aceptaSinPedido)}
             style={{
               padding: "8px 16px",
               borderRadius: "9px",
@@ -587,13 +640,16 @@ export function ModalFotoEntregaPedido({
                   ? "wait"
                   : !archivo && !preview
                     ? "not-allowed"
-                    : !costoDeliveryValido
+                    : !costoDeliveryValido || (sinPedido && !aceptaSinPedido)
                       ? "not-allowed"
                       : "pointer",
               display: "inline-flex",
               alignItems: "center",
               gap: "6px",
-              opacity: guardando || (!archivo && !preview) || !costoDeliveryValido ? 0.6 : 1,
+              opacity:
+                guardando || (!archivo && !preview) || !costoDeliveryValido || (sinPedido && !aceptaSinPedido)
+                  ? 0.6
+                  : 1,
             }}
           >
             {guardando && <Loader2 size={14} />}

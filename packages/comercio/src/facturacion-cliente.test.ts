@@ -3,9 +3,12 @@ import {
   detectarSolicitudFacturaCliente,
   detectarTipoIdentificacion,
   esMensajeSoloFactura,
+  facturaEmitidaVigente,
+  facturaPendienteAlCerrarPedido,
   facturacionParaPedido,
   limpiarDatosFacturacionCliente,
   normalizarDatosFacturacionCliente,
+  textoFacturaYaEmitida,
   textoMensajeEnlaceFacturacion,
   urlFormularioFacturacion,
   validarDatosFacturacionCliente,
@@ -124,5 +127,53 @@ describe("enlace del formulario", () => {
     expect(msg).toContain(url);
     expect(msg).toContain("cédula o RUC");
     expect(textoMensajeEnlaceFacturacion(url, { condolencias: true })).not.toContain("😊");
+  });
+});
+
+describe("factura al entregar y al emitir", () => {
+  const datos = {
+    razonSocial: "Cityfast S.A.",
+    tipoIdentificacion: "ruc" as const,
+    identificacion: "1792001730001",
+    telefono: "0991234567",
+    correo: "administracion@cityfastsa.com",
+    direccion: "Tababela",
+  };
+
+  it("al confirmar la entrega conserva la factura pendiente con su alerta", () => {
+    const r = facturaPendienteAlCerrarPedido({ facturaSolicitada: true, datosFacturacion: datos, producto: "Abanico L" });
+    expect(r.pendiente).toBe(true);
+    expect(r.conservar).toMatchObject({
+      facturaSolicitada: true,
+      alertaAtencionHumanaTipo: "FACTURA_PENDIENTE",
+      alertaAtencionHumanaRevisada: false,
+    });
+    expect(String(r.conservar.alertaAtencionHumanaMotivo)).toContain("falta emitir");
+    expect(r.conservar).not.toHaveProperty("producto");
+  });
+
+  it("si pidió factura y no llenó datos, la alerta recuerda enviarle el enlace", () => {
+    const r = facturaPendienteAlCerrarPedido({ facturaSolicitada: true });
+    expect(String(r.conservar.alertaAtencionHumanaMotivo)).toContain("/Factura");
+  });
+
+  it("sin factura pedida, o ya emitida, no conserva nada", () => {
+    expect(facturaPendienteAlCerrarPedido({}).pendiente).toBe(false);
+    expect(
+      facturaPendienteAlCerrarPedido({
+        facturaSolicitada: true,
+        facturaEmitida: { numero: "001-001-000000123", emitidaEn: "2026-12-29T10:00:00Z" },
+      }).pendiente
+    ).toBe(false);
+  });
+
+  it("una factura emitida vale para este chat solo 15 días", () => {
+    const ahora = new Date("2026-12-29T12:00:00Z");
+    expect(facturaEmitidaVigente({ numero: "001-001-000000123", emitidaEn: "2026-12-28T12:00:00Z" }, ahora)).toEqual({
+      numero: "001-001-000000123",
+    });
+    expect(facturaEmitidaVigente({ numero: "x", emitidaEn: "2026-11-01T12:00:00Z" }, ahora)).toBeNull();
+    expect(facturaEmitidaVigente(null, ahora)).toBeNull();
+    expect(textoFacturaYaEmitida("001-001-000000123")).toContain("N° 001-001-000000123");
   });
 });
