@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   crearServidorMcpCatalogo,
+  esProductoDestacadoMcp,
+  esVarianteDestacadaMcp,
   filtrarPorTermino,
   normalizarTextoBusqueda,
+  ordenarDestacadosPrimeroMcp,
   palabrasSignificativas,
   type ContextoMcpCatalogo,
 } from "./mcp-catalogo";
@@ -384,5 +387,41 @@ describe("crearServidorMcpCatalogo con herramientas adicionales", () => {
     expect(payload.ok).toBe(true);
     expect(payload.costo_envio_usd).toBe(0);
     expect(payload.zona_detectada).toBe("Centro-Norte de Quito");
+  });
+});
+
+describe("Recomendaciones: destacados primero (29-dic-2026)", () => {
+  const FLORES = [
+    { pro_id: "a", pro_slug: "box-rosas", pro_nombre: "Box de Rosas", pro_destacado: false, variantes: [{ var_nombre: "M", var_precio: 30 }] },
+    {
+      pro_id: "b",
+      pro_slug: "coreano",
+      pro_nombre: "Bouquet Coreano",
+      pro_destacado: false,
+      variantes: [
+        { var_nombre: "M", var_precio: 26 },
+        { var_nombre: "XXL", var_precio: 60, var_detalle_variante: { destacado: true } },
+      ],
+    },
+    { pro_id: "c", pro_slug: "girasoles", pro_nombre: "Bouquet de Girasoles", pro_destacado: true, variantes: [{ var_nombre: "Único", var_precio: 25 }] },
+    { pro_id: "d", pro_slug: "rosas-rojas", pro_nombre: "Rosas Rojas Clásicas", pro_destacado: false, variantes: [{ var_nombre: "Único", var_precio: 35 }] },
+  ];
+
+  it("sin búsqueda, los destacados (del producto o de una variante) van primero y el resto conserva su orden", () => {
+    expect(ordenarDestacadosPrimeroMcp(FLORES).map((p) => p.pro_id)).toEqual(["b", "c", "a", "d"]);
+  });
+
+  it("con búsqueda, primero lo que más coincide; entre iguales, el destacado", () => {
+    // "rosas rojas": d coincide con 2 palabras; a con 1. Ninguno destacado.
+    expect(ordenarDestacadosPrimeroMcp(FLORES, "rosas rojas").map((p) => p.pro_id).slice(0, 2)).toEqual(["d", "a"]);
+    // "bouquet": b y c coinciden igual; ambos destacados → orden original.
+    expect(ordenarDestacadosPrimeroMcp(FLORES, "bouquet").map((p) => p.pro_id).slice(0, 2)).toEqual(["b", "c"]);
+  });
+
+  it("la variante destacada hereda o reemplaza el destacado del producto", () => {
+    expect(esVarianteDestacadaMcp({ pro_destacado: true }, { var_detalle_variante: {} })).toBe(true);
+    expect(esVarianteDestacadaMcp({ pro_destacado: true }, { var_detalle_variante: { destacado: false } })).toBe(false);
+    expect(esProductoDestacadoMcp(FLORES[1])).toBe(true);
+    expect(esProductoDestacadoMcp(FLORES[0])).toBe(false);
   });
 });

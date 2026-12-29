@@ -1099,6 +1099,10 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
       })
     : modoVista === "admin"
     ? [...productosFiltradosBase].sort((a, b) => {
+        // Destacados primero; después, los más recientes.
+        const destA = productoTieneDestacado(a) ? 1 : 0;
+        const destB = productoTieneDestacado(b) ? 1 : 0;
+        if (destA !== destB) return destB - destA;
         const tsA = a.pro_creado_en ? new Date(a.pro_creado_en).getTime() : 0;
         const tsB = b.pro_creado_en ? new Date(b.pro_creado_en).getTime() : 0;
         if (tsA !== tsB) return tsB - tsA;
@@ -1107,7 +1111,9 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
         if (seqA !== seqB) return seqB - seqA;
         return 0;
       })
-    : productosFiltradosBase;
+    : [...productosFiltradosBase].sort(
+        (a, b) => (productoTieneDestacado(b) ? 1 : 0) - (productoTieneDestacado(a) ? 1 : 0)
+      );
 
   const totalTarjetasVistaCliente = useMemo(() => {
     return (productos || []).reduce((acc, p) => {
@@ -1137,7 +1143,7 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
     const queryNorm = normalizarTextoFiltro(busqueda);
     const tokens = queryNorm ? queryNorm.split(" ").filter(Boolean) : [];
 
-    return productosFiltrados.flatMap((p) => {
+    const tarjetas = productosFiltrados.flatMap((p) => {
       const varsActivas = (Array.isArray(p.variantes) ? [...p.variantes] : [])
         .filter((v) => v.var_activo !== false)
         .sort((a, b) => {
@@ -1190,7 +1196,19 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
         cardKey: `${p.pro_id}__${v.var_id}`,
       }));
     });
-  }, [modoVista, productosFiltrados, busqueda]);
+
+    // Vista cliente: cada variante es una tarjeta; las destacadas van primero (las demás conservan su orden).
+    const esVarianteDestacada = (p: ProductoCatalogo, v?: VarianteCatalogo): boolean =>
+      typeof v?.var_detalle_variante?.destacado === "boolean"
+        ? v.var_detalle_variante.destacado
+        : Boolean(p.pro_destacado);
+    // (Si se eligió ordenar por "Me gusta", se respeta ese orden.)
+    if (ordenarPorMeGusta) return tarjetas;
+    return tarjetas
+      .map((t, i) => ({ t, i, d: esVarianteDestacada(t.producto, t.varianteFija) ? 1 : 0 }))
+      .sort((a, b) => b.d - a.d || a.i - b.i)
+      .map(({ t }) => t);
+  }, [modoVista, productosFiltrados, busqueda, ordenarPorMeGusta]);
 
   // Abrir checkout para variante específica
   const abrirCheckout = (prod: ProductoCatalogo, varId?: string) => {

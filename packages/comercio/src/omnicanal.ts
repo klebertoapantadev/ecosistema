@@ -2726,6 +2726,10 @@ export const REGLA_DATOS_PAGO_ARIA =
   "Si el cliente elige transferencia o pide los datos para pagar, escribe solo [DATOS_PAGO] en un párrafo aparte " +
   "(el sistema pone los datos oficiales). No digas que el pedido quedó registrado: se confirma al recibir el comprobante.]";
 
+/** Orden de las opciones que Carolina recomienda (las mismas prioridades que la tienda web). */
+export const REGLA_ORDEN_RECOMENDACIONES_ARIA =
+  "[ORDEN AL RECOMENDAR: 1) arreglos de entrega inmediata (si los hay), 2) productos destacados del catálogo (destacado: true), 3) el resto.]";
+
 export function construirReglasHorariosYBotonesParaAria(
   ahora: Date = new Date(),
   modo: "whatsapp" | "web" = "whatsapp",

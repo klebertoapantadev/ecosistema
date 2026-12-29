@@ -265,6 +265,41 @@ export function filtrarPorTermino<T>(productos: T[], termino: string): T[] {
     .map(({ producto }) => producto);
 }
 
+/** Una variante es destacada si lo marca su detalle; si no lo indica, hereda el destacado del producto. */
+export function esVarianteDestacadaMcp(producto: any, variante: any): boolean {
+  const propio = variante?.var_detalle_variante?.destacado ?? variante?.destacado;
+  return typeof propio === "boolean" ? propio : Boolean(producto?.pro_destacado ?? producto?.destacado);
+}
+
+/** Un producto es destacado si lo está el producto o alguna de sus variantes activas. */
+export function esProductoDestacadoMcp(producto: any): boolean {
+  if (Boolean(producto?.pro_destacado ?? producto?.destacado)) return true;
+  const variantes = Array.isArray(producto?.variantes) ? producto.variantes : [];
+  return variantes.some(
+    (v: any) => v?.var_activo !== false && (v?.var_detalle_variante?.destacado ?? v?.destacado) === true
+  );
+}
+
+/**
+ * Orden de recomendación: primero lo que coincide con más palabras de la búsqueda y, entre
+ * iguales, los destacados primero. Los empates conservan el orden recibido.
+ */
+export function ordenarDestacadosPrimeroMcp<T>(productos: T[], termino?: string): T[] {
+  const palabras = palabrasSignificativas(termino || "");
+  return productos
+    .map((producto, indice) => ({
+      producto,
+      indice,
+      puntuacion:
+        palabras.length > 0
+          ? palabras.filter((palabra) => textoBuscable(producto).includes(palabra)).length
+          : 0,
+      destacado: esProductoDestacadoMcp(producto) ? 1 : 0,
+    }))
+    .sort((a, b) => b.puntuacion - a.puntuacion || b.destacado - a.destacado || a.indice - b.indice)
+    .map(({ producto }) => producto);
+}
+
 export function crearServidorMcpCatalogo(opciones: OpcionesServidorMcpCatalogo) {
   const { negocioPorDefecto } = opciones;
 
@@ -354,7 +389,8 @@ export function crearServidorMcpCatalogo(opciones: OpcionesServidorMcpCatalogo) 
       descripcion:
         "Busca productos, ramos, sets de eventos, servicios y tarifas del catálogo oficial con precios, fotos y variantes. " +
         "REGLA ESTRICTA DE ENLACES: NO incluyas URL individual por cada producto. Si tus instrucciones del sistema ya traen un enlace de catálogo ([REGLA DE ENLACES] o «comparte EXACTAMENTE este enlace»), usa SIEMPRE ese enlace sin cambiarlo (lleva el código para volver al chat). Solo si no lo traen, comparte `url_tienda_filtro_sugerido` una vez, después de mostrar opciones (máximo 3). " +
-        "pvp_total_usd es el precio final con IVA; frecuencia indica si se cobra de forma recurrente (p. ej. MENSUAL) o es un pago único (null).",
+        "pvp_total_usd es el precio final con IVA; frecuencia indica si se cobra de forma recurrente (p. ej. MENSUAL) o es un pago único (null). " +
+        "ORDEN AL RECOMENDAR: 1) arreglos de entrega inmediata que te indiquen tus instrucciones (si hay), 2) productos y variantes con destacado: true (vienen primero), 3) el resto.",
       esquema: {
         type: "object",
         properties: {
@@ -472,10 +508,17 @@ export function crearServidorMcpCatalogo(opciones: OpcionesServidorMcpCatalogo) 
             ? `${baseTienda}/?buscar=${palabrasFiltroUrl.map((p) => encodeURIComponent(p)).join("+")}`
             : `${baseTienda}/#catalogo`;
 
+        filtrados = ordenarDestacadosPrimeroMcp(
+          filtrados,
+          typeof args.termino === "string" ? args.termino : ""
+        );
+
         return {
           total_encontrados: filtrados.length,
           negocio: ctx.negocioId,
           url_tienda_filtro_sugerido: urlTiendaFiltroSugerido,
+          orden_recomendacion:
+            "Los productos vienen ordenados: primero los destacados (destacado: true). Recomienda primero los arreglos de entrega inmediata que te indiquen tus instrucciones (si hay), luego los destacados y después el resto.",
           instruccion_enlaces:
             "NO incluyas URL individual por producto. Si tus instrucciones del sistema traen un enlace de catálogo, usa ESE enlace exacto y no este. Si no, comparte url_tienda_filtro_sugerido SOLO UNA VEZ en toda la conversación después de mostrar opciones (máx. 3).",
           productos: filtrados.map((p) => {
@@ -491,7 +534,7 @@ export function crearServidorMcpCatalogo(opciones: OpcionesServidorMcpCatalogo) 
               descripcion: p.pro_descripcion || p.descripcion,
               ...(compMasterTxt ? { composicion: compMasterTxt } : {}),
               tipo: p.pro_tipo || p.tipo,
-              destacado: p.pro_destacado ?? false,
+              destacado: esProductoDestacadoMcp(p),
               es_combo: Boolean(p.pro_detalle_producto?.es_combo),
               combo_componentes: Array.isArray(p.pro_detalle_producto?.combo_componentes)
                 ? p.pro_detalle_producto.combo_componentes
@@ -519,7 +562,12 @@ export function crearServidorMcpCatalogo(opciones: OpcionesServidorMcpCatalogo) 
                   "CHATBOT_WHATSAPP",
                   "OTROS_API",
                 ],
-              variantes: listaVariantes.map((v: any) => {
+              // Variantes destacadas primero (las demás conservan su orden).
+              variantes: listaVariantes
+                .map((v: any, i: number) => ({ v, i, d: esVarianteDestacadaMcp(p, v) ? 1 : 0 }))
+                .sort((a: any, b: any) => b.d - a.d || a.i - b.i)
+                .map(({ v }: any) => v)
+                .map((v: any) => {
                 const base = Number(v.var_precio ?? v.precio ?? v.precio_base_usd ?? 0);
                 const tarifaIva = Number(
                   v.var_tarifa_iva_porcentaje ??
@@ -546,6 +594,7 @@ export function crearServidorMcpCatalogo(opciones: OpcionesServidorMcpCatalogo) 
                     : undefined,
                   frecuencia: v.var_frecuencia_recurrencia ?? v.frecuencia ?? null,
                   foto_variante_url: v.var_detalle_variante?.portada_url || v.foto_variante_url || null,
+                  destacado: esVarianteDestacadaMcp(p, v),
                 };
               }),
             };

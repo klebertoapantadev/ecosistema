@@ -88,6 +88,7 @@ import {
   RESPUESTA_CONSULTA_BOT_O_IA,
   detectarSeleccionMetodoPagoBoton,
   construirMensajeDatosPagoDesdeRespuestaRapida,
+  REGLA_ORDEN_RECOMENDACIONES_ARIA,
   detectarSolicitudHorarioEspecifico,
   DEBOUNCE_RAFAGA_CLIENTE_MS,
   consolidarRafagaMensajesCliente,
@@ -8040,7 +8041,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           pideMasOpcionesWa || clientePidioCambiarArregloWa || cambioCategoriaCatalogoWa
             ? "[PERMITIR_NUEVAS_OPCIONES_CATALOGO: El cliente pidió ver opciones de otra categoría/ocasión o cambiar de arreglo. Muestra hasta 3 opciones NUEVAS acordes a lo que acaba de pedir.]\n"
             : ""
-        }${bloqueInmediataPrioritarioWa}\n[FORMATO OBLIGATORIO AL MOSTRAR OPCIONES DE PRODUCTOS EN WHATSAPP: 1) Primero confirma que entiendes la intención del cliente (Eventos, Condolencias u Otros pedidos); si el cliente aún no expresó qué busca, NO muestres catálogo y pregunta primero en qué le puedes servir. 2) Cuando sí pidió opciones/arreglos, escribe una breve línea introductoria y muestra NUNCA MÁS DE 3 PRODUCTOS, SIN numerar ("1.", "2.", "3.") y SIN incluir URL individual por cada producto (PROHIBIDO poner links /producto/... en cada opción). Para cada producto escribe exactamente ![Nombre del arreglo](url_foto) seguido en la siguiente línea de *Nombre del arreglo* — $XX.XX y opcionalmente una breve descripción aparte en la línea siguiente (ej. "*Bouquet de Girasoles* — $25.00\nCon flores blancas y follaje natural."). NO menciones "con entrega incluida" ni "entrega a domicilio" en las opciones de productos (solo indica "listo en taller, entrega en 1 a 2 horas" si es un Arreglo Listo de entrega inmediata). ${reglaLinkTiendaUnicoWa}]`
+        }${bloqueInmediataPrioritarioWa}\n${REGLA_ORDEN_RECOMENDACIONES_ARIA}\n[FORMATO OBLIGATORIO AL MOSTRAR OPCIONES DE PRODUCTOS EN WHATSAPP: 1) Primero confirma que entiendes la intención del cliente (Eventos, Condolencias u Otros pedidos); si el cliente aún no expresó qué busca, NO muestres catálogo y pregunta primero en qué le puedes servir. 2) Cuando sí pidió opciones/arreglos, escribe una breve línea introductoria y muestra NUNCA MÁS DE 3 PRODUCTOS, SIN numerar ("1.", "2.", "3.") y SIN incluir URL individual por cada producto (PROHIBIDO poner links /producto/... en cada opción). Para cada producto escribe exactamente ![Nombre del arreglo](url_foto) seguido en la siguiente línea de *Nombre del arreglo* — $XX.XX y opcionalmente una breve descripción aparte en la línea siguiente (ej. "*Bouquet de Girasoles* — $25.00\nCon flores blancas y follaje natural."). NO menciones "con entrega incluida" ni "entrega a domicilio" en las opciones de productos (solo indica "listo en taller, entrega en 1 a 2 horas" si es un Arreglo Listo de entrega inmediata). ${reglaLinkTiendaUnicoWa}]`
       : `[PROHIBIDO REENVIAR CATÁLOGO O FOTOS: Ya mostraste opciones del catálogo anteriormente en este chat${
           productoYaIdentificadoWa
             ? ` y el cliente ya consultó/eligió "${productoYaIdentificadoWa}"`
@@ -10247,6 +10248,7 @@ export async function procesarWebhookMetaOmnicanalAction(entrada: {
         `${reglaLinksMeta}` +
         (await construirBloquePreciosTemporadaParaAria(negocio)) +
         bloqueInmediata +
+        `\n${REGLA_ORDEN_RECOMENDACIONES_ARIA}` +
         bloqueCotizacionGps;
 
       const { data: resAria } = await esquemaComercio.rpc(
@@ -14143,7 +14145,7 @@ export async function confirmarReanudacionIaOmnicanalAction(entrada: {
           : esCatalogoInicialRean
           ? `[INICIO DE CONVERSACIÓN — PRIMER CONTACTO REAL]: El chat inició en modo manual y todavía NO se ha saludado ni mostrado catálogo al cliente. ` +
             `1) Inicia EXACTAMENTE con este saludo según la hora real de Ecuador: "${construirSaludoPresentacionCarolinaEcuador(ahoraRean)}"${tipoVentaRean === "CONDOLENCIAS" ? " (en condolencias, sin signos de exclamación ni emojis)" : ""}. ` +
-            `2) Muestra MÁXIMO 3 opciones relevantes y OBLIGATORIAMENTE incluye la fotografía real de CADA producto en formato Markdown \`![Nombre exacto](URL_de_la_foto)\` seguido de una línea breve con su nombre y precio en USD (PROHIBIDO responder solo lista de texto con guiones sin fotos). ` +
+            `2) Muestra MÁXIMO 3 opciones relevantes (${REGLA_ORDEN_RECOMENDACIONES_ARIA}) y OBLIGATORIAMENTE incluye la fotografía real de CADA producto en formato Markdown \`![Nombre exacto](URL_de_la_foto)\` seguido de una línea breve con su nombre y precio en USD (PROHIBIDO responder solo lista de texto con guiones sin fotos). ` +
             `3) Al final, en un bloque separado, comparte EXACTAMENTE este enlace de catálogo: "Le comparto nuestro catálogo web en el enlace 🔗👉🏼 ${urlCatalogoExactaRean}". ` +
             `4) Cierra con "${cierrePostCatalogoRean}" y NO incluyas todavía botones de fecha/horario ([BOTONES: Hoy | Deseo Reservar]) junto con las fotos del catálogo.`
           : (() => {
