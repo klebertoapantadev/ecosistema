@@ -4335,6 +4335,23 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
               entrada.conversacionId && /^[0-9a-f-]{36}$/i.test(entrada.conversacionId.trim())
                 ? entrada.conversacionId.trim()
                 : null;
+            // Datos de facturación que el cliente llenó desde el chat antes de existir el pedido.
+            let facturacionChat: Record<string, string | null> | null = null;
+            if (convIdValido && !detPrev.facturacion) {
+              const { data: cnvFac } = await dbMeta
+                .schema("comun_agentes")
+                .from("agc_conversacion")
+                .select("cnv_detalle_conversacion")
+                .eq("cnv_id", convIdValido)
+                .maybeSingle();
+              const { normalizarDatosFacturacionCliente, facturacionParaPedido } = await import(
+                "./facturacion-cliente"
+              );
+              const datosFac = normalizarDatosFacturacionCliente(
+                cnvFac?.cnv_detalle_conversacion?.datos_venta?.datosFacturacion
+              );
+              if (datosFac?.identificacion) facturacionChat = facturacionParaPedido(datosFac, "FORMULARIO_CLIENTE");
+            }
             const tieneDesgloseEntrada =
               entrada.precioProductoUsd !== undefined ||
               entrada.precioExtrasUsd !== undefined ||
@@ -4343,6 +4360,7 @@ export async function crearOActualizarPedidoOperadorAction(entrada: {
               ...detPrev,
               creado_por: detPrev.creado_por || creadorPedidoSnap,
               ...(convIdValido ? { conversacion_id: convIdValido } : {}),
+              ...(facturacionChat ? { facturacion: facturacionChat } : {}),
               ...(fotoRefEntrada ? { foto_referencia_url: fotoRefEntrada } : {}),
               ...(entrada.sectorReparto !== undefined
                 ? { sector_reparto: entrada.sectorReparto.trim() || null }

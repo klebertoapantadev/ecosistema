@@ -1792,6 +1792,78 @@ export function PanelCamposVentaChat({
         </div>
       </div>
 
+      {/* Datos de facturación que el cliente llenó en su enlace (o la solicitud pendiente) */}
+      {form.datosFacturacion?.identificacion ? (
+        <div
+          style={{
+            border: "1px solid #E5D7BC",
+            background: "#FAF6EE",
+            borderRadius: "8px",
+            padding: "7px 9px",
+            fontSize: "0.72rem",
+            color: "var(--ct-221e1b, #221E1B)",
+            lineHeight: 1.45,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", gap: "6px", alignItems: "center" }}>
+            <strong>🧾 Datos de facturación</strong>
+            <button
+              type="button"
+              onClick={() => {
+                const d = form.datosFacturacion;
+                if (!d) return;
+                void navigator.clipboard
+                  ?.writeText(
+                    [d.razonSocial, d.identificacion, d.telefono, d.correo, d.direccion].filter(Boolean).join("\n")
+                  )
+                  .catch(() => undefined);
+              }}
+              title="Copiar los datos de facturación"
+              style={{
+                border: "1px solid #D5CFC4",
+                background: "#FFFFFF",
+                borderRadius: "6px",
+                padding: "1px 6px",
+                fontSize: "0.66rem",
+                fontWeight: 700,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "3px",
+              }}
+            >
+              <Copy size={10} /> Copiar
+            </button>
+          </div>
+          <div>
+            {form.datosFacturacion.razonSocial} ·{" "}
+            {form.datosFacturacion.tipoIdentificacion === "ruc"
+              ? "RUC"
+              : form.datosFacturacion.tipoIdentificacion === "pasaporte"
+                ? "Pasaporte"
+                : "Cédula"}{" "}
+            {form.datosFacturacion.identificacion}
+          </div>
+          <div style={{ color: "var(--ct-57524c, #57524C)" }}>
+            {form.datosFacturacion.correo} · {form.datosFacturacion.telefono}
+          </div>
+          <div style={{ color: "var(--ct-57524c, #57524C)" }}>{form.datosFacturacion.direccion}</div>
+        </div>
+      ) : form.facturaSolicitada ? (
+        <div
+          style={{
+            border: "1px dashed #E5D7BC",
+            background: "#FFFDF8",
+            borderRadius: "8px",
+            padding: "6px 9px",
+            fontSize: "0.72rem",
+            color: "#745622",
+          }}
+        >
+          🧾 El cliente pidió factura: se le envió el enlace y aún no llena sus datos.
+        </div>
+      ) : null}
+
       {/* Pestañas compactas de las 3 secciones depuradas con punto verde/naranja */}
       <div
         style={{

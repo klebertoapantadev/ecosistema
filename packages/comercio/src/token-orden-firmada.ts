@@ -139,3 +139,47 @@ export function verificarTokenEdicionTarjetaServidor(tokenEdicion: string): stri
   }
   return base;
 }
+
+// =====================================================================================
+// Enlace del formulario de datos de facturación (/factura/[token])
+// =====================================================================================
+
+/** A qué se guardan los datos: un pedido (proforma u orden de taller) o un chat. */
+export type DestinoFacturacionCliente = "PRF" | "OTA" | "CNV";
+
+const RE_UUID_COMPACTO = /^[0-9a-f]{32}$/i;
+
+function firmaFacturacion(base: string): string {
+  return crypto
+    .createHmac("sha256", obtenerClaveHmacServidor())
+    .update(`facturacion-cliente-v1:${base}`)
+    .digest("hex")
+    .slice(0, 16);
+}
+
+export function generarTokenFacturacionServidor(destino: DestinoFacturacionCliente, id: string): string {
+  const compacto = String(id || "").replace(/-/g, "").toLowerCase();
+  if (!RE_UUID_COMPACTO.test(compacto)) return "";
+  const base = `${destino.toLowerCase()}${compacto}`;
+  return `${base}_${firmaFacturacion(base)}`;
+}
+
+export function verificarTokenFacturacionServidor(
+  token: string
+): { destino: DestinoFacturacionCliente; id: string } | null {
+  const limpio = String(token || "").trim().toLowerCase();
+  const idx = limpio.lastIndexOf("_");
+  if (idx <= 0) return null;
+  const base = limpio.slice(0, idx);
+  const firmaRecibida = limpio.slice(idx + 1);
+  const m = base.match(/^(prf|ota|cnv)([0-9a-f]{32})$/);
+  if (!m || firmaRecibida.length !== 16) return null;
+  const bufA = Buffer.from(firmaRecibida);
+  const bufB = Buffer.from(firmaFacturacion(base));
+  if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) return null;
+  const h = m[2]!;
+  return {
+    destino: m[1]!.toUpperCase() as DestinoFacturacionCliente,
+    id: `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`,
+  };
+}

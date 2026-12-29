@@ -12,6 +12,7 @@ import {
   type FacturaPedidoSri,
 } from "../acciones-comprobantes-sri";
 import type { PedidoTiendaRegistrado } from "../acciones-logistica";
+import { obtenerEnlaceFacturacionAction } from "../acciones-facturacion-cliente";
 import { FormularioComprador } from "./BandejaComprobantesSri";
 
 const ESTADO_TEXTO: Record<string, { texto: string; fondo: string; color: string }> = {
@@ -41,6 +42,18 @@ function formaPagoPorDefecto(metodo: string): string {
 }
 
 function compradorDesdePedido(p: PedidoTiendaRegistrado): CompradorComprobanteSri {
+  // Lo que el cliente llenó en su enlace de facturación manda sobre los datos del comprador.
+  const fac = p.datosFacturacion;
+  if (fac?.identificacion) {
+    return {
+      tipo_identificacion: fac.tipoIdentificacion === "ruc" ? "04" : fac.tipoIdentificacion === "pasaporte" ? "06" : "05",
+      identificacion: fac.identificacion,
+      razon_social: fac.razonSocial,
+      direccion: fac.direccion || "",
+      correo: fac.correo || "",
+      telefono: fac.telefono || "",
+    };
+  }
   const id = (p.compradorIdentificacion || "").replace(/\s/g, "");
   const valido = /^[0-9]{10}$/.test(id) || /^[0-9]{10}001$/.test(id);
   return {
@@ -51,6 +64,123 @@ function compradorDesdePedido(p: PedidoTiendaRegistrado): CompradorComprobanteSr
     correo: p.compradorCorreo || "",
     telefono: p.compradorTelefono || "",
   };
+}
+
+/**
+ * Datos de facturación que dejó el cliente en su enlace, o el botón para pedírselos
+ * (copiar el enlace o abrir WhatsApp con el mensaje listo).
+ */
+function DatosFacturacionDelCliente({ negocio, pedido }: { negocio: string; pedido: PedidoTiendaRegistrado }) {
+  const fac = pedido.datosFacturacion;
+  const [enlace, setEnlace] = useState<{ url: string; mensaje: string } | null>(null);
+  const [generando, setGenerando] = useState(false);
+  const [copiado, setCopiado] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const generar = async () => {
+    setGenerando(true);
+    setError(null);
+    const res = await obtenerEnlaceFacturacionAction({
+      negocio,
+      pedidoId: pedido.id,
+      condolencias: /CONDOLENCIA|EXEQUIAL/i.test(String(pedido.clasificacionPedido || "")),
+    });
+    setGenerando(false);
+    if (res.ok) setEnlace({ url: res.url, mensaje: res.mensaje });
+    else setError(res.error);
+  };
+
+  const copiar = async () => {
+    if (!enlace) return;
+    try {
+      await navigator.clipboard.writeText(enlace.mensaje);
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 2000);
+    } catch {
+      setError("No se pudo copiar. Seleccione el enlace y cópielo a mano.");
+    }
+  };
+
+  const telefono = (pedido.compradorTelefono || "").replace(/\D/g, "");
+  const telefonoWa = telefono.startsWith("0") && telefono.length === 10 ? `593${telefono.slice(1)}` : telefono;
+  const estiloBoton: React.CSSProperties = {
+    padding: "6px 11px",
+    borderRadius: "8px",
+    border: "1px solid #2F4737",
+    background: "#FFFFFF",
+    color: "#2F4737",
+    fontSize: "0.8rem",
+    fontWeight: 700,
+    cursor: "pointer",
+    textDecoration: "none",
+    fontFamily: "inherit",
+  };
+
+  return (
+    <div
+      style={{
+        background: "#FFFFFF",
+        border: "1px solid var(--cb-e6e2da, #E6E2DA)",
+        borderRadius: "10px",
+        padding: "10px 12px",
+        display: "flex",
+        flexDirection: "column",
+        gap: "6px",
+        fontSize: "0.82rem",
+        color: "var(--ct-221e1b, #221E1B)",
+      }}
+    >
+      <strong style={{ fontSize: "0.8rem" }}>🧾 Datos de facturación del cliente</strong>
+      {fac ? (
+        <div style={{ lineHeight: 1.5 }}>
+          <div>
+            {fac.razonSocial} · {fac.tipoIdentificacion === "ruc" ? "RUC" : fac.tipoIdentificacion === "pasaporte" ? "Pasaporte" : "Cédula"}{" "}
+            {fac.identificacion}
+          </div>
+          <div style={{ color: "var(--ct-57524c, #57524C)" }}>
+            {fac.correo} · {fac.telefono}
+          </div>
+          <div style={{ color: "var(--ct-57524c, #57524C)" }}>{fac.direccion}</div>
+          {fac.enviadoEn ? (
+            <div style={{ fontSize: "0.74rem", color: "var(--ct-57524c, #57524C)" }}>
+              Enviados por el cliente el {new Date(fac.enviadoEn).toLocaleString("es-EC", { timeZone: "America/Guayaquil", dateStyle: "short", timeStyle: "short" })}. Se usan al facturar.
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <span style={{ color: "var(--ct-57524c, #57524C)" }}>
+          El cliente aún no envió sus datos. Mándele el enlace para que los llene (nombre o razón social, cédula o RUC, teléfono, correo y dirección).
+        </span>
+      )}
+      {!enlace ? (
+        <button type="button" onClick={() => void generar()} disabled={generando} style={{ ...estiloBoton, alignSelf: "flex-start", cursor: generando ? "wait" : "pointer" }}>
+          {generando ? "Generando…" : fac ? "Pedir datos de nuevo" : "Pedir datos de facturación"}
+        </button>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+          <code style={{ fontSize: "0.74rem", wordBreak: "break-all", background: "var(--cf-f8f7f4, #F8F7F4)", padding: "6px 8px", borderRadius: "6px" }}>
+            {enlace.url}
+          </code>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <button type="button" onClick={() => void copiar()} style={estiloBoton}>
+              {copiado ? "¡Copiado!" : "Copiar mensaje"}
+            </button>
+            {telefonoWa.length >= 9 ? (
+              <a
+                href={`https://wa.me/${telefonoWa}?text=${encodeURIComponent(enlace.mensaje)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ ...estiloBoton, background: "#1F8F4E", borderColor: "#1F8F4E", color: "#FFFFFF" }}
+              >
+                Enviar por WhatsApp
+              </a>
+            ) : null}
+          </div>
+        </div>
+      )}
+      {error ? <span style={{ color: "#A12A2A", fontSize: "0.78rem" }}>{error}</span> : null}
+    </div>
+  );
 }
 
 export function SeccionFacturaPedidoSri({
@@ -106,6 +236,8 @@ export function SeccionFacturaPedidoSri({
           </span>
         )}
       </div>
+
+      <DatosFacturacionDelCliente negocio={negocio} pedido={pedido} />
 
       {cargando ? (
         <span style={{ fontSize: "0.82rem", color: "var(--ct-57524c, #57524C)" }}>Consultando…</span>

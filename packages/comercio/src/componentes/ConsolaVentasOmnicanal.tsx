@@ -126,6 +126,7 @@ import {
   type PedidoWebConTipoCliente,
   type ResultadoResumenFinalChatIa,
 } from "../acciones-omnicanal";
+import { obtenerEnlaceFacturacionAction } from "../acciones-facturacion-cliente";
 import { obtenerConfiguracionTiendaCheckoutAction } from "../acciones-tienda-checkout";
 import {
   construirMensajeComoPagarConBotonesChat,
@@ -3365,6 +3366,15 @@ export function ConsolaVentasOmnicanal({
         aliases: ["/datospago", "/datos", "/deuna", "/banco", "/cuentas", "/transferencia"],
       },
       {
+        clave: "FACTURA" as const,
+        atajo: "/Factura",
+        categoria: "Cobro",
+        titulo: "Pedir datos de facturación (enlace)",
+        descripcion:
+          "Envía al cliente el enlace del formulario para que llene nombre o razón social, cédula o RUC, teléfono, correo y dirección.",
+        aliases: ["/factura", "/facturacion", "/facturación", "/datosfactura"],
+      },
+      {
         clave: "CONFIANZA" as const,
         atajo: "/Confianza",
         categoria: "Testimonios",
@@ -3788,6 +3798,29 @@ export function ConsolaVentasOmnicanal({
     }
   };
 
+  /** /Factura: enlace del formulario de datos de facturación de este chat (y de su pedido actual). */
+  const aplicarComandoFactura = async () => {
+    if (!conversacionActiva) return;
+    setMostrarMenuRespuestas(false);
+    setMostrarMenuAdjuntar(false);
+    setModoNotaInterna(false);
+    setErrorMsg(null);
+    const clasif = String(conversacionActiva.datosVenta?.clasificacionPedido || "").toUpperCase();
+    const res = await obtenerEnlaceFacturacionAction({
+      negocio: negNorm,
+      conversacionId: conversacionActiva.id,
+      condolencias: clasif === "CONDOLENCIAS" || clasif === "EXEQUIALES",
+    });
+    if (!res.ok) {
+      setErrorMsg(res.error);
+      return;
+    }
+    setTextoRespuesta(res.mensaje);
+    setRespuestaSeleccionadaId(null);
+    setMensajeInfo("🧾 Enlace de datos de facturación cargado — revisa y presiona Enviar.");
+    setTimeout(() => textareaCompositorRef.current?.focus(), 60);
+  };
+
   const aplicarComandoConfianza = () => {
     if (!conversacionActiva) return;
     setMostrarMenuRespuestas(false);
@@ -3942,7 +3975,12 @@ export function ConsolaVentasOmnicanal({
       | "TARJETA_DEDICATORIA"
       | "TARJETA_VIRTUAL"
       | "TARJETA_CONDOLENCIAS"
+      | "FACTURA"
   ) => {
+    if (clave === "FACTURA") {
+      void aplicarComandoFactura();
+      return;
+    }
     if (clave === "LINK_PAGO") {
       const parsed = parsearComandoChatPago(textoRespuesta.trim());
       abrirModalLinkPago(parsed?.tipo === "LINK_PAGO" ? parsed.montoExplicito : null);
@@ -4257,6 +4295,10 @@ export function ConsolaVentasOmnicanal({
 
     // Interceptar comandos rápidos integrados (`/LinkPago`, `/DatosPago`, `/Confianza`) al presionar Enter
     if (!modoNotaInterna && !imagenAdjuntaAsesorUrl && !documentoAdjuntoAsesor) {
+      if (/^\/(?:factura|facturaci[oó]n|datosfactura)$/i.test(textoLimpio)) {
+        void aplicarComandoFactura();
+        return;
+      }
       const cmdPago = parsearComandoChatPago(textoLimpio);
       if (cmdPago?.tipo === "LINK_PAGO") {
         abrirModalLinkPago(cmdPago.montoExplicito);
@@ -14653,6 +14695,17 @@ export function ConsolaVentasOmnicanal({
                               visible: true,
                               onAccion: () => {
                                 void aplicarComandoDatosPago();
+                              },
+                            },
+                            {
+                              clave: "factura",
+                              etiqueta: "Factura",
+                              titulo: "Enviar el enlace para que el cliente llene sus datos de facturación",
+                              esPeligro: false,
+                              icono: <FileText size={20} color="#2F4737" />,
+                              visible: true,
+                              onAccion: () => {
+                                void aplicarComandoFactura();
                               },
                             },
                             {

@@ -1,4 +1,5 @@
 import type { PedidoTiendaRegistrado } from "./acciones-logistica";
+import type { DatosFacturacionCliente } from "./facturacion-cliente";
 import {
   buscarUbicacionFrecuenteEnTexto,
   type UbicacionFrecuenteLogistica,
@@ -187,6 +188,10 @@ export interface DatosVentaConversacion {
   ubicacionUrl?: string; // Link Google Maps / Waze / GPS (antes `.📍Ubicacion`)
   /** true cuando el cliente envió dirección en texto sin Maps y ya se le insistió una vez por ubicación de Google Maps */
   ubicacionMapsInsistida?: boolean;
+  /** El cliente pidió factura (se le envió el enlace del formulario). */
+  facturaSolicitada?: boolean | null;
+  /** Datos de facturación que el cliente llenó en su enlace (/factura/[token]). */
+  datosFacturacion?: DatosFacturacionCliente | null;
   distanciaVialKm?: number | null; // Última distancia vial cotizada (km, solo uso interno)
   alertaRevisionHumanaKm?: boolean; // true cuando la dirección supera 10 km o está fuera de cobertura
   alertaRevisionHumanaMotivo?: string | null; // Detalle legible de la alerta >10 km
@@ -211,6 +216,7 @@ export interface DatosVentaConversacion {
     | "MENSAJE_CORTESIA"
     | "EXEQUIALES_REVISAR"
     | "PROFORMA_EVENTO"
+    | "FACTURA_PENDIENTE"
     | null;
   alertaAtencionHumanaMotivo?: string | null;
   alertaAtencionHumanaRevisada?: boolean;
@@ -2260,7 +2266,9 @@ export function evaluarRequiereAtencionHumanaConversacion(
                                     ? "🕯️ Exequiales"
                                     : tipo === "PROFORMA_EVENTO"
                                       ? "📋 Proforma evento"
-                                      : "⚠️ Humano";
+                                      : tipo === "FACTURA_PENDIENTE"
+                                        ? "🧾 Factura"
+                                        : "⚠️ Humano";
     return {
       requiere: true,
       etiquetaCorta,

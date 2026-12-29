@@ -182,6 +182,14 @@ import { inferirFranjaDesdeHoraExacta } from "./operaciones-taller";
 import { resolverUrlDirectaPedidoPorRol } from "./omnicanal";
 import { obtenerPreciosTemporadaTiendaAction } from "./acciones-precios-temporada";
 import { describirPreciosTemporadaParaAria } from "./utils/preciosTemporada";
+import {
+  detectarSolicitudFacturaCliente,
+  esMensajeSoloFactura,
+  MENSAJE_FACTURA_DATOS_YA_RECIBIDOS,
+  normalizarDatosFacturacionCliente,
+  textoMensajeEnlaceFacturacion,
+  urlFormularioFacturacion,
+} from "./facturacion-cliente";
 
 /** Temporadas vigentes y próximas para Carolina (vacío si no hay o si falla la lectura). */
 async function construirBloquePreciosTemporadaParaAria(negocio: string): Promise<string> {
@@ -5832,6 +5840,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     let bloqueHorarioEspecificoWa = "";
     let bloqueMemoriaVisualWa = "";
     let bloqueReanudacionIaWa = "";
+    let bloqueFacturaWa = "";
     let yaCompartioLinkTiendaWa = false;
     let conteoLinksTiendaPreviosWa = 0;
     let yaMostroCatalogoOpcionesWa = false;
@@ -7326,6 +7335,57 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
                 Number(datosVentaActualesWa.precioProducto) > 0
             );
 
+          // Factura: el cliente la pide → enlace del formulario de datos (nunca se piden en el chat).
+          if (!btnReplyIdEntrante && rec.conversacionId && detectarSolicitudFacturaCliente(textoCliente)) {
+            const datosFacturaYaWa = normalizarDatosFacturacionCliente(datosVentaActualesWa.datosFacturacion);
+            const { generarTokenFacturacionServidor } = await import("./token-orden-firmada");
+            const tokenFacturaWa = generarTokenFacturacionServidor("CNV", String(rec.conversacionId));
+            const urlFacturaWa = tokenFacturaWa
+              ? urlFormularioFacturacion(
+                  negocio === "tinkay" ? "https://www.tinkay.net" : origenTienda,
+                  tokenFacturaWa
+                )
+              : null;
+            const parcialFacturaWa: Partial<DatosVentaConversacion> = datosFacturaYaWa
+              ? {
+                  facturaSolicitada: true,
+                  alertaAtencionHumana: true,
+                  alertaAtencionHumanaTipo: "FACTURA_PENDIENTE",
+                  alertaAtencionHumanaMotivo: "El cliente pide su factura y ya envió sus datos: falta emitirla.",
+                  alertaAtencionHumanaRevisada: false,
+                }
+              : { facturaSolicitada: true };
+            await ejecutarRpcSeguro(
+              esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+                p_token: entrada.token,
+                p_conversacion_id: rec.conversacionId,
+                p_parcial: parcialFacturaWa,
+              })
+            );
+            datosVentaActualesWa = { ...datosVentaActualesWa, ...parcialFacturaWa };
+            const msgFacturaWa = datosFacturaYaWa
+              ? MENSAJE_FACTURA_DATOS_YA_RECIBIDOS
+              : urlFacturaWa
+                ? textoMensajeEnlaceFacturacion(urlFacturaWa, {
+                    condolencias: tipoVentaActualWa === "CONDOLENCIAS",
+                  })
+                : null;
+            // Mensaje que solo pide la factura: respuesta directa. Si trae más cosas, Carolina
+            // responde todo y comparte el enlace.
+            const soloPideFacturaWa = esMensajeSoloFactura(textoCliente);
+            if (msgFacturaWa && soloPideFacturaWa) {
+              const envFacturaWa = await despacharRespuestaRapidaSistemaWa(msgFacturaWa);
+              if (envFacturaWa) {
+                return { ok: true, status: 200, accion: "FACTURA_ENLACE_FORMULARIO" };
+              }
+            }
+            bloqueFacturaWa = datosFacturaYaWa
+              ? `\n[FACTURA: el cliente ya envió sus datos de facturación. Dile que la factura se está emitiendo y se la enviamos por este medio y a su correo. NO pidas datos.]`
+              : urlFacturaWa
+                ? `\n[FACTURA: el cliente pidió factura. NO le pidas los datos en el chat: comparte EXACTAMENTE este enlace para que los llene (nombre o razón social, cédula o RUC, teléfono, correo y dirección): ${urlFacturaWa}]`
+                : "";
+          }
+
           // Preguntas frecuentes del equipo: si el mensaje es solo esa pregunta, se responde con la
           // respuesta aprobada. Si ya hay monto para cobrar y pregunta cómo pagar, sigue el flujo de pago.
           if (!btnReplyIdEntrante && !(cobroListoWa && (preguntaComoPagar || seleccionPago))) {
@@ -8227,7 +8287,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     const bloquePreciosTemporadaWa = await construirBloquePreciosTemporadaParaAria(negocio);
     const promptCompleto =
       `${encabezadoUsuario}${bloqueFiltroRelevanciaWa}${bloqueSaludoInicial}${bloqueTipoVentaWa}${bloqueReanudacionIaWa}${bloqueCitaActualWa}${bloqueDatosConfirmadosWa}${bloqueDatosFaltantesWa}${bloqueMemoriaVisualWa}${bloqueHorarioEspecificoWa}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
-      `${bloqueComprobanteEnValidacionWa}${bloqueRescateTempranoWa}${bloquePedidosClienteWa}${bloquePreguntasFrecuentesWa}${bloquePreciosTemporadaWa}${reglasHorarioBotonesWa}\n` +
+      `${bloqueComprobanteEnValidacionWa}${bloqueRescateTempranoWa}${bloqueFacturaWa}${bloquePedidosClienteWa}${bloquePreguntasFrecuentesWa}${bloquePreciosTemporadaWa}${reglasHorarioBotonesWa}\n` +
       bloqueProductosCatalogoWa +
       bloqueCotizacionGps;
 
@@ -9109,6 +9169,7 @@ async function capturarDatosChatManualWhatsapp(p: {
   longitud: number | null;
 }): Promise<void> {
   const texto = String(p.texto || "");
+  const pideFactura = detectarSolicitudFacturaCliente(texto);
   const prodWeb = productoDesdeMensajesWebCliente([texto]);
   const { extraerPrimeraUrlDeTexto } = await import("./logistica");
   const urlMapa = extraerPrimeraUrlDeTexto(texto);
@@ -9122,7 +9183,7 @@ async function capturarDatosChatManualWhatsapp(p: {
     Number.isFinite(p.latitud) &&
     Number.isFinite(p.longitud) &&
     !(p.latitud === 0 && p.longitud === 0);
-  if (!prodWeb && !esLinkMapa && !tienePin) return;
+  if (!prodWeb && !esLinkMapa && !tienePin && !pideFactura) return;
 
   const { data: ctx } = await p.esquemaComercio.rpc("com_fn_omnicanal_obtener_contexto_webhook_whatsapp", {
     p_token: p.token,
@@ -9130,15 +9191,37 @@ async function capturarDatosChatManualWhatsapp(p: {
   });
   const datosActuales: DatosVentaConversacion =
     ctx?.datosVenta && typeof ctx.datosVenta === "object" ? (ctx.datosVenta as DatosVentaConversacion) : {};
-  if (datosActuales.estadoCobro === "PAGADO") return;
 
   const parcial: Partial<DatosVentaConversacion> = {};
-  if (prodWeb && !limpiarNombreProductoConversacional(datosActuales.producto)) {
+  // El cliente pide factura mientras lo atiende una persona: alerta para que no se olvide
+  // (sin tapar alertas más importantes, como validar un pago).
+  if (pideFactura) {
+    const yaTieneDatos = Boolean(normalizarDatosFacturacionCliente(datosActuales.datosFacturacion));
+    const alertaActivaOtra =
+      Boolean(datosActuales.alertaAtencionHumana) &&
+      !datosActuales.alertaAtencionHumanaRevisada &&
+      !["PREGUNTA_REPETIDA", "CATALOGO_REPETIDO", "MENSAJE_CORTESIA", "FACTURA_PENDIENTE"].includes(
+        String(datosActuales.alertaAtencionHumanaTipo || "")
+      );
+    parcial.facturaSolicitada = true;
+    if (!alertaActivaOtra) {
+      Object.assign(parcial, {
+        alertaAtencionHumana: true,
+        alertaAtencionHumanaTipo: "FACTURA_PENDIENTE",
+        alertaAtencionHumanaMotivo: yaTieneDatos
+          ? "El cliente pide su factura y ya envió sus datos: falta emitirla."
+          : "El cliente pidió factura: envíele el enlace de datos con /Factura.",
+        alertaAtencionHumanaRevisada: false,
+      } satisfies Partial<DatosVentaConversacion>);
+    }
+  }
+  const yaPagadoManual = datosActuales.estadoCobro === "PAGADO";
+  if (!yaPagadoManual && prodWeb && !limpiarNombreProductoConversacional(datosActuales.producto)) {
     parcial.producto = prodWeb.producto;
     if (prodWeb.precioProducto) parcial.precioProducto = prodWeb.precioProducto;
   }
 
-  if (esLinkMapa || tienePin) {
+  if (!yaPagadoManual && (esLinkMapa || tienePin)) {
     const { cotizarEnvioDesdeEntradaAction } = await import("./acciones-logistica");
     const cot = await cotizarEnvioDesdeEntradaAction({
       negocio: p.negocio,

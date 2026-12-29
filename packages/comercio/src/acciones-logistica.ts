@@ -12,6 +12,7 @@ import { obtenerConfiguracionTiendaCheckoutAction } from "./acciones-tienda-chec
 import type { ComprobanteTransferenciaSubido } from "./configuracion-tienda-checkout";
 import type { SeleccionPersonalizacionFloral } from "./utils/personalizacionFloral";
 import { calcularTemporadaLineaPedido } from "./utils/preciosTemporada";
+import { normalizarDatosFacturacionCliente, type DatosFacturacionCliente } from "./facturacion-cliente";
 import {
   obtenerContextoColoresProductosServidor,
   obtenerPreciosTemporadaTiendaAction,
@@ -1209,6 +1210,8 @@ export interface PedidoTiendaRegistrado {
   compradorIdentificacion: string;
   compradorCorreo: string;
   compradorTelefono: string;
+  /** Datos que el cliente llenó en su enlace de facturación (/factura/[token]). */
+  datosFacturacion?: DatosFacturacionCliente | null;
   subtotal: number;
   iva: number;
   costoEnvio: number;
@@ -2850,6 +2853,7 @@ export async function obtenerPedidosTiendaAction(
       compradorIdentificacion: String(contacto.identificacion || ""),
       compradorCorreo: String(contacto.correo || ""),
       compradorTelefono: String(contacto.whatsapp || contacto.telefono || ""),
+      datosFacturacion: normalizarDatosFacturacionCliente(det.facturacion),
       subtotal: Number(f.prf_subtotal ?? det.subtotal_base_imponible ?? 0),
       iva: Number(f.prf_iva ?? det.total_iva ?? 0),
       costoEnvio: Number(det.total_flete ?? log.costo_envio_usd ?? 0),
@@ -3298,6 +3302,9 @@ export async function obtenerPedidosTiendaAction(
       if (oVinc) {
         p.ordenTallerId = String(oVinc.id);
         p.entregaId = oVinc.entregaId ? String(oVinc.entregaId) : null;
+        if (!p.datosFacturacion) {
+          p.datosFacturacion = normalizarDatosFacturacionCliente(oVinc.detalleOrden?.facturacion);
+        }
         if (oVinc.entregaId) {
           idsEntregaCubiertos.add(String(oVinc.entregaId));
         }
@@ -3624,6 +3631,9 @@ export async function obtenerPedidosTiendaAction(
         compradorIdentificacion: "",
         compradorCorreo: "",
         compradorTelefono: String(o.clienteTelefono || ""),
+        datosFacturacion: normalizarDatosFacturacionCliente(
+          (o.detalleOrden && typeof o.detalleOrden === "object" ? o.detalleOrden : o.detalle)?.facturacion
+        ),
         subtotal: (() => {
           const detO =
             (o.detalleOrden && typeof o.detalleOrden === "object"
