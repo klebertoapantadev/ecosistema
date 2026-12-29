@@ -3867,9 +3867,18 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                       ? currentVar.var_detalle_variante.destacado
                       : Boolean(p.pro_destacado);
                   const likesProdVista = Math.max(0, Number(p.pro_total_me_gusta ?? 0) || 0);
-                  if (modoVista === "admin" || (!currentVarDestacada && likesProdVista === 0)) {
+                  if (modoVista === "admin") {
                     return null;
                   }
+                  // En Vista Cliente el equipo marca o quita el destacado de esta tarjeta (su variante).
+                  const guardandoDestacadoTarjeta =
+                    Boolean(currentVar) && guardandoDestacadoVarKey === currentVar?.var_id;
+                  const alternarDestacadoTarjeta = (e: React.MouseEvent) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!currentVar || guardandoDestacadoTarjeta) return;
+                    void handleAlternarDestacadoVariante(p.pro_id, currentVar.var_id, e);
+                  };
                   return (
                   <div
                     style={{
@@ -3905,11 +3914,22 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                         <span>{p.pro_total_me_gusta}</span>
                       </div>
                     )}
-                    {currentVarDestacada && (
-                      <div
+                    {currentVar && (
+                      <button
+                        type="button"
+                        onClick={alternarDestacadoTarjeta}
+                        disabled={guardandoDestacadoTarjeta}
+                        aria-pressed={currentVarDestacada}
+                        title={
+                          currentVarDestacada
+                            ? "Quitar el destacado de esta tarjeta"
+                            : "Marcar esta tarjeta como destacada (sale primero en la tienda y en las recomendaciones)"
+                        }
+                        aria-label={currentVarDestacada ? "Quitar destacado" : "Marcar como destacado"}
                         style={{
-                          background: "#8F6A2E",
-                          color: "#FFFFFF",
+                          background: currentVarDestacada ? "#8F6A2E" : "var(--cf-ffffff-a940, rgba(255, 255, 255, 0.94))",
+                          color: currentVarDestacada ? "#FFFFFF" : "#745622",
+                          border: currentVarDestacada ? "1px solid #8F6A2E" : "1px dashed #8F6A2E",
                           padding: "2px 8px",
                           borderRadius: "12px",
                           fontSize: "0.7rem",
@@ -3918,11 +3938,21 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                           alignItems: "center",
                           gap: "4px",
                           boxShadow: "0 2px 4px rgba(0,0,0,0.15)",
+                          cursor: guardandoDestacadoTarjeta ? "wait" : "pointer",
+                          opacity: guardandoDestacadoTarjeta ? 0.7 : 1,
+                          fontFamily: "inherit",
+                          lineHeight: 1.4,
                         }}
                       >
-                        <Sparkles size={10} />
-                        DESTACADO
-                      </div>
+                        {guardandoDestacadoTarjeta ? (
+                          <RefreshCw size={10} className="eco-icono-girando" />
+                        ) : currentVarDestacada ? (
+                          <Sparkles size={10} />
+                        ) : (
+                          <span aria-hidden="true">☆</span>
+                        )}
+                        {currentVarDestacada ? "DESTACADO" : "Destacar"}
+                      </button>
                     )}
                   </div>
                   );
