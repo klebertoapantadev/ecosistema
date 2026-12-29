@@ -2524,7 +2524,7 @@ export async function actualizarConversacionOmnicanalAction(entrada: {
           estado_atencion: estadoFinal,
           cierre: cierreResuelto,
         };
-        await adminDb
+        const { error: errUpdCmm } = await adminDb
           .schema("comun_agentes")
           .from("agc_comentario_meta")
           .update({
@@ -2532,6 +2532,9 @@ export async function actualizarConversacionOmnicanalAction(entrada: {
             cmm_actualizado_en: ahoraIso,
           })
           .eq("cmm_id", f.cmm_id);
+        if (errUpdCmm) {
+          return { ok: false, error: `No se pudo actualizar el comentario: ${errUpdCmm.message}` };
+        }
       }
 
       return {
