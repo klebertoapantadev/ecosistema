@@ -46,13 +46,13 @@ export function construirDatosNegocioTinkay(telefono?: string | null): DatosNego
     },
     geo: COORDENADAS_TALLER_TINKAY_DEFECTO,
     mapaUrl: URL_TIENDA_TINKAY_DEFECTO,
+    // Mismo horario que dicen Carolina y la respuesta rápida /horarioatencion: 9:00 a 18:00.
     horarios: [
       {
-        dias: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
-        abre: '08:30',
-        cierra: '19:00',
+        dias: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+        abre: '09:00',
+        cierra: '18:00',
       },
-      { dias: ['Sunday'], abre: '09:00', cierra: '14:00' },
     ],
     zonasServicio: [
       'Quito',

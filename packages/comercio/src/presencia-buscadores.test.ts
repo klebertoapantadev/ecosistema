@@ -28,8 +28,7 @@ const negocio: DatosNegocioPublico = {
   geo: { lat: -0.1648075, lng: -78.466175 },
   mapaUrl: "https://maps.app.goo.gl/D56gQohzuwha4sLf8",
   horarios: [
-    { dias: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], abre: "08:30", cierra: "19:00" },
-    { dias: ["Sunday"], abre: "09:00", cierra: "14:00" },
+    { dias: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], abre: "09:00", cierra: "18:00" },
   ],
   zonasServicio: ["Quito", "Cumbayá"],
   logoUrl: "https://www.tinkay.net/img/logo/tinkay-logo.png",
@@ -57,8 +56,9 @@ describe("datos estructurados", () => {
     expect(j["@type"]).toBe("Florist");
     expect(j["@id"]).toBe("https://www.tinkay.net/#floristeria");
     expect(j.address.streetAddress).toContain("Granados");
-    expect(j.openingHoursSpecification).toHaveLength(2);
-    expect(j.openingHoursSpecification[1]).toMatchObject({ dayOfWeek: ["Sunday"], opens: "09:00", closes: "14:00" });
+    expect(j.openingHoursSpecification).toHaveLength(1);
+    expect(j.openingHoursSpecification[0]).toMatchObject({ opens: "09:00", closes: "18:00" });
+    expect(j.openingHoursSpecification[0].dayOfWeek).toHaveLength(7);
     expect(j).not.toHaveProperty("sameAs");
   });
 
@@ -170,7 +170,7 @@ describe("llms.txt y preguntas frecuentes", () => {
       enlaces: [{ titulo: "Preguntas frecuentes", url: "https://www.tinkay.net/preguntas-frecuentes" }],
     });
     expect(txt.startsWith("# Tinkay Flores y Eventos\n")).toBe(true);
-    expect(txt).toContain("lunes a sábado 08:30–19:00; domingo 09:00–14:00");
+    expect(txt).toContain("Horario de atención: todos los días 09:00–18:00");
     expect(txt).toContain("Mismo día: pedidos hasta las 17:30");
     expect(txt).toContain("gratis en Centro-Norte de Quito (pedidos por WhatsApp o con cuenta en la web)");
     expect(describirZonaGratis("Cobertura Gratuita 4km")).toBe("hasta unos 4 km de la tienda");

@@ -198,7 +198,7 @@ function ContenidoPaginaEcommerceTinkay() {
                 </div>
                 <div className="dato-tienda-item">
                   <strong>⏰ Horarios de Atención:</strong>
-                  <span>Lunes a Sábado: 08:30 – 19:00 • Domingos: 09:00 – 14:00</span>
+                  <span>De 9:00 a 18:00 (hora de Quito)</span>
                 </div>
                 <div className="dato-tienda-item">
                   <strong>🚗 Retiro en Tienda:</strong>

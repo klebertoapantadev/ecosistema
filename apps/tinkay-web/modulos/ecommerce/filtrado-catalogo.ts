@@ -339,9 +339,12 @@ const IDS_CLASIFICACION_VIRTUAL = new Set<string>([
   'col-arreglos-florales',
 ]);
 
-/** Horario en que la web muestra los arreglos de entrega inmediata (hora de Ecuador): 8:30 a 17:30. */
-export const VENTANA_ENTREGA_INMEDIATA_WEB = { desdeMin: 8 * 60 + 30, hastaMin: 17 * 60 + 30 } as const;
-export const TEXTO_HORARIO_ENTREGA_INMEDIATA_WEB = '8:30 am a 5:30 pm';
+/**
+ * Horario en que la web muestra los arreglos de entrega inmediata (hora de Ecuador): desde que abre
+ * la tienda (9:00) hasta el corte del mismo día (17:30).
+ */
+export const VENTANA_ENTREGA_INMEDIATA_WEB = { desdeMin: 9 * 60, hastaMin: 17 * 60 + 30 } as const;
+export const TEXTO_HORARIO_ENTREGA_INMEDIATA_WEB = '9:00 am a 5:30 pm';
 
 /** true si ahora (hora de Ecuador) se muestran los arreglos de entrega inmediata en la web. */
 export function entregaInmediataDisponibleAhora(ahora: Date = new Date()): boolean {

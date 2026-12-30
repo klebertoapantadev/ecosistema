@@ -27,8 +27,8 @@ export type DiaSemanaSchema =
 
 export interface HorarioAtencionPublico {
   dias: DiaSemanaSchema[];
-  abre: string; // "08:30"
-  cierra: string; // "19:00"
+  abre: string; // "09:00"
+  cierra: string; // "18:00"
 }
 
 export interface DatosNegocioPublico {
@@ -415,6 +415,7 @@ export function construirLlmsTxt(entrada: {
   };
   const horario = n.horarios
     .map((h) => {
+      if (h.dias.length === 7) return `todos los días ${h.abre}–${h.cierra}`;
       const dias = h.dias.length > 2 ? `${nombresDia[h.dias[0]!]} a ${nombresDia[h.dias[h.dias.length - 1]!]}` : h.dias.map((d) => nombresDia[d]).join(" y ");
       return `${dias} ${h.abre}–${h.cierra}`;
     })
