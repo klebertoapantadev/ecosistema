@@ -398,8 +398,18 @@ export function BibliotecaGaleriaMedios({
 
   // ---------- Subir ----------
   const subirArchivos = async (archivos: File[]) => {
-    const imagenes = archivos.filter((f) => f.type.startsWith("image/"));
-    if (imagenes.length === 0) return;
+    if (archivos.length === 0) return;
+    const esImagenPorNombre = (nombre: string) =>
+      /\.(jpe?g|png|webp|gif|avif|svg|bmp|heic|heif)$/i.test(nombre);
+    const imagenes = archivos.filter(
+      (f) => f.type.startsWith("image/") || esImagenPorNombre(f.name)
+    );
+    if (imagenes.length === 0) {
+      setError(
+        `Formato no soportado (${archivos.map((f) => f.name).join(", ")}). Usa JPG, PNG, WEBP, AVIF o GIF.`
+      );
+      return;
+    }
     const albumDestino =
       filtroAlbum !== "TODAS" && filtroAlbum !== "SIN_ALBUM" ? filtroAlbum : null;
     setSubiendo({ total: imagenes.length, listas: 0, errores: [] });
@@ -887,7 +897,7 @@ export function BibliotecaGaleriaMedios({
         </div>
       )}
       {subiendo && (
-        <div className="glm-alerta">
+        <div className={`glm-alerta${subiendo.errores.length > 0 ? " glm-alerta-error" : ""}`}>
           {subiendo.listas < subiendo.total ? <Loader2 size={14} className="glm-girar" /> : <Check size={14} />}
           <span>
             Subiendo {subiendo.listas} de {subiendo.total}
