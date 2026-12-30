@@ -122,7 +122,6 @@ import {
   reaccionarMensajeOmnicanalAction,
   sincronizarHistorialAriaOmnicanalAction,
   transcribirYResponderNotaVozOmnicanalAction,
-  validarPagoTransferenciaAdminOmnicanalAction,
   type DatosTableroOmnicanal,
   type PedidoWebConTipoCliente,
   type ResultadoResumenFinalChatIa,
@@ -217,6 +216,10 @@ import {
 import { PanelEstadisticasUsoChats } from "./PanelEstadisticasUsoChats";
 import { SimuladorChatAriaPanel } from "./SimuladorChatAriaPanel";
 import { ModalConfirmarPagoComprobante } from "./ModalConfirmarPagoComprobante";
+import { ModalAvisoCliente, enviarAvisoClienteOmnicanal } from "./ModalAvisoCliente";
+import { confirmarPagoConComprobanteAction } from "../acciones-confirmar-pago";
+import { usarImagenComoTarjetaChatAction } from "../acciones-tarjeta-imagen";
+import { comprimirFotoComprobante } from "../sin-conexion";
 import {
   construirUrlProxyMediaOmnicanal,
   descargarImagenChatOmnicanal,
@@ -1444,6 +1447,14 @@ export function ConsolaVentasOmnicanal({
   const [guardandoFotoPedidoVisor, setGuardandoFotoPedidoVisor] = useState<boolean>(false);
   // Imagen del chat usada como recibo para confirmar el pago
   const [fotoConfirmarPago, setFotoConfirmarPago] = useState<string | null>(null);
+  const [guardandoTarjetaVisor, setGuardandoTarjetaVisor] = useState<boolean>(false);
+  // «Validar pago» de la alerta: aviso estándar al cliente (skill avisos-al-cliente)
+  const [avisoPagoValidado, setAvisoPagoValidado] = useState<{
+    conversacionId: string;
+    texto: string;
+    estadoAtencion: string | null;
+    enviando: boolean;
+  } | null>(null);
   const [reenvioModalDatos, setReenvioModalDatos] = useState<{
     destino: "equipo" | "whatsapp";
     payload: DatosReenvioMensajeModal;
@@ -3784,9 +3795,12 @@ export function ConsolaVentasOmnicanal({
     if (!conversacionActiva || validandoPagoAdmin || !esAdminAplicacion) return;
     setValidandoPagoAdmin(true);
     setErrorMsg(null);
-    const res = await validarPagoTransferenciaAdminOmnicanalAction({
+    // Se confirma sin escribirle al cliente (chat + pedido quedan PAGADO) y luego se pregunta
+    // con la ventana estándar «¿Le avisamos al cliente?».
+    const res = await confirmarPagoConComprobanteAction({
       negocio: negNorm,
       conversacionId: conversacionActiva.id,
+      enviarMensajeCliente: false,
     });
     setValidandoPagoAdmin(false);
     if (!res.ok) {
@@ -3794,10 +3808,16 @@ export function ConsolaVentasOmnicanal({
       return;
     }
     setMensajeInfo(
-      res.faltanDatosPostPago
-        ? "✅ Pago validado — se solicitó automáticamente quién recibe y dedicatoria al cliente."
-        : "✅ Pago validado y confirmación final enviada al cliente."
+      `✅ Pago validado${res.codigoPedido ? ` · ${res.codigoPedido}` : ""}.${res.aviso ? ` ${res.aviso}` : ""}`
     );
+    if (res.textoAvisoCliente && res.conversacionId) {
+      setAvisoPagoValidado({
+        conversacionId: res.conversacionId,
+        texto: res.textoAvisoCliente,
+        estadoAtencion: res.estadoAtencion,
+        enviando: false,
+      });
+    }
     void recargarTablero(true);
     void cargarMensajesConversacion(conversacionActiva.id, true);
   };
@@ -17643,6 +17663,86 @@ export function ConsolaVentasOmnicanal({
               }
             : undefined
         }
+        guardandoTarjeta={guardandoTarjetaVisor}
+        onUsarComoTarjeta={
+          conversacionActiva && visorImagenDatos
+            ? async () => {
+                const urlFoto = visorImagenDatos.url.trim();
+                if (!urlFoto) return;
+                const conv = conversacionActiva;
+                setGuardandoTarjetaVisor(true);
+                setErrorMsg(null);
+                try {
+                  // Leer la imagen en el navegador (los enlaces de WhatsApp caducan)
+                  const urlLectura = /\.supabase\.co\//i.test(urlFoto)
+                    ? urlFoto
+                    : construirUrlProxyMediaOmnicanal(urlFoto, false);
+                  const resImg = await fetch(urlLectura);
+                  if (!resImg.ok) throw new Error("No se pudo leer la imagen.");
+                  const blob = await resImg.blob();
+                  const bitmap = await createImageBitmap(blob);
+                  const proporcion = bitmap.width / Math.max(1, bitmap.height);
+                  bitmap.close();
+                  const archivo = new File([blob], "tarjeta-cliente.jpg", {
+                    type: blob.type || "image/jpeg",
+                  });
+                  const imagenDataUrl =
+                    blob.size > 1.5 * 1024 * 1024
+                      ? await comprimirFotoComprobante(archivo)
+                      : await new Promise<string>((resolver, rechazar) => {
+                          const lector = new FileReader();
+                          lector.onload = () => resolver(String(lector.result || ""));
+                          lector.onerror = () => rechazar(new Error("No se pudo leer la imagen."));
+                          lector.readAsDataURL(blob);
+                        });
+                  const res = await usarImagenComoTarjetaChatAction({
+                    negocio: negNorm,
+                    conversacionId: conv.id,
+                    imagenDataUrl,
+                    proporcion,
+                  });
+                  if (!res.ok) {
+                    setErrorMsg(res.error);
+                    return;
+                  }
+                  // Completar «Mensaje» y «Firma» del chat solo si están vacíos
+                  const prevDatos = conv.datosVenta ?? {};
+                  const nuevosDatos: DatosVentaConversacion = {
+                    ...prevDatos,
+                    tarjetaImagenUrl: res.imagenUrl,
+                    dedicatoriaTarjeta:
+                      prevDatos.dedicatoriaTarjeta?.trim() ||
+                      res.mensajeLeido ||
+                      "🖼️ Tarjeta en imagen enviada por el cliente",
+                    firmaTarjeta: prevDatos.firmaTarjeta?.trim() || res.firmaLeida || prevDatos.firmaTarjeta,
+                  };
+                  const resDatos = await guardarDatosVentaOmnicanalAction({
+                    negocio: negNorm,
+                    conversacionId: conv.id,
+                    datosVenta: nuevosDatos,
+                    datosAnteriores: prevDatos,
+                    origenCambio: "tarjeta en imagen",
+                  });
+                  if (resDatos.ok) {
+                    setTablero((prev) => ({
+                      ...prev,
+                      conversaciones: prev.conversaciones.map((c) =>
+                        c.id === conv.id ? { ...c, datosVenta: resDatos.datosVenta } : c
+                      ),
+                    }));
+                  }
+                  setVisorImagenDatos(null);
+                  setMensajeInfo(
+                    `💌 Imagen usada como tarjeta${res.codigoPedido ? ` de ${res.codigoPedido}` : ""}: quedó centrada en la tarjeta editable${res.mensajeLeido ? " y Aria copió el texto" : ""}.`
+                  );
+                } catch (err: any) {
+                  setErrorMsg(err?.message || "No se pudo usar la imagen como tarjeta.");
+                } finally {
+                  setGuardandoTarjetaVisor(false);
+                }
+              }
+            : undefined
+        }
         onConfirmarPago={
           conversacionActiva && visorImagenDatos && esAdminAplicacion
             ? () => {
@@ -17665,6 +17765,45 @@ export function ConsolaVentasOmnicanal({
               contextoCliente: actual.contextoReenvio,
             },
           });
+        }}
+      />
+
+      {/* «Validar pago»: aviso estándar al cliente */}
+      <ModalAvisoCliente
+        abierto={Boolean(avisoPagoValidado)}
+        descripcion={
+          <>
+            El pago quedó validado. ¿Le enviamos al cliente la confirmación? Revisa el mensaje
+            antes de enviarlo.
+          </>
+        }
+        texto={avisoPagoValidado?.texto ?? ""}
+        onCambiarTexto={(texto) =>
+          setAvisoPagoValidado((prev) => (prev ? { ...prev, texto } : prev))
+        }
+        enviando={Boolean(avisoPagoValidado?.enviando)}
+        iaPausada={avisoPagoValidado?.estadoAtencion !== "BOT_ACTIVO"}
+        onNoAvisar={() => setAvisoPagoValidado(null)}
+        onEnviar={async (opciones) => {
+          if (!avisoPagoValidado) return;
+          const actual = avisoPagoValidado;
+          setAvisoPagoValidado({ ...actual, enviando: true });
+          const res = await enviarAvisoClienteOmnicanal({
+            negocio: negNorm,
+            conversacionId: actual.conversacionId,
+            texto: actual.texto,
+            estadoAtencionActual: actual.estadoAtencion,
+            reiniciarIa: opciones?.reiniciarIa,
+          });
+          if (!res.ok) {
+            setAvisoPagoValidado({ ...actual, enviando: false });
+            setErrorMsg(res.error);
+            return;
+          }
+          setAvisoPagoValidado(null);
+          setMensajeInfo(res.mensaje);
+          void recargarTablero(true);
+          void cargarMensajesConversacion(actual.conversacionId, true);
         }}
       />
 

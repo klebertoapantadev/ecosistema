@@ -31,6 +31,7 @@ import type {
   ImagenDisenoTarjeta,
   ModoImpresionTarjeta,
 } from "../operaciones-taller";
+import { tieneImagenTarjetaCliente } from "../operaciones-taller";
 import { subirImagenTarjetaAction } from "../acciones-operaciones-taller";
 
 export const MAX_IMAGENES_TARJETA = 3;
@@ -2277,7 +2278,7 @@ export function LienzoDisenadorTarjeta({
               })}
 
               {/* BLOQUES DE TEXTO (MENSAJE + FIRMA + EXTRAS) */}
-              {norm.bloquesTexto.map((blk) => {
+              {(tieneImagenTarjetaCliente(norm.imagenes) ? [] : norm.bloquesTexto).map((blk) => {
                 if (blk.rol === "firma" && !firmaVisible) return null;
                 const contenidoBase =
                   blk.rol === "mensaje"

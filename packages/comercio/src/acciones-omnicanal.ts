@@ -14807,6 +14807,8 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
       mensajePostPago: string;
       faltanDatosPostPago: boolean;
       mensajeEnviado: boolean;
+      /** Segundo mensaje (enlace de la tarjeta), si corresponde */
+      mensajeTarjeta: string | null;
     }
   | { ok: false; error: string }
 > {
@@ -15082,6 +15084,7 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
       mensajePostPago: String(data.mensajePostPago || ""),
       faltanDatosPostPago: Boolean(data.faltanDatosPostPago),
       mensajeEnviado,
+      mensajeTarjeta: data.mensajeTarjeta ? String(data.mensajeTarjeta) : null,
     };
   } catch (err) {
     return {

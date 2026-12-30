@@ -31,6 +31,7 @@ import type {
   ModoImpresionTarjeta,
   OrdenTrabajoTaller,
 } from "../operaciones-taller";
+import { tieneImagenTarjetaCliente } from "../operaciones-taller";
 import {
   buscarLyricsCancionAction,
   guardarEdicionPedidoYTarjetaAction,
@@ -855,7 +856,7 @@ export function ModalImprimirTarjetaTaller({
               )
             )}
 
-            {disenoNorm.bloquesTexto.map((blk) => {
+            {(tieneImagenTarjetaCliente(disenoNorm.imagenes) ? [] : disenoNorm.bloquesTexto).map((blk) => {
               if (blk.rol === "firma" && (!disenoNorm.mostrarFirma || !esFirmaVisibleValida(deEditable))) {
                 return null;
               }

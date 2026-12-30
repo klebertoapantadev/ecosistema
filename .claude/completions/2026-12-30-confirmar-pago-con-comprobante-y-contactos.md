@@ -20,3 +20,24 @@
 - Nuevo en la consola: la burbuja del contacto es una tarjeta con «Usar como quién recibe», «📞 Llamar» y
   «WhatsApp». Los contactos antiguos («Mensaje (contacts)», anteriores al 30-dic) muestran un aviso: el
   dato no llegó al sistema y solo se ve en el celular.
+
+## Ajuste: un solo formato para avisos al cliente
+- Nuevo `componentes/ModalAvisoCliente.tsx` (ventana «📣 ¿Le avisamos al cliente?» + `enviarAvisoClienteOmnicanal`),
+  extraído tal cual de `PanelCamposVentaChat.tsx`, que ahora lo usa.
+- Confirmar pago (pedido y foto del chat): se quitó la casilla; el pago se confirma sin mensaje y luego se abre
+  la ventana estándar con el texto de confirmación sugerido (editable).
+- «Validar pago» de la alerta del chat: ya no envía automático; usa `confirmarPagoConComprobanteAction`
+  (ahora también deja el PEDIDO en PAGADO) y la ventana estándar. El comprobante es opcional en esa acción.
+- Skill `.claude/skills/avisos-al-cliente/SKILL.md` y regla 18 en AGENTS.md.
+
+## «Usar como tarjeta» (imagen del cliente)
+- Visor de imagen del chat: botón «💌 Usar como tarjeta». El navegador lee la imagen (proxy de medios),
+  mide su proporción y la envía a `usarImagenComoTarjetaChatAction` (`acciones-tarjeta-imagen.ts`):
+  la guarda con `subirImagenTarjetaAction`, la centra en la tarjeta del pedido del chat (113×168 mm, o
+  168×113 en condolencias, margen 6 mm) con id `ID_IMAGEN_TARJETA_CLIENTE`, y guarda con
+  `guardarEdicionPedidoYTarjetaAction` conservando música y letra. Aria transcribe mensaje y firma.
+- Mientras esa imagen esté en el diseño no se dibujan textos encima (`tieneImagenTarjetaCliente`) en
+  impresión (ModalImprimirTarjetaTaller), editor (LienzoDisenadorTarjeta) y tarjeta digital. Si se quita la
+  imagen en el editor, vuelven los textos.
+- El chat completa «Mensaje» y «Firma» solo si estaban vacíos y guarda `tarjetaImagenUrl`.
+- Si el chat aún no tiene pedido, avisa: primero enviarlo a Taller.

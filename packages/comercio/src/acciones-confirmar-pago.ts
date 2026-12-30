@@ -19,25 +19,33 @@ export type ResultadoConfirmarPagoComprobante =
       codigoPedido: string | null;
       conversacionId: string | null;
       mensajeEnviado: boolean;
+      /** Mensaje sugerido para avisar al cliente (se muestra en «¿Le avisamos al cliente?») */
+      textoAvisoCliente: string | null;
+      /** Estado de atención del chat (para ofrecer «Enviar y reiniciar IA») */
+      estadoAtencion: string | null;
+      /** Canal del chat (solo WhatsApp/Messenger/IG reciben el aviso) */
+      canal: string | null;
       aviso?: string;
     }
   | { ok: false; error: string };
 
 export async function confirmarPagoConComprobanteAction(entrada: {
   negocio: string;
-  comprobante: ComprobanteTransferenciaSubido;
+  /** Foto del comprobante (opcional: «Validar pago» de la alerta del chat no adjunta foto) */
+  comprobante?: ComprobanteTransferenciaSubido | null;
   /** Pedido (id de la tarjeta en Pedidos tienda) y/o orden de taller */
   pedidoId?: string | null;
   ordenTallerId?: string | null;
   /** Chat del que viene la foto o al que pertenece el pedido */
   conversacionId?: string | null;
-  enviarMensajeCliente: boolean;
+  /**
+   * Por defecto false: se confirma sin escribir al cliente y se devuelve el texto sugerido para
+   * mostrarlo en la ventana estándar «¿Le avisamos al cliente?» (skill avisos-al-cliente).
+   */
+  enviarMensajeCliente?: boolean;
   referencia?: string | null;
 }): Promise<ResultadoConfirmarPagoComprobante> {
   try {
-    if (!entrada.comprobante?.url) {
-      return { ok: false, error: "Falta la imagen del comprobante." };
-    }
     const negocio = String(entrada.negocio || "tinkay").trim().toLowerCase();
     const { crearClienteAdmin, crearClienteServidor } = await import("@eco/supabase/servidor");
     const supabase: any = await crearClienteServidor();
@@ -103,14 +111,17 @@ export async function confirmarPagoConComprobanteAction(entrada: {
     }
 
     // 2. Pedido: guardar el comprobante y marcarlo PAGADO
+    const comprobanteUrl = entrada.comprobante?.url?.trim() || null;
     if (orden) {
-      const resAdj = await adjuntarComprobantePedidoAction({
-        negocio,
-        pedidoId: String(orden.ota_proforma_id || entrada.pedidoId || orden.ota_id),
-        ordenTallerId: String(orden.ota_id),
-        comprobante: entrada.comprobante,
-      });
-      if (!resAdj.ok) return { ok: false, error: resAdj.error };
+      if (entrada.comprobante && comprobanteUrl) {
+        const resAdj = await adjuntarComprobantePedidoAction({
+          negocio,
+          pedidoId: String(orden.ota_proforma_id || entrada.pedidoId || orden.ota_id),
+          ordenTallerId: String(orden.ota_id),
+          comprobante: entrada.comprobante,
+        });
+        if (!resAdj.ok) return { ok: false, error: resAdj.error };
+      }
 
       // adjuntar actualizó el detalle: leerlo de nuevo para no pisarlo
       const { data: fresca } = await comercio
@@ -141,9 +152,9 @@ export async function confirmarPagoConComprobanteAction(entrada: {
               en: ahora,
               por_id: user.id,
               metodo: "TRANSFERENCIA_ADMIN",
-              comprobante_url: entrada.comprobante.url,
+              comprobante_url: comprobanteUrl,
               referencia: entrada.referencia?.trim() || null,
-              mensaje_cliente: Boolean(entrada.enviarMensajeCliente && conversacionId),
+              mensaje_cliente: Boolean(entrada.enviarMensajeCliente === true && conversacionId),
             },
           },
           ota_actualizado_en: ahora,
@@ -154,17 +165,35 @@ export async function confirmarPagoConComprobanteAction(entrada: {
 
     // 3. Chat: dejarlo como pagado (y avisar al cliente solo si se eligió)
     let mensajeEnviado = false;
+    let textoAvisoCliente: string | null = null;
+    let estadoAtencion: string | null = null;
+    let canal: string | null = null;
     let aviso: string | undefined;
     if (conversacionId) {
       const resChat = await validarPagoTransferenciaAdminOmnicanalAction({
         negocio,
         conversacionId,
         referencia: entrada.referencia ?? null,
-        enviarMensajeCliente: entrada.enviarMensajeCliente,
-        comprobanteUrl: entrada.comprobante.url,
+        enviarMensajeCliente: entrada.enviarMensajeCliente === true,
+        comprobanteUrl,
       });
       if (resChat.ok) {
         mensajeEnviado = resChat.mensajeEnviado;
+        if (!mensajeEnviado) {
+          textoAvisoCliente =
+            [resChat.mensajePostPago, resChat.mensajeTarjeta]
+              .map((t) => String(t || "").trim())
+              .filter(Boolean)
+              .join("\n\n") || null;
+        }
+        const { data: cnv } = await db
+          .schema("comun_agentes")
+          .from("agc_conversacion")
+          .select("cnv_estado_atencion, cnv_canal")
+          .eq("cnv_id", conversacionId)
+          .maybeSingle();
+        estadoAtencion = cnv?.cnv_estado_atencion ? String(cnv.cnv_estado_atencion) : null;
+        canal = cnv?.cnv_canal ? String(cnv.cnv_canal) : null;
       } else if (orden) {
         // El pedido ya quedó pagado; el chat se puede revisar después
         aviso = `El pedido quedó pagado, pero no se pudo actualizar el chat: ${resChat.error}`;
@@ -181,6 +210,9 @@ export async function confirmarPagoConComprobanteAction(entrada: {
       codigoPedido: orden?.ota_codigo ? String(orden.ota_codigo) : null,
       conversacionId,
       mensajeEnviado,
+      textoAvisoCliente,
+      estadoAtencion,
+      canal,
       ...(aviso ? { aviso } : {}),
     };
   } catch (err: any) {

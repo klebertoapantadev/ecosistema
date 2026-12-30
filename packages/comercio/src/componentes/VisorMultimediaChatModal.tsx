@@ -142,6 +142,9 @@ export interface PropsModalVisorImagenChat {
   onConfigurarFotoPedido?: () => Promise<void> | void;
   /** Usar esta imagen como comprobante para confirmar el pago del pedido */
   onConfirmarPago?: () => void;
+  /** Usar esta imagen como la tarjeta del pedido (centrada en el formato editable) */
+  onUsarComoTarjeta?: () => Promise<void> | void;
+  guardandoTarjeta?: boolean;
 }
 
 export function ModalVisorImagenChat({
@@ -153,6 +156,8 @@ export function ModalVisorImagenChat({
   guardandoFotoPedido = false,
   onConfigurarFotoPedido,
   onConfirmarPago,
+  onUsarComoTarjeta,
+  guardandoTarjeta = false,
 }: PropsModalVisorImagenChat) {
   const [zoomActivo, setZoomActivo] = useState<boolean>(false);
   const [usarProxy, setUsarProxy] = useState<boolean>(false);
@@ -264,6 +269,34 @@ export function ModalVisorImagenChat({
             >
               <Check size={15} />
               <span className="btn-texto-responsive">Confirmar pago</span>
+            </button>
+          )}
+          {onUsarComoTarjeta && (
+            <button
+              type="button"
+              className="btn-responsive-accion"
+              disabled={guardandoTarjeta}
+              onClick={() => void onUsarComoTarjeta()}
+              title="Usar esta imagen como la tarjeta del pedido (se centra en la tarjeta editable)"
+              aria-label="Usar como tarjeta"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "7px 12px",
+                borderRadius: "8px",
+                border: "1px solid #F9A8D4",
+                background: "#BE185D",
+                color: "#FFFFFF",
+                fontSize: "0.78rem",
+                fontWeight: 700,
+                cursor: guardandoTarjeta ? "wait" : "pointer",
+              }}
+            >
+              {guardandoTarjeta ? <Loader2 size={15} /> : <span aria-hidden="true">💌</span>}
+              <span className="btn-texto-responsive">
+                {guardandoTarjeta ? "Guardando…" : "Usar como tarjeta"}
+              </span>
             </button>
           )}
           {onConfigurarFotoPedido && (

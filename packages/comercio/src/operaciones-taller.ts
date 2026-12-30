@@ -1644,6 +1644,18 @@ export interface ImagenDisenoTarjeta {
   opacidad?: number;
 }
 
+/**
+ * Imagen que envió el cliente y que ES la tarjeta («Usar como tarjeta» en el chat).
+ * Mientras esté en el diseño, no se dibujan textos encima (el texto ya viene en la imagen).
+ */
+export const ID_IMAGEN_TARJETA_CLIENTE = "tarjeta-cliente";
+
+export function tieneImagenTarjetaCliente(
+  imagenes?: Array<{ id?: string | null }> | null
+): boolean {
+  return Array.isArray(imagenes) && imagenes.some((im) => im?.id === ID_IMAGEN_TARJETA_CLIENTE);
+}
+
 export interface BloqueTextoTarjeta {
   id: string;
   rol: "mensaje" | "firma" | "extra";

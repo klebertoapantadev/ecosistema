@@ -1,13 +1,16 @@
 "use client";
 
 // Confirmar el pago con una foto como recibo. Se usa desde el detalle del pedido (se elige o
-// toma la foto) y desde una imagen del chat (la foto ya viene). Pregunta si se envía al
-// cliente el mensaje de confirmación de pago. Estilos en línea (AGENTS.md regla 17).
+// toma la foto) y desde una imagen del chat (la foto ya viene). El pago se confirma SIN
+// escribirle al cliente; después se abre la ventana estándar «¿Le avisamos al cliente?»
+// (ModalAvisoCliente, skill avisos-al-cliente) con el mensaje de confirmación sugerido.
+// Estilos en línea (AGENTS.md regla 17).
 
 import React, { useEffect, useRef, useState } from "react";
 import { confirmarPagoConComprobanteAction } from "../acciones-confirmar-pago";
 import { subirComprobanteTransferenciaAction } from "../acciones-tienda-checkout";
 import { comprimirFotoComprobante } from "../sin-conexion";
+import { ModalAvisoCliente, enviarAvisoClienteOmnicanal } from "./ModalAvisoCliente";
 
 const VERDE = "#1B2E22";
 const BORDE = "#E6E2DA";
@@ -50,7 +53,14 @@ export function ModalConfirmarPagoComprobante({
 }: PropsModalConfirmarPagoComprobante) {
   const [archivo, setArchivo] = useState<File | null>(null);
   const [vistaPrevia, setVistaPrevia] = useState<string | null>(null);
-  const [enviarMensaje, setEnviarMensaje] = useState<boolean>(true);
+  // Paso 2: aviso al cliente después de confirmar el pago
+  const [aviso, setAviso] = useState<{
+    texto: string;
+    conversacionId: string;
+    estadoAtencion: string | null;
+    resumen: string;
+    enviando: boolean;
+  } | null>(null);
   const [referencia, setReferencia] = useState<string>("");
   const [procesando, setProcesando] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,12 +70,54 @@ export function ModalConfirmarPagoComprobante({
     if (!abierto) return;
     setArchivo(null);
     setVistaPrevia(null);
-    setEnviarMensaje(true);
+    setAviso(null);
     setReferencia("");
     setError(null);
   }, [abierto, fotoUrl]);
 
   if (!abierto) return null;
+
+  if (aviso) {
+    return (
+      <ModalAvisoCliente
+        abierto
+        zIndex={10100}
+        descripcion={
+          <>
+            El pago quedó confirmado y el comprobante guardado. ¿Le enviamos al cliente la
+            confirmación? Revisa el mensaje antes de enviarlo.
+          </>
+        }
+        texto={aviso.texto}
+        onCambiarTexto={(texto) => setAviso((prev) => (prev ? { ...prev, texto } : prev))}
+        enviando={aviso.enviando}
+        iaPausada={aviso.estadoAtencion !== "BOT_ACTIVO"}
+        onNoAvisar={() => {
+          const resumen = `${aviso.resumen} No se envió mensaje al cliente.`;
+          setAviso(null);
+          onConfirmado(resumen);
+        }}
+        onEnviar={async (opciones) => {
+          setAviso((prev) => (prev ? { ...prev, enviando: true } : prev));
+          const res = await enviarAvisoClienteOmnicanal({
+            negocio,
+            conversacionId: aviso.conversacionId,
+            texto: aviso.texto,
+            estadoAtencionActual: aviso.estadoAtencion,
+            reiniciarIa: opciones?.reiniciarIa,
+          });
+          if (!res.ok) {
+            setAviso((prev) => (prev ? { ...prev, enviando: false } : prev));
+            setError(res.error);
+            return;
+          }
+          const resumen = `${aviso.resumen} ${res.mensaje}`;
+          setAviso(null);
+          onConfirmado(resumen);
+        }}
+      />
+    );
+  }
 
   const fotoMostrada = vistaPrevia || fotoUrlDescarga || fotoUrl || null;
 
@@ -109,22 +161,35 @@ export function ModalConfirmarPagoComprobante({
         pedidoId: pedidoId ?? null,
         ordenTallerId: ordenTallerId ?? null,
         conversacionId: conversacionId ?? null,
-        enviarMensajeCliente: puedeAvisarCliente && enviarMensaje,
+        enviarMensajeCliente: false,
         referencia: referencia.trim() || null,
       });
       if (!res.ok) {
         setError(res.error);
         return;
       }
-      const partes = [
+      const resumen = [
         `✅ Pago confirmado${res.codigoPedido ? ` · ${res.codigoPedido}` : ""}.`,
         "Comprobante guardado como recibo.",
-        res.mensajeEnviado
-          ? "Se envió la confirmación al cliente."
-          : "No se envió mensaje al cliente.",
         res.aviso || "",
-      ].filter(Boolean);
-      onConfirmado(partes.join(" "));
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const canalConMensajes = /whatsapp|messenger|instagram|facebook|web/i.test(
+        String(res.canal || "")
+      );
+      if (puedeAvisarCliente && res.conversacionId && res.textoAvisoCliente && canalConMensajes) {
+        // Paso 2: ventana estándar «¿Le avisamos al cliente?»
+        setAviso({
+          texto: res.textoAvisoCliente,
+          conversacionId: res.conversacionId,
+          estadoAtencion: res.estadoAtencion,
+          resumen,
+          enviando: false,
+        });
+        return;
+      }
+      onConfirmado(resumen);
     } catch (e: any) {
       setError(e?.message || "No se pudo confirmar el pago.");
     } finally {
@@ -235,39 +300,11 @@ export function ModalConfirmarPagoComprobante({
           />
         </label>
 
-        {puedeAvisarCliente ? (
-          <label
-            style={{
-              display: "flex",
-              gap: "10px",
-              alignItems: "flex-start",
-              padding: "10px 12px",
-              borderRadius: "10px",
-              border: `1px solid ${enviarMensaje ? "#86EFAC" : BORDE}`,
-              background: enviarMensaje ? "#F0FDF4" : "#FAF7F2",
-              cursor: "pointer",
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={enviarMensaje}
-              onChange={(e) => setEnviarMensaje(e.target.checked)}
-              style={{ marginTop: "3px", width: "18px", height: "18px" }}
-            />
-            <span style={{ fontSize: "0.85rem", lineHeight: 1.4 }}>
-              <strong>Enviar al cliente la confirmación de pago por WhatsApp</strong>
-              <br />
-              <span style={{ color: "#57524C" }}>
-                «¡Pago confirmado, gracias por su confianza 😊! Su pedido queda agendado para…» y el
-                enlace de la tarjeta, si corresponde.
-              </span>
-            </span>
-          </label>
-        ) : (
-          <p style={{ margin: 0, fontSize: "0.8rem", color: "#57524C" }}>
-            Este pedido no tiene chat de WhatsApp: no se enviará mensaje al cliente.
-          </p>
-        )}
+        <p style={{ margin: 0, fontSize: "0.8rem", color: "#57524C" }}>
+          {puedeAvisarCliente
+            ? "Después de confirmar podrás revisar el mensaje para el cliente antes de enviarlo."
+            : "Este pedido no tiene chat: no se enviará mensaje al cliente."}
+        </p>
 
         {error && (
           <p role="alert" style={{ margin: 0, color: "#A12A2A", fontSize: "0.85rem" }}>

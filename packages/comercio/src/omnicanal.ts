@@ -238,6 +238,7 @@ export interface DatosVentaConversacion {
   dedicatoriaTarjeta?: string; // Mensaje para la tarjeta de dedicatoria o de pesar (condolencias)
   firmaTarjeta?: string; // Firma al pie de la tarjeta (antes `✍🏼FirmaTarjeta`)
   urlTarjetaVirtual?: string | null; // Link personalizado (/tarjeta-editar/<token>) o ejemplo virtual
+  tarjetaImagenUrl?: string | null; // Imagen que envió el cliente usada como tarjeta («Usar como tarjeta»)
   linkPagoToken?: string | null; // Token del enlace web /pagar del pedido pendiente (se reutiliza si no cambia el total)
   linkPagoTotal?: number | null;
   pedidoAnteriorCodigo?: string | null; // Pedido pagado que sigue pendiente cuando el chat pasó a un pedido nuevo

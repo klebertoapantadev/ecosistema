@@ -10,6 +10,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import type { DisenoVisualTarjeta } from "../operaciones-taller";
+import { tieneImagenTarjetaCliente } from "../operaciones-taller";
 import {
   ajustarTextoParaDoblezDiptico,
   asegurarFuentesGoogleTarjetaCargadas,
@@ -263,7 +264,7 @@ function ContenidoInteriorTarjeta({
       )}
 
       {/* BLOQUES DE TEXTO DISEÑADOS (MENSAJE + FIRMA + EXTRAS EN SUS COORDENADAS EXACTAS) */}
-      {disenoNorm.bloquesTexto.map((blk) => {
+      {(tieneImagenTarjetaCliente(disenoNorm.imagenes) ? [] : disenoNorm.bloquesTexto).map((blk) => {
         if (blk.rol === "firma" && !firmaVisible) return null;
         let esPlaceholder = false;
         let contenidoBase = "";
