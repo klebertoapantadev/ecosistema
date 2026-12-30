@@ -2522,8 +2522,7 @@ export async function actualizarConversacionOmnicanalAction(entrada: {
       if (!user) {
         return { ok: false, error: "Sesión expirada. Vuelve a iniciar sesión." };
       }
-      const adminDb: any = crearClienteAdmin() ?? supabase;
-      const filasCmm = await buscarFilasComentarioMetaPorHilo(adminDb, neg, entrada.conversacionId);
+      const claveGrupo = decodeURIComponent(entrada.conversacionId.slice(4));
       const estadoFinal: EstadoAtencionOmnicanal = entrada.nuevoEstado ?? "BOT_ACTIVO";
       const defMotivo = entrada.motivoCierre
         ? obtenerDefinicionMotivoCierre(entrada.motivoCierre)
@@ -2541,23 +2540,23 @@ export async function actualizarConversacionOmnicanalAction(entrada: {
             }
           : null;
 
-      for (const f of filasCmm) {
-        const detNuevo: Record<string, any> = {
-          ...(f.cmm_detalle_comentario ?? {}),
-          estado_atencion: estadoFinal,
-          cierre: cierreResuelto,
-        };
-        const { error: errUpdCmm } = await adminDb
-          .schema("comun_agentes")
-          .from("agc_comentario_meta")
-          .update({
-            cmm_detalle_comentario: detNuevo,
-            cmm_actualizado_en: ahoraIso,
-          })
-          .eq("cmm_id", f.cmm_id);
-        if (errUpdCmm) {
-          return { ok: false, error: `No se pudo actualizar el comentario: ${errUpdCmm.message}` };
+      const { data: resCmm, error: errUpdCmm } = await esquemaComercio.rpc(
+        "com_fn_omnicanal_gestionar_comentario_meta",
+        {
+          p_negocio: neg,
+          p_clave_grupo: claveGrupo,
+          p_accion: "ACTUALIZAR",
+          p_detalle: {
+            estado_atencion: estadoFinal,
+            cierre: cierreResuelto,
+          },
         }
+      );
+      if (errUpdCmm) {
+        return { ok: false, error: `No se pudo actualizar el comentario: ${errUpdCmm.message}` };
+      }
+      if (resCmm && resCmm.ok === false) {
+        return { ok: false, error: String(resCmm.error || "No se pudo actualizar el comentario.") };
       }
 
       return {
@@ -2998,21 +2997,20 @@ export async function eliminarConversacionOmnicanalAction(entrada: {
         };
       }
       if (convId.startsWith("cmm-")) {
-        const filasCmm = await buscarFilasComentarioMetaPorHilo(adminDb, neg, convId);
-        if (filasCmm.length > 0) {
-          const ahoraIso = new Date().toISOString();
-          const idsCmm = filasCmm.map((f) => f.cmm_id);
-          const { error: errDelCmm } = await adminDb
-            .schema("comun_agentes")
-            .from("agc_comentario_meta")
-            .update({
-              cmm_eliminado_en: ahoraIso,
-              cmm_actualizado_en: ahoraIso,
-            })
-            .in("cmm_id", idsCmm);
-          if (errDelCmm) {
-            return { ok: false, error: errDelCmm.message };
-          }
+        const claveGrupo = decodeURIComponent(convId.slice(4));
+        const { data: resDelCmm, error: errDelCmm } = await (
+          supabase.schema("comun_comercio") as any
+        ).rpc("com_fn_omnicanal_gestionar_comentario_meta", {
+          p_negocio: neg,
+          p_clave_grupo: claveGrupo,
+          p_accion: "ELIMINAR",
+          p_detalle: {},
+        });
+        if (errDelCmm) {
+          return { ok: false, error: errDelCmm.message };
+        }
+        if (resDelCmm && resDelCmm.ok === false) {
+          return { ok: false, error: String(resDelCmm.error || "No se pudo eliminar el comentario.") };
         }
       }
     }
