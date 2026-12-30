@@ -416,16 +416,21 @@ export function BibliotecaGaleriaMedios({
     const rutasNuevas: string[] = [];
     for (const archivo of imagenes) {
       const res = await subirImagenClienteOAccion(archivo, negocio, "galeria");
+      const ruta = res.ok && res.urlPublica ? rutaDesdeUrlPublicaGaleria(res.urlPublica) : null;
+      const errorArchivo = !res.ok
+        ? res.error || archivo.name
+        : !ruta
+          ? `No se pudo guardar "${archivo.name}" en el almacenamiento.`
+          : null;
       setSubiendo((prev) =>
         prev
           ? {
               ...prev,
               listas: prev.listas + 1,
-              errores: res.ok ? prev.errores : [...prev.errores, res.error || archivo.name],
+              errores: errorArchivo ? [...prev.errores, errorArchivo] : prev.errores,
             }
           : prev
       );
-      const ruta = res.ok && res.urlPublica ? rutaDesdeUrlPublicaGaleria(res.urlPublica) : null;
       if (ruta) rutasNuevas.push(ruta);
     }
     if (albumDestino && rutasNuevas.length > 0) {

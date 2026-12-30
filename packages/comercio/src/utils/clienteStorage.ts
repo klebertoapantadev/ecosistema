@@ -147,7 +147,26 @@ export async function subirImagenClienteOAccion(
     }
 
     const { principal } = normalizarIdentificadorNegocio(negocioRaw);
-    const archivoParaSubir = await optimizarImagenParaWeb(file);
+    const conTimeout = <T,>(promesa: Promise<T>, ms: number, mensaje: string): Promise<T> =>
+      new Promise<T>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(mensaje)), ms);
+        promesa.then(
+          (val) => {
+            clearTimeout(timer);
+            resolve(val);
+          },
+          (err) => {
+            clearTimeout(timer);
+            reject(err);
+          }
+        );
+      });
+
+    const archivoParaSubir = await conTimeout(
+      optimizarImagenParaWeb(file),
+      6000,
+      "Timeout optimizando imagen"
+    ).catch(() => file);
 
     // Validar límite estricto de 5 MB del bucket DESPUÉS de optimizar/comprimir
     const LIMITE_5MB = 5 * 1024 * 1024;
@@ -163,7 +182,7 @@ export async function subirImagenClienteOAccion(
     const contentTypeFinal =
       (archivoParaSubir as File).type || file.type || "image/jpeg";
 
-    // Intento 1: Subida directa cliente -> Supabase Storage (CDN)
+    // Intento 1: Subida directa cliente -> Supabase Storage (con timeout de 8s para evitar bloqueos de navigator.locks entre pestañas)
     try {
       const supabase = crearClienteNavegador();
       const ext = nombreFinal.split(".").pop()?.toLowerCase() || "jpg";
@@ -174,12 +193,14 @@ export async function subirImagenClienteOAccion(
         .substring(0, 40);
       const rutaArchivo = `${principal}/${carpeta}/${Date.now()}-${nombreLimpio}.${ext}`;
 
-      const { data: uploadData, error: uploadError } = await supabase.storage
-        .from("catalogo")
-        .upload(rutaArchivo, archivoParaSubir, {
+      const { data: uploadData, error: uploadError } = await conTimeout(
+        supabase.storage.from("catalogo").upload(rutaArchivo, archivoParaSubir, {
           contentType: contentTypeFinal,
           upsert: true,
-        });
+        }),
+        8000,
+        "Timeout en subida directa a Storage"
+      );
 
       if (!uploadError && uploadData?.path) {
         const { data: pubData } = supabase.storage
@@ -198,13 +219,17 @@ export async function subirImagenClienteOAccion(
       // Continuar con fallback a Server Action
     }
 
-    // Intento 2: Server Action con FormData
+    // Intento 2: Server Action con FormData (usa cliente admin en servidor, sin bloqueos del navegador)
     const formData = new FormData();
     formData.append("file", archivoParaSubir as Blob, nombreFinal);
     formData.append("negocio", negocioRaw);
     formData.append("carpeta", carpeta);
 
-    return await subirImagenCatalogoAction(formData);
+    return await conTimeout(
+      subirImagenCatalogoAction(formData),
+      25000,
+      `La subida de "${file.name}" tardó demasiado. Intenta nuevamente.`
+    );
   } catch (err: any) {
     return {
       ok: false,
