@@ -649,12 +649,46 @@ export function GestorPushChatsOmnicanal({
             huella: `cli:${payload.eventoId || `${payload.claveHilo}-${payload.creadoEn}`}`,
             tag: `wa-conv-${payload.conversacionId || payload.claveHilo}`,
             esEquipo: false,
-            titulo: `${remitente} · ${canalTxt}`,
+            // Cliente VIP: el aviso sale aunque la asesora esté en Conversaciones.
+            esPedido: Boolean(payload.esClienteVip),
+            titulo: `${payload.esClienteVip ? "⭐ VIP · " : ""}${remitente} · ${canalTxt}`,
             cuerpo: limpio,
             urlDestino,
           });
         }
       );
+    }
+
+    // Recordatorio "⏰ Cliente VIP esperando respuesta" (lo crea la base cada 2 minutos).
+    if (puedeVerConversacionesClientes && !modoClientePedidos) {
+      const canalRecordatorioVip = supabase
+        .channel(`recordatorio-vip-${negNorm}-${usuarioId.slice(0, 8)}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "INSERT",
+            schema: "comun_agentes",
+            table: "agc_mensaje",
+            filter: "msg_origen=eq.NOTA_INTERNA",
+          },
+          (cambio: { new?: Record<string, any> }) => {
+            const fila = cambio?.new;
+            if (!fila || String(fila.msg_negocio || "").toLowerCase() !== negNorm) return;
+            if (fila.msg_detalle_mensaje?.tipo_nota !== "RECORDATORIO_CLIENTE_VIP") return;
+            const convId = String(fila.msg_conversacion_id || "");
+            dispararNotificacionEstiloWhatsapp({
+              huella: `vip:${fila.msg_id || `${convId}-${fila.msg_creado_en}`}`,
+              tag: `wa-vip-${convId}`,
+              esEquipo: false,
+              esPedido: true,
+              titulo: "⏰ Cliente VIP esperando respuesta",
+              cuerpo: limpiarVistaPreviaMensajeOmnicanal(String(fila.msg_contenido || "")).slice(0, 160),
+              urlDestino: `/panel/conversaciones?chat=${encodeURIComponent(convId)}`,
+            });
+          }
+        );
+      canalRecordatorioVip.subscribe();
+      canalesActivos.push(canalRecordatorioVip);
     }
 
     canalOmnicanalGlobal.subscribe();

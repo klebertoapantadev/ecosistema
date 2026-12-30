@@ -222,9 +222,15 @@ export interface DatosVentaConversacion {
     | "FACTURA_PENDIENTE"
     | "VENTA_SIN_PEDIDO"
     | "FOTO_PEDIDO_CLIENTE"
+    | "CLIENTE_VIP"
     | null;
   alertaAtencionHumanaMotivo?: string | null;
   alertaAtencionHumanaRevisada?: boolean;
+  /** Cliente VIP: cuándo se levantó la alerta "⭐ VIP", entregas detectadas y recordatorios enviados. */
+  vipAlertaEn?: string | null;
+  vipEntregas?: number | null;
+  vipDestinatarios?: string[] | null;
+  vipRecordatorios?: number | null;
 
   // ✍🏼 3. Cliente, Destinatario y Tarjeta
   nombreCliente?: string; // Quién compra (antes `🤵🏻NombreCliente`)
@@ -725,7 +731,39 @@ export function esMensajeMultimediaSinTextoCliente(texto: string | null | undefi
   if (!t) return false;
   const sinMarkdownImagen = t.replace(/!\[[^\]]*\]\([^)]*\)/g, "").trim();
   if (t !== sinMarkdownImagen && !sinMarkdownImagen) return true;
+  // Contactos compartidos, mensajes editados, contenido no compatible y los avisos antiguos
+  // "Mensaje (contacts)" no son preguntas: dos contactos distintos daban "pregunta repetida".
+  if (/^(?:👤\s*Contacto|✏️|⚠️\s*El cliente envi[oó] un contenido)/u.test(t)) return true;
+  if (/^Mensaje \([a-z_]+\)$/i.test(t)) return true;
   return /^(?:📷|🖼️|🎤|🎙️|📄|🏷️|📍)\s*(?:foto|imagen|nota de voz|audio|documento|sticker|ubicaci[oó]n)/i.test(t);
+}
+
+/** Contacto de WhatsApp compartido por el cliente ("👤 Contacto: Kelly Rivera · +593 98 479 5897"). */
+export interface ContactoCompartidoWhatsapp {
+  nombre: string;
+  telefono: string | null;
+}
+
+/** Lee los contactos que el webhook guardó como "👤 Contacto: Nombre · teléfono" (uno por línea). */
+export function extraerContactosCompartidos(texto: string | null | undefined): ContactoCompartidoWhatsapp[] {
+  const salida: ContactoCompartidoWhatsapp[] = [];
+  for (const linea of String(texto ?? "").split(/\n+/)) {
+    const m = linea.trim().match(/^👤\s*Contacto:\s*(.+?)(?:\s*·\s*(.+))?$/u);
+    if (!m) continue;
+    const nombre = (m[1] ?? "").trim();
+    const telefono = (m[2] || "").split("/")[0]?.trim() || null;
+    if (nombre && nombre !== "Sin nombre") salida.push({ nombre, telefono });
+    else if (telefono) salida.push({ nombre: "", telefono });
+  }
+  return salida;
+}
+
+/** Contacto compartido como "quién recibe" del pedido: "Kelly Rivera +593 98 479 5897". */
+export function receptorDesdeContactoCompartido(texto: string | null | undefined): string | null {
+  const c = extraerContactosCompartidos(texto)[0];
+  if (!c) return null;
+  const valor = [c.nombre, c.telefono].filter(Boolean).join(" ").trim();
+  return valor || null;
 }
 
 export function detectarPreguntaRepetidaCliente(
@@ -2277,7 +2315,9 @@ export function evaluarRequiereAtencionHumanaConversacion(
                                           ? "⚠️ Sin pedido"
                                           : tipo === "FOTO_PEDIDO_CLIENTE"
                                             ? "📷 Foto"
-                                            : "⚠️ Humano";
+                                            : tipo === "CLIENTE_VIP"
+                                              ? "⭐ VIP"
+                                              : "⚠️ Humano";
     return {
       requiere: true,
       etiquetaCorta,
@@ -3922,6 +3962,12 @@ export function extraerDatosEntregaYTarjetaEspontaneos(
   const raw = String(texto || "").trim();
   if (!raw || raw.length > 600) return {};
   if (/^https?:\/\//i.test(raw)) return {};
+  // Contacto de WhatsApp compartido: es la persona que recibe (nombre y celular).
+  const receptorContacto = receptorDesdeContactoCompartido(raw);
+  if (receptorContacto) {
+    const yaRecibe = String(opciones?.datosExistentes?.quienRecibe || "").trim();
+    return yaRecibe === receptorContacto ? {} : { quienRecibe: receptorContacto };
+  }
 
   const salida: Partial<DatosVentaConversacion> = {};
   const existentes = opciones?.datosExistentes ?? {};
@@ -5250,6 +5296,8 @@ export interface EventoBroadcastChatWeb {
   lineaWhatsappCodigo?: string | null;
   lineaWhatsappColor?: string | null;
   datosVentaParcial?: Partial<DatosVentaConversacion>;
+  /** El mensaje es de un cliente VIP (crédito o etiqueta "Cliente VIP"): aviso destacado. */
+  esClienteVip?: boolean;
   respuestaA?: {
     wamid?: string | null;
     texto?: string | null;

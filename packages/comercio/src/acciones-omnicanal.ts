@@ -154,6 +154,8 @@ import {
   type RespuestaRapidaOmnicanal,
   type ResumenReanudacionIaChat,
   type TipoVentaOmnicanal,
+  receptorDesdeContactoCompartido,
+  extraerContactosCompartidos,
 } from "./omnicanal";
 import { obtenerPedidosTiendaAction, type PedidoTiendaRegistrado } from "./acciones-logistica";
 import {
@@ -183,6 +185,16 @@ import { resolverUrlDirectaPedidoPorRol } from "./omnicanal";
 import { obtenerPreciosTemporadaTiendaAction } from "./acciones-precios-temporada";
 import { describirPreciosTemporadaParaAria } from "./utils/preciosTemporada";
 import { detectarPedidoFotoCliente, textoEnvioFotoTaller } from "./fotos-taller";
+import {
+  construirBloqueClienteVipParaAria,
+  contarEntregasPedidas,
+  equipoRespondioReciente,
+  esConfirmacionEntregaTexto,
+  esFueraDeHorarioAtencionVip,
+  motivoAlertaClienteVip,
+  textoAcuseVipFueraDeHorario,
+} from "./cliente-vip";
+import { chatTienePedidoRecienteServidor, esClienteVipChatServidor } from "./cliente-vip-servidor";
 import {
   detectarSolicitudFacturaCliente,
   esMensajeSoloFactura,
@@ -4816,6 +4828,16 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       }
     }
 
+    // Cliente VIP (con crédito o con la etiqueta "Cliente VIP"): aviso destacado al equipo,
+    // alerta "⭐ VIP" y Carolina sin catálogo (ver más abajo).
+    const esMensajeDeClienteWa =
+      Boolean(rec.conversacionId) &&
+      ["INVOCAR_ARIA", "SILENCIADO_HUMANO", "FUERA_LISTA_BLANCA", "CORTE_BUCLE_DESPEDIDA"].includes(accion);
+    const vipWa =
+      negocio === "tinkay" && esMensajeDeClienteWa
+        ? await esClienteVipChatServidor(String(rec.conversacionId))
+        : { vip: false, conCredito: false };
+
     // 4. Emitir actualización instantánea (<50ms) a la Consola de Ventas (o canal privado Admin/Titular sin fuga a Ventas)
     if (
       rec.conversacionId &&
@@ -4843,6 +4865,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         documentoNombre: documentoNombreCliente,
         ...(respuestaACitaWa ? { respuestaA: respuestaACitaWa } : {}),
         ...(datosProductoCitadoWa ? { datosVentaParcial: datosProductoCitadoWa } : {}),
+        ...(vipWa.vip ? { esClienteVip: true } : {}),
         autorNombre:
           accion === "ECO_MOVIL_REGISTRADO"
             ? lineaWhatsappNombre || "WhatsApp Móvil Tienda"
@@ -4882,7 +4905,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
           soloVentas: !esChatPrivado,
           soloAdmins: visibilidadChat === "SOLO_ADMIN",
           soloUsuarioId: visibilidadChat === "SOLO_TITULAR" ? titularPrivadoId : null,
-          titulo: `${remitenteWa} · WhatsApp${etiquetaLinea}`,
+          titulo: `${vipWa.vip ? "⭐ VIP · " : ""}${remitenteWa} · WhatsApp${etiquetaLinea}`,
           cuerpoPlano: resumenWa || "Nuevo mensaje recibido",
           contenidoHtml: `<p><strong>${remitenteWa}${etiquetaLinea}:</strong> ${resumenWa || "Nuevo mensaje recibido"}</p>`,
           tag: `wa-conv-${convIdWa}`,
@@ -4975,6 +4998,70 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
         } catch {
           // No interrumpir flujo entrante de WhatsApp si la alerta auxiliar falla
         }
+      }
+    }
+
+    // Alerta "⭐ VIP": una persona debe confirmar los pedidos del cliente VIP.
+    if (vipWa.vip && rec.conversacionId) {
+      await registrarAlertaClienteVipWa({
+        esquemaComercio,
+        token: entrada.token,
+        conversacionId: String(rec.conversacionId),
+        datosPrevios:
+          rec.datosVenta && typeof rec.datosVenta === "object"
+            ? (rec.datosVenta as DatosVentaConversacion)
+            : {},
+        texto: contenidoCliente,
+        remitenteNombre: String(rec.remitenteNombre || ""),
+      });
+    }
+
+    // Entrega confirmada desde el WhatsApp del celular en un chat sin pedido registrado: la venta
+    // no cuenta en Pedidos ni Caja. Alerta "Sin pedido" (una vez) para registrarla.
+    if (
+      accion === "ECO_MOVIL_REGISTRADO" &&
+      negocio === "tinkay" &&
+      rec.conversacionId &&
+      esConfirmacionEntregaTexto(contenidoCliente)
+    ) {
+      try {
+        const dvEco =
+          rec.datosVenta && typeof rec.datosVenta === "object"
+            ? (rec.datosVenta as DatosVentaConversacion)
+            : {};
+        const yaAlertadoSinPedido =
+          dvEco.alertaAtencionHumanaTipo === "VENTA_SIN_PEDIDO" && !dvEco.alertaAtencionHumanaRevisada;
+        if (
+          !yaAlertadoSinPedido &&
+          !String(dvEco.codigoPedido || "").trim() &&
+          !(await chatTienePedidoRecienteServidor(String(rec.conversacionId)))
+        ) {
+          const motivoSinPedidoEco =
+            "Se confirmó una entrega desde el celular, pero este chat no tiene pedido registrado: regístrelo (Enviar a taller) para que cuente en Pedidos y Caja.";
+          await ejecutarRpcSeguro(
+            esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+              p_token: entrada.token,
+              p_conversacion_id: rec.conversacionId,
+              p_parcial: {
+                alertaAtencionHumana: true,
+                alertaAtencionHumanaTipo: "VENTA_SIN_PEDIDO",
+                alertaAtencionHumanaMotivo: motivoSinPedidoEco,
+                alertaAtencionHumanaRevisada: false,
+              },
+            })
+          );
+          await ejecutarRpcSeguro(
+            esquemaComercio.rpc("com_fn_omnicanal_registrar_nota_interna_webhook", {
+              p_token: entrada.token,
+              p_conversacion_id: rec.conversacionId,
+              p_autor: "Alerta Venta sin Pedido",
+              p_contenido: `⚠️ ${motivoSinPedidoEco}`,
+              p_detalle: { tipo_nota: "VENTA_SIN_PEDIDO", origen: "WHATSAPP_MOVIL" },
+            })
+          );
+        }
+      } catch {
+        // La alerta es un respaldo: nunca bloquear el webhook
       }
     }
 
@@ -5290,6 +5377,10 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
       /^mensaje\s*\(\s*unsupported\s*\)$/i.test(String(contenidoCliente || "").trim())
     ) {
       return { ok: true, status: 200, accion: "IGNORADO_UNSUPPORTED_SIN_IA" };
+    }
+    // Un mensaje editado por el cliente lo ve la asesora; Carolina no vuelve a responder.
+    if (tipoEntranteWa === "edit" || /^✏️/u.test(String(contenidoCliente || "").trim())) {
+      return { ok: true, status: 200, accion: "IGNORADO_MENSAJE_EDITADO_SIN_IA" };
     }
 
     // 5.9. Debounce obligatorio (>= 5 s) y consolidación de ráfagas de mensajes cortos del cliente
@@ -5844,6 +5935,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     let bloqueMemoriaVisualWa = "";
     let bloqueReanudacionIaWa = "";
     let bloqueFacturaWa = "";
+    let bloqueVipWa = "";
     let bloqueFotoTallerWa = "";
     let yaCompartioLinkTiendaWa = false;
     let conteoLinksTiendaPreviosWa = 0;
@@ -6042,6 +6134,43 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
             ...datosDesdeDb,
             ...datosVentaActualesWa,
           };
+
+          // Cliente VIP: fuera de horario, acuse corto (una sola vez) y se guardan sus datos sin
+          // venderle; en horario, Carolina lo atiende sin catálogo y una persona confirma.
+          if (vipWa.vip) {
+            if (esFueraDeHorarioAtencionVip()) {
+              if (!equipoRespondioReciente(mensajesHistTipados, new Date(), 8)) {
+                await despacharRespuestaRapidaSistemaWa(
+                  textoAcuseVipFueraDeHorario(String(rec.remitenteNombre || ""))
+                );
+              }
+              try {
+                await capturarDatosChatManualWhatsapp({
+                  esquemaComercio,
+                  supabase,
+                  negocio,
+                  token: entrada.token,
+                  conversacionId: String(rec.conversacionId),
+                  claveHilo: String(rec.claveHilo || ""),
+                  remitenteNombre: String(rec.remitenteNombre || "Cliente WhatsApp"),
+                  remitenteTelefono: String(rec.remitenteTelefono || ""),
+                  estadoAtencion: (rec.estadoAtencion as EstadoAtencionOmnicanal) || "BOT_ACTIVO",
+                  esChatPrivado,
+                  texto: textoCliente,
+                  latitud: rec.latitud != null ? Number(rec.latitud) : null,
+                  longitud: rec.longitud != null ? Number(rec.longitud) : null,
+                });
+              } catch {
+                // Los datos se pueden completar luego en el chat
+              }
+              return { ok: true, status: 200, accion: "VIP_FUERA_DE_HORARIO" };
+            }
+            bloqueVipWa = construirBloqueClienteVipParaAria({
+              nombre: String(rec.remitenteNombre || ""),
+              conCredito: vipWa.conCredito || esClienteCreditoWa,
+              entregas: contarEntregasPedidas(textoCliente),
+            });
+          }
 
           // Producto consultado desde la Tienda Web ("deseo más información sobre *X* — $Y"):
           // dejarlo en el pedido desde el primer mensaje (también si llegó con la IA en pausa).
@@ -8358,7 +8487,7 @@ export async function procesarWebhookYcloudOmnicanalAction(entrada: {
     const bloquePreciosTemporadaWa = await construirBloquePreciosTemporadaParaAria(negocio);
     const promptCompleto =
       `${encabezadoUsuario}${bloqueFiltroRelevanciaWa}${bloqueSaludoInicial}${bloqueTipoVentaWa}${bloqueReanudacionIaWa}${bloqueCitaActualWa}${bloqueDatosConfirmadosWa}${bloqueDatosFaltantesWa}${bloqueMemoriaVisualWa}${bloqueHorarioEspecificoWa}${bloqueReferralMeta}${bloquePuenteWeb}\n${textoCliente}\n\n` +
-      `${bloqueComprobanteEnValidacionWa}${bloqueRescateTempranoWa}${bloqueFacturaWa}${bloqueFotoTallerWa}${bloquePedidosClienteWa}${bloquePreguntasFrecuentesWa}${bloquePreciosTemporadaWa}${reglasHorarioBotonesWa}\n` +
+      `${bloqueComprobanteEnValidacionWa}${bloqueRescateTempranoWa}${bloqueVipWa}${bloqueFacturaWa}${bloqueFotoTallerWa}${bloquePedidosClienteWa}${bloquePreguntasFrecuentesWa}${bloquePreciosTemporadaWa}${reglasHorarioBotonesWa}\n` +
       bloqueProductosCatalogoWa +
       bloqueCotizacionGps;
 
@@ -9224,6 +9353,66 @@ async function atenderRafagaCoordinadorExequialesWa(p: {
  * producto traído desde la Tienda Web y ubicación (pin o link de mapa). No envía nada al cliente;
  * solo actualiza los datos del pedido, deja el "Log Pedido" y avisa al panel en vivo.
  */
+/**
+ * Alerta "⭐ VIP" en el chat: se levanta con el primer mensaje del cliente VIP y se actualiza
+ * con las entregas que vaya pidiendo (contactos compartidos, "los tres puntos de entrega").
+ * No tapa alertas más importantes (pago por validar, sin pedido, factura…).
+ */
+async function registrarAlertaClienteVipWa(p: {
+  esquemaComercio: any;
+  token: string;
+  conversacionId: string;
+  datosPrevios: DatosVentaConversacion;
+  texto: string;
+  remitenteNombre: string;
+}): Promise<void> {
+  try {
+    const dv = p.datosPrevios ?? {};
+    const tipoActual = String(dv.alertaAtencionHumanaTipo || "");
+    const activa = Boolean(dv.alertaAtencionHumana) && !dv.alertaAtencionHumanaRevisada;
+    const reemplazables = ["", "PREGUNTA_REPETIDA", "CATALOGO_REPETIDO", "MENSAJE_CORTESIA", "MULTIPLES_LINEAS_WHATSAPP", "CLIENTE_VIP"];
+    if (activa && !reemplazables.includes(tipoActual)) return;
+    const misma = activa && tipoActual === "CLIENTE_VIP";
+    const destinatarios = Array.from(
+      new Set([
+        ...(misma && Array.isArray(dv.vipDestinatarios) ? dv.vipDestinatarios : []),
+        ...extraerContactosCompartidos(p.texto).map((c) => c.nombre).filter(Boolean),
+      ])
+    ).slice(0, 8);
+    const entregas = Math.max(
+      misma ? Number(dv.vipEntregas || 1) : 1,
+      contarEntregasPedidas(p.texto),
+      destinatarios.length,
+      1
+    );
+    const motivo = motivoAlertaClienteVip({
+      nombre: p.remitenteNombre,
+      entregas,
+      destinatarios,
+      fueraDeHorario: esFueraDeHorarioAtencionVip(),
+    });
+    if (misma && String(dv.alertaAtencionHumanaMotivo || "") === motivo) return;
+    const parcial: Partial<DatosVentaConversacion> = {
+      alertaAtencionHumana: true,
+      alertaAtencionHumanaTipo: "CLIENTE_VIP",
+      alertaAtencionHumanaMotivo: motivo,
+      alertaAtencionHumanaRevisada: false,
+      vipEntregas: entregas,
+      vipDestinatarios: destinatarios,
+      ...(misma ? {} : { vipAlertaEn: new Date().toISOString(), vipRecordatorios: 0 }),
+    };
+    await ejecutarRpcSeguro(
+      p.esquemaComercio.rpc("com_fn_omnicanal_fusionar_datos_venta_webhook", {
+        p_token: p.token,
+        p_conversacion_id: p.conversacionId,
+        p_parcial: parcial,
+      })
+    );
+  } catch {
+    // La alerta es un apoyo: nunca bloquear el webhook
+  }
+}
+
 async function capturarDatosChatManualWhatsapp(p: {
   esquemaComercio: any;
   supabase: any;
@@ -9242,6 +9431,7 @@ async function capturarDatosChatManualWhatsapp(p: {
   const texto = String(p.texto || "");
   const pideFactura = detectarSolicitudFacturaCliente(texto);
   const pideFoto = detectarPedidoFotoCliente(texto);
+  const receptorContacto = receptorDesdeContactoCompartido(texto);
   const prodWeb = productoDesdeMensajesWebCliente([texto]);
   const { extraerPrimeraUrlDeTexto } = await import("./logistica");
   const urlMapa = extraerPrimeraUrlDeTexto(texto);
@@ -9255,7 +9445,7 @@ async function capturarDatosChatManualWhatsapp(p: {
     Number.isFinite(p.latitud) &&
     Number.isFinite(p.longitud) &&
     !(p.latitud === 0 && p.longitud === 0);
-  if (!prodWeb && !esLinkMapa && !tienePin && !pideFactura && !pideFoto) return;
+  if (!prodWeb && !esLinkMapa && !tienePin && !pideFactura && !pideFoto && !receptorContacto) return;
 
   const { data: ctx } = await p.esquemaComercio.rpc("com_fn_omnicanal_obtener_contexto_webhook_whatsapp", {
     p_token: p.token,
@@ -9310,6 +9500,10 @@ async function capturarDatosChatManualWhatsapp(p: {
         alertaAtencionHumanaRevisada: false,
       } satisfies Partial<DatosVentaConversacion>);
     }
+  }
+  // Contacto de WhatsApp compartido: quién recibe (nombre y celular).
+  if (receptorContacto && receptorContacto !== String(datosActuales.quienRecibe || "").trim()) {
+    parcial.quienRecibe = receptorContacto;
   }
   const yaPagadoManual = datosActuales.estadoCobro === "PAGADO";
   if (!yaPagadoManual && prodWeb && !limpiarNombreProductoConversacional(datosActuales.producto)) {
