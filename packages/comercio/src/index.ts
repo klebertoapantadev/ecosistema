@@ -57,6 +57,7 @@ export * from "./acciones-plux";
 export * from "./plux";
 export * from "./componentes/BotonPagoPlux";
 export * from "./logistica";
+export * from "./presencia-buscadores";
 export * from "./acciones-logistica";
 export * from "./componentes/MapaCoberturaPichincha";
 export * from "./componentes/EditorSectoresReparto";

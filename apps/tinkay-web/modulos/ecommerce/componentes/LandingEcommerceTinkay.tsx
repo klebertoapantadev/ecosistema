@@ -194,7 +194,7 @@ function ContenidoPaginaEcommerceTinkay() {
               <div className="datos-tienda-rapidos">
                 <div className="dato-tienda-item">
                   <strong>📍 Dirección:</strong>
-                  <span>Quito, Pichincha, Ecuador</span>
+                  <span>Av. De los Granados E14-619, frente a Medicity, Quito, Pichincha, Ecuador</span>
                 </div>
                 <div className="dato-tienda-item">
                   <strong>⏰ Horarios de Atención:</strong>
@@ -317,8 +317,9 @@ function ContenidoPaginaEcommerceTinkay() {
             <div className="columna-pie-links">
               <h4>Servicios &amp; Envíos</h4>
               <ul>
-                <li><span>Quito Urbano &amp; Cumbayá</span></li>
-                <li><span>Tumbaco, San Rafael &amp; Conocoto</span></li>
+                <li><Link href="/entregas">Zonas y costos de entrega</Link></li>
+                <li><Link href="/entregas/cumbaya">Quito Urbano &amp; Cumbayá</Link></li>
+                <li><Link href="/entregas/valle-de-los-chillos">Tumbaco, San Rafael &amp; Conocoto</Link></li>
                 <li><span>Retiro Gratis en Tienda Física</span></li>
                 <li><span>Entrega Express en Horario Exacto</span></li>
               </ul>
@@ -328,6 +329,7 @@ function ContenidoPaginaEcommerceTinkay() {
               <h4>Legal &amp; Transparencia</h4>
               <ul>
                 <li><Link href="/politicas-entrega">Política de Horarios y Entregas</Link></li>
+                <li><Link href="/preguntas-frecuentes">Preguntas frecuentes</Link></li>
                 <li><Link href="/terminos">Términos y Condiciones</Link></li>
                 <li><Link href="/ingresar">Portal de Clientes</Link></li>
                 <li><span>Precios B2C en USD con IVA 15%</span></li>

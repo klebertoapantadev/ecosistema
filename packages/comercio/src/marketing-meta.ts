@@ -700,6 +700,11 @@ export function generarXmlCatalogoMeta(params: {
   descripcionTienda: string;
   urlBaseTienda: string;
   items: ProductoFeedCatalogoMeta[];
+  /**
+   * Para Google Merchant Center: productos hechos a mano sin código de barras
+   * (`identifier_exists = no`). El envío se configura en Merchant Center.
+   */
+  extrasGoogle?: boolean;
 }): string {
   const urlTienda = params.urlBaseTienda.replace(/\/+$/, "");
   const nodosItems = params.items
@@ -740,6 +745,7 @@ export function generarXmlCatalogoMeta(params: {
         ...(it.categoriaTexto
           ? [`      <g:product_type>${escaparXml(it.categoriaTexto.slice(0, 120))}</g:product_type>`]
           : []),
+        ...(params.extrasGoogle ? ["      <g:identifier_exists>no</g:identifier_exists>"] : []),
         "    </item>",
       ].join("\n");
     })

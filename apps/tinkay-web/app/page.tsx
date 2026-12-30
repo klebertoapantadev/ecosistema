@@ -5,6 +5,9 @@ import {
   cargarCatalogoDinamicoTinkay,
   cargarColoresInventarioTinkay,
 } from '../modulos/ecommerce/servicio-catalogo-servidor';
+import { construirJsonLdNegocio } from '@eco/comercio';
+import { DatosEstructurados } from '../modulos/ecommerce/componentes/DatosEstructurados';
+import { URL_BASE_TINKAY, cargarDatosNegocioTinkay } from '../modulos/ecommerce/presencia-tinkay';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,11 +47,29 @@ export default async function PaginaEcommerceTinkay({
 }: {
   searchParams: SearchParamsPromise;
 }) {
-  const [sp, catalogoInicial, inventarioColoresInicial] = await Promise.all([
+  const [sp, catalogoInicial, inventarioColoresInicial, negocioPublico] = await Promise.all([
     searchParams,
     cargarCatalogoDinamicoTinkay(),
     cargarColoresInventarioTinkay(),
+    cargarDatosNegocioTinkay(),
   ]);
+  // Datos estructurados: la florería (dirección, horario, zonas) y el buscador del sitio.
+  const datosEstructurados = [
+    construirJsonLdNegocio(negocioPublico),
+    {
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: negocioPublico.nombre,
+      url: URL_BASE_TINKAY,
+      inLanguage: 'es-EC',
+      publisher: { '@id': `${URL_BASE_TINKAY}/#floristeria` },
+      potentialAction: {
+        '@type': 'SearchAction',
+        target: { '@type': 'EntryPoint', urlTemplate: `${URL_BASE_TINKAY}/?buscar={search_term_string}` },
+        'query-input': 'required name=search_term_string',
+      },
+    },
+  ];
   const productoInicialUrl =
     primerParam(sp.producto) || primerParam(sp.prod) || primerParam(sp.arreglo);
   const categoriaInicialUrl =
@@ -61,6 +82,8 @@ export default async function PaginaEcommerceTinkay({
     primerParam(sp.filtro);
 
   return (
+    <>
+    <DatosEstructurados datos={datosEstructurados} />
     <LandingEcommerceTinkay
       categoriaInicialUrl={categoriaInicialUrl}
       productoInicialUrl={productoInicialUrl}
@@ -70,5 +93,6 @@ export default async function PaginaEcommerceTinkay({
       categoriasIniciales={catalogoInicial.categorias}
       inventarioColoresInicial={inventarioColoresInicial}
     />
+    </>
   );
 }

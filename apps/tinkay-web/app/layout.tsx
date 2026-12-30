@@ -61,6 +61,19 @@ export async function generateMetadata(): Promise<Metadata> {
           },
         }
       : {}),
+    // Verificación de Google Search Console y Bing Webmaster Tools (códigos en variables de entorno).
+    ...(process.env.GOOGLE_SITE_VERIFICATION || process.env.BING_SITE_VERIFICATION
+      ? {
+          verification: {
+            ...(process.env.GOOGLE_SITE_VERIFICATION
+              ? { google: process.env.GOOGLE_SITE_VERIFICATION }
+              : {}),
+            ...(process.env.BING_SITE_VERIFICATION
+              ? { other: { "msvalidate.01": process.env.BING_SITE_VERIFICATION } }
+              : {}),
+          },
+        }
+      : {}),
   };
 }
 
