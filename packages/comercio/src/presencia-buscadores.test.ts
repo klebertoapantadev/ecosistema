@@ -24,7 +24,7 @@ const negocio: DatosNegocioPublico = {
   url: "https://www.tinkay.net",
   descripcion: "Floristería en Quito.",
   telefono: "+593992922343",
-  direccion: { calle: "Av. De los Granados E14-619, frente a Medicity", ciudad: "Quito", region: "Pichincha", pais: "EC" },
+  direccion: { calle: "Av. De los Granados E14-619, frente a Medicity", ciudad: "Quito", region: "Pichincha", pais: "EC", codigoPostal: "170503" },
   geo: { lat: -0.1648075, lng: -78.466175 },
   mapaUrl: "https://maps.app.goo.gl/D56gQohzuwha4sLf8",
   horarios: [
@@ -56,6 +56,7 @@ describe("datos estructurados", () => {
     expect(j["@type"]).toBe("Florist");
     expect(j["@id"]).toBe("https://www.tinkay.net/#floristeria");
     expect(j.address.streetAddress).toContain("Granados");
+    expect(j.address.postalCode).toBe("170503");
     expect(j.openingHoursSpecification).toHaveLength(1);
     expect(j.openingHoursSpecification[0]).toMatchObject({ opens: "09:00", closes: "18:00" });
     expect(j.openingHoursSpecification[0].dayOfWeek).toHaveLength(7);
@@ -67,7 +68,12 @@ describe("datos estructurados", () => {
     expect(todas.offers).toHaveLength(2);
     expect(todas.offers[0]).toMatchObject({ price: "26.00", priceCurrency: "USD", availability: "https://schema.org/InStock" });
     expect(todas.offers[0].seller).toEqual({ "@id": "https://www.tinkay.net/#floristeria" });
-    expect(todas.offers[0].shippingDetails.shippingRate).toMatchObject({ minValue: 0, maxValue: 15 });
+    expect(todas.offers[0].priceValidUntil).toMatch(/^\d{4}-12-31$/);
+    expect(todas.offers[0].hasMerchantReturnPolicy).toMatchObject({
+      "@type": "MerchantReturnPolicy",
+      applicableCountry: "EC",
+    });
+    expect(todas.offers[0].shippingDetails.shippingRate).toMatchObject({ value: 0, minValue: 0, maxValue: 15 });
     const una = construirJsonLdProducto({ producto: coreano, negocio, skuActivo: "cor-l" }) as any;
     expect(una.name).toBe("Bouquet Coreano — Grande (L)");
     expect(una.offers.price).toBe("30.00");
@@ -114,6 +120,7 @@ describe("listado de productos para ChatGPT", () => {
       extrasGoogle: true,
     });
     expect(xml).toContain("<g:identifier_exists>no</g:identifier_exists>");
+    expect(xml).toContain("<g:google_product_category>Home &amp; Garden &gt; Plants &gt; Flowers</g:google_product_category>");
     expect(generarXmlCatalogoMeta({ tituloTienda: "T", descripcionTienda: "D", urlBaseTienda: "https://x", items: [] })).not.toContain("identifier_exists");
   });
 });

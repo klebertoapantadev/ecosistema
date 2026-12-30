@@ -50,6 +50,8 @@ function crearMetadataSocial(params: {
   etiqueta?: string;
   precio?: string;
   foto?: string;
+  canonicalUrl?: string;
+  noindex?: boolean;
 }): Metadata {
   const ogImageUrl = construirUrlOgTinkay({
     titulo: params.tituloTarjeta,
@@ -62,9 +64,12 @@ function crearMetadataSocial(params: {
   return {
     title: params.tituloPagina,
     description: params.descripcion,
+    ...(params.canonicalUrl ? { alternates: { canonical: params.canonicalUrl } } : {}),
+    ...(params.noindex ? { robots: { index: false, follow: true } } : {}),
     openGraph: {
       title: params.tituloPagina,
       description: params.descripcion,
+      ...(params.canonicalUrl ? { url: params.canonicalUrl } : {}),
       siteName: 'Tinkay Floristería',
       locale: 'es_EC',
       type: 'website',
@@ -130,6 +135,12 @@ export async function generarMetadataEcommerceTinkay(opciones: {
           varActiva?.foto || varActiva?.fotos?.[0] || prod.fotos[0]
         );
 
+        const slugProd = (prod.slug || prod.id || opciones.productoSlug).trim();
+        const canonicalProd =
+          opciones.varianteSku && varActiva?.sku && (prod.variantes?.length ?? 0) > 1
+            ? `${URL_BASE_TINKAY}/producto/${encodeURIComponent(slugProd)}?variante=${encodeURIComponent(varActiva.sku)}`
+            : `${URL_BASE_TINKAY}/producto/${encodeURIComponent(slugProd)}`;
+
         return crearMetadataSocial({
           tituloPagina: tituloProd,
           tituloTarjeta: nombreMostrar,
@@ -137,6 +148,7 @@ export async function generarMetadataEcommerceTinkay(opciones: {
           etiqueta: prod.categoriaNombre || 'TINKAY FLORISTERÍA',
           precio: precioTxt,
           foto: fotoPrincipal,
+          canonicalUrl: canonicalProd,
         });
       }
     }
@@ -171,6 +183,8 @@ export async function generarMetadataEcommerceTinkay(opciones: {
             'Coronas, pedestales, abanicos y detalles florales sobrios para condolencias con entrega en Quito y Valles.',
           etiqueta: 'CONDOLENCIAS · ENTREGA PRIORITARIA',
           foto: fotoMatch,
+          canonicalUrl: `${URL_BASE_TINKAY}/categoria/condolencias`,
+          noindex: true,
         });
       }
 
@@ -180,6 +194,8 @@ export async function generarMetadataEcommerceTinkay(opciones: {
         descripcion: `Explora nuestras opciones de ${terminoBonito.toLowerCase()} disponibles en Tinkay Floristería con entrega a domicilio en Quito y Valles.`,
         etiqueta: 'CATÁLOGO FILTRADO · TINKAY',
         foto: fotoMatch,
+        canonicalUrl: `${URL_BASE_TINKAY}/`,
+        noindex: true,
       });
     }
 
@@ -226,6 +242,8 @@ export async function generarMetadataEcommerceTinkay(opciones: {
           descripcion: elegido.desc,
           etiqueta: elegido.etiqueta,
           foto: fotoCat,
+          canonicalUrl: `${URL_BASE_TINKAY}/categoria/${encodeURIComponent(opciones.categoriaSlug)}`,
+          ...(catId === 'grupo-favoritos' ? { noindex: true } : {}),
         });
       }
 
@@ -242,6 +260,7 @@ export async function generarMetadataEcommerceTinkay(opciones: {
           descripcion: clasifPrincipal.descripcionVitrina,
           etiqueta: 'COLECCIÓN TINKAY',
           foto: fotoCat,
+          canonicalUrl: `${URL_BASE_TINKAY}/categoria/${encodeURIComponent(clasifPrincipal.slug)}`,
         });
       }
 
@@ -259,6 +278,7 @@ export async function generarMetadataEcommerceTinkay(opciones: {
             `Explora nuestra colección de ${catObj.nombre} en Tinkay Flores y Eventos.`,
           etiqueta: 'CATÁLOGO TINKAY',
           foto: fotoCat,
+          canonicalUrl: `${URL_BASE_TINKAY}/categoria/${encodeURIComponent(catObj.slug || opciones.categoriaSlug)}`,
         });
       }
     }
@@ -277,6 +297,7 @@ export async function generarMetadataEcommerceTinkay(opciones: {
       descripcion: descripcionBase,
       etiqueta: 'CATÁLOGO EN LÍNEA · QUITO Y VALLES',
       foto: fotoDestacada,
+      canonicalUrl: `${URL_BASE_TINKAY}/`,
     });
   } catch {
     // Fallback seguro si falla la consulta en build/edge
@@ -287,5 +308,6 @@ export async function generarMetadataEcommerceTinkay(opciones: {
     tituloTarjeta: 'Flores y Eventos en Quito y Valles',
     descripcion: descripcionBase,
     etiqueta: 'CATÁLOGO EN LÍNEA · QUITO Y VALLES',
+    canonicalUrl: `${URL_BASE_TINKAY}/`,
   });
 }

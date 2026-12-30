@@ -42,6 +42,7 @@ export function construirDatosNegocioTinkay(telefono?: string | null): DatosNego
       calle: 'Av. De los Granados E14-619, frente a Medicity',
       ciudad: 'Quito',
       region: 'Pichincha',
+      codigoPostal: '170503',
       pais: 'EC',
     },
     geo: COORDENADAS_TALLER_TINKAY_DEFECTO,

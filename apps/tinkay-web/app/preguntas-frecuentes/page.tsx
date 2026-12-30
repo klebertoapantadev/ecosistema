@@ -30,6 +30,21 @@ export const metadata: Metadata = {
   description:
     'Envíos y costos, entregas el mismo día, horarios, retiro en tienda, formas de pago y más sobre los arreglos florales de Tinkay en Quito.',
   alternates: { canonical: `${URL_BASE_TINKAY}/preguntas-frecuentes` },
+  openGraph: {
+    title: 'Preguntas frecuentes | Tinkay Floristería Quito',
+    description:
+      'Envíos y costos, entregas el mismo día, horarios, retiro en tienda y formas de pago en Tinkay Floristería.',
+    url: `${URL_BASE_TINKAY}/preguntas-frecuentes`,
+    siteName: 'Tinkay Floristería',
+    locale: 'es_EC',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Preguntas frecuentes | Tinkay Floristería Quito',
+    description:
+      'Envíos y costos, entregas el mismo día, horarios, retiro en tienda y formas de pago en Tinkay.',
+  },
 };
 
 /** Respuestas rápidas del equipo marcadas como preguntas frecuentes (las mismas que usa Carolina). */

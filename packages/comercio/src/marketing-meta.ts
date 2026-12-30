@@ -745,7 +745,12 @@ export function generarXmlCatalogoMeta(params: {
         ...(it.categoriaTexto
           ? [`      <g:product_type>${escaparXml(it.categoriaTexto.slice(0, 120))}</g:product_type>`]
           : []),
-        ...(params.extrasGoogle ? ["      <g:identifier_exists>no</g:identifier_exists>"] : []),
+        ...(params.extrasGoogle
+          ? [
+              "      <g:identifier_exists>no</g:identifier_exists>",
+              `      <g:google_product_category>${escaparXml("Home & Garden > Plants > Flowers")}</g:google_product_category>`,
+            ]
+          : []),
         "    </item>",
       ].join("\n");
     })

@@ -2,15 +2,22 @@ import type { Metadata } from 'next';
 import { CarruselTestimoniosClientes } from '../../modulos/ecommerce/componentes/CarruselTestimoniosClientes';
 import { AccionesRetornoWhatsappTinkay } from '../../modulos/ecommerce/componentes/AccionesRetornoWhatsappTinkay';
 
+import { URL_BASE_TINKAY } from '../../modulos/ecommerce/presencia-tinkay';
+
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'Nuestros clientes — Tinkay Floristería en Quito',
   description:
     'Testimonios y fotos de entregas reales de Tinkay Floristería. Tienda física en Quito: Av. De los Granados E14-619, frente a Medicity.',
+  alternates: { canonical: `${URL_BASE_TINKAY}/nuestros-clientes` },
   openGraph: {
     title: 'Nuestros clientes — Tinkay Floristería',
     description: 'Testimonios y entregas reales de nuestros clientes en Quito.',
+    url: `${URL_BASE_TINKAY}/nuestros-clientes`,
+    siteName: 'Tinkay Floristería',
+    locale: 'es_EC',
+    type: 'website',
   },
 };
 

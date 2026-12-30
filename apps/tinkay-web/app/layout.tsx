@@ -79,7 +79,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es" className={`${fraunces.variable} ${inter.variable}`} suppressHydrationWarning>
+    <html lang="es-EC" className={`${fraunces.variable} ${inter.variable}`} suppressHydrationWarning>
       <body>
         <ProveedorMarketingMeta negocio="tinkay" />
         <ProveedorAnaliticaEcommerce negocio="tinkay" />

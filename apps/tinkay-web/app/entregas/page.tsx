@@ -31,6 +31,20 @@ export const metadata: Metadata = {
   description:
     'Entregamos arreglos florales, ramos y condolencias en Quito, Cumbayá, Tumbaco, Valle de los Chillos y más. Costo de envío referencial por sector, rangos de entrega y entregas el mismo día.',
   alternates: { canonical: `${URL_BASE_TINKAY}/entregas` },
+  openGraph: {
+    title: 'Zonas y costos de entrega de flores en Quito y los valles | Tinkay Floristería',
+    description:
+      'Entregamos arreglos florales, ramos y condolencias en Quito, Cumbayá, Tumbaco, Valle de los Chillos y más.',
+    url: `${URL_BASE_TINKAY}/entregas`,
+    siteName: 'Tinkay Floristería',
+    locale: 'es_EC',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Zonas y costos de entrega en Quito y los valles | Tinkay Floristería',
+    description: 'Costo de envío referencial por sector, rangos de entrega y entregas el mismo día.',
+  },
 };
 
 const NOMBRE_ZONA: Record<string, string> = {

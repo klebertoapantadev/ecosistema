@@ -36,7 +36,7 @@ export interface DatosNegocioPublico {
   url: string; // https://www.tinkay.net (sin "/" final)
   descripcion: string;
   telefono: string; // +593992922343
-  direccion: { calle: string; ciudad: string; region: string; pais: string };
+  direccion: { calle: string; ciudad: string; region: string; pais: string; codigoPostal?: string };
   geo: CoordenadaGeo;
   mapaUrl: string;
   horarios: HorarioAtencionPublico[];
@@ -72,6 +72,7 @@ export function construirJsonLdNegocio(negocio: DatosNegocioPublico): Record<str
       streetAddress: negocio.direccion.calle,
       addressLocality: negocio.direccion.ciudad,
       addressRegion: negocio.direccion.region,
+      ...(negocio.direccion.codigoPostal ? { postalCode: negocio.direccion.codigoPostal } : {}),
       addressCountry: negocio.direccion.pais,
     },
     geo: { "@type": "GeoCoordinates", latitude: negocio.geo.lat, longitude: negocio.geo.lng },
@@ -121,6 +122,7 @@ function ofertaJsonLd(
   negocio: DatosNegocioPublico,
   envio?: { minUsd: number; maxUsd: number } | null
 ): Record<string, unknown> {
+  const anioActual = new Date().getUTCFullYear();
   return {
     "@type": "Offer",
     sku: v.sku,
@@ -128,9 +130,16 @@ function ofertaJsonLd(
     url: v.url,
     priceCurrency: "USD",
     price: precioTexto(v.precio),
+    priceValidUntil: `${anioActual}-12-31`,
     availability: v.disponible === false ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
     itemCondition: "https://schema.org/NewCondition",
     seller: { "@id": idNegocioJsonLd(negocio) },
+    hasMerchantReturnPolicy: {
+      "@type": "MerchantReturnPolicy",
+      applicableCountry: negocio.direccion.pais,
+      returnPolicyCategory: "https://schema.org/MerchantReturnNotPermitted",
+      merchantReturnLink: `${negocio.url.replace(/\/+$/, "")}/politicas-entrega`,
+    },
     ...(envio
       ? {
           shippingDetails: {
@@ -142,6 +151,7 @@ function ofertaJsonLd(
             },
             shippingRate: {
               "@type": "MonetaryAmount",
+              value: envio.minUsd,
               minValue: envio.minUsd,
               maxValue: envio.maxUsd,
               currency: "USD",

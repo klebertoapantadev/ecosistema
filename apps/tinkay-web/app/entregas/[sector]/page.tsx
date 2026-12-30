@@ -43,10 +43,26 @@ export async function generateMetadata({ params }: { params: ParamsPromise }): P
   const { sector } = await params;
   const s = buscarSector(sector);
   if (!s) return { title: 'Entregas | Tinkay Floristería' };
+  const titulo = `Flores a domicilio en ${s.nombre} | Tinkay Floristería Quito`;
+  const descripcion = `Arreglos florales, bouquets, cajas de rosas y condolencias con entrega en ${s.nombre} (${s.referencias}). Costo de envío referencial, rangos de entrega y pedidos por la web o WhatsApp.`;
+  const canonical = `${URL_BASE_TINKAY}/entregas/${s.slug}`;
   return {
-    title: `Flores a domicilio en ${s.nombre} | Tinkay Floristería Quito`,
-    description: `Arreglos florales, bouquets, cajas de rosas y condolencias con entrega en ${s.nombre} (${s.referencias}). Costo de envío referencial, rangos de entrega y pedidos por la web o WhatsApp.`,
-    alternates: { canonical: `${URL_BASE_TINKAY}/entregas/${s.slug}` },
+    title: titulo,
+    description: descripcion,
+    alternates: { canonical },
+    openGraph: {
+      title: titulo,
+      description: descripcion,
+      url: canonical,
+      siteName: 'Tinkay Floristería',
+      locale: 'es_EC',
+      type: 'website',
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: titulo,
+      description: descripcion,
+    },
   };
 }
 

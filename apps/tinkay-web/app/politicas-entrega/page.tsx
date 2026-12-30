@@ -19,12 +19,24 @@ import {
   obtenerConfiguracionTiendaCheckoutAction,
 } from '@eco/comercio';
 
+import { URL_BASE_TINKAY } from '../../modulos/ecommerce/presencia-tinkay';
+
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'Política de Horarios y Entregas — Tinkay Floristería',
   description:
     'Rangos de horarios de despacho, entregas el mismo día, fechas especiales, recepción del destinatario y confidencialidad de envíos anónimos en Tinkay Floristería.',
+  alternates: { canonical: `${URL_BASE_TINKAY}/politicas-entrega` },
+  openGraph: {
+    title: 'Política de Horarios y Entregas — Tinkay Floristería',
+    description:
+      'Rangos de horarios de despacho, entregas el mismo día y políticas de entrega de Tinkay Floristería en Quito.',
+    url: `${URL_BASE_TINKAY}/politicas-entrega`,
+    siteName: 'Tinkay Floristería',
+    locale: 'es_EC',
+    type: 'website',
+  },
 };
 
 export default async function PoliticasEntregaPage() {
