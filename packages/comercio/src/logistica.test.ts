@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  extraerConsultaLugarDeUrlMapa,
   buscarUbicacionFrecuenteEnTexto,
   clasificarSectorReparto,
   construirDetalleDireccionDesdeNominatim,
@@ -543,14 +544,27 @@ describe("Resolución de enlaces móviles Google Maps con Plus Code y protecció
       <meta content="https://maps.google.com/maps/api/staticmap?center=39.0438%2C-77.4874&amp;zoom=15&amp;size=900x900" property="og:image">
     </head><body></body></html>`;
 
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const u = String(input);
+      if (u.includes("aU1ihN8GrRSbDD9YA")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          url: "https://www.google.com/maps/place/RGH5%2B5PW+Funeraria+Memorial,+Avenida+America+y+Villalengua+Quito+Pichincha,+Av.+Am%C3%A9rica,+Quito/data=!4m2!3m1!1s0x91d59a919af420e3:0xdf53cf2c0fabecd6!18m1!1e1",
+          text: async () => htmlShellVirginia,
+        } as unknown as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        url: "https://www.google.com/maps/place/Funeraria+Memorial,+Av.+Am%C3%A9rica,+Quito/data=!4m2!3m1!1s0x91d59a919af420e3:0xdf53cf2c0fabecd6",
+        text: async () => htmlShellVirginia,
+      } as unknown as Response;
+    });
 
     // Caso 1: link corto con Plus Code en Location -> resuelve Quito sin caer en Virginia
-    fetchSpy.mockResolvedValueOnce({
-      url: "https://www.google.com/maps/place/RGH5%2B5PW+Funeraria+Memorial,+Avenida+America+y+Villalengua+Quito+Pichincha,+Av.+Am%C3%A9rica,+Quito/data=!4m2!3m1!1s0x91d59a919af420e3:0xdf53cf2c0fabecd6!18m1!1e1",
-      text: async () => htmlShellVirginia,
-    } as unknown as Response);
-
     const resConPlus = await resolverEnlaceMapaACoordenadas(
       "https://maps.app.goo.gl/aU1ihN8GrRSbDD9YA"
     );
@@ -560,11 +574,6 @@ describe("Resolución de enlaces móviles Google Maps con Plus Code y protecció
     expect(resConPlus.nombreLugar).toContain("Funeraria Memorial");
 
     // Caso 2: link corto SIN Plus Code y SIN @lat,lng -> descarta el staticmap de Virginia y devuelve nombreLugar para geocodificación en Pichincha
-    fetchSpy.mockResolvedValueOnce({
-      url: "https://www.google.com/maps/place/Funeraria+Memorial,+Av.+Am%C3%A9rica,+Quito/data=!4m2!3m1!1s0x91d59a919af420e3:0xdf53cf2c0fabecd6",
-      text: async () => htmlShellVirginia,
-    } as unknown as Response);
-
     const resSinPlus = await resolverEnlaceMapaACoordenadas(
       "https://maps.app.goo.gl/sinPlusCodeTest"
     );
@@ -835,3 +844,25 @@ describe("Inventario de funerarias frecuentes en Quito y reconocimiento por nomb
   });
 });
 
+describe("extraerConsultaLugarDeUrlMapa (enlaces «Compartir lugar» sin coordenadas)", () => {
+  it("lee el nombre/dirección (q) y el identificador del lugar (ftid)", () => {
+    const r = extraerConsultaLugarDeUrlMapa(
+      "https://maps.google.com/?q=Toyota+Casabaca+-+Sur,+y,+El+Tablon,+170139+Quito&ftid=0x91d598f3b6467c43:0x98192c9b1c8235fe&entry=gps&g_st=ic"
+    );
+    expect(r).toEqual({
+      consulta: "Toyota Casabaca - Sur, y, El Tablon, 170139 Quito",
+      ftid: "0x91d598f3b6467c43:0x98192c9b1c8235fe",
+    });
+  });
+
+  it("también dentro de la pantalla de consentimiento (continue=…)", () => {
+    const destino = encodeURIComponent("https://www.google.com/maps?q=Hospital+de+los+Valles&ftid=0xabc:0xdef");
+    const r = extraerConsultaLugarDeUrlMapa(`https://consent.google.com/m?continue=${destino}&gl=EC`);
+    expect(r?.consulta).toBe("Hospital de los Valles");
+    expect(r?.ftid).toBe("0xabc:0xdef");
+  });
+
+  it("ignora q con coordenadas", () => {
+    expect(extraerConsultaLugarDeUrlMapa("https://www.google.com/maps?q=-0.27,-78.52")).toBeNull();
+  });
+});

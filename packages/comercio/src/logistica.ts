@@ -3411,6 +3411,98 @@ export function extraerNombreLugarDeUrlMapa(urlOTexto: string): string | undefin
 }
 
 /**
+ * Enlaces de «Compartir lugar» de Google Maps (maps.app.goo.gl/…?g_st=ic) redirigen a
+ * `maps.google.com/?q=Nombre, dirección&ftid=0x…:0x…` SIN coordenadas, y la página completa
+ * de Google Maps vista desde el servidor solo trae la ubicación por IP. Aquí se leen el texto
+ * del lugar (q) y su identificador (ftid) para buscarlo después.
+ */
+export function extraerConsultaLugarDeUrlMapa(
+  url: string
+): { consulta?: string; ftid?: string } | null {
+  if (!url || typeof url !== "string") return null;
+  const urls = [url];
+  try {
+    const continuar = new URL(url).searchParams.get("continue");
+    if (continuar) urls.push(continuar);
+  } catch {
+    // URL mal formada
+  }
+  let consulta: string | undefined;
+  let ftid: string | undefined;
+  for (const u of urls) {
+    try {
+      const params = new URL(u).searchParams;
+      const q = (params.get("q") || params.get("query") || "").trim();
+      if (!consulta && q && !/^[-+\d.,\s]+$/.test(q) && !/^loc:/i.test(q)) consulta = q;
+      const f = (params.get("ftid") || "").trim();
+      if (!ftid && /^0x[0-9a-f]+:0x[0-9a-f]+$/i.test(f)) ftid = f.toLowerCase();
+    } catch {
+      // Se ignora esta variante
+    }
+  }
+  return consulta || ftid ? { consulta, ftid } : null;
+}
+
+/**
+ * Busca el lugar en el buscador de Google Maps (`/search?tbm=map`), que sí devuelve las
+ * coordenadas del lugar junto a su identificador: `[null,null,LAT,LNG],"0x…:0x…"`.
+ * Si hay ftid se toma exactamente ese lugar; si no, el resultado más cercano a la referencia.
+ * Se descartan resultados a más de 300 km (Pichincha).
+ */
+export async function buscarLugarGoogleMapsPorConsulta(
+  consulta: string,
+  ftid?: string,
+  referencia: CoordenadaGeo = COORDENADAS_TALLER_TINKAY_DEFECTO
+): Promise<CoordenadaGeo | null> {
+  const texto = (consulta || "").trim();
+  if (!texto) return null;
+  try {
+    const url =
+      "https://www.google.com/search?tbm=map&hl=es&gl=ec&q=" +
+      encodeURIComponent(texto) +
+      (ftid ? `&ftid=${encodeURIComponent(ftid)}` : "");
+    const res = await fetch(url, {
+      method: "GET",
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        "Accept-Language": "es-EC,es;q=0.9",
+      },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) return null;
+    const cuerpo = await res.text();
+    const candidatos: Array<{ coord: CoordenadaGeo; id: string }> = [];
+    // Google usa dos formas: [null,null,LAT,LNG],"0x…:0x…"  y  "0x…:0x…",[null,null,LAT,LNG]
+    const patronCoordId =
+      /\[null,null,(-?\d{1,2}\.\d{3,}),(-?\d{1,3}\.\d{3,})\],"(0x[0-9a-f]+:0x[0-9a-f]+)"/gi;
+    const patronIdCoord =
+      /"(0x[0-9a-f]+:0x[0-9a-f]+)",\[null,null,(-?\d{1,2}\.\d{3,}),(-?\d{1,3}\.\d{3,})\]/gi;
+    const agregar = (latTxt?: string, lngTxt?: string, id?: string) => {
+      const lat = Number(latTxt);
+      const lng = Number(lngTxt);
+      if (id && esCoordenadaValida(lat, lng)) {
+        candidatos.push({ coord: { lat, lng }, id: id.toLowerCase() });
+      }
+    };
+    for (const m of cuerpo.matchAll(patronCoordId)) agregar(m[1], m[2], m[3]);
+    for (const m of cuerpo.matchAll(patronIdCoord)) agregar(m[2], m[3], m[1]);
+    const cercanos = candidatos.filter((c) => distanciaHaversineKm(referencia, c.coord) <= 300);
+    if (ftid) {
+      const exacto = cercanos.find((c) => c.id === ftid.toLowerCase());
+      if (exacto) return exacto.coord;
+    }
+    if (cercanos.length === 0) return null;
+    cercanos.sort(
+      (a, b) => distanciaHaversineKm(referencia, a.coord) - distanciaHaversineKm(referencia, b.coord)
+    );
+    return cercanos[0]!.coord;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Resuelve en servidor enlaces acortados de Google Maps / Waze / Apple Maps siguiendo redirecciones HTTP.
  * Evita tomar las coordenadas de geolocalización por IP del servidor (ej. Vercel `iad1` en Virginia, EE. UU.)
  * cuando Google Maps devuelve su shell genérico SPA sin resolver el lugar en SSR.
@@ -3438,6 +3530,20 @@ export async function resolverEnlaceMapaACoordenadas(
   //    (!3dLAT!4dLNG). Así no dependemos de cargar la página de Google Maps desde el servidor,
   //    que a veces termina en la pantalla de consentimiento (consent.google.com?continue=…,
   //    con la URL codificada) o en una página genérica sin coordenadas.
+  let consultaLugar = extraerConsultaLugarDeUrlMapa(urlDetectada);
+  const nombreDesdeConsulta = () =>
+    consultaLugar?.consulta ? consultaLugar.consulta.split(",")[0]!.trim() || undefined : undefined;
+  const buscarPorConsulta = async (urlBase?: string) => {
+    if (!consultaLugar?.consulta) return null;
+    const coord = await buscarLugarGoogleMapsPorConsulta(
+      consultaLugar.consulta,
+      consultaLugar.ftid,
+      referencia
+    );
+    return coord
+      ? { coordenadas: coord, urlExpandida: urlBase, nombreLugar: nombreDesdeConsulta() }
+      : null;
+  };
   try {
     let urlSalto = urlDetectada;
     for (let salto = 0; salto < 6; salto += 1) {
@@ -3454,6 +3560,7 @@ export async function resolverEnlaceMapaACoordenadas(
       const location = resSalto.headers.get("location");
       if (!location || resSalto.status < 300 || resSalto.status >= 400) break;
       const siguiente = new URL(location, urlSalto).toString();
+      consultaLugar = consultaLugar ?? extraerConsultaLugarDeUrlMapa(siguiente);
       const candidatos = [siguiente];
       try {
         candidatos.push(decodeURIComponent(siguiente));
@@ -3477,6 +3584,10 @@ export async function resolverEnlaceMapaACoordenadas(
   } catch {
     // Sin respuesta en este paso: se intenta abajo cargando la página completa
   }
+
+  // 0.b Enlace de «Compartir lugar» (q=nombre, dirección + ftid): buscar ese lugar exacto
+  const porConsulta = await buscarPorConsulta(urlDetectada);
+  if (porConsulta) return porConsulta;
 
   try {
     const respuesta = await fetch(urlDetectada, {
@@ -3602,9 +3713,19 @@ export async function resolverEnlaceMapaACoordenadas(
       }
     }
 
-    return { coordenadas: null, urlExpandida: urlFinal, nombreLugar: pistaLugar };
+    if (!consultaLugar?.consulta) {
+      consultaLugar = extraerConsultaLugarDeUrlMapa(urlFinal);
+      const porConsultaFinal = await buscarPorConsulta(urlFinal);
+      if (porConsultaFinal) return porConsultaFinal;
+    }
+
+    return {
+      coordenadas: null,
+      urlExpandida: urlFinal,
+      nombreLugar: pistaLugar || nombreDesdeConsulta(),
+    };
   } catch {
-    return { coordenadas: null };
+    return { coordenadas: null, nombreLugar: nombreDesdeConsulta() };
   }
 }
 
