@@ -1,5 +1,5 @@
 // Service Worker PWA + Web Push Estilo WhatsApp para Tinkay (/panel, /panel/conversaciones, /panel/chat-equipo, /panel/entregas, /panel/taller)
-const CACHE_NAME = "eco-portal-operaciones-v12";
+const CACHE_NAME = "eco-portal-operaciones-v13";
 // Pantalla «Sin conexión» (/sin-conexion) y sus archivos: se conserva entre versiones del SW
 // para que el celular la tenga aunque se actualice la app sin internet.
 const OFFLINE_CACHE = "eco-sin-conexion-v1";
@@ -7,14 +7,25 @@ const RUTA_SIN_CONEXION = "/sin-conexion";
 let ultimaPreparacionSinConexion = 0;
 
 // Descarga /sin-conexion y guarda la página con los archivos que necesita (JS, CSS, logo).
+// Devuelve { listo, archivos } para que el panel avise «Listo para usar sin conexión».
+async function estadoSinConexion() {
+  const cache = await caches.open(OFFLINE_CACHE);
+  const pagina = await cache.match(RUTA_SIN_CONEXION);
+  const claves = await cache.keys();
+  return { listo: Boolean(pagina), archivos: claves.length };
+}
+
 async function prepararSinConexion(forzar) {
   const ahora = Date.now();
-  if (!forzar && ahora - ultimaPreparacionSinConexion < 30 * 60 * 1000) return;
+  const cache = await caches.open(OFFLINE_CACHE);
+  const yaGuardada = await cache.match(RUTA_SIN_CONEXION);
+  if (!forzar && yaGuardada && ahora - ultimaPreparacionSinConexion < 30 * 60 * 1000) {
+    return estadoSinConexion();
+  }
   ultimaPreparacionSinConexion = ahora;
   const res = await fetch(RUTA_SIN_CONEXION, { credentials: "same-origin", cache: "no-store" });
-  if (!res || !res.ok) return;
+  if (!res || !res.ok) return estadoSinConexion();
   const html = await res.clone().text();
-  const cache = await caches.open(OFFLINE_CACHE);
   await cache.put(RUTA_SIN_CONEXION, res);
   const urls = new Set(["/img/logo/tinkay-logo.png?v=2", "/icons/tinkay-icon-192.png"]);
   const patron = /(?:src|href)="(\/_next\/static\/[^"]+)"/g;
@@ -30,6 +41,47 @@ async function prepararSinConexion(forzar) {
         // Se intenta de nuevo en la próxima preparación
       }
     })
+  );
+  return estadoSinConexion();
+}
+
+// Página mínima mientras no hay copia guardada (o si falla todo): explica qué pasa.
+function paginaSinConexionBasica() {
+  return new Response(
+    "<!doctype html><html lang='es'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Sin conexión — Tinkay</title></head>" +
+      "<body style='margin:0;font-family:system-ui,sans-serif;background:#FAF7F2;color:#221E1B;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:24px;box-sizing:border-box'>" +
+      "<div style='max-width:420px;text-align:center'><div style='font-size:42px'>📴</div><h1 style='font-size:1.25rem'>Sin conexión a internet</h1>" +
+      "<p style='color:#57524C'>Este celular todavía no tiene guardado el modo sin conexión. Cuando vuelva internet, abre el panel una vez y espera el aviso «Listo para usar sin conexión».</p>" +
+      "<button onclick='location.reload()' style='margin-top:12px;padding:12px 18px;border:0;border-radius:10px;background:#1B2E22;color:#fff;font-size:1rem'>Reintentar</button></div></body></html>",
+    { headers: { "Content-Type": "text/html; charset=utf-8" } }
+  );
+}
+
+// Intenta la red; si no hay internet (o tarda demasiado) responde con la pantalla «Sin conexión».
+function navegarConRespaldo(event, req, url) {
+  const esPantallaSinConexion = url.pathname === RUTA_SIN_CONEXION;
+  const respaldo = async () => {
+    const cache = await caches.open(OFFLINE_CACHE);
+    const pagina = await cache.match(RUTA_SIN_CONEXION);
+    if (!pagina) return paginaSinConexionBasica();
+    // Se redirige a /sin-conexion para que la dirección coincida con la página guardada
+    if (!esPantallaSinConexion) {
+      return Response.redirect(new URL(RUTA_SIN_CONEXION, self.location.origin).href, 302);
+    }
+    return pagina;
+  };
+  event.respondWith(
+    (async () => {
+      if (self.navigator && self.navigator.onLine === false) return respaldo();
+      try {
+        const limite = new Promise((_, rechazar) =>
+          setTimeout(() => rechazar(new Error("tiempo")), esPantallaSinConexion ? 4000 : 9000)
+        );
+        return await Promise.race([fetch(req), limite]);
+      } catch (e) {
+        return respaldo();
+      }
+    })()
   );
 }
 const SHARE_CACHE_NAME = "eco-share-target-v1";
@@ -56,7 +108,16 @@ self.addEventListener("install", (event) => {
 self.addEventListener("message", (event) => {
   const datos = event.data || {};
   if (datos.tipo === "PREPARAR_SIN_CONEXION") {
-    event.waitUntil(prepararSinConexion(false).catch(() => {}));
+    const responder = (estado) => {
+      const mensaje = { tipo: "ESTADO_SIN_CONEXION", ...estado };
+      if (event.ports && event.ports[0]) event.ports[0].postMessage(mensaje);
+      else if (event.source) event.source.postMessage(mensaje);
+    };
+    event.waitUntil(
+      prepararSinConexion(Boolean(datos.forzar))
+        .then(responder)
+        .catch(() => estadoSinConexion().then(responder).catch(() => {}))
+    );
   }
 });
 
@@ -295,21 +356,15 @@ self.addEventListener("fetch", (event) => {
 
   // Nunca cachear HTML de navegación (/panel depende del rol/sesión del usuario activo en el teléfono)
   // Sin internet, el panel abre la pantalla «Sin conexión» (registrar gastos y ventas)
+  // La app instalada abre /panel (o / en instalaciones antiguas): sin internet muestra
+  // la pantalla «Sin conexión» para registrar gastos y ventas.
   if (req.mode === "navigate") {
-    if (url.pathname.startsWith("/panel") || url.pathname === RUTA_SIN_CONEXION) {
-      event.respondWith(
-        fetch(req).catch(async () => {
-          const cache = await caches.open(OFFLINE_CACHE);
-          const pagina = await cache.match(RUTA_SIN_CONEXION);
-          return (
-            pagina ||
-            new Response(
-              "<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width'><p style='font-family:sans-serif;padding:24px'>Sin conexión. Abre el panel con internet una vez para poder registrar sin conexión.</p>",
-              { headers: { "Content-Type": "text/html; charset=utf-8" } }
-            )
-          );
-        })
-      );
+    if (
+      url.pathname === "/" ||
+      url.pathname.startsWith("/panel") ||
+      url.pathname === RUTA_SIN_CONEXION
+    ) {
+      navegarConRespaldo(event, req, url);
     }
     return;
   }

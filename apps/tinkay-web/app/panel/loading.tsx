@@ -1,3 +1,5 @@
+import { AvisoCargaPanel } from "./AvisoCargaPanel";
+
 // Esqueleto que se muestra al instante mientras el servidor arma la vista del panel.
 // Reemplaza la pantalla "congelada" al cambiar de módulo (los Links del menú ya no
 // precargan cada página en segundo plano: ver NavegacionPanelLateral).
@@ -24,6 +26,7 @@ export default function CargandoPanelTinkay() {
         gap: "14px",
       }}
     >
+      <AvisoCargaPanel />
       <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
         <div style={bloque(20, "min(320px, 70%)")} />
         <div style={bloque(12, "min(520px, 90%)")} />

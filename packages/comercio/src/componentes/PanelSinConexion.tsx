@@ -316,6 +316,47 @@ export function PanelSinConexion({ negocio = "tinkay" }: { negocio?: string }) {
     }
   }, [pendientes.length]);
 
+  // Pantalla de arranque: es lo primero que se ve (incluso antes de cargar el código), así
+  // el usuario sabe qué está pasando en lugar de quedarse en el logo.
+  if (!cargado) {
+    return (
+      <main
+        role="status"
+        aria-live="polite"
+        style={{
+          minHeight: "100vh",
+          background: "#FAF7F2",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: "14px",
+          padding: "24px",
+          boxSizing: "border-box",
+          textAlign: "center",
+        }}
+      >
+        <style>{`@keyframes eco-giro-sin-conexion{to{transform:rotate(360deg)}}`}</style>
+        <img src="/img/logo/tinkay-logo.png?v=2" alt="Tinkay" style={{ height: "34px", width: "auto" }} />
+        <span
+          aria-hidden="true"
+          style={{
+            width: "28px",
+            height: "28px",
+            borderRadius: "50%",
+            border: `3px solid ${BORDE}`,
+            borderTopColor: VERDE,
+            animation: "eco-giro-sin-conexion 0.9s linear infinite",
+          }}
+        />
+        <strong style={{ color: TEXTO, fontSize: "1rem" }}>Abriendo el modo sin conexión…</strong>
+        <span style={{ color: SECUNDARIO, fontSize: "0.88rem", maxWidth: "320px" }}>
+          Comprobando la conexión y los registros guardados en este celular.
+        </span>
+      </main>
+    );
+  }
+
   return (
     <main style={{ minHeight: "100vh", background: "#FAF7F2", padding: "18px 16px 40px", boxSizing: "border-box" }}>
       <div style={{ maxWidth: "520px", margin: "0 auto", display: "flex", flexDirection: "column", gap: "16px" }}>
@@ -337,7 +378,7 @@ export function PanelSinConexion({ negocio = "tinkay" }: { negocio?: string }) {
 
         {!enLinea && (
           <p style={{ margin: 0, padding: "12px", borderRadius: "12px", background: "#FFF4E5", color: "#5C3A00", fontSize: "0.9rem" }}>
-            No hay internet. Puedes registrar gastos y ventas: se guardan en este celular y se suben solos cuando vuelva la conexión.
+            📴 Estás sin conexión. Puedes registrar gastos y ventas: se guardan en este celular y se suben solos cuando vuelva internet.
           </p>
         )}
 
