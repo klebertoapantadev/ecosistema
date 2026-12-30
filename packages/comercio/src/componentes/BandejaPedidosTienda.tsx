@@ -94,6 +94,7 @@ import {
   type ModoSelectorHorarioEntrega,
   type OrdenTrabajoTaller,
 } from "../operaciones-taller";
+import { formatearDiaCorto, primerDiaEnvioTaller, puedeEnviarseATallerHoy } from "../operaciones-taller";
 import {
   BarraFiltroClasificacionPedido,
   InsigniaClasificacionPedido,
@@ -786,6 +787,14 @@ export function BandejaPedidosTienda({
           const hoyEc = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Guayaquil" });
           const [y, m, d] = hoyEc.split("-").map(Number);
           const mananaEc = new Date(Date.UTC(y!, (m || 1) - 1, (d || 1) + 1)).toISOString().slice(0, 10);
+          // Regla: solo se envía a Taller hasta 2 días antes de la entrega (Exequiales va directo)
+          const esExeqPed = resolverClasificacionPedidoTienda(ped!) === "EXEQUIALES";
+          if (!esExeqPed && !puedeEnviarseATallerHoy(fechaEnt, hoyEc)) {
+            setErrorMsg(
+              `El pedido ${ped?.codigoOrden || ""} se entrega el ${fechaEnt.split("-").reverse().join("/")}: solo se puede enviar a Taller desde el ${formatearDiaCorto(primerDiaEnvioTaller(fechaEnt))} (2 días antes).`
+            );
+            return;
+          }
           if (fechaEnt > mananaEc) {
             const fechaLegible = new Date(`${fechaEnt}T12:00:00Z`).toLocaleDateString("es-EC", {
               weekday: "long",

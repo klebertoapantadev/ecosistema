@@ -3432,6 +3432,14 @@ export function ConsolaVentasOmnicanal({
     return emparejarComprasConConversacion(conversacionActiva, tablero.pedidosWeb);
   }, [conversacionActiva, tablero.pedidosWeb, recargasLigeras]);
 
+  const comprasVinculadasOtras = useMemo(() => {
+    const actual = String(conversacionActiva?.datosVenta?.codigoPedido || "").trim().toUpperCase();
+    if (!actual) return comprasDeConversacionActiva;
+    return comprasDeConversacionActiva.filter(
+      (o) => String(o.codigoOrden || "").trim().toUpperCase() !== actual
+    );
+  }, [comprasDeConversacionActiva, conversacionActiva?.datosVenta?.codigoPedido]);
+
   const contactoVinculadoActivo = useMemo(() => {
     if (!conversacionActiva) return null;
     // Bajo demanda, el servidor ya resolvió el contacto de cada conversación.
@@ -15984,13 +15992,14 @@ export function ConsolaVentasOmnicanal({
                     </span>
                   </div>
 
-                  {/* Historial de Compras y Proformas Web de este contacto */}
-                  {comprasDeConversacionActiva.length > 0 && (
+                  {/* Historial de Compras y Proformas Web de este contacto (sin el pedido en edición:
+                      ese se abre con «Ver pedido» de los Campos de Venta) */}
+                  {comprasVinculadasOtras.length > 0 && (
                     <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
                       <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)" }}>
-                        Compras Web Vinculadas ({comprasDeConversacionActiva.length})
+                        Compras Web Vinculadas ({comprasVinculadasOtras.length})
                       </span>
-                      {comprasDeConversacionActiva.map((ord) => (
+                      {comprasVinculadasOtras.map((ord) => (
                         <div
                           key={ord.id}
                           style={{

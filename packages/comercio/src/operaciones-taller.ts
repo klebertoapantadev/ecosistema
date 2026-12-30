@@ -2903,6 +2903,32 @@ export function calcularFechaElaboracionTaller(
   return esRangoA ? sumarDiasYmd(f, -1) : f;
 }
 
+/** Un pedido solo puede enviarse a Taller desde 2 días antes de su fecha de entrega. */
+export const DIAS_ANTES_ENVIO_TALLER = 2;
+
+/** Primer día (YYYY-MM-DD) en que el pedido puede enviarse a Taller, o null si no hay fecha. */
+export function primerDiaEnvioTaller(fechaEntrega: string | null | undefined): string | null {
+  const f = String(fechaEntrega ?? "").trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return null;
+  return sumarDiasYmd(f, -DIAS_ANTES_ENVIO_TALLER);
+}
+
+/** true si hoy ya se puede enviar a Taller (entrega dentro de los próximos 2 días o sin fecha). */
+export function puedeEnviarseATallerHoy(
+  fechaEntrega: string | null | undefined,
+  hoyYmd: string = obtenerFechaHoyEcuadorYmd()
+): boolean {
+  const desde = primerDiaEnvioTaller(fechaEntrega);
+  return !desde || hoyYmd >= desde;
+}
+
+/** «dd/mm» para mostrar el primer día de envío a Taller. */
+export function formatearDiaCorto(ymd: string | null | undefined): string {
+  const f = String(ymd ?? "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return "";
+  return `${f.slice(8, 10)}/${f.slice(5, 7)}`;
+}
+
 /** true si el pedido ya debe estar en el taller hoy (hoy >= fecha de elaboración). */
 export function esPedidoParaTallerHoy(
   fechaEntrega: string | null | undefined,

@@ -609,25 +609,32 @@ export function PedidosClienteChat({
                 }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                  <a
-                    href={urlPanelPedido(p.codigo)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title="Abrir este pedido en Pedidos tienda"
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "3px",
-                      fontSize: "0.76rem",
-                      fontWeight: 700,
-                      color: "var(--ct-221e1b, #221E1B)",
-                      textDecoration: "underline",
-                      textUnderlineOffset: "2px",
-                    }}
-                  >
-                    {p.codigo}
-                    <ExternalLink size={10} aria-hidden="true" />
-                  </a>
+                  {esActual ? (
+                    // El pedido en edición se abre con «Ver pedido» de los Campos de Venta (un solo enlace)
+                    <strong style={{ fontSize: "0.76rem", color: "var(--ct-221e1b, #221E1B)" }}>
+                      {p.codigo}
+                    </strong>
+                  ) : (
+                    <a
+                      href={urlPanelPedido(p.codigo)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Abrir este pedido en Pedidos tienda"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "3px",
+                        fontSize: "0.76rem",
+                        fontWeight: 700,
+                        color: "var(--ct-221e1b, #221E1B)",
+                        textDecoration: "underline",
+                        textUnderlineOffset: "2px",
+                      }}
+                    >
+                      {p.codigo}
+                      <ExternalLink size={10} aria-hidden="true" />
+                    </a>
+                  )}
                   <span
                     style={{
                       padding: "1px 7px",

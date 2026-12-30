@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   Check,
   Copy,
+  CreditCard,
   ExternalLink,
   Hammer,
   Image as ImageIcon,
@@ -23,6 +24,7 @@ import {
 } from "lucide-react";
 import { ModalGaleriaMedios } from "./ModalGaleriaMedios";
 import { ModalAvisoCliente, enviarAvisoClienteOmnicanal } from "./ModalAvisoCliente";
+import { ModalConfirmarPagoComprobante } from "./ModalConfirmarPagoComprobante";
 import { ModalZoomImagen } from "./ModalZoomImagen";
 import { subirImagenClienteOAccion } from "../utils/clienteStorage";
 import {
@@ -63,6 +65,9 @@ import {
   esNombreFallecidoPendiente,
   inferirClasificacionPedido,
   normalizarEtapaKanbanTaller,
+  formatearDiaCorto,
+  primerDiaEnvioTaller,
+  puedeEnviarseATallerHoy,
   validarRangoPersonalizadoHorario,
   type ClasificacionOperativaPedido,
   type ModoSelectorHorarioEntrega,
@@ -250,6 +255,7 @@ export function PanelCamposVentaChat({
   const [fichaCopiada, setFichaCopiada] = useState<boolean>(false);
   const [pedidosClienteLista, setPedidosClienteLista] = useState<PedidoClienteChat[]>([]);
   const [cargandoLinkTarjeta, setCargandoLinkTarjeta] = useState<boolean>(false);
+  const [confirmarPagoAbierto, setConfirmarPagoAbierto] = useState<boolean>(false);
   const [copiandoLinkTarjeta, setCopiandoLinkTarjeta] = useState<boolean>(false);
   const [linkTarjetaCopiado, setLinkTarjetaCopiado] = useState<boolean>(false);
 
@@ -964,6 +970,13 @@ export function PanelCamposVentaChat({
       esExequiales: esExeq,
     });
     const fechaFinal = form.fechaEntrega || fechaIsoOffsetDias(0);
+    if (!esExeq && !puedeEnviarseATallerHoy(fechaFinal)) {
+      setSeccion("entrega");
+      setErrorLocal(
+        `Solo se puede enviar a Taller hasta 2 días antes de la entrega: este pedido se envía desde el ${formatearDiaCorto(primerDiaEnvioTaller(fechaFinal))}. Los datos quedan guardados en el chat.`
+      );
+      return;
+    }
     setEnviandoTaller(true);
     enviandoTallerRef.current = true;
     setErrorLocal(null);
@@ -1325,7 +1338,12 @@ export function PanelCamposVentaChat({
     return faltan;
   }, [tieneProducto, esExequialesForm, tienePrecioProd, tieneFecha, tieneHorario, tieneUbicacionMin]);
 
-  const listoParaEnviarATaller = faltantesParaTaller.length === 0;
+  // Solo se envía a Taller desde 2 días antes de la entrega (Exequiales va directo)
+  const envioTallerDesde =
+    !esExequialesForm && form.fechaEntrega && !puedeEnviarseATallerHoy(form.fechaEntrega)
+      ? primerDiaEnvioTaller(form.fechaEntrega)
+      : null;
+  const listoParaEnviarATaller = faltantesParaTaller.length === 0 && !envioTallerDesde;
 
   const invocarAtajo = (atajo: string) => {
     onInvocarRespuestaRapida?.(atajo, form, totalCalculado);
@@ -1467,29 +1485,7 @@ export function PanelCamposVentaChat({
               Editando {form.codigoPedido}
             </span>
           ) : null}
-          {form.codigoPedido ? (
-            <a
-              href={urlPanelPedido(form.codigoPedido)}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={`Abrir el pedido ${form.codigoPedido} en Pedidos tienda`}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "3px",
-                padding: "1px 8px",
-                borderRadius: "999px",
-                border: "1px solid #2D4734",
-                background: "#FFFFFF",
-                color: "#2D4734",
-                fontSize: "0.68rem",
-                fontWeight: 700,
-                textDecoration: "none",
-              }}
-            >
-              Ver pedido <ExternalLink size={10} aria-hidden="true" />
-            </a>
-          ) : (
+          {form.codigoPedido ? null : (
             <span
               title="Pedido nuevo: recibe su número al enviarlo a Taller o al confirmar el pago"
               style={{
@@ -2255,34 +2251,6 @@ export function PanelCamposVentaChat({
             </label>
           </div>
 
-          {onAbrirLinkPago && (
-            <button
-              type="button"
-              onClick={() => onAbrirLinkPago(totalCalculado, form)}
-              title="Generar y enviar Link de Pago con este total (/LinkPago)"
-              aria-label="Link Pago"
-              style={{
-                width: "100%",
-                minHeight: "34px",
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "6px",
-                padding: "6px 10px",
-                borderRadius: "9px",
-                border: "1px solid #86EFAC",
-                background: "#EAF3ED",
-                color: "#1F352C",
-                fontSize: "0.76rem",
-                fontWeight: 700,
-                cursor: "pointer",
-              }}
-            >
-              <Link2 size={13} />
-              <span>Link Pago · ${totalCalculado.toFixed(2)}</span>
-            </button>
-          )}
-
           {esClienteCredito && (
             <div
               style={{
@@ -2999,7 +2967,7 @@ export function PanelCamposVentaChat({
                   : estiloInput
               }
             />,
-              !tieneQuienRecibe && Boolean(onInvocarRespuestaRapida),
+              Boolean(onInvocarRespuestaRapida),
               () => pedirDatoPorAtajo("/QuienRecibe"),
               esEventosForm
                 ? "Pedir el contacto para coordinar"
@@ -3067,6 +3035,159 @@ export function PanelCamposVentaChat({
           )}
         </div>
       )}
+
+      {/* Acciones rápidas de la sección (un solo «Ver pedido», cobro y tarjeta) */}
+      {(() => {
+        const pagado = estadoPagoChat === "PAGADO";
+        const listoCobro = progreso.listoParaCobro && !pagado;
+        const estiloAccion = (tono: "verde" | "azul" | "neutro" | "rosa"): React.CSSProperties => ({
+          minHeight: "34px",
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: "6px",
+          padding: "6px 10px",
+          borderRadius: "9px",
+          border:
+            tono === "verde"
+              ? "1px solid #86EFAC"
+              : tono === "azul"
+                ? "1px solid #93C5FD"
+                : tono === "rosa"
+                  ? "1px solid #F9A8D4"
+                  : "1px solid var(--cb-d5cfc4, #D5CFC4)",
+          background:
+            tono === "verde" ? "#EAF3ED" : tono === "azul" ? "#EFF6FF" : tono === "rosa" ? "#FDF2F8" : "#FFFFFF",
+          color:
+            tono === "verde" ? "#1F352C" : tono === "azul" ? "#1D4ED8" : tono === "rosa" ? "#9D174D" : "#221E1B",
+          fontSize: "0.76rem",
+          fontWeight: 700,
+          textDecoration: "none",
+          cursor: "pointer",
+        });
+        const acciones: React.ReactNode[] = [];
+        if (listoCobro && estadoPagoChat === "PENDIENTE" && onInvocarRespuestaRapida) {
+          acciones.push(
+            <button key="solicitar" type="button" onClick={() => invocarAtajo("/SolicitarPago")}
+              title="Pedir el pago al cliente con /SolicitarPago (todos los datos están completos)"
+              style={estiloAccion("azul")}>
+              <Send size={13} /> <span>Solicitar pago</span>
+            </button>
+          );
+        }
+        if (estadoPagoChat === "SOLICITADO" && onInvocarRespuestaRapida && seccion === "pedido") {
+          acciones.push(
+            <button key="recordar" type="button" onClick={() => invocarAtajo("/RecordarPago")}
+              title="Volver a pedir confirmación del pago con /RecordarPago" style={estiloAccion("neutro")}>
+              <Send size={13} /> <span>Recordar pago</span>
+            </button>
+          );
+        }
+        if (seccion === "pedido" && onAbrirLinkPago && !pagado) {
+          acciones.push(
+            <button key="link" type="button" onClick={() => onAbrirLinkPago(totalCalculado, form)}
+              title="Generar y enviar Link de Pago con este total (/LinkPago)" style={estiloAccion("verde")}>
+              <Link2 size={13} /> <span>Link Pago · ${totalCalculado.toFixed(2)}</span>
+            </button>
+          );
+        }
+        if (seccion === "pedido" && !pagado && puedePedirDatos && form.codigoPedido) {
+          acciones.push(
+            <button key="confirmar" type="button" onClick={() => setConfirmarPagoAbierto(true)}
+              title="Adjuntar el comprobante y marcar el pedido como pagado" style={estiloAccion("verde")}>
+              <CreditCard size={13} /> <span>Confirmar pago</span>
+            </button>
+          );
+        }
+        if (seccion === "entrega" && onInvocarRespuestaRapida) {
+          if (!tieneFecha)
+            acciones.push(
+              <button key="fecha" type="button" onClick={() => invocarAtajo("/FechaEntrega")}
+                title="Pedir la fecha de entrega con /FechaEntrega" style={estiloAccion("neutro")}>
+                <Send size={13} /> <span>Pedir fecha</span>
+              </button>
+            );
+          if (!tieneHorario)
+            acciones.push(
+              <button key="horario" type="button" onClick={() => invocarAtajo("/HorarioEntrega")}
+                title="Pedir el horario de entrega con /HorarioEntrega" style={estiloAccion("neutro")}>
+                <Send size={13} /> <span>Pedir horario</span>
+              </button>
+            );
+        }
+        if (seccion === "tarjeta" && onEnviarLinkTarjeta && !esExequialesForm && !esEventosForm && puedePedirDatos) {
+          acciones.push(
+            <button key="tarjeta" type="button" disabled={cargandoLinkTarjeta}
+              onClick={async () => {
+                setCargandoLinkTarjeta(true);
+                try {
+                  await onEnviarLinkTarjeta(
+                    esCondolenciasForm ? "CONDOLENCIAS" : "FLORISTERIA_OCASIONES",
+                    form.codigoPedido || conversacion.comprasVinculadas?.[0]?.codigoOrden || null
+                  );
+                } finally {
+                  setCargandoLinkTarjeta(false);
+                }
+              }}
+              title="Enviar al cliente el enlace para llenar su tarjeta" style={estiloAccion("rosa")}>
+              {cargandoLinkTarjeta ? <Loader2 size={13} /> : <Link2 size={13} />}
+              <span>{esCondolenciasForm ? "Enviar link condolencias" : "Enviar link tarjeta"}</span>
+            </button>
+          );
+        }
+        if (form.codigoPedido) {
+          acciones.push(
+            <a key="ver" href={urlPanelPedido(form.codigoPedido)} target="_blank" rel="noopener noreferrer"
+              title={`Abrir el pedido ${form.codigoPedido} en Pedidos tienda`} style={estiloAccion("neutro")}>
+              <ExternalLink size={13} /> <span>Ver pedido</span>
+            </a>
+          );
+        }
+        if (acciones.length === 0) return null;
+        return (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(150px, 100%), 1fr))",
+              gap: "6px",
+            }}
+          >
+            {acciones}
+          </div>
+        );
+      })()}
+
+      {confirmarPagoAbierto &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <ModalConfirmarPagoComprobante
+            abierto
+            negocio={negocio}
+            descripcion={[form.codigoPedido, form.producto, `$${totalCalculado.toFixed(2)}`]
+              .filter(Boolean)
+              .join(" · ")}
+            conversacionId={conversacion.id}
+            puedeAvisarCliente={["whatsapp", "messenger", "instagram"].includes(
+              String(conversacion.canal || "").toLowerCase()
+            )}
+            onCerrar={() => setConfirmarPagoAbierto(false)}
+            onConfirmado={(resumen) => {
+              setConfirmarPagoAbierto(false);
+              // El servidor ya dejó el chat PAGADO: reflejarlo sin marcar edición pendiente
+              const actualizado: DatosVentaConversacion = {
+                ...form,
+                estadoCobro: "PAGADO",
+                pagoConfirmadoEn: new Date().toISOString(),
+              };
+              datosServidorRef.current = { id: conversacion.id, datos: actualizado };
+              setForm(actualizado);
+              onGuardado?.(actualizado);
+              setRecargaPedidos((n) => n + 1);
+              onNotificar?.(resumen);
+            }}
+          />,
+          document.body
+        )}
 
       {errorLocal && (
         <div
@@ -3274,9 +3395,11 @@ export function PanelCamposVentaChat({
             disabled={enviandoTaller || !listoParaEnviarATaller}
             onClick={() => void handleEnviarATaller()}
             title={
-              !listoParaEnviarATaller
+              faltantesParaTaller.length > 0
                 ? `Completa Pedido y Entrega antes de enviar a Taller (falta: ${faltantesParaTaller.join(", ")})`
-                : "Generar Orden de Trabajo con estos campos y enviarla directo a Taller"
+                : envioTallerDesde
+                  ? `Solo se puede enviar a Taller hasta 2 días antes de la entrega: desde el ${formatearDiaCorto(envioTallerDesde)}`
+                  : "Generar Orden de Trabajo con estos campos y enviarla directo a Taller"
             }
             aria-label="Enviar a Taller"
             style={{
@@ -3302,7 +3425,11 @@ export function PanelCamposVentaChat({
             }}
           >
             {enviandoTaller ? <Loader2 size={14} /> : <Hammer size={14} />}
-            <span>A Taller</span>
+            <span>
+              {envioTallerDesde && faltantesParaTaller.length === 0
+                ? `A Taller desde ${formatearDiaCorto(envioTallerDesde)}`
+                : "A Taller"}
+            </span>
           </button>
         )}
       </div>
