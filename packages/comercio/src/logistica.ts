@@ -3433,6 +3433,51 @@ export async function resolverEnlaceMapaACoordenadas(
     return { coordenadas: null };
   }
 
+  // 0. Seguir las redirecciones UNA A UNA leyendo la cabecera Location. Un enlace corto
+  //    (maps.app.goo.gl/…) responde con la URL completa del lugar, que ya trae el pin
+  //    (!3dLAT!4dLNG). Así no dependemos de cargar la página de Google Maps desde el servidor,
+  //    que a veces termina en la pantalla de consentimiento (consent.google.com?continue=…,
+  //    con la URL codificada) o en una página genérica sin coordenadas.
+  try {
+    let urlSalto = urlDetectada;
+    for (let salto = 0; salto < 6; salto += 1) {
+      const resSalto = await fetch(urlSalto, {
+        method: "GET",
+        redirect: "manual",
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        },
+        signal: AbortSignal.timeout(5000),
+      });
+      const location = resSalto.headers.get("location");
+      if (!location || resSalto.status < 300 || resSalto.status >= 400) break;
+      const siguiente = new URL(location, urlSalto).toString();
+      const candidatos = [siguiente];
+      try {
+        candidatos.push(decodeURIComponent(siguiente));
+        const continuar = new URL(siguiente).searchParams.get("continue");
+        if (continuar) candidatos.push(continuar, decodeURIComponent(continuar));
+      } catch {
+        // URL mal formada: se prueban solo los candidatos que ya hay
+      }
+      for (const cand of candidatos) {
+        const coord = extraerCoordenadasDeTextoOUrl(cand, referencia);
+        if (coord) {
+          return {
+            coordenadas: coord,
+            urlExpandida: cand,
+            nombreLugar: extraerNombreLugarDeUrlMapa(cand),
+          };
+        }
+      }
+      urlSalto = siguiente;
+    }
+  } catch {
+    // Sin respuesta en este paso: se intenta abajo cargando la página completa
+  }
+
   try {
     const respuesta = await fetch(urlDetectada, {
       method: "GET",
@@ -3447,7 +3492,15 @@ export async function resolverEnlaceMapaACoordenadas(
 
     const urlFinal = respuesta.url || urlDetectada;
     const pistaUrl = extraerNombreLugarDeUrlMapa(urlFinal);
-    const desdeUrlFinal = extraerCoordenadasDeTextoOUrl(urlFinal, referencia);
+    let urlFinalDecodificada = urlFinal;
+    try {
+      urlFinalDecodificada = decodeURIComponent(urlFinal);
+    } catch {
+      // Se usa tal cual
+    }
+    const desdeUrlFinal =
+      extraerCoordenadasDeTextoOUrl(urlFinal, referencia) ??
+      extraerCoordenadasDeTextoOUrl(urlFinalDecodificada, referencia);
     if (desdeUrlFinal) {
       return {
         coordenadas: desdeUrlFinal,

@@ -255,7 +255,7 @@ export function FormularioAria({
   );
   const [comRespuestaCorta, setComRespuestaCorta] = useState<string>(
     inicial?.metaComentariosRespuestaCorta ||
-      "¡Hola {{nombre}}! 🌿 Mira modelos, precios actualizados y pide en línea aquí 👉 {{url_tienda}} (o escríbenos por mensaje directo)."
+      "¡Hola {{nombre}}! 🌹 Mira modelos y precios y pide en línea 👉 {{url_tienda}} · Escríbenos al WhatsApp {{whatsapp}} o envíanos tu número por mensaje y te contactamos."
   );
   const [comRespuestaCondolencias, setComRespuestaCondolencias] = useState<string>(
     inicial?.metaComentariosRespuestaCondolencias ||
@@ -270,7 +270,7 @@ export function FormularioAria({
   );
   const [comPlantillaDm, setComPlantillaDm] = useState<string>(
     inicial?.metaComentariosPlantillaDm ||
-      "¡Hola {{nombre}}! 🌿 Gracias por tu comentario. Aquí tienes nuestro catálogo con precios y entregas en Quito: {{url_tienda}} ¿Para qué ocasión buscas flores?"
+      "¡Hola {{nombre}}! 🌹 Gracias por escribirnos. Aquí tienes nuestro catálogo con precios y entregas en Quito: {{url_tienda}} ¿Nos dejas tu número de WhatsApp para contactarte? También puedes escribirnos directo: {{whatsapp}}"
   );
   const [mostrarAvanzadasCom, setMostrarAvanzadasCom] = useState<boolean>(false);
   const [guardandoCom, setGuardandoCom] = useState<boolean>(false);
@@ -2225,7 +2225,7 @@ export function FormularioAria({
         <div style={estiloGrupoCampo}>
           <label htmlFor={`com-resp-${codigoNegocio}`} style={estiloEtiquetaCampo}>
             <span>Respuesta pública corta (General)</span>
-            <span style={estiloCodigoBadge}>{"{{nombre}} · {{url_tienda}}"}</span>
+            <span style={estiloCodigoBadge}>{"{{nombre}} · {{url_tienda}} · {{whatsapp}} · {{direccion}}"}</span>
           </label>
           <textarea
             id={`com-resp-${codigoNegocio}`}

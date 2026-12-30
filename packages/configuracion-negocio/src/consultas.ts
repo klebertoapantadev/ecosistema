@@ -175,7 +175,7 @@ export async function obtenerAriaNegocio(negocio: string): Promise<Configuracion
       typeof det.meta_comentarios_respuesta_corta === "string" &&
       det.meta_comentarios_respuesta_corta.trim()
         ? det.meta_comentarios_respuesta_corta
-        : "¡Hola {{nombre}}! 🌿 Mira modelos, precios actualizados y pide en línea aquí 👉 {{url_tienda}} (o escríbenos por mensaje directo).",
+        : "¡Hola {{nombre}}! 🌹 Mira modelos y precios y pide en línea 👉 {{url_tienda}} · Escríbenos al WhatsApp {{whatsapp}} o envíanos tu número por mensaje y te contactamos.",
     metaComentariosRespuestaCondolencias:
       typeof det.meta_comentarios_respuesta_condolencias === "string" &&
       det.meta_comentarios_respuesta_condolencias.trim()
@@ -191,7 +191,7 @@ export async function obtenerAriaNegocio(negocio: string): Promise<Configuracion
       typeof det.meta_comentarios_plantilla_dm === "string" &&
       det.meta_comentarios_plantilla_dm.trim()
         ? det.meta_comentarios_plantilla_dm
-        : "¡Hola {{nombre}}! 🌿 Gracias por tu comentario. Aquí tienes nuestro catálogo con precios y entregas en Quito: {{url_tienda}} ¿Para qué ocasión buscas flores?",
+        : "¡Hola {{nombre}}! 🌹 Gracias por escribirnos. Aquí tienes nuestro catálogo con precios y entregas en Quito: {{url_tienda}} ¿Nos dejas tu número de WhatsApp para contactarte? También puedes escribirnos directo: {{whatsapp}}",
     estudioIaProveedor,
     estudioIaModelo,
     estudioIaActivo: Boolean(est.activo),
