@@ -24,14 +24,14 @@ import { URL_BASE_TINKAY } from '../../modulos/ecommerce/presencia-tinkay';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Política de Horarios y Entregas — Tinkay Floristería',
+  title: 'Política de Horarios, Entregas y Devoluciones — Tinkay Floristería',
   description:
-    'Rangos de horarios de despacho, entregas el mismo día, fechas especiales, recepción del destinatario y confidencialidad de envíos anónimos en Tinkay Floristería.',
+    'Rangos de horarios de despacho, entregas el mismo día, cancelaciones con 24 horas de anticipación, cambios de fecha y política de no devolución en productos perecederos de Tinkay Floristería.',
   alternates: { canonical: `${URL_BASE_TINKAY}/politicas-entrega` },
   openGraph: {
-    title: 'Política de Horarios y Entregas — Tinkay Floristería',
+    title: 'Política de Horarios, Entregas y Devoluciones — Tinkay Floristería',
     description:
-      'Rangos de horarios de despacho, entregas el mismo día y políticas de entrega de Tinkay Floristería en Quito.',
+      'Rangos de horarios de despacho, entregas el mismo día y política de cancelaciones, cambios de fecha y devoluciones en Tinkay Floristería.',
     url: `${URL_BASE_TINKAY}/politicas-entrega`,
     siteName: 'Tinkay Floristería',
     locale: 'es_EC',
@@ -432,7 +432,68 @@ export default async function PoliticasEntregaPage() {
           </ul>
         </section>
 
-        {/* 6. Cambios, cobertura y soporte */}
+        {/* 6. Cancelaciones, cambios de fecha y devoluciones (productos perecederos) */}
+        <section
+          id="devoluciones"
+          style={{
+            background: '#FFFFFF',
+            border: '1px solid #E6E2DA',
+            borderRadius: '16px',
+            padding: '20px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#2D4734' }}>
+            <ShieldCheck size={18} />
+            <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800 }}>
+              6. Política de cancelaciones, cambios de fecha y devoluciones
+            </h2>
+          </div>
+          <p style={{ margin: 0, fontSize: '0.87rem', color: '#4B4640', lineHeight: 1.6 }}>
+            En Tinkay trabajamos con <strong>flores frescas naturales y productos perecederos</strong>{' '}
+            que se adquieren y preparan previamente a la ejecución de cada pedido. Por esta razón,
+            aplican las siguientes condiciones:
+          </p>
+          <ul
+            style={{
+              margin: 0,
+              paddingLeft: '18px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '7px',
+              fontSize: '0.87rem',
+              color: '#4B4640',
+              lineHeight: 1.55,
+            }}
+          >
+            <li>
+              <strong>Productos perecederos (sin devoluciones tras la entrega):</strong> No se
+              aceptan devoluciones físicas una vez entregado el arreglo floral. Si existiera algún
+              inconveniente con el estado del arreglo al momento de recibirlo, contáctanos de
+              inmediato por WhatsApp para brindarte una solución.
+            </li>
+            <li>
+              <strong>Cancelación con al menos 24 horas de anticipación:</strong> Se realiza la{' '}
+              <strong>devolución del 50 % del valor de la reserva</strong>.
+            </li>
+            <li>
+              <strong>Saldo a favor para cambio de fecha (24 horas de anticipación):</strong>{' '}
+              Alternativamente, puedes mantener el <strong>100 % del valor pagado como saldo a favor</strong>{' '}
+              para reprogramar tu entrega a una nueva fecha, solicitándolo con al menos 24 horas de
+              anticipación.
+            </li>
+            <li>
+              <strong>El mismo día de la entrega (menos de 24 horas):</strong>{' '}
+              <strong>No se aceptan cancelaciones ni reembolsos</strong>, ya que las flores frescas
+              y materiales perecederos ya fueron comprados y reservados para la elaboración de tu
+              pedido.
+            </li>
+          </ul>
+        </section>
+
+        {/* 7. Cambios de tarjeta, cobertura y soporte */}
         <section
           style={{
             background: '#FFFFFF',
@@ -447,7 +508,7 @@ export default async function PoliticasEntregaPage() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#2D4734' }}>
             <ShieldCheck size={18} />
             <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800 }}>
-              6. Cambios de horario, tarjeta y cobertura
+              7. Cambios de horario, tarjeta y cobertura
             </h2>
           </div>
           <p style={{ margin: 0, fontSize: '0.87rem', color: '#4B4640', lineHeight: 1.6 }}>

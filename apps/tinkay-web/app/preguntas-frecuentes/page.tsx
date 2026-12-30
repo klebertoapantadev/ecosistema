@@ -122,6 +122,10 @@ export default async function PaginaPreguntasFrecuentes() {
       pregunta: '¿Dónde está la tienda? ¿Puedo retirar mi pedido?',
       respuesta: `Nuestra tienda y taller están en ${negocio.direccion.calle}, ${negocio.direccion.ciudad}. Puede retirar su pedido ahí sin costo de envío.`,
     },
+    {
+      pregunta: '¿Cuál es la política de cancelaciones, cambios de fecha y devoluciones?',
+      respuesta: `Al trabajar con flores frescas (productos perecederos comprados previamente para cada pedido), no se aceptan devoluciones una vez entregado el arreglo. Con al menos 24 horas de anticipación se puede solicitar la devolución del 50 % de la reserva o conservar el 100 % como saldo a favor para un cambio de fecha. No se puede cancelar el mismo día de la entrega. Más detalles en ${URL_BASE_TINKAY}/politicas-entrega#devoluciones.`,
+    },
   ];
   const delEquipo = preguntasFrecuentesPublicas(respuestas, {
     negocio: 'Tinkay',
