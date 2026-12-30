@@ -410,6 +410,8 @@ export async function registrarGastoAction(params: {
   origenRegistro?: "MANUAL" | "IA_RECIBO";
   notas?: string | null;
   confirmarDuplicado?: boolean;
+  /** Datos extra en gas_detalle_gasto (ej. uuid_offline de un registro hecho sin conexión). */
+  detalleExtra?: Record<string, unknown>;
 }): Promise<{
   ok: boolean;
   gasto?: GastoRegistro;
@@ -533,6 +535,7 @@ export async function registrarGastoAction(params: {
         gas_registrado_por: auth.usuarioId,
         gas_editado_por: auth.usuarioId,
         gas_detalle_gasto: {
+          ...(params.detalleExtra ?? {}),
           notas: params.notas?.trim() || null,
           proveedor_nombre_respaldo: params.proveedorNombre?.trim() || null,
         },

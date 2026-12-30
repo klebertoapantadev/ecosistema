@@ -11,6 +11,7 @@ export async function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     "/panel/:path*",
+    "/sin-conexion",
     "/auth/:path*",
     "/api/:path*",
     "/bienvenida/:path*",

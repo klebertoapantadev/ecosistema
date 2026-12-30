@@ -1,5 +1,37 @@
 // Service Worker PWA + Web Push Estilo WhatsApp para Tinkay (/panel, /panel/conversaciones, /panel/chat-equipo, /panel/entregas, /panel/taller)
-const CACHE_NAME = "eco-portal-operaciones-v11";
+const CACHE_NAME = "eco-portal-operaciones-v12";
+// Pantalla «Sin conexión» (/sin-conexion) y sus archivos: se conserva entre versiones del SW
+// para que el celular la tenga aunque se actualice la app sin internet.
+const OFFLINE_CACHE = "eco-sin-conexion-v1";
+const RUTA_SIN_CONEXION = "/sin-conexion";
+let ultimaPreparacionSinConexion = 0;
+
+// Descarga /sin-conexion y guarda la página con los archivos que necesita (JS, CSS, logo).
+async function prepararSinConexion(forzar) {
+  const ahora = Date.now();
+  if (!forzar && ahora - ultimaPreparacionSinConexion < 30 * 60 * 1000) return;
+  ultimaPreparacionSinConexion = ahora;
+  const res = await fetch(RUTA_SIN_CONEXION, { credentials: "same-origin", cache: "no-store" });
+  if (!res || !res.ok) return;
+  const html = await res.clone().text();
+  const cache = await caches.open(OFFLINE_CACHE);
+  await cache.put(RUTA_SIN_CONEXION, res);
+  const urls = new Set(["/img/logo/tinkay-logo.png?v=2", "/icons/tinkay-icon-192.png"]);
+  const patron = /(?:src|href)="(\/_next\/static\/[^"]+)"/g;
+  let m;
+  while ((m = patron.exec(html)) !== null) urls.add(m[1].replace(/&amp;/g, "&"));
+  await Promise.all(
+    Array.from(urls).map(async (u) => {
+      try {
+        if (await cache.match(u)) return;
+        const r = await fetch(u, { credentials: "same-origin" });
+        if (r && r.ok) await cache.put(u, r);
+      } catch (e) {
+        // Se intenta de nuevo en la próxima preparación
+      }
+    })
+  );
+}
 const SHARE_CACHE_NAME = "eco-share-target-v1";
 const SHARE_FILE_KEY = "/__share-target/archivo";
 const SHARE_META_KEY = "/__share-target/meta";
@@ -13,8 +45,19 @@ const RUTAS_PRECACHE = [
 self.addEventListener("install", (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(RUTAS_PRECACHE).catch(() => {}))
+    Promise.all([
+      caches.open(CACHE_NAME).then((cache) => cache.addAll(RUTAS_PRECACHE).catch(() => {})),
+      prepararSinConexion(true).catch(() => {}),
+    ])
   );
+});
+
+// El panel (con internet) pide dejar lista la pantalla «Sin conexión»
+self.addEventListener("message", (event) => {
+  const datos = event.data || {};
+  if (datos.tipo === "PREPARAR_SIN_CONEXION") {
+    event.waitUntil(prepararSinConexion(false).catch(() => {}));
+  }
 });
 
 self.addEventListener("activate", (event) => {
@@ -24,7 +67,7 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k !== CACHE_NAME && k !== SHARE_CACHE_NAME)
+            .filter((k) => k !== CACHE_NAME && k !== SHARE_CACHE_NAME && k !== OFFLINE_CACHE)
             .map((k) => caches.delete(k))
         )
       )
@@ -251,7 +294,25 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
 
   // Nunca cachear HTML de navegación (/panel depende del rol/sesión del usuario activo en el teléfono)
-  if (req.mode === "navigate") return;
+  // Sin internet, el panel abre la pantalla «Sin conexión» (registrar gastos y ventas)
+  if (req.mode === "navigate") {
+    if (url.pathname.startsWith("/panel") || url.pathname === RUTA_SIN_CONEXION) {
+      event.respondWith(
+        fetch(req).catch(async () => {
+          const cache = await caches.open(OFFLINE_CACHE);
+          const pagina = await cache.match(RUTA_SIN_CONEXION);
+          return (
+            pagina ||
+            new Response(
+              "<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width'><p style='font-family:sans-serif;padding:24px'>Sin conexión. Abre el panel con internet una vez para poder registrar sin conexión.</p>",
+              { headers: { "Content-Type": "text/html; charset=utf-8" } }
+            )
+          );
+        })
+      );
+    }
+    return;
+  }
 
   const esActivoEstatico =
     url.pathname.startsWith("/icons/") ||

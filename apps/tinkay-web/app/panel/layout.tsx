@@ -20,6 +20,7 @@ import {
   GestorPushChatsOmnicanal,
   obtenerMisProformasEventoAction,
 } from "@eco/comercio";
+import { PrepararSinConexion } from "@eco/comercio";
 import { crearClienteServidor } from "@eco/supabase/servidor";
 import { MarcoEcommerceClienteTinkay } from "../../modulos/ecommerce/componentes/MarcoEcommerceClienteTinkay";
 import { contarPedidosYProformasCliente } from "../../modulos/ecommerce/estado-cliente";
@@ -677,6 +678,19 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
       {clavesAutorizadas.has("inventario_rosas") && (
         <AlertaInventarioRosasBanner negocio={NEGOCIO} horasLimite={15} />
       )}
+      {/* Deja lista la pantalla «Sin conexión» en este celular y sube lo registrado sin internet */}
+      <PrepararSinConexion
+        negocio={NEGOCIO}
+        usuarioId={perfil.usu_id}
+        nombre={
+          [perfil.usu_nombres, perfil.usu_apellidos].filter(Boolean).join(" ").trim() ||
+          perfil.usu_correo ||
+          "Equipo Tinkay"
+        }
+        puedeGastos={clavesAutorizadas.has("gastos_proveedores")}
+        puedeVentas={clavesAutorizadas.has("ventas_manuales")}
+        puedeEntregas={clavesAutorizadas.has("confirmacion_entregas")}
+      />
       {children}
     </MarcoPanelLateral>
   );

@@ -138,6 +138,11 @@ export * from "./acciones-gastos";
 export * from "./componentes/ConsolaGastosProveedores";
 export * from "./ventas-manuales";
 export * from "./acciones-ventas-manuales";
+// Registros sin conexión (gastos y ventas) que se sincronizan al volver internet
+export * from "./sin-conexion";
+export * from "./acciones-sin-conexion";
+export * from "./componentes/PanelSinConexion";
+export * from "./componentes/PrepararSinConexion";
 export * from "./componentes/ConsolaVentasManuales";
 export * from "./cuentas-por-cobrar";
 export * from "./acciones-cuentas-por-cobrar";

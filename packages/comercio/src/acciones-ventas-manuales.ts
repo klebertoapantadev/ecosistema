@@ -726,6 +726,8 @@ export async function registrarVentaManualAction(params: {
   origenRegistro?: VentaManualRegistro["origenRegistro"];
   esCollage?: boolean;
   forzarDuplicado?: boolean;
+  /** Datos extra en vmn_detalle_venta (ej. uuid_offline de un registro hecho sin conexión). */
+  detalleExtra?: Record<string, unknown>;
 }): Promise<{
   ok: boolean;
   venta?: VentaManualRegistro;
@@ -793,7 +795,7 @@ export async function registrarVentaManualAction(params: {
       ? params.metodoPago
       : "TRANSFERENCIA";
 
-    const detalle: Record<string, unknown> = {};
+    const detalle: Record<string, unknown> = { ...(params.detalleExtra ?? {}) };
     if (params.notas?.trim()) detalle.notas = params.notas.trim();
     if (params.esCollage) detalle.es_collage = true;
 

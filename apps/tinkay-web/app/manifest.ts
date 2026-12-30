@@ -31,6 +31,13 @@ export default function manifest(): MetadataRoute.Manifest {
     },
     shortcuts: [
       {
+        name: "Sin conexión: gasto o venta",
+        short_name: "Sin conexión",
+        description: "Registrar gastos y ventas sin internet; se suben solos al volver la conexión",
+        url: "/sin-conexion",
+        icons: [{ src: "/icons/tinkay-icon-192.png", sizes: "192x192", type: "image/png" }],
+      },
+      {
         name: "Registrar Gasto",
         short_name: "Nuevo Gasto",
         description: "Registrar un gasto diario con foto de comprobante",
