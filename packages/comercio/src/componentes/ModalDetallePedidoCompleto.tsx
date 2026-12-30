@@ -1,6 +1,7 @@
 "use client";
 
 import { SeccionFacturaPedidoSri } from "./SeccionFacturaPedidoSri";
+import { ModalConfirmarPagoComprobante } from "./ModalConfirmarPagoComprobante";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SelectConBuscador } from "@eco/datagrid";
@@ -63,6 +64,7 @@ import {
   formatearHorarioEntregaOrden,
   inferirClasificacionPedido,
   resolverEstadoInicialHorario,
+  resolverEstadoPagoPedido,
   validarRangoPersonalizadoHorario,
   type ClasificacionOperativaPedido,
   type ModoSelectorHorarioEntrega,
@@ -192,6 +194,18 @@ export function ModalDetallePedidoCompleto({
   const [guardando, setGuardando] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [exitoMsg, setExitoMsg] = useState<string | null>(null);
+  const [confirmandoPago, setConfirmandoPago] = useState<boolean>(false);
+  const [pagoConfirmadoLocal, setPagoConfirmadoLocal] = useState<boolean>(false);
+  const pagoPendiente =
+    !pagoConfirmadoLocal &&
+    resolverEstadoPagoPedido({
+      estadoPago: pedido.estadoPago,
+      estadoOrden: pedido.estado,
+      metodoPago: pedido.metodoPago,
+      esExequiales: false,
+      tieneRespuestaPlux: Boolean(pedido.respuestaPlux),
+      tieneComprobante: Boolean(pedido.comprobanteTransferencia?.url),
+    }).codigo === "PAGO_PENDIENTE";
   const [copiadoLink, setCopiadoLink] = useState<boolean>(false);
 
   const clasifInicial = useMemo<ClasificacionOperativaPedido>(() => {
@@ -2752,6 +2766,31 @@ export function ModalDetallePedidoCompleto({
                 )}
               </span>
 
+              {pagoPendiente && !esSoloTaller && !pedido.eliminadoEn && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmandoPago(true)}
+                  title="Adjuntar la foto del comprobante y marcar el pedido como pagado"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    padding: "6px 12px",
+                    borderRadius: "8px",
+                    border: "1px solid #047857",
+                    background: "#047857",
+                    color: "#FFFFFF",
+                    fontSize: "0.78rem",
+                    fontWeight: 800,
+                    cursor: "pointer",
+                  }}
+                >
+                  ✅ Confirmar pago
+                </button>
+              )}
+              {pagoConfirmadoLocal && (
+                <span style={{ fontWeight: 800, color: "#166534" }}>✅ Pagado</span>
+              )}
               {pedido.comprobanteTransferencia?.url && (
                 <a
                   href={pedido.comprobanteTransferencia.url}
@@ -2778,6 +2817,28 @@ export function ModalDetallePedidoCompleto({
             </div>
           </section>
           )}
+
+          {confirmandoPago &&
+            typeof document !== "undefined" &&
+            createPortal(
+              <ModalConfirmarPagoComprobante
+                abierto={confirmandoPago}
+                negocio={negocio}
+                descripcion={`${pedido.codigoOrden || "Pedido"} · $${Number(pedido.total || 0).toFixed(2)}`}
+                pedidoId={pedido.id}
+                ordenTallerId={pedido.ordenTallerId ?? null}
+                conversacionId={pedido.conversacionId ?? null}
+                puedeAvisarCliente={Boolean(pedido.conversacionId)}
+                onCerrar={() => setConfirmandoPago(false)}
+                onConfirmado={(resumen) => {
+                  setConfirmandoPago(false);
+                  setPagoConfirmadoLocal(true);
+                  setExitoMsg(resumen);
+                  void onGuardado();
+                }}
+              />,
+              document.body
+            )}
 
           {/* FACTURA ELECTRÓNICA BAJO DEMANDA (Tinkay) */}
           {modo === "ver" && facturacionBajoDemanda && !esSoloTaller && (

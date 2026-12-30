@@ -13,6 +13,7 @@ import {
   filtrarRespuestasRapidasOmnicanal,
   obtenerFrasesRetomarConversacionIa,
   construirPreguntaDatoFaltanteChat,
+  extraerContactosCompartidos,
   type ModoAccionReanudacionIa,
   type TipoVentaOmnicanal,
 } from "../omnicanal";
@@ -215,6 +216,7 @@ import {
 } from "./ModalFotoEntregaPedido";
 import { PanelEstadisticasUsoChats } from "./PanelEstadisticasUsoChats";
 import { SimuladorChatAriaPanel } from "./SimuladorChatAriaPanel";
+import { ModalConfirmarPagoComprobante } from "./ModalConfirmarPagoComprobante";
 import {
   construirUrlProxyMediaOmnicanal,
   descargarImagenChatOmnicanal,
@@ -950,8 +952,122 @@ function renderContenidoMensajeOmnicanal(
     onTranscribirAudio?: (url: string, mime?: string) => void;
     onResponderAudioConAria?: (url: string, mime?: string) => void;
     procesandoAudio?: boolean;
+    /** Contacto compartido por el cliente → «Quién recibe» del pedido */
+    onUsarContactoComoReceptor?: (valor: string) => void;
+    receptorActual?: string | null;
   }
 ): React.ReactNode {
+  // Contacto de WhatsApp compartido (casi siempre es la persona que recibe el pedido)
+  const textoContactos = (mensaje.contenido || "").trim();
+  const contactosCompartidos = extraerContactosCompartidos(textoContactos);
+  const esContactoNoLeido = /^mensaje\s*\(\s*contacts\s*\)$/i.test(textoContactos);
+  if (contactosCompartidos.length > 0 || esContactoNoLeido) {
+    const estiloBotonContacto: React.CSSProperties = {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: "4px",
+      padding: "4px 9px",
+      borderRadius: "7px",
+      border: "1px solid var(--cb-ceddd3, #CEDDD3)",
+      background: "var(--cf-ffffff, #FFFFFF)",
+      color: "var(--ct-2f4737, #2F4737)",
+      fontSize: "0.72rem",
+      fontWeight: 700,
+      textDecoration: "none",
+      cursor: "pointer",
+    };
+    if (esContactoNoLeido) {
+      return (
+        <div
+          style={{
+            padding: "8px 10px",
+            borderRadius: "8px",
+            border: "1px solid var(--cb-fde68a, #FDE68A)",
+            background: "var(--cf-fffbeb, #FFFBEB)",
+            color: "var(--ct-92400e, #92400E)",
+            fontSize: "0.77rem",
+            lineHeight: 1.4,
+          }}
+        >
+          <strong>👤 Contacto compartido</strong>
+          <div style={{ fontSize: "0.73rem" }}>
+            Llegó antes de que el sistema leyera los contactos: el nombre y el número solo se ven
+            en el celular. Suele ser la persona que recibe el pedido.
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+        {contactosCompartidos.map((c, idx) => {
+          const valorReceptor = [c.nombre, c.telefono].filter(Boolean).join(" ").trim();
+          const digitos = String(c.telefono || "").replace(/[^\d+]/g, "");
+          const digitosWa = digitos.replace(/^\+/, "").replace(/^0(?=9\d{8}$)/, "593");
+          const yaEsReceptor =
+            Boolean(acciones?.receptorActual) &&
+            String(acciones?.receptorActual || "").trim() === valorReceptor;
+          return (
+            <div
+              key={`${c.nombre}-${idx}`}
+              style={{
+                padding: "9px 11px",
+                borderRadius: "10px",
+                border: "1px solid var(--cb-ceddd3, #CEDDD3)",
+                background: "var(--cf-f2f6f3, #F2F6F3)",
+                color: "var(--ct-221e1b, #221E1B)",
+                display: "flex",
+                flexDirection: "column",
+                gap: "6px",
+              }}
+            >
+              <div style={{ display: "flex", flexDirection: "column", gap: "1px" }}>
+                <span style={{ fontSize: "0.7rem", fontWeight: 700, color: "var(--ct-57524c, #57524C)" }}>
+                  👤 Contacto compartido
+                </span>
+                <strong style={{ fontSize: "0.9rem" }}>{c.nombre || "Sin nombre"}</strong>
+                {c.telefono && <span style={{ fontSize: "0.82rem" }}>{c.telefono}</span>}
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                {acciones?.onUsarContactoComoReceptor && valorReceptor && (
+                  <button
+                    type="button"
+                    disabled={yaEsReceptor}
+                    onClick={() => acciones.onUsarContactoComoReceptor?.(valorReceptor)}
+                    title="Guardar este contacto en «Quién recibe» del pedido"
+                    style={{
+                      ...estiloBotonContacto,
+                      background: yaEsReceptor ? "#DCFCE7" : "#1B2E22",
+                      color: yaEsReceptor ? "#166534" : "#FFFFFF",
+                      border: yaEsReceptor ? "1px solid #86EFAC" : "1px solid #1B2E22",
+                      cursor: yaEsReceptor ? "default" : "pointer",
+                    }}
+                  >
+                    {yaEsReceptor ? "✓ Es quien recibe" : "Usar como quién recibe"}
+                  </button>
+                )}
+                {digitos && (
+                  <a href={`tel:${digitos}`} style={estiloBotonContacto}>
+                    📞 Llamar
+                  </a>
+                )}
+                {digitosWa.length >= 10 && (
+                  <a
+                    href={`https://wa.me/${digitosWa}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={estiloBotonContacto}
+                  >
+                    WhatsApp
+                  </a>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
   if (/^mensaje\s*\(\s*unsupported\s*\)$/i.test((mensaje.contenido || "").trim())) {
     return (
       <div
@@ -1326,6 +1442,8 @@ export function ConsolaVentasOmnicanal({
   // Visor lightbox de imagen ampliada y modal de reenvío (a WhatsApp o Chat Grupal del Equipo)
   const [visorImagenDatos, setVisorImagenDatos] = useState<DatosImagenAmpliadaChat | null>(null);
   const [guardandoFotoPedidoVisor, setGuardandoFotoPedidoVisor] = useState<boolean>(false);
+  // Imagen del chat usada como recibo para confirmar el pago
+  const [fotoConfirmarPago, setFotoConfirmarPago] = useState<string | null>(null);
   const [reenvioModalDatos, setReenvioModalDatos] = useState<{
     destino: "equipo" | "whatsapp";
     payload: DatosReenvioMensajeModal;
@@ -3635,6 +3753,32 @@ export function ConsolaVentasOmnicanal({
     if (!estado.requiere) return null;
     return estado;
   }, [conversacionActiva, ahoraRelojMs]);
+
+  // Contacto compartido por el cliente → «Quién recibe» del pedido
+  const handleUsarContactoComoReceptor = async (valor: string) => {
+    if (!conversacionActiva || !valor.trim()) return;
+    const prevDatos = conversacionActiva.datosVenta ?? {};
+    const nuevosDatos: DatosVentaConversacion = { ...prevDatos, quienRecibe: valor.trim() };
+    setErrorMsg(null);
+    const res = await guardarDatosVentaOmnicanalAction({
+      negocio: negNorm,
+      conversacionId: conversacionActiva.id,
+      datosVenta: nuevosDatos,
+      datosAnteriores: prevDatos,
+      origenCambio: "contacto compartido",
+    });
+    if (!res.ok) {
+      setErrorMsg(res.error);
+      return;
+    }
+    setTablero((prev) => ({
+      ...prev,
+      conversaciones: prev.conversaciones.map((c) =>
+        c.id === conversacionActiva.id ? { ...c, datosVenta: res.datosVenta } : c
+      ),
+    }));
+    setMensajeInfo(`👤 «Quién recibe»: ${valor.trim()}`);
+  };
 
   const handleValidarPagoTransferenciaAdmin = async () => {
     if (!conversacionActiva || validandoPagoAdmin || !esAdminAplicacion) return;
@@ -13073,6 +13217,10 @@ export function ConsolaVentasOmnicanal({
                                       onResponderAudioConAria: (url, mime) =>
                                         void handleProcesarNotaVozPanel(m, url, mime, true),
                                       procesandoAudio: procesandoAudioMsgId === m.id,
+                                      receptorActual:
+                                        conversacionActiva.datosVenta?.quienRecibe ?? null,
+                                      onUsarContactoComoReceptor: (valor) =>
+                                        void handleUsarContactoComoReceptor(valor),
                                     })}
                                   </div>
                                 )}
@@ -17495,6 +17643,15 @@ export function ConsolaVentasOmnicanal({
               }
             : undefined
         }
+        onConfirmarPago={
+          conversacionActiva && visorImagenDatos && esAdminAplicacion
+            ? () => {
+                const url = visorImagenDatos.url.trim();
+                setVisorImagenDatos(null);
+                if (url) setFotoConfirmarPago(url);
+              }
+            : undefined
+        }
         onAbrirReenvio={(destinoInicial) => {
           if (!visorImagenDatos) return;
           const actual = visorImagenDatos;
@@ -17508,6 +17665,37 @@ export function ConsolaVentasOmnicanal({
               contextoCliente: actual.contextoReenvio,
             },
           });
+        }}
+      />
+
+      {/* Confirmar pago usando una imagen del chat como recibo */}
+      <ModalConfirmarPagoComprobante
+        abierto={Boolean(fotoConfirmarPago && conversacionActiva)}
+        negocio={negNorm}
+        descripcion={
+          conversacionActiva
+            ? [
+                conversacionActiva.datosVenta?.codigoPedido || conversacionActiva.remitenteNombre,
+                conversacionActiva.datosVenta?.producto,
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : null
+        }
+        fotoUrl={fotoConfirmarPago}
+        fotoUrlDescarga={
+          fotoConfirmarPago && !/\.supabase\.co\//i.test(fotoConfirmarPago)
+            ? construirUrlProxyMediaOmnicanal(fotoConfirmarPago, false)
+            : fotoConfirmarPago
+        }
+        conversacionId={conversacionActiva?.id ?? null}
+        puedeAvisarCliente={String(conversacionActiva?.canal || "").toLowerCase() === "whatsapp"}
+        onCerrar={() => setFotoConfirmarPago(null)}
+        onConfirmado={(resumen) => {
+          setFotoConfirmarPago(null);
+          setMensajeInfo(resumen);
+          void recargarTablero(true);
+          if (conversacionActiva) void cargarMensajesConversacion(conversacionActiva.id, true);
         }}
       />
 

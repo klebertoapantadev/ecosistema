@@ -14796,12 +14796,17 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
   negocio: string;
   conversacionId: string;
   referencia?: string | null;
+  /** false: confirma el pago sin escribirle al cliente (por defecto true) */
+  enviarMensajeCliente?: boolean;
+  /** Imagen del comprobante guardada como recibo del pago */
+  comprobanteUrl?: string | null;
 }): Promise<
   | {
       ok: true;
       conversacionId: string;
       mensajePostPago: string;
       faltanDatosPostPago: boolean;
+      mensajeEnviado: boolean;
     }
   | { ok: false; error: string }
 > {
@@ -14951,6 +14956,8 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
       // No bloquear validación de pago si falla la generación opcional del enlace editable
     }
 
+    const enviarMensaje = entrada.enviarMensajeCliente !== false;
+    const comprobanteUrl = entrada.comprobanteUrl?.trim() || null;
     let { data, error } = await esquemaComercio.rpc(
       "com_fn_omnicanal_confirmar_pago_chat_y_postpago",
       {
@@ -14962,8 +14969,37 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
         p_desde_webhook_plux: false,
         p_url_tarjeta_editable: urlTarjetaEditableGenerada,
         p_codigo_pedido: codigoPedidoGenerado,
+        p_enviar_mensaje: enviarMensaje,
+        p_comprobante_url: comprobanteUrl,
       }
     );
+
+    // Sin la migración 20261230000002 no se puede confirmar en silencio: no enviar nada.
+    if (error && esFuncionRpcPendienteMigracion(error.message) && !enviarMensaje) {
+      return {
+        ok: false,
+        error:
+          "Falta aplicar la migración para confirmar el pago sin enviar mensaje al cliente.",
+      };
+    }
+
+    if (error && esFuncionRpcPendienteMigracion(error.message)) {
+      const intentoSinOpcion = await esquemaComercio.rpc(
+        "com_fn_omnicanal_confirmar_pago_chat_y_postpago",
+        {
+          p_negocio: neg,
+          p_conversacion_id: entrada.conversacionId,
+          p_proforma_id: null,
+          p_metodo: "TRANSFERENCIA_ADMIN",
+          p_referencia: entrada.referencia?.trim() || null,
+          p_desde_webhook_plux: false,
+          p_url_tarjeta_editable: urlTarjetaEditableGenerada,
+          p_codigo_pedido: codigoPedidoGenerado,
+        }
+      );
+      data = intentoSinOpcion.data;
+      error = intentoSinOpcion.error;
+    }
 
     if (error && esFuncionRpcPendienteMigracion(error.message)) {
       const fallbackPago = await esquemaComercio.rpc(
@@ -14988,6 +15024,8 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
       };
     }
 
+    const mensajeEnviado = data.mensajeEnviado !== false && enviarMensaje;
+    if (mensajeEnviado) {
     await emitirBroadcastServidorOmnicanal(
       supabase,
       neg,
@@ -15036,11 +15074,14 @@ export async function validarPagoTransferenciaAdminOmnicanalAction(entrada: {
       );
     }
 
+    }
+
     return {
       ok: true,
       conversacionId: String(data.conversacionId || entrada.conversacionId),
       mensajePostPago: String(data.mensajePostPago || ""),
       faltanDatosPostPago: Boolean(data.faltanDatosPostPago),
+      mensajeEnviado,
     };
   } catch (err) {
     return {

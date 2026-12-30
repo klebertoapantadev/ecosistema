@@ -140,6 +140,8 @@ export interface PropsModalVisorImagenChat {
   esFotoPedidoActual?: boolean;
   guardandoFotoPedido?: boolean;
   onConfigurarFotoPedido?: () => Promise<void> | void;
+  /** Usar esta imagen como comprobante para confirmar el pago del pedido */
+  onConfirmarPago?: () => void;
 }
 
 export function ModalVisorImagenChat({
@@ -150,6 +152,7 @@ export function ModalVisorImagenChat({
   esFotoPedidoActual = false,
   guardandoFotoPedido = false,
   onConfigurarFotoPedido,
+  onConfirmarPago,
 }: PropsModalVisorImagenChat) {
   const [zoomActivo, setZoomActivo] = useState<boolean>(false);
   const [usarProxy, setUsarProxy] = useState<boolean>(false);
@@ -238,6 +241,31 @@ export function ModalVisorImagenChat({
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          {onConfirmarPago && (
+            <button
+              type="button"
+              className="btn-responsive-accion"
+              onClick={onConfirmarPago}
+              title="Usar esta imagen como recibo y confirmar el pago del pedido"
+              aria-label="Confirmar pago con esta imagen"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "7px 12px",
+                borderRadius: "8px",
+                border: "1px solid #34D399",
+                background: "#047857",
+                color: "#FFFFFF",
+                fontSize: "0.78rem",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              <Check size={15} />
+              <span className="btn-texto-responsive">Confirmar pago</span>
+            </button>
+          )}
           {onConfigurarFotoPedido && (
             <button
               type="button"
