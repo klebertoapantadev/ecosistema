@@ -69,6 +69,10 @@ export function construirDatosNegocioTinkay(telefono?: string | null): DatosNego
     logoUrl: urlAbsolutaTinkay('/img/logo/tinkay-logo.png'),
     imagenUrl: urlAbsolutaTinkay('/img/logo/tinkay-tienda-neon.jpg'),
     formasPago: ['Transferencia bancaria', 'DeUna', 'Tarjeta de crédito', 'Tarjeta de débito'],
+    redesSociales: [
+      'https://www.facebook.com/TinkayGF',
+      'https://www.instagram.com/tinkayuio/',
+    ],
   };
 }
 
