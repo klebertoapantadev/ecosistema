@@ -860,6 +860,16 @@ export function ModalDetalleProducto() {
           prodHijo.fotos[0] ||
           '/img/slide4_flores_amor.jpg';
 
+        const esRentaHijo = Boolean(
+          prodHijo.esRenta === true ||
+            (prodHijo.tipoOferta || '').toUpperCase().includes('RENTA') ||
+            (prodHijo.tipoOferta || '').toUpperCase().includes('ALQUILER') ||
+            (prodHijo.categoriaNombre || '').toLowerCase().includes('renta') ||
+            (prodHijo.categoriaPrincipal || '').toLowerCase().includes('renta') ||
+            (prodHijo.categoriaNombre || '').toLowerCase().includes('mobiliario') ||
+            (prodHijo.categoriaPrincipal || '').toLowerCase().includes('mobiliario')
+        );
+
         return {
           idx,
           comp,
@@ -871,9 +881,15 @@ export function ModalDetalleProducto() {
           subtotalBaseNominal,
           calcPersonalizado,
           miniatura,
+          esRentaHijo,
         };
       })
-      .filter((x): x is NonNullable<typeof x> => x !== null);
+      .filter((x): x is NonNullable<typeof x> => x !== null)
+      .sort(
+        (a, b) =>
+          b.subtotalBaseNominal - a.subtotalBaseNominal ||
+          b.pvpBaseSetUnit - a.pvpBaseSetUnit
+      );
   }, [producto, productos, seleccionCombo, modoCompraCombo]);
 
   const esComboActivo = Boolean(producto?.esCombo && componentesComboResueltos.length > 0);
@@ -2361,6 +2377,24 @@ export function ModalDetalleProducto() {
                                 </span>
                               )}
                               {fila.prodHijo.nombreBase || fila.prodHijo.nombre}
+                              {fila.esRentaHijo && (
+                                <span
+                                  style={{
+                                    display: 'inline-block',
+                                    marginLeft: '6px',
+                                    padding: '1px 7px',
+                                    borderRadius: '999px',
+                                    fontSize: '0.68rem',
+                                    fontWeight: 700,
+                                    background: '#FEF3C7',
+                                    color: '#92400E',
+                                    border: '1px solid #FDE68A',
+                                    verticalAlign: 'middle',
+                                  }}
+                                >
+                                  🪑 Renta
+                                </span>
+                              )}
                             </div>
 
                             <div

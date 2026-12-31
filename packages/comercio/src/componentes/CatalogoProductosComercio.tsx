@@ -3054,6 +3054,15 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
               const escalasHijo = normalizarEscalasVolumen(
                 varHijo?.var_detalle_variante?.escalas_volumen
               );
+              const esRentaHijo = Boolean(
+                prodHijo?.pro_detalle_producto?.es_renta === true ||
+                  String(varHijo?.var_tipo_oferta || "").toUpperCase().includes("RENTA") ||
+                  String(prodHijo?.pro_detalle_producto?.tipo_oferta_etiqueta || "")
+                    .toUpperCase()
+                    .includes("RENTA") ||
+                  String(prodHijo?.categoria?.ctg_nombre || "").toLowerCase().includes("renta") ||
+                  String(prodHijo?.categoria?.ctg_nombre || "").toLowerCase().includes("mobiliario")
+              );
               return {
                 comp,
                 prodHijo,
@@ -3067,8 +3076,11 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                 subtotalLinea,
                 miniatura,
                 escalasHijo,
+                esRentaHijo,
               };
-            });
+            }).sort(
+              (a, b) => b.subtotalLinea - a.subtotalLinea || b.pvpUnit - a.pvpUnit
+            );
             const esComboActivo = Boolean(
               p.pro_detalle_producto?.es_combo && componentesComboVista.length > 0
             );
@@ -4471,6 +4483,24 @@ export function CatalogoProductosComercio({ negocio = "tranqi" }: Props) {
                                     {fila.comp.cantidad_base}×
                                   </span>
                                   {fila.nombreMostrar}
+                                  {fila.esRentaHijo && (
+                                    <span
+                                      style={{
+                                        display: "inline-block",
+                                        marginLeft: "5px",
+                                        padding: "0 6px",
+                                        borderRadius: "999px",
+                                        fontSize: "0.64rem",
+                                        fontWeight: 700,
+                                        background: "#FEF3C7",
+                                        color: "#92400E",
+                                        border: "1px solid #FDE68A",
+                                        verticalAlign: "middle",
+                                      }}
+                                    >
+                                      🪑 Renta
+                                    </span>
+                                  )}
                                 </div>
                                 {fila.varianteMostrar && (
                                   <div style={{ fontSize: "0.68rem", color: "var(--ct-5b21b6, #5B21B6)", fontWeight: 600 }}>
