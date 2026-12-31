@@ -1,7 +1,7 @@
 "use client";
 import { SelectConBuscador } from "@eco/datagrid";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { validarTextoConfirmacionEliminacion } from "@eco/primitivas";
 import {
   X,
@@ -643,6 +643,40 @@ export function ModalEditarProducto({
   const [modoEdicion, setModoEdicion] = useState<"master" | "variante">("master");
   const [variantesLocales, setVariantesLocales] = useState<VarianteCatalogo[]>([]);
   const [varianteActivaIndex, setVarianteActivaIndex] = useState<number>(0);
+  const rielVariantesRef = useRef<HTMLDivElement | null>(null);
+  const [scrollRiel, setScrollRiel] = useState<{ izq: boolean; der: boolean }>({ izq: false, der: false });
+
+  const actualizarScrollRiel = useCallback(() => {
+    const el = rielVariantesRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    setScrollRiel({
+      izq: el.scrollLeft > 4,
+      der: maxScroll > 4 && el.scrollLeft < maxScroll - 4,
+    });
+  }, []);
+
+  const deslizarRielVariantes = useCallback((direccion: "izq" | "der") => {
+    const el = rielVariantesRef.current;
+    if (!el) return;
+    const paso = Math.max(180, Math.round(el.clientWidth * 0.65));
+    el.scrollBy({ left: direccion === "izq" ? -paso : paso, behavior: "smooth" });
+  }, []);
+
+  useEffect(() => {
+    if (!abierto) return;
+    const raf = requestAnimationFrame(() => {
+      actualizarScrollRiel();
+      const el = rielVariantesRef.current;
+      const activo = el?.querySelector<HTMLElement>('[data-riel-activo="true"]');
+      activo?.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
+    });
+    window.addEventListener("resize", actualizarScrollRiel);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", actualizarScrollRiel);
+    };
+  }, [abierto, variantesLocales.length, varianteActivaIndex, modoEdicion, actualizarScrollRiel]);
 
   // Control de secciones heredables colapsadas por defecto en la pestaña de variantes
   type SeccionHeredableVariante =
@@ -2303,11 +2337,22 @@ export function ModalEditarProducto({
           flex-wrap: nowrap;
           overflow-x: auto;
           -webkit-overflow-scrolling: touch;
-          scrollbar-width: none;
+          scrollbar-width: thin;
+          scrollbar-color: #C4BDB2 transparent;
           scroll-snap-type: x proximity;
         }
         .modal-riel-deslizable::-webkit-scrollbar {
-          display: none;
+          height: 6px;
+        }
+        .modal-riel-deslizable::-webkit-scrollbar-track {
+          background: transparent;
+        }
+        .modal-riel-deslizable::-webkit-scrollbar-thumb {
+          background: #C4BDB2;
+          border-radius: 999px;
+        }
+        .modal-riel-deslizable::-webkit-scrollbar-thumb:hover {
+          background: #8C857B;
         }
         @media (max-width: 640px) {
           .modal-comercio-overlay {
@@ -2606,17 +2651,63 @@ export function ModalEditarProducto({
 
         {/* Riel lineal deslizable unificado: Master + Variantes + Agregar */}
         <div
-          className="modal-riel-deslizable"
           style={{
+            display: "flex",
             alignItems: "center",
             background: "var(--cf-f8f7f4, #F8F7F4)",
-            padding: "7px 14px",
             borderBottom: "1px solid var(--cb-e6e2da, #E6E2DA)",
-            gap: "6px",
+            position: "relative",
+            flexShrink: 0,
           }}
         >
+          {scrollRiel.izq && (
+            <button
+              type="button"
+              onClick={() => deslizarRielVariantes("izq")}
+              title="Deslizar variantes a la izquierda"
+              aria-label="Deslizar variantes a la izquierda"
+              style={{
+                flexShrink: 0,
+                width: "28px",
+                height: "32px",
+                marginLeft: "6px",
+                borderRadius: "8px",
+                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                background: "var(--cf-ffffff, #FFFFFF)",
+                color: "var(--ct-1f1c19, #1F1C19)",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                boxShadow: "0 1px 3px rgba(0,0,0,0.08)",
+              }}
+            >
+              <ChevronLeft size={15} />
+            </button>
+          )}
+          <div
+            ref={rielVariantesRef}
+            className="modal-riel-deslizable"
+            onScroll={actualizarScrollRiel}
+            onWheel={(e) => {
+              const el = rielVariantesRef.current;
+              if (!el || el.scrollWidth <= el.clientWidth) return;
+              if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                e.preventDefault();
+                el.scrollLeft += e.deltaY;
+              }
+            }}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              alignItems: "center",
+              padding: "7px 14px 9px",
+              gap: "6px",
+            }}
+          >
           <button
             type="button"
+            data-riel-activo={esModoMaster ? "true" : undefined}
             onClick={(e) => {
               setModoEdicion("master");
               setAccionConfirmar(null);
@@ -2663,6 +2754,7 @@ export function ModalEditarProducto({
               <button
                 key={v.var_id || idx}
                 type="button"
+                data-riel-activo={activa ? "true" : undefined}
                 onClick={(e) => {
                   setModoEdicion("variante");
                   setVarianteActivaIndex(idx);
@@ -2777,6 +2869,32 @@ export function ModalEditarProducto({
             >
               <Copy size={12} />
               <span>Duplicar</span>
+            </button>
+          )}
+          </div>
+          {scrollRiel.der && (
+            <button
+              type="button"
+              onClick={() => deslizarRielVariantes("der")}
+              title="Deslizar variantes a la derecha"
+              aria-label="Deslizar variantes a la derecha"
+              style={{
+                flexShrink: 0,
+                width: "28px",
+                height: "32px",
+                marginRight: "6px",
+                borderRadius: "8px",
+                border: "1px solid var(--cb-d5cfc4, #D5CFC4)",
+                background: "var(--cf-ffffff, #FFFFFF)",
+                color: "var(--ct-1f1c19, #1F1C19)",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                boxShadow: "0 1px 3px rgba(0,0,0,0.08)",
+              }}
+            >
+              <ChevronRight size={15} />
             </button>
           )}
         </div>
