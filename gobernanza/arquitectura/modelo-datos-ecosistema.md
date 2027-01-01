@@ -501,7 +501,7 @@ erDiagram
 | Esquema | Prefijo | N.º Tablas | Propósito Principal |
 | :--- | :---: | :---: | :--- |
 | `comun_seguridad` | `seg_` | **15** | Identidad única (`seg_usuario` ↔ `auth.users`), membresías por negocio (`seg_membresia`), perfiles jerárquicos 1–100 (`seg_perfil`), matriz de widgets (`seg_widget`, `seg_rol_widget`), consentimientos LOPDP, accesos, OTPs y tokens MCP. |
-| `comun_auditoria` | `aud_` | **2** | Bitácora inmutable de cambios en tablas (`aud_registro` vía trigger `aud_fn_auditar_tabla()`) y telemetría de invocaciones a APIs externas (`aud_log_api`), trazas de ejecución de flujos (`aud_traza`). |
+| `comun_auditoria` | `aud_` | **3** | Bitácora inmutable de cambios en tablas (`aud_registro` vía trigger `aud_fn_auditar_tabla()`), telemetría de invocaciones a APIs externas (`aud_log_api`) y trazas de ejecución de flujos (`aud_traza`). |
 | `comun_configuracion` | `cfg_` | **2** | Identidad legal, contactos, redes y locales de los 4 negocios (`cfg_negocio`) y servidores SMTP por negocio con credenciales en Supabase Vault (`cfg_smtp`). |
 | `comun_catalogo` | `cat_` | **1** | Catálogo oficial de las 24 provincias del Ecuador (`cat_provincia`, códigos INEC `01`–`24`). |
 | `comun_notificacion` | `not_` | **2** | Campañas multicanal (`not_campana`) y bandeja de notificaciones por destinatario con telemetría de lectura, confirmación y posposición (`not_registro`). |

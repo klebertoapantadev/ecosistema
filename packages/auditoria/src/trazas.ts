@@ -31,7 +31,7 @@ const MAX_MENSAJE = 1000;
 const MAX_DETALLE = 8000;
 // Datos que no deben quedar en una traza aunque vengan en una respuesta de
 // pasarela: número de tarjeta, CVV, secretos y cabeceras de autenticación.
-const CLAVE_SENSIBLE = /^(pan|cvv|cvc|cvv2|jwt)$|card_?number|numero_?tarjeta|password|contrasena|clave_secreta|secret|authorization|authentication|service.?role|api_?key|cookie|bearer|private_?key|access_?token|refresh_?token/i;
+const CLAVE_SENSIBLE = /^(pan|cvv|cvc|cvv2|jwt)$|card_?number|card_?info|card_?issuer|card_?type|exp_?date|expiration|expiry|track[12]|numero_?tarjeta|tarjeta_(tipo|marca|ultimos_digitos)|password|contrasena|clave_secreta|secret|authorization|authentication|service.?role|api_?key|cookie|bearer|private_?key|access_?token|refresh_?token/i;
 const MAX_INT = 2_147_483_647;
 
 function limpiar(valor: unknown, profundidad = 0): unknown {
