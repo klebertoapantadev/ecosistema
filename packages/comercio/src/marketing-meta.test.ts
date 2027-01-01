@@ -36,6 +36,13 @@ describe("PLT-025 — Marketing Meta, Catálogo XML y Atribución ARIA", () => {
         varianteSku: "TIN-VAR-7",
       })
     ).toBe("PRODUCTO_PUNTUAL");
+
+    expect(
+      detectarIntencionPublicitaria({
+        headlineAnuncio: "Boxes Florales con rosas frescas en Quito",
+        textoAnuncio: "Entrega a domicilio hoy mismo",
+      })
+    ).toBe("BOXES_FLORALES");
   });
 
   it("inyecta tono sobrio obligatorio en Condolencias y respeta la prioridad del cliente en ARIA", () => {

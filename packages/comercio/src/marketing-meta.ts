@@ -16,6 +16,7 @@ export type IntencionPublicitaria =
   | "ENTREGA_INMEDIATA"
   | "ROMANTICO"
   | "CUMPLEANOS"
+  | "BOXES_FLORALES"
   | "PRODUCTO_PUNTUAL"
   | "SERVICIO_LEGAL"
   | "SERVICIO_MANTENIMIENTO"
@@ -144,6 +145,16 @@ export function detectarIntencionPublicitaria(fuentes: {
     return "EVENTOS";
   }
 
+  if (
+    !(fuentes.varianteSku && fuentes.varianteSku.trim().length > 0) &&
+    !/\/producto\//.test(combinado) &&
+    /(box(?:es)?(?:\s+floral(?:es)?)?|caja(?:s)?\s+(?:de\s+)?(?:rosas|flor(?:es|ales))|box[\s_-]*corazon)/.test(
+      combinado
+    )
+  ) {
+    return "BOXES_FLORALES";
+  }
+
   if (/(entrega[\s_-]*inmediata|urgente|hoy[\s_-]*mismo|express|1[\s_-]*2\s*h)/.test(combinado)) {
     return "ENTREGA_INMEDIATA";
   }
@@ -190,6 +201,8 @@ export function etiquetaIntencionLegible(intencion: IntencionPublicitaria): stri
       return "Amor y Aniversario";
     case "CUMPLEANOS":
       return "Cumpleaños y Celebración";
+    case "BOXES_FLORALES":
+      return "Boxes Florales y Cajas de Rosas";
     case "PRODUCTO_PUNTUAL":
       return "Interés en Producto Específico";
     case "SERVICIO_LEGAL":
@@ -229,6 +242,12 @@ function guiaTonoAriaPorIntencion(
     case "CUMPLEANOS":
       return (
         "ENFOQUE CUMPLEAÑOS: Tono cálido y alegre; sugiere arreglos coloridos, boxes florales y complementos de celebración."
+      );
+    case "BOXES_FLORALES":
+      return (
+        "ENFOQUE BOXES FLORALES: El cliente llega interesado en cajas florales / boxes de rosas. " +
+        "Prioriza recomendar los Boxes Florales del catálogo (presentaciones disponibles, precios desde $30 USD y combinaciones con rosas, tonos y chocolates/globos), " +
+        "pregunta para qué ocasión y sector de Quito o valles necesita la entrega e invita a personalizar la tarjeta dedicatoria."
       );
     case "PRODUCTO_PUNTUAL":
       return (
@@ -469,6 +488,8 @@ export function obtenerSaludoInicialChatPorIntencion(
       return `¡Hola! Soy ${agente} 🌿, asesora de eventos y diseño floral de ${negocio}. Cuéntame qué celebración estás planeando (boda, evento corporativo o ceremonia) y la fecha aproximada para ayudarte con ideas o armar tu proforma.`;
     case "ENTREGA_INMEDIATA":
       return `¡Hola! Soy ${agente} 🌿 de ${negocio}. Tenemos arreglos frescos listos para entrega inmediata en 1 a 2 horas. Escríbeme aquí o toca el botón de WhatsApp para coordinar tu envío al instante.`;
+    case "BOXES_FLORALES":
+      return `¡Hola! Soy ${agente} 🌿 de ${negocio}. Qué gusto que te interesen nuestros Boxes Florales. Cuéntame para qué ocasión y sector de Quito o valles lo necesitas para recomendarte el tamaño y colores ideales.`;
     case "PRODUCTO_PUNTUAL":
       if (opciones?.productoNombre) {
         return `¡Hola! Soy ${agente} 🌿 de ${negocio}. Veo que estás revisando "${opciones.productoNombre}". ¿Te ayudo aquí o prefieres continuar directo por WhatsApp?`;
@@ -499,6 +520,8 @@ export function construirMensajeWhatsappContextual(
       return `Hola ${neg}, busco un arreglo floral con entrega inmediata hoy.`;
     case "ROMANTICO":
       return `Hola ${neg}, busco un detalle floral especial para aniversario / sorpresa.`;
+    case "BOXES_FLORALES":
+      return `Hola ${neg}, me interesan sus Boxes Florales y quisiera conocer opciones y disponibilidad.`;
     default:
       return `Hola ${neg}, vengo desde su página web y quisiera asesoría con un pedido.`;
   }
