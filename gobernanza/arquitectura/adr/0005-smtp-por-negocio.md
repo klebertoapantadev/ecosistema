@@ -123,7 +123,10 @@ guarda en Supabase Vault.**
   3. Cargar la misma `CORREO_FUNCION_CLAVE` en los proyectos de Vercel.
   4. Cargar el SMTP de cada negocio desde su pantalla de Configuración y marcarlo como activo.
 - `@eco/notificaciones` deja de depender de `nodemailer` y pasa a depender de `@eco/supabase`. La dependencia
-  de correo real (`denomailer`) se mueve a la Edge Function, que corre en Deno.
+  de correo real se mueve a las Edge Functions (`enviar-correo` y `facturacion-sri` vía `_compartido/correo/smtp.ts`),
+  que corren en Deno. Empezó siendo `denomailer` 1.6.0; desde el 18-dic-2026 es `npm:nodemailer@6.9.16`, porque
+  `denomailer` se queda en un bucle infinito quemando CPU en Deno 2 cuando el servidor SMTP rechaza una orden y
+  cierra la conexión (HTTP 546 `CPU Time exceeded`), y su `close()` síncrono provocaba errores 500.
 - Los cuatro negocios arrancan con `smt_activo = false`: **hasta que un administrador configure su SMTP, ese
   negocio no envía correos**. Es intencional —no hay un remitente por defecto compartido que enmascare una
   configuración faltante— pero significa que el registro por correo queda inoperativo en un negocio recién
