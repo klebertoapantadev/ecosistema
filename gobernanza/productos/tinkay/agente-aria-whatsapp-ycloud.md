@@ -397,3 +397,25 @@ La consola se implementa como el widget `consola_chat` bajo el estándar de `PLT
 | **Fase 3: Agente Mía & Catálogo MCP** | Registrar el agente `tinkay-vendedora-whatsapp` en ARIA con el prompt calibrado y la herramienta MCP `consultar_catalogo_tinkay`. | ARIA respondiendo en WhatsApp con álbumes de fotos y precios. |
 | **Fase 4: Consola de Supervisión** | Desplegar el widget de consola de chat en `apps/tinkay-web` para las vendedoras y el taller floral con conmutador de "Tomar Control". | Asesoras interviniendo en chats en vivo. |
 | **Fase 5: Desconexión ManyChat** | Cortar la automatización en ManyChat y transferir el tráfico al nuevo webhook de YCloud. | 100% de chats atendidos por ARIA + Equipo Humano. |
+
+
+---
+
+## 8. Inventario Operativo de Cuentas YCloud y Regla Crítica de Coexistence con Meta Ads (Actualizado 2027-01-01)
+
+Bajo el usuario `Kleber Toapanta` en `https://www.ycloud.com/console` existen **dos empresas (Companies)** separadas — una por cada línea de WhatsApp de Tinkay:
+
+| Company en YCloud | Línea en `agc_linea_whatsapp` | Número WhatsApp | WABA / BM | API Key (prefijo) | Webhook configurado |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`Tinkay`** (`69b2af5fc4d47a0a36b3e0ce`) | `ventas` (`Kleber`, principal) | `+593 99 643 8873` | `Toapanta Kleber` (`3151843331674615` · BM `Tinkay Quito`) | `Default key` (`11e675...`) | `Agente Tinkay- ARIA` → `https://tinkay-web.vercel.app/api/webhooks/ycloud/[token]` |
+| **`Personal`** | `nancy` (`Nan`) | `+593 98 458 3280` | WhatsApp Business App Coexistence | `Tinkay Nancy` (`10da3f...`) | `Tinkay Nancy (+593984583280)` → `https://www.tinkay.net/api/webhooks/ycloud/[token]` |
+
+> [!WARNING]
+> **Incidente conocido — Desconexión de Coexistence al vincular un número directo en Facebook / Meta Ads (detectado 2027-01-01):**
+> Si se vincula un número que opera en **WhatsApp Business App Coexistence** directamente desde la Página de Facebook usando un código de confirmación en WhatsApp Business App, **Meta desconecta automáticamente el número de YCloud** (la pantalla `WhatsApp accounts` queda vacía con 0 números y dejan de llegar webhooks a `tinkay.net`, aunque los mensajes sigan entrando al celular).
+>
+> **Procedimiento de recuperación y prevención:**
+> 1. En YCloud → seleccionar Company **`Personal`** → **WhatsApp accounts** → **WhatsApp Business APP Coexistence → Get started**.
+> 2. Escanear el QR desde el teléfono de `+593 98 458 3280` asegurándose de seleccionar el mismo **Business Manager (`Tinkay Quito`)** de la página de Facebook.
+> 3. Nunca volver a desvincular/re-vincular el número desde la app móvil o la página de Facebook fuera del WABA de Coexistence.
+> 4. Verificar en **Developers → Webhooks → Delivery Logs** que vuelvan a entrar eventos `whatsapp.inbound_message.received` con respuesta `HTTP 200`.
