@@ -6,6 +6,8 @@ import {
 } from "@eco/comercio";
 import "./globals.css";
 import "./tema-oscuro.generado.css";
+// Después del tema: en navegadores sin light-dark() devuelve los colores claros.
+import "./tema-respaldo.generado.css";
 import { GestorPwaCliente } from "./componentes/GestorPwaCliente";
 
 // Inter: tipografía del brandbook de tranqi (antes Archivo). Va en el repo
