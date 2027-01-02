@@ -407,8 +407,9 @@ Bajo el usuario `Kleber Toapanta` en `https://www.ycloud.com/console` existen **
 
 | Company en YCloud | Línea en `agc_linea_whatsapp` | Número WhatsApp | WABA / BM | API Key (prefijo) | Webhook configurado |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`Tinkay`** (`69b2af5fc4d47a0a36b3e0ce`) | `ventas` (`Kleber`, principal) | `+593 99 643 8873` | `Toapanta Kleber` (`3151843331674615` · BM `Tinkay Quito`) | `Default key` (`11e675...`) | `Agente Tinkay- ARIA` → `https://tinkay-web.vercel.app/api/webhooks/ycloud/[token]` |
-| **`Personal`** | `nancy` (`Nan`) | `+593 98 458 3280` | WhatsApp Business App Coexistence | `Tinkay Nancy` (`10da3f...`) | `Tinkay Nancy (+593984583280)` → `https://www.tinkay.net/api/webhooks/ycloud/[token]` |
+| **`Tinkay`** (`69b2af5fc4d47a0a36b3e0ce`) | `publicidad` (`Ventas Tinkay`, **principal**) | `+593 99 144 4515` | `Ventas Tinkay Floristería` (`1604780875029136` · BM `Tinkay Quito`, Coexistence, 2000/día) | `Default key` (`11e675...`) | `Agente Tinkay- ARIA` → `https://tinkay-web.vercel.app/api/webhooks/ycloud/[token]` |
+| **`Tinkay`** (`69b2af5fc4d47a0a36b3e0ce`) | `ventas` (`Kleber`) | `+593 99 643 8873` | `Toapanta Kleber` (`3151843331674615` · BM `Tinkay Quito`) | `Default key` (`11e675...`) | `Agente Tinkay- ARIA` → `https://tinkay-web.vercel.app/api/webhooks/ycloud/[token]` |
+| **`Personal`** (`69b2d850fea15647593df12b`) | `nancy` (`Nan`) | `+593 98 458 3280` | WhatsApp Business App Coexistence | `Tinkay Nancy` (`10da3f...`) | `Tinkay Nancy (+593984583280)` → `https://www.tinkay.net/api/webhooks/ycloud/[token]` |
 
 > [!WARNING]
 > **Incidente conocido — Desconexión de Coexistence al vincular un número directo en Facebook / Meta Ads (detectado 2027-01-01):**
